@@ -371,7 +371,14 @@ export class MainlineStore {
       arrangement.current = itemId;
     });
   }
-  hold(itemId: string, subject: ActionSubject): void { homeTransaction(this.db, () => { if (insertHoldRow(this, this.scope, itemId, subject)) this.moved(); }); }
+  hold(itemId: string, subject: ActionSubject): void { homeTransaction(this.db, () => { if (this.put(itemId, subject)) this.moved(); }); }
+  /** Within a write that is under way. */
+  put(itemId: string, subject: ActionSubject): boolean { return insertHoldRow(this, this.scope, itemId, subject); }
+  /** The same: false when it was not in there any more. */
+  takeOut(itemId: string, subject: ActionSubject): boolean {
+    return Number(this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND item_id = ?")
+      .run(this.actorId, this.projectId, subject.kind, subject.id, itemId).changes) > 0;
+  }
   /** What an item holds is part of what a page shows of the matters: a change of it moves their revision too. `unchosen`: no longer what the person does first. */
   moved(unchosen: ActionSubject | null = null): void {
     const { revision, arrangement } = loadArrangement(this.scope);
@@ -398,9 +405,7 @@ export class MainlineStore {
   release(itemId: string, subject: ActionSubject): void {
     homeTransaction(this.db, () => {
       if (!this.item(itemId)) throw missing();
-      const { changes } = this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND item_id = ?")
-        .run(this.actorId, this.projectId, subject.kind, subject.id, itemId);
-      if (changes) this.moved();
+      if (this.takeOut(itemId, subject)) this.moved();
     });
   }
 }

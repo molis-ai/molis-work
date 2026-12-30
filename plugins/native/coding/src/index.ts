@@ -14,7 +14,6 @@ export { commitDraftMaterial } from "./routes-changesets.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./active-steps.js";
 export { workspaceFileIndex, workspacePick, type WorkspaceEntry } from "./materials.js";
-export { writeCheckCache, type CodingWriteCheck } from "./write-checks.js";
 export { codingSubtaskFollow, SUBTASK_FOLLOWERS } from "./subtask-follow.js";
 export { codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint, SESSION_WINDOW, SESSION_PAGE, type CodingRunSummary, type CodingSessionUsage } from "./session-window.js";
 

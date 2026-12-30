@@ -13,6 +13,10 @@ export const agentErrors = defineErrorCodes("agent", {
   images_over_runtime_total: "too_large",
   answer_invalid: "invalid",
   capability_unavailable: "invalid",
+  /** A check the person wrote cannot be kept as it is. */
+  check_invalid: "invalid",
+  /** A stored check record has another shape than this build reads: a Host-side record, not the caller's input. */
+  check_unreadable: "internal",
   checkpoint_unknown: "not_found",
   collaboration_check_not_read: "forbidden",
   collaboration_check_refused: "forbidden",
@@ -86,9 +90,6 @@ export const agentErrors = defineErrorCodes("agent", {
   session_unknown: "invalid",
   storage_busy: "conflict",
   storage_root_invalid: "invalid",
-  write_checker_invalid: "invalid",
-  /** A stored write-checker record has another shape than this build reads: a Host-side record, not the caller's input. */
-  write_checker_unreadable: "internal",
 }, { command_receipt_unknown: "check_result" });
 
 /** Refused as nobody but the person may do it: neither their own act nor the plugin's open page asks. */

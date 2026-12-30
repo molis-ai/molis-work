@@ -170,6 +170,8 @@ export { projectReferenceKinds } from "@molis-ai/molis-work-service-agent-host";
 export {
   agentReviewActions, agentReviewProvider, handleAgentReviewHttp, handleUnscopedAgentReviews, type AgentReviewHttpPorts,
 } from "./agent-review-http.js";
+export { agentChecksActions, checksFolder } from "./agent-checks.js";
+export { folderState } from "./folder-state.js";
 export { agentNetworkActions } from "./agent-network.js";
 export { rereadSurfaceFallback } from "./surface-home-display.js";
 // A project's installed packages as pages and calls (47-1: the platform's).

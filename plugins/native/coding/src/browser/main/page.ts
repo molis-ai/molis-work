@@ -153,6 +153,8 @@ export interface State {
   read: { readonly id: string; readonly title: string; readonly version: string } | null;
   /** What the approvals on show were last asked for (run-block.ts). */
   reviewsOf: string;
+  /** The round whose card about the folder's checks has been answered, or had nothing to ask. */
+  checksAnswered?: string;
   runtimeId: string | null;
   runtimeSessionId: string | null;
   selectionTask: Promise<unknown> | undefined;

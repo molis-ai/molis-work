@@ -162,7 +162,7 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
   { runtime_name: "update-todo", why: "Steps are kept on the conversation's board (board-plan, board-revise), where the person and later rounds see them." },
   { runtime_name: "command-input", why: "A background command takes no typed input from the model." },
   { runtime_name: "sleep", why: "A round waits on something (board-wait, await-commands), never on time alone." },
-  { runtime_name: "apply_patch", why: "Not offered yet: whether a round edits by patch or by write/edit is settled by the Coding comparison (115-14, decision 98)." },
+  { runtime_name: "apply_patch", why: "Not offered yet: whether a round edits by patch or by write/edit is settled by the Coding comparison (115-14, decision 98). One that is offered names several files, and a check before a step looks at one (`stepFacts`)." },
   ...RESULT_READERS.map(runtime_name => ({ runtime_name,
     why: "Given with every tool whose result can be too long to show whole (`resultReaders`), never named by a role." })),
 ];

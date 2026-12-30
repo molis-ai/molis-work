@@ -10,6 +10,20 @@ import { BUILDER_PLUGIN_ID, BUILDER_UI_ID } from "./manifest.js";
 export const AGENT_STUDIO_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("./studio-client.js", import.meta.url), "utf8").trim();
 
 /**
+ * The ways as a list to choose from, where there is one column for them: a mark, the name and why, as the pages under it have, then what to
+ * press, then what the one that is chosen looks like. Names set large and grey, one under another, read there as headings of nothing.
+ */
+const waysInColumn = (at: string): string => String.raw`${at} .as-ways{grid-template:none/minmax(0,1fr);gap:14px;min-height:0}${at} .as-ways>*{grid-area:auto;align-self:auto;margin:0}
+${at} .as-ways__title{display:block;margin-bottom:-8px;color:var(--muted);font-size:13px;font-weight:400;letter-spacing:.03em}
+${at} .as-ways>.as-names{display:flex;flex-direction:column;gap:2px;margin-inline:-10px}
+${at} .as-names .as-credit{grid-template:auto auto/18px minmax(0,1fr) auto;gap:0 10px;align-items:baseline;padding:7px 10px;color:var(--ink);line-height:1.55}
+${at} .as-names .as-credit:hover{background:var(--nav-hover)}${at} .as-names .as-credit[aria-pressed=true]{background:var(--nav-active)}
+${at} .as-credit__mark{display:grid;align-self:start;margin-top:4px;color:var(--faint)}${at} [aria-pressed=true]>.as-credit__mark{color:var(--green)}.as-credit__mark svg{width:16px;height:16px}
+${at} .as-names .as-name{grid-area:1/2;font-size:15px;font-weight:560;line-height:1.55}${at} .as-names .as-name i{transform:none}
+${at} .as-names .as-credit__small{grid-area:1/3;justify-self:end}${at} .as-credit__why{display:block;grid-area:2/2/auto/-1;color:var(--muted);font-size:13px;text-wrap:pretty}
+${at} .as-ways>.as-shows{margin-top:10px}${at} .as-shown{gap:14px}${at} .as-shown:not([data-on=true]),${at} .as-shown>figcaption{display:none}${at} .as-sketch{height:180px}`;
+
+/**
  * The Studio's page: one column to talk in, and the tool beside it once there is one. Only the workbench's own tokens, and what is laid out
  * follows the pane's width, not the window's. The seven named motions each stand for something that is really happening: `as-shimmer` it
  * is being made, `as-arrive` a step or a way is there, `as-wiring` it is being tried by QA, `as-wired` the trying is over, `as-click` a press on a way,
@@ -77,15 +91,15 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-lead{font-size:24px;font-weight:500;line-height:1.4;letter-spacing:-.01em;text-wrap:balance}.as-lead+.as-note{margin-top:-10px;font-size:15px;line-height:1.7}
 .as-steps{display:flex;flex-direction:column}
 /* The names at the left, what the one in view looks like at the right, nothing drawn between them. */
-.as-ways{--small:168px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:24px 64px;align-items:center;min-height:min(60vh,540px)}
-.as-names .as-credit{grid-template-columns:var(--small) minmax(0,1fr);column-gap:32px}.as-names .as-buttons{margin:24px 0 0 calc(var(--small) + 32px)}
+.as-ways{--small:168px;display:grid;grid-template:1fr auto auto 1fr/minmax(0,1fr) minmax(0,460px);gap:0 64px;min-height:min(60vh,540px)}
+.as-names{grid-area:2/1}.as-ways>.as-buttons{grid-area:3/1;margin:24px 0 0 calc(var(--small) + 32px)}.as-ways>.as-shows{grid-area:1/2/-1;align-self:center}
+.as-names .as-credit{grid-template-columns:var(--small) minmax(0,1fr);column-gap:32px}.as-ways__title,.as-credit__mark,.as-credit__why{display:none}
 .as-shows{display:grid}.as-shown{grid-area:1/1;display:flex;flex-direction:column;gap:14px;margin:0;opacity:0;filter:blur(4px);visibility:hidden;transition:opacity var(--dur-arrive) var(--ease-quint),filter var(--dur-arrive) var(--ease-quint),visibility var(--dur-arrive)}.as-shown[data-on=true]{opacity:1;filter:none;visibility:visible}
 .as-shown figcaption{color:var(--ink-soft);font-size:14px;line-height:1.7;text-wrap:pretty}
 .as-sketch{display:block;height:280px;border-radius:14px;background:var(--paper);box-shadow:var(--lift-1);overflow:hidden}
 .as-sketch iframe{display:block;width:100%;height:100%;border:0;pointer-events:none}
-/* Beside a tool the conversation is a column: the names stand over what the one in view looks like, not beside it. */
-.as-work[data-beside] .as-ways{grid-template-columns:minmax(0,1fr);min-height:0}.as-work[data-beside] .as-names .as-credit{grid-template-columns:minmax(0,1fr);row-gap:1px}.as-work[data-beside] .as-names .as-credit__small{justify-self:start;text-align:start}
-.as-work[data-beside] .as-names .as-name{font-size:20px}.as-work[data-beside] .as-names .as-buttons{margin-inline-start:0}.as-work[data-beside] .as-sketch{height:220px}
+${waysInColumn(".as-work[data-beside]")}
+.as-work[data-beside] .as-talk{padding-top:24px}
 /* What it is, small, at the left of what there is to say of it. */
 .as-row>h2{display:flex;align-items:baseline;justify-content:space-between;gap:9px;margin-bottom:6px;color:var(--muted);font-size:13px;font-weight:400;letter-spacing:.03em}
 .as-work[data-stage=pick]:not([data-beside]) :is(.as-thread,.as-panel){--small:168px}
@@ -141,9 +155,9 @@ export const AGENT_STUDIO_STYLES = String.raw`
 @keyframes as-wiring{50%{opacity:.45}}
 .as-arrive{animation:as-arrive .42s ease both}.as-rise{animation:as-rise .32s ease both}
 @container studio (max-width:760px){
-.as-start{--axis:minmax(0,1fr);padding-inline:18px}.as-start>:is(h1,.as-note){grid-column:1}.as-start h1{font-size:27px}.as-settings{padding-inline:16px}.as-start .as-credit,.as-names .as-credit{grid-template-columns:minmax(0,1fr);row-gap:1px}.as-credit__small{justify-self:start;text-align:start}.as-name{font-size:20px}.as-drafts h2,.as-names .as-buttons{margin-inline-start:0}
+.as-start{--axis:minmax(0,1fr);padding-inline:18px}.as-start>:is(h1,.as-note){grid-column:1}.as-start h1{font-size:27px}.as-settings{padding-inline:16px}.as-start .as-credit{grid-template-columns:minmax(0,1fr);row-gap:1px}.as-credit__small{justify-self:start;text-align:start}.as-name{font-size:20px}.as-drafts h2{margin-inline-start:0}
 .as-pair{grid-template-columns:18px minmax(0,1fr);gap:1px 6px}.as-pair .as-was{grid-column:1/-1;font-size:13px}.as-pair--head{display:none}
-.as-ways{grid-template-columns:minmax(0,1fr);min-height:0}.as-sketch{height:220px}
+${waysInColumn(".as-work")}
 .as-work[data-stage=pick]:not([data-beside]) .as-row{display:block}.as-work[data-stage=pick]:not([data-beside]) .as-row>h2{justify-content:flex-start;margin-bottom:6px;text-align:start}.as-work[data-stage=pick]:not([data-beside]) :is(.as-thread>*,.as-panel>:not(.as-row,[data-sheet])){margin-inline-start:0}
 .as-lead,.as-work[data-stage=make] .as-head>.as-now{font-size:21px}
 .as-work[data-beside]{grid-template-columns:minmax(0,1fr)}.as-work>.as-sash{display:none}

@@ -118,7 +118,7 @@ test("S-plugin-trial a better version from the same source takes its place and t
     assert.equal(h.record().package_digest, second.package_digest, `${kind}: nothing was replaced`);
   }
   // What the sheet would name beside those: compared by the two declarations alone.
-  const plain = h.version("3").payload as never as { manifest: PluginManifest }, installed = plain.manifest ?? JSON.parse(h.version("3").payload as string).manifest as PluginManifest, card = { provider_id: "system.memory", category_id: "names", reason: "Yours" };
+  const installed = h.version("3").payload.manifest, card = { provider_id: "system.memory", category_id: "names", reason: "Yours" };
   const asks = (change: object, view: object = {}) => trialAdditions(installed, { ...installed, ...change } as PluginManifest, view as never).map(({ kind, id }) => `${kind} ${id}`);
   const goesBy = (...cards: string[]) => ({ prompts: [{ prompt_id: "write", memory_cards: cards.map(card_id => ({ ...card, card_id })) }] });
   assert.deepEqual(asks({}), []);

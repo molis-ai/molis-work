@@ -14,7 +14,7 @@ export function drawSketches(root: HTMLElement, plan: StudioPlan | null): void {
     frame.setAttribute("sandbox", "");
     frame.tabIndex = -1;
     frame.setAttribute("aria-hidden", "true");
-    frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>:root{${TOKENS.map(name => `${name}:${own.getPropertyValue(name)}`).join(";")}}html{overflow:hidden}body{margin:0;padding:14px;color:var(--ink);background:var(--paper);font:12px/1.5 var(--font)}*{box-sizing:border-box}</style>${sketch}`;
+    frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>:root{${TOKENS.map(name => `${name}:${own.getPropertyValue(name)}`).join(";")}}html{overflow:hidden}body{display:flex;flex-direction:column;justify-content:safe center;min-height:100vh;margin:0;padding:14px;color:var(--ink);background:var(--paper);font:12px/1.5 var(--font)}*{box-sizing:border-box}</style><div>${sketch}</div>`;
     place.append(frame);
   }
 }

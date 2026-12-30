@@ -648,6 +648,8 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   new StudioPlans(homeDirectory).save(draft.build_uuid, { steps: [{ now: "Write it down", then: "It is kept", who: "plugin" }], options: [{ title: "A list", why: "Newest first" }, { title: "A board", why: "By state" }], pages: [], rules: [], uses: [] });
   await browser.reloadPage();
   await studioFrame.waitFor("document.querySelector('[data-studio-work]')?.dataset.stage === 'pick' && document.querySelector('[data-act=try]')?.checkVisibility()", WAIT_MS);
+  assert.deepEqual(await studioFrame.evaluate("[...document.querySelectorAll('[data-act=pick]')].map(one => [one.querySelector('.as-name').getAttribute('aria-label') ?? one.querySelector('.as-name').textContent, one.getAttribute('aria-pressed'), ...['mark', 'why'].map(part => one.querySelector(`.as-credit__${part}`).checkVisibility())])"),
+    [["A list", "true", true, true], ["A board", "false", true, true]], "beside a tool the ways are a list to choose from: which is chosen and why each, in sight");
   await studioFrame.click("[data-act=draw]");
   await studioFrame.waitFor("Boolean(document.querySelector('.as-pad svg')?.getAttribute('viewBox'))", WAIT_MS);
   assert.ok(await studioFrame.evaluate<boolean>("(() => { const sheet = document.querySelector('.as-pad svg'), [, , width, height] = sheet.getAttribute('viewBox').split(' ').map(Number); return width > 300 && Math.abs(width / height - sheet.clientWidth / sheet.clientHeight) < .02; })()"), "a circle that is drawn is a circle in the picture");

@@ -103,8 +103,11 @@ function studioPage(host: StudioHost): void {
     // What was missing may have been connected in the settings meanwhile.
     if (one.usesFor !== usesFor || !working(one.facts, one.following.live) && one.facts.uses?.uses.some(missing)) {
       one.usesFor = usesFor;
-      void call<StudioUses>("uses.read", { build_uuid }).then(uses => { if (isOpen(one) && one.usesFor === usesFor && one.facts) { one.facts = { ...one.facts, uses }; paint(one); } },
+      const uses = call<StudioUses>("uses.read", { build_uuid }).then(uses => { if (isOpen(one) && one.usesFor === usesFor && one.facts) { one.facts = { ...one.facts, uses }; paint(one); } },
         error => { if (isOpen(one)) { one.usesFor = ""; failed(error, t("plugin-builder.page.failed.read")); } });
+      // Whether there is a tool to put beside the ways hangs on it: drawn before it is known, the page would be laid out twice in front of the person.
+      if (one.facts.uses === null && builds.length && stageOf(one.facts, one.following.live) === "pick") await uses;
+      if (!isOpen(one)) return;
     }
     one.qa = working(one.facts, one.following.live) && builds.length ? (await call<{ view_url: string | null }>("qa.watch", { build_uuid })).view_url : null;
   }

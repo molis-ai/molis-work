@@ -55,13 +55,16 @@ const stepsView = (plan: StudioPlan, fold = false): string => !plan.steps.length
 /** The way that is in view, which is the one that is built: the person's own, or the assistant's until they look at another. */
 export const wayInView = (plan: StudioPlan, { option }: Picking) => plan.options.find(({ id }) => id === option) ?? plan.options[0]!;
 
-/** The ways to have it done: their names, and of the one in view what it looks like and why. */
+/**
+ * The ways to have it done, and what the one in view looks like. With the page to itself its names are what the screen is about; in a column,
+ * beside a tool or on a phone, the same presses are a list to choose from, each with its mark and why (`workbench.ts`).
+ */
 function waysView(plan: StudioPlan, { picking, busy }: PanelState, built: boolean): string {
   const shown = wayInView(plan, picking).id;
-  return `<div class="as-ways" ${key("ways")}><div class="as-names">${plan.options.map(({ id, title }, index) =>
-    `<button type="button" class="as-credit" ${key(`option:${id}`)} data-act="pick" data-value="${esc(id)}" aria-pressed="${id === shown}" aria-label="${esc(title)}" style="--d:${index}"><span class="as-credit__small">${index ? "" : esc(t("plugin-builder.page.pick.first"))}</span><span class="as-name">${named(title)}</span></button>`).join("")}`
-    + `<div class="as-buttons">${press("begin", t("plugin-builder.page.pick.begin"), { variant: "primary", size: "md", loading: busy === "begin" })}${built ? press("try", t("plugin-builder.page.halted.try"), { variant: "secondary", size: "md", loading: busy === "try" }) : ""}</div></div>`
-    + `<div class="as-shows">${plan.options.map(({ id, why, sketch }) => `<figure class="as-shown" ${key(`shown:${id}`)} data-on="${id === shown}" aria-hidden="${id !== shown}">${sketch ? `<span class="as-sketch" data-sketch="${esc(id)}"></span>` : ""}<figcaption>${esc(why)}</figcaption></figure>`).join("")}</div></div>`;
+  return `<div class="as-ways" ${key("ways")}><h2 class="as-ways__title">${esc(t("plugin-builder.page.pick.title"))}</h2><div class="as-names" role="group" aria-label="${esc(t("plugin-builder.page.pick.title"))}">${plan.options.map(({ id, title, why }, index) =>
+    `<button type="button" class="as-credit" ${key(`option:${id}`)} data-act="pick" data-value="${esc(id)}" aria-pressed="${id === shown}" aria-label="${esc(`${title} · ${why}`)}" style="--d:${index}"><span class="as-credit__mark">${glyph(id === shown ? "check" : "circle")}</span><span class="as-credit__small">${index ? "" : esc(t("plugin-builder.page.pick.first"))}</span><span class="as-name">${named(title)}</span><span class="as-credit__why">${esc(why)}</span></button>`).join("")}</div>`
+    + `<div class="as-buttons">${press("begin", t("plugin-builder.page.pick.begin"), { variant: "primary", size: "md", loading: busy === "begin" })}${built ? press("try", t("plugin-builder.page.halted.try"), { variant: "secondary", size: "md", loading: busy === "try" }) : ""}</div>`
+    + `<div class="as-shows">${plan.options.map(({ id, why, sketch }) => `<figure class="as-shown" ${key(`shown:${id}`)} data-on="${id === shown}" aria-hidden="${id !== shown}">${sketch ? `<span class="as-ways__title">${esc(t("plugin-builder.page.pick.sketch"))}</span><span class="as-sketch" data-sketch="${esc(id)}"></span>` : ""}<figcaption>${esc(why)}</figcaption></figure>`).join("")}</div></div>`;
 }
 
 /** The pages it will have. One that is pressed off is left for later, and says so in its place; without any of its own it has the workbench's plain one. */
@@ -203,7 +206,7 @@ function standing(facts: StudioFacts, state: PanelState): string {
   const change = halted && `<div class="as-look" ${key("stopped")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(state.stopped!)}</span><span class="as-buttons">${press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" })}</span></div>`;
   switch (stage) {
     case "talk": return "";
-    case "pick": return busy === "sheet" ? place : (plan && !state.drawing ? waysView(plan, state, doesSomething(facts)) : "") + place + `<div data-pad ${key("pad")}></div>` + now;
+    case "pick": return busy === "sheet" ? place : (plan && !state.drawing ? (doesSomething(facts) ? lead(t("plugin-builder.page.pick.built"), t("plugin-builder.page.pick.built.note")) : "") + waysView(plan, state, doesSomething(facts)) : "") + place + `<div data-pad ${key("pad")}></div>` + now;
     case "make": return state.working ? nowView(state.now, t("plugin-builder.page.now.meanwhile")) : "";
     case "halted": return lead(t("plugin-builder.page.halted.title"), t("plugin-builder.page.halted.note")) + halted + place + (busy === "sheet" ? "" : buttons(press("go-on", t("plugin-builder.page.go-on"), { variant: "primary", size: "md", loading: busy === "go-on" }),
       facts.builds.length ? press("try", t("plugin-builder.page.halted.try"), { variant: "secondary", size: "md", loading: busy === "try" }) : ""));

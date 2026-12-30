@@ -1,4 +1,5 @@
 import "./fixtures/host-provisions.js";
+import { useOfflineModelAccount } from "./fixtures/managed-model-account.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -511,7 +512,11 @@ test("prompts + models + connectors non-secret writes log to ActionCallLog while
   assert.equal(serializedStatus.includes("https://api.example.com"), false, "models.status.read must never leak provider base_url");
 
   // Non-secret model mutations route via ActionService.
-  assert.equal((await srv.request("/api/settings/models/managed", { method: "POST", body: { active_track: "byok" } })).status, 200);
+  const setTrack = () => srv.request("/api/settings/models/managed", { method: "POST", body: { active_track: "byok" } });
+  const signedOut = await setTrack();
+  assert.deepEqual([signedOut.status, signedOut.body.code], [403, "actions.forbidden"]);
+  useOfflineModelAccount(t, home);
+  assert.equal((await setTrack()).status, 200);
   const priceChoices = await srv.request<Array<{ provider_id: string; model_id: string; protocol: string; updated_at: string }>>("/api/settings/models?prices=1");
   assert.equal(priceChoices.status, 200);
   const [priceChoice] = priceChoices.body;

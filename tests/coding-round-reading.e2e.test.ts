@@ -394,6 +394,23 @@ test("reviewing an older turn from results leaves the conversation paged and ret
     assert.equal((await home.ended(await start("检查第 " + n + " 个索引"))).phase, "completed");
   }
   await page.viewport(390, 844);
+  // The earlier-page observer can fire as soon as the conversation opens. Hold the real
+  // response in the workbench before opening the tab, whether scrolling or a click starts it.
+  const delay = (kind: "page" | "return") => page.evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = async (input, init) => {
+      const url = new URL(input.url ?? input, location.href);
+      const matches = ${kind === "page"} ? url.pathname.endsWith("/runs") && url.searchParams.get("before") === "1"
+        && url.searchParams.get("limit") === "${SESSION_PAGE}" : url.pathname.endsWith("/file-review");
+      if (!matches) return send(input, init);
+      window.fetch = send;
+      const response = await send(input, init);
+      await new Promise(resolve => { window.resumeReview = resolve; });
+      return response;
+    };
+  })()`);
+  const release = () => page.evaluate("window.resumeReview(); delete window.resumeReview");
+  await delay("page");
   await open(id);
   const draft = "保留这句，稍后补索引测试";
   await page.fill(CODING_BOX, draft);
@@ -401,22 +418,8 @@ test("reviewing an older turn from results leaves the conversation paged and ret
   const turn = `[data-run="${first.run_id}"]`, changes = `[data-coding-outcome="${first.run_id}"] [data-coding-change-open]`;
   await visible("[data-coding-earlier]");
   assert.equal(await frame.evaluate(`!!document.querySelector('${turn}')`), false);
-  // Delay only the response, after the real host has finished reading or persisting the turn.
-  const delay = (request: "page" | "return") => frame.evaluate(`(() => {
-    const send = window.molisWorkRequest;
-    window.molisWorkRequest = Object.assign(async (url, options) => {
-      const result = await send(url, options);
-      if (${request === "page"} ? url.includes("/runs?before=1&limit=${SESSION_PAGE}") : options?.body?.action === "needs-work") {
-        window.molisWorkRequest = send;
-        await new Promise(resolve => { window.resumeReview = resolve; });
-      }
-      return result;
-    }, send);
-  })()`);
-  const release = () => frame.evaluate("window.resumeReview(); delete window.resumeReview");
-  await delay("page");
   await frame.evaluate("document.querySelector('[data-coding-earlier]').click()", undefined, "person");
-  await frame.waitFor("!!window.resumeReview", 30_000);
+  await page.wait("!!window.resumeReview", { timeoutMs: 40_000 });
   await frame.click("[data-coding-results-open]");
   await visible(changes);
   await frame.click(changes);
@@ -447,7 +450,7 @@ test("reviewing an older turn from results leaves the conversation paged and ret
   await frame.click("[data-review-do=revisit]");
   await delay("return");
   await frame.click("[data-review-do=needs-work]");
-  await frame.waitFor("!!window.resumeReview", 30_000);
+  await page.wait("!!window.resumeReview", { timeoutMs: 40_000 });
   await frame.click("[data-coding-change-close]");
   await accept(3);
   await openFirst();

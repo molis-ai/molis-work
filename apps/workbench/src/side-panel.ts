@@ -237,7 +237,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-pages-key[aria-expanded=true]>svg{rotate:180deg}
 .side-browser-pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,130px),1fr));align-content:start;gap:16px 14px;flex:1;min-height:0;overflow:auto;padding:8px 14px 22px}
 .side-browser-pages[hidden]{display:none}
-.side-browser-page{display:grid;align-content:start;min-width:0;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer;outline:none;animation:side-browser-look var(--dur-move) var(--ease-quint) both;animation-delay:calc(var(--n)*22ms)}
+.side-browser-page{--n:0;display:grid;align-content:start;min-width:0;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer;outline:none;animation:side-browser-look var(--dur-move) var(--ease-quint) both;animation-delay:calc(var(--n)*22ms)}
 .side-browser-page__look{display:block;aspect-ratio:16/10;margin-bottom:7px;overflow:hidden;border-radius:10px;background:var(--wash,var(--nav-hover));box-shadow:0 0 0 1px var(--line),var(--lift-1);transition:box-shadow var(--dur-hover) var(--ease-quint)}
 .side-browser-page__look img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
 .side-browser-page__look img[hidden]{display:none}

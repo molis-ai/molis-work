@@ -374,7 +374,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
     if (!caller.person && !bound.length) return [];
     // An AI's read is always the store's task read, which each memory's spaces narrow; its management read is narrowed by nothing.
     const reader: MemoryCaller = caller.person ? caller : also.deciding ? { ...caller, spaces: bound, purpose: "management", screened: true } : { ...caller, spaces: bound, purpose: "task" };
-    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access(caller), stands = ports.patternBasis.stands(caller.actor_id);
+    const entries = await ports.backend.withCaller(reader).list(), forgetting = ports.forgetting.readPhase(), access = ports.cards.access({ ...caller, spaces: bound }), stands = ports.patternBasis.stands(caller.actor_id);
     const result = entries.flatMap(entry => {
       if (forgetting.hidden("memory", entry.memory_id) && !((also.leaving || caller.leaving === entry.memory_id) && forgetting.leaving(entry.memory_id)) || isMergedAway(entry) && !also.merged) return [];
       if (!belongsToMemorySession(caller, entry.meta) && !(also.anySession && !entry.meta.session_ref && entry.meta.classification?.lifecycle !== "session")) return [];

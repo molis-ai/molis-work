@@ -11,7 +11,7 @@ import type {
   MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
+import { type CardReader, createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
 import { createMemoryConversations, type MemoryConversationsApi, type MemoryConversationState } from "./conversations.js";
 import { lastKnownOf, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork, memoryNamesSince } from "./facts.js";
@@ -21,6 +21,7 @@ import { accountsOf, type MatterRound } from "./matters.js";
 import { createNightlyCalls, type MemoryNightlyApi } from "./nightly.js";
 import { createPatternBasis, patternsOn, type PatternBasisApi } from "./pattern-basis.js";
 import { createMemoryPatterns } from "./patterns.js";
+import { withoutPattern } from "./policy.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
@@ -116,7 +117,7 @@ export class MemoryService {
     this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date(), ports.answersTo);
     this.nightly = createNightlyCalls(ports.ledger, now, ports.timeZone);
     this.patternBasis = createPatternBasis(ports.ledger, now);
-    this.filing = createMemoryCards({ ledger: ports.ledger, backend: ports.backend, ...(ports.cards ? { cards: ports.cards } : {}), now, newId, rests: actorId => this.patternBasis.rests(actorId) });
+    this.filing = createMemoryCards({ ledger: ports.ledger, backend: ports.backend, ...(ports.cards ? { cards: ports.cards } : {}), now, newId, rests: actorId => this.patternBasis.rests(actorId), bindable: caller => this.bindableSpaces(caller) });
     const cards = this.filing;
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn,
       cardEverywhere: (actor_id, cardId) => cards.chosen({ actor_id, project_id: null, consumer: "ui", person: true }, cardId)?.everywhere === true });
@@ -127,7 +128,7 @@ export class MemoryService {
       timeZone: ports.timeZone, locale: ports.locale, limits: ports.managementPages, sourceSession: ports.sourceSession,
       importEntry: (caller, spaces, item, origin) => this.writes.commit(caller, { spaces, character: item.character ?? null, text: item.text, kind: item.kind, applies: item.applies,
         expires_at: item.expires_at, source: "imported", ...(item.source === "auto" ? { noted: true as const } : {}), basis: item.basis, evidence: [], approved_by: null, origin,
-        retainedMeta: { classification: item.classification, session_ref: item.session_ref, namespace: item.namespace } }),
+        retainedMeta: { classification: withoutPattern(item.classification), session_ref: item.session_ref, namespace: item.namespace } }),
       clear: createSpaceClear({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, forgetting: this.forgetting, now, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, recordKept }),
       recordClear,
       countPending: async (caller, spaces) => (await this.candidateFacts.list(caller, spaces ? { spaces } : {})).length,
@@ -141,7 +142,7 @@ export class MemoryService {
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });
-    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, propose: (caller, input) => this.candidateFacts.propose(caller, input), now });
+    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, propose: (caller, input) => this.candidateFacts.propose(caller, input), stands: actorId => this.patternBasis.stands(actorId), now });
     this.maintenance = createMemoryUpkeep({
       backend: ports.backend, ledger: ports.ledger, operations: this.operations, promotions: this.promotions,
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
@@ -230,7 +231,7 @@ export class MemoryService {
       return there && !phase.isForgotten("memory", id) && usedIn(used, spaces) && readableBy(reader, { kind, spaces: used, plugin_id: null }, access(id))
         && !((switched?.kind === "disabled" && switched.by !== "assistant") || switched?.kind === "auto_disabled") && (!character_id || character_id === reader.character?.id);
     };
-    if (!spaces.every(space => bindable.includes(space)) || !memoryIds.every(id => stands(id) && (this.patternBasis.standsOn(reader.actor_id, id) ?? []).every(stands)))
+    if (!spaces.every(space => bindable.includes(space)) || !memoryIds.every(id => stands(id) && this.patternBasis.needs(reader.actor_id, id).every(stands)))
       throw memoryErrors.forbidden("A memory this round looked up was taken back", { key: "common.error.forbidden" });
   }
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
@@ -321,6 +322,7 @@ export class MemoryService {
     if (!this.conversations.keeps(caller)) return { outcome: "refused", incognito: true, reason: tryUiText("workbench.memory.error.incognito") ?? "This conversation is incognito: nothing said in it is kept",
       applies_text: "", memory: null, candidate: null, change_id: null };
     const result = await this.writes.write(caller, request, options);
+    this.patternWorded(caller, result.memory);
     return result.memory ? { ...result, memory: this.scopeCommands.shown(caller, result.memory) } : result;
   }
   async offer(caller: MemoryCaller, input: { text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string; evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult> { this.assertKept(caller); return this.writes.offer(caller, input); }
@@ -347,8 +349,11 @@ export class MemoryService {
       throw error;
     });
     let { memory } = result;
-    if (caller.person && memory && (request.action === "update" || request.action === "restore" || request.action === "enable" && memory.pattern)) {
-      this.patternChanged(caller, memory, request.action === "enable");
+    this.patternWorded(caller, memory);
+    if (memory?.pattern && request.action === "restore") this.patternBasis.restored(caller.actor_id, memory.memory_id);
+    // The person has it in use as it is, or where they say.
+    if (memory?.pattern && caller.person && (request.action === "enable" || request.action === "spaces")) {
+      this.patternBasis.accept(caller.actor_id, memory.memory_id, request.action === "enable" ? "use" : "places");
       if (request.action === "enable") memory = { ...memory, state: "active", state_reason: null };
     }
     // Put away, what tells it is too.
@@ -368,29 +373,33 @@ export class MemoryService {
     const entries = located.filter(one => caller.person || one.meta.state === "active").map(one => one.entry), { accounts } = accountsOf(ledger, actor_id, [memory_id], entries);
     return [...accounts, ...sums ? patternsOn(this.patternBasis, actor_id, [memory_id, ...accounts], entries).patterns : []];
   }
-  /** The person's words stand by themselves, and so does what they have in use as it is. */
-  private patternChanged({ actor_id }: MemoryCaller, { memory_id, source }: Pick<MemoryItem, "memory_id" | "source">, enabled = false): void {
-    if (enabled) this.patternBasis.keepOn(actor_id, memory_id);
-    if (this.patternBasis.of(actor_id, memory_id)) this.patternBasis.worded(actor_id, memory_id, source === "auto" || source === "accepted");
+  /** Whose words a pattern is in, told after every change to one: the person's stand by themselves. */
+  private patternWorded({ actor_id }: MemoryCaller, memory: Pick<MemoryItem, "memory_id" | "source"> | null | undefined): void {
+    if (memory && this.patternBasis.of(actor_id, memory.memory_id)) this.patternBasis.worded(actor_id, memory.memory_id, memory.source === "auto" || memory.source === "accepted");
   }
 
   forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> { return this.soon.forget(caller, memoryIds); }
   takeBack(caller: MemoryCaller, forgetId: string): { memory_ids: string[] } {
-    const back = this.soon.takeBack(caller, forgetId);
-    for (const id of back.memory_ids) this.patternBasis.takenBack(caller.actor_id, id);
-    return back;
+    return this.soon.takeBack(caller, forgetId);
   }
 
   candidates(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string } = {}): Promise<MemoryCandidate[]> { return this.candidateFacts.list(caller, filter); }
   async propose(caller: MemoryCaller, input: ProposalInput, options: ProposalOptions = {}): Promise<MemoryCandidate> { this.assertKept(caller); return this.candidateFacts.propose(caller, input, options); }
-  accept(caller: MemoryCaller, candidateId: string, input: { text?: string; expected_version?: number } = {}): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }> { return this.candidateFacts.accept(caller, candidateId, input); }
+  async accept(caller: MemoryCaller, candidateId: string, input: { text?: string; expected_version?: number } = {}): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }> {
+    const accepted = await this.candidateFacts.accept(caller, candidateId, input);
+    this.patternWorded(caller, accepted.memory);
+    return accepted;
+  }
   discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }> { return this.candidateFacts.discard(caller, candidateId, expectedVersion); }
 
   changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
   async undo(caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> {
     const undone = await this.writes.undo(caller, changeId), id = undone.change.memory_id;
     // Undone, it may be in the AI's words again, or in the person's.
-    if (id && this.patternBasis.of(caller.actor_id, id)) for (const { entry, meta } of await this.scopeCommands.located({ ...caller, project_id: null }, { deciding: true })) if (entry.memory_id === id) this.patternChanged(caller, { memory_id: id, source: meta.source });
+    if (id && this.patternBasis.of(caller.actor_id, id)) for (const { entry, meta } of await this.scopeCommands.located({ ...caller, project_id: null }, { deciding: true })) if (entry.memory_id === id) {
+      this.patternWorded(caller, { memory_id: id, source: meta.source });
+      this.patternBasis.restored(caller.actor_id, id);
+    }
     return undone;
   }
 
@@ -427,7 +436,7 @@ export class MemoryService {
 
   cards(caller: MemoryCaller): MemoryCategory[] { personOnly(caller, "Only the person sees every category of memories"); return this.filing.view(caller); }
   /** 谁会翻: how far the cards of each memory let this reader at it, asked before an AI is handed one, and whether any card is open to it in full. */
-  cardsFor(caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin">): { access(memoryId: string): MemoryCardAccess; inFull: boolean } {
+  cardsFor(caller: CardReader): { access(memoryId: string): MemoryCardAccess; inFull: boolean } {
     return { access: this.filing.access(caller), inFull: this.filing.inFull(caller) };
   }
   /** Puts memories on a card or takes them off only where the person's page reaches them. */

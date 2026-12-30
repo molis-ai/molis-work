@@ -7,7 +7,7 @@ import { memoryNamesSince } from "./facts.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { MemoryScopeCommandsApi } from "./scope-commands.js";
 import { spaceOf } from "./spaces.js";
-import { isErrorCode, type MemoryCaller } from "./support.js";
+import { isErrorCode, type MemoryBackendEntry, type MemoryCaller } from "./support.js";
 import { readTask, saveTask } from "./tasks.js";
 import { looksLikeInstruction } from "./text.js";
 
@@ -48,6 +48,8 @@ const settled = (error: unknown): boolean => isErrorCode(error, "memory.invalid"
 export function createMemoryRenames(ports: {
   ledger: MemoryLedgerPort; preferences: MemoryPreferencesApi; scopes: Pick<MemoryScopeCommandsApi, "located">; cards: MemoryCardsApi;
   propose: MemoryCandidatesApi["propose"]; now(): Date;
+  /** A pattern that is out of use with what it rests on is told of to no model. */
+  stands(actorId: string): (entry: MemoryBackendEntry) => boolean;
 }) {
   const { ledger } = ports, given = (actorId: string, thing: NamedThing) => ledger.nameOf(actorId, thing, memoryNamesSince(ports.now()))?.name;
   const forget = (actorId: string, thing: NamedThing) => ledger.dropPrefsNote(actorId, RENAMED, thingKey(thing));
@@ -65,7 +67,7 @@ export function createMemoryRenames(ports: {
     const on = () => ports.preferences.tidiesIn(actor_id, [space]) && ports.preferences.prefsIn(actor_id, space).learn_from_ui && ports.preferences.formAllowed(actor_id, space);
     const id = JSON.stringify({ spaces: [space], renames: group }), fingerprint = all.map(({ key, one }) => `${key}:${one.now}`).sort().join("|");
     if (all.length < RENAMES_ASK || !on() || readTask(ledger, "tidy", actor_id, id)?.fingerprint === fingerprint || !await alive([space])) return true;
-    const kept = (await ports.scopes.located(there)).filter(one => one.meta.state === "active" && (one.meta.kind === "preference" || one.meta.kind === "convention") && one.meta.spaces.some(place => place === space || place === "*"))
+    const stands = ports.stands(actor_id), kept = (await ports.scopes.located(there)).filter(one => one.meta.state === "active" && stands(one.entry) && (one.meta.kind === "preference" || one.meta.kind === "convention") && one.meta.spaces.some(place => place === space || place === "*"))
       .sort((a, b) => b.entry.updated_at_ms - a.entry.updated_at_ms).slice(0, SHOWN_KEPT).map(one => one.entry.text);
     const shown = new Map(all.map((one, index) => [`r${index}`, one])), told = await ask({ renames: [...shown].map(([short, { one }]) => ({ id: short, was: one.was, now: one.now })), kept }, project_id);
     if (told === undefined) return false;

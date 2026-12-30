@@ -54,7 +54,7 @@ interface Shown { asked: PatternsAsked; memory: Map<string, LocatedMemory>; patt
 
 function shownTo(group: readonly LocatedMemory[], patterns: readonly LocatedMemory[], input: {
   cards: readonly MemoryCardPlace[]; categories: readonly { category_id: string; name: string; keeps: string }[];
-  cardOf(id: string): string | undefined; worksOf(one: LocatedMemory): readonly string[]; basisOf(id: string): readonly string[]; changed(id: string): boolean;
+  cardOf(id: string): string | undefined; worksOf(one: LocatedMemory): readonly string[]; basisOf(id: string): readonly string[]; changed: ReadonlySet<string>;
 }): Shown {
   const memory = new Map(group.map((one, index) => [`m${index}`, one])), id = new Map([...memory].map(([short, one]) => [one.entry.memory_id, short]));
   const card = new Map(input.cards.map((one, index) => [`c${index}`, one.card_id])), cardId = new Map([...card].map(([short, one]) => [one, short]));
@@ -62,7 +62,7 @@ function shownTo(group: readonly LocatedMemory[], patterns: readonly LocatedMemo
   const work = (one: LocatedMemory) => { const first = input.worksOf(one)[0]!; if (!works.includes(first)) works.push(first); return `w${works.indexOf(first)}`; };
   return { memory, pattern, card, category, asked: {
     memories: [...memory].map(([short, one]) => { const said = inTheirWords(one), on = cardId.get(input.cardOf(one.entry.memory_id) ?? ""); return { id: short, kind: one.meta.kind, text: one.entry.text, ...(one.meta.updated_at ? { noted_on: one.meta.updated_at.slice(0, 10) } : {}), ...(one.meta.applies.task ? { when: one.meta.applies.task } : {}), ...(passing(one) ? { limited: true as const } : {}), ...(said.length ? { said } : {}), work: work(one), ...(on ? { card: on } : {}) }; }),
-    ...(pattern.size ? { patterns: [...pattern].map(([short, one]) => ({ id: short, rests_on: input.basisOf(one.entry.memory_id).flatMap(basis => id.get(basis) ?? []), ...(input.changed(one.entry.memory_id) ? { changed: true as const } : {}) })) } : {}),
+    ...(pattern.size ? { patterns: [...pattern].map(([short, one]) => ({ id: short, rests_on: input.basisOf(one.entry.memory_id).flatMap(basis => id.get(basis) ?? []), ...(input.changed.has(one.entry.memory_id) ? { changed: true as const } : {}) })) } : {}),
     cards: input.cards.map((one, index) => ({ id: `c${index}`, category: one.category, name: one.name, keeps: one.keeps })),
     categories: input.categories.map((one, index) => ({ id: `k${index}`, name: one.name, keeps: one.keeps })),
   } };
@@ -107,6 +107,7 @@ export function createMemoryPatterns(ports: {
     const { caller } = run, actorId = caller.actor_id, backend = ports.backend.withCaller(caller), at = ports.now().toISOString(), text = told.text.trim(), operation_id = `pattern:${ports.newId()}`;
     const meta = metaOf(run, on, told.kind, told.check_first === true, was?.entry.meta);
     await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
+    if (was) basis.expect(actorId, was.entry.memory_id, on.map(one => one.entry.memory_id));
     const entry: MemoryBackendEntry = was ? await backend.update({ memory_id: was.entry.memory_id, expected_version: was.entry.version, operation_id, ...optSignal(caller.signal), change: { text, meta } })
       : await backend.write({ text, origin: tryUiText("workbench.memory.pattern.origin") ?? "Summed up from several memories", tags: ["auto", told.kind], meta, operation_id, ...optSignal(caller.signal) });
     ledger.transaction(() => {
@@ -118,11 +119,28 @@ export function createMemoryPatterns(ports: {
     });
   };
 
+  /** Those the night may write anew of which something they rest on has other words by now, or lost some. */
+  const reworded = async ({ caller, located }: PatternsRun, patterns: readonly LocatedMemory[]): Promise<ReadonlySet<string>> => {
+    const now = new Map(located.map(one => [one.entry.memory_id, one.entry])), then = new Map<string, Map<number, string>>(), found = new Set<string>();
+    for (const { entry, meta } of patterns) {
+      if (meta.source !== "auto" || isAlways(entry.meta)) continue;
+      if (basis.outdated(caller.actor_id, entry.memory_id)) { found.add(entry.memory_id); continue; }
+      for (const [memory_id, version] of Object.entries(basis.asOf(caller.actor_id, entry.memory_id))) {
+        const one = now.get(memory_id);
+        if (!one || one.version === version) continue;
+        if (!then.has(memory_id)) then.set(memory_id, new Map((await ports.backend.withCaller(caller).history({ memory_id, ...optSignal(caller.signal) })).revisions.map(item => [item.version, item.text])));
+        if (then.get(memory_id)!.get(version) !== one.text) { found.add(entry.memory_id); break; }
+      }
+    }
+    return found;
+  };
+
   /** One group: what is on one card, or what is on none. Undefined: the model is asked no more tonight. False: it gave no answer that could be used. */
   const group = async (run: PatternsRun, located: readonly LocatedMemory[], patterns: readonly LocatedMemory[], report: PatternsReport): Promise<boolean | undefined> => {
     const { caller } = run, actorId = caller.actor_id, reader: MemoryCaller = { actor_id: actorId, project_id: caller.project_id, consumer: "assistant" }, onCards = ports.cards.of({ ...caller, person: true });
     const items = run.located.map(one => ({ cards: onCards(one.entry.memory_id) })), places = ports.cards.places(reader, items), categories = ports.cards.categories(reader, items);
-    const shown = shownTo(located, patterns, { cards: places, categories, cardOf: id => onCards(id)[0], basisOf: id => basis.of(actorId, id) ?? [], changed: id => basis.changed(actorId, id, located.map(one => one.entry)), worksOf: one => worksOf(one, ledger.sources(actorId, one.entry.memory_id)) });
+    const changed = await reworded(run, patterns);
+    const shown = shownTo(located, patterns, { cards: places, categories, cardOf: id => onCards(id)[0], basisOf: id => basis.of(actorId, id) ?? [], changed, worksOf: one => worksOf(one, ledger.sources(actorId, one.entry.memory_id)) });
     const told = await run.ask(shown.asked, run.place.spaces);
     caller.signal?.throwIfAborted();
     if (told === undefined) return undefined;
@@ -155,6 +173,7 @@ export function createMemoryPatterns(ports: {
       went.set(card_id, { ...went.get(card_id), [id]: on[0] });
       report.filed += 1;
     }
+    const anew = new Set<string>();
     // Once what they rest on is where it belongs. One that is on a card already, or that the person took off one, stays there.
     const cardsNow = ports.cards.of({ ...caller, person: true });
     for (const one of told.patterns) {
@@ -163,13 +182,14 @@ export function createMemoryPatterns(ports: {
       if (one.of !== undefined && !was || !one.text.trim() || looksLikeInstruction(one.text) || on.length !== new Set(one.rests_on).size || !on.every(there) || was && !there(was) || !enough(actorId, on, itself)) continue;
       // What the person changed, or has given every round, is theirs: nothing rewrites it.
       if (was && (was.meta.source !== "auto" || isAlways(was.entry.meta))) continue;
-      if (was && was.entry.text === one.text.trim()) { basis.set(actorId, was.entry.memory_id, on.map(item => item.entry)); continue; }
+      if (was && was.entry.text === one.text.trim()) { basis.set(actorId, was.entry.memory_id, on.map(item => item.entry)); anew.add(was.entry.memory_id); continue; }
       const placeable = !itself || !cardsNow(itself).length && !placed.has(itself);
       await keep(run, one, on, placeable ? await cardFor(one.card) ?? cardsNow(on[0]!.entry.memory_id)[0] : undefined, was);
+      if (itself) anew.add(itself);
       report.patterns += 1;
     }
     // The model had them before it and did not write them anew: they do not hold any more.
-    if (run.on() && run.keeps()) for (const { entry } of patterns) if (basis.changed(actorId, entry.memory_id, located.map(one => one.entry))) basis.outdate(actorId, entry.memory_id);
+    if (run.on() && run.keeps()) for (const id of changed) if (!anew.has(id)) basis.outdate(actorId, id);
     for (const card_id of fresh) if (!went.has(card_id)) went.set(card_id, {});
     for (const [card_id, from] of went) {
       const memory_ids = Object.keys(from), before = Object.fromEntries(Object.entries(from).filter((entry): entry is [string, string] => !!entry[1])), isNew = fresh.has(card_id) ? { made: true as const } : {};

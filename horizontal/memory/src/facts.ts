@@ -113,11 +113,12 @@ export function fromEntryMeta(input: { memory_id: string; meta: AgentMemoryMeta;
 export const isExpired = (meta: Pick<MemoryMetaRecord, "expires_at">, now: Date): boolean =>
   !!meta.expires_at && Date.parse(meta.expires_at) <= now.getTime();
 
-/** Where a memory is used and whether it is in use, as its log and the expiry beside it have it: for what is decided at once, with no read of the store. `switched`: what last put it out of use or back. */
+/** Where a memory is used and whether it is in use, as its log and the expiry beside it have it: for what is decided at once, with no read of the store. `switched`: what last put it out of use or back. `placed`: since which change it is used where it is. */
 export function lastKnownOf(ledger: Pick<MemoryLedgerPort, "changesOf" | "prefsNote">, actorId: string, id: string, now: Date) {
   const changes = ledger.changesOf(id), expires_at = (ledger.prefsNote(actorId, "memory-expiry", id) as { expires_at?: string | null } | null)?.expires_at ?? null;
   const switched = changes.find(one => one.kind === "disabled" || one.kind === "auto_disabled" || one.kind === "enabled" || one.kind === "resumed"), there = changes[0]?.kind !== "removed" && !isExpired({ expires_at }, now);
-  return { there, in_use: there && switched?.kind !== "disabled" && switched?.kind !== "auto_disabled", switched, spaces: changes[0]?.spaces ?? [],
+  const moved = changes.findIndex(one => !sameSpaces(one.spaces, changes[0]!.spaces)), placed = changes.at(moved < 0 ? -1 : moved - 1)?.change_id;
+  return { there, placed, in_use: there && switched?.kind !== "disabled" && switched?.kind !== "auto_disabled", switched, spaces: changes[0]?.spaces ?? [],
     kind: changes.find(one => one.memory_kind)?.memory_kind, character_id: changes.find(one => one.character_id !== undefined)?.character_id ?? null };
 }
 

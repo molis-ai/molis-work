@@ -2,8 +2,9 @@ import type {
   MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine,
   MemoryCardPlace, MemoryCardRow, MemoryCategory, MemoryItem, MemoryLedgerPort, MemoryPackedCategory, MemoryProposedCard, MemoryUndoPlan,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { lastKnownOf } from "./facts.js";
 import type { PatternBasisApi } from "./pattern-basis.js";
-import { reached, reachesPlugin, type MemoryReaderIdentity } from "./spaces.js";
+import { reached, reachesPlugin, readableBy, usedIn, type MemoryReaderIdentity } from "./spaces.js";
 import { carriesVendorKey, memoryErrors, personOnly, vendorKeyRefused, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 
 /** One guide a plugin or a platform part brings, in the person's language (`shown`), and what it is for in the English the model reads (`model`). An AI calls it by the name the person sees. */
@@ -22,6 +23,8 @@ export interface MemoryCardsPort {
   closed(card: Pick<MemoryCard, "card_id" | "category_id">): boolean;
 }
 
+/** Who asks for a memory, and from which spaces if it is bound to some. */
+export type CardReader = Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id" | "spaces" | "person">;
 const OWN = "own/", PLACED = "placed";
 type Settings = Pick<MemoryCardGuide, "everywhere" | "ai_adds">;
 const START: Settings = { everywhere: false, ai_adds: true };
@@ -36,7 +39,9 @@ interface Standing extends MemoryCard { parent: string | null; said: GuideWords;
  */
 export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string;
   /** What a pattern rests on (`PatternBasisApi.rests`): an AI is let at it only as far as at all of that. */
-  rests?: PatternBasisApi["rests"] }) {
+  rests?: PatternBasisApi["rests"];
+  /** The spaces a reader may use now, for a call that was bound to none. */
+  bindable?(caller: CardReader): readonly string[] }) {
   const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual", closed: () => false };
   /** For the Assistant doing a piece of a plugin's work, as far as it opens to that plugin, and not where it is closed to either. */
   const opens: MemoryCardsPort["opens"] = (card, reader) => { const all = reached(reader).map(one => port.opens(card, one)); return all.includes("none") ? "none" : all.at(-1)!; };
@@ -136,8 +141,8 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       return caller.person ? of : memoryId => of(memoryId).filter(id => opens(there.get(id)!, caller) !== "none");
     },
     /** How far a memory's cards let this reader at it: the most any one of them does. One on no card is as any other. `itself`: without what it rests on. */
-    access: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin" | "person">, itself?: "itself"): ((memoryId: string) => MemoryCardAccess) => {
-      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>(), rests = itself ? undefined : ports.rests?.(caller.actor_id);
+    access: (caller: CardReader, itself?: "itself"): ((memoryId: string) => MemoryCardAccess) => {
+      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>(), rests = itself || caller.person ? undefined : ports.rests?.(caller.actor_id);
       const onCards = (memoryId: string): MemoryCardAccess => {
         const cards = of(memoryId);
         if (!cards.length) return "usual";
@@ -150,7 +155,10 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
         }
         return most;
       };
-      return memoryId => { const on = rests?.(memoryId); return on === false || on?.some(id => onCards(id) === "none") ? "none" : onCards(memoryId); };
+      let bound: readonly string[] | undefined;
+      /** Whether this reader is given what a pattern rests on, too. What the person has it in use without is only not told to whom its card is closed. */
+      const given = (id: string) => { const { spaces, kind } = lastKnownOf(ports.ledger, caller.actor_id, id, ports.now()); return usedIn(spaces, bound ??= caller.spaces ?? ports.bindable?.(caller) ?? []) && readableBy(caller, { kind, spaces, plugin_id: null }, onCards(id)); };
+      return memoryId => { const on = rests?.(memoryId); return on === false || on && (!on.needs.every(given) || on.excused.some(id => onCards(id) === "none")) ? "none" : onCards(memoryId); };
     },
     /** Whether any card is open to this reader in full: a plugin the person let into one. */
     inFull: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin">): boolean =>

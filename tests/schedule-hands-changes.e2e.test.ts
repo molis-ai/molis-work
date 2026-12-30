@@ -94,7 +94,9 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     // An open page does not hear that a run is over, so the person comes back to it.
     await arrive();
     await frame.click("[data-schedule-row]");
-    await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(say("schedule.run.succeeded"))})`, 30_000);
+    // The row is drawn at once from what the list knows; what was answered and who makes the changes are read after that.
+    await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(CHECKED)}) && ${hand} === ${JSON.stringify(say("schedule.hand.to", { plugin: "Coding" }))}`, 30_000);
+    assert.ok((await frame.evaluate<string>("document.querySelector('.sch-runs').textContent")).includes(say("schedule.run.succeeded")));
     await shot("ran");
   } finally { await browser.close(); }
 });

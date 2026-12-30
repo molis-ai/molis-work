@@ -10,7 +10,7 @@ export {
 export { assertPersonDecisionProject, type AssistantPersonDecision, type ExecutorHanded, type PersonActions } from "./assistant-executor.js";
 export { SESSIONS_SURFACE_ID, type HandedSession, type ReadMaterial } from "./assistant-external-sessions.js";
 export { ASSISTANT_DUE_OWNER, AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts, type FollowUpRecords } from "./assistant-followups.js";
-export { HOSTED_STATE, asHanded, hostedPlace, hostedPlaceOf, pressedByPerson, type HoldFolder, type HostedPlace } from "./assistant-hosted.js";
+export { HOSTED_STATE, asHanded, hostedPlace, hostedPlaceOf, nobodyAsked, pressedByPerson, type HoldFolder, type HostedPlace } from "./assistant-hosted.js";
 export { checkDelivery } from "./assistant-inputs.js";
 export {
   ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_LINE_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULES_PROVIDER, ASSISTANT_TASK_TABLE_ACTION,
@@ -26,7 +26,7 @@ export { purgeAssistantWorks, type AssistantProjectLive } from "./assistant-purg
 export { AssistantRelations, identity, type OpenRelationsLedger } from "./assistant-relations.js";
 export {
   assistantActionContext, assistantActionOwners, assistantActionRows, assistantActionScope, assistantContributions,
-  assistantRoundActions, mayBeGiven,
+  assistantRefused, assistantRoundActions, mayBeGiven,
 } from "./assistant-round-actions.js";
 export { assistantSetupMaterial } from "./assistant-round-materials.js";
 export { assistantRunningActions, assistantRunningRegistration } from "./assistant-running.js";

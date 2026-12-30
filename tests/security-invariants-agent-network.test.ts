@@ -141,6 +141,9 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   // Without a sandbox, an unresolvable session (`rootRef: null` or an unknown root) must fail closed rather than allowing an unconstrained spawn.
   assert.throws(() => network.starting({ rootRef: null }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
   assert.throws(() => network.starting({ rootRef: root("root-nowhere") }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
+  // A person's check answers to the conversation it runs for as well; only one they run by hand, outside any, goes by the project's switch alone.
+  for (const rootRef of [root("root-talk"), null]) assert.throws(() => network.starting({ rootRef }, { project: PROJECT, session: "talk" }), { code: "agent.review_not_permitted", text_key: "workbench.agent-network.error.off" });
+  network.starting({ rootRef: null }, { project: PROJECT, session: "" });
   sandboxed = true;
   network.starting({ rootRef: root("root-talk") });
   network.starting({ rootRef: null });

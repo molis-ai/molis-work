@@ -1,6 +1,6 @@
 import { escapeHtml, listArg, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  MATTERS_STYLES, renderAwayFoot, renderAwayGroups, renderAwayScene, renderMatterDay, renderMatterKin, renderMatterList, renderMatterScene, renderMatterStart, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading, renderMatterThings, renderPath, renderPathRail, renderPathStrip, renderSceneChoice,
+  MATTERS_STYLES, renderAwayFoot, renderAwayGroups, renderAwayScene, renderMatterCard, renderMatterCheck, renderMatterDay, renderMatterKin, renderMatterList, renderMatterScene, renderMatterStart, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading, renderMatterThings, renderPath, renderPathRail, renderPathStrip, renderSceneChoice,
   type MatterLinkView, type PathNowView, type PathView,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
 import type { CatalogSay } from "@molis-ai/molis-work-design-board";
@@ -31,11 +31,32 @@ export function renderMattersSection(say: CatalogSay): string {
   const scene = renderMatterScene({ label: "", names: [{ id: "guide", name: guide, mark: t.text("workbench.matters.link-changed", { when: "10:02" }), on: true }, { id: "form", name: form, mark: t.text("workbench.matters.link-changed", { when: "10:20" }), on: false }],
     caption: t.text("workbench.matters.link-title-both"), thing: letter, says: [{ id: "", lines: [t.text("workbench.matters.link-by-talk", { talk: say("workbench.catalog.matters.ask-gate") }), t.text("workbench.matters.link-choose", { name: guide, other: form })] }],
     actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.link-first", { name: guide }) }) + renderSceneChoice("pass", t.text("workbench.matters.link-no-order")) });
+  const words = say("workbench.catalog.matters.differ"), found: PathView = { ...linked, now: { ...linked.now!, link: { id: "r3", suggested: true, words: ["", "", words] } }, next: linked.next.map(one => ({ ...one, link: { id: "r3", suggested: true, words: ["", "", words] } })) };
+  const reads = renderMatterScene({ label: "", names: [{ id: "guide", name: guide, mark: t.text("workbench.matters.read-in", { thing: letter }), on: true }, { id: "form", name: form, mark: t.text("workbench.matters.read-in", { thing: form }), on: false }], caption: t.text("workbench.matters.read-why", { words }),
+    reads: [{ id: "guide", quote: say("workbench.catalog.matters.quote-opens"), mark: "18:30" }, { id: "form", quote: say("workbench.catalog.matters.quote-enters"), mark: "18:00" }], says: [{ id: "", lines: [t.text("workbench.matters.read-goes")] }],
+    actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.link-open", { thing: letter }) }) + renderSceneChoice("pass", t.text("workbench.matters.link-mark-checked")) });
+  const at = (name: string, mark: string, source: string) => ({ name, mark, source }), quoted = (thing: string) => t.text("workbench.matters.read-in", { thing });
+  const cards = renderMatterCard({ order: false, pair: [at(guide, "18:30", quoted(letter)), at(form, "18:00", quoted(form))], actions: renderSceneChoice("page", t.text("workbench.matters.card-page")) + renderSceneChoice("pass", t.text("workbench.matters.link-mark-checked")) })
+    + renderMatterCard({ order: true, pair: [at(guide, t.text("workbench.matters.link-changed", { when: "10:02" }), t.text("workbench.matters.card-talk", { talk: say("workbench.catalog.matters.ask-gate") })), at(form, t.text("workbench.matters.link-wants-mark"), t.text("workbench.matters.card-this-talk"))],
+      settled: { words: t.text("workbench.matters.card-ordered-talk", { first: guide, then: form }), undo: { label: t.text("workbench.mainline.undo"), do: "undo" } } });
+  const again = { do: "check", label: t.text("workbench.matters.check-again") } as const, checks = renderMatterCheck({ state: "idle", words: t.text("workbench.matters.check-about", { n: 4 }), action: { do: "check", label: t.text("workbench.matters.check-run") } })
+    + renderMatterCheck({ state: "going", words: t.text("workbench.matters.check-reading", { at: 2, n: 4 }), name: form, action: { do: "stop", label: t.text("workbench.matters.check-stop") } }) + renderMatterCheck({ state: "done", words: t.text("workbench.matters.check-found", { when: "10:24", n: 4, found: 1 }), action: again });
   const inside = renderMatterThings("form", [{ key: "t1", title: form, plugin: say("workbench.catalog.matters.sources"), gone: false, removable: true }], [], { kin: renderMatterKin({ rows: [{ id: "guide", words: t.text("workbench.matters.waits-for", { name: guide }), kind: t.text("workbench.matters.rel-order-yours"), link: "r2", unlink: "r2" }],
     note: { words: t.text("workbench.matters.rel-off"), action: small(t.text("workbench.matters.rel-turn-on")) } }) });
   const site = say("workbench.catalog.matters.project"), other = say("workbench.catalog.matters.project-other"), kept = { project: other, when: "12-23" };
   const away: PathView = { ...line, earlier: [], settled: [], next: [{ key: "n1", title: say("workbench.catalog.matters.packages"), of: other }, line.next[1]!], ahead: [line.ahead[0]!], idle: [],
     now: { ...now, project: site, canPutOff: false, after: undefined, actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.away-go", { project: site }) }) + renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.matters.next-one") }) } };
+  const overlap = say("workbench.catalog.matters.overlap"), between: MatterLinkView = { id: "r4", suggested: true, words: ["", "", overlap] }, idle = t.text("workbench.matters.not-moving");
+  const across: PathView = { ...line, earlier: [], settled: [], now: undefined, next: [], idle: [], ahead: [{ key: "x1", when: idle, title: guide, of: site, pair: "first", matter_id: "guide", link: between }, { key: "x2", when: idle, title: form, of: other, pair: "later", matter_id: "form", link: between }] };
+  const inProject = (project: string, thing: string) => t.text("workbench.matters.across-in", { project, thing }), acrossOpen = renderMatterScene({ label: "", names: [{ id: "guide", name: guide, mark: inProject(site, letter), on: true }, { id: "form", name: form, mark: inProject(other, form), on: false }], caption: t.text("workbench.matters.across-why", { words: overlap }),
+    reads: [{ id: "guide", quote: say("workbench.catalog.matters.quote-opens"), mark: "18:30" }, { id: "form", quote: say("workbench.catalog.matters.quote-enters"), mark: "18:00" }], says: [{ id: "", lines: [t.text("workbench.matters.across-goes")] }],
+    actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.away-go", { project: site }) }) + renderSceneChoice("pass", t.text("workbench.matters.across-dismiss")) });
+  const acrossCheck = renderMatterCheck({ state: "done", words: t.text("workbench.matters.check-found", { when: "10:24", n: 6, found: 1 }), more: t.text("workbench.matters.across-asleep-then", { projects: t.text("workbench.matters.away-title", { title: other }) }), action: again });
+  const map = say("workbench.catalog.matters.floor-plan"), kit = say("workbench.catalog.matters.equipment"), slot = t.text("workbench.matters.link-together", { thing: SLOT }).split(SLOT), usedWith = (thing: string): MatterLinkView => ({ id: "r5", words: [slot[0] ?? "", thing, slot[1] ?? ""] });
+  const habit: PathView = { ...line, earlier: [], settled: [], now: undefined, next: [], idle: [], ahead: [{ key: "h1", when: idle, title: guide, pair: "first", matter_id: "guide", link: usedWith(kit) }, { key: "h2", when: idle, title: form, pair: "later", matter_id: "form", link: usedWith(map) }] };
+  const habitOpen = renderMatterScene({ label: "", names: [{ id: "guide", name: guide, mark: "", on: true }, { id: "form", name: form, mark: "", on: false }], caption: t.text("workbench.matters.habit-days", { days: 3 }),
+    reads: [{ id: "guide", quote: "", mark: map, times: ["12-22 14:06", "12-24 09:31", "12-27 16:20"] }, { id: "form", quote: "", mark: kit, times: ["12-22 14:12", "12-24 09:40", "12-27 16:02"] }], says: [{ id: "", lines: [t.text("workbench.matters.habit-put", { thing: kit, name: form })] }],
+    actions: renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.habit-join", { name: guide }) }) + renderSceneChoice("pass", t.text("workbench.matters.across-dismiss")) });
   const groups = renderAwayGroups([{ id: "site", name: site, rows: [{ key: "g1", title: guide, note: say("workbench.catalog.matters.ask-gate"), state: "you", meta: t.text("workbench.matters.lead-decide") }, { key: "g2", title: form, note: "", state: "running", meta: say("workbench.catalog.matters.developer") }], notes: [t.text("workbench.matters.away-more", { n: 2, project: site })] },
     { id: "other", name: other, rows: [], notes: [t.text("workbench.matters.away-unread")] }]);
   const chooser = renderAwayScene({ names: [{ id: "site", name: site, mark: t.text("workbench.matters.away-is-joined"), on: false, joined: true }, { id: "other", name: other, mark: t.text("workbench.matters.away-yours", { n: 1 }), on: true, joined: false }],
@@ -52,8 +73,15 @@ export function renderMattersSection(say: CatalogSay): string {
     ${figure(say("workbench.catalog.matters.relation"), renderPath(linked))}
     ${figure(say("workbench.catalog.matters.relation-open"), `<div class="mt-scene">${scene}</div>`)}
     ${figure(say("workbench.catalog.matters.relation-kept"), renderPath({ ...line, earlier: [], settled: [], now: undefined, next: [], ahead: [{ key: "a3", when: t.text("workbench.matters.when-after"), title: form, note: t.text("workbench.matters.waits-for", { name: guide }), open: true, inside }], idle: [] }))}
+    ${figure(say("workbench.catalog.matters.relation-read"), renderPath(found) + checks)}
+    ${figure(say("workbench.catalog.matters.relation-reads"), `<div class="mt-scene" data-shape="reads">${reads}</div>`)}
+    ${figure(say("workbench.catalog.matters.habit"), renderPath(habit))}
+    ${figure(say("workbench.catalog.matters.habit-open"), `<div class="mt-scene" data-shape="reads">${habitOpen}</div>`)}
+    ${figure(say("workbench.catalog.matters.relation-card"), `<div class="mt-card-slot">${cards}</div>`)}
     ${figure(say("workbench.catalog.matters.away"), renderPath(away) + renderAwayFoot(t.text("workbench.matters.away-joined", { projects: listArg([site, other]) }), [t.text("workbench.matters.away-kept-named", kept)]))}
     ${figure(say("workbench.catalog.matters.away-all"), groups)}
+    ${figure(say("workbench.catalog.matters.across"), renderPath(across) + acrossCheck)}
+    ${figure(say("workbench.catalog.matters.across-open"), `<div class="mt-scene" data-shape="reads">${acrossOpen}</div>`)}
     ${figure(say("workbench.catalog.matters.away-choose"), `<div class="mt-scene" data-away>${chooser}</div>`)}
     ${figure(say("workbench.catalog.matters.start"), renderMatterStart("dinner") + renderMatterDay("dinner", "event", [{ date: "2026-12-24", label: t.text("workbench.matters.today") }, { date: "2026-12-25", label: t.text("workbench.matters.tomorrow") }], false))}
     ${figure(say("workbench.catalog.matters.empty"), renderMattersEmpty())}

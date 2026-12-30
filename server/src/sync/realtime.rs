@@ -30,11 +30,10 @@ pub(super) async fn access(req: &Request, env: &Env, url: &Url) -> ApiResult<Res
     let method = req.method();
     let team = Team::load(env, &auth, &user.id, tenant, method.clone(), "/v1/realtime").await?;
     team.authorize(method.clone(), "/v1/realtime")?;
-    let ai_allowed = team.allows("work.ai.invoke") && team.allows("work.ai.policy");
+    let ai_allowed = team.allows("work.ai.invoke") && team.entitlement.active;
     if query(url, "ai") == "1" {
         require(ai_allowed, 403, "TEAM_AI_DENIED")?;
         team.grant("work.ai.invoke")?;
-        team.grant("work.ai.policy")?;
     }
     let writable = write_mode::writable(env)?;
     require(method == Method::Get || writable, 503, "SYNC_READ_ONLY")?;
@@ -56,6 +55,14 @@ pub(super) async fn access(req: &Request, env: &Env, url: &Url) -> ApiResult<Res
                 403,
                 "TEAM_PROJECT_DENIED",
             )?;
+            let level = team.level(&db, &project, false).await?;
+            let can_write = level >= super::projects::EDIT && writable && !team.read_only();
+            require(
+                method == Method::Get || can_write,
+                403,
+                "TEAM_PROJECT_DENIED",
+            )?;
+            admission["readOnly"] = json!(!can_write);
             let epoch = db
                 .prepare(
                     "SELECT epoch FROM team_live_rooms WHERE space=? AND project=? AND plugin=?",
@@ -75,6 +82,7 @@ pub(super) async fn access(req: &Request, env: &Env, url: &Url) -> ApiResult<Res
         }
         _ => return Err(Failure(400, "INVALID_REALTIME_CHANNEL")),
     }
+    admission["proof"] = team.access.proof();
     team.access.verify(&db).await?;
     Ok(Response::from_json(&admission)?)
 }
@@ -108,9 +116,58 @@ pub(super) async fn ai_access(req: &Request, env: &Env) -> ApiResult<Response> {
     .await?;
     require(team.entitlement.active, 403, "TEAM_AI_SEAT_REQUIRED")?;
     team.grant("work.ai.invoke")?;
-    team.grant("work.ai.policy")?;
+    // Bind even a free-form private answer to the caller's original grants until delivery.
+    team.project_scope();
+    let source = req.headers().get("X-Molis-Project-Source")?;
+    let project = req.headers().get("X-Molis-Project-Id")?;
+    let mut material = Value::Null;
+    require(
+        source.is_none() || project.is_some(),
+        403,
+        "TEAM_PROJECT_DENIED",
+    )?;
+    if let Some(ref id) = project {
+        require(super::team_assets::project(id), 403, "TEAM_PROJECT_DENIED")?;
+        team.level(&env.d1("DB")?, id, false).await?;
+        if let Some(source) = source {
+            require(
+                matches!(source.as_str(), "guidance" | "discussion"),
+                403,
+                "TEAM_PROJECT_DENIED",
+            )?;
+            if source == "discussion" {
+                team.grant("work.im.read")?;
+            }
+            material = super::projects::project_response(
+                env,
+                &team,
+                &auth,
+                json!({"action":"material","projectId":id,"source":source,"through":req.headers().get("X-Molis-Source-Through")?}),
+            )
+            .await?;
+            require(
+                material["items"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty() && items.iter().all(Value::is_string)),
+                409,
+                "TEAM_MATERIAL_EMPTY",
+            )?;
+        }
+    }
     team.access.verify(&env.d1("DB")?).await?;
+    use sha2::{Digest, Sha256};
+    let mut proof = team.access.proof();
+    proof["subject"] = json!([team.membership, team.member_version, project]);
+    if !material.is_null() {
+        proof["material"] = json!(hex::encode(Sha256::digest(material.to_string().as_bytes())));
+    }
+    let revision = hex::encode(Sha256::digest(
+        json!([team.membership, team.member_version, proof])
+            .to_string()
+            .as_bytes(),
+    ));
     Ok(Response::from_json(&json!({
-        "userId": user.id, "displayName": user.name, "teamId": team.id, "proof":team.access.proof()
+        "accessRevision":revision,
+        "userId": user.id, "displayName": user.name, "teamId": team.id, "proof":proof,"material":material
     }))?)
 }

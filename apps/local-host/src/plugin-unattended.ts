@@ -29,6 +29,10 @@ export function unattendedGrant(service: Pick<LocalPermissionService, "listGrant
   return found && coverage?.plugin_uuid === pluginUuid ? { ...found, coverage: coverage as never } : undefined;
 }
 
+/** Aborts once what the person let run under this full name here is taken back, whoever does its work by then (C-09); `ended` lets go of the watch. */
+export const unattendedTakenBack = (service: Pick<LocalPermissionService, "revocationSignal">, projectId: string, workId: string, ended: AbortSignal): AbortSignal =>
+  service.revocationSignal({ scopeKey: permissionScopeKey(scopeOf(projectId)), subjectKey: subjectKeyOf(unattendedSubject(workId)), capability: capability.runsByItself }, ended);
+
 export interface UnattendedOptions {
   /** The Home, whose language last used is the one such work speaks: nobody has a page open. */
   readonly home: string;

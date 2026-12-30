@@ -61,6 +61,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   prefixEntry("state", "molis.acceptance-side:"),
   prefixEntry("state", "molis.work-line."),
   prefixEntry("state", "molis.mainline."),
+  prefixEntry("state", "molis.matters."),
   prefixEntry("state", "molis.home.decision:"),
   prefixEntry("state", "molis.surface-unsettled:"),
   prefixEntry("state", "molis-work:plugin-retained:"),

@@ -11,7 +11,7 @@
  * whose package this release no longer lists is withdrawn: it does not run, its data stays, and the person is told once for the release
  * (`plugin.package_withdrawn`). Each package is applied on its own, so one that fails leaves the others installed.
  */
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, readInstalledManifest, type PluginConsentLedger, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
@@ -72,7 +72,7 @@ const listedDefinition = (entry: PreinstalledDeclaration): PluginDefinition => (
 });
 
 /** The release, as the list names its packages: a withdrawn plugin is told once for each release that leaves it out. */
-const RELEASE = sha256Hex(PREINSTALLED_LIST.map(entry => `${entry.plugin_uuid}:${entry.package_digest}`).sort().join("\n")).slice(0, 16);
+const RELEASE = createHash("sha256").update(PREINSTALLED_LIST.map(entry => `${entry.plugin_uuid}:${entry.package_digest}`).sort().join("\n")).digest("hex").slice(0, 16);
 
 const reconciled = homeSlot("preinstall-reconciled", () => true), reconciledStores = new WeakSet<object>();
 const done = (key: string | object) => typeof key === "string" ? existingHomeTable(key, reconciled) !== undefined : reconciledStores.has(key);

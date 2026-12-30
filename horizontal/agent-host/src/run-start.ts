@@ -9,7 +9,7 @@ import { COMPACTION_PAGE, currentCharacterMatches } from "./run-prompts.js";
 import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, executionWithin, fitsRole, HELPER_ROLE_ID, hostToolWithin, isAgentHostTool, SUBMIT_RESULT_TOOL, orderPromptsByLayer, takesCharacters } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
-import type { AgentActionClient, AgentActionOffer, AgentOfferCard, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRunView, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionOffer, AgentOfferCard, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentMemoryTools, AgentRunHandle, AgentRunView, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
@@ -161,8 +161,8 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
     } : {}),
     ...(source.check ? { check: async (ref: ExactActionReference, input: unknown) => { validateCharacter?.(); return source.check!(ref, input); } } : {}),
     ...(source.skillHandles ? { skillHandles: true as const } : {}),
-    ...(source.prepareReview ? { prepareReview: async (view: ActionView, input: unknown, automaticPolicy?: "reversible") => {
-      validateCharacter?.(); const held = await source.prepareReview!(view, input, automaticPolicy);
+    ...(source.prepareReview ? { prepareReview: async (...asked: Parameters<NonNullable<AgentActionClient["prepareReview"]>>) => {
+      validateCharacter?.(); const held = await source.prepareReview!(...asked);
       return { accountSelection: held.accountSelection, reviewedAccount: held.reviewedAccount,
         ...(held.resolveDelegation ? { resolveDelegation: held.resolveDelegation.bind(held) } : {}), beforeEffect: () => held.beforeEffect(),
         assertCurrent: () => { validateCharacter?.(); held.assertCurrent(); } };
@@ -394,6 +394,14 @@ export async function frozenGateway(source: ActionSource, character: AgentFrozen
     // Which changes may run without a confirmation stays the caller's call (a declared undo, the person's setting).
     ...(granted.direct ? { direct: (view: ActionView) => granted.direct!(view) } : {}),
   } };
+}
+
+/** How a round that has no gateway looks the person's memories up: the same look-up, and nothing else of what the gateway holds. */
+export async function lookUpAlone(source: ActionSource, character: AgentFrozenCharacter | undefined, here: string | null): Promise<AgentMemoryTools | undefined> {
+  if (!source.adapter.descriptor.supports_action_tools || !source.authority.actions) return undefined;
+  const granted = withinCharacter(await source.authority.actions(source.runtimeId, { ...source.round, validate: source.validateCharacter }), character);
+  const { list } = granted.memory ?? await roundMemory(granted, here) ?? {};
+  return list && { list };
 }
 
 /** The MCP tools and resource sources the round picked, validated by the caller's own library; a role that cannot act may use only trusted reads. */
@@ -635,7 +643,8 @@ export function subagentExecution(given: AgentStartAuthority, runtimeId: string,
       const { discover, invoke, check, offer, direct, prepareReview, budgetSkills } = granted;
       // It looks up what is kept as its parent does and keeps nothing: the Assistant gives its own look-up, a plugin's is the memory action under
       // the parent's recipe. A child that goes on after that is gone, or with no round to answer for what it is shown, still has the tool, which then refuses.
-      const tools = granted.memory ?? (authority.space && memory ? await roundMemory(withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character), owner.project_id || null) : undefined);
+      const remembering = !granted.memory && authority.space && memory ? withinCharacter(await authority.actions(runtimeId, { session, memory, context, ...forWork }), parent.character) : undefined;
+      const tools = granted.memory ?? remembering?.memory ?? (remembering && await roundMemory(remembering, owner.project_id || null));
       const kept = tools && lookups?.through(tools, "sub-task");
       // A child's gateway requests changes only where both it and its parent may (C-11: narrowing only).
       return { operate: role.execution === "operate" && parent.execution === "operate", client: {

@@ -118,18 +118,24 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   await command("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:false},sessionId);
   await goals.click('[data-frame-empty] [data-frame-add-content]');
   await goals.waitFor("document.querySelector('[data-frame-picker]').open");
-  const assertPickerTargets = async () => {
+  const assertPickerTargets = async (touch: boolean) => {
+    await goals.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
     await goals.evaluate("Promise.all(document.querySelector('[data-frame-picker]').getAnimations({subtree:true}).map(animation=>animation.finished.catch(()=>{})))");
-    const targets = await goals.evaluate<{name:string;height:number}[]>(`[...document.querySelectorAll('.frame-picker-tools input,.frame-picker-tools select,.frame-picker footer button,[data-frame-add-content]')].filter(x=>x.getClientRects().length).map(x=>({name:x.getAttribute('aria-label')||x.textContent||x.tagName,height:x.getBoundingClientRect().height}))`);
-    for (const target of targets) assert.ok(target.height>=44, `${target.name} has a 44px interactive height, got ${target.height}`);
+    const targets = await goals.evaluate<{name:string;height:number;button:boolean}[]>(`[...document.querySelectorAll('.frame-picker-tools input,.frame-picker-tools select,.frame-picker header button,.frame-picker footer button,[data-frame-add-content]')]
+      .filter(x=>x.getClientRects().length).map(x=>({name:x.getAttribute('aria-label')||x.textContent||x.tagName,height:x.getBoundingClientRect().height,button:x.matches('button')}))`);
+    assert.ok(targets.some(target => target.button) && targets.some(target => !target.button));
+    for (const target of targets) {
+      if (!touch && target.button) assert.equal(target.height, 28, `${target.name} stays compact in a narrow desktop window`);
+      else assert.ok(target.height>=44, `${target.name} has a 44px interactive height, got ${target.height}`);
+    }
     assert.equal(await evaluate("document.scrollingElement.scrollHeight<=innerHeight+1"),true);
   };
-  await assertPickerTargets();
-  await command("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);
+  await assertPickerTargets(false);
   await command("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1},sessionId);
   await goals.frameCommand("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
-  assert.equal(await goals.evaluate("matchMedia('(pointer: coarse)').matches"),true);
-  await assertPickerTargets();
+  await assertPickerTargets(true);
+  await command("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);
+  await assertPickerTargets(true);
   await goals.frameCommand("Emulation.setTouchEmulationEnabled",{enabled:false});
   await command("Emulation.setTouchEmulationEnabled",{enabled:false},sessionId);
   assert.equal(await goals.evaluate("document.activeElement?.hasAttribute('data-frame-picker-search')"),true);

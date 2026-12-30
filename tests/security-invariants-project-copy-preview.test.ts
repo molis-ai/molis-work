@@ -92,7 +92,7 @@ test('copy identity is stable across retries and separates projects, accounts, o
  const identity=first.forProject('p1'),id=identity.id('example.publisher:record','same');assert.equal(id,again.forProject('p1').id('example.publisher:record','same'));assert.notEqual(id,first.forProject('p2').id('example.publisher:record','same'));assert.notEqual(id,identity.id('example.publisher:other','same'));
  assert.notEqual(id,projectCopyIdentities({...input,targetSpaceId:'space_bob'}).forProject('p1').id('example.publisher:record','same'));assert.notEqual(id,projectCopyIdentities({...input,operationId:'durable-operation-2'}).forProject('p1').id('example.publisher:record','same'));
  assert.throws(()=>identity.project('unselected'),{code:'placement.copy_scope'});assert.throws(()=>identity.id('kind','id','unselected'),{code:'placement.copy_scope'});assert.throws(()=>projectCopyIdentities({...input,targetSpaceId:input.sourceSpaceId}),{code:'placement.copy_scope'});assert.throws(() => first.forProject(null as never), { code: "placement.copy_scope" });
- for (const [locale, title] of [["zh", "个人空间"], ["en", "Personal Space"], ["ja", "個人スペース"]] as const) {
+ for (const [locale, title] of [["zh", "我的工作台"], ["en", "My Workbench"], ["ja", "マイワークベンチ"]] as const) {
   const personal = withPageText(locale, [], () => first.forProject(PERSONAL_SPACE_PROJECT_ID));
   assert.equal(personal.targetTitle, title);
   assert.equal(personal.sourceProjectId, PERSONAL_SPACE_PROJECT_ID);

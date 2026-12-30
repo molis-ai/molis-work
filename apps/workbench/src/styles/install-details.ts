@@ -25,13 +25,13 @@ export const INSTALL_REVIEW_STYLES = `${INSTALL_DETAIL_STYLES}
   .plugin-trust-facts .plugin-trust-rows > li { padding: 3px 0; }
   .plugin-trust-review .plugin-trust-actions { align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; }
   .plugin-trust-review .plugin-trust-actions > span { margin-right: auto; }
-  .plugin-trust-review .mw-btn { max-width: 100%; white-space: normal; height: auto; min-height: 32px; }
+  .plugin-trust-review .mw-btn { max-width: 100%; white-space: normal; height: auto; min-height: var(--compact-h); }
   @container (min-width: 520px) {
     .plugin-trust-facts .plugin-trust-rows > li { display: grid; grid-template-columns: minmax(135px, 34%) minmax(0,1fr); column-gap: 12px; }
     .plugin-trust-facts .plugin-trust-rows > li > :not(:first-child) { grid-column: 2; }
   }
   @container (max-width: 420px) {
-    .plugin-trust-review :is(.mw-btn, select) { min-height: 44px; }
+    .plugin-trust-review select { min-height: 44px; }
     .plugin-trust-review .plugin-trust-actions > span { flex-basis: 100%; }
   }
 `;

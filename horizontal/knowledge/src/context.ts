@@ -1,4 +1,4 @@
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -98,7 +98,7 @@ export function knowledgeRef(subject: ActionSubject): string;
 export function knowledgeRef(subject: ActionSubject, workspace: "allow"): string | null;
 export function knowledgeRef(subject: ActionSubject, workspace?: "allow"): string | null {
   if (workspace && subject.kind === WORKSPACE_FILE_SUBJECT_KIND) return null;
-  return knowledgeRefFromDigestHex(sha256Hex(knowledgeSubjectHashInput(subject)));
+  return knowledgeRefFromDigestHex(createHash("sha256").update(knowledgeSubjectHashInput(subject)).digest("hex"));
 }
 
 /** The pieces a call names, each by its subject or its ref; a ref is looked up among the project's cards. */

@@ -9,6 +9,7 @@ import { suggestRound } from "./fixtures/agent-suggest-round.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { openCharacters } from "./fixtures/characters-store.js";
 import type { PluginRoleOffer, PluginRoleSource } from "@molis-ai/molis-work-module-characters";
+import { Dispatches } from "../horizontal/agent-host/dist/dispatch/dispatch.js";
 
 // S-character-role-scope: role content comes from the caller’s own original and the member’s project.
 
@@ -185,4 +186,52 @@ test("S-character-role-scope a mode of the caller's own that only reads, as a co
   };
   const reader: AgentFrozenCharacter = { ref: REVIEWER, character_id: "reader", title: "Reader", owner_actor_id: f.owner.actor_id, project_id: f.owner.project_id, instructions: "Read the notes.", saved_at: "2026-12-10T00:00:00Z", host_tools: null, execution: "read-only" };
   assert.deepEqual([await offered("read-only"), await offered("operate"), await offered("operate", reader)], [["suggest-action"], ["suggest-action"], []]);
+});
+
+test("P1-12 read-only looking() delegation wrapper permits native read-only helpers and rejects writable or unknown helpers", async () => {
+  const parent = { id: "work-parent", space: PROJECT_A, title: "Parent", board: "board-1", session_id: "sess-parent" };
+  const informed: string[] = [];
+  const calledBack: string[] = [];
+  const runRef = { session_id: "sess-parent", run_id: "run-1" };
+  const helpers = [
+    { subagent_id: "helper-ro", task: "Check facts", execution: "read-only" as const, state: "completed" as const, child_run: { session_id: "child-ro", run_id: "cr-1" } },
+    { subagent_id: "helper-rw", task: "Edit files", execution: "operate" as const, state: "completed" as const, child_run: { session_id: "child-rw", run_id: "cr-2" } },
+  ];
+  const adapter = {
+    readSession: async () => ({ runs: [runRef] }),
+    subagents: { list: async () => helpers },
+    collaboration: { boards: {} },
+  };
+  const scene = {
+    plugin_id: "system.assistant",
+    host: async () => ({ adapter: () => adapter }),
+    slots: { detach() {} },
+    limits: () => ({ materials: 3, followUps: 2 }),
+    takers: { list: async () => [] },
+    conversation: (id: string) => (id === parent.id ? parent : undefined),
+    holdParent: async () => () => {},
+    helpers: {
+      inform: async (_from: unknown, id: string) => { informed.push(id); return { basis: ["ok"] }; },
+    },
+    callBack: async (_from: unknown, _run: unknown, id: string) => { calledBack.push(id); return { state: "applied" as const }; },
+  };
+  const dispatches = new Dispatches(scene as never);
+  const looking = dispatches.tools(parent as never, true)!;
+
+  // Read-only native helper passes `looking()` guard for permit, inform, and follow_up.
+  assert.equal(await looking.permit!({ work_id: "helper-ro", text: "more" }), undefined);
+  assert.deepEqual(await looking.inform!("helper-ro", "req-1", []), { basis: ["ok"] });
+  assert.equal((await looking.follow_up("helper-ro", "check again")).work_id, "helper-ro");
+  assert.deepEqual(informed, ["helper-ro"]);
+  assert.deepEqual(calledBack, ["helper-ro"]);
+
+  // Writable native helper and unknown IDs are rejected by assertLooks without calling scene helpers/callBack.
+  for (const blocked of ["helper-rw", "helper-missing"]) {
+    await assert.rejects(() => looking.permit!({ work_id: blocked, text: "more" }), refused("agent.handout_scope"));
+    await assert.rejects(() => looking.inform!(blocked, "req-2", []), refused("agent.handout_scope"));
+    await assert.rejects(() => looking.follow_up(blocked, "edit again"), refused("agent.handout_scope"));
+    await assert.rejects(() => looking.stop(blocked), refused("agent.handout_scope"));
+  }
+  assert.deepEqual(informed, ["helper-ro"]);
+  assert.deepEqual(calledBack, ["helper-ro"]);
 });

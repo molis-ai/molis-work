@@ -1,4 +1,3 @@
-import { createClientLoader } from "../../client-loader.js";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImConclusionHead, ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts, NoteSource } from "./drafts.js";
@@ -145,9 +144,20 @@ export function paintNext(
 
 /** Writing one is fetched by the first time someone does. */
 export function createNotes(state: DiscussionState, drafts: Drafts, actions: NoteActions) {
-  let recorder: Recorder | null = null;
-  const load = createClientLoader("/assets/molis-work-note.js",
-    () => (recorder = globalThis.molisWorkNote!.createRecorder(state, drafts, actions)), "Conclusion client did not load");
+  let recorder: Recorder | null = null,
+    loading: Promise<Recorder> | undefined;
+  const load = () =>
+    (loading ??= new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/assets/molis-work-note.js";
+      script.onload = () => resolve((recorder = globalThis.molisWorkNote!.createRecorder(state, drafts, actions)));
+      script.onerror = () => {
+        script.remove();
+        loading = undefined;
+        reject(new Error("Conclusion client did not load"));
+      };
+      document.head.append(script);
+    }));
   const start = async (run: (recorder: Recorder) => void) => {
     const { target } = state;
     try {

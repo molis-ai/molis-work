@@ -236,7 +236,17 @@ function bindStageKeys(page: FeedPage, setFilterOpen: (open: boolean, scrollTop?
       const at = choices.indexOf(target as HTMLButtonElement);
       const next = event.key === "End" ? choices.length - 1 : event.key === "Home" ? 0 :
         event.key === "ArrowUp" ? (at <= 0 ? choices.length - 1 : at - 1) : (at + 1) % choices.length;
-      choices[next]?.focus();
+      // The article reserves space for its sticky bar. Focusing the first command
+      // can scroll the text under it, so reveal the command only inside the menu.
+      const choice = choices[next];
+      if (!choice) return;
+      choice.focus({ preventScroll: true });
+      const menu = choice.closest<HTMLElement>(".mw-menu")!;
+      if (menu.scrollHeight > menu.clientHeight) {
+        const item = choice.getBoundingClientRect(), box = menu.getBoundingClientRect();
+        if (item.top < box.top) menu.scrollTop += item.top - box.top;
+        else if (item.bottom > box.bottom) menu.scrollTop += item.bottom - box.bottom;
+      }
       return;
     }
     if (event.key === "Escape") {

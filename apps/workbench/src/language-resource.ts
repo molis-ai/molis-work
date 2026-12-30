@@ -1,4 +1,4 @@
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -128,7 +128,7 @@ function languageAsset(tag: UiLanguageTag): LanguageAsset | null {
   if (!pack) return null;
   client ??= readFileSync(new URL("./language-client.js", import.meta.url), "utf8");
   const body = client + languagePackScript(pack);
-  const digest = sha256Hex(body).slice(0, 24);
+  const digest = createHash("sha256").update(body).digest("hex").slice(0, 24);
   const asset = { href: `/assets/locale/workbench.${tag}.${digest}.js`, body, etag: '"' + digest + '"' };
   built.set(tag, asset);
   return asset;

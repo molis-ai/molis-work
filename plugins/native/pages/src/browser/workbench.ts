@@ -283,7 +283,7 @@ export function bindImport(page: PagesPage) {
     submit.textContent = state.busy ? uiText.text("pages.import.processing") : count ? uiText.text("pages.import.submit-count", { count }) : uiText.text("pages.import.submit");
     open.hidden = state.finished.length === 0;
     close.disabled = state.busy;
-    close.textContent = state.finished.length ? uiText.text("pages.import.done") : state.blocked ? uiText.text("pages.import.close") : uiText.text("pages.action.cancel");
+    close.textContent = state.finished.length || state.blocked ? uiText.text("pages.import.close") : uiText.text("pages.action.cancel");
     dialog.setAttribute("aria-busy", String(state.busy));
   };
   const request = async <T>(path: string, body: Record<string, unknown>) => {

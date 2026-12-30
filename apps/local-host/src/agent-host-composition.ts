@@ -27,7 +27,6 @@ import { hostTextOrigin } from "@molis-ai/molis-work-service-models";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import {
   answerAside,
-  keptWriteCheckers,
   prologueAdapterOptions,
   runPlaces,
   suppliedWords,
@@ -53,7 +52,8 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { runReader } from "./web-mcp-action-settings.js";
+import { capabilityStepReader } from "./action-words.js";
+import { projectActionLocaleReaders, runReader } from "./web-mcp-action-settings.js";
 import { workTakers } from "./work-takers.js";
 
 export { codeIntelligenceConfig } from "./directory-picker.js";
@@ -215,7 +215,7 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
   };
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.
   const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });
-  const unregister = registerAgentCompositionActions(options, agentHost, externalMcp, initialize, ownInference, () => prologue, assertMayStart);
+  const unregister = registerAgentCompositionActions(options, agentHost, externalMcp, initialize, ownInference, assertMayStart);
   const inference = inferenceClient(initialize, () => prologue);
   const pluginReviews = createPluginReviewsPorts(options, agentHost, initialize, () => prologue);
   const restoreExternalMcp = (reference: LocalHostProjectReference) => disposed ? Promise.resolve()
@@ -349,7 +349,6 @@ function registerAgentCompositionActions(
   externalMcp: ReturnType<typeof createExternalMcpDirectory>,
   initialize: () => Promise<void>,
   ownInference: () => Promise<PrologueInferenceClient>,
-  currentPrologue: () => PrologueNodeAdapter | undefined,
   assertMayStart: (caller: HostPluginCaller) => void,
 ): () => void {
   const unregisterHost = registerAgentHostCapabilities<MolisWorkProjectRuntime>(
@@ -370,8 +369,12 @@ function registerAgentCompositionActions(
       projectId: runtime => runtime.project_id,
       readableRun: async (runtime, run) => run.activity.some(step => step.capability || step.child_run)
         ? (await runReader(options.localHost, options.homeDirectory ?? resolveConfiguredHome(), { project_id: runtime.project_id, storage_key: runtime.store.path }))(run) : run,
-      takeBack: (runtime, run, undoId, press) => takeBack(options.homeDirectory ?? resolveConfiguredHome(), runtime.project_id, run, undoId,
-        asPresser(options.localHost, { project_id: runtime.project_id, storage_key: runtime.store.path }, press), () => { press.assertAuthorityCurrent(); }),
+      takeBack: async (runtime, run, undoId, press) => {
+        const home = options.homeDirectory ?? resolveConfiguredHome(), reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
+        const names = capabilityStepReader({ host: options.localHost, homeDirectory: home, projectReaders: await projectActionLocaleReaders(options.localHost, reference) });
+        press.assertAuthorityCurrent();
+        return takeBack(home, runtime.project_id, run, undoId, asPresser(options.localHost, reference, press), () => { press.assertAuthorityCurrent(); }, names);
+      },
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
       answerAside: (runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
         {
@@ -384,7 +387,6 @@ function registerAgentCompositionActions(
             ...(invocation.call_id ? { call_id: invocation.call_id } : {}),
           }),
         }),
-      writeCheckers: async runtime => ({ workspaces: await workspaceGrants(options, runtime.project_id), store: keptWriteCheckers(currentPrologue()) }),
     },
   );
   return unregisterHost;

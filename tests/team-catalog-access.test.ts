@@ -18,7 +18,7 @@ function teamFixture(t: { after(callback: () => void): void }) {
   const status: TeamSpaceStatus = {
     teamId: "team", role: "ADMIN", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
     limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null,
-    abilities: { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false },
+    membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess: [], abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false },
   };
   return { home, status };
 }
@@ -92,4 +92,20 @@ test("local and runtime creation require a fresh create grant at catalog commit 
     const created=await catalog.createProject(input);
     assert.equal(catalog.listProjects()[0]?.project_id,created.project_id);
   } finally {catalog.close();unbind();}
+});
+
+test("manager access is per project, independent from the team administrator role", async t => {
+  const { home, status } = teamFixture(t);
+  const projectAccess: TeamSpaceStatus["projectAccess"][number][] = [
+    { projectId: "managed", role: "manager", responsible: 1, explicitRole: "manager", deleted: 0, epoch: 0, revision: 1 },
+    { projectId: "viewed", role: "viewer", responsible: 0, explicitRole: null, deleted: 0, epoch: 0, revision: 1 },
+  ];
+  t.after(bindTeamCatalogAuthority(home, { assertCurrent() {}, readStatus: async () => ({ ...status, projectAccess }) }));
+  const access = await readCatalogAccess(home);
+  access.requireWritable("managed");
+  assert.equal(access.allows("deleteProject", { projectId: "managed" }), true);
+  for (const projectId of ["viewed", "hidden"]) {
+    assert.throws(() => access.requireWritable(projectId), policyDenied);
+    assert.throws(() => access.require("deleteProject", { projectId }), policyDenied);
+  }
 });

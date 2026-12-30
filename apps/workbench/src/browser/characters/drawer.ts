@@ -9,6 +9,7 @@ import type {
   CharacterRoleSection,
   CharacterSectionPatch,
 } from "@molis-ai/molis-work-contracts/modules/characters";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderButton, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RoleEditor } from "./creation.js";
 import type { ActionClient, SkillClient } from "./action-client.js";
@@ -393,11 +394,13 @@ export class RoleDrawer extends RoleDrawerView {
     this.panel.addEventListener("input", onEdit);
     this.panel.addEventListener("change", onEdit);
     this.part("editor").addEventListener("submit", event => event.preventDefault());
+    const ime = createImeGuard();
+    ime.bind(this.panel);
     this.panel.addEventListener("compositionend", event => {
       if (this.editor.active && event.target === this.part("title")) this.editor.typeName();
     });
     this.panel.addEventListener("keydown", event => {
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (event.defaultPrevented || ime.isActive(event)) return;
       if (event.key === "Escape") {
         if (event.target === this.part("skill-search") && this.part<HTMLInputElement>("skill-search").value) return;
         event.preventDefault();

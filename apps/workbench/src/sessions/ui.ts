@@ -29,7 +29,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-axis :is(.sessions-head-actions,.sessions-detail-top,.sessions-detail-meta,.sessions-reader-footer,.sessions-detail-search,.sessions-first :where(footer),.sessions-empty-card,[data-sessions-undo]) button:not(.mw-btn),
 .sessions-axis .sessions-link,.sessions-menu>summary{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:13px;color:var(--ink-soft);border-radius:var(--r-control);padding:4px 6px}
 .sessions-head-actions{gap:8px;flex-wrap:wrap;margin-inline:-6px}
-.sessions-axis :is(button:not(.mw-btn,.agent-review *),.sessions-menu>summary):hover:not(:disabled){background:var(--wash);color:var(--ink)}
+.sessions-axis :is(button:not(.mw-btn,.agent-review *,[data-view-switch] > *),.sessions-menu>summary):hover:not(:disabled){background:var(--wash);color:var(--ink)}
 .sessions-axis :is(button:not(.mw-btn,.agent-review *),summary:not(.agent-review *),.sessions-filter-row) svg:not(.sessions-mark){width:16px;height:16px;flex:none}
 .sessions-menu{position:relative;z-index:3}
 .sessions-menu>summary{list-style:none;justify-content:center;min-width:30px}
@@ -41,8 +41,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-menu [data-session-follow] small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;line-height:1.5;color:var(--muted)}
 .sessions-menu [data-session-follow] small:empty{display:none}
 .sessions-views{gap:24px;flex-wrap:wrap;margin:25px 0 12px}
-.sessions-views button[role="tab"]{font-size:13px;min-height:34px;border-radius:0;border-bottom:2px solid transparent;color:var(--muted)}
-.sessions-views button[role="tab"].is-current{color:var(--ink);border-color:currentColor;font-weight:var(--weight-title)}
+.sessions-views button[role="tab"]{font-size:13px;min-height:34px}
 .sessions-views span{font-size:12px;margin-left:2px}
 .sessions-filter-row,.sessions-droid-bar{display:flex;align-items:center;min-width:0;gap:10px;color:var(--muted);padding-inline:12px;min-height:40px;font-size:13px}
 .sessions-filter-row{border-radius:var(--r-control);border:1px solid transparent;background:var(--control-fill)}
@@ -282,7 +281,7 @@ export function renderSessionsStage(projectId?: string): string {
     `<button type="button" data-sources-toggle aria-haspopup="dialog" hidden>${uiText("workbench.sessions.sources-status")}</button>`,
     renderHelpButton({ topic: "workbench-sessions", label: uiText.text("common.help.title"), size: "sm" }),
     `</div></details></div></header>`,
-    `<div data-sessions-index hidden><div class="sessions-views" role="tablist" aria-label="${uiText("workbench.sessions.view-group")}">`,
+    `<div data-sessions-index hidden><div class="sessions-views" data-view-switch role="tablist" aria-label="${uiText("workbench.sessions.view-group")}">`,
     projectId ? `<button id="sessions-tab-project" type="button" role="tab" aria-controls="sessions-list-panel" data-sessions-view="project">${uiText("workbench.sessions.view-project")}</button>` : "",
     `<button id="sessions-tab-all" type="button" role="tab" aria-controls="sessions-list-panel" data-sessions-view="all">${uiText("workbench.sessions.view-all")}</button>`,
     `<button id="sessions-tab-unfiled" type="button" role="tab" aria-controls="sessions-list-panel" data-sessions-view="unfiled">${uiText("workbench.sessions.view-unfiled")} <span data-sessions-unfiled-count hidden></span></button>`,
@@ -306,7 +305,7 @@ export function renderSessionsOverlays(): string {
     `<header class="mw-form__header"><div><h2 id="sessions-scope-title">${uiText("workbench.sessions.read-scope")}</h2><p class="sessions-scope-hint">${uiText("workbench.sessions.scope-subtitle")}</p></div>`,
     `<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-sessions-scope-close aria-label="${uiText("common.control.close")}">${icon("x")}</button></header>`,
     `<div class="mw-form__body">`,
-    `<div class="sessions-scope-tabs mw-toggle-group" role="tablist" aria-label="${uiText("workbench.sessions.read-scope")}">`,
+    `<div class="sessions-scope-tabs mw-toggle-group" data-view-switch role="tablist" aria-label="${uiText("workbench.sessions.read-scope")}">`,
     `<button class="mw-toggle is-current" id="sessions-scope-tab-tools" type="button" role="tab" aria-selected="true" aria-controls="sessions-scope-panel-tools" tabindex="0" data-sessions-scope-tab="tools">${uiText("workbench.sessions.scope-tab-tools")}</button>`,
     `<button class="mw-toggle" id="sessions-scope-tab-ai" type="button" role="tab" aria-selected="false" aria-controls="sessions-scope-panel-ai" tabindex="-1" data-sessions-scope-tab="project_ai_read">${uiText("workbench.sessions.scope-tab-ai")}</button>`,
     `</div>`,

@@ -69,7 +69,7 @@ export function createSettingsAddressHarness(pluginSections: readonly SettingsAd
       return null;
     },
     querySelectorAll: (selector: string) => selector.includes("[data-settings-section]")
-      ? [...["appearance", "directories", "memory", "models", "subscription", "assistant", "characters", "kit", "prompts", "runtimes", "library", "connections", "access", "history", "diagnostics", "projects"], ...rows].map((entry) => typeof entry === "string"
+      ? [...["appearance", "directories", "memory", "models", "subscription", "assistant", "characters", "kit", "prompts", "runtimes", "library", "connections", "access", "history", "diagnostics", "projects", "work-records", "judgment-rules", "evaluation"], ...rows].map((entry) => typeof entry === "string"
         ? { dataset: { settingsSection: entry } }
         : { dataset: { settingsSection: entry.id, settingsPluginPage: entry.pluginPage ? "" : undefined, settingsAddressQuery: entry.query, settingsAddressHash: entry.hash } })
       : [],

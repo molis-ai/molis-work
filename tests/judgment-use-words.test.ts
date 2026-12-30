@@ -59,6 +59,35 @@ test("every registered judgment use has its words in each language, the judgment
       }, `${use.use_id} in ${locale}`);
     }
   }
+
+  // P1-20: agent.mcp destination title and mcp_invoke object kind localize for people (never bare "Agent") while models read English.
+  const modelAgent = forModel.destinations.find(item => item.destination_id === "agent.mcp");
+  assert.equal(modelAgent?.title, "Agent");
+  for (const locale of LOCALES) {
+    const catalog = settings.get(locale)!;
+    const dest = catalog.destinations.find(item => item.destination_id === "agent.mcp");
+    assert.equal(dest?.title, workbenchPlatformText.pack(locale)!.messages["workbench.judgment-rules-client.agent-mcp"], `agent.mcp title in ${locale}`);
+    const kind = catalog.subjects.find(item => item.subject_kind === "mcp_invoke");
+    assert.equal(kind?.title, workbenchPlatformText.pack(locale)!.messages["workbench.object-kind.agent"], `mcp_invoke kind in ${locale}`);
+    assert.notEqual(dest?.title, "Agent", `person never sees raw "Agent" destination title in ${locale}`);
+    assert.notEqual(kind?.title, "Agent", `person never sees raw "Agent" object kind in ${locale}`);
+    // P2-11: explicit locale parameter overrides ambient locale and localizes agent action & provider titles,
+    // both directly and through the live functionContextActions.catalog action handler.
+    const ambient = locale === "en" ? "zh" : "en";
+    const explicit = runWithLocale(ambient, () => liveHostJudgmentRuleAuthoringCatalog(views, registered, home.home, true, locale));
+    const viaAction = (await runWithLocale(ambient, () =>
+      client.invoke({ ...person, locale }, { capability_id: functionContextActions.catalog.capability_id, provider_id: FUNCTIONS_PROVIDER_ID }, {}),
+    ) as { catalog: JudgmentRuleAuthoringCatalog }).catalog;
+    for (const resolved of [explicit, viaAction]) {
+      assert.equal(resolved.destinations.find(item => item.destination_id === "agent.mcp")?.title, dest?.title, `explicit locale ${locale} destination title`);
+      assert.equal(resolved.subjects.find(item => item.subject_kind === "mcp_invoke")?.title, kind?.title, `explicit locale ${locale} mcp_invoke kind`);
+      for (const row of resolved.destinations) {
+        if (row.provider_id === "system.home") {
+          assert.equal(row.plugin_title, workbenchPlatformText.pack(locale)!.messages["workbench.provider.home"], `home provider title in ${locale}`);
+        }
+      }
+    }
+  }
 });
 
 test("the places a rule can be used name the use in the person's language, and in English to a model", { timeout: 180_000 }, async t => {
@@ -68,11 +97,15 @@ test("the places a rule can be used name the use in the person's language, and i
   assert.ok(rule, "the shipped rules are registered");
   const reference = { capability_id: rule.capability_id, provider_id: rule.provider.provider_id };
   for (const locale of LOCALES) {
-    const places: JudgmentRulePlace[] = await runWithLocale(locale, () => home.host.judgments(project.reference).places({ ...person, locale }, registered, reference));
+    // P2-11: caller.locale must be honored even when ambient locale differs.
+    const ambient = locale === "en" ? "zh" : "en";
+    const places: JudgmentRulePlace[] = await runWithLocale(ambient, () => home.host.judgments(project.reference).places({ ...person, locale }, registered, reference));
     for (const { provider, uses: [use] } of registered.filter(row => row.uses.some(({ use_id }) => use_id === "home.dock" || use_id === "inbox.next"))) {
       const place = places.find(row => row.use_id === use!.use_id), title = ownWord(provider, use!.title_text, locale, use!.use_id);
       assert.deepEqual([place?.use_title, place?.title], [title, title], `${use!.use_id} in ${locale}`);
     }
+    const homePlace = places.find(row => row.use_id === "home.dock");
+    assert.equal(homePlace?.provider_title, workbenchPlatformText.pack(locale)!.messages["workbench.provider.home"], `home.dock provider_title in ${locale}`);
   }
   // Every reader of these words divides callers alike: a workflow reads the language under way, an external client English.
   for (const [audience, locale] of [["workflow", "zh"], ["mcp", "en"]] as const) {

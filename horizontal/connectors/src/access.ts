@@ -92,8 +92,8 @@ function describeBinding(home: string, target: PluginConnectionTarget, options: 
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     if (!connection) return { bound: false };
-    if (store.addressChange(connection)) return { bound: true, state: "disconnected" };
-    const state = connection.service_id === target.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
+    if (connection.service_id !== target.service_id || store.addressChange(connection)) return { bound: true, state: "disconnected" };
+    const state = shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id));
     const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
     const needsReconnect = state === "connected" && !origin && Boolean(service?.tenant);
     return { bound: true, display_name: connection.display_name, state: needsReconnect ? "reauth_required" : state, ...(origin ? { origin } : {}) };

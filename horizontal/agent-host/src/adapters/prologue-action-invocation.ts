@@ -265,7 +265,14 @@ export class UnknownSkillHandle extends ActionError {
 }
 
 /** Refusals of the platform's own capabilities whose code alone leaves the model retrying: what it reads after the code. Never for a plugin's error. */
-const SYSTEM_REFUSAL_FEEDBACK: Readonly<Record<string, keyof typeof GATEWAY_FEEDBACK>> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "searchQuota" };
+const SYSTEM_REFUSAL_FEEDBACK: Readonly<Record<string, keyof typeof GATEWAY_FEEDBACK>> = { [WEB_SEARCH_QUOTA_EXHAUSTED]: "searchQuota", "mainline.quote_missing": "relationQuote", "mainline.not_answered": "relationUnanswered" };
+
+/** The Host stopped a change before anything was done, since another conversation of the person's is changing the same thing: what the model reads, and the code. */
+export function subjectInUse(refused: ActionError, found: { readonly thing?: string; readonly other?: string; readonly relation?: string; readonly behind?: boolean } | undefined): ActionError {
+  const say = feedbackFor(), named = (name: string | undefined, otherwise: string) => name === undefined ? otherwise : JSON.stringify(name);
+  return toolFeedback(Object.assign(refused, { message: !found ? say("subjectInUseUnplaced")
+    : say(found.behind ? "subjectInUseBehind" : "subjectInUse", { thing: named(found.thing, "the same thing"), other: named(found.other, "of theirs"), relation: found.relation ?? "" }) }));
+}
 
 /** A system handler's diagnostic is for the local service, just like a blocked directory entry.
  * Keep the exact refusal code. An outside provider can supply its own reason without a UI key.

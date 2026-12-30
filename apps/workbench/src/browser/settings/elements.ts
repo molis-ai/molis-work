@@ -11,6 +11,16 @@ export interface SettingsPage {
   replaced?(before: HTMLElement, after: HTMLElement): void;
 }
 
+export interface PanelLifetime {
+  dispose(): void;
+  beforeReplace?(): Promise<boolean>;
+  onShow?(): void;
+}
+
+export interface RetainedSettingsPage extends SettingsPage {
+  retain(lifetime: PanelLifetime): void;
+}
+
 export interface ModelOptions {
   saved?(status: { first: boolean; ready: boolean }): void | Promise<void>;
 }
@@ -72,6 +82,7 @@ interface Clients {
   usage: typeof import("./usage/entry.js");
   subscription: typeof import("./subscription/entry.js");
   notifications: typeof import("./notifications/entry.js");
+  checks: typeof import("./checks/entry.js");
   notices: typeof import("../notifications/entry.js");
   matters: typeof import("../matters/entry.js");
 }

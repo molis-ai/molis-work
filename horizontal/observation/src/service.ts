@@ -1,6 +1,6 @@
-import type { ActionCallContext, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionSubject, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions, type ObservationCleanupResult, type ObservationFactInput, type ObservationRecorder, type ObservationService, type ObservationSink } from "@molis-ai/molis-work-contracts/services/observation";
-import type { ObjectTouches } from "@molis-ai/molis-work-contracts/services/relations";
+import type { ObjectTouches, ObjectView } from "@molis-ai/molis-work-contracts/services/relations";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { sweepExpiredRecords } from "./cleanup.js";
 import type { CoveragePlanEntry } from "./coverage-plan.js";
@@ -30,7 +30,7 @@ import {
   type Origin,
 } from "./records.js";
 import { handleRecordsSummarize } from "./summary.js";
-import { readObjectTouches } from "./touches.js";
+import { readObjectTouches, readObjectViews } from "./touches.js";
 import { ObservationWriter } from "./writer.js";
 
 export interface ObservationLayerOptions {
@@ -132,7 +132,9 @@ export class ObservationLayer {
   }
 
   /** What was done to which objects in the caller's project since a moment, for finding how matters bear on each other (122-3). */
-  objectTouches(caller: ActionCallContext, since: string): Promise<ObjectTouches> { return readObjectTouches({ env: this.options.env, writer: this.writer }, caller, since); }
+  objectTouches(caller: ActionCallContext, since: string, about?: ActionSubject): Promise<ObjectTouches> { return readObjectTouches({ env: this.options.env, writer: this.writer }, caller, since, about); }
+  /** What the person had before them in their project since a moment, for nobody but them. */
+  objectViews(caller: ActionCallContext, since: string): Promise<ObjectView[]> { return readObjectViews({ env: this.options.env, writer: this.writer }, caller, since); }
 
   /** Run the automatic retention sweep when a bounded retention period (`365`, `180`, `90`, `30`) is configured (OCL-12). */
   sweepRetention(): ObservationCleanupResult | null {

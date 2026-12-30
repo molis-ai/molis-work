@@ -412,7 +412,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   display.presentation = createPresentation({ island, panel, session, starters, input, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText, refresh: () => { void listing.loadWorks(); }, render: () => renderer.render(), placeReferences: materials.sideContext.placeReferences });
   createHomeStart({ island, panel, session, signal: lifetime.signal, say: readText, maximized: () => Boolean(display.presentation?.on) });
   // The setup a conversation proposed for its project stands at the end of that conversation, drawn again with it.
-  const setup = createSetupCard({ thread, session, readText, signal: lifetime.signal }), drawConversation = renderer.render;
+  const setup = createSetupCard({ thread, session, readText, signal: lifetime.signal, api, reload, poll }), drawConversation = renderer.render;
   renderer.render = () => { drawConversation(); setup.sync(); };
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", () => { if (session.curId) openMemory({ view: "round", work_id: session.curId }); });

@@ -6291,6 +6291,7 @@
     "workbench.assistant-review.step-not-now": "Not now",
     "workbench.assistant-review.value.reversible": "This action changes data",
     "workbench.assistant-setup.adopt": "Set it up this way",
+    "workbench.assistant-setup.go-on": "The setup is in place. Please go on with what I asked at the start.",
     "workbench.assistant-setup.later": "Not now",
     "workbench.assistant-setup.parts": "What this setup includes",
     "workbench.assistant-setup.part-open": "Opens",

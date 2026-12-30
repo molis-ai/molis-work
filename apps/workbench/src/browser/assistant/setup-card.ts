@@ -1,11 +1,12 @@
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
 import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintPreviewPart } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { escapeHtml as esc, renderButton, renderCheckbox } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ReadText, Session } from "./types.js";
+import type { Api, ReadText, Session } from "./types.js";
+import { atRest } from "./work-objects.js";
 
 const SAVE = "arrangement.proposal.save";
 interface Open { id: string; proposal: ArrangementProposal }
-interface Options { thread: HTMLElement; session: Session; readText: ReadText; signal: AbortSignal }
+interface Options { thread: HTMLElement; session: Session; readText: ReadText; signal: AbortSignal; api: Api; reload(): Promise<void>; poll(): void }
 type TextRef = { literal: string } | { key: string; owner?: string };
 
 const scenes = (project: string) => "/projects/" + encodeURIComponent(project) + "/api/blueprints/";
@@ -18,7 +19,7 @@ const sameProposal = (a: Open, b: Open) => a.id === b.id && JSON.stringify(a.pro
  * person can leave out, and their own press to take it. Preview, adoption and undo are the scene's (`system.blueprints`) and the round's own
  * (`/api/onboarding/context`), exactly as the page that makes a new project uses them; nothing here opens anything by itself.
  */
-export function createSetupCard({ thread, session, readText, signal }: Options) {
+export function createSetupCard({ thread, session, readText, signal, api, reload, poll }: Options) {
   let open: Open | null = null, preview: BlueprintAdoptionPreviewResult | null = null, left = new Set<string>(), aside: Open | null = null;
   let state: "idle" | "adopting" | "done" | "undoing" | "undone" = "idle", adopted: { adoption_id: string; project: string; title: string } | null = null, problem = "", seq = 0, drawn = "";
   const node = document.createElement("section");
@@ -89,6 +90,12 @@ export function createSetupCard({ thread, session, readText, signal }: Options) 
       adopted = { adoption_id: applied.adoption_id, project: here, title: taken.proposal.title }; state = "done"; open = null; preview = null;
       // What the project has open changed: the pages that list it read again.
       window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: session.curId, capability_id: "blueprints.adoption.apply" } }));
+      // Taking the setup is the go-ahead for what they asked at the start: the press says so in its own words, as 「接着做」 does.
+      const view = session.view, run = view?.rounds.at(-1)?.run_id;
+      if (view && view.work.work_id === session.curId && atRest(view)) {
+        void api("/send", "POST", { work_id: session.curId, request_id: crypto.randomUUID(), written_by: "page", ...(run ? { goes_on_run: run } : {}), text: readText("workbench.assistant-setup.go-on") })
+          .then(reload).then(poll, () => { /* The setup stands; they can say it themselves. */ });
+      }
     } catch (error) {
       // The preview is short-lived and the space may have moved on: read both again beside what went wrong.
       state = "idle"; problem = molisWorkRequest.text(error); preview = null; open = null; paint(); await look(); problem ||= molisWorkRequest.text(error);

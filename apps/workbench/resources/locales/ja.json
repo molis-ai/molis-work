@@ -5792,6 +5792,7 @@
     "workbench.assistant-review.step-not-now": "今は続行しない",
     "workbench.assistant-review.value.reversible": "データが変更されます",
     "workbench.assistant-setup.adopt": "この構成にする",
+    "workbench.assistant-setup.go-on": "この構成で設定しました。最初に頼んだことを続けてください。",
     "workbench.assistant-setup.later": "今はしない",
     "workbench.assistant-setup.parts": "この構成に含まれるもの",
     "workbench.assistant-setup.part-open": "開く",

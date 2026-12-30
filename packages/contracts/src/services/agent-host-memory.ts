@@ -17,6 +17,11 @@ export interface AgentMemoryFormationContext {
   earlier?: readonly { text: string; occurred_at_ms: number }[];
   /** The cards what is drawn out may go on, and what belongs on each. */
   cards?: readonly import("./memory-cards.js").MemoryCardPlace[];
+  /**
+   * One account for each matter that took several rounds (`app-scheduled`): the round each source was said in, by its `event_id`, and the memories
+   * that are such an account already, each with the sources it alone rests on. Their own words are not shown to the model.
+   */
+  matters?: { readonly rounds: Readonly<Record<string, string>>; readonly accounts: readonly { readonly memory_id: string; readonly event_ids: readonly string[] }[] };
   existing: readonly { memory_id: string; version: number; used_in: import("./memory.js").MemoryUsedIn; kind: string; text: string }[];
 }
 /** What the model said of a draft beside its words. The runtime's suggestion has no place for it. */
@@ -27,6 +32,8 @@ export interface AgentMemoryDraftNote {
   until?: string;
   /** It may have changed by the time it is used. */
   check_first?: true;
+  /** It is the account of a matter: what each of its paragraphs rests on and where the person said how it ended, as places in the draft's `evidence`. */
+  matter?: { readonly paragraphs: readonly (readonly number[])[]; readonly ended: number };
 }
 export interface AgentMemoryFormationInput {
   operation_id: string;

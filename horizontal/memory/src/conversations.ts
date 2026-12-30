@@ -11,6 +11,7 @@ const PROFILE = "conversation";
 const OPENED = "conversation-opened";
 /** 本次对话不用, in a row of its own too: turning 无痕 on or off leaves it as it is. `again`: used here again, though the conversation this one branched off keeps it out. */
 const SKIPPED = "conversation-skipped";
+const CLEARED = "conversation-cleared";
 interface Skips { memory_ids: string[]; again: string[] }
 
 type Speaker = Pick<MemoryCaller, "actor_id" | "session_id" | "said_at"> & { person?: boolean };
@@ -34,6 +35,9 @@ export interface MemoryConversationsApi {
   /** 本次对话不用: what the person keeps out of this conversation, or out of the one that handed this work out. The memories themselves are as they were. */
   skipped(actorId: string, sessionId: string): string[];
   skip(caller: MemoryCaller, sessionId: string, memoryId: string, skip: boolean): void;
+  /** 忘掉本次对话记录的记忆: what was said here until then makes nothing at night either. */
+  noteCleared(actorId: string, sessionId: string): void;
+  clearedAt(actorId: string, sessionId: string): number;
   /** One memory took another's place under an id of its own (part of it was erased): what conversations opened and keep out goes by the new one. */
   replaced(actorId: string, was: string, now: string): void;
 }
@@ -93,6 +97,8 @@ export function createMemoryConversations(ledger: Pick<MemoryLedgerPort, "prefsN
       if (!skip && places(sessionId).slice(1).some(ids => skippedIn(caller.actor_id, ids).includes(memoryId))) throw memoryErrors.forbidden("The conversation that handed this work out keeps it out", { key: "workbench.memory.error.skip-follows" });
       setSkips(caller.actor_id, sessionId, [memoryId], skip);
     },
+    noteCleared: (actorId, sessionId) => { const [id = sessionId] = places(sessionId)[0] ?? []; ledger.savePrefsNote(actorId, CLEARED, id, { at: now().getTime() }); },
+    clearedAt: (actorId, sessionId) => Math.max(0, ...places(sessionId).flat().map(id => (ledger.prefsNote(actorId, CLEARED, id) as { at: number } | null)?.at ?? 0)),
     replaced: (actorId, was, now) => {
       for (const profile of [OPENED, SKIPPED]) for (const { name, body } of ledger.prefsNotes(actorId, profile)) {
         const next = Object.fromEntries(Object.entries(body as Record<string, string[]>).map(([key, ids]) => [key, ids.map(id => id === was ? now : id)]));

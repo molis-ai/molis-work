@@ -17,7 +17,7 @@ import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work
 import {
   MEMORY_GATE_POLICY, MEMORY_GATE_VERSION,
   MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger, switchesOf,
-  type MemoryCaller, type MemoryServicePorts, lastSaid, memoryInputSnapshots, readMemoryInputSource, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type AssistantMemorySourceWork,
+  TAKE_BACK_MS, type MemoryCaller, type MemoryServicePorts, lastSaid, memoryInputSnapshots, readMemoryInputSource, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, tonight, type AssistantMemorySourceWork,
 } from "@molis-ai/molis-work-service-memory";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -32,7 +32,7 @@ import {
 } from "./memory-effect.js";
 import { bindHabits } from "./memory-habits.js";
 import { dispatchMemoryHttp, memoryConversationSetAction, memoryConversationSkipAction, type MemoryHttpPorts } from "./memory-http.js";
-import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
+import { accountFromQueuedWork, learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
 import { sessionGone } from "@molis-ai/molis-work-service-agent-host";
 import { memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene } from "./memory-plugin-scene.js";
 import { memoryReaderAccess, readersSpace, readMemoryReaders, saveMemoryReader } from "./memory-readers.js";
@@ -210,14 +210,14 @@ function memoryBackgroundWork(input: {
       assertBusiness();
       // What a round read across was bound when it began; which projects there are is asked again, the first time after a start above all.
       await refreshProjects();
-      if (task.payload.source_kind === "plugin-run") {
+      if (task.payload.source_kind === "plugin-run" || task.payload.source_kind === "plugin-conversation") {
         // Told however it ended, since one part of a long round can be kept where another failed: a page only reads again. It is learned by now, and
         // a page that could not be told does not have it done again.
         try { await pluginLearning.run(task); }
         finally { for (const tell of learned.get(ports.localHost) ?? []) try { tell(task.session_id); } catch (error) { hostLog.warn("memory", "learned_not_told", error); } }
         return;
       }
-      const outcome = await learnFromQueuedWork(task, { adapter: ports.agentHost.adapter(RUNTIME), service,
+      const outcome = await (task.payload.source_kind === "matter" ? accountFromQueuedWork : learnFromQueuedWork)(task, { adapter: ports.agentHost.adapter(RUNTIME), service,
         ports: servicePorts, backend: control => prologueMemoryBackend(store, control),
         alive: businessAlive, ...(ports.projectExists ? { projectExists: ports.projectExists } : {}),
         ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}) });
@@ -290,6 +290,8 @@ function memoryBackgroundWork(input: {
           current(); return current;
         } });
       hostLog.debug("memory", "learning_queued", { key: queued.key, state: queued.state, due_at: queued.due_at });
+      const { actor_id, work_id, session_id } = request, night = tonight(session_id, new Date());
+      if (!schedule.find(night.key)) await schedule.enqueue({ ...night, session_id, kind: LEARN_KIND, payload: { source_kind: "matter", actor_id, work_id }, max_attempts: 2 });
     },
   };
 }
@@ -376,7 +378,8 @@ function memoryActionBindings(input: {
     bindActionHandler(memoryActions.remove, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), { ...params, action: "remove" }); }),
     bindActionHandler(memoryActions.erase, async (params, context) => { const call = forCall(context); await context.beforeEffect();
-      return call.change(caller(context), { ...params, action: "erase" }); }),
+      // However it ended, what it left to be done (the account beside it, one the person reworded) is seen to once its minute is over.
+      try { return await call.change(caller(context), { ...params, action: "erase" }); } finally { removeAfter(new Date(Date.now() + TAKE_BACK_MS).toISOString()); } }),
     bindActionHandler(memoryActions.forget, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       const forgetting = await call.forget(caller(context), params.memory_ids);
       removeAfter(forgetting.until);

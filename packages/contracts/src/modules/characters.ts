@@ -335,7 +335,7 @@ export const CHARACTER_UNAVAILABLE_KEYS = {
 } as const satisfies Record<CharacterRoleUnavailable, string>;
 export type CharacterRoleAvailability = { available: true } | { available: false; reason: CharacterRoleUnavailable };
 /** What a role asks of a run: its tools, and the names of the Skills it imported (a run may pick some). */
-type CharacterRoleTools = Pick<CharacterRoleContent, "host_tools" | "action_tools"> & { imported_skills?: CharacterImportedSkillEntry[] };
+type CharacterRoleTools = Pick<CharacterRoleContent, "host_tools" | "action_tools" | "skills"> & { imported_skills?: CharacterImportedSkillEntry[] };
 export type CharacterImportedSkillEntry = { id: string; name: string; compatibility: "portable" | "native-only"; reason?: string };
 
 /** One of the person's originals: where it is used and whether it can be chosen. */
@@ -419,9 +419,9 @@ export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = objectSchema({
   originals: { type: "array", items: objectSchema({
     ref: personalRef, title: roleTitle, state, origin,
     use: objectSchema({ projects: { type: "integer", minimum: 0 }, changed: { type: "integer", minimum: 0 } }), availability,
-    host_tools: hostTools, action_tools: actionTools, imported_skills: importedSkills,
+    host_tools: hostTools, action_tools: actionTools, skills: roleSkills, imported_skills: importedSkills,
   }, ["ref", "title", "state", "origin", "use", "availability", "host_tools"]) },
-  members: { type: "array", items: objectSchema({ role: memberRoleSchema, title: roleTitle, availability, host_tools: hostTools, action_tools: actionTools, imported_skills: importedSkills },
+  members: { type: "array", items: objectSchema({ role: memberRoleSchema, title: roleTitle, availability, host_tools: hostTools, action_tools: actionTools, skills: roleSkills, imported_skills: importedSkills },
     ["role", "title", "availability", "host_tools"]) },
   plugin_roles: { type: "array", items: pluginRoleEntry },
   defaults: defaultsSchema,

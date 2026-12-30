@@ -120,15 +120,24 @@ export function covered(holder: Element, card: Element, shown: Rect, closely: bo
 /**
  * For what the platform asks outside a framed area, on a page that may itself stand in another window: whether a press is one on words that show. Nothing may lie
  * over `parts` at the press, nor have lain over them within the steady time before it began. What the person opened need not have stood there before; what a page
- * brings up when it likes does (`fresh`), or the last of a few presses it asked for would land on it.
+ * brings up when it likes does (`fresh`), or the last of a few presses it asked for would land on it. Where the page can also move them (`still`), they must
+ * have stood in one place for as long.
  */
-export function watchCover(page: Document, parts: () => Iterable<Element>, { signal, fresh }: { signal?: AbortSignal; fresh?: boolean } = {}): () => "covered" | "moved" | null {
+export function watchCover(page: Document, parts: () => Iterable<Element>, { signal, fresh, still }: { signal?: AbortSignal; fresh?: boolean; still?: boolean } = {}): () => "covered" | "moved" | null {
   const view = page.defaultView!;
   let looked = performance.now(), coveredAt = fresh ? looked : -Infinity, begun = -Infinity;
+  /** Where each stood at the last look. One that was not there to be seen then has only just come, also when it comes back to where it stood before. */
+  let places = new Map<Element, Rect>();
+  const haveMoved = (all: readonly Element[]): boolean => {
+    const before = places;
+    places = new Map(all.map(part => [part, rect(part.getBoundingClientRect())]));
+    return [...places].some(([part, now]) => { const was = before.get(part); return !was || Math.abs(was.left - now.left) >= .5 || Math.abs(was.top - now.top) >= .5; });
+  };
   const look = (closely: boolean): boolean => {
-    const unseen = performance.now() - looked > UNSEEN_MS, over = [...parts()].some(part => covered(part, part, rect(part.getBoundingClientRect()), closely));
+    const all = [...parts()], moved = still && haveMoved(all);
+    const unseen = performance.now() - looked > UNSEEN_MS, over = all.some(part => covered(part, part, rect(part.getBoundingClientRect()), closely));
     looked = performance.now();
-    if (over || unseen) coveredAt = looked;
+    if (over || unseen || moved) coveredAt = looked;
     return over;
   };
   const timer = view.setInterval(() => look(false), LOOK_MS), options = { capture: true, signal };

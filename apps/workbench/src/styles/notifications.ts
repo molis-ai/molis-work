@@ -66,8 +66,9 @@ button.notice-banner__main{cursor:pointer}
 @keyframes notice-arrive{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
 @media (max-width:760px){.notice-list{width:calc(100vw - 22px)}}
 @media (max-width:760px),(pointer:coarse){
-.notice-list :is(.mw-btn,.notice-older),.notice-menu :is(.mw-menu__item,.mw-btn,.mw-input){min-height:44px}
-.notice-list .mw-btn--icon-only,.notice-row__more,.notice-banner__close{width:44px;min-width:44px;height:44px}
+.notice-list :is(.mw-btn,.notice-older),.notice-menu .mw-btn{min-height:var(--compact-h)}
+.notice-menu :is(.mw-input,.mw-menu__item){min-height:44px}
+.notice-list .mw-btn--icon-only,.notice-row__more,.notice-banner__close{width:var(--compact-h);min-width:var(--compact-h);height:var(--compact-h)}
 .notice-row__main{min-height:44px}
 .notice-foot small{display:none}
 }

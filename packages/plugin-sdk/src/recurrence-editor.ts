@@ -6,7 +6,7 @@
  */
 import { RECURRENCE_MAX_COUNT, type RecurrenceDay, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { composing } from "./browser.js";
-import { firstDayOfWeek, localDate } from "./local-date.js";
+import { firstDayOfWeek, isCalendarDate, localDate } from "./local-date.js";
 import { clockInstant, nextRecurrenceDates, recurrenceProblem, type RecurrenceDate } from "./recurrence.js";
 import { renderInput, renderSelect } from "./ui/field.js";
 import { escapeHtml } from "./ui/html.js";
@@ -183,12 +183,25 @@ export function mountRecurrenceEditor(root: HTMLElement, options: RecurrenceEdit
     <h3 class="mw-rec-head">${t("common.recurrence.next")}</h3><div data-rec-next></div>`;
   const part = (name: string) => root.querySelector<HTMLElement>(`[data-rec-${name}]`)!;
   const draft = (): RecurrenceDraft => ({ rule: ruleOf(fields), start: fields.start, time: fields.time, time_zone: fields.zone });
-  const usable = () => recurrenceProblem(ruleOf(fields), fields.start) === null;
+  const shapeOk = (rule: RecurrenceRule): boolean => {
+    if (!isCalendarDate(fields.start)) return false;
+    if (rule.until !== undefined && !isCalendarDate(rule.until)) return false;
+    if (rule.count !== undefined && (!Number.isSafeInteger(rule.count) || rule.count < 1 || rule.count > RECURRENCE_MAX_COUNT)) return false;
+    const problem = recurrenceProblem({ ...rule, until: undefined, count: undefined }, fields.start);
+    return problem === null || problem === "never";
+  };
+  const targetOf = (rule: RecurrenceRule): RecurrencePreview | undefined =>
+    shapeOk(rule) ? options.preview?.(rule) ?? { rule, start: fields.start } : undefined;
+  const usable = () => {
+    const target = targetOf(ruleOf(fields));
+    return target !== undefined && recurrenceProblem(target.rule, target.start) === null;
+  };
 
   const paint = (): void => {
-    const rule = ruleOf(fields), ok = usable(), rows = part("rows"), held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    const preview = ok ? options.preview?.(rule) ?? { rule, start: fields.start } : undefined;
-    const words = rule.unit === "week" && !rule.weekdays!.length ? "" : recurrenceTimingText({ rule: preview?.rule ?? rule, time: fields.time });
+    const rule = ruleOf(fields), target = targetOf(rule), ok = target !== undefined && recurrenceProblem(target.rule, target.start) === null;
+    const rows = part("rows"), held = root.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    const preview = ok ? target : undefined;
+    const words = rule.unit === "week" && !rule.weekdays!.length ? "" : recurrenceTimingText({ rule: preview?.rule ?? target?.rule ?? rule, time: fields.time });
     part("title").textContent = words;
     if (read) part("said").innerHTML = saidHtml(said);
     rows.innerHTML = controlsHtml(fields, timeElsewhere);

@@ -7,7 +7,8 @@ import { pageSessionScope, type AccountIdentity } from "../account-cache-key.js"
 import { accountCohort, accountFrameCohort, type AccountPreparation } from "./account-cohort.js";
 import { accountTransition } from "./account-transition.js";
 import { confirmUnsavedLeave } from "./page-dialog.js";
-import { createAccountMenuController, element, openTeamSpaceSwitcher, requiredElement } from "./team-space-switcher.js";
+import type { SpaceTarget } from "./space-menu.js";
+import { createAccountMenuController, element, requiredElement } from "./team-space-switcher.js";
 
 interface AccountStatus {
   identity: AccountIdentity | null; space?: string; teamSpace?: boolean; configured: boolean; viewScope?: string;
@@ -222,25 +223,6 @@ async function handlePersonalClick(
   const action = button.dataset.personalAction ?? "";
   if (action === "cancel") { try { await cancelAttempt(); } catch (error) { reportRequestFailure(error); } return; }
   if (s.busy) return;
-  if (action === "spaces") {
-    if (!s.identity) { menuController.menu.querySelector<HTMLButtonElement>("[data-personal-action=login]")?.click(); return; }
-    menuController.close();
-    await openTeamSpaceSwitcher(async target => {
-      setBusy(true);
-      try {
-        const preparation = await cohort.begin("switch");
-        if (!preparation) return;
-        const params = new URLSearchParams({ ...target, page: cohort.pageId, preparation });
-        await molisWorkRequest("/api/personal/space?" + params, { method: "POST", body: {} });
-        await transition.invalidate();
-        location.replace(destination);
-      } catch (error) {
-        await cohort.cancel().catch(() => undefined);
-        menuController.announce(uiText.text("workbench.personal-account.could-not-switch-space"), error);
-      } finally { setBusy(false); }
-    });
-    return;
-  }
   if (!["login", "switch", "logout", "retry"].includes(action)) return;
   setBusy(true); menuController.feedback(""); menuController.feedback("", true);
   try {
@@ -306,7 +288,22 @@ const init = () => {
     loginNonce: "", expires: 0, revocationPending: false, refreshPending: false, expired: false, renewing: false, lastCheck: 0, generation: undefined, leaving: false, retrySpace: "personal",
   };
   const closeLoginWindow = () => { s.loginWindow?.close(); s.loginWindow = null; };
-  const menuController = createAccountMenuController(() => ({ identity: s.identity, space: s.space, configured: s.configured, loaded: s.loaded, busy: s.busy, preparing: transition.preparing, expired: s.expired }), () => void update());
+  const selectSpace = async (target: SpaceTarget): Promise<void> => {
+    if (!s.identity || s.busy || s.leaving) return;
+    setBusy(true);
+    try {
+      const preparation = await cohort.begin("switch");
+      if (!preparation) return;
+      const params = new URLSearchParams({ ...target, page: cohort.pageId, preparation });
+      await molisWorkRequest("/api/personal/space?" + params, { method: "POST", body: {} });
+      await transition.invalidate();
+      location.replace(destination);
+    } catch (error) {
+      await cohort.cancel().catch(() => undefined);
+      menuController.announce(uiText.text("workbench.personal-account.could-not-switch-space"), error);
+    } finally { setBusy(false); }
+  };
+  const menuController = createAccountMenuController(() => ({ identity: s.identity, space: s.space, configured: s.configured, loaded: s.loaded, busy: s.busy, preparing: transition.preparing, expired: s.expired }), () => void update(), selectSpace);
   const { menu, notice, paint, feedback } = menuController;
   const reportRequestFailure = (error: unknown) => feedback(uiText.text("workbench.personal-account.request-failed"), true, error);
   const syncConsent = createSyncConsent();

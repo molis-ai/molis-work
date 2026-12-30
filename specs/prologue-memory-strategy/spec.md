@@ -248,7 +248,7 @@ Assistant/Coding 跨主人回执与后续使用的本地接入已收束。人工
 - **17 条验收没有用例写出编号。** 五条按用户决定移到 §10A（见上）。其余十二条补齐：MEM-14、MEM-15、MEM-16、MEM-31 是已有用例只差标注，补了编号；MEM-14 的「收益按 §9.2 实测」归 MEM-38 的正式测量，这里不算证明。新写的用例：
   - MEM-01：正文、来源、证据、适用条件里各藏一个密钥，或正文一百万字，都被拒且存储字节不变；适用条件里塞进的深层键到不了存储（`tests/prologue-memory-current-authority.test.ts`）。
   - MEM-05：「这周 GMV 怎么算」召回到「写月度经营分析时」的 GMV 口径（`tests/memory-service.test.ts`）。
-  - MEM-06：没装向量后端时，向量召回不配回退、或回退只配给别的原因，运行时在组装时就被拒，不会悄悄改用关键词；运行中失败不回退、伪造引用被拒是 SDK 槽合同，用例在 Prologue `memory-recaller.live.test.ts`（`tests/prologue-memory-run-context.test.ts`）。
+  - MEM-06（116-4 去掉开轮召回后不再适用，这一条留作记录）：没装向量后端时，向量召回不配回退、或回退只配给别的原因，运行时在组装时就被拒，不会悄悄改用关键词；运行中失败不回退、伪造引用被拒是 SDK 槽合同，用例在 Prologue `memory-recaller.live.test.ts`。
   - MEM-07：同一个回执号从选中走到最终 Context；选中、没选上、裁剪后实际发出的分开记，事件里带的正文到不了投影（`tests/prologue-memory-receipts.test.ts`）。
   - MEM-21：候选等过 14 天后不能接受，同样的话再出现一次也不会把它晋升成正式记忆（`tests/memory-promotion.test.ts`）。
   - MEM-25：一条同时分给 Coding 与助理的记忆，两边读到的是同一个引用、不复制；Molis 重开后分类不变（`tests/prologue-memory-run-context.test.ts`）。同一份存储上的另一个 App 看不到、写不进，这一段只证明 Molis 自己的 Authority（它对别的 App 一律答否）；SDK 的跨 App 隔离、各 App 自带分类、SDK 不改写，证据是 Prologue `memory-access.live.test.ts`（另一套分类、放行它自己的 App 读不到、用自己的类型写入）。评审台复审时指出，已改用例名与说明。
@@ -3179,7 +3179,7 @@ App真正采用增量仅lock、同名tgz及sha/provenance、vendor README五路�
 | 整理只认字面重复，90 天没用就停用 | 规则合并只认相似度 ≥ 0.85 的字面重复；模型给的重复线索还要过文本相似度 ≥ 0.3（`RELATED_TEXT`）才合并，冲突直接上报；自动条目 90 天没有「使用」就 `auto_disabled` | [service.ts](../../horizontal/memory/src/service.ts)（`upkeep`） |
 | 「使用」只是请求收到了响应 | `lastUse` 只取 `state='response-observed'` 的回执，不知道任务结果或用户反馈 | `packages/storage/src/adapters/memory-ledger.ts`（`lastUse`） |
 | 后台学习有词表前置门 | `worthLearning` 要求最新一句命中「以后／喜欢／always…」等 `STANDING_WISH`；P2-01 已计划去掉（MEM-45）。**已完成（决定 90，用户 2026-12-08）**：`STANDING_WISH` 已删，`worthLearning` 只看最新一句非空与有允许学习的去处，值不值得记由提炼模型判断；`DO_NOT_REMEMBER` 保留为单向否决，提示词同时要求模型对任何语言的「不要记」一条不提 | [learning.ts](../../horizontal/memory/src/learning.ts) |
-| 助理准备的召回语境没进开轮召回 | 助理调用 `forRun` 时带 `query: "${task} ${work.title}"`，但开轮配方里没有查询字段；SDK 开轮任务召回用的是开轮消息拼起来的文本 | [assistant-memory-bridge.ts](../../apps/local-host/src/assistant/assistant-memory-bridge.ts)、[run-recipe.ts](../../horizontal/memory/src/run-recipe.ts)、Prologue [agent-memory-context.ts](https://github.com/molis-ai/molis-prologue/blob/c764d970/packages/sdk/src/composition/core/agent-memory-context.ts) |
+| 助理准备的召回语境没进开轮召回 | 助理调用 `forRun` 时带 `query: "${task} ${work.title}"`，但开轮配方里没有查询字段；SDK 开轮任务召回用的是开轮消息拼起来的文本 | [assistant-memory-bridge.ts](../../horizontal/assistant/src/assistant-memory-bridge.ts)、[run-recipe.ts](../../horizontal/memory/src/run-recipe.ts)、Prologue [agent-memory-context.ts](https://github.com/molis-ai/molis-prologue/blob/c764d970/packages/sdk/src/composition/core/agent-memory-context.ts) |
 | 空常驻也发一次召回 | 配方固定 `pinned: []`，Agent Host 照传 `resident: []`；SDK 见 `resident !== undefined` 就以空引用再走一次 resident 召回与授权读取 | [run-recipe.ts](../../horizontal/memory/src/run-recipe.ts)、[prologue-run.ts](../../horizontal/agent-host/src/adapters/prologue-run.ts)、Prologue `agent-memory-context.ts` |
 | 候选按范围顺序收 | 有存储时逐个 scope 扫，先扫的 scope 可先占满 `maxCandidates`；大个人库可能挤掉小项目库 | Prologue [recall-candidates.ts](https://github.com/molis-ai/molis-prologue/blob/c764d970/packages/sdk/src/memory/core/recall-candidates.ts) |
 | 会话原文检索已有、没人接 | Prologue `sessions.search` 能搜到压缩前的原文，回会话、Run 与事件序号；Agent Host 与 local-host 的助理、Coding 调用链里都没有接线 | Prologue [search.ts](https://github.com/molis-ai/molis-prologue/blob/c764d970/packages/sdk/src/session/core/search.ts) |

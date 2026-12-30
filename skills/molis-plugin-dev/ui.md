@@ -34,7 +34,7 @@ On the main surface, reuse the first result, or initialize a list/work area on `
 
 A side view uses `host.invokeAction` for its own authorized reads, as in the notes checklist. Settings receive their own initial data. Keep the frame's installation, project and permissions under host control.
 
-Studio’s sandbox preview mounts the page on the same frame host as an installed copy, with the draft’s sandbox as its only data. Language files, `host.view`, `host.mount`, `host.scope`, `host.invokeAction`, `host.onRefresh`, `host.drafts` and `host.showToast` behave as installed. The preview opens the stage. It has no shell, other plugins, connections, files, clipboard, links or model calls, and says so when a page asks for one. Check those, settings and side views, and grants on an installed copy in an isolated Home.
+Studio’s sandbox preview mounts the page on the same frame host as an installed copy, with the draft’s sandbox as its only data. Language files, `host.view`, `host.mount`, `host.scope`, `host.invokeAction`, `host.onRefresh`, `host.drafts` and `host.showToast` behave as installed. The preview opens the stage. It has no shell, other plugins, connections, files, clipboard, links or model calls, and says so when a page asks for one. Check those, settings, side and home views, and grants on an installed copy in an isolated Home.
 
 ## Settings pages
 
@@ -96,7 +96,7 @@ Declare `presentation.blocks` when people would want one of your figures, a char
 | `gives` | What the read returns | Looks |
 | --- | --- | --- |
 | `value` | A number or `null`, with optional unit, `max` and `previous`. For exact digits use `{ decimal: "0.0001" }` with an optional unit only | figure; progress when there is a `max` |
-| `series` | Named `points`, each a number or `null`. Optional day (`at`), `total`, unit, `reference` | columns, list; a line when every point has a day; shares and a total when you give the `total` |
+| `series` | Named `points`, each a number or `null`. Optional day (`at`), `total`, unit, `reference` | list; columns when no point is negative; a line when every point has a day; a total when you give the `total`, and shares too when the points have no days, none is missing and they do not exceed it |
 | `media` | `items`, each a `path` under your own GET routes and an `alt` | a wall, or one picture |
 
 ```js
@@ -110,7 +110,8 @@ bindActionHandler(daily, () => ({ as_of: new Date().toISOString(), points: [{ na
 - Give `null` for what you do not have. It is shown as missing, never as 0. Give `total` only when the points are parts of it and do not overlap.
 - `of: "<object kind>"` makes the block about one object the person picks (a table). The read then gets `subject`. Throw your `not_found` error when it is gone.
 - When one block has variants (which column to count by), return `choices` and the `choice` you answered. The person picks, and the next read gets `choice`.
-- Point `subject` at the object behind a point or picture, so a click opens it on your page.
+- Point `subject` at the object behind a point or picture. A picture, or the point’s line in the list look, then opens it on your page. Columns, lines and shares do not open anything.
+- `look` names the one your block opens with. When an answer cannot take it, the block opens with the first look it can take.
 - Keep the block `id`. Where a person put the block is kept by it.
 - Check answers in your tests with `presentationBlockProblems` and `presentationBlockLooks` from `/presentation`. See the drawings at `/__ui/catalog?section=charts`. `examples/plugin-sample` declares one.
 
@@ -158,6 +159,8 @@ For a host control, keep using `host.packageInstall(place, { bundle }, { signal 
 When something your page started was cut off, show what became of it with `renderOutcomes` from the SDK `ui`. Give each operation the outcome its receipt states (`completed`, `failed`, `not-dispatched` or `unknown`). The part puts what is unknown first and supplies the shared words. Offer checking and closing in `actions`; never offer to run it again while an outcome is unknown.
 
 To let the person send a letter from the page, give it a place and words: `const card = host.letter(place, { to, subject, text }, { signal, onEdit, onSending })`. The platform draws the card, the person edits and sends it there, and `card.sent` settles once the mail service took it. `card.update({ subject, text })` changes the words only until the person writes; whom it goes to is said once, at the start. So stop your own drafting on `onEdit` and keep the draft it hands you. From `onSending(true)` keep what the letter is about as it is: closing the card then does not call the letter back, and `card.sent` still settles. `onSending(false)` means it did not go out or nobody could say, and the card tells the person which. A letter that left keeps going when the page closes, and the card says so the next time it is opened for the same person; keep no such record of your own. The page never sends: an `external_send` action called from a page is still refused. Use it for a letter that is still being written; when your own command already holds what would go out and waits for the person, use `host.sendCard` (`trusted_send`) instead, as Todo's nudge panel demonstrates.
+
+When a round your page shows ran in a project folder, `run.checks` on the run view says what the person's checks and hooks did there: say what did not pass and what was not looked at, by their recorded state and reason (`checkReasonText`), never by reading the output. When the repository's checks wait to be seen (`run.checks.unseen`), or a check held a step back, give the platform a place: `await host.checksCard(place, { session_id, run_id }, { signal })`. It answers `none`, `on` (read the round again), `off`, or `go-on` (ask the AI to go on). The page shows no command of a check and has no switch for one (S-42).
 
 To expose read-only items for cross-page picking or reading, declare `stage_data.frame_assets` / `frame_reading`, read authorized blocks via `host.frameAssets.readBlock`, and paint them with `renderFrameReading` from `@molis-ai/molis-work-plugin-sdk/rich-text` (never hand-render untrusted HTML). For citation hover/pinned previews, reuse `sourcePreviews` and `linkSource` from `@molis-ai/molis-work-plugin-sdk/ui`. For your own Markdown, call `renderRichText(value, options)` from the same `/rich-text` entry instead of writing a parser; before passing outside HTML or Markdown to a model, strip unseen markup with `visibleText(source)` from `@molis-ai/molis-work-plugin-sdk/visible-text`.
 

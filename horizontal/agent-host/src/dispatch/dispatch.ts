@@ -157,25 +157,31 @@ export class Dispatches {
     }));
   }
 
+  async #helperOf(from: DispatchConversation, id: string) {
+    if (!from.session_id) return undefined;
+    const { adapter } = await boardsOf(this.scene), port = adapter.subagents;
+    const { runs } = await adapter.readSession({ runtime_id: "prologue", session_id: from.session_id });
+    // Newest first: it is mostly the latest round's.
+    for (const run of [...runs].reverse()) {
+      const child = (await port?.list(run))?.find(one => one.subagent_id === id);
+      if (child) return { run, child };
+    }
+    return undefined;
+  }
+
   /**
    * A helper that ended is sent on once more: the same one, in its own conversation, where it worked and with what it might use, told what it
    * was handed and what falls short. The runtime counts how often it was, and checks that it is still that round's.
    */
   async #callBack(from: DispatchConversation, id: string, text: string, assertCurrent: () => void): Promise<AgentDelegatedWork> {
-    const { scene } = this, { adapter } = await boardsOf(scene), port = adapter.subagents;
-    const { runs } = await adapter.readSession({ runtime_id: "prologue", session_id: from.session_id! });
-    // Newest first: it is mostly the latest round's.
-    for (const run of [...runs].reverse()) {
-      const child = (await port?.list(run))?.find(one => one.subagent_id === id);
-      if (!child) continue;
-      const { child_run, budget } = child, title = cutHead(child.task.split("\n")[0] ?? "", 60);
-      if (!child_run || child.state === "running") throw refusal.running();
-      if (budget && budget.attempt >= budget.max_attempts) throw refusal.followUps(budget.max_attempts - 1);
-      const result = await scene.callBack(from, run, id, { kind: "retry", child_run, request_id: `called-back-${child_run.run_id}`, source: "check-failed", reason: text }, assertCurrent);
-      if (result.state !== "applied") throw refusal.gone();
-      return { work_id: id, title, state: "running", follow_ups: budget?.attempt ?? 1 };
-    }
-    throw refusal.missing();
+    const found = await this.#helperOf(from, id);
+    if (!found) throw refusal.missing();
+    const { run, child } = found, { child_run, budget } = child, title = cutHead(child.task.split("\n")[0] ?? "", 60);
+    if (!child_run || child.state === "running") throw refusal.running();
+    if (budget && budget.attempt >= budget.max_attempts) throw refusal.followUps(budget.max_attempts - 1);
+    const result = await this.scene.callBack(from, run, id, { kind: "retry", child_run, request_id: `called-back-${child_run.run_id}`, source: "check-failed", reason: text }, assertCurrent);
+    if (result.state !== "applied") throw refusal.gone();
+    return { work_id: id, title, state: "running", follow_ups: budget?.attempt ?? 1 };
   }
 
   /** The person's yes for what a later round of this conversation is to hand to other plugins (`permitAhead`). */
@@ -401,9 +407,18 @@ export class Dispatches {
       },
     };
     if (!looks) return scene.takers ? { ...tools, looking: () => this.tools(parent, true)! } : tools;
-    const may = (to: { readonly role: string | undefined } | { readonly work_id: string }) => assertLooks(scene, now(), "role" in to ? to : { part: scene.conversation(to.work_id) });
+    const may = async (to: { readonly role: string | undefined } | { readonly work_id: string }) => {
+      const from = now();
+      if ("role" in to) { await assertLooks(scene, from, to); return; }
+      const part = scene.conversation(to.work_id);
+      if (!part) {
+        const helper = await this.#helperOf(from, to.work_id);
+        if (helper?.child.execution === "read-only") return;
+      }
+      await assertLooks(scene, from, { part });
+    };
     return { ...tools, looks,
-      permit: async (input, signal) => { await may(input); return tools.permit!(input, signal); },
+      ...(tools.permit ? { permit: async (input, signal) => { await may(input); return tools.permit!(input, signal); } } : {}),
       start: async (input, signal) => { await may({ role: input.role }); return tools.start(input, signal); },
       follow_up: async (id, ...more) => { await may({ work_id: id }); return tools.follow_up(id, ...more); },
       inform: async (id, ...more) => { await may({ work_id: id }); return tools.inform!(id, ...more); },

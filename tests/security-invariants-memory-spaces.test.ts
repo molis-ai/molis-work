@@ -8,6 +8,7 @@ import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
 import { savePrefs } from "./fixtures/memory-prefs.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { recallEveryCard } from "./fixtures/recall-every-card.js";
 
 // MR-15, MR-20, MR-21, MR-27, MR-30: where a memory is used is one tag on it, and it is the only thing that decides who may read it. Every read
 // here goes through the real SDK store, so a memory of another space is refused there, not left out by the page that shows it.
@@ -27,10 +28,11 @@ async function home(t: Parameters<typeof memoryServiceHome>[0]) {
   return { ...f, service, linked, closed, keep,
     /** The ways an AI is handed memories: listing, recall, and the store's own read for a round. */
     async reads(caller: MemoryCaller, store = true) {
-      const listed = texts((await service.list(caller, { card_id: "unfiled" })).items), recalled = texts((await service.recall(caller)).items);
-      const bound = (await service.forRun(caller, { query: "记忆" }))!.spaces;
+      const listed = texts((await service.list(caller, { card_id: "unfiled" })).items), recalled = texts((await recallEveryCard(request => service.recall(caller, request))).items);
+      const { spaces: bound, directory } = (await service.forRun(caller, {}))!;
       const stored = store ? await f.raw({ ...caller, spaces: bound, purpose: "task" }).list().then(rows => texts(rows), () => []) : listed;
       assert.deepEqual([recalled, stored], [listed, listed], "every way in gives the same memories");
+      assert.equal(directory?.unfiled ?? false, listed.length > 0, "and a round is told that there is something only where there is");
       return listed;
     } };
 }
@@ -60,7 +62,7 @@ test("taking a project off a memory stops it there at once; adding one keeps a s
   assert.equal((await f.service.list(person())).items.length, 1, "nothing is copied");
   assert.deepEqual(await f.reads(reader("project-b")), ["周报先写风险"]);
   // Bound for project-a before the change: what it holds is asked again at the read, not remembered.
-  const bound = (await f.service.forRun(reader("project-a"), { query: "周报" }))!.spaces;
+  const bound = (await f.service.forRun(reader("project-a"), {}))!.spaces;
   const moved = await f.service.change(person(), { action: "spaces", memory_id: one.memory_id, expected_version: both.memory!.version, spaces: ["project-b"] });
   assert.deepEqual(await f.raw({ ...reader("project-a"), spaces: bound, purpose: "task" }).list(), []);
   assert.deepEqual([await f.reads(reader("project-a")), await f.reads(reader("project-b"))], [[], ["周报先写风险"]]);
@@ -133,7 +135,7 @@ test("a round's spaces are fixed when it starts: one closed since ends its reads
   const f = await home(t);
   await f.keep("到处：先写结论", ["*"]); await f.keep("甲：接口叫 atlas", ["project-a"]); await f.keep("个人：晚上不要提醒", [PERSONAL]);
   const round = (spaces: readonly string[]) => ({ ...reader("project-a"), session_id: "round-1", spaces: [...spaces], purpose: "task" as const });
-  const bound = (await f.service.forRun(reader("project-a"), { query: "接口" }))!.spaces;
+  const bound = (await f.service.forRun(reader("project-a"), {}))!.spaces;
   assert.deepEqual(bound, ["*", "project-a"]);
   f.linked.add("project-a");
   assert.equal((await f.raw(round(bound)).list()).length, 2, "the personal space, linked since, waits for the next round");

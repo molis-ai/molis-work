@@ -779,7 +779,7 @@ interface AgentMemoryToolControl {
  */
 export interface AgentMemoryListing {
   directory?: { cards: import("./memory-cards.js").MemoryCardLine[]; unfiled: number; places?: import("./memory-cards.js").MemoryCardPlace[] };
-  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; noted_at?: string; check_first?: true; conflicts_with?: string[] }>;
+  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; noted_at?: string; check_first?: true; conflicts_with?: string[]; other_work?: true }>;
 }
 export interface AgentMemoryTools {
   /**
@@ -790,7 +790,7 @@ export interface AgentMemoryTools {
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
     expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
   /** What is kept and in effect. A round's own look-up answers with everything but the words, which `hand_over` brings; a sub-task's answers with them. */
-  list(control: AgentMemoryToolControl, asked?: { card_id?: string; query?: string }): Promise<AgentMemoryListing>;
+  list(control: AgentMemoryToolControl, asked?: { card_id?: string; query?: string; asked_for?: boolean }): Promise<AgentMemoryListing>;
   /**
    * Has the runtime put the words of these before the model. They are in no tool's answer, which would stay in the conversation: it asks again
    * before each request whether they may be read, and leaves out one the person took back. `given`: with this call; `above`: the request before it
@@ -868,8 +868,8 @@ export interface AgentActionClient {
   check?(reference: ExactActionReference, input: unknown): Promise<void>;
   /** This round names Skills by the handles its own list gives them, so a refused Skill read is explained by the handle and not by the contract. */
   readonly skillHandles?: true;
-  /** Pin the selected original registration and grant while forming a review, before waiting for a decision. */
-  prepareReview?(view: ActionView, input: unknown, automaticPolicy?: "reversible"): Promise<AgentActionReviewAuthority>;
+  /** Pin the selected original registration and grant while forming a review, before waiting for a decision. `call`: the one it is for, and whether its round still goes on. */
+  prepareReview?(view: ActionView, input: unknown, automaticPolicy?: "reversible", call?: { readonly step: AgentActionStep; assertCurrent(): void }): Promise<AgentActionReviewAuthority>;
   /**
    * Whether this change may run without the person's confirmation. For the Assistant: it declares how it is undone, its undo is offered
    * now, and the person has not set it to confirm each time. For a platform Agent's own workspace: it reaches nothing outside that. Absent:
@@ -892,10 +892,12 @@ export interface AgentActionClient {
 
 export interface AgentFrozenRole {
   result_schema?: AgentRoleDeclaration["result_schema"];
-  /** Trusted Host composition only: the memories this run is given (from the platform memory's recall for its consumer). */
+  /** Trusted Host composition only: what this run may read of the person's memory, and what of it the run starts with. */
   memory?: AgentRecalledMemory;
   /** Trusted Host composition only. `operate` lets the gateway request changes; reads are always allowed. */
   action_gateway?: { client: AgentActionClient; operate: boolean; report?: AgentRoundReport };
+  /** Trusted Host composition only: how a round without the gateway opens the cards of `memory.directory`. It looks up and does nothing else. */
+  memory_lookup?: AgentMemoryTools;
   /** Trusted Host composition only. Never serialized into run history. */
   actions?: { tools: ActionView[]; client: AgentActionClient };
   character_skill_ids?: string[];

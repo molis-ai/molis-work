@@ -1062,7 +1062,7 @@ test("IM-11 where conclusions are not recorded nothing offers to, one that does 
   assert.equal(await page.evaluate("document.querySelector('[data-discussion-act=note]')"), null);
 });
 
-test("IM-11 IM-12 what was settled stands above the messages with what is open first, leads to where it was said and back, and more of it is asked for", { timeout: 150_000 }, async t => {
+test("IM-11 IM-12 the latest decision stands above the messages and the full list starts with open questions, leads to where it was said and back, and more of it is asked for", { timeout: 150_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page), f = homes.get(page)!;
   await page.viewport(1440, 900);
   const { topic, tested, asked } = await decided(page, kim);
@@ -1075,6 +1075,9 @@ test("IM-11 IM-12 what was settled stands above the messages with what is open f
   const first = await record("/threads/" + topic, "Desktop ships Friday.", tested);
   const second = await record("/threads/" + topic, "Mobile follows on Tuesday.", tested, `,revises_id:'${first}'`);
   await live(page);
+  await page.wait(`${listed}.length === 1 && ${listed}[0].includes('Mobile follows on Tuesday.')`);
+  await page.wait(`document.querySelector('${group} [data-discussion-act="decision-source-${tested}"]')?.checkVisibility()`);
+  await page.click(`${group} [data-decisions-more]`);
   await page.wait(`${listed}.length === 2`);
   const rows = await page.evaluate<string[]>(listed), openWord = await page.evaluate<string>("t.text('workbench.discussion.question-label')");
   assert.ok(rows[0]!.includes("Do we change the poster?") && rows[0]!.includes(openWord), "what is not settled comes first, however old");
@@ -1084,16 +1087,17 @@ test("IM-11 IM-12 what was settled stands above the messages with what is open f
   await page.click(`${group} [data-decision="${first}"] > button`);
   await page.wait(`document.querySelector('${group} [data-discussion-act="decision-source-${tested}"]')`);
   await page.click(`${group} [data-discussion-act="conclusion-${first}"]`);
-  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${highlighted(side)} === '${second}' && !${shown}`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${highlighted(side)} === '${second}' && ${listed}.length === 1 && ${listed}[0].includes('Mobile follows on Tuesday.')`);
   await page.click(`${rail} [data-discussion-back]`);
   await page.wait(`!molisWorkDiscussion.target().threadId && document.activeElement?.dataset.discussionAct === 'conclusion-${first}' && ${shown}`);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "still writing");
   // One saved elsewhere takes its place in the list that is open, and the question stays above it.
   await record("/threads/" + topic, "Mobile is out.", tested, `,revises_id:'${second}'`);
   await page.wait(`${listed}.length === 2 && ${listed}[1].includes('Mobile is out.')`);
-  // Of many a few stand there until the rest are asked for.
+  // Collapse to the newest one until the complete list is asked for.
+  await page.click(`${group} [data-decisions-more]`);
   await page.evaluate(`(async () => { for (let at = 0; at < 14; at++) await imRequest(roomPath + '/conclusions', {body:{client_id:crypto.randomUUID(),body:'Settled ' + at,open:false,source_ids:['${asked}']}}); })()`);
-  await page.wait(`${listed}.length === 3 && ${listed}[1].includes('Settled 13') && document.querySelector('${group} [data-decisions-more]').textContent === t.text('workbench.discussion.decisions-more', { count: 13 })`);
+  await page.wait(`${listed}.length === 1 && ${listed}[0].includes('Settled 13') && document.querySelector('${group} [data-decisions-more]').textContent === t.text('workbench.discussion.decisions-more', { count: 16 })`);
   await page.click(`${group} [data-decisions-more]`);
   await page.wait(`${listed}.length === 16`);
   assert.equal(await page.evaluate(`new Set([...document.querySelectorAll('${group} [data-decision]')].map(row => row.dataset.decision)).size`), 16);

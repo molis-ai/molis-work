@@ -137,7 +137,7 @@ test("SYS-15-A3: a long plugin task reaches even a root-free role as its own ran
   assert.equal((await f.over(await f.start({ task }))).state, "succeeded");
   assert.ok(units && units >= task.length);
   assert.equal(JSON.stringify(sent[0]?.messages).includes(tail), false);
-  // A root-free read-only role gets the reader for its long task and, as a reader of the project, the read gateway; no folder tool.
-  assert.deepEqual(sent[0]?.tools?.map(item => item.name).sort(), ["find-capabilities", "read-capability", "read-round-text"]);
+  // A root-free read-only role gets the reader for its long task, as a reader of the project the read gateway, and the look-up of memories every round has; no folder tool.
+  assert.deepEqual(sent[0]?.tools?.map(item => item.name).sort(), ["find-capabilities", "list-memories", "read-capability", "read-round-text"]);
   assert.ok(JSON.stringify(sent[1]?.messages).includes(tail), "the round read the exact tail including internal whitespace");
 });

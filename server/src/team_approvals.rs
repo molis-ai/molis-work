@@ -44,6 +44,11 @@ pub(crate) async fn handle(mut req: Request, env: Env) -> ApiResult<Response> {
     write_mode::require_write(&env)?;
     let space = &team.access.space;
     let db = env.d1("DB")?;
+    require(
+        team.level(&db, project, false).await? >= crate::sync::projects::EDIT,
+        403,
+        "TEAM_PROJECT_DENIED",
+    )?;
     let active = "EXISTS (SELECT 1 FROM team_live_projects WHERE space=?1 AND project=?2)";
     let args = [
         space.as_str().into(),

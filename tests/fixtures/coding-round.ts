@@ -10,11 +10,11 @@ export const step = (call_id: string, name: string, target: string, state = "com
 export const command = (call_id: string, target: string, command_end?: Step["command_end"], more: Partial<Step> = {}): Step => step(call_id, "run-command", target, "completed", { ...(command_end === undefined ? {} : { command_end }), ...more });
 export const wrote = (call_id: string, target = "a.ts"): Step => step(call_id, "write", target);
 export const round = (activity: readonly Step[], more: object = {}) => ({
-  ref: { run_id: "r1" }, phase: "running", turns: [], activity: activity.map((item, at) => ({ sequence: (at + 1) * 10, ...item })), awaiting_input: [], write_checks: [], ...more,
+  ref: { run_id: "r1" }, phase: "running", turns: [], activity: activity.map((item, at) => ({ sequence: (at + 1) * 10, ...item })), awaiting_input: [], ...more,
 }) as Partial<RunView> as RunView;
 export const ended = (activity: readonly Step[], more: object = {}) => round(activity, { phase: "completed", ...more });
 
-const CONTEXT: ReadContext = { goesOn: true, planOpen: false, commits: true, writing: false, children: new Map(), answers: new Map(), lines: null };
+const CONTEXT: ReadContext = { goesOn: true, planOpen: false, commits: true, writing: false, children: new Map(), answers: new Map(), lines: null, checksHref: "/settings/coding" };
 /** Reads with the shipped words of a language, or does something else in it. */
 export const inWords = <T>(locale: "zh" | "en" | "ja", job: (reading: ReturnType<typeof createRoundReading>) => T): T => {
   const packs = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale));

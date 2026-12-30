@@ -134,7 +134,7 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
         const about = await Promise.all(figures.map(({ subject }) => subject ? port.row(subject).then(html => nameIn(html ?? ""), () => "") : ""));
         if (until.aborted) return;
         for (const [index, thing] of figures.entries()) { const found = answer[thing.key] ?? { state: "unreadable" as const }; answers.set(thing.key, found); // The flattest look a set of figures has, so one thing on the card does not push the rest away.
-          take(thing, figureBody(found, thing.plugin_id, "share", { title: [about[index], found.title ? say.text(found.title) : "", variantOf(found, thing.plugin_id)].filter(Boolean).join(" · "), media: path => port.address(pluginRouteBase(thing.plugin_id) + path) })); }
+          take(thing, figureBody(found, thing.plugin_id, "share", { title: [about[index], found.title ? say.text(found.title) : "", variantOf(found, thing.plugin_id, "")].filter(Boolean).join(" · "), media: path => port.address(pluginRouteBase(thing.plugin_id) + path) })); }
       })] : []),
     ]);
     if (until.aborted) return;

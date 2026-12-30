@@ -100,11 +100,12 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
       ]),
     );
   }
-  if (shown.memory && (shown.memory.reads.length || shown.memory.brings.length)) {
-    const { reads, brings } = shown.memory;
+  if (shown.memory && (shown.memory.reads.length || shown.memory.goes_by.length || shown.memory.brings.length)) {
+    const { reads, goes_by, brings } = shown.memory;
     panel.append(
       group(readText("workbench.settings-plugins.your-memories"), "", [
         ...reads.map((read) => row(readText("workbench.settings-plugins.memory-reads", { from: read.from, category: read.category }), read.reason)),
+        ...goes_by.map((one) => row(readText("workbench.settings-plugins.memory-goes-by", { card: one.card }), readText("workbench.settings-plugins.memory-goes-by-note", { reason: one.reason }))),
         ...brings.map((one) => row(readText("workbench.settings-plugins.memory-brings", { category: one.name }), one.cards.length ? readText("workbench.settings-plugins.memory-brings-cards", { cards: globalThis.listArg(one.cards) }) : "")),
       ]),
     );
@@ -125,7 +126,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
       ),
     );
   }
-  if (view.permissions.length || shown.local_access || shown.memory?.reads.length) {
+  if (view.permissions.length || shown.local_access || shown.memory?.reads.length || shown.memory?.goes_by.length) {
     panel.append(el("p", "settings-muted", readText("workbench.install-review.lasting")));
   }
   if (extra.length) panel.append(el("p", "", readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...extra]) })));

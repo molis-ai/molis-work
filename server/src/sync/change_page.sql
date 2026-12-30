@@ -7,9 +7,9 @@ WITH selected AS MATERIALIZED (
         +length(CAST(json_quote(operation) AS BLOB))+128 AS size
     FROM sync_events WHERE space=?1 AND namespace=?2 AND revision>?3 AND action<>'archive'
         AND EXISTS(SELECT 1 FROM selected)
-        AND (?7=0 OR value='null' OR EXISTS (
-            SELECT 1 FROM team_live_projects p WHERE p.space=?1 AND p.project=json_extract(sync_events.key,'$[0]')
-        ))
+        AND (?7 IS NULL OR
+          (CASE WHEN ?8 THEN json_extract(sync_events.key,'$[0]') ELSE sync_events.key END)
+          IN (SELECT key FROM json_each(?7,CASE WHEN sync_events.value='null' THEN '$.all' ELSE '$.live' END)))
     ORDER BY revision LIMIT ?4
 ), sized AS (
     SELECT revision, row_number() OVER (ORDER BY revision) AS position,

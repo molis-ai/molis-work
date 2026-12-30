@@ -412,6 +412,8 @@ const POP_ROWS = "[data-board-open], .work-stack-head, [data-work-overview-open]
  */
 export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: {
   settled(draw: () => void): void; waiting(): readonly StackItem[]; counted(): void; checking(): string; running(): number; groups(): readonly StackGroup[]; issues(): string; later?(): string;
+  /** Two matters that bear on each other, for the person to settle: it waits for nobody, so it counts nowhere and the circle does not change for it. */
+  relation?(): StackItem | undefined; opened?(): void;
   object?(slot: HTMLElement, subject: ActionSubject): StackObject | undefined;
   records?(): CircleRecorder | undefined;
 }) {
@@ -450,7 +452,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     // What just came is the one that opens with the list; it does not take the place of what the person reads.
     if (pop.hidden) { if (prefer) front = prefer; return; }
     if (choosing) return;
-    const groups = read.groups(), all = [...waiting, ...groups.flatMap(group => group.items)].filter(one => !one.note);
+    const groups = read.groups(), relation = read.relation?.(), all = [...waiting, ...(relation ? [relation] : []), ...groups.flatMap(group => group.items)].filter(one => !one.note);
     if (!all.some(one => one.id === front)) front = folded ? "" : waiting.find(one => !one.note)?.id ?? "";
     const again = popFocusTarget(document.activeElement, pop), lost = document.activeElement;
     // Asked before the drawing takes the owner's card out of the page, and the focus with it.
@@ -462,7 +464,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
     keepNote(pop, () => {
       drawIfChanged(stack, html);
       drawIfChanged(overview, renderWorkOverview(groups.map(({ id, n, items, rows }) => ({ id, n, rows: items.map(one => one.draw(one.id === front)).join("") + rows })),
-        { issues: read.issues(), alone: !waiting.length && !settled, done, later: read.later?.() }));
+        { issues: read.issues(), alone: !waiting.length && !settled, done, later: read.later?.(), ...(relation ? { relation: relation.draw(relation.id === front) } : {}) }));
     });
     seat(all.find(one => one.id === front), inside); log.drawn(all);
     if (again && !pop.contains(document.activeElement) || lost && !lost.isConnected) {
@@ -477,7 +479,7 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
   const settledPaint = () => { const prefer = pendingPrefer; pendingPrefer = undefined; paint(prefer); };
   const schedulePaint = (prefer?: string) => { pendingPrefer = prefer; read.settled(settledPaint); };
   const open = () => {
-    pop.hidden = false; state.setAttribute("aria-expanded", "true");
+    pop.hidden = false; state.setAttribute("aria-expanded", "true"); read.opened?.();
     schedulePaint(); (pop.querySelector<HTMLElement>(".work-stack-card[data-open] .work-stack-head") ?? firstRow() ?? pop).focus({ preventScroll: true });
   };
   const cardOf = (id: string) => pop.querySelector<HTMLElement>(`[data-work-stack-card="${CSS.escape(id)}"]`);

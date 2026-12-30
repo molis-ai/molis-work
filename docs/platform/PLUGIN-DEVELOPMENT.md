@@ -254,6 +254,10 @@ Declare `slot: "side"` in `ui.views` and mount the view's surface at `workbench.
 
 Manage reads while the view is shown with [`host.scope` and `host.onRefresh`](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle), and tell position-specific preferences and drafts apart by `host.placeKey`. For rows already handled, just add `data-dimmed`. After installing [the note sample](../../examples/plugin-sample/README.md#try-the-two-side-views) as an external package, check switching objects, restoring after a refresh, disabling, re-enabling and uninstalling. [Host lifecycle](UI-PLATFORM.md#native-client-lifecycle) explains the difference between hiding and destroying.
 
+### Something for the person's home
+
+Declare [`presentation.blocks`](../../skills/molis-plugin-dev/ui.md#figures-charts-and-pictures-on-other-pages) for a figure, a chart or pictures: the platform reads and draws them. When none of its looks can show what you mean, declare a view with `slot: "home"`, mount its surface at `workbench.home` and draw it in your own page module ([home views](../../skills/molis-plugin-dev/elements.md#home-views)). Either is offered under “Customize home”, and the person decides whether it stands there.
+
 ### Showing another object in your page
 
 Leave an element with a width and a height in the main view and call `host.view.embed(element, { surface, itemId })`. The target must be another `surface` of the current project. If a level above already opened the same pair of `surface` and `itemId`, the Host refuses this embed to avoid a loop. Two side-by-side positions may show the same object. The plugin should show the error returned by `ready` in place, and call `dispose()` when it changes the target or closes. See the [shipped example](../../skills/molis-plugin-dev/ui.md#objects-and-host-controls-in-your-page) and Workflows steps.
@@ -484,8 +488,28 @@ What the AI remembers about the person is filed on cards, and cards sit in categ
 - **`suggested_scope: "everywhere"`** suggests that what is filed there apply in every project. It is shown as your suggestion; until the person chooses it, a memory applies only where it was noted.
 - **`reads`** names a category of another plugin, or of a platform part (`system.assistant`), that your own AI wants to read, each with the reason. Your own categories need no entry. The person can close each one at any time, and opened again it gives your AI what it gave before, so your AI must work without it. A plugin without code has no AI of its own and may only bring categories.
 - **What the person agrees to when they install you**: the categories you bring and each `reads` with its reason are on the install sheet. Accepting it opens those categories to your AI in full, and nothing else does: enabling your plugin in one more project opens nothing new. Where a card is not open to it in full, your AI gets what any plugin's AI gets, preferences, conventions and this project's facts; where the person closed a card, nothing on it.
-- **Your AI finds its way by the directory.** `list-memories` first answers with the cards that hold something it may read here (name, `open_when`, how many), and gives the memories of the one it opens. What is on no card is counted as unfiled and opened the same way. What it opens stays with that conversation: its later turns are given it again for as long as your AI may read it, so it need not look twice.
+- **Your AI finds its way by the directory.** Each turn opens with the cards that hold something it may read here (name and `open_when`), and `list-memories` gives the memories of the one it opens. No memory is chosen for it: it goes by `open_when`, so say there when the card matters. What is on no card is counted as unfiled and opened the same way. What it opens stays with that conversation: its later turns are given it again for as long as your AI may read it, so it need not look twice.
+- **A name your plugin has written** can go by how the person likes things named, whether or not you have an AI of your own: declare the card on the prompt (`memory_cards`, [below](#a-prompt-that-goes-by-a-card-of-the-persons-memory)), not under `reads`.
 - **When your plugin is uninstalled** its categories that hold something stay, as the person's own, with the memories on them. Installed again, it finds them where they were.
+
+Your own conversation page keeps an empty place right under its latest answer, and the platform says there, in one folded line, what it kept from that conversation (`UiPageMemory`). Ask each time you draw that answer, once it is over:
+
+```ts
+host.memory.show(place, { session_id, scene: "coding", since }); // `scene`: your Manifest's `memory_scene`; `since`: when the round began that the person last spoke in
+```
+
+- The platform reads, draws and answers its buttons in its own page, over your place. You are told how high it is and when the person has just opened it, and nothing else: not what was kept, nor what they did with it. It takes no height while nothing was kept.
+- Give the place back with `null` when a round goes on or another conversation is shown.
+- `since` leaves out rounds that went on by themselves (`frozen.continued_from`): the person said nothing new in those, and their words are the earlier round's.
+- Learning ends after the answer does. In your `memory.learning.run` action, tell your page to read again once `memory.learning.form` answers `completed`.
+
+Your page knows how many memories an answer was given, and their ids (`AgentRunView.memory_recalled`), not what they say. Behind the line that counts them, keep an empty place, and give it while that line is open:
+
+```ts
+host.memory.show(place, { session_id, scene: "coding", memory_ids }); // `null` once the line is closed
+```
+
+The platform names them there. The person rewords or forgets one, has it given every time, or keeps it out of this conversation, all without your page being told. A page may have up to 8 such places at once.
 
 ### What runs next
 
@@ -655,6 +679,7 @@ Full fields, examples and settings ownership: [Current project settings](PROJECT
 Declare `slot: "settings"` in `ui.views`; the contribution uses `kind: "settings-page"` and its surface points to `workbench.settings`. A plugin may provide only a settings page. When the page opens, the browser loads the same `client.mjs` in the page's own isolated frame. Use `host.mount?.target_slot_id === "workbench.settings"` to choose the settings layout. Read the project list, the current `project` and the Runtimes the declaration asks for from `host.view.initial.settings`. The plugin draws in `host.root`, and listens for and cleans up resources the same way as in the main view.
 
 - `settings_data: { action }` points to a read-only query in this Manifest that has the `user` audience and only one version. After checking the current installation, the Host runs the query with `{}` under local-owner authority. The frame gets the result from `host.view.initial.data`. When the view declares only `settings_mcp_connections: true` and no query, `data.mcp_connections` in the project provides the public fields of the connections to choose from.
+- `settings_checks: true` gives the platform a place on this page for the person's checks and hooks of the project's folders (115-3, S-42). The platform draws and keeps the list above your page, outside your frame; your page neither reads nor changes it. Declare it when your plugin is where people look for how an AI's work on files is checked. The checks belong to the folder: they run for whichever AI works there, also while your plugin is off.
 - When you need the list of Agent Runtimes, declare `settings_runtimes: true` and read `settings.runtimes`. Without the declaration the query is skipped and the collection is empty. A failed query keeps the ActionError and the HTTP error.
 - The optional `settings_overview` declares, as `TextRef`s, the description, the groups, each row's name and hint, and the project-picker text. When no project is chosen, or the project has not enabled the plugin, the browser can draw a static overview with the SDK's `renderSettingsOverview(settings)`. A static overview does not run the plugin client and issues no page grant. When the project has not enabled the plugin, no project data is passed, and the shell provides the enable control. An authorized plugin may also use this function to show the same content.
 
@@ -763,7 +788,7 @@ To add a judgment use:
 4. Ask in your own concurrent action. `askForRecord` from the SDK turns a failed answer into `needs_review` with its code, and throws when the rule was never asked (no model, deleted, cancelled). `ruleStillServes` says whether an earlier answer may still be shown to this caller.
 5. A missing model is not a failure of the object. Keep what is still to be asked in your own database, written with the object itself, and ask again on your next run; Feed does this in `feed_judgments_waiting`.
 
-Which model answers is the person's choice (Settings › External connections), never the plugin's or the rule's. A text model says yes or no, or picks an option; only a service that really computes probabilities returns one. Never derive a percentage from text. Examples: Inbox (`plugins/native/inbox/src/judgments.ts`, one place) and Feed (`plugins/native/feed/src/judgments.ts`, one place per capture rule); [SDK](../../packages/plugin-sdk/README.md#subpath-exports-packagejson).
+Which model answers is the person's choice (Settings › Models), never the plugin's or the rule's. A text model says yes or no, or picks an option; only a service that really computes probabilities returns one. Never derive a percentage from text. Examples: Inbox (`plugins/native/inbox/src/judgments.ts`, one place) and Feed (`plugins/native/feed/src/judgments.ts`, one place per capture rule); [SDK](../../packages/plugin-sdk/README.md#subpath-exports-packagejson).
 
 
 The two place actions are ordinary actions, so an external client needs its own grant for each, and managing rules (`functions:manage`) is not the right to change a page: the owner's own permission is asked. Turning a rule off needs no right to run it.
@@ -974,6 +999,27 @@ The Host registers a plugin’s instruction prompts and Agent role prompts. Peop
 - For an operation whose paid answer has already been generated and that can be retried from the original card after a temporary save failure, the generating call may set `retain_for_retry: true`. The answer, the original input and `result.retry` are kept only in memory, for this run of the plugin. When the same person retries without changes, first `await retry.recheck()`, then write and check the business object in that transaction. If the recheck fails, nothing may be written and nothing regenerated automatically. Call `retry.release()` after success, after a different answer is chosen, or when the original card is no longer valid. The original `validateResult()` still applies only to the original call.
 - Settings › Diagnostics › Prompt and character registry shows what each source registered and why an entry did not take effect.
 
+#### A prompt that goes by a card of the person's memory
+
+An `instruction` that finds a name can go by how the person likes things named. Declare the card on the prompt, up to three, each with your reason:
+
+```json
+{ "prompt_id": "sheet-name", "kind": "instruction", "reply_language": "follow",
+  "memory_cards": [{ "provider_id": "system.assistant", "category_id": "conversation", "card_id": "naming",
+                     "reason": "Names sheets the way you like", "reason_text": { "key": "sheets.prompt.sheet-name.naming-reason" } }] }
+```
+
+and say in the call what is being named, also one that is not saved yet, under the id it will have:
+
+```ts
+await services.model.complete({ prompt_id: "sheet-name", data: "", materials, names: { kind: "sheet", id } });
+```
+
+- The platform puts the person's preferences and conventions on that card into the call, as fenced data after yours with a fixed clause on how to use them. They are not handed to your code, but they are in a request whose answer you get: ask for a name and nothing about them. The name has to be good without them.
+- Without `names` nothing is given: the thing may be a conversation the person wants nothing from before in. When the `kind` is one your session-binding action covers, the platform asks that action which conversation it is, and gives nothing when it cannot tell. So give the kind your action declares. When another AI has you name something, what the person chose for that conversation holds too.
+- Nothing is given either in a team's space, to a call an outside tool made, where the person closed the card or memories to your plugin, or when the memories cannot be read within a moment. The call goes on. Should they take one back before the request leaves, it is made without any.
+- The install sheet and the card's own list of readers show your reason. A plugin without an AI is on the list of the cards it declares and of no other.
+
 ## Skills for Agents (`methods`)
 
 A plugin can give its domain practices (Skills; the UI says “Skill”) to the assistant and to Coding, for example Pages' “Organize meeting notes”.
@@ -1033,7 +1079,7 @@ Re-asking can only start a new turn while the work is idle. If another turn is s
 
 A plugin that wants its own AI conversation declares roles (`agent.roles`) and their prompts and the permission `agent:run`, and starts turns with `agent.run.start`. It writes no loop: goals, asking before each step, continuing in a new session, branching a new conversation from a turn and side questions are the platform's (`agentConversationActions`), and so is what happens as the window fills. How it works, and the limits: [AI handbook](PROLOGUE-AI.md#conversation-goal).
 
-Each turn also has what the space has, as Coding's and the Assistant's do, and you write nothing for it: it is told which plugins, Skills, connected services and roles are on, finds what they can do, reads with it, and changes things too when its role's `execution` is `operate`, under the person's permissions. To hold a turn to certain actions, name them in `action_tools` (`[]` is none of them); `action_gateway: false` leaves all of it out.
+Each turn also has what the space has, as Coding's and the Assistant's do, and you write nothing for it: it is told which plugins, Skills, connected services and roles are on, finds what they can do, reads with it, and changes things too when its role's `execution` is `operate`, under the person's permissions. To hold a turn to certain actions, name them in `action_tools` (`[]` is none of them); `action_gateway: false` leaves all of it out. Looking up the person's memories (`list-memories`) stays in both, where there is something your AI may read.
 
 A plugin that writes nothing more has the whole conversation: a full window goes on in the same turn, and compacting on request works; the person may choose a role of their own for it; a session goes on by itself when what it waited for is over; and a role that leaves `host_tools` out holds the conversation tools (`CONVERSATION_HOST_TOOLS`: asking the person, the task board, looking up tools, the room left). `host_tools: []` still means none. The names to write are [`AGENT_HOST_TOOLS`](../../packages/contracts/src/platform/plugin-agent.ts), each with the least `execution` a role needs for it. A name that is not there, and one the role's `execution` does not allow, are refused by `pack`, by the install and by a Plugin Studio build.
 
@@ -1856,7 +1902,7 @@ The platform binds sync collections from the plugin’s Manifest. Home content h
 
 The rules and refusal tests for `services.connections` are in `docs/system/SECURITY-INVARIANTS.md` S-57; installed code packages go through the same checks (S-60). The rules and refusal tests for `services.directory` are in S-83.
 
-How to write work delegation declarations, and the first boundaries for Pages, are in the [work delegation contract](delegation-contract-design.md). Runnable cases are in `tests/action-delegation.test.ts`.
+How to write work delegation declarations, and the first boundaries for Pages, are in the [work delegation contract](../../specs/agent-approval/delegation-contract-design.md). Runnable cases are in `tests/action-delegation.test.ts`.
 
 ### Implementation references
 

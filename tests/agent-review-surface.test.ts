@@ -250,19 +250,19 @@ test("review renders both file versions and exact command arguments, never only 
   assert.doesNotMatch(deliveryHtml, /尚未发生|执行未完成/);
 });
 
-test("PA-29 an after-write check's card names the checker and its configuration version; a card whose note is malformed cannot be approved", () => {
+test("a check's card shows the person's own command, which check it is and when it runs; one whose note is malformed cannot be approved", () => {
   const check = row();
   check.request.kind = "command";
-  check.request.document = { kind: "command", command: "node", args: ["--check", "a.js"], cwd: ".", timeout_ms: 15000,
-    after_write_check: { checker_id: "node-check", display_name: "<b>Node</b> 语法", version: 3 } };
+  check.request.document = { kind: "command", command: "bash", args: ["-c", "export CLAUDE_PROJECT_DIR=\"$PWD\"\npnpm typecheck"], cwd: ".", timeout_ms: 15000, check: { display_name: "<b>Types</b>", command: "pnpm typecheck", when: "after-changes" } };
   const html = renderAgentReviewSurface({ rows: [check], primitives: p });
-  assert.match(html, /<p class="agent-review-meta" data-agent-review-check>写后检查：&lt;b&gt;Node&lt;\/b&gt; 语法（配置 v3）<\/p>/);
+  assert.match(html, /<p class="agent-review-meta" data-agent-review-check>你开着的检查「&lt;b&gt;Types&lt;\/b&gt;」要跑这条命令 · 改完后<\/p>/);
+  assert.match(html, /<pre class="agent-review-command" translate="no"><span[^>]*>\$<\/span> pnpm typecheck<\/pre>/);
   assert.equal(isDecidable(check), true);
   assert.doesNotMatch(renderAgentReviewSurface({ rows: [row()], primitives: p }), /data-agent-review-check/);
-  for (const note of [null, { checker_id: "node-check", display_name: "Node 语法", version: "3" }, { checker_id: "node-check", version: 3 }]) {
+  for (const note of [null, { display_name: "Types", command: "pnpm typecheck", when: "sometimes" }, { display_name: "Types", when: "after-changes" }]) {
     const malformed = row();
     malformed.request.kind = "command";
-    malformed.request.document = { kind: "command", command: "node", args: ["--check", "a.js"], cwd: ".", timeout_ms: 15000, after_write_check: note } as never;
+    malformed.request.document = { kind: "command", command: "node", args: ["--check", "a.js"], cwd: ".", timeout_ms: 15000, check: note } as never;
     assert.equal(isDecidable(malformed), true, "it can still be rejected: " + JSON.stringify(note));
     const shown = renderAgentReviewSurface({ rows: [malformed], primitives: p });
     assert.match(shown, /审查内容不完整，暂不能批准/);

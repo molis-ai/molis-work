@@ -9,7 +9,9 @@ import { carriesVendorKey, memoryErrors, personOnly, vendorKeyRefused, type Memo
 export interface BroughtGuide { shown: GuideWords; model: Omit<GuideWords, "name">; suggests_everywhere: boolean }
 interface GuideWords { name: string; keeps: string; open_when: string }
 /** The categories brought now, from the Manifests of what is installed: asked anew each time, never copied. */
-export interface BroughtCategories { provider_id: string; name: string; categories: ReadonlyArray<BroughtGuide & { category_id: string; cards: ReadonlyArray<BroughtGuide & { card_id: string }> }> }
+export interface BroughtCategories { provider_id: string; name: string; categories: ReadonlyArray<BroughtGuide & { category_id: string;
+  /** `any_work`: what is on it holds whatever the person is working on, so a situation brings it in every plugin. The platform's own cards alone say so. */
+  cards: ReadonlyArray<BroughtGuide & { card_id: string; any_work?: true }> }> }
 
 export interface MemoryCardsPort {
   brought(): readonly BroughtCategories[];
@@ -153,6 +155,12 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       for (const item of items) for (const id of item.cards) count.set(id, (count.get(id) ?? 0) + 1);
       return { unfiled: items.filter(item => !item.cards.length).length, cards: [...there.values()].filter(card => count.has(card.card_id)).map(card =>
         ({ card_id: card.card_id, category: there.get(card.parent!)!.name, name: card.name, open_when: card.model.open_when, count: count.get(card.card_id)! })) };
+    },
+    /** The cards that hold for work in this plugin: those it brings, as they stand now, and those that hold in any work. */
+    forWorkIn: (caller: MemoryCaller, pluginId: string | undefined): ReadonlySet<string> => {
+      const anywhere = new Set(port.brought().flatMap(by => by.categories.flatMap(category => category.cards.filter(card => card.any_work).map(card => `${by.provider_id}/${category.category_id}/${card.card_id}`))));
+      const there = live(caller.actor_id);
+      return new Set([...there.values()].filter(card => card.parent && (anywhere.has(card.card_id) || pluginId !== undefined && (card.from ?? there.get(card.parent)?.from)?.provider_id === pluginId)).map(card => card.card_id));
     },
     /**
      * The cards this AI may file on, for it to choose from. One the person made or reworded is named only where something on it may be read

@@ -1,3 +1,4 @@
+import { projectAccessFor } from "./team-project-scope.js";
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -25,7 +26,7 @@ import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-ca
 import { registerHomePermissionServiceReader } from "./home-plugin-store.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import { invalidateExecutorOffers } from "./executor-offers.js";
-import { homeBinding, homeListeners } from "@molis-ai/molis-work-host-base";
+import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 
 /**
@@ -97,6 +98,7 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * there is no fallback to another process's state or to stored records.
  */
 export interface HostPermissionAnswersOptions {
+  readonly projectAllows?: PermissionHost["projectAllows"];
   /** Synchronous lookup of authorized `workspaces.canonical_path` roots for a partition (or specific workspace id). */
   readonly workspaceRoots?: (partitionId: string, workspaceId?: string) => readonly string[];
   /** Synchronous lookup of whether an external MCP server is enabled in the Home/scope. */
@@ -144,6 +146,7 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins, options?: Hos
     set !== undefined && (set.enabledPluginIds(pluginUuid).includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
   const authorizedRoots = options?.workspaceRoots ?? (() => []);
   return {
+    ...(options?.projectAllows ? { projectAllows: options.projectAllows } : {}),
     ...(options?.publishing ? { publishing: options.publishing } : {}),
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
@@ -226,11 +229,13 @@ const activeHomePermissions = homeBinding<LocalPermissionService>("permissions")
 const standaloneHomePermissions = homeBinding<{ readonly service: LocalPermissionService; readonly invalidate: () => void }>("standalone-permissions", { lifetime: "process" });
 type RevocationListener = Parameters<UnifiedPermissionService["onRevoked"]>[0];
 // A subscription leaves with its subscriber, never with a Host: one still listening must hear every revocation (C-09).
-const homeRevocationListeners = homeListeners<RevocationListener>("permission-revocation-listeners");
+const homeRevocationListeners = homeSlot("permission-revocation-listeners", () => new Set<RevocationListener>(), { lifetime: "process" });
 
 function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<RevocationListener>): void {
   invalidateExecutorOffers(key);
-  for (const listener of homeRevocationListeners.of(key)) {
+  const listeners = existingHomeTable(key, homeRevocationListeners);
+  if (!listeners || listeners.size === 0) return;
+  for (const listener of [...listeners]) {
     try { listener(...notice); } catch { /* One revocation subscriber failing never blocks others (C-09). */ }
   }
 }
@@ -240,7 +245,12 @@ function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<Revoca
  * `plugin:` subjects — covers `operate:computer`, `desktop_app:*`, `mcp_client:*`, `browser:*`, `space:*`, `plugin:*`, etc., `C-09`).
  */
 export function onHomePermissionRevoked(home: string, listener: RevocationListener): () => void {
-  return homeRevocationListeners.add(home, listener);
+  const set = homeTable(home, homeRevocationListeners);
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0) dropHomeTable(home, homeRevocationListeners, set);
+  };
 }
 
 /**
@@ -281,7 +291,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
     database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: hostPermissionAnswers(
       { partition: () => [], home: () => undefined },
-      { workspaceRoots: catalogWorkspaceRoots(directory), mcpEnabled: homeMcpEnabled(directory) },
+      { projectAllows: projectAccessFor(directory), workspaceRoots: catalogWorkspaceRoots(directory), mcpEnabled: homeMcpEnabled(directory) },
     ),
     callEnded: onCallEnded,
     invalidations: (stale: () => void) => {
@@ -307,6 +317,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   let stopCallEnded: (() => void) | undefined;
   const memory = home ? undefined : memoryPermissionDatabase();
   const hostOptions: HostPermissionAnswersOptions = {
+    projectAllows: projectAccessFor(home),
     workspaceRoots: options?.workspaceRoots ?? (home ? catalogWorkspaceRoots(home) : undefined),
     mcpEnabled: options?.mcpEnabled ?? (home ? homeMcpEnabled(home) : undefined),
     publishing: home ? (partitionId, assetUuid) => recordedPublishing(home, partitionId, assetUuid)?.state : undefined,

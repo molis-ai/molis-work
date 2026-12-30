@@ -141,10 +141,9 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   .cognia-organize { color: var(--ink); border-color: var(--line); }
   .plugin-stage-more > summary { min-height: var(--control-h); }
   .plugin-stage-more-actions > .mw-btn { min-height: max(34px, var(--control-h)); text-align: left; white-space: normal; overflow-wrap: anywhere; }
-  .plugin-stage-back { display: flex; gap: 2px; font-size: 13px; font-family: inherit; width: auto; height: var(--control-h); padding-inline: 4px; }
+  .plugin-stage-back { display: flex; gap: 2px; font-size: 13px; font-family: inherit; width: auto; height: var(--control-h); margin-left: 0; padding-inline: 4px; }
   .cognia-sources[aria-expanded=true] { color: var(--accent-strong); font-weight: 600; }
   .cognia-sources small { font-size: 12px; }
-  [data-cognia-bar] > details { margin-right: -5px; }
 }
 .cognia-steps {
   display: flex; align-items: center; font-variant-numeric: tabular-nums;

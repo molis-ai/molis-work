@@ -264,6 +264,8 @@ export interface PluginChannelHost {
 export class PluginChannel {
   readonly calls = new Map<string, HostCall>();
   readonly kept = new Set<HostCall>();
+  /** Told once, as soon as a call ends or the worker does. */
+  readonly callEnded = new Set<() => void>();
   readonly refusals = new Map<string, { readonly error: ActionError; readonly call: HostCall }>();
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
@@ -327,6 +329,11 @@ export class PluginChannel {
       return kept;
     };
   }
+
+  /** Whether something of it is being waited for; what it keeps running in the background is not. */
+  calling(): boolean { return this.calls.size > 1; }
+
+  tellCallEnded(): void { const told = [...this.callEnded]; this.callEnded.clear(); for (const tell of told) tell(); }
 
   /** Started, with no call under way and nothing it answered with still held. */
   quiet(): boolean { return this.idle !== undefined && this.calls.size === 1 && !this.kept.size && !this.idle.hasResults(); }
@@ -416,6 +423,7 @@ export class PluginChannel {
       this.dropCallRefusals(call);
       this.peer.table.drop(call);
       if (this.idle) this.idle.lastUsed = Date.now();
+      this.tellCallEnded();
     };
     return { token: call.token, binding: call, end };
   }

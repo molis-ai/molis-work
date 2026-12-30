@@ -13,6 +13,7 @@ import type {
   PluginInstanceRecord,
   PluginManifest,
   PluginPackageBundle,
+  PluginTrial,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentGrant } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import {
@@ -195,12 +196,19 @@ export function withoutPendingConsents(record: PluginInstanceRecord): PluginInst
   return settled;
 }
 
+/** The same installation, kept: nothing of it says that it is being tried. */
+export function withoutTrial(record: PluginInstanceRecord): PluginInstanceRecord {
+  const { trial: _trial, ...kept } = record;
+  return kept;
+}
+
 /** The record a confirmed replacement saves: the same installation, now running `target`. */
 export function replacementRecord(stopped: PluginInstanceRecord, target: PluginManifest, options: {
-  deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string;
+  deployment: PluginDeployment; entrypoint: string; grants: string[]; disabled: boolean; at: string; trial?: PluginTrial | null;
 }): PluginInstanceRecord {
+  const trial = options.trial === undefined ? stopped.trial : options.trial;
   return {
-    ...withoutPendingConsents(stopped), publisher_id: target.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
+    ...withoutTrial(withoutPendingConsents(stopped)), ...(trial ? { trial } : {}), publisher_id: target.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(target), deployment: options.deployment, selected_entrypoint: options.entrypoint, grants: options.grants,
     state: options.disabled ? "disabled" : "installed", recovery_count: 0, last_error_code: null, updated_at: options.at, uninstalled_at: null,
   };
 }

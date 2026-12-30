@@ -74,6 +74,10 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     sites: ["testConfiguredModel -> resolvePrologueInference"],
     reason: "模型连通性探针，仅发送无业务指令的最小连通测试",
   },
+  "apps/local-host/src/plugin-studio/sandbox-room.ts": {
+    sites: ["SandboxRoom.#open -> hostTextGeneration", "SandboxRoom.#open -> send"],
+    reason: "创作台沙箱里配合的插件用本人的模型：只转发那些插件自己的调用方已解析好的提示词",
+  },
   "apps/local-host/src/plugin-image-generation-service.ts": {
     sites: ["generate -> resolvePrologueInference", "generate -> .generateImages"],
     reason: "Host 生图模型传输端口，转发用户或插件的生图请求",

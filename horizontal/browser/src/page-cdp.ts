@@ -25,7 +25,15 @@ export type PageControl = BrowserPageState["control"];
 
 export interface PageState {
   readonly projectId: string;
+  /** The conversation it belongs to; null: the person's own. */
+  readonly conversation: string | null;
   readonly host: BrowserHost;
+  /** When it was last used, by the person or a round. */
+  usedAt: number;
+  /** Rounds that hold it now, whatever they are doing: looking, thinking, or waiting for the person to approve a step. */
+  rounds: number;
+  /** Something was typed into the document that is open. */
+  typed: boolean;
   stack: Layer[];
   starting: Promise<Layer> | null;
   readonly listeners: Map<BrowserListener, { visible: boolean }>;
@@ -53,6 +61,8 @@ export interface PageState {
   connection: CdpConnection | null;
   /** The address to return to after the browser or the page had to be started again. */
   resumeUrl: string;
+  /** It was put away (`putAway`), which is why it has an address to return to. */
+  away: boolean;
   navigation: number;
   knownSource: boolean;
   readonly pendingSessions: Set<string>;
@@ -267,7 +277,7 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
       const frame = params.frame as { id: string; parentId?: string; url: string; urlFragment?: string; unreachableUrl?: string };
       if (!isTop(sessionId) || frame.parentId) return;
       page.navigation++;
-      page.knownSource = true;
+      page.knownSource = true; page.typed = false;
       // Chrome commits its own error page for an address that could not load: the address stays what was asked for.
       page.url = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
       page.problem = frame.unreachableUrl
@@ -348,8 +358,9 @@ export async function startPage(page: PageState): Promise<Layer> {
   page.pendingSessions.delete(layer.sessionId);
   page.navigation++;
   page.knownSource = !page.resumeUrl;
-  page.status = "ready";
+  page.status = "ready"; page.usedAt = Date.now();
   emitPageState(page);
+  void page.host.makeRoom();
   return layer;
 }
 
@@ -466,6 +477,8 @@ export async function dragAcross(page: PageState, from: Point, to: Point, send: 
 export async function dispatchPageInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void> {
   const top = topLayer(page);
   if (!top || !page.connection) return;
+  page.usedAt = Date.now();
+  if (message.type === "text" || message.type === "compose" || message.type === "key" && message.text) page.typed = true;
   const send = (method: string, params: CdpParams) => page.connection!.send(method, params, top.sessionId).catch((error: unknown) => inputFailure(error, method));
   if (message.type === "mouse") {
     if (message.event === "down" && message.button === "left") {

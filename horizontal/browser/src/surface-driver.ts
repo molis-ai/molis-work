@@ -12,6 +12,7 @@ import { performBrowserSurface } from "./surface-input.js";
  */
 export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: string) => boolean = () => false, enabled: () => boolean = () => true, reading: SurfaceReading = {}): HostSurfaceDriver {
   let active: BrowserSurfaceRound | undefined, closed = false;
+  const holds = new WeakMap<BrowserSurfaceRound, () => void>();
   const released = new WeakSet<HostSurfaceContext>();
   const releasing = new Set<Promise<void>>();
   const retiring = new Set<BrowserSurfaceRound>();
@@ -32,12 +33,13 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
     await asking.ready(); requireSynchronous(expected?.assertCurrent()); asking.assertCurrent(); assertFree();
     if (active?.context === context) return active;
     const last = active;
-    active = asking;
+    active = asking; holds.set(asking, page.hold());
     if (last) {
       // Not marked released: allowed again, the last holder looks anew and takes its turn. What it had under way ends first.
       void letGo(last).catch(() => undefined); await last.drainInputs();
       requireSynchronous(expected?.assertCurrent()); asking.assertCurrent();
     }
+    await page.reopen(url => { requireSynchronous(expected?.assertCurrent()); asking.assertDestination(url); });
     return asking;
   };
   const release = (context: HostSurfaceContext): Promise<void> => {
@@ -51,7 +53,7 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
     retiring.add(round);
     // release invalidates its state synchronously before the first cleanup wait.
     const cleanup = round.release(); releasing.add(cleanup);
-    return cleanup.finally(() => { releasing.delete(cleanup); retiring.delete(round); });
+    return cleanup.finally(() => { releasing.delete(cleanup); retiring.delete(round); holds.get(round)?.(); });
   };
   return {
     kind: "browser", project_id: page.projectId,

@@ -20,9 +20,16 @@ export interface BrowserPageSession {
   assertCurrent(): void;
 }
 
-/** One project's page: a stack of the page and any sign-in or other windows it opened, the top one shown. */
+/** One page: a stack of the page and any sign-in or other windows it opened, the top one shown. */
 export interface BrowserPage {
   readonly projectId: string;
+  /** The conversation whose AI and person share it; null: the person's own, which AI only looks at. */
+  readonly conversation: string | null;
+  readonly usedAt: number;
+  /** It is loaded in the browser now. */
+  readonly running: boolean;
+  /** It has an address to show or to go back to, or somebody uses it. */
+  readonly opened: boolean;
   readonly listening: boolean;
   readonly controlMode: BrowserControlMode;
   readonly documentGeneration: number;
@@ -50,6 +57,17 @@ export interface BrowserPage {
   closePopup(): Promise<void>;
   /** Closes the page and every window it opened. It is not used again (`BrowserHost.closePage`). */
   close(): Promise<void>;
+  /**
+   * Leaves the browser and keeps its address, which it opens again when it is next needed. Not while a round holds it, the person looks at it,
+   * it waits for an answer or a file, or something half filled in would be lost: then it answers false and nothing has changed.
+   */
+  putAway(): Promise<boolean>;
+  /** Back to the address it was put away from; nothing for a page that was not. A page lost with its browser is the person's to open again. */
+  reopen(fence: (url: string) => void): Promise<void>;
+  /** A round holds it from now until the returned function is called. */
+  hold(): () => void;
+  /** A round typed into it. The person's own typing is noted as it comes in. */
+  typedInto(): void;
   input(message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void>;
   selectedText(): Promise<string>;
   /** The words selected on the page, or the link that has its focus; null when there is neither. */
@@ -116,7 +134,7 @@ async function navigateTo(page: PageState, url: string, assertCurrent?: () => vo
     }
     requireSynchronous(onDispatch?.());
     navigation = ++page.navigation; sent = true;
-    page.problem = null; page.resumeUrl = ""; page.loading = true; page.url = url; emitPageState(page);
+    page.problem = null; page.resumeUrl = ""; page.away = false; page.loading = true; page.url = url; emitPageState(page);
   }).then(result => typeof result.errorText === "string" && result.errorText ? loadFailureProblem(result.errorText) : undefined, (error): LoadProblem => {
     if (!sent || assertCurrent) throw error;
     return { code: "browser.load_failed", detail: error instanceof CdpError && error.kind === "timeout" ? "timed_out" : "unreachable" };
@@ -139,6 +157,7 @@ async function ensurePage(page: PageState, assertCurrent?: () => void): Promise<
 
 async function createPageSession(page: PageState, assertCurrent?: () => void): Promise<BrowserPageSession> {
   const top = await ensureTarget(page, assertCurrent);
+  page.usedAt = Date.now();
   const connection = page.connection!;
   const generation = page.navigation;
   const current = () => {
@@ -208,6 +227,57 @@ async function closeBrowserPage(state: PageState): Promise<void> {
   await Promise.all(stack.map(({ targetId }) => connection?.send("Target.closeTarget", { targetId }).catch(() => undefined)));
 }
 
+/** Run in the page: whether a form in it holds something that was not there when it opened. `typed`: a field that is not empty counts, as a page that keeps its own state writes that back as the field's starting value. */
+const halfFilled = (typed: boolean) => `(typed => {
+  const held = root => [...root.querySelectorAll("*")].some(el => {
+    if (el.shadowRoot && held(el.shadowRoot)) return true;
+    if (el.tagName === "IFRAME" || el.tagName === "FRAME") { try { return !!el.contentDocument && held(el.contentDocument); } catch { return false; } }
+    if (el.tagName === "SELECT") { const start = [...el.options].filter(one => one.defaultSelected); return start.length ? [...el.options].some(one => one.selected !== one.defaultSelected) : el.multiple ? el.selectedOptions.length > 0 : el.selectedIndex > 0; }
+    if (el.tagName === "TEXTAREA") return el.value !== el.defaultValue || typed && el.value !== "";
+    if (el.tagName === "INPUT") {
+      if (["hidden", "submit", "button", "reset", "image"].includes(el.type)) return false;
+      if (el.type === "checkbox" || el.type === "radio") return el.checked !== el.defaultChecked;
+      return el.type === "file" ? el.files.length > 0 : el.value !== el.defaultValue || typed && el.value !== "";
+    }
+    return typed && el.isContentEditable && !!el.textContent.trim();
+  });
+  return held(document);
+})(${typed})`;
+
+/** In use, looked at, or waiting for somebody: nothing here may be taken from under them. */
+const inUse = (state: PageState): boolean => !!state.starting || state.rounds > 0 || state.control.mode !== "person" || !!state.dialog || !!state.fileChooser
+  // A sign-in or other window stands open over it.
+  || state.stack.length > 1 || !state.knownSource || [...state.listeners.values()].some(held => held.visible)
+  || [...state.downloads.values()].some(download => download.state === "in-progress");
+
+async function putPageAway(state: PageState): Promise<boolean> {
+  const { connection, usedAt } = state, [only] = state.stack;
+  if (!only || !connection || inUse(state)) return false;
+  const answer = await connection.send("Runtime.evaluate", { expression: halfFilled(state.typed), returnByValue: true }, only.sessionId).catch(() => null) as { result?: { value?: unknown } } | null;
+  // A page that cannot say is kept, as is one that was used while it was asked.
+  if (answer?.result?.value !== false || inUse(state) || state.usedAt !== usedAt || state.stack[0] !== only) return false;
+  if (state.url && state.url !== "about:blank") { state.resumeUrl = state.url; state.away = true; }
+  removeGivenFiles(state, state.given.keys());
+  for (const off of state.unsubscribe.splice(0)) off();
+  state.stack = []; state.screencasting = null; state.loading = false; state.status = "stopped"; state.navigation++;
+  await connection.send("Target.closeTarget", { targetId: only.targetId }).catch(() => undefined);
+  emitPageState(state);
+  return true;
+}
+
+/** `fence` hears the address before the page goes back to it, and may refuse. What the page shows is known once Chrome has put the document in place. */
+async function reopenPage(state: PageState, fence: (url: string) => void): Promise<void> {
+  const url = state.resumeUrl;
+  if (!state.away || !url) return;
+  fence(url);
+  await ensureTarget(state, () => fence(url));
+  // The person opened it meanwhile.
+  if (state.away) await navigateTo(state, url, () => fence(url));
+  for (let waited = 0; !state.knownSource && !state.problem && state.connection && !state.connection.closed && waited < 10_000; waited += 50) {
+    await new Promise(resolve => setTimeout(resolve, 50)); fence(url);
+  }
+}
+
 async function pageInHand(state: PageState): Promise<BrowserLifted | null> {
   const value = await evaluatePage(state, WHAT_IS_IN_HAND), page = { url: state.url, title: state.title };
   const { text, link } = typeof value === "string" ? JSON.parse(value) as Omit<BrowserLifted, "page"> : {};
@@ -236,9 +306,9 @@ async function choosePageFiles(state: PageState, id: string, files: readonly str
   if (connection.closed || !state.stack.some(layer => layer.sessionId === chooser.sessionId)) removeGivenFiles(state, [chooser.sessionId]);
 }
 
-export function createBrowserPage(projectId: string, host: BrowserHost): BrowserPage {
+export function createBrowserPage(projectId: string, conversation: string | null, host: BrowserHost): BrowserPage {
   const state: PageState = {
-    projectId, host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT, appliedViewport: DEFAULT_VIEWPORT,
+    projectId, conversation, usedAt: 0, rounds: 0, typed: false, away: false, host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT, appliedViewport: DEFAULT_VIEWPORT,
     url: "", title: "", loading: false, canGoBack: false, canGoForward: false, status: "stopped",
     problem: null, dialog: null, fileChooser: null, downloads: new Map(),
     control: { mode: "person", work_id: null, activity: null }, takeovers: 0, scrolls: 0,
@@ -251,7 +321,10 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     return "query" in address ? host.search.resolve(address.query) : address;
   };
   return {
-    projectId,
+    projectId, conversation,
+    get usedAt() { return state.usedAt; },
+    get running() { return state.stack.length > 0; },
+    get opened() { return !!state.resumeUrl || state.rounds > 0 || state.stack.length > 0 && !!state.url && state.url !== "about:blank"; },
     get listening() { return state.listeners.size > 0; },
     get controlMode() { return state.control.mode; },
     get documentGeneration() { return state.navigation; },
@@ -320,6 +393,14 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     async stop() { const top = topLayer(state); if (top) await state.connection!.send("Page.stopLoading", {}, top.sessionId).catch(() => undefined); },
     async closePopup() { if (state.stack.length >= 2) await state.connection!.send("Target.closeTarget", { targetId: topLayer(state)!.targetId }).catch(() => undefined); },
     close: () => closeBrowserPage(state),
+    putAway: () => putPageAway(state),
+    reopen: fence => reopenPage(state, fence),
+    hold() {
+      state.rounds += 1; state.usedAt = Date.now();
+      let held = true;
+      return () => { if (held) { held = false; state.rounds -= 1; state.usedAt = Date.now(); } };
+    },
+    typedInto() { state.typed = true; },
     input: message => dispatchPageInput(state, message),
     async selectedText() { const value = await evaluatePage(state, "String(getSelection?.() ?? '')"); return typeof value === "string" ? value : ""; },
     inHand: () => pageInHand(state),

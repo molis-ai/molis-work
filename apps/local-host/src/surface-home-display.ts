@@ -4,7 +4,7 @@ import { PRESENTATION_FORM_KINDS, type PresentationValues, type PresentationValu
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceDescription, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay, SurfaceHomeText } from "@molis-ai/molis-work-design-system";
-import { actionErrorKind, canonicalJsonText, isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, canonicalJsonText, isRecord, readsInside, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { presentationFormWords } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readSurfaceSubject, readSurfaceValues, type SurfaceSubjectSummary } from "@molis-ai/molis-work-service-surfaces";
@@ -78,8 +78,6 @@ export type SurfaceReceiver = { action: ActionView; reader: ActionView; station:
 
 export const isPlacementReceiver = (view: Omit<ActionView, "availability">) => view.operation === "command" && view.action.scope === "project"
   && view.provider.project_id !== undefined && receivesText(view.action.workflow_content);
-export const isSafeSurfaceReader = (view: ActionView) => view.operation === "query" && !view.action.external && view.action.execution?.cost !== "metered"
-  && !view.action.permissions.includes("model:invoke") && view.action.effect === "read";
 
 export function availableSurfaceReceivers(sample: HomeReadSample): SurfaceReceiver[] {
   const installed = sample.catalog.entries.filter(entry => entry.record.state === "running" && entry.installation.scope === "project");
@@ -95,7 +93,7 @@ export function availableSurfaceReceivers(sample: HomeReadSample): SurfaceReceiv
     if (candidates.length !== 1 || kinds.length !== 1) return [];
     const ownReaders = readers.filter(view => installed.some(entry => homeOwnsView(entry, action!) && homeOwnsView(entry, view)));
     const reader = findSubjectReader(ownReaders, kinds[0]!);
-    if (reader.found !== "one" || !isSafeSurfaceReader(reader.view)) return [];
+    if (reader.found !== "one" || !readsInside(reader.view)) return [];
     return [{ action: action!, reader: reader.view, station, kind: kinds[0]! }];
   });
 }

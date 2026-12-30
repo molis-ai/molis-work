@@ -144,10 +144,10 @@ export const acceptanceSubjectOf = (work: StoredWork): { provider_id: string; su
 const openOf = (work: StoredWork): OpenTarget => ({ kind: "item", surface: "assistant", id: work.work_id, title: nameOf(work), label: uiText.text("workbench.assistant-line.open") });
 
 /** A work that is an event on the line in its own right: one the person started for one thing (not said about another event), or a background task registered as one. */
-const isEvent = (work: StoredWork) => !work.reply_target && (work.delegated_by ? work.line_event === true : !work.serves?.length);
+const isEvent = (work: StoredWork) => !work.reply_target && !work.look && (work.delegated_by ? work.line_event === true : !work.serves?.length);
 
 /** A work that can be a row of the task table: anything but a reply into someone's thread. */
-const isTask = (work: StoredWork) => !work.reply_target;
+const isTask = (work: StoredWork) => !work.reply_target && !work.look;
 
 /** The event a part handed out by `parent` is done for when the round names none: the event `parent` itself is, or the one it is done for. */
 export const eventBehind = (parent: StoredWork): StoredWork["serves"] =>

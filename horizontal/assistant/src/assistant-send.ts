@@ -174,6 +174,8 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     const workItemId = existing ? existing.work_item_id : await verifyWorkItem(input.work_item_id, scopeActions);
     assertOrigin();
     work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, serves, workItemId);
+    // The person goes on where the Assistant had looked by itself: from here on it is a conversation of theirs.
+    if (work.look && !author) work = store.update(actorId, work.work_id, null, { look: undefined });
     // Before anything is started: its first message is already said in 无痕.
     if (!existing && input.remembering?.incognito) { service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
     if (!existing && input.done_when !== undefined) { await service.dispatcher.setDoneWhen(work.work_id, input.done_when); work = store.get(actorId, work.work_id); }

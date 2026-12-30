@@ -5,10 +5,6 @@
   "messages": {
     "proactive-help.directory.name": "Skills for proactive help",
     "proactive-help.directory.summary": "Looks over your work after you open a project and brings up only what matters: what a coming date still needs, what has waited too long, what doesn’t match, and what a tool could do for you. Every point shows its source.",
-    "proactive-help.skill.notice.name": "Notice what matters",
-    "proactive-help.skill.notice.description": "Look over current work from several sides, find what changed and what hangs together, check each finding against its source, and bring up only the few things that would change what you do.",
-    "proactive-help.skill.notice.when-to-use": "When the assistant looks a project over after you open it, or you ask what you may be missing or what needs attention.",
-    "proactive-help.skill.notice.when-not-to-use": "For a question about one item, a report on a period, or work you already asked for.",
     "proactive-help.skill.prepare-ahead.name": "Get ready ahead",
     "proactive-help.skill.prepare-ahead.description": "Compare a date that is close with what it needs, and point out what is missing while there is still time.",
     "proactive-help.skill.prepare-ahead.when-to-use": "When something in the next few days depends on material, people, or a decision that isn’t in place.",

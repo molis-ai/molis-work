@@ -23,7 +23,7 @@ const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 /** Whether it waits for the person until they have done something about it. */
 export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 
-export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches"> };
+export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches">; /** The round of a look it took by itself is over. */ lookOver(work: StoredWork): void };
 
 /**
  * What a conversation has to tell the person: its change of state, new material elsewhere (one look at a time), and the timed work the Host attaches to when it starts. Only its ports reach the Host; the
@@ -46,6 +46,8 @@ export class AssistantNotices {
   notice(work: StoredWork, state: AssistantWorkState): void {
     // A state that could not be read says nothing happened: no notice is raised or settled, and the last seen state stays.
     if (assistantStateUnknown(state)) return;
+    // A look the Assistant took by itself is told of nowhere and teaches it nothing: what it found is in the list of suggestions.
+    if (work.look) { if (!assistantRoundOpen(state)) this.link.lookOver(work); return; }
     if (work.executor.kind === "plugin") { this.#carried(work, state); return; }
     const before = this.store.observed.of(this.actorId, work.work_id);
     if ((state === "running" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);
@@ -276,7 +278,7 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
   const from = new Date(now.getTime() - hours * 3_600_000);
   // Every recently active work (A7: no count of its own). A longer look can also reach works active further back.
   const workSince = Math.min(now.getTime() - 7 * 24 * 3_600_000, from.getTime());
-  const works = store.list(actorId).filter(work => !work.archived && !work.delegated_by && Date.parse(work.updated_at) >= workSince);
+  const works = store.list(actorId).filter(work => !work.archived && !work.delegated_by && !work.look && Date.parse(work.updated_at) >= workSince);
   const byProject = new Map<string, StoredWork[]>();
   for (const work of works) byProject.set(work.scope.project_id, [...byProject.get(work.scope.project_id) ?? [], work]);
   let raised = 0;

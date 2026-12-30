@@ -29,6 +29,8 @@ import { AssistantOffers } from "./assistant-offers.js";
 import { AssistantOutcomes } from "./assistant-outcomes.js";
 import { recoveryView, stateOf } from "./assistant-present.js";
 import { AssistantRoundMaterials } from "./assistant-round-materials.js";
+import type { ProactiveGate } from "./assistant-proactive.js";
+import { createProactiveLooks, type ProactiveLooks } from "./assistant-proactive-looks.js";
 import { createScheduledWorks, type ScheduledWorks } from "./assistant-scheduled.js";
 import { chooseCharacter, defaultCharacter, executeAssistantSend, type CreateWorkFn } from "./assistant-send.js";
 import { assertSendCurrent, checkText, RUNTIME, sessionRef, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
@@ -215,6 +217,9 @@ export class AssistantService extends AssistantRuntimeOperations {
   readonly followUps: AssistantFollowUps<StoredWork>;
   /** Conversations opened when a time a plugin keeps came (`assistant.scheduled.run`). */
   readonly scheduled: ScheduledWorks;
+  /** Looks it takes by itself (decision 141), and the gate they and what comes after them go through. */
+  readonly looks: ProactiveLooks;
+  readonly gate: ProactiveGate;
   /** What a conversation needs that a plugin has a piece of its work done in (`hostedPlace`). */
   readonly hosted: HostedPlacePorts;
   /** Reading a work, running its rounds, what the person decides, what a round is given, memory, usage and notices (each its own collaborator). */
@@ -247,10 +252,10 @@ export class AssistantService extends AssistantRuntimeOperations {
     ({ continuations: this.continuations, jobs: this.jobs, offers: this.offers, followUps: this.followUps, delegations: this.delegations,
       materialAccess: this.materialAccess, reads: this.reads, handoff: this.handoff, dispatcher: this.dispatcher, outcomes: this.outcomes,
       workSubtasks: this.workSubtasks, materials: this.materials, memory: this.memory, usage: this.usage, notices: this.notices,
-      sdkSubtasks: this.sdkSubtasks, subtasks: this.subtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, hosted: this.hosted } = wired);
+      sdkSubtasks: this.sdkSubtasks, subtasks: this.subtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, looks: this.looks, gate: this.gate, hosted: this.hosted } = wired);
   }
 
-  list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
+  list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId).filter(work => !work.look), this.ports, this.reads, this.notices); }
 
   async workPage(request: PageRequest & { archived?: boolean }, readable: (works: readonly StoredWork[]) => ReadonlySet<string>): Promise<Page<AssistantWork>> {
     const page = this.store.workPage(this.actorId, request);
@@ -514,7 +519,7 @@ function wireAssistantCollaborators(
   const memory = new AssistantMemoryBridge(store, ports, actorId, w.chosenMemory, w.memorySourceWithdrawals, { assistantPart: (...a) => reads.assistantPart(...a), continuations, delegations });
   const usage = createUsageStats(store, ports, actorId, now, delegations);
   continuations.signal.addEventListener("abort", () => delegations.close(), { once: true });
-  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
+  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations, lookOver: work => looks.over(work) }, background.signal);
   const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, background.signal, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
   const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
     settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),
@@ -555,9 +560,15 @@ function wireAssistantCollaborators(
       : ports.resolveRole ? defaultCharacter(store, actorId, ports.resolveRole, work, assertCurrent) : Promise.resolve(work),
     handedOut: work => delegations.handedOut(work), partsAsk: work => delegations.partsAsk(work), worksFor: (...args) => delegations.worksFor(...args), hold: (work, control) => delegations.hold(work, control), waitedFor: work => continuations.waiting(work),
     stop };
+  const gate = store.proactiveGate(actorId, () => ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  // One an earlier Host left under way did not go on, and is not made up for.
+  gate.endLeftOpen();
+  const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
+    changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, settleUse: () => usage.today(),
+    reads: async work => (await ports.authority(work, { source: "host" })).actions?.(RUNTIME), stop: async work => { await stop(work); } });
   const subtasks = new AssistantSubtasks(store, actorId, { helpers: sdkSubtasks, parts: workSubtasks, reports: subtaskReports, read: workId => service.read(workId), reviews: (work, session) => reads.sessionReviews(work, session),
     send: (...args) => service.send(...args), takeBack: (...args) => service.takeBack(...args) });
-  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtasks, subtaskReports, reports, scheduled, hosted: forPlugins };
+  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtasks, subtaskReports, reports, scheduled, looks, gate, hosted: forPlugins };
 }
 
 /**

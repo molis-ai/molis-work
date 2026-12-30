@@ -220,7 +220,7 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
     }),
     bindActionHandler(C.ofItems, ({ item_ids }, caller) => {
       const asked = new Map(item_ids.map(item_id => [item_id, [] as ActionSubject[]]));
-      for (const work of source().store.list(source().actorId)) if (workPartition(work) === caller.project_id && !work.delegated_by && !work.reply_target) asked.get(work.work_item_id ?? "")?.push(conversation(work));
+      for (const work of source().store.list(source().actorId)) if (workPartition(work) === caller.project_id && !work.delegated_by && !work.reply_target && !work.look) asked.get(work.work_item_id ?? "")?.push(conversation(work));
       return { items: [...asked].flatMap(([item_id, subjects]) => subjects.length ? [{ item_id, subjects }] : []) };
     }),
     bindActionHandler(A.join, async ({ item_id, name }, caller) => {

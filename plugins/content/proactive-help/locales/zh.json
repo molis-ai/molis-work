@@ -5,10 +5,6 @@
   "messages": {
     "proactive-help.directory.name": "主动帮手的技能",
     "proactive-help.directory.summary": "打开项目后看一遍手上的事，只说值得说的：快到的日子还缺什么、等太久的、两边对不上的、可以交给工具做的。每条都带依据。",
-    "proactive-help.skill.notice.name": "看看有什么值得说",
-    "proactive-help.skill.notice.description": "从几个角度看一遍手上的工作，找出变化和联系，逐条核对来源，只说几件听了会改变做法的事。",
-    "proactive-help.skill.notice.when-to-use": "助理在你打开项目后自己看一遍，或你问「有没有漏掉什么」「有什么要注意的」时。",
-    "proactive-help.skill.notice.when-not-to-use": "只问某一件具体的事、要一段时间的总结，或已经交办的工作。",
     "proactive-help.skill.prepare-ahead.name": "提前准备",
     "proactive-help.skill.prepare-ahead.description": "对照快到的会议、出发、截止或交接，指出还缺、而且还来得及补上的那一样。",
     "proactive-help.skill.prepare-ahead.when-to-use": "几天内有日子要到，要用的材料、人或决定还没到位时。",

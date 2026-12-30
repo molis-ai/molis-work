@@ -28,7 +28,7 @@ export function createAssistantSearch(db: ReturnType<typeof openHomeSqliteDataba
         (SELECT group_concat(said, char(10)) FROM (SELECT json_extract(r.body,'$.text') AS said FROM assistant_rounds r
           WHERE r.work_id = w.work_id AND json_extract(r.body,'$.written_by') IS NULL ORDER BY r.position DESC)) AS said
       FROM assistant_works w WHERE actor_id = ? AND json_extract(body,'$.scope.project_id') = ?
-        AND json_extract(body,'$.delegated_by') IS NULL AND json_extract(body,'$.reply_target') IS NULL`).all(actorId, projectId);
+        AND json_extract(body,'$.delegated_by') IS NULL AND json_extract(body,'$.reply_target') IS NULL AND json_extract(body,'$.look') IS NULL`).all(actorId, projectId);
       return rows.map(row => {
         const id = String(row.work_id), title = String(row.title ?? ""), summary = searchText(row.said, SAID_CHARS), updated_at = String(row.updated_at);
         return { subject: { kind: ASSISTANT_WORK_KIND, id }, revision: searchRevisionOf([title, summary]), title, summary, updated_at, content: "summary", open: { surface: "assistant", id } };

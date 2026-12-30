@@ -2,7 +2,7 @@ import type { AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memo
 import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import { ASSIGNMENT, PERSON_SINCE, CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { BROWSER_RETURNED, FOLDER_ANSWER, HAND_BACK_TRIGGER, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
+import { BROWSER_RETURNED, FOLDER_ANSWER, HAND_BACK_TRIGGER, PROACTIVE_LOOK, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -49,6 +49,9 @@ type RoundInputOutcome = "steered" | "queued";
 export type DelegationEvent =
   | { source: "delegation"; /** The person's own words it is handed out for, each as they wrote it. */ person_said?: readonly string[]; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
   | CorrectionEvent | HandBackEvent;
+/** What a look the Assistant takes by itself goes by: the kinds that are on, when it last looked and what it said before, with what became of it. */
+export interface LookEvent { source: "look"; readonly looked_before: string | null; readonly room: number; readonly kinds: readonly { readonly kind: string; readonly name: string; readonly what: string }[];
+  readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "withdrawn" | "none" }[] }
 /** What the person said while a part is at work, for that round: their words as they wrote them, and nobody else's. */
 export interface CorrectionEvent { source: "correction"; person_said: readonly string[] }
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
@@ -67,7 +70,7 @@ export const relaysWords = (intent?: SendIntent): boolean => pageEventOf(intent)
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
   if (!event) return;
-  const prompt = { "browser-returned": BROWSER_RETURNED, "refresh-offer": REFRESH_OFFER, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, correction: PERSON_SINCE, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
+  const prompt = { "browser-returned": BROWSER_RETURNED, "refresh-offer": REFRESH_OFFER, wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, correction: PERSON_SINCE, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, look: PROACTIVE_LOOK, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
   if (event.source === "report") return { prompt, event: { source: event.source,
     tasks: event.tasks.map(({ title, outcome, source, detail }) => ({ title, outcome, source, detail })) } };
   return { prompt, event };
@@ -90,7 +93,7 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   folderAnswerRun?: string;
   /** Host-only, from the same scoped read as the supplied role bodies. */
   roles?: readonly PromptMaterial[];
-  event?: PageEvent | DelegationEvent | { source: "parked-answer" | "folder-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
+  event?: PageEvent | DelegationEvent | { source: "parked-answer" | "folder-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] } | LookEvent;
   id?: string; steer_run_id?: string; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: UiLanguageTag; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
   auto_skills?: false;

@@ -11,7 +11,7 @@ import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { hostWorkTitler } from "../work-titles.js";
 import { AGENT_BOARD_CHANGE_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
+import { attachPlatformDue, partitionHeldUntil, platformDueEntries } from "../partition-platform-services.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import { connectedAccountServices, spacePlugins } from "../plugin-directory.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
@@ -222,6 +222,12 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     },
     defaultFolder, chosenFolder,
     scheduledReport: { reportTo: (asking, project, report) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
+    proactive: { heldUntil: project => partitionHeldUntil(ports.homeDirectory, project),
+      // Told by what has a new version since: a look only reads, so it is never the change itself. Without the records, or with a stretch of them missing, nobody can tell.
+      changedSince: async (project, at) => {
+        const found = await ports.localHost.observation?.layer.objectTouches(await personContext(project), at, { changed: true });
+        return !found ? null : found.touches.length > 0 || (found.missing.length ? null : false);
+      } },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });

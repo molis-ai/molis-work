@@ -1,4 +1,6 @@
+import type { ActionSchema, ActionSubject } from "../platform/actions.js";
 import type { JsonSchema } from "../platform/json.js";
+import type { SkillSelection } from "./agent-definitions.js";
 
 /**
  * Proactive help (117-5, decision 141): the Assistant looks a project over when the person opens it, reads only, and says at most a few things.
@@ -39,3 +41,40 @@ export function isAssistantProactive(value: unknown): value is AssistantProactiv
 /** Why it does not look now, in the order it is asked. */
 export const PROACTIVE_HOLDS = ["off", "no_skill", "paused", "held", "left_out", "looking", "looked", "said_enough", "used_enough", "use_unknown", "unchanged"] as const;
 export type ProactiveHold = (typeof PROACTIVE_HOLDS)[number];
+
+/** The longest one suggestion may be: a sentence that is read at a glance above the composer. */
+export const PROACTIVE_WORDS_CHARS = 160;
+/** How often something has to have happened before it may be called a habit or a repetition. */
+export const PROACTIVE_OCCASIONS = 3;
+
+/** What a look hands in, once. `kind`: one of the Skills it was given; `occasions`: ids of work records. */
+export interface ProactiveHandIn {
+  readonly suggestions: readonly {
+    readonly kind: string; readonly words: string; readonly first_step: string;
+    readonly sources: readonly { readonly kind: string; readonly id: string; readonly quote: string }[];
+    readonly occasions?: readonly string[]; readonly inferred?: string;
+  }[];
+}
+const text = { type: "string", minLength: 1 } as const;
+/** The hand-in as the model is shown it: the kinds that are on now, and as many as the day still has room for. */
+export const proactiveHandInSchema = (kinds: readonly string[], room: number): ActionSchema => ({ type: "object", additionalProperties: false, required: ["suggestions"], properties: { suggestions: { type: "array", maxItems: room,
+  description: "Empty when nothing is worth saying, which is a complete answer.", items: { type: "object", additionalProperties: false, required: ["kind", "words", "sources", "first_step"], properties: {
+    kind: { type: "string", enum: [...kinds], description: "The kind it is, from the list you were given. The closest one when none fits exactly." },
+    words: { ...text, maxLength: PROACTIVE_WORDS_CHARS, description: "One sentence for the person, in their language: the fact, then what it affects." },
+    sources: { type: "array", description: "What it rests on. At least one, unless occasions are given.", items: { type: "object", additionalProperties: false, required: ["kind", "id", "quote"], properties: {
+      kind: { ...text, description: "The object's kind, as the capability gave it" }, id: { ...text, description: "The object's id" }, quote: { ...text, description: "One passage of that object, copied word for word" } } } },
+    occasions: { type: "array", items: text, description: `For a habit or a repetition: record_id of each time the person did it themselves, from observation.records.query. At least ${PROACTIVE_OCCASIONS}.` },
+    inferred: { ...text, maxLength: PROACTIVE_WORDS_CHARS, description: "What of it you concluded and no source says, in the person's language. Leave it out when nothing is." },
+    first_step: { ...text, description: "What you would do first when the person says go, addressed to yourself." },
+  } } } } });
+
+/** A suggestion as the person is shown it. A source that cannot be read now has no words; one that says something else now took the suggestion with it. */
+export interface ProactiveSuggestion {
+  readonly suggestion_id: string; readonly project_id: string; readonly said_at: string;
+  readonly kind: { readonly skill: SkillSelection; readonly name: string };
+  readonly words: string; readonly inferred?: string; readonly first_step: string;
+  readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly quote?: string }[];
+  readonly occasions: readonly { readonly record_id: string; readonly at: string }[];
+  /** It has not spoken up above the composer yet. */
+  readonly unspoken: boolean;
+}

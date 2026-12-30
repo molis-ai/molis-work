@@ -4,7 +4,7 @@ import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contra
 import { type RelationSuggestRequest, relationActions, RELATIONS_COMPARING } from "@molis-ai/molis-work-contracts/services/relations";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
-import { passageOf, readPassage } from "../horizontal/mainline/dist/suggestions.js";
+import { passageOf, readPassage } from "@molis-ai/molis-work-plugin-sdk";
 import { relationsRig } from "./fixtures/relations-rig.js";
 
 /*

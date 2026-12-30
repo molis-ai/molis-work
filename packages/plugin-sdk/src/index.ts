@@ -93,6 +93,8 @@ export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRoutePro
 export { ActionError, actionErrorFromAvailability, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
 export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, answeredFailure, errorCode, hasErrorCodePrefix, isAbortError, isActionError, isCodedFailure, responseWords, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
 export { resolveActionSubject, readSubjectContext, subjectContextPage } from "./subject-pages.js";
+export { type Passage, passageOf, plainText, type Quoted, readPassage } from "./passages.js";
+export { readsInside } from "./action-reads.js";
 export { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 // A kind that can become a work item on the mainline names up to three of its own actions in its presentation declaration (`item`).
 export { defineItemBelongingAction, defineItemCompleteAction, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, type WorkItemCompleteInput, type WorkItemCompleteResult, type WorkItemCreateInput, type WorkItemCreateResult, type WorkItemDate, type WorkItemNextInput,

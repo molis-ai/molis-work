@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { homeTransaction } from "@molis-ai/molis-work-storage";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RelationSuggestRequest } from "@molis-ai/molis-work-contracts/services/relations";
+import { type Passage, plainText } from "@molis-ai/molis-work-plugin-sdk";
 import { pairOf } from "./relations.js";
 
 // What an assistant read in two matters and says of them (122-3 ⑥, specs/work-mainline/contract-design.md §13). It is told only as long as both
@@ -16,36 +17,6 @@ CREATE TABLE IF NOT EXISTS mainline_suggestions (owner_actor_id TEXT NOT NULL, p
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 40);
 export const subjectKey = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
-/** Line breaks and runs of spaces are how a sentence is set, not what it says. */
-const plain = (text: string): string => text.replace(/\s+/gu, " ").trim();
-
-/** A sentence of a thing and the few words in it that matter, without either: where it stood, how long it is, and two sums of it. */
-export interface Passage { readonly at: number; readonly length: number; readonly sum: number; readonly digest: string; readonly mark: readonly [at: number, length: number] }
-export interface Quoted { readonly quote: string; readonly mark: string }
-
-const BASE = 31, add = (sum: number, code: number): number => (Math.imul(sum, BASE) + code) >>> 0;
-const sumOf = (text: string): number => { let sum = 0; for (let at = 0; at < text.length; at += 1) sum = add(sum, text.charCodeAt(at)); return sum; };
-/** Undefined when the thing does not say it, or the words are not in the sentence. */
-export function passageOf(content: string, quoted: Quoted): Passage | undefined {
-  const quote = plain(quoted.quote), mark = plain(quoted.mark), at = quote ? plain(content).indexOf(quote) : -1, from = mark ? quote.indexOf(mark) : -1;
-  return at < 0 || from < 0 ? undefined : { at, length: quote.length, sum: sumOf(quote), digest: sha(quote), mark: [from, mark.length] };
-}
-/** The sentence as it stands there now, wherever it has moved to; undefined when it no longer does. */
-export function readPassage(content: string, { at, length, sum, digest, mark: [from, words] }: Passage): Quoted | undefined {
-  const text = plain(content), is = (start: number): boolean => sha(text.slice(start, start + length)) === digest;
-  const said = (start: number): Quoted => { const quote = text.slice(start, start + length); return { quote, mark: quote.slice(from, from + words) }; };
-  if (length > text.length) return undefined;
-  if (is(at)) return said(at);
-  // The sum of each stretch follows from the one before it, so a long thing is gone through once.
-  let first = 1, now = sumOf(text.slice(0, length));
-  for (let count = 1; count < length; count += 1) first = Math.imul(first, BASE) >>> 0;
-  for (let start = 0; ; start += 1) {
-    if (now === sum && is(start)) return said(start);
-    if (start + length >= text.length) return undefined;
-    now = add((now - Math.imul(text.charCodeAt(start), first)) >>> 0, text.charCodeAt(start + length));
-  }
-}
-
 interface SuggestionScope { readonly db: DatabaseSync; readonly actorId: string; readonly projectId: string }
 /** `project`: another one than this is kept in: the personal space keeps what was read in the projects joined to it. */
 export interface SaidPart { readonly project?: string; readonly subject: ActionSubject; readonly passage: Passage }
@@ -67,7 +38,7 @@ const suggestionId = ({ kind, a, b, parts }: Pick<Suggestion, "kind" | "a" | "b"
 const sameSentences = (one: Standing, other: Standing): boolean => {
   if (pairOf(one) !== pairOf(other)) return false;
   const order = one.a === other.a ? [0, 1] as const : [1, 0] as const;
-  return one.parts.every((part, at) => { const its = order[at]!, [mine, own] = [plain(one.quotes[at]!), plain(other.quotes[its])]; return subjectKey(part.subject) === subjectKey(other.parts[its].subject) && (mine.includes(own) || own.includes(mine)); });
+  return one.parts.every((part, at) => { const its = order[at]!, [mine, own] = [plainText(one.quotes[at]!), plainText(other.quotes[its])]; return subjectKey(part.subject) === subjectKey(other.parts[its].subject) && (mine.includes(own) || own.includes(mine)); });
 };
 
 const oldest = (now: string): string => new Date(Date.parse(now) - KEPT_MS).toISOString();

@@ -44,13 +44,14 @@ export const HOSTED_STATE: Readonly<Record<AssistantWorkState, HostedState>> = {
 interface HostedRequest {
   /** What this kind of opening is called, and whose request it is: the same words from another plugin or project are another request. */
   readonly kind: string;
+  /** The plugin that asks, or the Assistant itself for a look of its own (`mark.look`): then no plugin is behind the conversation. */
   readonly surface: string;
   readonly request_id: string;
   readonly title: string;
   readonly text: string;
   readonly materials?: AssistantMaterial[];
   readonly project: LocalHostProjectReference;
-  readonly mark: Pick<StoredWork, "scheduled_by" | "scheduled_to" | "hands_in" | "handed_by" | "handed_for" | "caller_tells" | "told_as">;
+  readonly mark: Pick<StoredWork, "scheduled_by" | "scheduled_to" | "hands_in" | "handed_by" | "handed_for" | "caller_tells" | "told_as" | "look">;
   readonly context: AssistantContextSnapshot | null;
   readonly intent: SendIntent;
   /** The conversation before its first round: the role it runs as. */
@@ -68,7 +69,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
   let handed = false, opened: string | undefined;
   try {
     const scopeTitle = await ports.projectTitle(project.project_id).catch(() => null);
-    let work = store.create({ actor_id: actorId, title: title.trim(), scope: project.project_id, origin: { surface, plugin_id: surface }, project_ref: project, opened_by: surface, ...request.mark, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+    let work = store.create({ actor_id: actorId, title: title.trim(), scope: project.project_id, origin: { surface, ...(request.mark.look ? {} : { plugin_id: surface }) }, project_ref: project, ...(request.mark.look ? {} : { opened_by: surface }), ...request.mark, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
     opened = work.work_id;
     work = await request.prepare?.(work) ?? work;
     const result = await ports.start(work, request.text, request.materials ?? [], request.context, { ...request.intent, handed: () => { handed = true; } },
@@ -95,7 +96,7 @@ const originsOf = (rounds: readonly StoredRound[]) => rounds.map((round, at) => 
   return { run_id: round.run_id, ...(from ? { goes_on_from: from } : {}) };
 });
 /** What opens a round that is for nothing the person said before it: a time that came, a page's own message, a task no conversation began. */
-const FOR_ITSELF: readonly (NonNullable<StoredRound["opening"]>["kind"] | undefined)[] = ["scheduled", "page", "report", "delegation"];
+const FOR_ITSELF: readonly (NonNullable<StoredRound["opening"]>["kind"] | undefined)[] = ["scheduled", "page", "report", "delegation", "look"];
 /** The rounds the latest one belongs with, oldest first: itself and, where the Host only goes on with something, what it goes on from, back to the words that asked for it. */
 export function roundsBehind(rounds: readonly StoredRound[]): StoredRound[] {
   const origins = new Map(originsOf(rounds).map(({ run_id, goes_on_from }) => [run_id, goes_on_from?.rounds ?? []])), found = new Set<string>();
@@ -110,7 +111,7 @@ export function roundsBehind(rounds: readonly StoredRound[]): StoredRound[] {
   return rounds.filter(round => found.has(round.run_id));
 }
 /** What begins with nobody there: its time came, a task ended that no conversation began, or somebody else's conversation handed it over. */
-const NOBODY_THERE: readonly (NonNullable<StoredRound["opening"]>["kind"] | undefined)[] = ["scheduled", "report", "delegation"];
+const NOBODY_THERE: readonly (NonNullable<StoredRound["opening"]>["kind"] | undefined)[] = ["scheduled", "report", "delegation", "look"];
 /** Whether nobody asked for this round, so that nobody is there to answer it. One the Host only goes on with is for whoever asked for what it goes on from. */
 export function nobodyAsked(rounds: readonly StoredRound[], run: string | undefined, origin?: { readonly source: "card" | "host"; readonly goes_on_from?: readonly string[] }): boolean {
   const its = run === undefined ? rounds : upTo(rounds, run), from = origin?.goes_on_from?.at(-1);

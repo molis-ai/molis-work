@@ -122,6 +122,15 @@ export class ProactiveGate {
   /** Looks an earlier Host left open are over: nothing goes on with them, and they are not made up for. */
   endLeftOpen(): void { this.db.prepare("UPDATE assistant_looks SET ended_at=? WHERE actor_id=? AND ended_at IS NULL").run(this.now().toISOString(), this.actorId); }
 
+  /** Ends the looks under way and withdraws what the person has not answered, of one project or of all. */
+  takeBack(project?: string): void {
+    const at = this.now().toISOString(), only = project ?? null;
+    homeTransaction(this.db, () => {
+      this.db.prepare("UPDATE assistant_looks SET ended_at=? WHERE actor_id=? AND ended_at IS NULL AND (? IS NULL OR project_id=?)").run(at, this.actorId, only, only);
+      this.db.prepare("UPDATE assistant_suggestions SET answer='withdrawn', answered_at=? WHERE actor_id=? AND answer IS NULL AND (? IS NULL OR project_id=?)").run(at, this.actorId, only, only);
+    });
+  }
+
   /** Keeps what a look hands in, as many as the day still has room for. Nothing from a look that is over, or once the person switched it off. */
   keep<Body>(lookId: string, bodies: readonly Body[], preference: AssistantProactive): StoredSuggestion<Body>[] {
     return homeTransaction(this.db, () => {

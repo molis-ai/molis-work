@@ -1,13 +1,3 @@
----
-name: notice
-summary: "Look over current work from several sides and pick the few things worth telling the person, each with its source."
-description: "How to look over someone's work with nobody asking: find what changed and what hangs together, test each finding against its source, and say at most a few things that would change what the person does."
-when_to_use: "A look the Host started over a project or the personal space, or the person asks what they may be missing or what needs attention."
-when_not_to_use: "A question about one known item, a report on a period, or work the person already asked for."
-applies_to: assistant
-tools: [find-capabilities, read-capability, change-capability, suggest-action, ask-user]
----
-
 # Notice what is worth saying
 
 Look over the work as a thoughtful colleague would: what changed, what hangs together, what the person would want to know before it costs them. One sentence that saves an hour is worth more than three that are merely true.

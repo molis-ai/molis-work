@@ -1,0 +1,205 @@
+import { ActionError, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView, findSubjectReaders } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { PROACTIVE_OCCASIONS, type ProactiveHandIn, proactiveHandInSchema, type ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationRecord } from "@molis-ai/molis-work-contracts/services/observation";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { actionReferenceOf, assertJsonMatches, type Passage, passageOf, plainText, readPassage, readSubjectContext, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { assistantErrors } from "./assistant-errors.js";
+import { type HoldFolder, hostedOutcome, type HostedPorts, onlyRead, openHostedWork } from "./assistant-hosted.js";
+import type { LookEvent } from "./assistant-inputs.js";
+import type { ProactiveAnswer, ProactiveGate, ProactiveLook, StoredSuggestion } from "./assistant-proactive.js";
+import { belongsElsewhere, workPartition } from "./assistant-service-shared.js";
+import type { AssistantStore, StoredWork } from "./assistant-store.js";
+
+/** Whose the conversations of these looks are: the Assistant's own. */
+export const LOOK_SURFACE = "assistant-look";
+
+/** What is kept of one suggestion. The passages say where each quote stood and how to know it again, never the words (MLN-12). */
+export interface KeptSuggestion {
+  readonly kind: { readonly skill: SkillSelection; readonly name: string };
+  readonly words: string; readonly inferred?: string; readonly first_step: string;
+  readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly passage: Passage }[];
+  readonly occasions: readonly { readonly record_id: string; readonly at: string }[];
+}
+/** What it rests on, to know it again however it is worded. */
+const restsOn = ({ sources, occasions }: KeptSuggestion): string =>
+  sha256Json([...sources.map(({ subject, passage }) => `${subject.kind}\n${subject.id}\n${passage.digest}`), ...occasions.map(({ record_id }) => record_id)].sort());
+
+/** The reads of one conversation, as the model in it may make them. */
+export type LookReads = Pick<AgentActionClient, "discover" | "invoke">;
+
+export interface ProactiveLooksPorts extends HostedPorts {
+  readonly store: AssistantStore;
+  readonly gate: ProactiveGate;
+  /** What is on for the Assistant in that project now. */
+  skills(project: LocalHostProjectReference): Promise<readonly SkillCatalogEntry[]>;
+  /** Until when everything that runs by itself there is held back (`automatic.hold`). */
+  heldUntil(projectId: string): string | null;
+  changedSince(project: LocalHostProjectReference, at: string): Promise<boolean | null>;
+  /** Settles the use of rounds that ended, so that a limit is held against all of it. */
+  settleUse(): Promise<unknown>;
+  /** The Assistant's own reads there, without a model's round behind them. None: nothing can be read now. */
+  reads(work: StoredWork): Promise<LookReads | undefined>;
+  stop(work: StoredWork): Promise<void>;
+}
+
+const proactive = (skill: SkillCatalogEntry): boolean => skill.proactive === true && skill.state === "auto" && skill.availability.available;
+/** The kinds that are on, each under a short name of its own: two packs may call theirs the same. */
+function kindsOf(skills: readonly SkillCatalogEntry[]): ReadonlyMap<string, SkillCatalogEntry> {
+  const kinds = new Map<string, SkillCatalogEntry>();
+  for (const skill of skills.filter(proactive)) {
+    let key = skill.ref.skill_id;
+    for (let n = 2; kinds.has(key); n += 1) key = `${skill.ref.skill_id}-${n}`;
+    kinds.set(key, skill);
+  }
+  return kinds;
+}
+
+const refused = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
+
+/** One object's whole text as it stands now, read as the model may read it; "gone" when its owner says so, undefined when it could not be read. */
+async function readThing(reads: LookReads, views: readonly ActionView[], project: string, subject: ActionSubject, signal?: AbortSignal): Promise<ActionSubjectContext | "gone" | undefined> {
+  const readers = findSubjectReaders(views, subject.kind).filter(view => view.availability.available);
+  if (readers.length !== 1) return undefined;
+  try {
+    const context = await readSubjectContext({ invoke: (_caller: unknown, reference: Parameters<LookReads["invoke"]>[0], input: unknown) => reads.invoke(reference, input) } as never, { ...(signal ? { signal } : {}) } as never, subject, actionReferenceOf(readers[0]!));
+    return belongsElsewhere(project, context) ? undefined : context;
+  } catch (error) {
+    signal?.throwIfAborted();
+    return error instanceof ActionError && error.kind === "not_found" ? "gone" : undefined;
+  }
+}
+
+/** What the person does in the workbench themselves. What an AI, a workflow or a schedule did in their name is no habit of theirs. */
+const BY_HAND = new Set(["workbench", "desktop"]);
+
+/**
+ * Checks what a look hands in against what is there now, and keeps nothing on the model's word: each quote stands in the object it names, and each
+ * occasion is a record of something the person did by hand in this project. Refused as a whole, with what is wrong, so that the round can correct it.
+ */
+async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillCatalogEntry>, reads: LookReads, project: string, signal: AbortSignal): Promise<KeptSuggestion[]> {
+  const views = await reads.discover(), things = new Map<string, ReturnType<typeof readThing>>(), wrong: string[] = [];
+  const thing = (subject: ActionSubject) => { const key = JSON.stringify([subject.kind, subject.id]), found = things.get(key) ?? readThing(reads, views, project, subject, signal); things.set(key, found); return found; };
+  const ids = [...new Set(input.suggestions.flatMap(({ occasions }) => occasions ?? []))];
+  const records = new Map(ids.length ? (await reads.invoke({ capability_id: observationActions.recordsQuery.capability_id, provider_id: OBSERVATION_PROVIDER_ID }, { record_ids: ids, use: "assistant", limit: ids.length }) as { records: readonly Pick<ObservationRecord, "record_id" | "entry" | "occurred_at" | "actor">[] })
+    .records.map(record => [record.record_id, record] as const) : []);
+  const kept: KeptSuggestion[] = [];
+  for (const [at, one] of input.suggestions.entries()) {
+    const said = `Suggestion ${at + 1}`, occasions = [...new Set(one.occasions ?? [])], sources: KeptSuggestion["sources"][number][] = [];
+    if (!one.sources.length && !occasions.length) wrong.push(`${said} names no source.`);
+    for (const { kind, id, quote } of one.sources) {
+      const found = await thing({ kind, id });
+      if (!found || found === "gone") { wrong.push(`${said}: ${kind} ${id} cannot be read here.`); continue; }
+      const passage = passageOf(found.content, { quote, mark: quote });
+      if (!passage) wrong.push(`${said}: ${kind} ${id} does not say "${plainText(quote).slice(0, 80)}". Copy the passage word for word.`);
+      else sources.push({ subject: { kind, id }, title: found.title, passage });
+    }
+    if (occasions.length && occasions.length < PROACTIVE_OCCASIONS) wrong.push(`${said} names ${occasions.length} occasions. A habit needs at least ${PROACTIVE_OCCASIONS}.`);
+    const unfit = occasions.filter(id => { const record = records.get(id); return !record || !BY_HAND.has(record.entry) || record.actor.principal_kind !== "human"; });
+    if (unfit.length) wrong.push(`${said}: ${unfit.join(", ")} ${unfit.length === 1 ? "is not a record" : "are not records"} of something the person did themselves.`);
+    const skill = kinds.get(one.kind)!, inferred = one.inferred?.trim();
+    kept.push({ kind: { skill: skill.ref, name: skill.name }, words: one.words.trim(), ...(inferred ? { inferred } : {}), first_step: one.first_step.trim(), sources,
+      occasions: occasions.flatMap(id => { const record = records.get(id); return record ? [{ record_id: id, at: record.occurred_at }] : []; }) });
+  }
+  if (wrong.length) throw refused(`${wrong.join(" ")} Nothing was kept.`);
+  return kept;
+}
+
+export interface ProactiveLooks {
+  /** The person opened the project's page, or came back to it: looks it over when the gate lets it. */
+  arrive(project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<ProactiveAnswer>;
+  /** What stands there for the person now. One whose source says something else since is withdrawn. */
+  read(project: LocalHostProjectReference, reads: LookReads): Promise<ProactiveSuggestion[]>;
+  /** The round of a look is over, however it ended. */
+  over(work: StoredWork): void;
+  /** Ends what is under way and takes back what stands: the person switched it off, for all projects or for one. */
+  withdraw(projectId?: string): Promise<void>;
+}
+
+/**
+ * Looks the Assistant takes by itself (decision 141, S-task-report-read-only): the gate says whether, an unlisted conversation is opened for the one round,
+ * and that round reads what is already here (`reportOnlyAuthority`, `inside`) and may only hand in its few sentences, which go to the gate's own list.
+ */
+export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks {
+  const { gate, store, actorId } = ports, preference = () => store.preferences.proactive(actorId);
+  const works = (projectId?: string): StoredWork[] => store.list(actorId, { archived: "any" }).filter(work => work.look && (projectId === undefined || workPartition(work) === projectId));
+
+  /** The one thing the round may do: a tool of its own, held to this look. */
+  const handIn = (look: ProactiveLook, project: LocalHostProjectReference, kinds: ReadonlyMap<string, SkillCatalogEntry>, room: number, work: () => StoredWork, stands: () => void) => {
+    const schema = proactiveHandInSchema([...kinds.keys()], room);
+    let handed = false;
+    const view = { capability_id: "assistant.proactive.hand-in", operation: "command", availability: { available: true }, provider: { provider_id: "system.assistant", kind: "system", title: "Assistant" },
+      action: { title: "Hand in suggestions", description: "Hand in what is worth telling the person, once. It goes into their list of suggestions and nowhere else. An empty list is a complete answer.",
+        effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: schema, output_schema: { type: "object" } } } as unknown as ActionView;
+    return async () => ({ view, submit: async (input: unknown, signal: AbortSignal) => {
+      if (handed) throw refused("This look has handed in already.");
+      assertJsonMatches(schema as never, input, (_kind, reason) => { throw refused(reason); });
+      const reads = await ports.reads(work());
+      if (!reads) throw assistantErrors.state("Nothing can be read now", { key: "common.error.unavailable" });
+      const found = await checked(input as unknown as ProactiveHandIn, kinds, reads, project.project_id, signal);
+      signal.throwIfAborted(); stands();
+      // What was said before on the same grounds is not said again, whatever the person made of it: these grounds have not changed.
+      const before = new Set(gate.suggestions<KeptSuggestion>(project.project_id, false).map(({ body }) => restsOn(body))), fresh = found.filter(one => { const key = restsOn(one), known = before.has(key); before.add(key); return !known; });
+      const kept = gate.keep(look.look_id, fresh, preference());
+      handed = true;
+      if (kept.length) store.workChanged(work().work_id);
+      return { kept: kept.length, said_before: found.length - fresh.length, no_room: fresh.length - kept.length };
+    } });
+  };
+
+  return {
+    async arrive(project, caller, holdFolder) {
+      const chosen = preference();
+      if (!chosen.enabled) return { hold: "off" };
+      const kinds = kindsOf(await ports.skills(project));
+      await ports.settleUse();
+      const answer = await gate.begin({ project_id: project.project_id, preference: chosen, skills: kinds.size > 0, held_until: ports.heldUntil(project.project_id), changedSince: at => ports.changedSince(project, at) });
+      if ("hold" in answer) return answer;
+      const { look } = answer, room = chosen.daily_suggestions - gate.said(look.day);
+      let opened: string | undefined;
+      const work = (): StoredWork => store.get(actorId, opened ?? store.list(actorId, { archived: "any" }).find(one => one.look?.look_id === look.look_id)!.work_id);
+      const stands = () => { if (!preference().enabled || gate.pausedUntil() || gate.leftOut(project.project_id)) throw assistantErrors.action_revoked("Proactive help was switched off", { key: "common.error.forbidden" }); };
+      const held = holdFolder(project.project_id), said = gate.suggestions<KeptSuggestion>(project.project_id, false), before = gate.latest().find(one => one.project_id === project.project_id && one.look_id !== look.look_id);
+      const event: LookEvent = { source: "look", looked_before: before?.started_at ?? null, room, kinds: [...kinds].map(([kind, skill]) => ({ kind, name: skill.name, what: skill.description })),
+        said_before: said.slice(-SAID_BEFORE).map(({ body, said_at, answer: came }) => ({ words: body.words, said_at, answer: came ?? "none" })) };
+      try {
+        const title = readWorkbenchText("workbench.assistant-proactive.look-title");
+        const { work_id } = await openHostedWork(ports, { kind: "look", surface: LOOK_SURFACE, request_id: look.look_id, title, text: title, project, mark: { look: { look_id: look.look_id } }, context: null,
+          intent: { byHost: true, report_only: true, event, report: handIn(look, project, kinds, room, work, stands), ...(held ? { folder: onlyRead(held) } : { no_folder: { default: true } }) } }, caller);
+        opened = work_id;
+        gate.runsIn(look.look_id, work_id);
+        return answer;
+      } catch (error) { gate.drop(look.look_id); throw error; }
+    },
+
+    async read(project, reads) {
+      const kept = gate.suggestions<KeptSuggestion>(project.project_id);
+      if (!kept.length) return [];
+      const views = await reads.discover();
+      const shown = await Promise.all(kept.map(async (one: StoredSuggestion<KeptSuggestion>): Promise<ProactiveSuggestion[]> => {
+        const { suggestion_id, project_id, said_at, spoken_at, body: { kind, words, inferred, first_step, sources, occasions } } = one;
+        const found = await Promise.all(sources.map(async ({ subject, title, passage }) => { const thing = await readThing(reads, views, project_id, subject); return { subject, title, thing, said: thing && thing !== "gone" ? readPassage(thing.content, passage) : undefined }; }));
+        // Gone, or it says something else now: what was said of it no longer holds. One that could not be read just now is no such thing.
+        if (found.some(({ thing, said }) => thing === "gone" || thing && !said)) { gate.answer(suggestion_id, "withdrawn"); return []; }
+        return [{ suggestion_id, project_id, said_at, kind, words, ...(inferred ? { inferred } : {}), first_step, occasions, unspoken: spoken_at === null,
+          sources: found.map(({ subject, title, thing, said }) => ({ subject, title: thing && thing !== "gone" ? thing.title : title, ...(said ? { quote: said.quote } : {}) })) }];
+      }));
+      return shown.flat();
+    },
+
+    over(work) {
+      if (!work.look) return;
+      gate.end(work.look.look_id);
+    },
+
+    async withdraw(projectId) {
+      gate.takeBack(projectId);
+      for (const work of works(projectId)) if ((await hostedOutcome(ports, work, false)).state === "running") await ports.stop(work);
+    },
+  };
+}
+/** The latest of what it said there, for the round to know: enough to tell what was declined, and the check above holds whatever it is not told. */
+const SAID_BEFORE = 30;

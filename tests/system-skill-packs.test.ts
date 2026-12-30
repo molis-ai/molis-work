@@ -257,13 +257,13 @@ test("SKL-41-2 a new Home lists system Skills without installation, localizes th
       assert.deepEqual(results.map(text), refs.map(item => readFileSync(join(directory, "skills", item.skill_id, "SKILL.md"), "utf8")));
     });
 
-    await t.test("117-5 proactive help: how to look, and one Skill for each kind of thing it may say", async () => {
+    await t.test("117-5 proactive help: one Skill for each kind of thing the Assistant may say by itself", async () => {
       const directory = join(root, "plugins/content/proactive-help"), { pluginId } = await readBundledPackOptions(directory);
       const folders = readdirSync(join(directory, "skills")).sort();
       for (const locale of ["zh", "en", "ja"]) {
         const { messages } = JSON.parse(readFileSync(join(directory, "locales", locale + ".json"), "utf8")), skills = await ours(locale, pluginId);
         assert.deepEqual(skills.map(skill => skill.ref.skill_id).sort(), folders);
-        assert.deepEqual(skills.filter(skill => !skill.proactive).map(skill => skill.ref.skill_id), ["notice"], "how to look is no kind of its own");
+        assert.ok(skills.every(skill => skill.proactive === true), "each may be taken up with nobody asking");
         for (const skill of skills) {
           assert.deepEqual([skill.name, skill.description, skill.when_to_use, skill.when_not_to_use],
             ["name", "description", "when-to-use", "when-not-to-use"].map(field => messages[`proactive-help.skill.${skill.ref.skill_id}.${field}`]));

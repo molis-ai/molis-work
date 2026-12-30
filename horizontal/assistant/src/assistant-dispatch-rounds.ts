@@ -8,7 +8,7 @@ import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentActions, askedNow, PERSON_SAID, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_GOES_ON, SCHEDULED_HAND_IN, SCHEDULED_HANDS, SCHEDULED_NOT_LET, SCHEDULED_REQUEST, SCHEDULED_UNAVAILABLE } from "./assistant-agent.js";
+import { ASSISTANT_LOOK_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_GOES_ON, SCHEDULED_HAND_IN, SCHEDULED_HANDS, SCHEDULED_NOT_LET, SCHEDULED_REQUEST, SCHEDULED_UNAVAILABLE } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import type { AssistantDispatch, AssistantDispatchLinks } from "./assistant-dispatch.js";
 import { assistantErrors, controlRefused, delegationError, reaskBusy } from "./assistant-errors.js";
@@ -44,6 +44,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
     results: [...intent.event.results], pending: intent.event.pending };
   if (intent?.event?.source === "report") return { kind: "report",
     tasks: intent.event.tasks.map(({ title, outcome, origin, detail }) => ({ title, outcome, origin, detail })) };
+  if (intent?.event?.source === "look") return { kind: "look" };
   if (intent?.event?.source === "delegation" && intent.event.person_said?.length) return { kind: "delegation", person_said: intent.event.person_said };
   if (intent?.event?.source === "folder-answer") return { kind: "folder-answer" };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
@@ -205,7 +206,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   });
   // A time that came and nobody there: this round and those the Host goes on with from it only read, and hand on to whom the person chose.
   const chosen = chosenAt(store, work, { host: intent?.byHost === true, goes_on_from: intent?.goes_on_from }), only_reads = intent?.report_only || chosen !== undefined;
-  const roundAuthority = async () => { const authority = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen }) : authority; };
+  const roundAuthority = async () => { const authority = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return only_reads ? reportOnlyAuthority(authority, { report: intent?.report, chosen, inside: intent?.event?.source === "look" }) : authority; };
   let base = await roundAuthority();
   const original_input = !intent?.byHost ? intent?.original_input : undefined;
   const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
@@ -246,7 +247,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
     beforeEffect: async () => { await authority.beforeStart?.(); },
     assertCurrent: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); },
   };
-  const role = only_reads && !work.reply_target ? intent?.schedule_label || chosen ? ASSISTANT_SCHEDULED_ROLE_ID : ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
+  const role = only_reads && !work.reply_target ? intent?.event?.source === "look" ? ASSISTANT_LOOK_ROLE_ID : intent?.schedule_label || chosen ? ASSISTANT_SCHEDULED_ROLE_ID : ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
   if (!work.session_id) {
     work = await deps.openSession(host, work, authority, role, stillHeld);
     assertStartCurrent();

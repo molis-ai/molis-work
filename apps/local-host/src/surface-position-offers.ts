@@ -5,7 +5,7 @@ import { PRESENTATION_FORM_KINDS, type FormKind, type PresentationValues, type P
 import { PLACEMENT_PROVIDER_ID, placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceConsequence, type SurfaceCorrectionInput, type SurfaceGroup, type SurfaceItem, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { subjectOfferChoices } from "@molis-ai/molis-work-kernel";
-import { canonicalJsonText, isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord, readsInside, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationValuesReader, presentationFormFields, presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { receiverTitle, resolveActionLibraryWords } from "./action-words.js";
@@ -14,7 +14,7 @@ import { attentionIn } from "./attention-owners.js";
 import { confirmSubjectOffer, prepareSubjectOffers, type PreparedSubjectOffer } from "./contextual/contextual-service.js";
 import { withSurfacePlacementCall, type SurfacePlacementCall } from "./placement-actions.js";
 import { withSlotCorrectionCatalog } from "./surface-home-directory.js";
-import { availableSurfaceReceivers, displayedFallback, displayedRoute, homeChanged, homeOwnsView, invokeObservedSurfaceAction, isPlacementReceiver, isSafeSurfaceReader, type HomeReadSample, type SurfaceReceiver } from "./surface-home-display.js";
+import { availableSurfaceReceivers, displayedFallback, displayedRoute, homeChanged, homeOwnsView, invokeObservedSurfaceAction, isPlacementReceiver, type HomeReadSample, type SurfaceReceiver } from "./surface-home-display.js";
 import type { SurfaceProjectContext } from "./surface-project-read.js";
 import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 
@@ -29,7 +29,7 @@ export function surfaceOfferSources(directory: readonly ActionView[], kind: stri
   const find = (ref: ActionReference) => directory.find(view => view.availability.available && permits(view) && sameActionReference(ref, actionReferenceOf(view)));
   return subjectOfferChoices(directory, kind).flatMap(choice => {
     const source = find(choice.source), action = find(choice.action);
-    return choice.availability.available && source && action && isSafeSurfaceReader(source)
+    return choice.availability.available && source && action && readsInside(source)
       ? [{ source, action, offerId: choice.offer_id }] : [];
   });
 }
@@ -221,7 +221,7 @@ function originalMetadata(views: readonly Registered[], source: ActionView, kind
 export function bindSurfacePlacement(sample: HomeReadSample, route: DisplayRoute, item: SurfaceItem, kind: PlacementKind, revision: string, project: string,
   metadata: readonly Registered[]): SurfacePlacementTarget | undefined {
   if (route.entry.installation.scope === "home") return undefined;
-  if (item.form !== "card" || item.state !== "ok" || !item.actions.some(operation => operation.ref === kind) || !isSafeSurfaceReader(route.reader)) return undefined;
+  if (item.form !== "card" || item.state !== "ok" || !item.actions.some(operation => operation.ref === kind) || !readsInside(route.reader)) return undefined;
   const form = presentationFormFields(route.object, "card"), subject = item.subject;
   const original = findSubjectReader(sample.directory.filter(view => view.action.scope === route.reader.action.scope), subject.kind, { provider_id: route.reader.provider.provider_id });
   if (!form || original.found !== "one" || original.view !== route.reader) return undefined;

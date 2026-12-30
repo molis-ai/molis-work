@@ -241,6 +241,7 @@ test("a linked folder belongs to one work item and remains available from that i
     await browser.reloadPage();
     await foldConversation(browser);
     await waitFor(opened);
+    await waitFor("document.querySelector('[data-side-block=item-contents] [data-side-ic-empty]')?.checkVisibility()");
     await settled();
     const headerFits = () => evaluate(`(() => {
       const button = document.querySelector('[data-ic-add="${item.item_id}"]');

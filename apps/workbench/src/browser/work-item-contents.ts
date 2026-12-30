@@ -74,7 +74,7 @@ function paintWorkItemContents(
   const name = e(currentItemName || uiText.text("workbench.mainline.contents-title"));
   const add = uiText.text("workbench.mainline.add-things");
   const empty = phase === "ready" && !entries.length;
-  const action = renderButton({
+  const action = !entries.length && (phase === "loading" || phase === "idle") ? "" : renderButton({
     variant: empty ? "secondary" : "ghost", size: "sm", icon: "plus", iconOnly: !empty, label: add,
     attrs: { "data-ic-add": currentItemId, "aria-label": add, title: add },
   });

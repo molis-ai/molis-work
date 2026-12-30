@@ -573,14 +573,18 @@ test("a conversation branches off after a finished round: the branch sees its hi
 });
 
 test("a branch is copied out for the person's other devices with the rounds it was given, and can be compacted before it has one of its own", { timeout: 60_000 }, async t => {
-  const c = await conversation(t, ["第一轮答完。", "第二轮答完。", "提醒发给志愿者。", "从分叉接着答。"].map(text => () => text));
-  await ended(c.at.adapter, await c.start("第一问：提醒发给谁"));
-  await ended(c.at.adapter, await c.start("第二问：什么时候发"));
+  const c = await conversation(t, ["第一轮答完。", "第二轮答完。", "提醒发给志愿者。", "提醒发给志愿者。", "从分叉接着答。"].map(text => () => text));
+  const say = async (text: string, where = c.session) => {
+    const original_input = { input_id: randomUUID(), text, written_by: "person", occurred_at: new Date().toISOString(), install_id: "i" };
+    return ended(c.at.adapter, await c.start(text, where, { original_input }, { original_input }));
+  };
+  await say("第一问：提醒发给谁");
+  await say("第二问：什么时候发");
   const saved = async (session: AgentSessionRef) => savedAgentHistoryView(await c.at.adapter.savedHistory.read(session.session_id, c.owner, () => {})).runs.map(run => run.turns.map(turn => turn.text));
   const branch = await c.at.adapter.conversation!.fork(c.session), given = [["第一问：提醒发给谁", "第一轮答完。"], ["第二问：什么时候发", "第二轮答完。"]];
   assert.deepEqual(await saved(branch), given);
   assert.deepEqual(await c.at.adapter.conversation!.compact(branch, { prompt: "压缩", window_ratio: 0.8 }, {}), { status: "compacted" });
-  await ended(c.at.adapter, await c.start("接着说", branch));
+  assert.equal((await say("接着说", branch)).phase, "completed");
   assert.match(c.seen.at(-1)!, /提醒发给志愿者。/, "it goes on from what the compaction made");
   // One branched off the branch has all of it, whichever conversation a round was run in.
   const another = await c.at.adapter.conversation!.fork(branch);

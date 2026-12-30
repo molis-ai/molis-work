@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -24,7 +25,8 @@ async function coding(t: TestContext, respond: Parameters<typeof codingProductHo
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     return answer.body;
   };
-  const start = async (id: string, task: string) => (await ok<{ run: { ref: AgentRunRef } }>(`/${id}/runs`, { task, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" })).run.ref;
+  // As the page sends what the person typed: with the original its protected route attests.
+  const start = async (id: string, task: string) => (await ok<{ run: { ref: AgentRunRef } }>(`/${id}/runs`, { task, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: task } })).run.ref;
   return { f, ok, start, refused: (path: string, body?: unknown) => f.call<{ code?: string }>(project, at + path, body, "zh"),
     make: async () => (await ok<{ session: Session }>("", {})).session.session_id, read: (id: string) => ok<Read>(`/${id}?window=20`),
     round: async (id: string, task: string) => f.ended(await start(id, task)) };
@@ -94,8 +96,8 @@ test("S-side-question a question beside a conversation looks through the project
   assert.equal(done.phase, "completed");
   assert.ok(!JSON.stringify(done).includes("名额是写死的吗"), "the round knows nothing of it");
   await c.f.restart();
-  const kept = await c.read(id), listed = await c.ok<{ sessions: unknown[] }>("?archived=false");
-  assert.deepEqual([kept.run_count, listed.sessions.length], [1, 1], "nor does anything after a restart");
+  const kept = await c.read(id), listed = await c.ok<{ items: unknown[] }>("?archived=false");
+  assert.deepEqual([kept.run_count, listed.items.length], [1, 1], "nor does anything after a restart");
 });
 
 test("S-side-question a folder taken back while a side question looks through it ends the answer before anything more of it is sent", { timeout: 120_000 }, async t => {

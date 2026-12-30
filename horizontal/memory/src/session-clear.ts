@@ -154,7 +154,8 @@ export function createMemorySessionClear(ports: {
         ports.ledger.transaction(() => { if (!known()) save(selected); });
       }
       const plan = load(caller.actor_id, operationId, binding), backend = ports.backend.withCaller(caller);
-      if (plan.complete) { ports.conversations.noteCleared(caller.actor_id, binding.session.session_id); return formatResult(plan, accepted(plan)); }
+      ports.conversations.noteCleared(caller.actor_id, binding.session.session_id);
+      if (plan.complete) return formatResult(plan, accepted(plan));
       if (!backend.purgeSessionTarget) throw memoryErrors.unavailable("Runtime cannot resume session cleanup", { key: "common.error.unavailable" });
       const ordinary = ports.backend.withCaller({ ...caller, memory_session: undefined, session_id: undefined });
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
@@ -170,7 +171,6 @@ export function createMemorySessionClear(ports: {
         return formatResult(plan, state, 0, error instanceof ActionError && error.kind === "conflict");
       }
       const state = accepted(plan);
-      ports.conversations.noteCleared(caller.actor_id, binding.session.session_id);
       // Nor is the removal of a merged duplicate a change of its own.
       const twins = twinsOf(plan);
       for (let index = plan.done; index < plan.targets.length; index++) {

@@ -152,9 +152,7 @@ export async function applyChange(body: Change, done?: string): Promise<MemoryCh
   const result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined;
   void store.load();
   tellElsewhere();
-  const also = result.also_forgotten;
-  if (also) window.molisToast?.(say("workbench.memory-page.erased-account-too"), { undo: async () => { try { await send("/forget/" + encodeURIComponent(also.forget_id) + "/undo", {}); void store.load(); tellElsewhere(); } catch (error) { failed(error); } } });
-  else if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});
+  if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});
   return result;
 }
 export const change = (body: Change, done?: string): Promise<MemoryChangeResult | undefined> => applyChange(body, done).catch(error => { failed(error); void store.load(); return undefined; });

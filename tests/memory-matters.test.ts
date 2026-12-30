@@ -263,15 +263,36 @@ test("116-4: a quote that is not theirs costs its own account only, and an accou
   assert.deepEqual(await kept(), before);
 });
 
-test("116-4: erasing part of what was noted from one of its messages forgets the account for a minute, and says so", { timeout: 60_000 }, async t => {
+test("116-4: erasing part of what was noted from one of its messages takes the account along for good when the person does it, and switches it off when an Assistant does", { timeout: 60_000 }, async t => {
   const env = await night(t), { service, say, tell, tonight: look, kept } = env;
   four(say);
   const note = await env.note(STANDS, "罗勒放窗帘后面养");
   tell(data => [basil(data)]);
   await look("d1");
   const { also_forgotten } = await service.change({ ...person, operation_id: "erase" }, { action: "erase", memory_id: note, passage: "窗帘" });
-  assert.equal(also_forgotten!.memory_ids.length, 1);
+  assert.equal(also_forgotten!.length, 1);
   assert.equal((await kept()).length, 1);
-  service.takeBack(person, also_forgotten!.forget_id);
-  assert.equal((await kept()).length, 2);
+  assert.ok((await service.changes(person, { limit: 5 })).some(one => one.kind === "removed" && one.memory_id === also_forgotten![0]));
+
+  const other = await night(t);
+  four(other.say);
+  const second = await other.note(STANDS, "罗勒放窗帘后面养");
+  other.tell(data => [basil(data)]);
+  await other.tonight("d1");
+  await other.service.change({ ...other.caller("put-away"), said_at: undefined }, { action: "disable", memory_id: second });
+  assert.deepEqual(await other.kept(), [], "put away for the person, the account that says it is out of use too");
+  const [line] = await other.service.changes(person, { limit: 1 });
+  await other.service.undo({ ...person, operation_id: "back" }, line!.change_id);
+  assert.equal((await other.kept()).length, 1);
+});
+
+test("116-4: a call that never came back is no answer: the conversation is looked at again", { timeout: 60_000 }, async t => {
+  const { say, tell, asked, tonight: look, kept } = await night(t);
+  four(say);
+  tell(() => { throw new Error("model away"); });
+  await look("d1").catch(() => undefined);
+  tell(data => [basil(data)]);
+  await look("d2");
+  assert.equal(asked.length, 2);
+  assert.equal((await kept()).length, 1);
 });

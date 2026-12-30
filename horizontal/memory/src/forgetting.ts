@@ -216,8 +216,8 @@ export function createMemoryForgetting(ports: {
   const alongWith = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
     const ids = memories.map(one => one.memory_id), twins = mergedInto(ports.ledger, caller.actor_id, ids);
     if (!twins.size && !ids.some(id => ports.ledger.sources(caller.actor_id, id).length)) return [];
-    // An erase names what it deletes; the account beside it was put away before (`MemoryService.change`).
-    const entries = await current(), accounts = new Set(caller.erase_target ? [] : accountsOf(ports.ledger, caller.actor_id, ids, entries).accounts);
+    // What the person erases is gone from the account that tells it too. An Assistant's erase deletes the one it names; the account is switched off (`MemoryService.change`).
+    const entries = await current(), accounts = new Set(caller.erase_target && !caller.person ? [] : accountsOf(ports.ledger, caller.actor_id, ids, entries).accounts);
     return entries.filter(entry => (isMergedAway(entry) && twins.has(entry.memory_id) || accounts.has(entry.memory_id)) && !ids.includes(entry.memory_id));
   };
   const prepareSelection = async (caller: MemoryCaller, memories: Selection,

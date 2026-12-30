@@ -42,6 +42,7 @@ export class MemoryService {
   private readonly filing: MemoryCardsApi;
   private readonly scopeCommands: MemoryScopeCommandsApi;
   private readonly learning: ReturnType<typeof createMemoryLearning>;
+  private readonly recordRemoved: (caller: MemoryCaller, memoryId: string) => void;
   private readonly promotions: MemoryPromotionApi;
   private readonly forgetting: MemoryForgettingApi;
   private readonly maintenance: ReturnType<typeof createMemoryUpkeep>;
@@ -99,7 +100,7 @@ export class MemoryService {
       recordChange(caller, { kind: "spaces", spaces, memory_id, text: "", by: "person", rule: null, reason: null, undo: null, applied_version: version });
     };
     const lastSpaces = (memoryId: string): MemorySpaces => [...this.lastKnown(memoryId).spaces];
-    const recordRemoved = (caller: MemoryCaller, memory_id: string): void => {
+    const recordRemoved = this.recordRemoved = (caller: MemoryCaller, memory_id: string): void => {
       recordChange(caller, { kind: "removed", spaces: lastSpaces(memory_id), memory_id, text: "", by: "person", rule: null, reason: null, undo: null });
     };
 
@@ -315,23 +316,20 @@ export class MemoryService {
     if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase")
       // Only words can be from before 无痕 was turned off.
       this.assertKept(request.text === undefined ? { ...caller, said_at: (this.ports.now?.() ?? new Date()).toISOString() } : caller);
-    const beside = request.action === "erase" ? await this.besideErased(caller, request.memory_id) : undefined;
-    const result = await this.writes.change(caller, request, undoing).catch(async error => { await beside?.back(); throw error; });
-    return { ...result, ...(result.memory ? { memory: this.scopeCommands.shown(caller, result.memory) } : {}), ...(beside?.forgotten ? { also_forgotten: beside.forgotten } : {}) };
+    // What an AI puts away or erases for the person is told by the account of its matter too, and goes out of use with it; its own line in the log puts it
+    // back. The person's own erase takes the account along for good (`alongWith`), and one they switch off is that one alone.
+    const beside = request.action === "erase" || request.action === "disable" && !caller.person ? await this.accountsBeside(caller, request.memory_id) : [];
+    const result = await this.writes.change(caller, request, undoing), of = (step: string): MemoryCaller => ({ ...caller, operation_id: `${caller.operation_id ?? randomUUID()}:${step}` });
+    if (caller.person) for (const memory_id of beside) this.recordRemoved(of(`beside:${memory_id}`), memory_id);
+    else for (const memory_id of beside) await this.writes.change(of(`beside:${memory_id}`), { action: "disable", memory_id });
+    return { ...result, ...(result.memory ? { memory: this.scopeCommands.shown(caller, result.memory) } : {}), ...(caller.person && beside.length ? { also_forgotten: beside } : {}) };
   }
-  /**
-   * What is erased from a memory is told by the account of its matter too. The person's own erase forgets that, for a minute to take it back; an
-   * Assistant's erase names one memory only, so the account is switched off, and its line in the log puts it back.
-   */
-  private async besideErased(caller: MemoryCaller, memoryId: string): Promise<{ forgotten?: MemoryForgetting; back(): Promise<unknown> } | undefined> {
+  /** The accounts that tell what this memory came from; the person's rewording of one is theirs and not among them. */
+  private async accountsBeside(caller: MemoryCaller, memoryId: string): Promise<string[]> {
     const { ledger } = this.ports;
-    if (!ledger.sources(caller.actor_id, memoryId).length) return undefined;
-    const entries = (await refusedAsNothing(this.scopeCommands.located(caller, { deciding: true }))).filter(one => one.meta.state === "active").map(one => one.entry), { accounts } = accountsOf(ledger, caller.actor_id, [memoryId], entries);
-    if (!accounts.length) return undefined;
-    const of = (step: string): MemoryCaller => ({ ...caller, operation_id: `${caller.operation_id ?? this.ports.newId?.() ?? randomUUID()}:${step}` });
-    if (caller.person) { const forgotten = await this.soon.forget(of("beside"), accounts); return { forgotten, back: async () => this.soon.takeBack(caller, forgotten.forget_id) }; }
-    for (const memory_id of accounts) await this.writes.change(of(`beside:${memory_id}`), { action: "disable", memory_id });
-    return { back: async () => { for (const memory_id of accounts) await this.writes.change(of(`back:${memory_id}`), { action: "enable", memory_id }); } };
+    if (!ledger.sources(caller.actor_id, memoryId).length) return [];
+    const located = await refusedAsNothing(this.scopeCommands.located(caller, { deciding: true }));
+    return accountsOf(ledger, caller.actor_id, [memoryId], located.filter(one => caller.person || one.meta.state === "active").map(one => one.entry)).accounts;
   }
 
   forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> { return this.soon.forget(caller, memoryIds); }

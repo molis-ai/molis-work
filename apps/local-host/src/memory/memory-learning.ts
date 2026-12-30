@@ -9,7 +9,7 @@ import {
   type MemoryLearningRequest as PluginMemoryLearningRequest, type MemoryLearningTaskRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { currentPluginAction, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts, memoryInputSnapshots, readMemoryInputSource, saidAt, type AssistantMemorySourceWork, type AssistantMemorySourcePort, type MatterRound, type MemoryLearningRequest, tonight, typedIn } from "@molis-ai/molis-work-service-memory";
+import { answered, memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts, memoryInputSnapshots, readMemoryInputSource, saidAt, type AssistantMemorySourceWork, type AssistantMemorySourcePort, type MatterRound, type MemoryLearningRequest, tonight, typedIn } from "@molis-ai/molis-work-service-memory";
 import { verifiedCaller } from "../plugin-callers.js";
 import type { PluginPlatform } from "../plugin-platform.js";
 import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
@@ -105,7 +105,7 @@ async function accountForConversation(task_key: string, { caller: reader, rounds
     await beforeEffect();
     const { learned, formation, recording_error } = await controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, input.backend, { assert_current, beforeEffect }).accountForMatters(caller, rounds);
     // Answered, the model is not asked again tonight: one account of several that was refused costs only itself.
-    if (recording_error || !formation.extraction.calls && formation.outcome !== "skipped") throw memoryErrors.conflict("Memory formation was not fully recorded", { key: "workbench.memory.error.learning-incomplete" }, { formation, recording_error });
+    if (recording_error || formation.outcome !== "skipped" && !answered(formation)) throw memoryErrors.conflict("Memory formation was not fully recorded", { key: "workbench.memory.error.learning-incomplete" }, { formation, recording_error });
     return { ran: formation.extraction.calls > 0, reason: formation.extraction.calls ? "The conversation was looked at for what took several rounds." : "Nothing new to look at in this conversation.", learned, formation };
   } finally { binding.dispose(); }
 }
@@ -298,7 +298,7 @@ async function pluginConversation(adapter: AgentRuntimeAdapter, { owner, session
     const rounds: MatterRound[] = [];
     let caller: MemoryCaller | undefined;
     for (const ref of (await adapter.readSession({ runtime_id, session_id })).runs) {
-      const run = await adapter.read(ref), round = pluginRound(owner, session_id, run), said = run.phase === "completed" ? [] : typedIn(owner.actor_id, [run]);
+      const run = await adapter.read(ref), round = pluginRound(owner, session_id, run), said = round ? [] : typedIn(owner.actor_id, [run]);
       if (round) { rounds.push({ run_id: ref.run_id, sources: round.sources }); caller = round.caller; }
       else if (said.length) rounds.push({ run_id: ref.run_id, sources: said, unfinished: true });
     }

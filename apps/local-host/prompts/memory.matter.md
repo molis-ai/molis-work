@@ -24,7 +24,7 @@ When new messages go on with one of `accounts`, write that one anew from its mes
 ## How to write it
 paragraphs: one to three, a few sentences in all, in the language of the messages, whatever the language of these instructions. Someone who never saw this conversation understands it. Say what the situation was, everything tried that did not help, and what did. Name things as they named them; write no "this" or "it" whose meaning is lost. The person reads it as a note about their own work, so leave them out as the subject and never call them "the user". A day matters only when the matter depends on it; then write the calendar date, counted from said_on.
 Write only what they said. Where they gave no reason, give none; do not smooth over a gap with a cause, a step or a result of your own.
-quotes: for each paragraph, what it rests on: message_id and the sentence or clause, copied exactly. Every fact in the paragraph is in one of its quotes.
+quotes: for each paragraph, what it rests on: message_id and the sentence or clause, copied exactly; a short message is quoted whole. Every fact in the paragraph is in one of its quotes.
 ended: the message_id of the one in which they said how it ended. It is among the quotes.
 card: the id from cards whose keeps line fits. Omit it when none does.
 check_first: true when it may well have changed by the next time, such as a version, a quota, a permission or a price.

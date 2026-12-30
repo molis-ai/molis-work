@@ -269,7 +269,7 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
       const passage = passages(row.text, shown.erasing); void change({ memory_id: row.memory_id, action: "erase", passage }).then(result => {
         if (!result) return;
         // What is left is a memory of its own: the one with the words in it is gone, with every version of it.
-        window.molisToast?.(say("workbench.memory-page.erased"));
+        window.molisToast?.(say(result.also_forgotten?.length ? "workbench.memory-page.erased-account-too" : "workbench.memory-page.erased"));
         if (result.memory) openSide({ view: "one", id: result.memory.memory_id }); else paint(); }); },
     "new-where": mode => { const guide = guideInFront(); if (guide && guide.everywhere !== (mode === "everywhere")) editCard({ everywhere: mode === "everywhere" }, { everywhere: guide.everywhere }); },
     keep: id => void settle(id, true), decline: id => void settle(id, false),

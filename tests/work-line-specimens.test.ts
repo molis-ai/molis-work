@@ -58,8 +58,11 @@ test("WLN-17: an event's accessible name says who registered it, what kind it is
 test("121-2 (the parts): what the circle opens is one flat list, a row each with one open, answered in place, and one row for what wants a look", () => {
   for (const locale of ["zh", "en"] as const) {
     const stack = part(main(frame(locale)), "wl-stack");
-    assert.deepEqual([...stack.matchAll(/data-work-stack-card="([a-z]+)"/gu)].map(match => match[1]), ["quote", "talk", "export", "merge", "look"], locale);
-    assert.deepEqual([...stack.matchAll(/data-work-stack-see aria-expanded="(true|false)"/gu)].map(match => match[1]), ["true", "true", "false", "false"]);
+    assert.deepEqual([...stack.matchAll(/data-work-stack-card="([a-z]+)"/gu)].map(match => match[1]), ["quote", "talk", "export", "merge", "look", "suggestion"], locale);
+    assert.deepEqual([...stack.matchAll(/data-work-stack-see aria-expanded="(true|false)"/gu)].map(match => match[1]), ["true", "true", "false", "false", "true"]);
+    // What the Assistant says by itself: what it rests on, what Start does first and the three answers, and the line that speaks up.
+    assert.deepEqual([...stack.matchAll(/data-suggestion="([a-z:0-9]+)"/gu)].map(match => match[1]), ["open:0", "open:1", "start", "skip", "mute"]);
+    assert.match(stack, /class="suggestion-up"[^]*data-suggestion-see/u);
     const [direct, asked, row] = stack.split('<article class="work-stack-card"').slice(1) as [string, string, string];
     // The question is answered in the list: the same decision as on the event's card (the page's one handler for [data-task-decision]), each answer with its digit.
     assert.match(direct, /data-task-decision="d-quote" data-task="t-quote"[\s\S]*data-decision-answer="approve"[\s\S]*>1<\/kbd>[\s\S]*data-decision-answer="reject"[\s\S]*>2<\/kbd>[\s\S]*data-work-stack-open="quote"/u);

@@ -97,7 +97,7 @@ test("HOME-L3 the sync of one person's devices reads only that person's row and 
   } finally { close(); }
 });
 
-test("reading the home samples the plugins once while nothing changes, and again once something does", { timeout: 60_000 }, async t => {
+test("one read of the home samples the plugins once while nothing changes, however many steps check them", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Layout"), path = `/projects/${project.project_id}/api/host/surface-home`;
   await f.host.withProject(project.reference, () => undefined);
   await f.request(path, { method: "POST", body: {} });
@@ -108,7 +108,7 @@ test("reading the home samples the plugins once while nothing changes, and again
     return run.apply(this, parameters);
   });
   assert.equal((await f.request(path, { method: "POST", body: {} })).status, 200);
-  assert.ok(samples > 0 && samples <= 12, String(samples));
+  assert.equal(samples, 1);
 });
 
 test("HOME-L4 the home read carries the person's layout, and the page saves, undoes and resets it through the layout actions", { timeout: 60_000 }, async t => {

@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
+import { memoryInputSource, tonight, type MatterRound, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { memoryServiceHome, originalMemorySources } from "./fixtures/memory-service-home.js";
+
+// 116-4 PR 11b: at night, what took the person several rounds of one conversation is kept as one account (specs/memory-redesign/step-116-4.md §6.2).
+
+interface Shown { id: string; round: number; text: string }
+interface Payload { messages: Shown[]; accounts?: { id: string; messages: Shown[] }[]; noted?: { id: string; text: string }[] }
+type Told = { of?: string; paragraphs: { text: string; quotes: { message_id: string; quote: string }[] }[]; ended: string };
+
+const PROJECT = "project-q4", SESSION = "conversation-1";
+const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, consumer: "ui", person: true };
+const caller = (night: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, consumer: "assistant", current_scene: "assistant", session_id: SESSION, spaces: [PROJECT],
+  work: { work_id: "work-1", title: "阳台" }, operation_id: `memory-matter:${SESSION}:${night}` });
+
+async function night(t: TestContext) {
+  let at = Date.parse("2026-12-20T10:00:00.000Z");
+  const now = () => new Date(at), sources = originalMemorySources([PROJECT], () => at), asked: Payload[] = [];
+  let answer: (data: Payload) => Told[] = () => [];
+  const generate = (async (prompt, options) => {
+    await options?.beforeDispatch?.();
+    const data = parseFencedMaterials<Payload>(prompt);
+    asked.push(data);
+    return { value: "{}", structured: { accounts: answer(data) }, run_ref: { kind: "run", id: "matter-fixture", revision: 1 }, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
+  }) as HostTextGeneration;
+  const env = await memoryServiceHome(t, { projects: [PROJECT], now, sources: sources.port, generate }), service = await env.open(), rounds: MatterRound[] = [];
+  /** One round of the conversation, with what the person said in it. */
+  const say = (...texts: string[]) => {
+    const run_id = `run-${rounds.length + 1}`;
+    rounds.push({ run_id, sources: texts.map((text, index) => {
+      at += 60_000;
+      return sources.add(memoryInputSource({ actor_id: LOCAL_PERSON_ACTOR_ID, session_id: SESSION, kind: "original", input_id: `${run_id}-${index}` }).event_id, text);
+    }) });
+  };
+  return { service, say, rounds, asked, pass: (ms: number) => { at += ms; }, tell: (next: typeof answer) => { answer = next; },
+    tonight: async (name: string) => (await service.accountForMatters(caller(name), rounds)).learned,
+    kept: async () => (await service.list(person)).items.filter(item => item.state === "active").map(item => item.text) };
+}
+/** Quotes the whole of the messages with these texts. */
+const rests = (data: Payload, ...texts: string[]) => texts.map(text => ({ message_id: [...data.messages, ...data.accounts?.flatMap(one => one.messages) ?? []].find(one => one.text === text)!.id, quote: text }));
+
+const DROOPS = "窗台上的罗勒一到中午就耷拉", WATERED = "一天浇两遍水，还是耷拉", MOVED = "我把它挪到窗帘后面了", STANDS = "一个星期了，一直挺着";
+const basil = (data: Payload): Told => ({ ended: rests(data, STANDS)[0]!.message_id, paragraphs: [
+  { text: "窗台上的罗勒一到中午就耷拉。一天浇两遍水没有用。", quotes: rests(data, DROOPS, WATERED) },
+  { text: "挪到窗帘后面以后，一个星期都挺着。", quotes: rests(data, MOVED, STANDS) }] });
+
+test("116-4: what took several rounds is kept at night as one account in the person's words, once, and the model is not asked again about nothing new", { timeout: 60_000 }, async t => {
+  const { service, say, asked, tell, tonight: look, kept } = await night(t);
+  say(DROOPS); say(WATERED, "给安娜的卡片写一句话"); say(MOVED); say(STANDS);
+  tell(data => [basil(data)]);
+  assert.deepEqual((await look("d1")).map(one => one.outcome), ["written"]);
+  assert.deepEqual(asked[0]!.messages.map(one => [one.round, one.text]), [[1, DROOPS], [2, WATERED], [2, "给安娜的卡片写一句话"], [3, MOVED], [4, STANDS]]);
+  assert.deepEqual(await kept(), ["窗台上的罗勒一到中午就耷拉。一天浇两遍水没有用。\n\n挪到窗帘后面以后，一个星期都挺着。"]);
+  assert.deepEqual(await look("d2"), []);
+  assert.equal(asked.length, 1, "nothing was said since");
+  const [change] = await service.changes(person, { limit: 5 });
+  assert.ok(change?.undoable, "it can be taken back");
+});
+
+test("116-4: an account of one round, without how it ended, with a paragraph resting on nothing said, or sharing a message with another is not kept at all", { timeout: 60_000 }, async t => {
+  const { say, tell, tonight: look, kept, asked } = await night(t);
+  say(DROOPS); say(WATERED); say(MOVED); say(STANDS);
+  const whole = (data: Payload) => basil(data);
+  const cases: Record<string, (data: Payload) => Told[]> = {
+    "one round": data => [{ ended: rests(data, STANDS)[0]!.message_id, paragraphs: [{ text: "挺着。", quotes: rests(data, STANDS) }] }],
+    "no ending": data => [{ ...whole(data), ended: "nobody-said" }],
+    "an ending it does not quote": data => [{ ended: rests(data, STANDS)[0]!.message_id, paragraphs: [{ text: "浇水没有用。", quotes: rests(data, DROOPS, WATERED) }] }],
+    "a paragraph of its own": data => [{ ...whole(data), paragraphs: [...whole(data).paragraphs, { text: "因为中午太阳太晒。", quotes: [{ message_id: "s9", quote: "太晒" }] }] }],
+    "words nobody said": data => [{ ...whole(data), paragraphs: [...whole(data).paragraphs, { text: "因为中午太阳太晒。", quotes: [{ message_id: rests(data, MOVED)[0]!.message_id, quote: "因为中午太阳太晒" }] }] }],
+  };
+  for (const [name, answer] of Object.entries(cases)) {
+    tell(answer);
+    assert.ok((await look(name)).every(one => one.outcome !== "written"), name);
+    assert.deepEqual(await kept(), [], name);
+    say("嗯"); say("好的，先这样");
+  }
+  assert.equal(asked.length, Object.keys(cases).length);
+  // Two that share a message: the first stands, the second does not.
+  tell(data => [whole(data), { ended: rests(data, STANDS)[0]!.message_id, paragraphs: [{ text: "罗勒挺着。", quotes: rests(data, MOVED, STANDS) }] }]);
+  await look("shared");
+  assert.equal((await kept()).length, 1);
+});
+
+test("116-4: what was said in incognito, what a forgotten memory came from, and all that was said before asking not to remember are not shown again at night", { timeout: 60_000 }, async t => {
+  const { service, say, tell, asked, pass, tonight: look, kept } = await night(t);
+  say("前面说的都不算"); say("这件别记"); say(DROOPS); say(WATERED);
+  service.saveConversation(person, SESSION, { incognito: true, no_earlier: false });
+  say("悄悄说一句");
+  assert.deepEqual(await look("hidden"), []);
+  assert.equal(asked.length, 0, "a conversation in incognito is not looked at");
+  pass(60_000);
+  service.saveConversation(person, SESSION, { incognito: false, no_earlier: false });
+  say(MOVED); say(STANDS);
+  await look("after");
+  assert.deepEqual(asked[0]!.messages.map(one => one.text), [MOVED, STANDS], "nothing from before it was turned off either");
+  tell(data => [{ ended: rests(data, STANDS)[0]!.message_id, paragraphs: [{ text: "挪到窗帘后面，一直挺着。", quotes: rests(data, MOVED, STANDS) }] }]);
+  say("嗯嗯嗯");
+  await look("kept");
+  assert.equal((await kept()).length, 1);
+  await service.change(person, { action: "remove", memory_id: (await service.list(person)).items[0]!.memory_id });
+  say("再说一句", "又一句"); say("还有一句");
+  await look("forgotten");
+  assert.ok(!asked.at(-1)!.messages.some(one => [MOVED, STANDS].includes(one.text)), "forgetting the account forgets what it rests on");
+  assert.deepEqual(await kept(), []);
+});
+
+test("116-4: a matter that goes on is written anew from the person's messages, never from its own words, and an earlier version can be brought back", { timeout: 60_000 }, async t => {
+  const { say, tell, asked, tonight: look, kept } = await night(t), MORE = "冬天搬回窗台也没事";
+  say(DROOPS); say(WATERED); say(MOVED); say(STANDS);
+  tell(data => [basil(data)]);
+  await look("d1");
+  say(MORE);
+  tell(data => { const again = basil(data); return [{ ...again, of: data.accounts![0]!.id, paragraphs: [...again.paragraphs, { text: "冬天搬回窗台也没事。", quotes: rests(data, MORE) }] }]; });
+  assert.deepEqual((await look("d2")).map(one => one.outcome), ["replaced"]);
+  assert.deepEqual(asked[1]!.messages.map(one => one.text), [MORE]);
+  assert.deepEqual(asked[1]!.accounts!.map(one => one.messages.map(message => message.text)), [[DROOPS, WATERED, MOVED, STANDS]]);
+  assert.ok(!JSON.stringify(asked[1]).includes("没有用"), "its own words are not shown");
+  const [text, ...others] = await kept();
+  assert.ok(text!.endsWith("冬天搬回窗台也没事。") && !others.length);
+});
+
+test("116-4: one look a night for each conversation, at four in the morning", () => {
+  const first = tonight("s", new Date(2026, 11, 20, 10)), later = tonight("s", new Date(2026, 11, 20, 23)), next = tonight("s", new Date(2026, 11, 21, 5));
+  assert.equal(first.key, later.key);
+  assert.equal(new Date(first.due_at).getHours(), 4);
+  assert.notEqual(first.key, next.key);
+  assert.notEqual(first.key, tonight("other", new Date(2026, 11, 20, 10)).key);
+});

@@ -363,7 +363,9 @@ export function createMemoryLearning(ports: LearningPorts) {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
       const messages = matterMessages(caller, rounds, mayDrawOn(caller));
       const id = `matter:${caller.session_id}`, looked = readTask(ports.ledger, "tidy", caller.actor_id, id)?.fingerprint, last = messages.at(-1);
-      if (!last || !caller.session_id || !worthLearning(caller, messages.map(one => one.text))) return skipped(caller);
+      if (!last || !caller.session_id) return skipped(caller);
+      caller = { ...caller, said_at: new Date(messages[0]!.occurred_at_ms).toISOString() };
+      if (!worthLearning(caller, messages.map(one => one.text))) return skipped(caller);
       const located = [...await refusedAsNothing(ports.scopes.located(caller))].filter(row => !ports.isForgotten("memory", row.entry.memory_id));
       const material = withinOneRequest(matterMaterial(caller, messages, located, ports.ledger.sources), PORTION_CHARS);
       if (!worthAccounting(material, looked)) return skipped(caller);

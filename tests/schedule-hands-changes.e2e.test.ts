@@ -43,8 +43,11 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await page.viewport(1440, 900);
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, SCHEDULE_PLUGIN_ID);
-    await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent(`/projects/${project}/?openPlugin=${SCHEDULE_PLUGIN_ID}`) });
-    await frame.waitFor(`document.querySelector('${act("new")}')?.checkVisibility()`, 90_000);
+    const arrive = async () => {
+      await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent(`/projects/${project}/?openPlugin=${SCHEDULE_PLUGIN_ID}`) });
+      await frame.waitFor(`document.querySelector('${act("new")}')?.checkVisibility()`, 90_000);
+    };
+    await arrive();
     await frame.click(act("new"));
     await frame.waitFor(`document.querySelector('${act("by-hand")}, [data-schedule-form]')`, 20_000);
     if (await frame.evaluate(`!document.querySelector('[data-schedule-form]')`)) await frame.click(act("by-hand"));
@@ -88,6 +91,9 @@ test("a task's changes go to the plugin the person chose: they are asked once on
       if (view.work.state === "completed" && said() === CHECKED) break;
     }
     assert.deepEqual([view.work.state, said(), view.reviews.length, view.delegated?.map(part => [part.title, part.state])], ["completed", CHECKED, 0, [["登录页按钮", "completed"]]]);
+    // An open page does not hear that a run is over, so the person comes back to it.
+    await arrive();
+    await frame.click("[data-schedule-row]");
     await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(say("schedule.run.succeeded"))})`, 30_000);
     await shot("ran");
   } finally { await browser.close(); }

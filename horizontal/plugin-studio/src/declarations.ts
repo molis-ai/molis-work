@@ -14,6 +14,8 @@ export interface StudioDeclarationName { readonly name: string; readonly from: s
 const SDK = "@molis-ai/molis-work-plugin-sdk", CONTRACTS = "@molis-ai/molis-work-contracts";
 /** How many names a search answers: enough to choose from, and few enough to read. */
 const FOUND = 60;
+/** How much of what the asked ones mention goes along with them, nearest first; what is left is named. */
+const ALONG = 16_000;
 const BEGINS = /^(?:\/\*\*|export\b|declare\b|import\b|interface\b|type\b|abstract\b|class\b|enum\b|const\b|function\b)/u;
 const NAMED = /^(?:export )?(?:declare )?(?:abstract )?(?:function|const|let|class|interface|type|enum|namespace)\s+([A-Za-z_$][\w$]*)/mu;
 
@@ -93,14 +95,26 @@ const installed = (name: string): string | null => {
   return existsSync(join(base, "package.json")) ? base : null;
 };
 
-/** The exact declarations of `names`, and for `words` which names have one of them in what they are called or said to be for. */
-export function sdkDeclarations({ names = [], words = [] }: { readonly names?: readonly string[]; readonly words?: readonly string[] }): { declarations: StudioDeclaration[]; unknown: string[]; found?: StudioDeclarationName[] } {
+/** The exact declarations of `names` with those of the types they mention, and for `words` which names have one of them in what they are called or said to be for. */
+export function sdkDeclarations({ names = [], words = [] }: { readonly names?: readonly string[]; readonly words?: readonly string[] }): { declarations: StudioDeclaration[]; unknown: string[]; mentioned?: string[]; found?: StudioDeclarationName[] } {
   const { known, text } = packages ??= reader(installed), asked = words.map(word => word.toLowerCase());
   const scored = !asked.length ? [] : [...known.values()].map(one => ({ one, score: asked.reduce((sum, word) => sum + (one.name.toLowerCase().includes(word) ? 2 : one.about?.toLowerCase().includes(word) ? 1 : 0), 0) }))
     .filter(({ score }) => score).sort((a, b) => b.score - a.score || Number(a.one.from.startsWith(CONTRACTS)) - Number(b.one.from.startsWith(CONTRACTS)));
+  const given = [...new Set(names)].filter(name => known.has(name)), declarations: StudioDeclaration[] = given.map(name => ({ name, from: known.get(name)!.from, text: text(known.get(name)!) }));
+  const reached = new Set(given), mentioned: string[] = [];
+  let along = 0;
+  // `declarations` grows as it is walked: what is mentioned by the asked ones comes before what those mention.
+  for (const { text: body } of declarations) for (const [name] of body.replace(/\/\*\*[\s\S]*?\*\//gu, "").matchAll(/\b[A-Z][A-Za-z\d]+\b/gu)) {
+    const one = known.get(name);
+    if (!one || reached.has(name)) continue;
+    reached.add(name);
+    const next = text(one);
+    if (along + next.length > ALONG) { mentioned.push(name); continue; }
+    along += next.length;
+    declarations.push({ name, from: one.from, text: next });
+  }
   return {
-    declarations: names.flatMap(name => { const one = known.get(name); return one ? [{ name, from: one.from, text: text(one) }] : []; }),
-    unknown: names.filter(name => !known.has(name)),
+    declarations, unknown: names.filter(name => !known.has(name)), ...(mentioned.length ? { mentioned } : {}),
     ...(asked.length ? { found: scored.slice(0, FOUND).map(({ one: { name, from, about } }) => ({ name, from, ...(about ? { about } : {}) })) } : {}),
   };
 }

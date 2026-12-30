@@ -41,13 +41,16 @@ test("every part the handbook shows is called as it is written, and looks as the
 });
 
 test("the team reads the exact declaration of anything a draft may import, and finds its name by what it is for", () => {
-  const { declarations: [button, host, model], unknown, found } = sdkDeclarations({ names: ["renderButton", "UiPluginClientHost", "PluginModelImage", "renderNothing"], words: ["picture"] });
+  const { declarations: [button, host, model, ...along], unknown, found, mentioned } = sdkDeclarations({ names: ["renderButton", "UiPluginClientHost", "PluginModelImage", "renderNothing"], words: ["picture"] });
   assert.deepEqual([button!.from, button!.text.includes("renderButton(options: MwButtonOptions): string"), unknown], ["@molis-ai/molis-work-plugin-sdk/ui", true, ["renderNothing"]]);
   assert.ok(host!.text.includes("readonly root: Element") && model!.text.startsWith("/**") && model!.text.includes("interface PluginModelImage"));
   assert.ok(found!.some(({ name, about }) => name === "PluginImageGenerationClient" && about) && found!.length <= 60);
+  // What they mention comes with them, once each and within a bound; the rest is named.
+  assert.ok(along.some(({ name, text }) => name === "MwButtonOptions" && text.includes("label: string")) && new Set(along.map(({ name }) => name)).size === along.length);
+  assert.ok(along.reduce((sum, { text }) => sum + text.length, 0) <= 16_000 && mentioned!.length > 0 && !mentioned!.some(name => along.some(one => one.name === name)));
   // Every part the handbook names can be looked up, where the handbook says it is imported from.
   const parts = [...new Set([...CHAPTER.matchAll(/`(render[A-Z][A-Za-z]+)`/gu)].map(([, name]) => name!))];
-  for (const part of parts) assert.deepEqual(sdkDeclarations({ names: [part] }).declarations.map(({ from }) => from), ["@molis-ai/molis-work-plugin-sdk/ui"], part);
+  for (const part of parts) assert.deepEqual(sdkDeclarations({ names: [part] }).declarations[0]?.from, "@molis-ai/molis-work-plugin-sdk/ui", part);
 });
 
 test("a control or a look that a page draws itself is found where it stands, and what only places its parts is not", () => {

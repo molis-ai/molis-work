@@ -109,8 +109,10 @@ export class AssistantSubtasks {
     // The permissions the person sets for it are the conversation's, and are opened there.
     for (const review of reviews) delete review.permission_available;
     const task = child.task || say("common.conversation.notice.task-unavailable");
+    // Its record begins with what it was asked, once it has begun and that can still be read there.
+    const opened = messages[0]?.kind === "notice" && messages[0].text.trim() === child.task.trim() && child.task.trim() !== "";
     return { work_id, project_id: work.scope.project_id, parent: { title: work.title }, reviews, process: presentActivity(child.activity ?? [], ended),
-      conversation: { phase, questions: questions.map(question => factualQuestion(question, child.parent_run.session_id) ? { ...question, shared_draft: true as const } : question), messages: [{ ...given(messages[0]?.at ?? "", "task", task), run: child_run ?? child.parent_run }, ...messages],
+      conversation: { phase, questions: questions.map(question => factualQuestion(question, child.parent_run.session_id) ? { ...question, shared_draft: true as const } : question), messages: opened ? messages : [{ ...given(messages[0]?.at ?? "", "task", task), run: child_run ?? child.parent_run }, ...messages],
         ...(queued_answer ? { queued_answer } : {}), ...(input_unavailable !== undefined ? { input_unavailable } : {}), ...(extend_budget_available ? { extend_budget_available } : {}),
         child: { role_id, role_name: cutHead(child.task.trim().split("\n", 1)[0] ?? "", TITLE_CHARS) || role_name || role_id, ...(child_run ? { child_run } : {}), ...(queued ? { queued } : {}), ...(queue_unconfirmed ? { queue_unconfirmed } : {}), ...(budget ? { budget } : {}) } },
       ...(queued ? { note: say("workbench.subtask-conversation.in-line") }

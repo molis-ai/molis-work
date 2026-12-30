@@ -146,6 +146,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   // Its reply is drawn as in the conversation it came from, not shown as it was typed.
   assert.deepEqual(await browser.evaluate(`(() => { const words = document.querySelector('[data-child-record] .mw-subtask__message[data-role=assistant] .mw-subtask__words');
     return [[...words.querySelectorAll('td')].map(cell => cell.textContent.trim()), words.querySelector('a')?.getAttribute('href')]; })()`), [["ls | wc", "count"], ADA]);
+  assert.equal(await browser.evaluate(`[...document.querySelectorAll('[data-child-record] .mw-subtask__message')].filter(message => message.textContent.includes('CHILD_${source}_59')).length`), 1, "what it was asked stands there once");
   // SAI-13: the tab keeps both drafts but exposes only the active recipient.
   assert.deepEqual(await browser.evaluate(`[!!document.querySelector('[data-work-task-float]'), document.querySelector('[data-assistant-composer]').offsetHeight,
     ${childInput}.offsetWidth > 0, ${childInput}.placeholder.length > 0, document.querySelectorAll('.assistant-records [aria-selected=true]').length]`), [false,0,true,true,1]);

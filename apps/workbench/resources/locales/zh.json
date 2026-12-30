@@ -3873,6 +3873,8 @@
     "common.presentation.cost": "可能产生费用",
     "common.presentation.deleted": "已删除",
     "common.presentation.done": "已完成",
+    "common.tool-page.assistant": "这件事要连着对话里的东西一起做，跟助理说一声就行。",
+    "common.tool-page.nothing": "它现在还没有能在这里试的事。",
     "common.presentation.external": "会发送到外部",
     "common.presentation.failed": "失败",
     "common.presentation.forbidden": "没有权限查看",

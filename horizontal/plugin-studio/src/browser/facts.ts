@@ -109,3 +109,13 @@ export const missing = (use: StudioUse): boolean => !use.available;
 export const toLookAt = ({ requirements, version }: StudioQaState): StudioRequirementState[] =>
   requirements.filter(one => one.result === "unverifiable" && one.person?.version !== version);
 export const notDone = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(one => one.result === "failed");
+
+/**
+ * Where the build is not what was agreed: what it uses that the plan did not name, what the plan named and it does not use, and the pages the
+ * person put off. By the records of both, never by comparing words. Without a plan nothing was named, so nothing is more or less.
+ */
+export function against({ uses, plan: { plan, chosen } }: Pick<StudioFacts, "uses" | "plan">): { readonly added: readonly StudioUse[]; readonly left: readonly StudioUse[]; readonly later: readonly string[] } {
+  if (!plan) return { added: [], left: [], later: [] };
+  const of = (state: StudioUse["state"]) => (uses?.uses ?? []).filter(use => use.state === state);
+  return { added: of("added"), left: uses?.from === "plan" ? [] : of("planned"), later: plan.pages.filter(({ id }) => chosen.later?.includes(id)).map(({ title }) => title) };
+}

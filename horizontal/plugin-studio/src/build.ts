@@ -84,7 +84,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand";
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand";
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -393,12 +393,26 @@ async function checkSources(root: string, out: string, authored: unknown, result
   for (const [path, text] of [...texts, ...(style === null ? [] : [[PLUGIN_PACKAGE_FILES.style, style] as const])]) if (!/(?:^|\/)tests?\//u.test(path)) for (const { file, line, what, take } of drawnIn(path, text)) {
     result.warnings.push({ code: "drawn_by_hand", file, line, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });
   }
+  // The standard page says nothing that has no word of its own (`toolPage`): what it would leave out is named here, where it can still be given one.
+  if ([...texts].some(([path, text]) => /^src\/client\.tsx?$/u.test(path) && text.includes("toolPage("))) for (const { capability_id, unnamed } of answersUnnamed(manifest)) result.warnings.push({ code: "answer_unnamed", file: PLUGIN_PACKAGE_FILES.manifest,
+    text: `${capability_id}: ${unnamed.join(", ")} of its answer have no title_text, so the standard page leaves them out. Give one to each that the person should read, and point result_view.title_pointer at the answer itself.` });
   for (const path of pluginLocaleFilePaths(manifest)) if (result.outputs.includes(path)) texts.set(path, await readFile(join(out, path), "utf8"));
   for (const { file, line, key, reason, fix, blocking } of checkPluginTranslations({ files: [...texts.keys()], read: path => texts.get(path) ?? null }, manifest)) {
     const at = { code: "interface_text" as const, file, ...(line === undefined ? {} : { line }) }, detail = [key && `${key}:`, reason, fix].filter(Boolean).join(" ");
     if (blocking) result.errors.push({ ...at, text_key: "workbench.plugin-studio.error.interface-text", detail });
     else result.warnings.push({ ...at, text: detail });
   }
+}
+
+/** What the actions a person may call answer with and have no word for: single values, at any depth. */
+export function answersUnnamed(manifest: Pick<PluginManifest, "actions">): { capability_id: string; unnamed: string[] }[] {
+  type Schema = { readonly type?: unknown; readonly properties?: Readonly<Record<string, Schema>>; readonly items?: Schema; readonly title_text?: unknown };
+  const within = (schema: Schema | undefined, at = ""): string[] => Object.entries(schema?.properties ?? {}).flatMap(([key, one]) => one.properties || one.items ? within(one.items ?? one, `${at}${key}.`) : one.title_text ? [] : [`${at}${key}`]);
+  return (manifest.actions ?? []).flatMap(({ capability_id, action }) => {
+    const pointed = [action?.result_view?.title_pointer, action?.result_view?.text_pointer].map(one => one?.slice(1).replaceAll("/", "."));
+    const unnamed = action?.audiences?.includes("user") && action.input_type === undefined ? within(action.output_schema as Schema | undefined).filter(name => !pointed.includes(name) && !/(?:^|\.)(?:id|next_cursor)$/u.test(name)) : [];
+    return unnamed.length ? [{ capability_id, unnamed }] : [];
+  });
 }
 
 async function collectPackageFiles(root: string): Promise<Set<string>> {

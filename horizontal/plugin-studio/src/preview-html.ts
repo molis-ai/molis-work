@@ -57,6 +57,7 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
     + `window.addEventListener("message",async(event)=>{if(!event.isTrusted||port||event.source!==window.parent||event.origin!==BOOT.origin)return;const data=event.data;if(!data||data.type!=="studio-sandbox-init"||data.challenge!==BOOT.challenge||!event.ports?.[0])return;port=event.ports[0];port.start();`
     // A page module that fails while it loads is reported by the frame as not fetched; its author needs the module's own words.
     + `try{await window.molisPluginFrames.child(port,data.config);}catch(error){port.postMessage({type:"failed",message:[error,error?.cause].filter(Boolean).map(item=>String(item.message??item)).join("\\n")});}});`
-    + `window.parent.postMessage({type:"studio-sandbox-boot",challenge:BOOT.challenge},BOOT.origin);`
+    // Said until it is answered: the page around it may not be listening yet, and a frame that is not heard would stay empty.
+    + `const boot=()=>{if(port)return;window.parent.postMessage({type:"studio-sandbox-boot",challenge:BOOT.challenge},BOOT.origin);setTimeout(boot,100);};boot();`
     + `</script></body></html>`;
 }

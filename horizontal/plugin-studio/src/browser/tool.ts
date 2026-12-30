@@ -1,12 +1,12 @@
 import type { UiEmbedMarkWay } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { StudioSandboxPreview } from "../actions.js";
 import type { StudioFacts, StudioStage } from "./facts.js";
-import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { type PluginIconName, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { esc, press, type StudioCalls, type StudioHost, t } from "./page.js";
 import { cardView } from "./views.js";
 
 /** What stands beside the conversation: nothing yet, the draft in its sandbox, what QA looks at, or the plugin the person uses. */
-type Shown = { readonly kind: "growing" } | { readonly kind: "preview"; readonly version: string } | { readonly kind: "qa"; readonly address: string } | { readonly kind: "plugin"; readonly surface: string; readonly content: string };
+type Shown = { readonly kind: "growing" } | { readonly kind: "preview"; readonly version: string } | { readonly kind: "qa"; readonly address: string } | { readonly kind: "plugin"; readonly surface: string; readonly content: string; readonly trial: boolean };
 const same = (a: Shown | null, b: Shown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** The tool as it stands. A build that failed changes nothing here: the last one that worked stays until the next does. */
@@ -20,7 +20,7 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
   /** The tool stands there and can be pointed at or drawn on. */
   const settled = (can: boolean) => { tools.hidden = !can; tools.querySelector<HTMLElement>("[data-act=open-plugin]")!.hidden = shown?.kind !== "plugin"; };
   const fresh = (): HTMLElement => { settled(false); const next = document.createElement("div"); next.className = "as-slot"; next.dataset.place = ""; delete stage.dataset.card; held?.dispose(); held = null; slot().replaceWith(next); return next; };
-  const say = (words: string) => { cap.innerHTML = words ? `<span title="${esc(words)}">${esc(words)}</span>` : ""; };
+  const say = (words: string, trying = false) => { cap.innerHTML = words ? `${trying ? renderStateRing({ state: "running", label: "" }) : ""}<span title="${esc(words)}">${esc(words)}</span>` : ""; };
   /** Nothing to use stands there now: the tool's name on the page's own ground, and how it is with it. */
   const tell = (facts: StudioFacts, note: string, more = "") => { fresh().innerHTML = cardView(facts.draft.title, note, more); stage.dataset.card = ""; };
 
@@ -36,7 +36,7 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     if (!found.ok) { say(""); tell(facts, t("plugin-builder.page.tool.cannot-start")); return; }
     if (!found.has_client || !found.preview_url) {
       say(t("plugin-builder.page.tool.no-page"));
-      tell(facts, t("plugin-builder.page.tool.no-page-note"), `<ul class="as-lines">${found.actions.map(action => `<li><span class="as-mark"></span><span class="as-line">${esc((action as { title?: string }).title ?? action.capability_id)}</span></li>`).join("")}</ul>`);
+      tell(facts, t("plugin-builder.page.tool.no-page-note"), `<ul class="as-lines">${found.actions.map(action => `<li><span class="as-mark"></span><span class="as-line">${esc(action.title)}</span></li>`).join("")}</ul>`);
       return;
     }
     say(t("plugin-builder.page.tool.preview"));
@@ -48,7 +48,7 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     /** Whether this stage has a tool to stand beside the conversation at all. */
     has: (at: StudioStage, facts: StudioFacts) => at === "make" || at === "trial" || at === "kept" || facts.builds.length > 0,
     async show(facts: StudioFacts, at: StudioStage, qa: string | null) {
-      const next: Shown = at === "trial" || at === "kept" ? { kind: "plugin", surface: facts.draft.plugin_uuid, content: facts.installed!.content } : qa ? { kind: "qa", address: qa } : facts.builds[0] ? { kind: "preview", version: facts.builds[0].version } : { kind: "growing" };
+      const next: Shown = at === "trial" || at === "kept" ? { kind: "plugin", surface: facts.draft.plugin_uuid, content: facts.installed!.content, trial: at === "trial" } : qa ? { kind: "qa", address: qa } : facts.builds[0] ? { kind: "preview", version: facts.builds[0].version } : { kind: "growing" };
       if (closed) return;
       if (next.kind === "plugin") say(at === "trial" ? t("plugin-builder.page.tool.on-trial") : "");
       if (same(shown, next)) return;
@@ -56,7 +56,7 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
       shown = next;
       stage.dataset.shown = next.kind;
       if (next.kind === "growing") { say(""); tell(facts, t("plugin-builder.page.tool.growing")); return; }
-      if (next.kind === "qa") { say(t("plugin-builder.page.tool.trying")); await embed({ sandbox: next.address, title: t("plugin-builder.page.tool.trying") }, mine); return; }
+      if (next.kind === "qa") { say(t("plugin-builder.page.tool.trying"), true); await embed({ sandbox: next.address, title: t("plugin-builder.page.tool.trying") }, mine); return; }
       if (next.kind === "preview") { await preview(facts, next.version, mine); return; }
       if (!await embed({ surface: next.surface, title: facts.draft.title }, mine) && mine === turn) tell(facts, t("plugin-builder.page.tool.elsewhere"), press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" }));
     },

@@ -4144,6 +4144,8 @@
     "common.presentation.cost": "May incur a charge",
     "common.presentation.deleted": "Deleted",
     "common.presentation.done": "Completed",
+    "common.tool-page.assistant": "This one needs something from a conversation. Ask the assistant to do it.",
+    "common.tool-page.nothing": "There is nothing to try here yet.",
     "common.presentation.external": "Sends information outside Molis Work",
     "common.presentation.failed": "Failed",
     "common.presentation.forbidden": "You do not have permission to view this",

@@ -95,7 +95,7 @@ export interface StudioSandboxPreview {
   readonly has_client: boolean;
   readonly preview_url?: string;
   readonly client_url?: string;
-  readonly actions: readonly { readonly capability_id: string }[];
+  readonly actions: readonly { readonly capability_id: string; readonly title: string }[];
   readonly views: readonly string[];
 }
 
@@ -305,10 +305,11 @@ export const pluginStudioActions = {
     { type: "object", properties: { build_uuid: idString, provider_id: idString, capability_ids: { type: "array", minItems: 1, maxItems: 20, items: idString } }, required: ["build_uuid"] },
     { type: "object", properties: { providers: { type: "array", items: { type: "object" } }, actions: { type: "array", items: { type: "object" } } } }),
   usesRead: define<StudioUses>(EVERY_CALLER, STUDIO_READ)("plugin_builder.uses.read", "query", "See what a draft uses",
-    "List what the plugin uses of the platform and of other plugins, with why, whether the person is asked for it on installing and whether it is offered now. It comes from the plan until there is a build, then from the package, and from the installed copy once there is one.", buildUuid,
+    "List what the plugin uses of the platform and of other plugins, with why, whether the person is asked for it on installing and whether it is offered now. It comes from the plan until there is a build, then from the package, and from the installed copy once there is one. With a build, made says what it is: its pages and what it does, by the names the person sees, and offers where it can be used.", buildUuid,
     { type: "object", required: ["from", "uses"], properties: { from: { enum: ["plan", "package", "installed"] }, uses: { type: "array", items: { type: "object", required: ["kind", "id", "asked", "state", "available"], properties: {
       kind: { enum: ["permission", "action"] }, id: { type: "string" }, title: { type: "string" }, provider: { type: "string" }, reason: { type: "string" }, without: { type: "string" },
       asked: { type: "boolean" }, state: { enum: ["planned", "written", "added", "on", "off"] }, available: { type: "boolean" }, settings: { type: "string" } } } },
+      made: { type: "object", required: ["pages", "does"], properties: { pages: { type: "array", items: { type: "string" } }, does: { type: "array", items: { type: "string" } } } },
       offers: { type: "array", items: { type: "object", required: ["at", "names"], properties: { at: { enum: ["assistant", "file", "words", "workflow", "reminder", "search"] }, names: { type: "array", items: { type: "string" } } } } } } }),
   buildsList: define<{ builds: StudioKeptBuild[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.builds.list", "query", "List a draft's builds",
     "List the draft's builds that worked, the latest first: when each was made, what the person had said and which views and actions it has.", buildUuid,
@@ -678,8 +679,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.usesRead, async (caller, input) => {
       const item = drafts.get(input.build_uuid), port = catalog(), installed = port.installed(item.plugin_uuid), call = { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) };
-      const uses = studioUses(plans.state(item.build_uuid).plan, drafts.manifest(item.build_uuid), installed, { permission: name => port.permission(name), actions: await port.actions(call) });
-      return installed ? { ...uses, offers: await port.offers(item.plugin_uuid, call) } : uses;
+      const built = drafts.manifest(item.build_uuid), uses = studioUses(plans.state(item.build_uuid).plan, built, installed, { permission: name => port.permission(name), actions: await port.actions(call) });
+      if (!built) return installed ? { ...uses, offers: await port.offers(item.plugin_uuid, call) } : uses;
+      const { offers, ...made } = port.made(built, path => drafts.builtText(item.build_uuid, path), call);
+      return { ...uses, made, offers: installed ? await port.offers(item.plugin_uuid, call) : offers };
     }),
     defineAction(pluginStudioActions.buildsList, (_caller, input) => ({ builds: drafts.builds(input.build_uuid) })),
     // In line with what is sent to the draft, and with its team stopped: nobody writes into the folder while it is swapped.

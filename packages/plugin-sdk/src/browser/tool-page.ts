@@ -1,0 +1,190 @@
+/// <reference lib="dom" />
+
+import { actionFieldInput, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, presentActionResult, type ActionResultView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { TextRef, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isRecord } from "../json-value.js";
+import { renderTable } from "../ui/composer.js";
+import { renderEmpty, renderNote } from "../ui/feedback.js";
+import { renderField, renderInput, renderNumberField, renderObjectRow, renderSelect, renderSwitch, renderTextarea, renderToggleGroup } from "../ui/field.js";
+import { escapeHtml } from "../ui/html.js";
+import { renderPageHead } from "../ui/page-head.js";
+import { renderButton } from "../ui/state-ring.js";
+import { pluginTextOwner, resolveManifestText } from "../ui/text-lookup.js";
+import { t, tryUiText } from "../ui/text.js";
+import { isAbort } from "./content-and-dom.js";
+
+/** The part of a Manifest the page is drawn from. A `manifest.json` brought in as it is fits. */
+export interface ToolPageManifest {
+  readonly plugin_uuid: string;
+  readonly name: string;
+  readonly name_text?: TextRef;
+  readonly actions?: readonly unknown[];
+  readonly ui?: unknown;
+}
+
+type Schema = { readonly type?: unknown; readonly properties?: Readonly<Record<string, Schema>>; readonly required?: readonly string[]; readonly items?: Schema; readonly title?: string; readonly title_text?: TextRef;
+  readonly description?: string; readonly default?: unknown; readonly minimum?: number; readonly maximum?: number; readonly maxLength?: number; readonly anyOf?: readonly Schema[]; readonly oneOf?: readonly Schema[] };
+interface Declared { readonly capability_id: string; readonly operation?: string; readonly action?: { readonly title?: string; readonly title_text?: TextRef; readonly description?: string; readonly description_text?: TextRef;
+  readonly kind?: string; readonly effect?: string; readonly audiences?: readonly string[]; readonly input_type?: string; readonly input_schema?: Schema; readonly output_schema?: Schema; readonly result_view?: ActionResultView } }
+type Control = "text" | "long" | "number" | "whole" | "switch" | "choice" | "date" | "datetime";
+
+const LONG_TEXT = 300, COLUMNS = 6, ROWS = 200;
+/** What a schema says apart from "or nothing". */
+const plain = (schema: Schema): Schema => {
+  const list = (schema.anyOf ?? schema.oneOf)?.filter(one => one.type !== "null");
+  return list?.length === 1 ? { ...list[0], ...(schema.title ? { title: schema.title } : {}), ...(schema.title_text ? { title_text: schema.title_text } : {}) } : schema;
+};
+const typeOf = (schema: Schema): unknown => Array.isArray(schema.type) ? schema.type.find(one => one !== "null") : schema.type;
+/** How a person fills a field in; null for what is not filled in by hand: a list, an object. */
+function controlOf(given: Schema): Control | null {
+  const schema = plain(given), type = typeOf(schema);
+  if (actionFieldOptions(schema)) return "choice";
+  if (type === "string" || type === undefined && !schema.properties && !schema.items) return actionFieldInput(schema) ?? ((schema.maxLength ?? 0) > LONG_TEXT ? "long" : "text");
+  return type === "number" ? "number" : type === "integer" ? "whole" : type === "boolean" ? "switch" : null;
+}
+const isScalar = (value: unknown): value is string | number | boolean => typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+
+/** Places the parts and nothing else: the answer is the one thing on it that is large. */
+const STYLES = `<style>
+.tool-page{display:grid;gap:20px;align-content:start;box-sizing:border-box;width:min(100%,720px);padding:8px 0 32px}
+.tool-page form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;align-items:start}
+.tool-page :is([data-wide],[data-foot]){grid-column:1/-1}
+.tool-page [data-foot]{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.tool-page [data-answer]{display:grid;gap:12px;min-width:0;overflow-x:auto}
+.tool-page [data-lead]{margin:0;font-size:28px;font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.tool-page :is(p,h3){margin:0}.tool-page h3{font-size:14px}
+</style>`;
+
+/**
+ * The page a tool has when nobody asked for one of its own: what its actions take, to fill in and press, and what they answer, all drawn from
+ * the Manifest with the parts of the workbench's component board. A tool that only the assistant uses is still something a person can see and
+ * try. `export default toolPage(manifest)` is the whole of `src/client.ts`.
+ */
+export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<HTMLElement>) => void {
+  const owner = pluginTextOwner(manifest as Parameters<typeof pluginTextOwner>[0]);
+  const said = (original: string, ref: TextRef | undefined): string => resolveManifestText(owner, original, ref, ({ key }, words) => tryUiText(key) ?? words);
+  const own = (ref: TextRef): string | undefined => said("", ref) || undefined;
+  const label = (key: string, schema: Schema | undefined): string => actionFieldLabel(key, schema, tryUiText, own);
+  /** What the answer calls something. It has its own word, or the one the person filled the same thing in under; what has neither is nothing they were meant to read. */
+  const worded = (schema: Schema | undefined, taken?: Readonly<Record<string, Schema>>) => (key: string): string | null => {
+    const one = [schema?.properties?.[key], taken?.[key]].find(given => given?.title_text ?? given?.title);
+    if (one) return label(key, one);
+    const usual = actionFieldLabelSource(key, undefined, tryUiText);
+    return key !== "id" && !taken?.[key] && usual.defaultKey ? usual.label : null;
+  };
+  /** Those that have a word for the person; all of them, by their own names, where none has. */
+  const readable = (keys: readonly string[], word: (key: string) => string | null): [string, string][] => {
+    const said = keys.flatMap((key): [string, string][] => { const name = word(key); return name === null ? [] : [[key, name]]; });
+    return said.length ? said : keys.map(key => [key, label(key, undefined)]);
+  };
+  const shown = (key: string, value: unknown, schema: Schema | undefined): string => actionFieldValue(key, value, schema && plain(schema), tryUiText, own);
+  // What only answers the platform, by a type of the platform's own, is nothing a person asks for.
+  const actions = (manifest.actions ?? []).filter((one): one is Declared => isRecord(one) && isRecord(one.action) && !(one as unknown as Declared).action!.input_type && ((one as unknown as Declared).action!.audiences ?? []).includes("user"));
+  const titleOf = ({ capability_id, action }: Declared): string => said(action!.title ?? capability_id, action!.title_text);
+  const fieldsOf = ({ action }: Declared): [string, Schema][] => Object.entries(action!.input_schema?.properties ?? {});
+  const needs = ({ action }: Declared, key: string): boolean => action!.input_schema?.required?.includes(key) === true;
+  /** Something it cannot do without is not filled in by hand: a file, a list the assistant puts together. */
+  const beyond = (one: Declared): boolean => fieldsOf(one).some(([key, schema]) => needs(one, key) && controlOf(schema) === null);
+  const reads = (one: Declared): boolean => one.operation === "query" && !(one.action!.input_schema?.required?.length);
+
+  function fieldView(one: Declared, key: string, given: Schema): string {
+    const control = controlOf(given), schema = plain(given), required = needs(one, key), name = label(key, given), value = isScalar(schema.default) ? schema.default : undefined;
+    if (control === null) return "";
+    if (control === "switch") return `<div>${renderSwitch({ name: key, label: name, checked: value === true })}</div>`;
+    const drawn = control === "choice"
+      ? renderSelect({ name: key, required, optionsHtml: (required ? "" : "<option value=\"\"></option>") + actionFieldOptions(schema, tryUiText, own)!.map(option => `<option value="${escapeHtml(option.value)}"${option.value === value ? " selected" : ""}>${escapeHtml(option.label)}</option>`).join("") })
+      : control === "number" || control === "whole"
+        ? renderNumberField({ name: key, value: value === undefined ? "" : String(value), ...(schema.minimum === undefined ? {} : { min: schema.minimum }), ...(schema.maximum === undefined ? {} : { max: schema.maximum }), attrs: { required, step: control === "whole" ? 1 : "any" } })
+        : control === "long" ? renderTextarea({ name: key, required, rows: 4, value: value === undefined ? "" : String(value) })
+          : renderInput({ name: key, required, value: value === undefined ? "" : String(value), type: control === "date" ? "date" : control === "datetime" ? "datetime-local" : "text" });
+    return `<div${control === "long" ? " data-wide" : ""}>${renderField({ label: name, control: drawn, required: required && fieldsOf(one).some(([other]) => !needs(one, other)) })}</div>`;
+  }
+  function filled(one: Declared, form: HTMLFormElement): Record<string, unknown> {
+    const input: Record<string, unknown> = {};
+    for (const [key, schema] of fieldsOf(one)) {
+      const control = controlOf(schema), field = form.elements.namedItem(key);
+      if (control === null || !(field instanceof HTMLElement) || !("value" in field)) continue;
+      const value = String(field.value);
+      if (control === "switch") input[key] = (field as HTMLInputElement).checked;
+      else if (value.trim() === "") { if (needs(one, key)) input[key] = value; }
+      else input[key] = control === "number" || control === "whole" ? Number(value) : control === "datetime" ? new Date(value).toISOString() : value;
+    }
+    return input;
+  }
+
+  /** A list of like things as a table; of single words, one under the other. What is inside its entries stands under each. */
+  function listView(items: readonly unknown[], schema: Schema | undefined): string {
+    const some = items.slice(0, ROWS), entries = some.filter(isRecord);
+    if (!some.length) return renderEmpty({ title: t.text("common.presentation.block.empty"), body: "" });
+    if (!entries.length) return some.filter(isScalar).map(item => renderObjectRow({ name: shown("", item, schema) })).join("");
+    const known = schema?.properties ?? {}, keys = [...new Set([...Object.keys(known), ...entries.flatMap(entry => Object.keys(entry))])];
+    const flat = readable(keys.filter(key => entries.some(entry => isScalar(entry[key]))), worded(schema)).slice(0, COLUMNS), deep = keys.filter(key => entries.some(entry => Array.isArray(entry[key])));
+    if (deep.length) return entries.map(entry => `<h3>${escapeHtml(flat.filter(([key]) => isScalar(entry[key])).map(([key]) => shown(key, entry[key], known[key])).join(" · "))}</h3>`
+      + deep.map(key => Array.isArray(entry[key]) ? listView(entry[key], known[key]?.items) : "").join("")).join("");
+    return renderTable({ head: flat.map(([, name]) => name), rows: entries.map(entry => flat.map(([key]) => isScalar(entry[key]) ? shown(key, entry[key], known[key]) : "")) });
+  }
+  /** What came back, by what the action declares of it: its title and words first, then the rest of what it answers. */
+  function answerView({ action }: Declared, output: unknown): string {
+    const view = action!.result_view, first = presentActionResult(view, output), schema = action!.output_schema, taken = new Set([view?.title_pointer, view?.text_pointer].map(at => at?.slice(1)));
+    let lead = (first?.title ? `<p data-lead class="mw-num">${escapeHtml(first.title)}</p>` : "") + (first?.text ? `<p>${escapeHtml(first.text)}</p>` : "");
+    if (Array.isArray(output)) return lead + listView(output, schema?.items);
+    if (isScalar(output)) return lead || `<p data-lead class="mw-num">${escapeHtml(shown("", output, schema))}</p>`;
+    if (!isRecord(output)) return lead || renderNote({ icon: "check", text: t.text("common.presentation.done") });
+    const known = schema?.properties ?? {}, said = Object.entries(output).filter(([key, value]) => isScalar(value) && !taken.has(key)), lists = Object.entries(output).filter((one): one is [string, unknown[]] => Array.isArray(one[1]));
+    // With nothing named as the answer, the first thing it says is taken for it.
+    if (!lead && said.length) { const [key, value] = said.shift()!; lead = `<p data-lead class="mw-num">${escapeHtml(shown(key, value, known[key]))}</p>`; }
+    const word = worded(schema, action!.input_schema?.properties), facts = said.flatMap(([key, value]) => { const name = word(key); return name === null ? [] : [renderObjectRow({ name, action: `<span class="mw-num">${escapeHtml(shown(key, value, known[key]))}</span>` })]; });
+    return (lead + (facts.length ? `<div>${facts.join("")}</div>` : "")
+      + lists.map(([key, value]) => (lists.length > 1 ? `<h3>${escapeHtml(label(key, known[key]))}</h3>` : "") + listView(value, known[key]?.items)).join("")) || renderNote({ icon: "check", text: t.text("common.presentation.done") });
+  }
+
+  return host => {
+    const { root, scope } = host;
+    let at = 0, asked = 0;
+    root.innerHTML = `${STYLES}${renderPageHead({ title: said(manifest.name, manifest.name_text), ...(actions.length > 1 ? { views: `<span data-choose></span>` } : {}) })}<div class="tool-page" data-tool-page></div>`;
+    const page = root.querySelector<HTMLElement>("[data-tool-page]")!, choose = root.querySelector<HTMLElement>("[data-choose]");
+    const find = <E extends HTMLElement>(selector: string) => page.querySelector<E>(selector);
+
+    async function run(one: Declared, input: Record<string, unknown>): Promise<void> {
+      const mine = ++asked, button = find<HTMLButtonElement>("[type=submit]"), answer = find("[data-answer]")!, problem = find("[role=alert]")!;
+      problem.hidden = true;
+      if (button) button.disabled = true;
+      try {
+        const output = await host.invokeAction({ capability_id: one.capability_id }, input);
+        if (scope.alive && mine === asked) answer.innerHTML = answerView(one, output);
+      } catch (error) {
+        if (!scope.alive || mine !== asked || isAbort(error)) return;
+        problem.hidden = false;
+        molisWorkRequest.show(problem, error);
+      } finally { if (button && mine === asked) button.disabled = false; }
+    }
+    function draw(): void {
+      const one = actions[at];
+      if (choose) choose.innerHTML = renderToggleGroup({ label: said(manifest.name, manifest.name_text), viewSwitch: true, items: actions.map((each, index) => ({ value: String(index), label: titleOf(each), current: index === at, attrs: { "data-tool": String(index) } })) });
+      if (!one) { page.innerHTML = renderEmpty({ icon: "sparkles", title: t.text("common.tool-page.nothing"), body: "" }); return; }
+      const about = said(one.action!.description ?? "", one.action!.description_text), fields = fieldsOf(one).map(([key, schema]) => fieldView(one, key, schema)).join("");
+      page.innerHTML = (one.action!.description_text && about ? `<p>${escapeHtml(about)}</p>` : "")
+        + (beyond(one) ? renderNote({ icon: "sparkles", text: t.text("common.tool-page.assistant") })
+          : reads(one) && !fields ? "" : `<form>${fields}<div data-foot>${renderButton({ label: titleOf(one), type: "submit", variant: one.action!.effect === "destructive" ? "danger" : "primary" })}</div></form>`)
+        + `<p role="alert" hidden></p><div data-answer aria-live="polite"></div>`;
+      if (reads(one)) void run(one, {});
+    }
+    root.addEventListener("click", event => {
+      const index = (event.target as Element).closest<HTMLElement>("[data-tool]")?.dataset.tool;
+      if (index === undefined || Number(index) === at) return;
+      at = Number(index); asked += 1;
+      draw();
+    }, { signal: scope.signal });
+    root.addEventListener("submit", event => {
+      event.preventDefault();
+      const one = actions[at]!, title = titleOf(one), input = filled(one, event.target as HTMLFormElement);
+      void (async () => {
+        if (one.action!.effect === "destructive" && !await host.confirm({ title, body: said(one.action!.description ?? "", one.action!.description_text), confirmLabel: title, tone: "danger" })) return;
+        await run(one, input);
+      })();
+    }, { signal: scope.signal });
+    // What is read on opening is read again when it changed; what the person asked for stays as it was answered.
+    host.onRefresh(() => { const one = actions[at]; if (one && reads(one)) { const form = find<HTMLFormElement>("form"); void run(one, form ? filled(one, form) : {}); } });
+    draw();
+  };
+}

@@ -18,6 +18,7 @@ import { press, studioCalls, type StudioHost, t } from "./page.js";
 import { settingsPage } from "./settings-page.js";
 import { drawSketches } from "./sketches.js";
 import { followConversation, type Following, paintThread, questionCards, receiptsOf, saidView, threadTurns } from "./talk.js";
+import { sideSash } from "./sash.js";
 import { toolPane } from "./tool.js";
 import { codeView, EXAMPLE_INDEXES, exampleWords, headView, openingView, panelView, type Picking, startView, turnsView, wayInView } from "./views.js";
 
@@ -140,7 +141,9 @@ function studioPage(host: StudioHost): void {
     if (one.facts!.session?.recovery) return t("plugin-builder.page.stopped.cut-off");
     if (!latest || !agentRoundOver(latest) || latest.phase === "completed") return null;
     // Why it ended is told by its kind: `stop_reason` is written for developers.
-    return t(latest.phase !== "failed" ? "plugin-builder.page.stopped.by-you" : latest.model_failure ? "plugin-builder.page.stopped.model" : "plugin-builder.page.stopped.failed");
+    if (latest.phase !== "failed") return t("plugin-builder.page.stopped.by-you");
+    if (!latest.model_failure) return t("plugin-builder.page.stopped.failed");
+    return t(latest.model_failure === "rate_limited" || latest.model_failure === "quota_exhausted" ? "plugin-builder.page.stopped.model-limit" : "plugin-builder.page.stopped.model");
   }
   function paint(one: Open): void {
     const facts = one.facts;
@@ -420,6 +423,7 @@ function studioPage(host: StudioHost): void {
   host.scope.own(host.onRefresh(() => refresh()));
   host.scope.whenVisible(() => { void refresh(); return () => { clearTimeout(timer); }; });
   host.scope.own(leave);
+  sideSash(root, region("sash"), on => { parts.tool.toggleAttribute("data-moving", on); parts.tool.dataset.name = parts.title.textContent ?? ""; }, host.drafts, signal);
 
   void host.drafts.read(OPEN).catch(() => null).then(async id => {
     if (signal.aborted) return;

@@ -3873,6 +3873,8 @@
     "common.presentation.cost": "料金が発生する場合があります",
     "common.presentation.deleted": "削除済み",
     "common.presentation.done": "完了",
+    "common.tool-page.assistant": "これは会話の内容と合わせて行います。アシスタントに頼んでください。",
+    "common.tool-page.nothing": "ここで試せるものはまだありません。",
     "common.presentation.external": "Molis Workの外部へ送信されます",
     "common.presentation.failed": "失敗",
     "common.presentation.forbidden": "表示する権限がありません",

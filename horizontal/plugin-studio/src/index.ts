@@ -1,6 +1,6 @@
 export * from './manifest.js';
 export * from './workbench.js';
-export { buildDraft, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
+export { answersUnnamed, buildDraft, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
 export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, StudioDrafts, type StudioDraft, type StudioKeptBuild } from './drafts.js';
 export {
   StudioPlans, type StudioPlan, type StudioPlanChoice, type StudioPlanContent, type StudioPlanOption, type StudioPlanPage, type StudioPlanRule, type StudioPlanState, type StudioPlanStep, type StudioPlanUse,
@@ -24,7 +24,7 @@ export { drawnIn, type StudioDrawn } from "./drawn.js";
 export { StudioQa, studioQaVerdict, type StudioPersonFinding, type StudioQaFinding, type StudioQaResult, type StudioQaState, type StudioRequirement, type StudioRequirementState } from './qa.js';
 export type { StudioAttachmentPort, StudioRoundFile, StudioTableCell, StudioTableSheet } from './attachments.js';
 export { importIdOf, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports } from './tables.js';
-export { studioUses, type StudioCapability, type StudioCatalogPort, type StudioOffer, type StudioUse, type StudioUses } from './uses.js';
+export { studioUses, type StudioCapability, type StudioCatalogPort, type StudioMade, type StudioOffer, type StudioUse, type StudioUses } from './uses.js';
 export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type SandboxPreviewSrcdocOptions } from './preview-html.js';
 export {
   PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_READ_PERMISSION, PLUGIN_STUDIO_RUN_PERMISSION, PLUGIN_STUDIO_WRITE_PERMISSION,

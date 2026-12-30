@@ -20,7 +20,7 @@ import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
  */
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
@@ -717,6 +717,61 @@ test("Studio preview mounts only the default function exported by client.mjs", a
     namedFunction: { ready: undefined, text: "" },
     defaultObject: { ready: undefined, text: "" },
   });
+});
+
+test("A new draft has a page from its first action on: what each takes to fill in, what it answers, and a question before something goes for good", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { localHost, homeDirectory, navigate, command, sessionId, origin, waitFor } = browser;
+  assert.ok(localHost);
+  const actions = bindActionClient(localHost.homeActionClient(), homePersonCaller), studio = pinProvider(pluginStudioActions, PLUGIN_STUDIO_PROVIDER_ID);
+  const { draft } = await actions.invoke(studio.create, { title: "Units" });
+  const folder = new StudioDrafts(homeDirectory, () => partitionRoot(homeDirectory, PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft;
+  // Only what the tool does is added: the page is the one the draft started with.
+  const manifest = JSON.parse(await readFile(join(folder, "manifest.json"), "utf8"));
+  const declared = (capability_id: string, title: string, properties: object, required: string[], more: object = {}) => ({ capability_id, operation: "query", action: { title, description: title, kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"],
+    permissions: [], subject_kinds: [], input_schema: { type: "object", properties, required }, output_schema: { type: "object", properties: { note: { type: "string", title: "Rounded" } } }, ...more } });
+  manifest.actions = [
+    declared("units.convert", "Convert", { value: { type: "number", title: "Value" }, to: { title: "To", oneOf: [{ const: "mi", title: "Miles" }, { const: "ft", title: "Feet" }] }, note: { type: "string", title: "Note" } }, ["value", "to"], { result_view: { summary: "Converted", title_pointer: "/said" } }),
+    declared("units.list", "All units", {}, [], { output_schema: { type: "object", properties: { units: { type: "array", items: { type: "object", properties: { name: { type: "string", title: "Name" } } } } } } }),
+    { ...declared("units.clear", "Forget all", {}, [], { kind: "operation", effect: "destructive" }), operation: "command" },
+    declared("units.read", "Read a file", { pages: { type: "array", items: { type: "object" } } }, ["pages"]),
+  ];
+  await writeFile(join(folder, "manifest.json"), JSON.stringify(manifest));
+  const source = await readFile(join(folder, "src/index.ts"), "utf8");
+  await writeFile(join(folder, "src/index.ts"), source.replace("actions: [],", `actions: [
+    { capability_id: "units.convert", version: 1, handle: (_caller: unknown, input: any) => ({ said: input.value + " km = " + input.value * 0.62 + " " + input.to, note: "note" in input ? "given" : "two places" }) },
+    { capability_id: "units.list", version: 1, handle: () => ({ units: [{ name: "kilometre" }, { name: "mile" }] }) },
+    { capability_id: "units.clear", version: 1, handle: () => { cleared += 1; return { note: "gone " + cleared }; } },
+    { capability_id: "units.read", version: 1, handle: () => ({}) },
+  ],`).replace("export default", "let cleared = 0;\nexport default"));
+  const input = { build_uuid: draft.build_uuid }, build = await actions.invoke(studio.build, input);
+  assert.ok(build.ok, JSON.stringify(build.errors));
+  assert.deepEqual(build.warnings.filter(({ code }) => code === "drawn_by_hand"), []);
+  const preview = await actions.invoke(studio.sandboxPreview, input);
+  assert.ok(preview.ok && preview.preview_url, JSON.stringify(preview.problems));
+  await navigate(() => command("Page.navigate", { url: origin + preview.preview_url }, sessionId));
+  await waitFor("document.body.dataset.studioSandboxReady || document.body.dataset.studioSandboxError");
+  const frame = await pluginFrameBrowser(t, browser, "studio-sandbox", undefined, "[data-studio-sandbox-frame]");
+  const answer = "document.querySelector('[data-answer]').innerText", lead = "document.querySelector('[data-lead]')?.textContent", choose = (title: string) => frame.evaluate(`[...document.querySelectorAll("[data-tool]")].find(one => one.textContent.trim() === ${JSON.stringify(title)}).click()`);
+
+  await frame.waitFor("!!document.querySelector('form')");
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.value.value = "5"; form.elements.to.value = "mi"; form.requestSubmit(); })()`);
+  await frame.waitFor(`${lead} === "5 km = 3.1 mi"`);
+  assert.match(String(await frame.evaluate(answer)), /Rounded\s+two places/u, "what was left empty is not sent, and the rest of the answer stands under it by its name");
+
+  await choose("All units");
+  await frame.waitFor(`${answer}.includes("kilometre") && ${answer}.includes("mile")`);
+
+  await choose("Forget all");
+  await frame.evaluate(`document.querySelector("form").requestSubmit()`);
+  await frame.waitFor("document.querySelector('[data-page-dialog=confirm][open]')?.checkVisibility()");
+  assert.equal(await frame.evaluate(answer), "", "nothing goes before the person said so");
+  await frame.click("[data-page-dialog=confirm][open] button[type=submit]");
+  await frame.waitFor(`${lead} === "gone 1"`);
+
+  await choose("Read a file");
+  assert.equal(await frame.evaluate("!!document.querySelector('form')"), false, "what nobody can fill in by hand is left to the assistant, and says so");
 });
 
 /** A page as Studio's own instructions ask for it: words from `locales/`, first draw from `host.view.initial`, a reread on refresh. */

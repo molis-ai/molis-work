@@ -17,22 +17,49 @@ import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult
 /** The Studio's owner-files name: a platform package's slug, not a plugin installation. */
 export const PLUGIN_STUDIO_OWNER = "plugin-studio";
 
-/** What a new draft starts with: the smallest standard plugin that builds. 114-2 brings real samples. */
+/**
+ * What a new draft starts with: a standard plugin that builds, with the page the platform draws of any tool from what its Manifest declares. So
+ * there is something to see and try from the first action on, whether or not the tool ever gets a page of its own.
+ */
 function skeleton(pluginUuid: string, title: string): Record<string, string> {
   // A brace in a language file marks an argument, and the title is the person's own words, kept as typed: such a name has no words of its own yet.
   // The key is the new plugin's, in a dictionary of its own; none of the Studio's code reads it.
-  const own = `${pluginUuid}.name`, worded = !/[{}]/u.test(title);
+  const own = `${pluginUuid}.name`, page = `${pluginUuid}.page`, worded = !/[{}]/u.test(title), named = Object.fromEntries([["key", own]]) as { key: string };
   return {
     "manifest.json": JSON.stringify({
-      plugin_uuid: pluginUuid, name: title, ...(worded ? { name_text: Object.fromEntries([["key", own]]) as { key: string } } : {}),
+      plugin_uuid: pluginUuid, name: title, ...(worded ? { name_text: named } : {}),
       entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
-      permissions: [], artifacts: { produces: [], consumes: [] },
-      ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: pluginUuid } },
+      permissions: [], artifacts: { produces: [], consumes: [] }, actions: [],
+      ui: {
+        contributions: [page], locales: { default: "en", available: ["en"], text_prefix: pluginUuid },
+        views: [{ view_id: "tool", slot: "stage", contribution_id: page, icon: "wand", title, ...(worded ? { title_text: named } : {}) }],
+      },
     } satisfies PluginManifest, null, 2) + "\n",
     "package.json": JSON.stringify({ name: "draft-" + pluginUuid.slice(0, 8), private: true, type: "module" }, null, 2) + "\n",
     // The platform loads the default export in its extension process, as it loads every installed plugin's.
-    "src/index.ts": "import type { PluginDefinition } from \"@molis-ai/molis-work-contracts/platform/plugin\";\n\n"
-      + "export default {\n  async start() {\n    return {};\n  },\n} satisfies Pick<PluginDefinition, \"start\">;\n",
+    "src/index.ts": `import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import manifest from "../manifest.json";
+
+export default {
+  async start() {
+    return {
+      views: manifest.ui.contributions.map(contribution_id => ({
+        descriptor: {
+          contribution_id, kind: "primary-page", label: manifest.name, slots: [],
+          surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
+        },
+      })),
+      actions: [],
+    };
+  },
+} satisfies Pick<PluginDefinition, "start">;
+`,
+    "src/client.ts": `import { toolPage } from "@molis-ai/molis-work-plugin-sdk/browser";
+import manifest from "../manifest.json";
+
+// What this tool can do, to fill in and press, drawn from the Manifest. It is the tool's page until the person needs another.
+export default toolPage(manifest);
+`,
     "locales/en.json": JSON.stringify({ format_version: 1, owner: pluginUuid, locale: "en", messages: worded ? { [own]: title } : {} }, null, 2) + "\n",
   };
 }
@@ -325,6 +352,11 @@ export class StudioDrafts {
     if (this.version(buildUuid) === null) return null;
     const written = parseJson<unknown>(readFileOrNull(join(this.folders(buildUuid).build, PLUGIN_PACKAGE_FILES.manifest)), null);
     try { return isRecord(written) ? parsePluginManifest({ ...written, plugin_uuid: this.get(buildUuid).plugin_uuid }) : null; } catch { return null; }
+  }
+
+  /** The text of one of the latest build's language files; null for any other file, and for one that is not there. */
+  builtText(buildUuid: string, path: string): string | null {
+    return /^locales\/[A-Za-z-]+\.json$/u.test(path) ? readFileOrNull(join(this.folders(this.get(buildUuid).build_uuid).build, path)) : null;
   }
 
   private exists(buildUuid: string): boolean {

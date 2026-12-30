@@ -31,7 +31,7 @@ molis-work plugin pack notes notes.json
 
 ## One Complete Plugin
 
-A small plugin with data and a page: a reading list that adds a title and shows the newest first. Start from the parts yours needs and drop the rest: a plugin with actions alone has no `ui.contributions`, no `ui.views`, no `views` in `start` and no `client.ts`. Keep the `plugin_uuid` your draft already has. In Studio, use the four files below. Edit `manifest.json` directly and import it from `src/index.ts`.
+A small plugin with data and a page: a reading list that adds a title and shows the newest first. Start from the parts yours needs and drop the rest: a plugin without a page of its own keeps the standard one, three lines of `client.ts` ([parts.md](parts.md#the-page-a-tool-has-by-itself)). Keep the `plugin_uuid` your draft already has. In Studio, use the four files below. Edit `manifest.json` directly and import it from `src/index.ts`.
 
 `manifest.json`
 

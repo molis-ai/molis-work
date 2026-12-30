@@ -8,6 +8,26 @@ Every control, list, table, notice and chart on a plugin's pages is a part of th
 - **Listen by attribute.** Give a part `attrs: { "data-act": "add" }` and read it in one click listener on `host.root`. An event attribute such as `onclick` is dropped.
 - **Nothing here fits?** Look at the row above and below it first. If the board really has no part for it, say so and leave it out; do not draw one.
 
+## The page a tool has by itself
+
+A tool is always something the person can see. Until they need a page of its own, `src/client.ts` is the standard one, which a new draft in Studio starts with:
+
+```ts
+import { toolPage } from "@molis-ai/molis-work-plugin-sdk/browser";
+import manifest from "../manifest.json";
+
+export default toolPage(manifest);
+```
+
+It draws each action a person may call (`audiences` has `user`) from the Manifest: its title and description, a field for each input, a button and the answer. Write no code for it, declare well:
+
+- Language files go by the workbench's names, `zh`, `en` and `ja`: one called `zh-CN` is not found when the interface is in `zh`.
+- `title_text` on the action, on each input and on each property of `output_schema`, and choices as `oneOf` with `const` and `title_text`. These are the only words on the page.
+- `result_view` with `title_pointer` at the answer itself, such as `/sentence`, "5 km = 3.1 mi", in a property that says it whole in the reader's language, and `text_pointer` at a second line. The rest of the answer stands under it as rows, a list as a table. An action card in a conversation shows the same.
+- A query without required input is read when the page opens, and again when it changed.
+
+Keep it for a tool that takes something and answers, and for one that only the assistant uses. Write a page of its own when the person works in the tool: things that stay there, are gone through, moved or compared.
+
 ## A whole page
 
 ```ts

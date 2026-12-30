@@ -33,6 +33,7 @@ import { registerPluginAgentDefinitions } from "../plugin-instructions.js";
 import { pluginModelFor } from "../plugin-model-service.js";
 import { invalidationTarget } from "../shell-events.js";
 import { isWebLocale } from "../web-locale.js";
+import { packageWords } from "./package-words.js";
 import type { RoomPlugin } from "./sandbox-room.js";
 
 /** The sandbox's own partition id: no real partition has it (a real one is a project id or `personal`). */
@@ -190,11 +191,21 @@ export class SandboxSpace {
     finally { registry.close(); }
     const notices = withPersonNotices(this.options.data, false, ({ all }) => all.current()) ?? [];
     return [...this.#kept, ...due, ...[...notices].reverse().map(({ owner_id, content }): StudioSandboxKept => {
-      const reader = installedLocalePacks(this.#members.get(owner_id)!.definition);
-      const words = (ref: OwnedTextRef) => "literal" in ref || !reader ? say.text(ref) : runWithRegisteredText(reader, () => say.text(ref));
       const { text, detail } = noticeWords(content);
-      return this.#in(locale, () => ({ kind: "notice", plugin_uuid: owner_id, title: words(text), ...(detail ? { body: words(detail) } : {}) }));
+      return this.#in(locale, () => ({ kind: "notice", plugin_uuid: owner_id, title: this.#words(owner_id, text), ...(detail ? { body: this.#words(owner_id, detail) } : {}) }));
     })];
+  }
+
+  /** What a plugin here can do, each named as the person reads it. */
+  offered(plugin: SandboxPlugin, locale: string | null): readonly { readonly capability_id: string; readonly title: string }[] {
+    const { definition } = this.#members.get(plugin.context.plugin_id)!, words = packageWords(definition.manifest, installedLocalePacks(definition), locale);
+    return (definition.manifest.actions ?? []).map(({ capability_id, action }) => ({ capability_id, title: words(action?.title ?? capability_id, action?.title_text) }));
+  }
+
+  /** One sentence of a plugin here, from the language files of its own package. */
+  #words(pluginId: string, ref: OwnedTextRef): string {
+    const reader = installedLocalePacks(this.#members.get(pluginId)!.definition);
+    return "literal" in ref || !reader ? say.text(ref) : runWithRegisteredText(reader, () => say.text(ref));
   }
 
   /** Every plugin here loses its services at once (C-09), then its code stops, the draft's first; one that has not finished starting stops too. */

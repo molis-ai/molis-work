@@ -117,6 +117,8 @@ When a plugin manages a turn of work itself, `services.interaction.question(ques
 
 List contribution IDs in `ui.contributions` and reference them with `ui.views[].contribution_id`; the default is `<plugin_uuid>.<view_id>`. Several views may share one contribution. The [plugin entry](../../examples/plugin-sample/index.mjs) returns one `{ descriptor }` per contribution in the `views` of `start()`, and the Host fills in `plugin_id`. The main page uses `kind: "primary-page"`. The surface's `format: "declarative-html"` describes the mount format; the first paint and later updates are both produced inside the frame by the [page client](../../skills/molis-plugin-dev/ui.md#mount-the-page).
 
+A plugin that takes something and answers, or that mostly serves the assistant, needs no page of its own: `export default toolPage(manifest)` from `@molis-ai/molis-work-plugin-sdk/browser` draws its actions from the Manifest, with their fields, a button and the answer ([the standard page](../../skills/molis-plugin-dev/parts.md#the-page-a-tool-has-by-itself)).
+
 Turn the directory off first and confirm that a person can find content, open objects and keep working on the main page. Canvases, editors and lists each use the layout that suits them. Lists may use the SDK's `renderListDetailStage`, `renderSelectionBar` and `renderDirectoryRow` from `@molis-ai/molis-work-plugin-sdk/ui` as needed. `focus` and `split` are values of the container's `mode` parameter. You do not need to declare a layout, fix a back button or reserve the top-right corner for a switcher.
 
 ### Using only the list components

@@ -1,12 +1,33 @@
 import { ACTION_RECOVERY_SETTINGS, type ActionCallContext, actionReachesAudience, type ActionView, DUE_REMINDERS_OUTPUT_TYPE, intakeMaterial, isDeliveredIntake, PERSONAL_SPACE_PROJECT_ID, platformErrorRecovery, takesSelectedText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import type { StudioCapability, StudioCatalogPort, StudioOffer } from "@molis-ai/molis-work-plugin-studio";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
 import type { HostActionDirectory, HostHomeParts } from "../project-host-ports.js";
 import { closedPluginPermissions } from "../permission-host.js";
+import { packageWords } from "./package-words.js";
 import { DECLARED_SERVICES, HELD_SERVICES, hostServiceEffect } from "../plugin-callers.js";
+
+interface Offered { readonly capability_id: string; readonly action: ActionView["action"]; readonly title: string }
+/** What it makes comes first, then the rest it does, then what it can be asked; what only answers the platform or takes something back is no use of its own. */
+function doesOf(list: readonly Offered[]): Offered[] {
+  const undoes = new Set(list.flatMap(({ action }) => action.undo?.capability_id ?? [])), rank = ({ action }: Offered) => action.intake ? 0 : action.kind === "query" ? 2 : 1;
+  return list.filter(({ capability_id, action }) => action.input_type === undefined && !undoes.has(capability_id)).sort((a, b) => rank(a) - rank(b));
+}
+/** Where in the workbench there is a use for it, by what its actions declare. */
+function offersOf(list: readonly Offered[], manifest: PluginManifest | null | undefined): StudioOffer[] {
+  const tells = manifest?.permissions.some(({ permission }) => permission === "notifications:write") || list.some(({ action }) => action.output_type === DUE_REMINDERS_OUTPUT_TYPE);
+  const takes = (material: "file" | "text") => list.some(({ action: { intake } }) => !!intake && !isDeliveredIntake(intake) && (material === "file" ? intakeMaterial(intake, "file") !== undefined : takesSelectedText(intake)));
+  const by = (at: "assistant" | "workflow", audience: "agent" | "workflow"): StudioOffer[] => {
+    const names = doesOf(list).filter(({ action }) => actionReachesAudience(action, audience)).map(({ title }) => title);
+    return names.length ? [{ at, names: [...new Set(names)] }] : [];
+  };
+  const there = (at: Exclude<StudioOffer["at"], "assistant" | "workflow">, is: boolean): StudioOffer[] => is ? [{ at, names: [] }] : [];
+  return [...by("assistant", "agent"), ...there("file", takes("file")), ...there("words", takes("text")), ...there("reminder", tells), ...there("search", list.some(({ action }) => !!action.search_source?.kinds.length)), ...by("workflow", "workflow")];
+}
 
 /** What the Studio may look up of the rest of Molis Work (S-studio-sandbox-contained): the names and shapes of what is offered. Nothing here runs an action. */
 export function pluginStudioCatalog(ports: {
@@ -40,17 +61,13 @@ export function pluginStudioCatalog(ports: {
     },
     async offers(pluginUuid, call) {
       const { views, words } = await worded(call, view => view.provider.plugin_id === pluginUuid && view.availability.available);
-      const tells = homeInstallationDirectory(ports.home).get(pluginUuid)?.manifest?.permissions.some(({ permission }) => permission === "notifications:write") || views.some(view => view.action.output_type === DUE_REMINDERS_OUTPUT_TYPE);
-      const takes = (material: "file" | "text") => views.some(({ action: { intake } }) => !!intake && !isDeliveredIntake(intake) && (material === "file" ? intakeMaterial(intake, "file") !== undefined : takesSelectedText(intake)));
-      // What it makes comes first, then the rest it does, then what it can be asked; what only answers the platform or takes something back is no use of its own.
-      const undoes = new Set(views.flatMap(({ action }) => action.undo?.capability_id ?? [])), rank = ({ action }: ActionView) => action.intake ? 0 : action.kind === "query" ? 2 : 1;
-      const does = views.filter(view => view.action.input_type === undefined && !undoes.has(view.capability_id)).sort((a, b) => rank(a) - rank(b));
-      const by = (at: "assistant" | "workflow", audience: "agent" | "workflow"): StudioOffer[] => {
-        const names = does.filter(view => actionReachesAudience(view.action, audience)).map(view => words!.titles.get(view) ?? view.action.title);
-        return names.length ? [{ at, names: [...new Set(names)] }] : [];
-      };
-      const there = (at: Exclude<StudioOffer["at"], "assistant" | "workflow">, is: boolean): StudioOffer[] => is ? [{ at, names: [] }] : [];
-      return [...by("assistant", "agent"), ...there("file", takes("file")), ...there("words", takes("text")), ...there("reminder", tells), ...there("search", views.some(({ action }) => !!action.search_source?.kinds.length)), ...by("workflow", "workflow")];
+      return offersOf(views.map(view => ({ capability_id: view.capability_id, action: view.action, title: words!.titles.get(view) ?? view.action.title })), homeInstallationDirectory(ports.home).get(pluginUuid)?.manifest);
+    },
+    made(manifest, read, { locale }) {
+      const words = packageWords(manifest, pluginLocaleReader(manifest, read), locale);
+      const list = (manifest.actions ?? []).flatMap(({ capability_id, action }): Offered[] => action ? [{ capability_id, action, title: words(action.title, action.title_text) }] : []);
+      return { pages: (manifest.ui?.views ?? []).filter(({ slot }) => slot === "stage").map(view => words(view.title, view.title_text)),
+        does: [...new Set(doesOf(list).filter(({ action }) => actionReachesAudience(action, "user") || actionReachesAudience(action, "agent")).map(({ title }) => title))], offers: offersOf(list, manifest) };
     },
     permission: name => hostServiceEffect(name) === undefined && !DECLARED_SERVICES.has(name) ? undefined : { asked: HELD_SERVICES.includes(name) || DECLARED_SERVICES.has(name) },
     installed(pluginUuid) {

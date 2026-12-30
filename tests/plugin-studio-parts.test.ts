@@ -8,15 +8,15 @@ import { buildSync } from "esbuild";
 import ts from "typescript";
 import { pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { drawnIn, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
+import { answersUnnamed, drawnIn, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
-const CHAPTER = readFileSync("skills/molis-plugin-dev/parts.md", "utf8"), [PAGE, CALLS] = [...CHAPTER.matchAll(/```ts\n([\s\S]*?)```/gu)].map(([, code]) => code!);
+const CHAPTER = readFileSync("skills/molis-plugin-dev/parts.md", "utf8"), [TOOL, PAGE, CALLS] = [...CHAPTER.matchAll(/```ts\n([\s\S]*?)```/gu)].map(([, code]) => code!);
 
 /** What the compiler says of the chapter's code, written where a package's code would be, against the types a plugin author gets. */
 function typeProblems(code: string): string[] {
-  const file = resolve("tests/handbook-parts.ts"), options: ts.CompilerOptions = { noEmit: true, strict: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, types: ["node"] };
+  const file = resolve("tests/handbook-parts.ts"), options: ts.CompilerOptions = { noEmit: true, strict: true, skipLibCheck: true, resolveJsonModule: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, types: ["node"] };
   const host = ts.createCompilerHost(options), { getSourceFile, fileExists } = host;
   host.fileExists = name => name === file || fileExists(name);
   host.getSourceFile = (name, ...rest) => name === file ? ts.createSourceFile(name, code, ts.ScriptTarget.ES2022, true) : getSourceFile(name, ...rest);
@@ -24,7 +24,7 @@ function typeProblems(code: string): string[] {
 }
 
 test("every part the handbook shows is called as it is written, and looks as the component board does on any plugin's page", { timeout: 120_000 }, async () => {
-  assert.deepEqual([...typeProblems(PAGE!), ...typeProblems(CALLS!)], []);
+  assert.deepEqual([...typeProblems(TOOL!.replace("../manifest.json", "../examples/plugin-sample/manifest.json")), ...typeProblems(PAGE!), ...typeProblems(CALLS!)], []);
   const { text } = buildSync({ stdin: { contents: CALLS!, resolveDir: process.cwd(), loader: "ts" }, bundle: true, format: "esm", platform: "node", write: false }).outputFiles[0]!;
   const { samples } = await import(`data:text/javascript;base64,${Buffer.from(text).toString("base64")}`) as { samples: Record<string, string> };
   const base = renderMolisWorkPluginBaseStylesheet(), charts = pluginFrameServedStylesheet("feature-charts")!, styled = (css: string, name: string) => new RegExp(`\\.${name}(?![\\w-])`, "u").test(css);
@@ -51,6 +51,17 @@ test("the team reads the exact declaration of anything a draft may import, and f
   // Every part the handbook names can be looked up, where the handbook says it is imported from.
   const parts = [...new Set([...CHAPTER.matchAll(/`(render[A-Z][A-Za-z]+)`/gu)].map(([, name]) => name!))];
   for (const part of parts) assert.deepEqual(sdkDeclarations({ names: [part] }).declarations[0]?.from, "@molis-ai/molis-work-plugin-sdk/ui", part);
+});
+
+test("what an answer has no word for is named before the person meets it, and what nobody reads by its name is not", () => {
+  const word = { title_text: { key: "units.word" } }, action = (audiences: string[], output: object, more: object = {}) => ({ audiences, output_schema: { type: "object", properties: output }, ...more });
+  const list = { type: "array", items: { type: "object", properties: { id: { type: "string" }, symbol: { type: "string" }, name: { type: "string", ...word } } } };
+  const found = answersUnnamed({ actions: [
+    { capability_id: "units.convert", action: action(["user", "agent"], { said: { type: "string" }, value: { type: "number", ...word }, category: { type: "string" } }, { result_view: { summary: "Converted", title_pointer: "/said" } }) },
+    { capability_id: "units.list", action: action(["user"], { units: list, next_cursor: { type: "string" } }) },
+    { capability_id: "units.check", action: action(["plugin"], { ok: { type: "boolean" } }) },
+  ] } as never);
+  assert.deepEqual(found, [{ capability_id: "units.convert", unnamed: ["category"] }, { capability_id: "units.list", unnamed: ["units.symbol"] }]);
 });
 
 test("a control or a look that a page draws itself is found where it stands, and what only places its parts is not", () => {

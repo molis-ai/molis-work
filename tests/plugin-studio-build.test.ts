@@ -92,7 +92,9 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     // RAC-2637 / S-105: each ignored Agent field points the author to its own location.
     const agent = { execution: "custom", roles: [{ role_id: "review", name: "Review", grants: "all" }],
       subagents: { parent_role_ids: ["review"], budget: 0, roles: [{ role_id: "check", name: "Check", sandbox: "off" }] } };
-    const manifest = { ...JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8")), agent, prompts: [agentPrompt("review", "custom"), ...declarationsOf([agentPrompt("check", "")])], actions: [
+    const start = JSON.parse(readFileSync(join(folders.draft, "manifest.json"), "utf8"));
+    // Without the page a draft starts with, nothing of it is told what changed.
+    const manifest = { ...start, ui: { locales: start.ui.locales, contributions: [] }, agent, prompts: [agentPrompt("review", "custom"), ...declarationsOf([agentPrompt("check", "")])], actions: [
       { capability_id: "sample.save", operation: "command", action: { invalidates: ["unlisted"] } },
     ] };
     writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify(manifest));
@@ -114,6 +116,7 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     for (const item of saved.warnings) if ("message" in item) assert.equal(Object.hasOwn(item, "text"), false);
     assert.deepEqual(JSON.parse(readFileSync(join(folders.build, "manifest.json"), "utf8")), manifest);
     // An unfinished manifest still builds; a best-effort advisory read cannot turn into an install or build check.
+    writeFileSync(join(folders.draft, "src/index.ts"), "export default {};");
     writeFileSync(join(folders.draft, "manifest.json"), "{");
     assert.equal((await drafts.build(build_uuid, {})).ok, true);
   } finally { restore(); rmSync(home, { recursive: true, force: true }); }
@@ -155,7 +158,7 @@ test("3b one-click install: the latest build packages as a standard code package
     assert.equal(first.build_ok, true);
     assert.equal(first.bundle.payload.manifest.plugin_uuid, draft.plugin_uuid);
     const files = new Map(first.bundle.payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
-    assert.deepEqual([...files.keys()].sort(), ["index.mjs", "manifest.json"]);
+    assert.deepEqual([...files.keys()].sort(), ["client.mjs", "index.mjs", "manifest.json"]);
     assert.equal(JSON.parse(files.get("manifest.json")!).plugin_uuid, draft.plugin_uuid);
     assert.equal(files.has("build-result.json"), false, "the build's report is not part of the package");
     // The same reader every installed package goes through takes it as it is.
@@ -172,7 +175,7 @@ test("3b one-click install: the latest build packages as a standard code package
     assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
     const studio = (await pack(draft.build_uuid)).bundle;
     for (const payload of [cli.payload, studio.payload]) {
-      assert.deepEqual(payload.files.map(file => file.path).sort(), ["index.mjs", "manifest.json", "prompts/review.md"]);
+      assert.deepEqual(payload.files.map(file => file.path).sort(), ["client.mjs", "index.mjs", "manifest.json", "prompts/review.md"]);
       assert.equal(readCodePackage(payload).promptBodies.review, prompt.body);
     }
     assert.equal(readFileSync(join(folders.draft, "prompts/notes.md"), "utf8"), "Private draft notes");

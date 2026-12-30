@@ -45,19 +45,16 @@ export default {
 const contributionOf = (pluginUuid: string) => `${pluginUuid}.page`;
 const viewOf = (pluginUuid: string) => ({ contribution_id: contributionOf(pluginUuid), kind: "primary-page", label: "报销", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] });
 
+/** Made of the component board, as a page is that nobody asked a look of its own for. */
 const client = (extra: string) => `
+import { renderButton, renderPageHead, renderTable } from "@molis-ai/molis-work-plugin-sdk/ui";
 export default function mount(host) {
   const root = host.root;
-  root.innerHTML = '<div style="padding:26px 28px;font:14px/1.7 var(--font);color:var(--ink)"><div style="color:var(--muted);font-size:13px">11 月</div><b id="total" style="font-size:34px;letter-spacing:-.03em"></b>${extra}<ul id="rows" style="list-style:none;margin:16px 0;padding:0"></ul><button id="add" type="button" class="mw-btn mw-btn--sm mw-btn--secondary">记一笔打车</button></div>';
+  root.innerHTML = renderPageHead({ title: "11 月", actions: renderButton({ label: "记一笔打车", size: "sm", variant: "secondary", attrs: { id: "add" } }) }) + '<h2 id="total" class="mw-num"></h2>${extra}<div id="rows"></div>';
   const draw = async () => {
     const rows = await host.invokeAction({ capability_id: "expenses.list" }, {});
     root.querySelector("#total").textContent = "¥" + rows.reduce((sum, row) => sum + row.amount, 0);
-    root.querySelector("#rows").replaceChildren(...rows.map(row => {
-      const line = document.createElement("li");
-      line.style.cssText = "display:flex;justify-content:space-between;padding:4px 0";
-      line.append(Object.assign(document.createElement("span"), { textContent: row.name + "　" + row.day }), Object.assign(document.createElement("span"), { textContent: "¥" + row.amount }));
-      return line;
-    }));
+    root.querySelector("#rows").innerHTML = rows.length ? renderTable({ head: ["日期", "用在", "金额"], rows: rows.map(row => [row.day, row.name, "¥" + row.amount]) }) : "";
   };
   root.querySelector("#add").addEventListener("click", async () => { await host.invokeAction({ capability_id: "expenses.add" }, { name: "打车", day: "11/28", amount: 31 }); await draw(); });
   return draw();

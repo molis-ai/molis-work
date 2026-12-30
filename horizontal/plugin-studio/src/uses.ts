@@ -26,6 +26,9 @@ export interface StudioOffer {
   readonly names: readonly string[];
 }
 
+/** What a build is, read from its package: its pages and what it does, by the names the person sees, and where it could be used. */
+export interface StudioMade { readonly pages: readonly string[]; readonly does: readonly string[]; readonly offers: readonly StudioOffer[] }
+
 /** What the Studio asks of the Host about the rest of Molis Work: it reads, and nothing here calls anything. */
 export interface StudioCatalogPort {
   actions(call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<readonly StudioCapability[]>;
@@ -33,6 +36,8 @@ export interface StudioCatalogPort {
   permission(permission: string): { readonly asked: boolean } | undefined;
   /** Where the installed plugin can be used, by what its actions declare. */
   offers(pluginUuid: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<readonly StudioOffer[]>;
+  /** What the package with this Manifest is; `read` answers the text of one of its files. Nothing of it is run. */
+  made(manifest: PluginManifest, read: (path: string) => string | null, call: { readonly locale: string | null }): StudioMade;
   /** The installed copy of this plugin, whether it is on trial and which of its permissions the person has turned off; none when it is not installed. */
   installed(pluginUuid: string): { readonly manifest: PluginManifest; readonly trial: boolean; readonly content: string; readonly off: readonly string[] } | undefined;
 }
@@ -59,7 +64,9 @@ export interface StudioUse {
 export interface StudioUses {
   readonly from: "plan" | "package" | "installed";
   readonly uses: readonly StudioUse[];
-  /** Only of an installed plugin: where it can be used. */
+  /** Once there is a build: what the latest one is. */
+  readonly made?: Pick<StudioMade, "pages" | "does">;
+  /** Once there is a build: where it can be used, or could be once it is installed. */
   readonly offers?: readonly StudioOffer[];
 }
 

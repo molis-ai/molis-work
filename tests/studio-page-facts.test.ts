@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { asked, connected, doingNow, ruleParts, stageOf, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
+import { against, asked, connected, doingNow, ruleParts, stageOf, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
 // Batch 114-2: which screen a draft shows follows from what is on record. The Studio keeps no step, so every way of getting to the same
@@ -88,6 +88,16 @@ test("only what a build holds is connected, and only what QA could not see is le
   const seen = { version: "2", requirements: [requirement({ result: "passed" }), requirement({ requirement_id: "q2", result: "unverifiable" }), requirement({ requirement_id: "q3", result: "unverifiable", person: { result: "right", version: "2" } }),
     requirement({ requirement_id: "q4", result: "unverifiable", person: { result: "right", version: "1" } })] };
   assert.deepEqual(toLookAt(seen as never).map(one => one.requirement_id), ["q2", "q4"], "what they saw on an earlier build says nothing of this one");
+});
+
+test("what was built is held against the plan by their records: what is more, what is missing, and what was put off", () => {
+  const use = (id: string, state: string) => ({ kind: "permission", id, state, asked: false, available: true }), uses = [use("storage:private", "written"), use("notifications:write", "added"), use("model:invoke", "planned")];
+  const agreed = { plan: { steps: [], options: [], rules: [], uses: [], pages: [{ id: "p1", title: "Clients", why: "" }, { id: "p2", title: "Quotes", why: "" }] }, chosen: { later: ["p2"] }, choose_again: false };
+  const ids = (given: object) => { const { added, left, later } = against(facts(given)); return [added.map(({ id }) => id), left.map(({ id }) => id), later]; };
+  assert.deepEqual(ids({ plan: agreed, uses: { from: "package", uses } }), [["notifications:write"], ["model:invoke"], ["Quotes"]]);
+  // Before there is a build all of it is only planned, and nothing of that is missing yet.
+  assert.deepEqual(ids({ plan: agreed, uses: { from: "plan", uses: [use("model:invoke", "planned")] } }), [[], [], ["Quotes"]]);
+  assert.deepEqual(ids({ uses: { from: "package", uses } }), [[], [], []], "nothing was agreed on, so nothing is more or less");
 });
 
 test("the conversation is read a turn at a time: what the person said and handed over, their answers where they were asked, what came of it, and what they added on the way", () => {

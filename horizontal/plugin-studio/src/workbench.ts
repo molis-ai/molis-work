@@ -17,13 +17,13 @@ export const AGENT_STUDIO_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("./studio
  */
 export const AGENT_STUDIO_STYLES = String.raw`
 .pb-surface:has(> .as-shell){padding:0!important;min-height:0;overflow:hidden}
-.as-shell{position:relative;container:studio/inline-size;height:100%;min-height:0;color:var(--ink);font:14px/1.65 var(--font)}
+.as-shell{--talk:max(300px,(100% - 20px)*var(--share,.4));position:relative;container:studio/inline-size;height:100%;min-height:0;color:var(--ink);font:14px/1.65 var(--font)}
 .as-shell [hidden]{display:none!important}
 .as-shell :is(h1,h2,h3,p,ul){margin:0;padding:0}.as-shell ul{list-style:none}
 .as-shell>:is(.as-view,.as-work){height:100%;min-height:0}
 .as-more{position:absolute;z-index:2;inset:0 8px auto auto;display:flex;align-items:center;height:44px}
 /* The tool is laid over the page by the workbench, and a menu that opened there would lie under it: beside a tool it stands over the conversation. */
-.as-shell:has(>.as-work[data-beside]:not([hidden])) .as-more{inset-inline-end:calc(100% - max(300px,(100% - 20px)*.4) + 8px)}
+.as-shell:has(>.as-work[data-beside]:not([hidden])) .as-more{inset-inline-end:calc(100% - var(--talk) + 8px)}
 .as-view{overflow:auto;scrollbar-gutter:stable}
 .as-settings{display:flex;flex-direction:column;box-sizing:border-box;width:min(100%,680px);min-height:100%;margin:0 auto;padding:32px 24px calc(24px + var(--mw-bar-over,0px));gap:14px}
 .as-note{color:var(--muted);font-size:14px;text-wrap:pretty}
@@ -49,7 +49,7 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-you{margin-inline-start:9px;padding:1px 7px;border-radius:var(--r-tag,6px);background:var(--blue-soft);color:var(--blue-dark);font-size:12px;white-space:nowrap}
 .as-foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .as-work{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr);height:100%}
-.as-work[data-beside]{grid-template-columns:minmax(300px,2fr) minmax(0,3fr);column-gap:20px}
+.as-work[data-beside]{grid-template-columns:var(--talk) minmax(0,1fr);column-gap:20px}
 /* One line over both halves, in their columns: where you are on the left, what the tool is and can be done with it on the right. */
 .as-bar{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;min-height:44px}
 .as-bar__talk,.as-bar__tool{display:flex;align-items:center;gap:4px;min-width:0}.as-bar__talk{padding-inline:12px 48px}.as-bar__tool{padding-inline-end:16px}
@@ -57,6 +57,10 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-turns{flex:none;display:flex;align-items:center;gap:2px;white-space:nowrap;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .as-cap{flex:1;display:flex;align-items:center;gap:6px;min-width:0;color:var(--muted);font-size:13px}.as-cap>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.as-tools{display:flex;gap:2px}
 .as-sides{display:none}
+/* Between the two, what stands between two panes of the workbench: a short line at half height, which is taken hold of anywhere along the gap. */
+.as-sash{position:absolute;z-index:1;inset:44px auto var(--mw-bar-over,0px) var(--talk);width:20px;cursor:col-resize;touch-action:none;outline:0}.as-work:not([data-beside])>.as-sash{display:none}
+.as-sash::before,.as-sash::after{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);background:var(--line-strong)}
+.as-sash::after{inset-inline:calc(50% - 1.5px);border-radius:2px;opacity:0;transition:opacity var(--dur-hover) var(--ease-quint)}.as-sash:is(:hover,:focus-visible,[data-held])::after{opacity:1}.as-sash[data-held]::after{background:var(--accent)}
 .as-talk{display:flex;flex-direction:column;gap:30px;overflow:auto;padding:max(20px,7vh) 24px calc(48px + var(--mw-bar-over,0px));scroll-padding-bottom:calc(48px + var(--mw-bar-over,0px));scrollbar-gutter:stable}
 .as-talk>*{flex:none;box-sizing:border-box;width:min(100%,1080px);margin-inline:auto}.as-talk>:is(:empty,[hidden]){display:none}
 .as-head{display:flex;flex-direction:column;gap:18px}
@@ -108,12 +112,12 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-pad svg{display:block;width:100%;height:300px;border-radius:14px;background:#fff;box-shadow:var(--lift-1);touch-action:none;cursor:crosshair}
 .as-pad path{fill:none;stroke:#1a1a1a;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .as-pad__hint{position:absolute;inset:0 0 auto;height:300px;display:grid;place-items:center;padding:0 24px!important;color:#666;font-size:13px;text-align:center;pointer-events:none}
-.as-tool{display:flex;flex-direction:column;min-height:0;padding:4px 16px calc(16px + var(--mw-bar-over,0px)) 0}
+.as-tool{display:flex;flex-direction:column;min-height:0;padding:4px 8px var(--mw-bar-over,0px) 0}
 .as-work:not([data-beside])>.as-tool{display:none}
-.as-stage{flex:1;min-height:0;padding:8px;border-radius:18px;background:var(--paper);box-shadow:var(--lift-1)}
-.as-stage[data-card]{background:none;box-shadow:none}
+.as-stage{flex:1;min-height:0}
+.as-tool[data-moving]{align-items:center;justify-content:center}.as-tool[data-moving]>.as-stage{display:none}.as-tool[data-moving]::before{content:attr(data-name);color:var(--muted);font-size:24px;font-weight:460}
 .as-card{display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:12px;box-sizing:border-box;min-height:100%;padding:26px 28px;text-align:center}.as-card .as-name{font-size:30px}.as-card .as-lines{text-align:start}
-.as-stage[data-shown=qa]{animation:as-wiring 1.6s ease-in-out infinite}
+.as-cap .mw-state-ring{flex:none;animation:as-wiring 1.6s ease-in-out infinite}
 .as-slot{height:100%;overflow:auto;animation:as-arrive .42s ease both}
 .as-code{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr);height:100%}
 .as-code nav{display:flex;flex-direction:column;padding:12px 6px;overflow:auto}
@@ -127,7 +131,7 @@ export const AGENT_STUDIO_STYLES = String.raw`
 @keyframes as-click{50%{transform:scale(.98)}}
 @keyframes as-pop{from{transform:scale(0)}to{transform:none}}
 @keyframes as-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-@keyframes as-wiring{50%{box-shadow:0 0 0 1.5px var(--blue)}}
+@keyframes as-wiring{50%{opacity:.45}}
 .as-arrive{animation:as-arrive .42s ease both}.as-rise{animation:as-rise .32s ease both}
 @container studio (max-width:760px){
 .as-start{--axis:minmax(0,1fr);padding-inline:18px}.as-start>:is(h1,.as-note){grid-column:1}.as-start h1{font-size:27px}.as-settings{padding-inline:16px}.as-start .as-credit,.as-names .as-credit{grid-template-columns:minmax(0,1fr);row-gap:1px}.as-credit__small{justify-self:start;text-align:start}.as-name{font-size:20px}.as-drafts h2,.as-names .as-buttons{margin-inline-start:0}
@@ -135,7 +139,7 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-ways{grid-template-columns:minmax(0,1fr);min-height:0}.as-sketch{height:220px}
 .as-work[data-stage=pick]:not([data-beside]) .as-row{display:block}.as-work[data-stage=pick]:not([data-beside]) .as-row>h2{justify-content:flex-start;margin-bottom:6px;text-align:start}.as-work[data-stage=pick]:not([data-beside]) :is(.as-thread>*,.as-panel>:not(.as-row,[data-sheet])){margin-inline-start:0}
 .as-lead,.as-work[data-stage=make] .as-head>.as-now{font-size:21px}
-.as-work[data-beside]{grid-template-columns:minmax(0,1fr)}
+.as-work[data-beside]{grid-template-columns:minmax(0,1fr)}.as-work>.as-sash{display:none}
 .as-bar{display:flex;gap:6px;padding-inline-end:48px}.as-bar__talk{flex:1;padding-inline-end:0}.as-bar__tool{padding:0}.as-cap{display:none}.as-work[data-beside] .as-sides{display:flex}
 .as-work:not([data-side=tool]) .as-bar__tool,.as-work[data-side=tool] .as-turns{display:none}
 .as-shell:has(>.as-work[data-beside]:not([hidden])) .as-more{inset-inline-end:8px}.as-shell:has(>.as-work[data-beside][data-side=tool]:not([hidden])) .as-more{display:none}
@@ -160,7 +164,7 @@ export function renderAgentStudio(text: (key: string, values?: Record<string, st
     + `<div class="as-work" data-studio-work data-side="talk" hidden><header class="as-bar"><div class="as-bar__talk">${renderButton({ label: back, variant: "ghost", icon: "chevron-left", iconOnly: true, attrs: { title: back, "data-act": "home" } })}<h1 data-studio-title translate="no"></h1><span class="as-turns" data-studio-turns hidden></span></div>`
     + `<span class="as-sides mw-toggle-group" role="group">${side("talk", "plugin-builder.page.side.talk", true)}${side("tool", "plugin-builder.page.side.tool", false)}</span><div class="as-bar__tool" data-studio-cap></div></header>`
     + `<div class="as-talk" data-studio-talk tabindex="0" role="region" aria-label="${w("plugin-builder.page.side.talk")}"><div class="as-head" data-studio-head></div><div class="as-thread" data-studio-thread></div><div class="as-questions" data-studio-questions hidden></div><div class="as-panel" data-studio-panel></div></div>`
-    + `<div class="as-tool" data-studio-tool></div></div>`
+    + `<div class="as-sash" data-studio-sash role="separator" aria-orientation="vertical" tabindex="0" aria-label="${w("plugin-builder.page.side.resize")}"></div><div class="as-tool" data-studio-tool></div></div>`
     + `<div class="as-view" data-studio-settings hidden></div>`
     + `<div class="as-more" data-studio-more>${renderPageMore({ id: "as-more", help: true, end: true, items: item("code", "plugin-builder.page.code", "code") + item("settings", "plugin-builder.page.settings", "tune") + item("delete", "plugin-builder.page.delete", "trash", true) })}</div><div data-studio-composer></div><input type="file" data-studio-files multiple hidden tabindex="-1" aria-hidden="true">`
     + `</section>`;

@@ -419,7 +419,7 @@ class StudioSandbox implements StudioSandboxPort {
         ok: true, problems: [], build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid,
         version: current.version, instance_id: current.instanceId, has_client: client_url !== undefined, preview_url,
         ...(client_url ? { client_url } : {}),
-        actions: (current.plugin.contribution.actions ?? []).map(({ capability_id }) => ({ capability_id })),
+        actions: current.space.offered(current.plugin, draft.locale),
         views: (current.plugin.contribution.views ?? []).map(view => view.descriptor.contribution_id),
       };
     }), signal);

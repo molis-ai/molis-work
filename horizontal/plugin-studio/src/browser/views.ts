@@ -4,7 +4,7 @@ import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan } from "../plan.js";
 import type { StudioRequirementState } from "../qa.js";
 import type { StudioOffer, StudioUse, StudioUses } from "../uses.js";
-import { connected, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen } from "./facts.js";
+import { against, connected, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen } from "./facts.js";
 import { esc, glyph, key, press, t } from "./page.js";
 import { lettersOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -64,11 +64,13 @@ function waysView(plan: StudioPlan, { picking, busy }: PanelState): string {
     + `<div class="as-shows">${plan.options.map(({ id, why, sketch }) => `<figure class="as-shown" ${key(`shown:${id}`)} data-on="${id === shown}" aria-hidden="${id !== shown}">${sketch ? `<span class="as-sketch" data-sketch="${esc(id)}"></span>` : ""}<figcaption>${esc(why)}</figcaption></figure>`).join("")}</div></div>`;
 }
 
-/** The pages it will have. One that is pressed off is left for later, and says so in its place. */
-const pagesView = (plan: StudioPlan, later: ReadonlySet<string>): string => plan.pages.length < 2 ? "" : row("pages", t("plugin-builder.page.pages"), `<div class="as-pages">${plan.pages.map(page => {
-  const off = later.has(page.id);
-  return `<button type="button" class="as-page" ${key(`page:${page.id}`)} data-act="later" data-value="${esc(page.id)}" aria-pressed="${!off}">${glyph(off ? "circle" : "check")}<span><b>${esc(page.title)}</b><span>${esc(off ? t("plugin-builder.page.pages.off") : page.why)}</span></span></button>`;
-}).join("")}</div>`);
+/** The pages it will have. One that is pressed off is left for later, and says so in its place; without any of its own it has the workbench's plain one. */
+const pagesView = (plan: StudioPlan, later: ReadonlySet<string>): string => !plan.pages.length && plan.options.some(({ sketch }) => sketch) ? "" : row("pages", t("plugin-builder.page.pages"), plan.pages.length < 2
+  ? `<p class="as-line">${plan.pages.map(({ title, why }) => `${esc(title)}<span class="as-why">${esc(why)}</span>`).join("") || esc(t("plugin-builder.page.pages.plain"))}</p>`
+  : `<div class="as-pages">${plan.pages.map(page => {
+    const off = later.has(page.id);
+    return `<button type="button" class="as-page" ${key(`page:${page.id}`)} data-act="later" data-value="${esc(page.id)}" aria-pressed="${!off}">${glyph(off ? "circle" : "check")}<span><b>${esc(page.title)}</b><span>${esc(off ? t("plugin-builder.page.pages.off") : page.why)}</span></span></button>`;
+  }).join("")}</div>`);
 
 const rulesView = (plan: StudioPlan, picking: Picking): string => !plan.rules.length ? "" : row("rules", t("plugin-builder.page.rules"), plan.rules.map(rule => {
   const parts = ruleParts(rule, picking.rules), open = picking.word === rule.id;
@@ -117,6 +119,28 @@ function requirementLine(one: StudioRequirementState, version: string | null): s
     esc(one.result === null || said ? "" : t(RESULT[one.result])));
 }
 
+/** What is being made, as it was agreed: said while it is made, each with its mark once it was seen to hold. */
+const willView = ({ qa }: StudioFacts): string => !qa.requirements.length ? "" : row("will", t("plugin-builder.page.will"), `<ul class="as-lines">${qa.requirements.map(one =>
+  line(`will:${one.requirement_id}`, one.result === "passed" ? `<span class="as-pop">${glyph("check")}</span>` : glyph("circle"), esc(one.statement), "", one.result === "passed")).join("")}</ul>`);
+
+const NAMED = 6;
+/**
+ * What was built, read from its own package and never from what the assistant says of it: the pages it has, what it does, and where that is
+ * not what was agreed: more than the plan named, or less.
+ */
+function madeView(facts: StudioFacts): string {
+  if (!facts.uses?.made) return "";
+  const { pages, does } = facts.uses.made, { added, left, later } = against(facts), said = (list: readonly StudioUse[]) => list.map(use => use.reason ?? use.title ?? use.id);
+  const names = (name: string, icon: PluginIconName, words: string, all: readonly string[]) => all.length ? line(`made:${name}`, glyph(icon), esc(t(words, { names: listArg(all) })), "", false) : "";
+  return row("made", t("plugin-builder.page.made"), `<ul class="as-lines">${pages.length ? names("pages", "panel", "plugin-builder.page.made.pages", pages) : line("made:pages", glyph("sparkles"), esc(t("plugin-builder.page.made.no-page")), "", false)}`
+    + does.slice(0, NAMED).map(name => line(`made:does:${name}`, glyph("check"), esc(name))).join("") + (does.length > NAMED ? line("made:more", glyph("more"), esc(t("plugin-builder.page.made.more", { count: does.length - NAMED })), "", false) : "")
+    + names("added", "circle-alert", "plugin-builder.page.made.added", said(added)) + names("left", "circle", "plugin-builder.page.made.left", said(left))
+    + (facts.qa.look === null && facts.qa.drawn.length ? line("made:drawn", glyph("circle-alert"), esc(t("plugin-builder.page.look.left", { count: facts.qa.drawn.length })), "", false) : "") + names("later", "circle", "plugin-builder.page.made.later", later) + "</ul>");
+}
+/** What was agreed, against what QA saw of this build: how many hold in one line, and which when it is opened. */
+const agreedView = ({ qa }: StudioFacts): string => !qa.requirements.length ? "" : renderCollapsible({ className: "as-fold", attrs: { "data-reading-key": "agreed" },
+  summary: t("plugin-builder.page.made.agreed", { all: qa.requirements.length, seen: qa.requirements.filter(({ result }) => result === "passed").length }), body: `<ul class="as-lines">${qa.requirements.map(one => requirementLine(one, qa.version)).join("")}</ul>` });
+
 /** What only the person can see: said once, with the two answers beside it. */
 function lookAtView(facts: StudioFacts): string {
   const all = toLookAt(facts.qa);
@@ -138,7 +162,6 @@ function detailsView(facts: StudioFacts, stage: StudioStage): string {
   const body = (option ? `${heading(t("plugin-builder.page.details.way"))}<p class="as-line">${esc(option.title)}<span class="as-why">${esc(option.why)}</span></p>` : "")
     + (stage === "make" || stage === "pick" || uses?.from === "plan" ? "" : usesView(uses, facts.installed ? { link: `<a href="${esc(`/settings/plugins?plugin=${facts.draft.plugin_uuid}`)}">${esc(t("plugin-builder.page.uses.manage"))}</a>` } : {}))
     + (!builds.length || stage === "make" ? "" : `${heading(t("plugin-builder.page.own.title"))}<p class="as-line">${esc(qa.look !== null ? t("plugin-builder.page.look.own", { asked: qa.look }) : qa.drawn.length ? t("plugin-builder.page.look.left", { count: qa.drawn.length }) : t("plugin-builder.page.look.board"))}</p>`)
-    + (qa.requirements.length ? `${heading(t("plugin-builder.page.details.checks"))}<ul class="as-lines">${qa.requirements.map(one => requirementLine(one, qa.version)).join("")}</ul>` : "")
     + (earlier.length ? `${heading(t("plugin-builder.page.details.earlier"))}<ul class="as-lines">${earlier.map(build => line(`build:${build.kept_id}`, glyph("history"), `${esc(build.words ?? t("plugin-builder.page.details.no-words"))}<span class="as-whose">${esc(format.date(build.created_at, "month-day-time"))}</span>`, press("back-to", t("plugin-builder.page.details.back-to"), { icon: "undo", iconOnly: true, value: build.version, attrs: { title: t("plugin-builder.page.details.back-to") } }))).join("")}</ul>` : "");
   return !body ? "" : renderCollapsible({ summary: t("plugin-builder.page.details"), body, className: "as-details", attrs: { "data-reading-key": "details" } });
 }
@@ -183,11 +206,11 @@ export function panelView(facts: StudioFacts, state: PanelState): string {
       + (state.stopped === null ? "" : `<p class="as-note" ${key("stopped")}>${esc(state.stopped)}</p>${buttons(press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" }))}`) + details;
     case "pick": return !plan ? "" : stepsView(plan, true) + pagesView(plan, state.picking.later) + rulesView(plan, state.picking) + usesView(facts.uses, { asking: true })
       + (state.drawing ? "" : row("own", t("plugin-builder.page.own.title"), `<p class="as-own">${esc(t("plugin-builder.page.own.note"))}</p>${buttons(press("picture", t("plugin-builder.page.own.picture"), { variant: "secondary", icon: "image" }), press("draw", t("plugin-builder.page.own.draw"), { variant: "secondary", icon: "edit" }))}`)) + details;
-    case "make": return usesView(facts.uses, { counting: true }) + details;
-    case "halted": return details;
-    case "ready": return wrong + details;
-    case "trial": return wrong + lookAtView(facts) + details;
-    case "kept": return offersView(facts.uses) + details;
+    case "make": return willView(facts) + usesView(facts.uses, { counting: true }) + details;
+    case "halted": return (facts.builds.length ? madeView(facts) + agreedView(facts) : willView(facts)) + details;
+    case "ready": return wrong + madeView(facts) + offersView(facts.uses) + agreedView(facts) + details;
+    case "trial": return wrong + lookAtView(facts) + madeView(facts) + agreedView(facts) + details;
+    case "kept": return madeView(facts) + offersView(facts.uses) + agreedView(facts) + details;
   }
 }
 

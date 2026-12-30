@@ -37,6 +37,7 @@ export {
 
 export { followPen, inkPath, inkPoint, inkSheet } from "./browser/ink.js";
 export { lettersOf, setLetters } from "./browser/letters.js";
+export { toolPage, type ToolPageManifest } from "./browser/tool-page.js";
 
 export {
   CONTENT_TAGS,

@@ -108,8 +108,9 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-pattern>.wi-row{margin-top:14px}
 .wi-reads{margin-top:26px}
 .wi-reads h2,.wi :is(.wi-steps,.wi-earlier)>h2{font-size:13px;font-weight:var(--weight-control,560);color:var(--muted)}
-.wi-reads ul{display:grid;grid-template-columns:repeat(3,max-content);gap:6px 36px;margin-top:8px;font-size:15px;line-height:24px}
-.wi-reads li{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.wi-reads ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin-top:6px;font-size:15px;line-height:22px}
+.wi-reads label{display:flex;align-items:center;gap:8px;min-height:36px}
+.wi-reads label>span:first-of-type{flex:1;min-width:0}
 .wi-reads li svg{width:14px;height:14px;color:var(--muted)}
 .wi-reads .wi-note{margin-top:10px}
 .wi-begin{margin-top:34px}
@@ -131,7 +132,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-panel{margin:6px 0 4px;padding:20px 22px 16px;border-radius:var(--r-card);background:var(--surface-soft)}
 .wi-top{flex-wrap:nowrap;align-items:flex-start;gap:18px}
 .wi-top .mw-switch{margin-top:7px}
-.wi-panel>:is(.wi-focus,.wi-note,.wi-row:last-child){margin-top:14px}
+.wi-panel>:is(.wi-focus,.wi-note,.wi-reads,.wi-row:last-child){margin-top:14px}
 .wi-panel textarea{background:var(--paper)}
 /* One being written, or ready beside the one that is read. */
 .wi-strip,.wi-ask{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-height:48px;margin-top:14px;padding:8px 8px 8px 16px;border-radius:var(--r-card);background:var(--surface-soft);font-size:15px}
@@ -194,7 +195,8 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi :is(.wi-claim,.wi-big,.wi-doing){font-size:17px}
 .wi-say{font-size:17px}
 .wi-panel{padding:16px 16px 12px}
-.wi-reads ul{display:flex;flex-wrap:wrap;gap:4px 18px}
+.wi-reads ul{display:block}
+.wi-reads label{min-height:44px}
 .wi-wide,.wi-chip--add span{display:none}
 .wi-day{width:64px}
 .wi-item{gap:10px}

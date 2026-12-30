@@ -514,7 +514,7 @@ function wireAssistantCollaborators(
   const memory = new AssistantMemoryBridge(store, ports, actorId, w.chosenMemory, w.memorySourceWithdrawals, { assistantPart: (...a) => reads.assistantPart(...a), continuations, delegations });
   const usage = createUsageStats(store, ports, actorId, now, delegations);
   continuations.signal.addEventListener("abort", () => delegations.close(), { once: true });
-  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
+  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations, scheduled: { lost: work => scheduled.lost(work) } }, background.signal);
   const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, background.signal, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
   const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
     settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),
@@ -550,7 +550,7 @@ function wireAssistantCollaborators(
       return hostStarted(() => dispatcher.dispatch(work, text, chosen, context, "host", undefined, caller.beforeStart, caller.assertBeforeStart, { ...intent, connector_categories: categories, ...(bindings ? { bindings } : {}) }, handoff));
     }, stop: async work => { await stop(work); }, skills: async project => await ports.methods?.skills(project) ?? [],
     reportTo: (...args) => { if (!ports.scheduledReport) throw assistantErrors.invalid("This Host binds no round reports", { key: "common.error.unavailable" }); return ports.scheduledReport.reportTo(...args); },
-    stillReads: (...args) => ports.scheduledReport?.stillReads(...args) ?? false }), forPlugins: HostedPlacePorts = { ...hosted,
+    stillReads: (...args) => ports.scheduledReport?.stillReads(...args) ?? false, pluginTitle: id => ports.pluginTitle?.(id) }), forPlugins: HostedPlacePorts = { ...hosted,
     asRole: (work, role, assertCurrent) => role ? chooseCharacter(store, actorId, ports.characters, work, role.kind === "assistant" ? null : role, assertCurrent)
       : ports.resolveRole ? defaultCharacter(store, actorId, ports.resolveRole, work, assertCurrent) : Promise.resolve(work),
     handedOut: work => delegations.handedOut(work), partsAsk: work => delegations.partsAsk(work), worksFor: (...args) => delegations.worksFor(...args), hold: (work, control) => delegations.hold(work, control), waitedFor: work => continuations.waiting(work),

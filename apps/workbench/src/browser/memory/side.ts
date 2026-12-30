@@ -131,7 +131,6 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
       : item?.source === "imported" ? `<p class="memory-hint">${e(item.origin)}</p>`
       : item?.created_at ? `<p class="memory-hint">${e(say("workbench.memory-page.kept-on", { date: shortDay(item.created_at) }))}${work ? " " + act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</p>` : at.failure ? unreadHtml(at.failure) : ""}
     ${item?.last_used ? `<p class="memory-hint">${e(say("workbench.memory-page.last-used", { what: item.last_used.title, date: shortDay(item.last_used.at) }))}</p>` : ""}
-    ${at.names?.length ? `${heading(say("workbench.memory-page.names"))}<ul class="memory-dids" role="list" data-memory-names>${at.names.map(one => `<li class="memory-line"><span>${e(one.name)}<small>${e([shortDay(one.at), one.by].filter(Boolean).join(" · "))}</small></span></li>`).join("")}</ul>` : ""}
     ${row.state === "disabled" ? `<div class="memory-said"><span>${e(say("workbench.memory-page.put-away", { why: awayWords(row) }))}</span>${over ? "" : `<footer>${act(say("workbench.memory-page.put-back"), "put-back", id)}</footer>`}</div>` : ""}
     ${over || row.state === "disabled" ? "" : toggle(say("workbench.memory-page.every-time"), "always", id, !!row.always)}
     ${over ? "" : `${memorySetting("scope", "folder", say("workbench.memory-page.where"), scope, "<div data-memory-places></div>")}${who && memorySetting("role", "user", say("workbench.memory-page.who"), board.characters ? role : say("common.text.unavailable"), who)}`}
@@ -143,6 +142,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
     `)}
     ${at.earlier?.length && !over ? `${heading(say("workbench.memory-page.earlier"))}<ul class="memory-dids" role="list">${at.earlier.map(one => `<li class="memory-line"><span>${e(one.text)}<small>${e(shortDay(one.at))}</small></span>${act(say("workbench.memory-page.go-back"), "go-back", String(one.version), { variant: "ghost" })}</li>`).join("")}</ul>` : ""}
     ${memorySetting("manage", "more", say("workbench.memory-page.manage"), "", `<div class="memory-actions">${act(say("workbench.memory-page.forget-this"), "forget", id, { variant: "ghost" })}${over ? "" : act(say("workbench.memory-page.erase"), "erase", "", { variant: "ghost" })}</div>`)}
+    ${at.names?.length ? `${heading(say("workbench.memory-page.names"))}<ul class="memory-dids" role="list" data-memory-names>${at.names.map(one => `<li class="memory-line"><span>${e(one.name)}<small>${e([shortDay(one.at), one.by].filter(Boolean).join(" · "))}</small></span></li>`).join("")}</ul>` : ""}
     </div>`;
 }
 

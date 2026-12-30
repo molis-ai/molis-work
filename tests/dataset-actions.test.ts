@@ -799,7 +799,11 @@ async function mountDatasetClient(
     return wait(shown, "open " + table.title);
   };
 
-  const file = (source: string | (() => Promise<Uint8Array>)) => {
+  const pickFile = () => {
+    find("import-file").click();
+    return finishFile;
+  };
+  const finishFile = (source: string | (() => Promise<Uint8Array>)) => {
     const input = find("import-input");
     const bytes = typeof source === "string" ? Buffer.from(source) : source;
     input.files = [{ size: typeof bytes === "function" ? 1 : bytes.byteLength,
@@ -810,7 +814,7 @@ async function mountDatasetClient(
     detail: { mode: "move", from: { kind: "dataset", id: a.id }, to: { kind: "dataset" } } });
   await wait(() => !!entry(a.id), "initial dataset list");
   return { bench, a, b, readStored, elsewhere, removeElsewhere, wait, receipts, toasts, find, ready, saved, rows, cells, columns, check,
-    entry, open, move, file, words: readText, saving: () => saving };
+    entry, open, move, pickFile, file: (source: Parameters<typeof finishFile>[0]) => pickFile()(source), words: readText, saving: () => saving };
 }
 
 function typeValue(field: MiniElement, value: string) {
@@ -1422,10 +1426,12 @@ test("a queued CSV paste uses the text and restore choice at the press and keeps
 
 test("W2-18-DATASET-01/02: a file import finishes before the next press, respects placement invalidation, and replaces table cleanly despite external write", { timeout: 45_000 }, async t => {
   const csv = "名称,说明\n导入行,来自真实文件";
-  const read = holdPageRequest(t), response = holdPageRequest(t);
+  const read = holdPageRequest(t), response = holdPageRequest(t), opening = holdPageRequest(t);
+  let slowTable = "";
   const imports: string[] = [];
   const f = await mountDatasetClient(t, { intercept: async (url, init, next) => {
     const path = new URL(url, "http://localhost").pathname;
+    if (slowTable && path.endsWith("/" + slowTable + "/rows")) await opening.wait();
     if (init.method !== "POST" || !path.endsWith("/import-csv")) return next();
     imports.push(path);
     const result = await next();
@@ -1437,6 +1443,18 @@ test("W2-18-DATASET-01/02: a file import finishes before the next press, respect
   const values = () => f.readStored(f.a.id).rows.map(row => Object.values(row.cells));
   await f.open();
   let reads = 0;
+  slowTable = f.b.id;
+  const changing = f.open(f.b);
+  await wait(opening.waiting, "B is loading while A is editable");
+  const choose = f.pickFile();
+  opening.release();
+  await changing;
+  choose(async () => { reads++; return Buffer.from(csv); });
+  await f.open(f.a);
+  assert.deepEqual(f.readStored(f.b.id), f.b, "A's file cannot replace B");
+  assert.equal(reads, 0, "a file picked for A stays unread after switching");
+  assert.equal(imports.length, 0);
+  assert.deepEqual(f.readStored(f.a.id), f.a);
   f.file(async () => { reads++; return Buffer.from("82b182f182c982bf82cd", "hex"); });
   await wait(() => reads === 1 && ready(), "unknown encoding settles");
   assert.equal(find("note").textContent, f.words("dataset.import.encoding"));

@@ -261,11 +261,9 @@ function chooseImportFile(page: DatasetPage): void {
  * Importing a CSV file. It takes its turn after the commands pressed before it; `editorSeq` invalidates pending reads and results when
  * placement closes the editor, so a late answer never opens an editor the person has left.
  */
-async function importFile(page: DatasetPage, input: HTMLInputElement, file: File, id: string, options: Pick<CsvBody, "restore_export_quotes">): Promise<void> {
-  const { s } = page;
-  if (s.selected?.id !== id) return;
-  const seq = s.editorSeq;
-  const current = () => seq === s.editorSeq && page.scope.alive;
+async function importFile(page: DatasetPage, input: HTMLInputElement, file: File, id: string, seq: number, options: Pick<CsvBody, "restore_export_quotes">): Promise<void> {
+  const current = () => page.scope.alive && seq === page.s.editorSeq && page.s.selected?.id === id;
+  if (!current()) return;
   try {
     // JSON encoding only adds bytes, so a file already over the bound is refused before it is read into memory.
     assertTableSize(file.size);
@@ -535,11 +533,17 @@ export function installCommands(page: DatasetPage): void {
     page.renderTable(s.selected);
     page.queueSave();
   }, options);
-  el.importInput?.addEventListener("change", () => {
-    const file = el.importInput?.files?.[0], id = s.selected?.id;
-    if (file && id) {
-      const options = importOptions(page);
-      void page.work.inTurn(() => importFile(page, el.importInput!, file, id, options));
-    }
+  // Opening another table may finish while the system file picker is open, or while the import waits its turn.
+  const input = el.importInput;
+  let picking: { id: string; seq: number } | undefined;
+  input?.addEventListener("click", () => {
+    picking = s.selected ? { id: s.selected.id, seq: s.editorSeq } : undefined;
+  }, options);
+  input?.addEventListener("change", () => {
+    const target = picking, file = input.files?.[0];
+    picking = undefined;
+    if (!file || !target || target.seq !== s.editorSeq || s.selected?.id !== target.id) return;
+    const restore = importOptions(page);
+    void page.work.inTurn(() => importFile(page, input, file, target.id, target.seq, restore));
   }, options);
 }

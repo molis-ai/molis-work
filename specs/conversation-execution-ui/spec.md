@@ -24,7 +24,7 @@
 
 ### 与第 36A 批（逐屏打磨）的边界分工
 
-- **[第 36A 批](../post-anticorruption-roadmap/reference/batches/36a.md)（[逐屏打磨方案](../screen-polish/spec.md)）负责静态骨架与分区收折**：底栏第十三版（账户条、固定居中输入框、右侧卡叠）、对话栏与右侧信息栏分区、去掉「这一轮没用技能」提示（POLISH-19）、回复各处均渲染 Markdown（POLISH-20）、Coding 准备卡／材料卡与回合结束卡就绪后收成单行（POLISH-24）、Coding 正文列对齐输入框及底排收敛（POLISH-25、28）、全站散落曲线收进令牌（POLISH-33～37）。
+- **[第 36A 批](../post-anticorruption-roadmap/reference/batches/36a.md)（[逐屏打磨方案](../archive/screen-polish/spec.md)）负责静态骨架与分区收折**：底栏第十三版（账户条、固定居中输入框、右侧卡叠）、对话栏与右侧信息栏分区、去掉「这一轮没用技能」提示（POLISH-19）、回复各处均渲染 Markdown（POLISH-20）、Coding 准备卡／材料卡与回合结束卡就绪后收成单行（POLISH-24）、Coding 正文列对齐输入框及底排收敛（POLISH-25、28）、全站散落曲线收进令牌（POLISH-33～37）。
 - **本需求（第 91 批）在 `35-2 + 36A + 37-2` 落定的新壳层与卡片之上，专职解决动态执行与流式内核**：
   1. **流式动画与状态连续性**：消除网络突发块整句蹦字、新帧掐断旧帧 `.mw-fresh` 动画、首字跳过渐显、内联 Markdown 闭合二次重闪、流式代码块第 19 行反向折叠跳变、工具状态环重建导致旋转归零与文字横跳。
   2. **实时增量传输与热路径性能**：将插件运行实时流提升为平台公共能力；消除个人助理在正文增长时反复拉整份工作视图、跨插件重查对象与全量重算 30 轮 Markdown；消除 Coding 快照轮询的 `O(N²)` 重复解析与等待子代理期间界面静止；消除 Agent Host 每 delta 双倍 `structuredClone` 与 Prologue SDK 展示帧被主线程同步 `fsyncSync` 阻塞。

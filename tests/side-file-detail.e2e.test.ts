@@ -96,4 +96,24 @@ test("opening the same presentation in its own tool leaves a single readable det
   await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
   await shelf.click("[data-shelf-collapse]");
   await b.waitFor(`${width} === ${chosen}`);
+
+  // P1-21: a corrupted .pptx on page 1 falls back to HTTP 200 with the localized unreadable reason instead of HTTP 400, while page 2 still rejects with 400.
+  const broken = await b.evaluate<string>(`molisWorkRequest('/api/platform/shelf/items', { body: ${JSON.stringify({
+    filename: "corrupted.pptx",
+    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    bytes_base64: Buffer.from("not a valid pptx archive").toString("base64"),
+  })} }).then(({item}) => item.item_id)`);
+  await openSideTool(b, "files");
+  await b.waitFor(`document.querySelector('${row(broken)}')?.checkVisibility()`);
+  const brokenSource = await b.evaluate<string>(`document.querySelector('${row(broken)}').dataset.source`);
+  const page1Status = await b.evaluate<number>(
+    `fetch('/projects/${b.projectId}/api/side/files/content?source=' + encodeURIComponent(${JSON.stringify(brokenSource)}) + '&kind=shelf_item&id=' + encodeURIComponent(${JSON.stringify(broken)}) + '&page=1').then(r => r.status)`,
+  );
+  const page2Status = await b.evaluate<number>(
+    `fetch('/projects/${b.projectId}/api/side/files/content?source=' + encodeURIComponent(${JSON.stringify(brokenSource)}) + '&kind=shelf_item&id=' + encodeURIComponent(${JSON.stringify(broken)}) + '&page=2').then(r => r.status)`,
+  );
+  assert.equal(page1Status, 200, "corrupted pptx on page 1 returns HTTP 200 fallback reason");
+  assert.equal(page2Status, 400, "corrupted pptx on page > 1 still returns HTTP 400");
+  await b.click(row(broken));
+  await b.waitFor(`${preview}.checkVisibility() && !${preview}.querySelector('.side-files-problem') && ${preview}.querySelector('[data-side-files-body]')?.innerText.trim().length > 0`);
 });

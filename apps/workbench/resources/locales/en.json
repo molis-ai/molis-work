@@ -147,6 +147,7 @@
     "workbench.assistant-board.more": "{n} more running",
     "workbench.assistant-board.count": "{n} {state}",
     "workbench.assistant-board.seconds": "{n} s",
+    "workbench.assistant-board.fresh": "{count} new",
     "workbench.assistant-board.minutes": "{n} min",
     "workbench.assistant-board.hours": "{n} h",
     "workbench.assistant-board.offline": "Disconnected. Progress as of {time}.",
@@ -1180,10 +1181,26 @@
     "workbench.capability-library.system-letters--letter-card-send.description": "Send the email you just reviewed and approved on the platform’s email card, once.",
     "workbench.capability-library.system-sessions--sessions-control-stop.title": "Stop an external session",
     "workbench.capability-library.system-sessions--sessions-control-stop.description": "Stop the turn started here along with any commands it launched. Files already written remain intact.",
-    "workbench.capability-library.system-sessions--sessions-follow-read.title": "Find the task board for an external session",
-    "workbench.capability-library.system-sessions--sessions-follow-read.description": "See which conversation’s task board tracks this external session, or which one it would join.",
-    "workbench.capability-library.system-sessions--sessions-follow-set.title": "Follow an external session on a task board",
-    "workbench.capability-library.system-sessions--sessions-follow-set.description": "Add or remove the session from the task board of the project’s latest conversation. Shows title and progress only; grants no control access.",
+    "workbench.capability-library.system-sessions--sessions-board-read.title": "Find the task board for an external session",
+    "workbench.capability-library.system-sessions--sessions-board-read.description": "See which conversation’s task board tracks this external session, or which one it would join.",
+    "workbench.capability-library.system-sessions--sessions-board-set.title": "Put an external session on a task board",
+    "workbench.capability-library.system-sessions--sessions-board-set.description": "Add or remove the session from the task board of the project’s latest conversation. Shows title and progress only; grants no control access.",
+    "workbench.capability-library.system-sessions--sessions-project-subject-read.title": "See an external session’s name",
+    "workbench.capability-library.system-sessions--sessions-project-subject-read.description": "For naming a session as a source. Gives its name, tool and time, never what was said.",
+    "workbench.capability-library.system-sessions--sessions-overview.title": "See how much is new in external sessions",
+    "workbench.capability-library.system-sessions--sessions-overview.description": "Briefs use it to say how many of this project’s sessions have something new.",
+    "workbench.capability-library.system-sessions--sessions-follow-read.title": "See how external sessions are followed",
+    "workbench.capability-library.system-sessions--sessions-follow-read.description": "See whether this project’s sessions are followed, when they were last checked and how many there are.",
+    "workbench.capability-library.system-sessions--sessions-follow-set.title": "Turn following on or off",
+    "workbench.capability-library.system-sessions--sessions-follow-set.description": "Check this project’s sessions for new activity, new sessions included. It only looks, never replies, and uses no model.",
+    "workbench.capability-library.system-sessions--sessions-follow-running.title": "See whether following is on",
+    "workbench.capability-library.system-sessions--sessions-follow-running.description": "List this project’s following under Automatic, with when it last checked.",
+    "workbench.capability-library.system-sessions--sessions-follow-stop.title": "Stop following",
+    "workbench.capability-library.system-sessions--sessions-follow-stop.description": "Stop checking this project’s sessions for new activity.",
+    "workbench.capability-library.system-sessions--sessions-follow-skip.title": "Leave a session out",
+    "workbench.capability-library.system-sessions--sessions-follow-skip.description": "Stop checking this session for new activity, or start again.",
+    "workbench.capability-library.system-sessions--sessions-follow-seen.title": "Mark as seen",
+    "workbench.capability-library.system-sessions--sessions-follow-seen.description": "Remember how far you read. Only what comes later counts as new.",
     "workbench.capability-library.system-sessions--sessions-handoff-begin.title": "Hand over an external session",
     "workbench.capability-library.system-sessions--sessions-handoff-begin.description": "Save your handoff choices. If you opted to stop the source session first, the handoff waits until it has fully stopped before starting the receiver.",
     "workbench.capability-library.system-sessions--sessions-handoff-cancel.title": "Cancel a handoff",
@@ -1880,6 +1897,7 @@
     "workbench.memory-page.erase-which": "Select text to erase",
     "workbench.memory-page.erased": "Erased from this memory and its history",
     "workbench.memory-page.exceptions": "Memories with an expiration date",
+    "workbench.memory-page.erased-account-too": "A lesson made at night mentioned it too and was forgotten with it",
     "workbench.memory-page.find": "Find a memory",
     "workbench.memory-page.find-done": "Done",
     "workbench.memory-page.find-hint": "Type to search memories and your original words.",
@@ -2007,6 +2025,7 @@
     "workbench.memory-page.did-put-away": "Disabled “{text}”",
     "workbench.memory-page.did-put-back": "Re-enabled “{text}”",
     "workbench.memory-page.did-moved": "Changed scope for “{text}”",
+    "workbench.memory-page.did-accounted": "Turned one matter into a lesson: “{text}”",
     "workbench.memory-page.did-changed": "Modified “{text}”",
     "workbench.memory-page.did-gone": "No text is available for this change",
     "workbench.memory-page.did-undone": "Undone",
@@ -4850,6 +4869,9 @@
     "workbench.agent-memory-prompt.memory-extract.purpose": "When work ends, suggest lasting preferences, project agreements and lessons from your own words. Memory rules determine which suggestions are saved.",
     "workbench.agent-memory-prompt.memory-extract.title": "Extract memories from work",
     "workbench.agent-memory-prompt.memory-extract.used-by-1": "Memory",
+    "workbench.agent-memory-prompt.memory-matter.purpose": "At night, reread what you said in a conversation and write what took several rounds to sort out as one lesson: what was tried, what did not help and what did. Only what you said is written.",
+    "workbench.agent-memory-prompt.memory-matter.title": "Turn what took several rounds into one lesson",
+    "workbench.agent-memory-prompt.memory-matter.used-by-1": "Memory",
     "workbench.agent-memory-prompt.memory-tidy.purpose": "Periodically identify pairs of duplicate or conflicting memories within the same scope. You choose which to keep.",
     "workbench.agent-memory-prompt.memory-tidy.title": "Tidy memories: duplicates and conflicts",
     "workbench.agent-memory-prompt.memory-tidy.used-by-1": "Memory",
@@ -5009,7 +5031,13 @@
     "workbench.checks.change": "Edit",
     "workbench.checks.see-script": "See script",
     "workbench.checks.hide-script": "Hide script",
-    "workbench.checks.script-omitted": {"plural_arg": "count", "forms": {"one": "{count} more character is not shown. Open the file to read all of it.", "other": "{count} more characters are not shown. Open the file to read all of it."}},
+    "workbench.checks.script-omitted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more character is not shown. Open the file to read all of it.",
+        "other": "{count} more characters are not shown. Open the file to read all of it."
+      }
+    },
     "workbench.checks.loose": "Could not lock {files}, so the AI can still make changes there",
     "workbench.checks.whole": "{files} is a linked folder: the AI can't change anything in it, or it could swap the script",
     "workbench.checks.detail.only": "{steps}, only {matcher}",
@@ -8591,6 +8619,13 @@
     "workbench.home.add.none-found": "Nothing found",
     "workbench.home.add.unread": "Couldn’t load what your plugins offer.",
     "workbench.home.layout.block.going": "Conversations in progress",
+    "workbench.home.sessions-all": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "All {count} session",
+        "other": "All {count} sessions"
+      }
+    },
     "workbench.home.layout.adjust": "Customize home",
     "workbench.home.layout.title": "Customize home",
     "workbench.home.layout.block.lede": "Introduction",
@@ -10366,6 +10401,7 @@
     "workbench.periodic-tasks.project-deletions": "Finish pending project deletions",
     "workbench.periodic-tasks.project-schedules": "Put idle projects to sleep",
     "workbench.periodic-tasks.project-lines": "Save open projects’ work items for the project list",
+    "workbench.periodic-tasks.sessions-follow": "Check outside sessions for new activity",
     "workbench.settings-call-diagnostics.call-history-keeps-only-recent-calls-tidies-older": "Only recent calls are kept. Older entries are removed, and some actions aren’t logged.",
     "workbench.settings-call-diagnostics.calls-that-failed-calls-that-were-turned-away": "Calls that failed and calls that were turned away appear here; reads that worked are not recorded.",
     "workbench.settings-call-diagnostics.command": "Command",
@@ -16085,7 +16121,13 @@
     "workbench.sharing.reinstate-confirm": "{name} will regain lead access once they accept.",
     "workbench.sharing.reinstate-self": "You’ll regain project lead access.",
     "workbench.sharing.blank": "No plugins are preset. Start with a blank project and ask an administrator to configure plugins.",
-    "workbench.sharing.plugins": "The new project will use the team's {count} preset plugins.",
+    "workbench.sharing.plugins": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The new project will use the team's {count} preset plugin.",
+        "other": "The new project will use the team's {count} preset plugins."
+      }
+    },
     "workbench.sharing.private": "Private AI summary",
     "workbench.sharing.cost": "Selected material goes to the team model and uses team credits. Only you can see the answer.",
     "workbench.sharing.question": "For example, summarize decisions and next steps",
@@ -16205,13 +16247,58 @@
     "workbench.sessions.control.away-note": "This session is open elsewhere. Stop or continue it there.",
     "workbench.sessions.control.stopped-note": "Stopped. Earlier file changes weren’t undone.",
     "workbench.sessions.control.read-only-note": "Replying to {tool} from here isn’t supported yet. Continue in the original tool.",
-    "workbench.sessions.follow.start": "Follow on the task board",
-    "workbench.sessions.follow.stop": "Stop following",
-    "workbench.sessions.follow.place": "“{title}”",
-    "workbench.sessions.follow.unfiled": "Assign this session to a project first",
-    "workbench.sessions.follow.no-conversation": "This project has no conversation where you can follow this session.",
-    "workbench.sessions.follow.started": "Added to the task board in “{title}”. Only the title and progress are shown.",
-    "workbench.sessions.follow.stopped": "No longer following",
+    "workbench.sessions.board.start": "Put on the task board",
+    "workbench.sessions.board.stop": "Take off the task board",
+    "workbench.sessions.board.place": "“{title}”",
+    "workbench.sessions.board.unfiled": "Assign this session to a project first",
+    "workbench.sessions.board.no-conversation": "This project has no conversation to put it on.",
+    "workbench.sessions.board.started": "On the task board of “{title}”. Only the title and progress are shown.",
+    "workbench.sessions.board.stopped": "Taken off the task board",
+    "workbench.sessions.follow.offer": "Let Molis check for new activity.",
+    "workbench.sessions.follow.offer-note": "It only looks. It never replies or starts anything. New sessions in this project count too.",
+    "workbench.sessions.follow.turn-on": "Turn on following",
+    "workbench.sessions.follow.turn-on-again": "Turn on",
+    "workbench.sessions.follow.name": "Following",
+    "workbench.sessions.follow.name-note": "Outside sessions in this project, new ones included.",
+    "workbench.sessions.follow.count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} session",
+        "other": "{count} sessions"
+      }
+    },
+    "workbench.sessions.follow.just-you": "just for you",
+    "workbench.sessions.follow.checked": "Checked {time}",
+    "workbench.sessions.follow.checking": "Checking",
+    "workbench.sessions.follow.off": "Following is off",
+    "workbench.sessions.follow.off-at": "Following is off. Last checked {time}",
+    "workbench.sessions.follow.ai": "Let this project’s AI use them",
+    "workbench.sessions.follow.ai-note": "For briefs and tasks. What it uses goes to the model service you chose.",
+    "workbench.sessions.follow.unfiled": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more isn’t filed under a project, so it’s not followed.",
+        "other": "{count} more aren’t filed under a project, so they’re not followed."
+      }
+    },
+    "workbench.sessions.follow.file-them": "File them",
+    "workbench.sessions.follow.new": "{count} new",
+    "workbench.sessions.follow.skipped": "Not followed",
+    "workbench.sessions.follow.running": "Running",
+    "workbench.sessions.follow.skip": "Don’t follow this one",
+    "workbench.sessions.follow.unskip": "Follow this one again",
+    "workbench.sessions.follow.left-off": "You left off here",
+    "workbench.sessions.follow.lost": "Part of the record from before {time} is gone, so the count of new messages may be short.",
+    "workbench.sessions.follow.stopped-at": "Stops at {time}. The rest carries on.",
+    "workbench.sessions.follow.runs": "Check outside sessions for new activity",
+    "workbench.sessions.follow.summary": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} session has something new, {messages} in all",
+        "other": "{count} sessions have something new, {messages} in all"
+      }
+    },
+    "workbench.sessions.follow.summary-none": "Nothing new",
     "workbench.sessions.handoff.start": "Hand off",
     "workbench.sessions.handoff.title": "Handoff",
     "workbench.sessions.handoff.handed": "Handed off to {to}",
@@ -16267,7 +16354,7 @@
     "workbench.sessions.error.control-needs-login": "This tool isn’t signed in. Sign in from a terminal, then try again.",
     "workbench.sessions.error.control-tool-failed": "The tool stopped partway and didn’t finish this turn. Content already written is preserved.",
     "workbench.sessions.error.control-changed": "This session just updated. Check its current status and try again.",
-    "workbench.sessions.error.follow-unavailable": "This project has no conversation where you can follow this session.",
+    "workbench.sessions.error.board-unavailable": "This project has no conversation to put it on.",
     "workbench.sessions.error.handoff-original-open": "The original session is running again. Stop it before handing off.",
     "workbench.sessions.error.control-away": "This session is open elsewhere. Continue there, or close it there first.",
     "workbench.sessions.error.control-unsupported": "Sending messages to or stopping this tool from here isn’t supported yet.",
@@ -16467,6 +16554,7 @@
     "workbench.agent-host.wait.file-old": "{path} predates the turn that registered the wait and doesn’t count as a result.",
     "workbench.agent-host.wait.file-satisfied": "Found {path}. Only its existence is confirmed; the contents and generation result are unverified.",
     "workbench.agent-host.wait.file-satisfied-marker": "Found {path} and completion marker {marker}. The file contents and generation result are unverified.",
+    "workbench.agent-host.wait.external-session": "An outside session",
     "workbench.agent-host.wait.session-reply": "Reply from session “{title}”",
     "workbench.agent-host.wait.started-without-waiting": "Started this turn without waiting",
     "workbench.agent-host.wait.step": "Step “{title}”",
@@ -16494,6 +16582,7 @@
     "workbench.memory.applies.until": "until {date}",
     "workbench.memory.applies.everywhere": "All spaces",
     "workbench.memory.applies.personal-space": "Only in My Workbench",
+    "workbench.memory.change.accounted": "From what you said over several rounds, each paragraph checked against your own words",
     "workbench.memory.change.assistant-disabled": "Paused by the Assistant at your request; you can undo it",
     "workbench.memory.change.cleared": {
       "plural_arg": "count",
@@ -16504,6 +16593,7 @@
     },
     "workbench.memory.change.erased": "Erased the selected passage and cleared the original memory and its history",
     "workbench.memory.change.promoted": "Saved from your statement and verified against your original words",
+    "workbench.memory.change.quote-forgotten": "You forgot a message it quoted. The text is as you changed it and may still mention it",
     "workbench.memory.change.reason-basis": "Basis: {why}",
     "workbench.memory.change.reason-said": "You said: “{said}”",
     "workbench.memory.change.renewed": "Renewed until {expiry}",
@@ -17912,6 +18002,15 @@
     "workbench.kit.no-assignments": "No roles or scenes use this skill yet.",
     "workbench.kit.discard-prompt": "Leaving will discard your changes to this prompt.",
     "workbench.kit.all": "All",
-    "workbench.settings-help.scenes.scope": "You can choose skills for this space or restore the global selection. Adding a skill grants no tool permissions."
+    "workbench.settings-help.scenes.scope": "You can choose skills for this space or restore the global selection. Adding a skill grants no tool permissions.",
+    "workbench.side-panel-files.page-unavailable": "This page is no longer available",
+    "workbench.memory-page.naming-empty": "No naming habits yet. You can just tell the Assistant, for example “Name conversations Topic | point from now on”.",
+    "workbench.memory-page.always-usage-notice": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} memory is set to “Use every time”. Sending all of them with every turn can increase model usage.",
+        "other": "{count} memories are set to “Use every time”. Sending all of them with every turn can increase model usage."
+      }
+    }
   }
 }

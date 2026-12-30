@@ -11,6 +11,7 @@ import { readChangeContent } from "./change-content.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import { changeView, isMergedAway, memoryActor, mergedInto, toEntryMeta } from "./facts.js";
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
+import { noteAccountUndone } from "./matters.js";
 import { createMemoryEdits, createMemoryErase } from "./mutations.js";
 import { editUndo, type MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
 import { assertManagedMemorySession } from "./policy.js";
@@ -242,6 +243,7 @@ async function undoMemoryChange(
   const finish = (removing = false): MemoryChangeRecord => {
     const current = ports.ledger.change(changeId) ?? record;
     const undone: MemoryChangeRecord = { ...(removing ? withoutContent(current) : current), state: "undone", undone_by: memoryActor(holder), undoable: false };
+    if (record.account && record.memory_id) noteAccountUndone(ports.ledger, record.actor_id, record.memory_id);
     ports.ledger.saveChange(undone);
     return undone;
   };
@@ -310,9 +312,9 @@ export function createMemoryChanges(ports: MemoryWritesPorts) {
   const erases = createMemoryErase({ backend: ports.backend, ledger: ports.ledger, operations: ports.operations, scopes: ports.scopes,
     preferences: ports.preferences, bindTarget: ports.bindChangeTarget,
     purge: (caller, target, version) => purgeMemory(ports, caller, target, version), replaced: (actorId, was, now) => { ports.conversations.replaced(actorId, was, now); ports.ledger.replaceInNames(actorId, was, now); },
-    record: (caller, target, original) => ports.recordChange(caller, { spaces: target?.meta.spaces ?? lastSpaces(ports, original.entry.memory_id), by: memoryActor(caller), rule: null, undo: null,
+    record: (caller, target, original, forgotten) => ports.recordChange(caller, { spaces: target?.meta.spaces ?? lastSpaces(ports, original.entry.memory_id), by: memoryActor(caller), rule: null, undo: null,
       ...(target ? { kind: "edited" as const, memory_kind: target.meta.kind, character_id: target.meta.character_id, expires_at: target.meta.expires_at, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
-        reason: tryUiText("workbench.memory.change.erased") ?? "Removed a sensitive part; the original memory and its history were cleared" }
+        reason: forgotten ? tryUiText("workbench.memory.change.quote-forgotten") ?? "You forgot a message it quoted. The text is as you changed it and may still mention it" : tryUiText("workbench.memory.change.erased") ?? "Removed a sensitive part; the original memory and its history were cleared" }
         : { kind: "removed" as const, memory_id: original.entry.memory_id, text: "", reason: null }) }) });
   const helpers: ChangeHelpers = { edits, erases };
   return {
@@ -321,6 +323,7 @@ export function createMemoryChanges(ports: MemoryWritesPorts) {
     change: (caller: MemoryCaller, request: MemoryChangeRequest, undoing: boolean | "classification" = false) =>
       applyMemoryChange(ports, helpers, caller, request, undoing),
     eraseAgain: erases.again,
+    eraseMessages: erases.without,
     undo: (caller: MemoryCaller, changeId: string) => undoMemoryChange(ports, helpers, caller, changeId),
   };
 }

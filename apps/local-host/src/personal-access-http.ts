@@ -11,6 +11,7 @@ import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { clientSubjectKey, settingsPerson } from "./mcp-action-client.js";
 import { mcpErrors } from "./mcp-authority.js";
 import type { PersonalAccessRequest } from "./personal-space.js";
+import { visibleProjects } from "./team-project-scope.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
@@ -299,7 +300,7 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
     const service = host.permissions?.service;
     const home = serverOptions.homeDirectory;
     if (!service || !home) throw new ActionError("actions.service_unavailable", "personal cross-space settings are unavailable", { text_key: "common.error.unavailable" });
-    const partitions = await context.composition.withCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
+    const partitions = await context.composition.withCatalog({ homeDirectory: home }, catalog => visibleProjects(catalog.homeDirectory, catalog.listPartitions()));
     if (request.method === "GET") {
       const state = await readPersonalCrossSpaceSettings(service, partitions);
       control.assertCurrent();

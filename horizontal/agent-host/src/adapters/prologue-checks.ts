@@ -56,8 +56,6 @@ interface Held {
   readonly loosened_by?: readonly string[];
   /** The person pressed a button for this very run: it need not be on. */
   readonly asked?: true;
-  /** The person turned the checks on for what is already changed: that press answers for it, for as long as it stays on. */
-  readonly pressed?: true;
   /** Started beside the round's own steps, by nothing the round has authority for. */
   readonly apart?: true;
   /** Ends this run when the person stops it or leaves the page they started it from. */
@@ -166,7 +164,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   const factsOf = (held: Pick<Held, "id" | "place" | "check">, more: Readonly<Record<string, unknown>>) => ({
     session_id: held.place.session, cwd: held.place.folder, hook_event_name: EVENT[held.check.when], permission_mode: "default", ...more, molis: { [MARK]: held.id, check: held.check.display_name } });
 
-  const hold = (place: Place, check: AgentCheck, more: Pick<Held, "files"> & Partial<Pick<Held, "call_id" | "batch" | "loosened_by" | "asked" | "pressed" | "apart" | "signal">>): Held =>
+  const hold = (place: Place, check: AgentCheck, more: Pick<Held, "files"> & Partial<Pick<Held, "call_id" | "batch" | "loosened_by" | "asked" | "apart" | "signal">>): Held =>
     ({ id: randomUUID(), place, check, at: new Date().toISOString(), ...more });
 
   /** Written once when it starts and once when it is over; a check nobody has started yet is not on the record. */
@@ -456,18 +454,19 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     try {
       // One beside the round has its own end: the round may be over before it is. Only where each run is asked does it need the round, whose card asks.
       const unasked = deps.sandboxed() && !place.each;
-      const live = !held.pressed && !(held.apart && unasked) && place.run !== undefined && state.activeRuns.get(place.run)?.live() === true;
-      const mutator = runtime.createMutator({ rootRef: root, mode: "build", ...(live ? { sessionId: place.session, runId: () => place.run } : {}) });
-      const plan = mutator.prepareCommand({ ...commandOf(held, facts, file), operationKey: `molis-check:${held.id}` });
-      const { signal } = held, ended = () => { void stop(held, "cancelled"); void mutator.cancelCommand(plan.commandId).catch(() => undefined); };
+      const live = !(held.apart && unasked) && place.run !== undefined && state.activeRuns.get(place.run)?.live() === true;
+      const { signal } = held;
       // It may have been stopped while the folder was still being read for this one.
       if (signal?.aborted || !held.apart && place.run && rounds.get(place.run)?.stopping) held.stopped ??= "cancelled";
-      signal?.addEventListener("abort", ended, { once: true });
-      // With no live round there is no card. The person's own press, or the allow they gave by turning it on inside a working sandbox, is the answer.
+      // With no live round there is no card: only a working sandbox without per-change review can answer from the standing toggle (S-42, D-28).
       // Beside a live round there is: only that it is still on and the round still going is asked again here.
-      const answered = held.pressed === true || unasked;
-      const allowed = () => !held.stopped && (held.asked === true || (live ? state.activeRuns.get(place.run!)?.live() === true : answered) && isOn(place, held.check.check_id));
-      const assertAllowed = () => { if (!allowed()) { held.stopped ??= live || answered ? "turned-off" : deps.sandboxed() ? "nobody-to-ask" : "no-sandbox"; throw new Error("The check may not run now"); } };
+      const allowed = () => !held.stopped && (held.asked === true || (live ? state.activeRuns.get(place.run!)?.live() === true : unasked) && isOn(place, held.check.check_id));
+      const assertAllowed = () => { if (!allowed()) { held.stopped ??= live || unasked ? "turned-off" : deps.sandboxed() ? "nobody-to-ask" : "no-sandbox"; throw new Error("The check may not run now"); } };
+      if (!live || held.apart) assertAllowed();
+      const mutator = runtime.createMutator({ rootRef: root, mode: "build", ...(live ? { sessionId: place.session, runId: () => place.run } : {}) });
+      const plan = mutator.prepareCommand({ ...commandOf(held, facts, file), operationKey: `molis-check:${held.id}` });
+      const ended = () => { void stop(held, "cancelled"); void mutator.cancelCommand(plan.commandId).catch(() => undefined); };
+      signal?.addEventListener("abort", ended, { once: true });
       const go = async () => mutator.runCommand(plan, await runtime.readClock(), { awaitApproval: async effect => {
         const pending = effect.pending;
         if (!pending) throw new Error("A check's command waits for nobody");
@@ -577,7 +576,13 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     const checks = (await checksOf(place)).on(when).filter(fits);
     if (!checks.length) return;
     // At a root of its own, for a round whose role only reads was given one nothing may be started at.
-    await atOwnRoot(place, async root => { for (const check of checks) { if (closed) return; if (isOn(place, check.check_id)) await runAlone(hold(place, check, { files: [], apart: true }), root, facts); } });
+    await atOwnRoot(place, async root => {
+      for (const check of checks) {
+        // Asked before each: the folder may be taken back from the project while an earlier one runs.
+        if (closed || ports?.workspaceAt && await ports.workspaceAt(place.project, place.folder).catch(() => undefined) !== place.workspace) return;
+        if (isOn(place, check.check_id)) await runAlone(hold(place, check, { files: [], apart: true }), root, facts);
+      }
+    });
   };
   /** The folders of live rounds, and every folder the person keeps checks of with what each project keeps there: what may not change is asked for in one tick. */
   const guards = new Map<string, Place>();
@@ -774,8 +779,9 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       return atOwnRoot(at, root => runAlone(hold(at, check, { files: looked, asked: true, ...(signal ? { signal } : {}) }), root, facts, check.pace === "file" ? file : undefined));
     },
     /**
-     * What a finished round changed, looked at by the checks the person just turned on. Written to that round. Their press answers for these and no
-     * others: one of their own that is asked each time, or that they refused, is not run by it. A second ask waits for the first.
+     * What a finished round changed, looked at by the checks the person just turned on. Written to that round. Without a working sandbox or where
+     * each change asks the person, no process is auto-approved silently: each records `not-run` (`no-sandbox` / `nobody-to-ask`, S-42, D-28).
+     * A second ask waits for the first.
      */
     async catchUp(session: string, run: string, files: readonly string[], turnedOn: readonly string[]): Promise<void> {
       let ids = turnedOn;
@@ -792,7 +798,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
               // Asked before each: the folder may be taken back from the project while an earlier one runs.
               if (closed || !await placeOf(session, run)) return;
               const file = check.pace === "file" ? some[0] : undefined;
-              await runAlone(hold(place, check, { files: some, pressed: true, ...loosened(check, manifests) }), root, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: some.map(one => join(place.folder, one)) }, file);
+              await runAlone(hold(place, check, { files: some, ...loosened(check, manifests) }), root, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: some.map(one => join(place.folder, one)) }, file);
             }
           }
         });

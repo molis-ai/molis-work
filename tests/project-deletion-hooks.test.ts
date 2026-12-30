@@ -10,6 +10,8 @@ import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { HOME_DATABASE_TABLES, ProjectDeletedHooks, WORK_RECORDS_PRIORITY, closeHomeEvaluation, createHostObservation, createMolisWorkLocalHost, evaluationForHome, homeProjectOwners, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { projectDeletedRegistrar } from "../apps/local-host/dist/project-deleted-hooks.js";
+import { AGENT_DEFINITIONS_HOME_TABLES } from "../apps/local-host/dist/home-plugin-store.js";
+import { skillCases } from "../apps/local-host/dist/agent-definitions/skill-settings.js";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
 import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
@@ -369,6 +371,42 @@ test("deleting a project clears the names given there by the person's habits and
   });
 });
 
+test("SLIM-05 P1-18 deleting a project cleans all 5 skill tables for that project while preserving home and other projects", async t => {
+  await withHome(async ({ home, catalog, gone, kept }) => {
+    t.after(() => releaseHeldHomeSqlite(home));
+    const at = "2026-12-29T00:00:00.000Z";
+    const scopes = ["home", gone, kept] as const;
+    withHomeTransaction(home, AGENT_DEFINITIONS_HOME_TABLES, db => {
+      for (const scope of scopes) {
+        db.prepare("INSERT INTO skill_scene_bindings(scope_ref, scene, skills) VALUES (?, 'assistant', '[]')").run(scope);
+        db.prepare("INSERT INTO skill_settings(scope_ref, install_id, skill_id, state, enabled_at, enabled_by, updated_at, actor_id) VALUES (?, 'inst-1', 'sk-1', 'auto', ?, 'test-user', ?, 'test-user')")
+          .run(scope, at, at);
+        db.prepare("INSERT INTO skill_uses(install_id, skill_id, name, ref, scope_ref, caller, run_ref, at) VALUES ('inst-1', 'sk-1', 'Skill', '{}', ?, 'assistant', 'run-1', ?)")
+          .run(scope, at);
+        db.prepare("INSERT INTO skill_lineage(scope_ref, skill_id, source, replacements, updated_at) VALUES (?, 'sk-1', '{}', '[]', ?)").run(scope, at);
+        db.prepare("INSERT INTO skill_cases(case_id, owner_ref, title, task, material, expected, created_at) VALUES (?, ?, 'Case', 'Task', NULL, 'Expected', ?)")
+          .run(`case-${scope}`, skillCases(scope, "sk-1"), at);
+      }
+    });
+
+    const { deletion: receipt } = await catalog.deleteProject(deletion(gone));
+    assert.equal(receipt.owner_steps.find(step => step.owner_id === "skill-settings")?.state, "complete");
+
+    const counts = withHomeDatabase(home, AGENT_DEFINITIONS_HOME_TABLES, ({ reader }) => ({
+      scene: Object.fromEntries(scopes.map(s => [s, Number((reader.prepare("SELECT count(*) AS n FROM skill_scene_bindings WHERE scope_ref = ?").get(s) as { n: number }).n)])),
+      settings: Object.fromEntries(scopes.map(s => [s, Number((reader.prepare("SELECT count(*) AS n FROM skill_settings WHERE scope_ref = ?").get(s) as { n: number }).n)])),
+      uses: Object.fromEntries(scopes.map(s => [s, Number((reader.prepare("SELECT count(*) AS n FROM skill_uses WHERE scope_ref = ?").get(s) as { n: number }).n)])),
+      lineage: Object.fromEntries(scopes.map(s => [s, Number((reader.prepare("SELECT count(*) AS n FROM skill_lineage WHERE scope_ref = ?").get(s) as { n: number }).n)])),
+      cases: Object.fromEntries(scopes.map(s => [s, Number((reader.prepare("SELECT count(*) AS n FROM skill_cases WHERE owner_ref = ?").get(skillCases(s, "sk-1")) as { n: number }).n)])),
+    }));
+    for (const [name, byScope] of Object.entries(counts)) {
+      assert.equal(byScope[gone], 0, `${name}: deleted project rows must be removed`);
+      assert.equal(byScope[kept], 1, `${name}: surviving project rows must remain`);
+      assert.equal(byScope.home, 1, `${name}: home rows must never be deleted`);
+    }
+  });
+});
+
 test("SLIM-05 every table registered in a Home block with a project column has its owner forget a deleted project, under a step id no other step uses", async () => {
   await withHome(async ({ home }) => {
     const projectColumn = (tables: HomeTables) => {
@@ -376,7 +414,7 @@ test("SLIM-05 every table registered in a Home block with a project column has i
       try {
         db.exec(tables.schema);
         const names = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(row => row.name);
-        return names.filter(name => (db.prepare(`PRAGMA table_info(${name})`).all() as { name: string }[]).some(column => column.name === "project_id"));
+        return names.filter(name => (db.prepare(`PRAGMA table_info(${name})`).all() as { name: string }[]).some(column => column.name === "project_id" || column.name === "scope_ref" || column.name === "owner_ref"));
       } finally { db.close(); }
     };
     for (const tables of HOME_DATABASE_TABLES) {

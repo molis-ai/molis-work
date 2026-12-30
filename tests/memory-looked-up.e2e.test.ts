@@ -13,6 +13,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 const EVIDENCE = process.env.MOLIS_TURN_SHOTS, NOTICES = "system.assistant/conversation/notices";
 const WORDS = ["通知先写时间和地点，不然总有人问。", "对外的通知发出前先给赵敏看一遍。\n\n上次没给她看，时间写错了，补发了一次。"];
 const flat = (selector: string) => `(document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g," ").trim() ?? null)`;
+const coverSettled = (selector: string) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && el.getAttribute("data-cover-settled") === [b.left, b.top, b.width, b.height].map(Math.round).join(","); })()`;
 async function shot(take: () => Promise<{ data: string }>, name: string) {
   if (!EVIDENCE) return;
   await mkdir(EVIDENCE, { recursive: true });
@@ -98,9 +99,13 @@ test("Coding's line says the same, and which ones they are is named right there 
   await page.click(`${SLOT} summary`);
   await page.wait(`document.querySelector('${SLOT}[open] [data-memory-looked-act="skip"]')?.checkVisibility()`, { timeoutMs: 10_000 });
   await shot(take, "coding-one");
-  await page.viewport(390, 844); await new Promise(resolve => setTimeout(resolve, 600)); await shot(take, "coding-one-390"); await page.viewport(1440, 900);
+  const wideWidth = await page.evaluate<number>(`document.querySelector("[data-host-memory-slot]").getBoundingClientRect().width`);
+  await page.viewport(390, 844);
+  await page.wait(`window.innerWidth === 390 && document.querySelector("[data-host-memory-slot]").getBoundingClientRect().right <= 391 && ${coverSettled(`${SLOT}[open] .memory-noted`)}`, { timeoutMs: 5_000 });
+  await shot(take, "coding-one-390");
+  await page.viewport(1440, 900);
   // Kept out of this conversation by a real press on the platform's own button, over the page.
-  await new Promise(resolve => setTimeout(resolve, 900));
+  await page.wait(`window.innerWidth === 1440 && Math.abs(document.querySelector("[data-host-memory-slot]").getBoundingClientRect().width - ${wideWidth}) <= 2 && ${coverSettled(`${SLOT}[open] .memory-noted`)}`, { timeoutMs: 5_000 });
   await page.click(`${SLOT}[open] [data-memory-looked-act="skip"]`);
   await page.wait(`document.querySelector('${SLOT}[open] [data-memory-looked-act="skip"]')?.getAttribute("aria-pressed") === "true"`, { timeoutMs: 10_000 });
   await shot(take, "coding-skip");

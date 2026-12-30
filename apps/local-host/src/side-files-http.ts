@@ -217,7 +217,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
         subject: context.subject, title: context.title, revision: context.revision, media_type: "text/plain",
         encoding: "utf8", data: context.content, truncated: context.truncated, page: context.slide,
       }, page);
-      if (!file?.page || file.subject.kind !== kind || file.subject.id !== id) throw missingPreview();
+      if (!file || file.subject.kind !== kind || file.subject.id !== id || (page > 1 && !file.page)) throw missingPreview();
       json(200, { content: file, via: "reader" });
       return true;
     }

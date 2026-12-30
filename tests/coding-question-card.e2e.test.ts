@@ -279,8 +279,11 @@ test("AC-10-1, AC-10-2, AC-10-7: Coding's card fits 1440, 1024 and 390 px, reads
   const width = async (pixels: number) => {
     const touch = pixels === 390;
     await command("Emulation.setDeviceMetricsOverride", { width: pixels, height: touch ? 844 : 900, deviceScaleFactor: 1, mobile: touch }, sessionId);
-    await command("Emulation.setTouchEmulationEnabled", { enabled: touch }, sessionId);
-    assert.equal(await evaluate("matchMedia('(pointer: coarse)').matches"), touch, `input mode in the Coding frame at ${pixels}px`);
+    // The cross-origin plugin frame has its own DevTools session and pointer media queries.
+    const pointer = { enabled: touch, maxTouchPoints: 1 };
+    await command("Emulation.setTouchEmulationEnabled", pointer, sessionId);
+    await opened.frameCommand("Emulation.setTouchEmulationEnabled", pointer);
+    await waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
     await evaluate(`new Promise(resolve => { document.querySelector(${JSON.stringify(card)}).scrollIntoView({ block: 'center' }); requestAnimationFrame(() => requestAnimationFrame(resolve)); })`);
     await settle();
   };

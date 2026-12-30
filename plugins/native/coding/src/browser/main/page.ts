@@ -153,6 +153,8 @@ export interface State {
   read: { readonly id: string; readonly title: string; readonly version: string } | null;
   /** What the approvals on show were last asked for (run-block.ts). */
   reviewsOf: string;
+  /** The round whose card about the folder's checks has been answered, or had nothing to ask. */
+  checksAnswered?: string;
   runtimeId: string | null;
   runtimeSessionId: string | null;
   selectionTask: Promise<unknown> | undefined;
@@ -179,6 +181,7 @@ export interface WorktreeChoice { readonly worktree_id: string; readonly canonic
 export interface Refs {
   drawHome: () => void;
   changeReview: ChangesetClient;
+  refreshFileChecks: (runs: readonly RunView[]) => void;
   codeSource: ReturnType<typeof createCodingCodePaint>["source"];
   commandsUi: CommandsClient;
   /** The platform's composer (unified-input-voice K4), mounted again for each session on show with that session's draft. */

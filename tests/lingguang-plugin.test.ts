@@ -24,7 +24,7 @@ import {
 } from "./workbench-renderer-fixture.js";
 
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
-import type { LingguangSpark, LingguangSparkSummary } from "@molis-ai/molis-work-plugin-lingguang/contract";
+import type { LingguangSpark, LingguangSparkDetail, LingguangSparkSummary } from "@molis-ai/molis-work-plugin-lingguang/contract";
 import type { LingguangConversationState } from "@molis-ai/molis-work-plugin-lingguang";
 import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
@@ -184,12 +184,21 @@ test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存�
   const { spark } = await f.http<{ spark: LingguangSpark }>("", { title: "种子", body: "从这一句往下聊" });
   const updated = await f.http<{ spark: LingguangSpark }>(`/${spark.id}`, { title: "种子", body: "改过的正文" });
   assert.equal(updated.spark.body, "改过的正文");
+  const read = () => f.http<LingguangSparkDetail>(`/${spark.id}`);
+  const other = await f.http<LingguangSparkDetail>("", { title: "一起讨论的想法" });
+  await f.http("/conversations", { spark_ids: [spark.id, other.spark.id] });
+  assert.equal((await read()).discussion, undefined, "opening the idea neither starts a conversation nor brings in a group discussion");
+  assert.equal((await read()).discussion, undefined, "a second read still has no conversation");
   const opened = await f.http<LingguangConversationState>("/conversations", { spark_ids: [spark.id] });
+  assert.deepEqual((await read()).discussion, { id: opened.conversation.id, count: 0 });
   assert.equal(opened.sparks[0]?.body, "改过的正文");
   const replied = await f.http<LingguangConversationState>(`/conversations/${opened.conversation.id}/messages`, { body: "明天试试" });
   assert.deepEqual(replied.messages.map(row => [row.role, row.body]), [["user", "明天试试"], ["assistant", "可以先记录明天窗边光线的变化。"]]);
   const reopened = openLingguangStore(f.home, f.project.project_id);
-  try { assert.deepEqual(reopened.openConversation([spark.id]).messages, replied.messages); } finally { reopened.close(); }
+  try {
+    assert.deepEqual(reopened.openConversation([spark.id]).messages, replied.messages);
+    assert.deepEqual((await read()).discussion, { id: opened.conversation.id, count: 2 });
+  } finally { reopened.close(); }
 });
 
 // Run the shipped page against one Host port and one document per instance. The fixture supplies no location.

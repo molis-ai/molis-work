@@ -61,6 +61,11 @@ export interface ScopeCommandsPorts {
   countPending(caller: MemoryCaller, spaces: MemorySpaces | undefined): Promise<number>;
 }
 
+/** `cards`: by their whole ids. `object_kind`: what is being named, for a memory kept for such things alone. */
+export interface MemoryHabitsRequest { readonly cards: readonly string[]; readonly object_kind: string }
+/** `reader`: with the spaces they were read from, to ask again whether they may still be given. */
+export interface MemoryHabitsFound { readonly reader: MemoryCaller; readonly habits: readonly { readonly memory_id: string; readonly text: string }[] }
+
 export interface MemoryScopeCommandsApi {
   /** The spaces this caller reads: what its Run was bound to, or what the rule allows now. */
   boundSpaces(caller: MemoryCaller): string[];
@@ -81,6 +86,8 @@ export interface MemoryScopeCommandsApi {
   recall(caller: MemoryCaller, request?: MemoryRecallRequest, options?: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" }): Promise<MemoryRecallResponse>;
   /** `unread`: told why what is kept could not be read, and the round starts without the cards (`MemoryRunRecipe.unread`). Without it, that is thrown. */
   forRun(caller: MemoryCaller, request: MemoryRunRequest, unread?: (error: unknown) => void): Promise<MemoryRunRecipe>;
+  /** What the person said of how they like things, on these cards, for a call that goes by them: whole, the latest changed first, as many as fit. */
+  habits(caller: MemoryCaller, request: MemoryHabitsRequest): Promise<MemoryHabitsFound>;
   changes(caller: MemoryCaller, filter?: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number }): Promise<MemoryChange[]>;
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse>;
   page(caller: MemoryCaller, request?: MemoryPageRequest): Promise<MemoryPageResponse>;
@@ -282,6 +289,22 @@ async function openingOf(ctx: ScopeReadContext, caller: MemoryCaller, recipe: Me
   return { pinned: [...[...always].map(memory_id => ({ ...place!, memory_id, always: true as const })), ...opened.filter(id => there.has(id) && !always.has(id)).map(memory_id => ({ ...place!, memory_id }))], ...(readable.length ? { directory } : {}) };
 }
 
+/** Short, as what is found by them is: whole sentences, 600 characters in all. */
+const HABITS_CHARS = 600;
+const HABIT_KINDS: readonly string[] = ["preference", "convention"];
+async function habitsOn(ctx: ScopeReadContext, given: MemoryCaller, { cards, object_kind }: MemoryHabitsRequest): Promise<MemoryHabitsFound> {
+  // Only from where the person lets memories come up by themselves: nobody asked for these.
+  const spaces = bindableSpaces(given, ctx.rule, true), caller = { ...given, spaces }, now = ctx.ports.now();
+  if (!spaces.length) return { reader: caller, habits: [] };
+  const on = ctx.ports.cards.of(caller), out = skippedHere(ctx.ports, caller), about = { object_kind, ...(caller.plugin_id ? { plugin_id: caller.plugin_id } : {}) };
+  const found = (await refusedAsNothing(ctx.located({ ...caller, facts: situationFacts(caller, about) }))).filter(({ entry, meta }) => meta.state === "active" && !isExpired(meta, now) && HABIT_KINDS.includes(meta.kind)
+    && !out.has(entry.memory_id) && applies(meta.applies, about, now) && on(entry.memory_id).some(id => cards.includes(id)));
+  const holds = holding(ctx.ports.ledger.pairs(caller.actor_id), found);
+  let left = HABITS_CHARS;
+  return { reader: caller, habits: found.filter(({ entry }) => holds.has(entry.memory_id)).sort((a, b) => compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id))
+    .flatMap(({ entry: { memory_id, text } }) => text.length > left ? [] : (left -= text.length, [{ memory_id, text }])) };
+}
+
 async function readScopedChanges(ctx: ScopeReadContext, caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> {
   const { ports } = ctx;
   const wanted = caller.person ? viewedSpaces(caller, filter.spaces) : ctx.boundSpaces(caller).filter(space => !filter.spaces || filter.spaces.includes(space));
@@ -425,6 +448,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         unread(error); return { unread: true as const };
       }) };
     },
+    habits: (caller, request) => habitsOn(readCtx, caller, request),
     changes: (caller, filter) => readScopedChanges(readCtx, caller, filter),
     history: (caller, memoryId) => readMemoryHistory(readCtx, caller, memoryId),
     page: (caller, request) => readMemoryPage(mgmtDeps, caller, request),

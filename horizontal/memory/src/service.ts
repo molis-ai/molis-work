@@ -20,8 +20,9 @@ import { createMemoryOperations, recordingBackend, type MemoryOperations } from 
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
-import { createMemoryScopeCommands, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
+import { createMemoryScopeCommands, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
+import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
 import { bindableSpaces, readableBy, usedIn } from "./spaces.js";
 import { formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
@@ -176,6 +177,18 @@ export class MemoryService {
     return { isForgotten: phase.hidden, cleanupPending: phase.pending };
   }
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean { return this.promotions.sourceAllowed(actor, refs); }
+  /**
+   * Whether an AI in another conversation may be shown these words of an earlier one: not what was said while that was in 无痕, or before it was
+   * turned off, and not a message of the person's a memory they forgot rests on. `inputs`: which message it is, or for an AI's answer each one it answers.
+   */
+  mayBeShownLater(said: { actor_id: string; session_id: string; at: string; inputs: readonly Omit<MemoryInputIdentity, "actor_id">[] }): boolean {
+    const { actor_id, session_id, at, inputs } = said;
+    return this.conversations.keeps({ actor_id, session_id, said_at: at }) && (!inputs.length || this.promotions.sourceAllowed(actor_id, inputs.map(input => memoryInputSource({ actor_id, ...input }))));
+  }
+  /** Whether a memory the person forgot rests on something said in one of these sessions: what was drawn from the whole of it, as a title is, may tell it. */
+  forgottenFrom(actorId: string, sessionIds: readonly string[]): boolean {
+    return this.promotions.forgottenSources(actorId).some(event_id => sessionIds.includes(readMemoryInputSource({ event_id, version: "1" })?.session_id ?? ""));
+  }
   /** Which spaces this reader may bind now: the one rule every read is asked by, when it starts and again before it answers. */
   bindableSpaces(caller: Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id"> & { person?: boolean }, automatic = false): string[] {
     return bindableSpaces(caller, { prefsFor: this.preferences.prefsFor, access: this.ports.access, gives: this.conversations.gives }, automatic);
@@ -213,6 +226,23 @@ export class MemoryService {
   }
   history(caller: MemoryCaller, memoryId: string): Promise<MemoryHistoryResponse> { return this.scopeCommands.history(caller, memoryId); }
   recall(caller: MemoryCaller, request: MemoryRecallRequest = {}, options: { beforeEffect?: () => void | Promise<void>; readMode?: "explicit" | "task" } = {}): Promise<MemoryRecallResponse> { return this.scopeCommands.recall(caller, request, options); }
+  /**
+   * For a name found for them (`PromptDeclaration.memory_cards`). `asked_in`: the conversation it is asked for in, whose own choices hold as well as
+   * those of the one being named (`session_id`). `stand` is asked right before the words are sent: false once the person took one of them back.
+   */
+  async habits(caller: MemoryCaller, { asked_in, ...request }: MemoryHabitsRequest & { asked_in?: string }): Promise<{ lines: string[]; stand(): boolean }> {
+    const { actor_id } = caller, places = [...new Set([caller.session_id, asked_in].flatMap(id => id ? [id] : []))];
+    const gives = () => places.every(session_id => this.conversations.gives({ actor_id, session_id }));
+    const skipped = () => places.flatMap(id => this.skippedInSession(actor_id, id));
+    if (!gives()) return { lines: [], stand: () => true };
+    const { reader, habits } = await this.scopeCommands.habits({ ...caller, ...(places[0] ? { session_id: places[0], skipped: skipped() } : {}) }, request), ids = habits.map(one => one.memory_id);
+    return { lines: habits.map(one => one.text), stand: () => {
+      if (!ids.length) return true;
+      const out = skipped(), automatic = this.bindableSpaces(reader, true);
+      if (!gives() || ids.some(id => out.includes(id)) || !reader.spaces!.every(space => automatic.includes(space))) return false;
+      try { this.assertStands(reader, ids); return true; } catch { return false; }
+    } };
+  }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   /** What was kept or changed without the person in one conversation from `since` on, the latest first, each with where it is used by now. */
   async keptInSession(caller: MemoryCaller, session: { session_id: string }, since: string): Promise<MemoryKept[]> {

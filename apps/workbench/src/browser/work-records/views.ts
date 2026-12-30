@@ -304,6 +304,7 @@ function reasonCause(reason: string | null | undefined, count: number): string {
   if (reason === "no_home_no_records") return readText("workbench.settings-work-records.cause-no-home");
   if (reason === "no_desktop_work_entry") return readText("workbench.settings-work-records.cause-desktop-ipc");
   if (reason === "unsent_draft_not_kept") return readText("workbench.settings-work-records.cause-unsent-draft");
+  if (reason === "person_only_not_kept") return readText("workbench.settings-work-records.cause-person-only");
   if (reason === "reads_coalesced_per_minute") return readText("workbench.settings-work-records.cause-reads-coalesced");
   if (reason === "kept_by_action_exit") return readText("workbench.settings-work-records.cause-action-exit");
   if (reason === "runtime_reports_loop_turns_only") return readText("workbench.settings-work-records.cause-compaction");

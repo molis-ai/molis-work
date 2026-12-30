@@ -28,7 +28,7 @@ import { createAwayScene, type AwayScene } from "./away-scene.js";
 import { createMatterCheck } from "./check.js";
 import { createLinkCards } from "./link-card.js";
 import { createLinkScene, type LinkScene } from "./link-scene.js";
-import { asksPerson, asleepWords, boardWait, createRelationReader, isAcross, type Linked, linkedNow, matterKin, namesIn, otherOf, sceneView, stoppedFor, wantsOf } from "./relations.js";
+import { asksPerson, asleepWords, boardWait, createRelationReader, isAcross, type Linked, linkedNow, matterKin, namesIn, otherOf, type Passed, sceneView, stoppedFor, wantsOf } from "./relations.js";
 import { hrefFor } from "../../arrival/project-line.js";
 
 /** How long what was just answered stands there with what it set going, and how long the next one takes no press: a second Enter was meant for the first. */
@@ -87,7 +87,7 @@ interface MattersState {
   /** The relation the person asked for, and whether its two matters are to come to the front once the page shows them; the one just put away, until they go on. */
   wanted: string;
   opens: boolean;
-  passed: Relation | undefined;
+  passed: Passed | undefined;
 }
 
 interface MattersControls {
@@ -390,17 +390,23 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
     },
     async pass({ relation }: Linked) {
       // It goes at once, and its two rows say that it did until the person goes on.
-      state.passed = relation;
+      state.passed = { relation };
       if (await send("decide", { relation_id: relation.relation_id, choice: "dismiss" }) && await letGo(relation)) return true;
       state.passed = undefined; draw();
       return false;
     },
+    /** What the other one has is in this matter as well, once it is taken. */
+    async join({ relation }: Linked, on: string) {
+      if (!await send("decide", { relation_id: relation.relation_id, choice: "join", into: on })) return false;
+      state.passed = { relation, joined: on }; draw();
+      return true;
+    },
     goOn,
-    thing({ relation: { a, b, reason, read } }: Linked, on: string) {
+    thing({ relation: { a, b, reason, read, habit } }: Linked, on: string) {
       const project = [a, b].find(one => one.item_id === on)?.project, part = read?.parts.find(one => one.item_id === on);
       // What is done about one of another project is done there.
       if (project) { location.assign(hrefFor(project.project_id, part?.open ? { ...part.open, title: part.subject.title } : null)); return; }
-      const subject = reason.subject ?? read?.parts.find(part => part.item_id === on)?.subject; if (subject) void host.openObject({ kind: subject.kind, id: subject.id }, true);
+      const subject = reason.subject ?? habit?.things[1].subject ?? read?.parts.find(part => part.item_id === on)?.subject; if (subject) void host.openObject({ kind: subject.kind, id: subject.id }, true);
     },
   };
 }
@@ -625,7 +631,7 @@ export function createMatters(host: MattersHost) {
     undo: answers.undo, open: subject => void host.openObject({ kind: subject.kind, id: subject.id }, true), page: id => ctrl.link(id) });
   /** Only the page has them, from when it is first drawn. */
   let links: LinkScene | undefined;
-  const front = () => links ??= createLinkScene({ linked, view: (one, on) => sceneView(one, on, namesIn(one.relation, id => itemName(view(), id))), order: answers.order, unset: answers.unset, pass: answers.pass, thing: answers.thing,
+  const front = () => links ??= createLinkScene({ linked, view: (one, on) => sceneView(one, on, namesIn(one.relation, id => itemName(view(), id))), order: answers.order, unset: answers.unset, pass: answers.pass, join: answers.join, thing: answers.thing,
     asked: () => state.opens, over: () => {
       // That it cannot be looked at now is not that it is over.
       const { found } = relations.read(), asleep = asleepWords(found);

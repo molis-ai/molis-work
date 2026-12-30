@@ -1,13 +1,15 @@
 import type { TestContext } from "node:test";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore, observationShellDoor } from "@molis-ai/molis-work-app-local-host/testing";
 import { type ActionCallContext, type ActionExecutionContext, type ActionSubject, LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_PROTOCOL } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import type { RelationsFindRequest, RelationSuggestRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { decideRelation, findRelations, inTheWay, suggestRelation, undoRelation, withdrawRelation } from "@molis-ai/molis-work-service-mainline";
 import { ASSISTANT_HOME_TABLES } from "../../horizontal/assistant/dist/assistant-tables.js";
 import { relationCheck, type RelationCheckPorts } from "../../apps/local-host/dist/relation-check.js";
 import { relationPorts } from "../../apps/local-host/dist/relation-ports.js";
+import { doneAgo } from "./observation-block.js";
 import { mainlineRig, NOTES_PLUGIN_ID, notesPlugin } from "./mainline-items-plugin.js";
 import { typedActionClient } from "./typed-actions.js";
 
@@ -34,12 +36,21 @@ export async function relationsRig(t: TestContext) {
     put: (subject: ActionSubject, item_id: string) => client.invoke(person, mainlineItemActions.holdsBind, { subject, target: { kind: WORK_ITEM_KIND, id: item_id } }),
     talk: (title: string, item_id: string) => { const { work_id } = store.create({ actor_id: PERSON, scope: project.project_id, project_ref: project, origin: null, title, work_item_id: item_id } as never), session_id = `s-${work_id}`; store.update(PERSON, work_id, null, { session_id }); underWay.add(session_id); return session_id; },
     edit: (caller: ActionCallContext, id: string, title: string) => client.invoke(caller, { capability_id: "notes.edit", provider_id: NOTES_PLUGIN_ID } as never, { id, title } as never),
+    /** The person had it before them, as the shell reports it: each `at` is a minute, looked at for that many seconds. */
+    looked: async (id: string, at: readonly string[], { seconds = 30, surface = NOTES_PLUGIN_ID }: { seconds?: number; surface?: string } = {}) => {
+      const { rejected } = await observationShellDoor.invoke({ host: rig.host, request: { headers: {} } as never, entry: null, reference: project }, observationActions.report,
+        { facts: at.map(occurred_at => ({ fact: "ui.dwell", stage: "minute", outcome: "succeeded" as const, occurred_at, subjects: [{ kind: surface, id }], detail: { seconds, scrolled_seconds: 0 } })) });
+      if (rejected.length) throw new Error(JSON.stringify(rejected));
+    },
+    /** What was done in the last hour was done that many hours ago. */
+    ago: (hours: number) => doneAgo(layer, hours),
     /** What a round was given, as the Agent host keeps it. */
     gave: (session: string, subject: ActionSubject, version: string) => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: PERSON, project_id: project.project_id }).record({ fact: "agent.materials", outcome: "succeeded", subjects: [{ kind: "agent_session", id: session }, { ...subject, version }] }),
     /** Another round of it began. */
     goesOn: (session: string) => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: PERSON, project_id: project.project_id }).record({ fact: "agent.run", stage: "started", outcome: "succeeded", subjects: [{ kind: "agent_session", id: session }] }),
     find: (request: RelationsFindRequest = {}, caller = person) => findRelations(running(caller), client, items, relations, request),
-    decide: (input: Parameters<typeof decideRelation>[4]) => decideRelation(running(person), client, items, relations, input),
+    /** `beforeEffect`: what happens after it was looked at, and before it is written. */
+    decide: (input: Parameters<typeof decideRelation>[4], beforeEffect?: () => Promise<void>) => decideRelation({ ...running(person), ...(beforeEffect ? { beforeEffect } : {}) }, client, items, relations, input),
     undo: (relation_id: string) => undoRelation(running(person), items, { relation_id }),
     suggest: (request: RelationSuggestRequest, caller = agent("s-1")) => suggestRelation(running(caller), client, items, request),
     /** What stands in the way of this conversation changing the thing. */

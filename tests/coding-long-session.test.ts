@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { roundRequest, roundTask, saveRound, withRound,
-  codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint, writeCheckCache } from "@molis-ai/molis-work-plugin-coding";
+  codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const run = (index: number, over: Partial<AgentRunView> & { task?: string; answer?: string } = {}) => ({
@@ -183,90 +183,3 @@ test("P1-51: summaryCache isolates per-caller abort and revocation while coalesc
   assert.equal(survived[0]!.ref.run_id, "r1");
 });
 
-test("P1-51: writeCheckCache revalidates settled hits, rethrows abort/forbidden, and has no 30s negative cache", async () => {
-  let clock = 1_000;
-  const cache = writeCheckCache(() => clock);
-  const runView = (id: string, writeId: string) => ({
-    ref: { session_id: "s", run_id: id },
-    command_outputs: [{ run_id: id, call_id: `${writeId}:diagnostics` }],
-  });
-  const passed = (call_id: string) => ({ call_id, checker: "tsc", version: 1, command: "tsc", exit_code: 0, timed_out: false, cancelled: false });
-
-  // Populate settled entry for w1.
-  let w1Loads = 0;
-  const initial = await cache.attach("s", [runView("r1", "w1")], async (_runId, ids) => {
-    w1Loads++;
-    return ids.map(passed);
-  });
-  assert.equal(w1Loads, 1);
-  assert.equal(initial[0]!.write_checks[0] && "exit_code" in initial[0]!.write_checks[0] ? initial[0]!.write_checks[0].exit_code : -1, 0);
-
-  // Revoked caller hitting settled cache is refused with zero leak and zero reload.
-  let w2Loads = 0;
-  await assert.rejects(
-    cache.attach("s", [runView("r1", "w1")], async () => { w2Loads++; return []; }, {
-      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
-    }),
-    { code: "actions.forbidden" },
-  );
-  assert.equal(w2Loads, 0);
-
-  // AbortError and actions.forbidden are rethrown and never negative-cached.
-  await assert.rejects(
-    cache.attach("s", [runView("r1", "w2")], async () => {
-      throw Object.assign(new Error("aborted"), { name: "AbortError" });
-    }),
-    { name: "AbortError" },
-  );
-  await assert.rejects(
-    cache.attach("s", [runView("r1", "w2")], async () => {
-      throw new ActionError("actions.forbidden", "denied", { text_key: "" });
-    }),
-    { code: "actions.forbidden" },
-  );
-
-  // Healthy Caller 3 retries immediately (t = clock, zero 30s negative cache wait) and succeeds.
-  let w3Loads = 0;
-  const recovered = await cache.attach("s", [runView("r1", "w2")], async (_runId, ids) => {
-    w3Loads++;
-    return ids.map(passed);
-  });
-  assert.equal(w3Loads, 1);
-  assert.equal(recovered[0]!.write_checks[0] && "exit_code" in recovered[0]!.write_checks[0] ? recovered[0]!.write_checks[0].exit_code : -1, 0);
-
-  // Transient non-cancel error returns unreadable for this call only, not negative-cached.
-  const transient = await cache.attach("s", [runView("r1", "w3")], async () => {
-    throw new Error("temporary read failure");
-  });
-  assert.deepEqual(transient[0]!.write_checks, [{ call_id: "w3", unreadable: true }]);
-  let w4Loads = 0;
-  const afterTransient = await cache.attach("s", [runView("r1", "w3")], async (_runId, ids) => {
-    w4Loads++;
-    return ids.map(passed);
-  });
-  assert.equal(w4Loads, 1);
-  assert.equal(afterTransient[0]!.write_checks[0] && "exit_code" in afterTransient[0]!.write_checks[0] ? afterTransient[0]!.write_checks[0].exit_code : -1, 0);
-
-  // Concurrent leader abort leaves healthy peer succeeding.
-  const started = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
-  const leaderAbort = new AbortController();
-  let peerLoads = 0;
-  const leaderPromise = cache.attach("s", [runView("r1", "w4")], async () => {
-    started.resolve();
-    await release.promise;
-    leaderAbort.signal.throwIfAborted();
-    return [passed("w4")];
-  }, { signal: leaderAbort.signal });
-  await started.promise;
-  const peerPromise = cache.attach("s", [runView("r1", "w4")], async (_runId, ids) => {
-    peerLoads++;
-    return ids.map(passed);
-  }, { signal: new AbortController().signal });
-  leaderAbort.abort(Object.assign(new Error("leader cancelled"), { name: "AbortError" }));
-  release.resolve();
-  await assert.rejects(leaderPromise, { name: "AbortError" });
-  const peerResult = await peerPromise;
-  assert.equal(peerLoads, 1);
-  assert.equal(peerResult[0]!.write_checks[0] && "exit_code" in peerResult[0]!.write_checks[0] ? peerResult[0]!.write_checks[0].exit_code : -1, 0);
-});

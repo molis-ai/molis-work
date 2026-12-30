@@ -151,7 +151,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   const script = readFileSync(new URL("../apps/workbench/dist/side-panel.js", import.meta.url), "utf8");
   assert.match(script, /data-browser-live/u, "rendered side-browser markup must include data-browser-live");
   // Mount the live source bundle directly.
-  const entryBundle = browserModule("side-tools/browser/entry", realm);
+  const entryBundle = browserModule("side-tools/controls", realm);
   void entryBundle;
   const ws = sockets[0]!;
 

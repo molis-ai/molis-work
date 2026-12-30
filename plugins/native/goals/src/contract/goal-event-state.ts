@@ -1,4 +1,3 @@
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { acknowledgeInput, agreeInput, citeDecisionInput, closeInput, concernInput, EventWriteCommon, GoalDecisionActionInput,
   GoalNoteActionInput, progressInput, requestDecisionInput, resumeInput } from "../action-schema.js";
@@ -557,9 +556,7 @@ export interface GoalInputBindingsApi {
 
 /** A Plugin object bound to a Goal (source_type `plugin_object`): the owner's subject kind and id, in the Goal's project. */
 export const GOAL_PLUGIN_OBJECT_SOURCE = "plugin_object";
-export function goalPluginObjectRef(subject: { kind: string; id: string }): string {
-  return JSON.stringify([subject.kind, subject.id]);
-}
+export { actionSubjectKey as goalPluginObjectRef } from "@molis-ai/molis-work-contracts/platform/actions";
 /**
  * A version the platform's materials service fixed (a snapshot or a quote of a project-folder file, source_type `material_snapshot`),
  * kept by its process-item version UUID only: never a path. What file it stands for is read back from that version under the
@@ -569,9 +566,7 @@ export const GOAL_MATERIAL_SNAPSHOT_SOURCE = "material_snapshot";
 export function goalMaterialSnapshotRef(version: ArtifactReference): string {
   return version.version_uuid;
 }
-export function parseGoalMaterialSnapshotRef(ref: string): ArtifactReference | null {
-  return isUuid(ref) ? { version_uuid: ref } : null;
-}
+export { parseArtifactSubjectId as parseGoalMaterialSnapshotRef } from "@molis-ai/molis-work-contracts/modules/artifacts";
 export function parseGoalPluginObjectRef(ref: string): { kind: string; id: string } | null {
   try {
     const value: unknown = JSON.parse(ref);

@@ -11,6 +11,7 @@ import {
   type LingguangMessageRole,
   type LingguangSource,
   type LingguangSpark,
+  type LingguangSparkDetail,
   type LingguangSparkSummary,
   type LingguangStatus,
 } from "./contract.js";
@@ -315,6 +316,14 @@ export class LingguangStore {
         this.changes.gone("lingguang_spark", current.id);
       }
     });
+  }
+
+  detail(id: string): LingguangSparkDetail {
+    const spark = this.get(id);
+    // The key of a one-spark conversation is the spark id. Do not open one just to display a count.
+    const row = this.db.get(`SELECT c.id, COUNT(m.id) AS replies FROM conversations c
+      LEFT JOIN messages m ON m.conversation_id = c.id WHERE c.spark_key = ? GROUP BY c.id`, [spark.id]);
+    return row ? { spark, discussion: { id: String(row.id), count: Number(row.replies) } } : { spark };
   }
 
   openConversation(sparkIds: readonly string[]): LingguangConversationState {

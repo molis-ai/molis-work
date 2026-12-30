@@ -7,6 +7,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { Relation, RelationsCheckResult, RelationsFindResult } from "@molis-ai/molis-work-contracts/services/relations";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { joinedProjects } from "../apps/local-host/dist/joined-projects.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -18,6 +19,7 @@ import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /** 「检查事项关联」 over its own door, by the real Host: the person presses, and what is read goes to a model. */
 const OPENS = "The east gate opens at 18:30 on Saturday.", ENTERS = "Enter by the east gate at 18:00 on Saturday.";
@@ -146,9 +148,11 @@ test("S-mainline-own-line the check reads the open projects joined to the person
   // Whoever reads there can only read, and nobody but the person gets that far.
   const reaches = joinedProjects({ permissions: () => f.host.permissions?.service, partitions: () => f.host.partitions(), host: () => f.host }), running = (caller: object) => ({ ...me, beforeEffect: async () => {}, ...caller }) as never;
   await reaches(running({}), {}, async ({ open }) => {
-    assert.deepEqual(open.map(({ project }) => project.project_id), [day]);
+    assert.deepEqual(open.map(({ project, caller }) => [project.project_id, caller.person_only]), [[day, undefined]]);
     await assert.rejects(open[0]!.client.invoke(open[0]!.caller, mainlineItemActions.create, { name: "from outside" }), { code: "actions.forbidden" });
   });
+  // What is read there to answer the person alone leaves nothing in the work records there either (S-observation-records ⑮).
+  await reaches(running({ person_only: true }), {}, async ({ open }) => { assert.equal(open[0]!.caller.person_only, true); });
   for (const [who, caller] of [["their Assistant", assistant], ["for a model", { for_model: true }], ["from a project", { project_id: day }], ["through a plugin", { host_plugin: { plugin_uuid: "p" } }]] as const) await reaches(running(caller), {}, async ({ open, asleep }) => { assert.deepEqual([open, asleep], [[], []], who); });
   assert.equal(JSON.stringify(await f.at(day, "items/read")), before);
 
@@ -162,6 +166,24 @@ test("S-mainline-own-line the check reads the open projects joined to the person
   assert.deepEqual([(await f.find()).relations, (await f.find()).missing], [[], [{ code: "asleep", projects: asleep }]]);
   assert.deepEqual(await f.check(), { checked: 1, compared: false, found: 0, unread: [], asleep });
   assert.equal(awake(), false);
+});
+
+test("S-observation-records 15: what the person's check read and answered is not in the work records, here or in the project it read, where their Assistant may look", { timeout: 240_000 }, async t => {
+  const f = await spaces(t, async () => OVERLAP), day = f.project.project_id;
+  await f.matter(PERSONAL, "Acceptance meeting", NEEDS); await f.matter(day, "Screening area", BUSY); await f.use({ join: day });
+  const records = async (project_id: string) => {
+    const reference = f.host.projects().find(one => one.project_id === project_id)!, client = typedActionClient(f.host.actionClient(reference)), assistant = { ...await f.host.localPersonContext(reference), audience: "agent" as const, principal: { kind: "assistant" as const }, audit_actor_id: "assistant:work-1" };
+    const { records } = await client.invoke(assistant, observationActions.recordsQuery, { use: "assistant", limit: 200 });
+    return Promise.all(records.map(async record => ({ record, items: (await client.invoke(assistant, observationActions.evidenceGet, { use: "assistant", record_id: record.record_id })).items })));
+  };
+  const seen = new Set((await Promise.all([PERSONAL, day].map(records))).flat().map(({ record }) => record.record_id));
+  assert.equal((await f.check()).found, 1);
+  const left = (await Promise.all([PERSONAL, day].map(records))).flat().filter(({ record }) => !seen.has(record.record_id) && !String(record.detail.action).startsWith("observation."));
+  const said = ({ items }: typeof left[number]) => items.map(item => item.status === "missing" ? item.reason : item.status), called = (action: string) => left.filter(({ record }) => record.detail.action === action);
+  assert.deepEqual(called("relations.check").map(said), [["by_rule", "by_rule"]], "that it was asked for is there, and no more");
+  // The search index reads the same documents by itself: those say what they were for.
+  assert.equal(called("pages.subject.read").filter(one => said(one).every(status => status === "by_rule")).length, 2, "nor what was read for it, one in each");
+  for (const { record, items } of left) for (const word of ["Acceptance meeting", "Screening area", "Projector", f.project.display_name]) assert.ok(!JSON.stringify([record, items]).includes(word), `${record.fact} ${String(record.detail.action)}: ${word}`);
 });
 
 test("S-mainline-own-line C-09 a project taken out of the personal space while the model answers leaves nothing of the check", { timeout: 180_000 }, async t => {

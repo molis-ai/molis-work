@@ -198,7 +198,10 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
             ({ material_id, title, delivery }) => ({ material_id, title, delivery })), skills: [], mcp_tools: [], mcp_sources: [], budget: null,
           prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}), hash: prompt.hash, ...(prompt.user_revision !== undefined ? { user_revision: prompt.user_revision } : {}), layer: prompt.layer ?? "role" })) } }] });
     state.runSessions.set(childRun.run_id, childRun.session_id); state.runRefs.set(childRun.run_id, observed.run.ref);
-    if (main) state.runRoots.set(childRun.run_id, main.rootRef);
+    if (main) {
+      state.runRoots.set(childRun.run_id, main.rootRef);
+      await deps.folderChecks?.roundStarted(childRun.session_id, childRun.run_id).catch(() => undefined);
+    }
     const bridgeFailed = async () => {
       const reason = "Host review or ownership record of the subtask failed; it was stopped";
       const errors = state.subagentBridgeErrors.get(observed.parentRun.id) ?? {};
@@ -215,6 +218,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     let bridgeDone = false;
     let unsubBridge: (() => void) | undefined;
     unsubBridge = observed.run.subscribe(event => {
+      deps.folderChecks?.observe(childRun.session_id, childRun.run_id, event);
       if (event.type === "command-receipt") {
         const events = state.commandEvents.get(childRun.run_id) ?? [];
         pushUniqueReceipt(events, event, sameRef);
@@ -229,6 +233,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
         }
         state.runRefs.delete(childRun.run_id);
         state.runRoots.delete(childRun.run_id);
+        void deps.folderChecks?.roundEnded(childRun.run_id).catch(() => undefined);
       }
     });
   };

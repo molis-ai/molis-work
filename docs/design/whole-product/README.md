@@ -82,6 +82,7 @@
 | 111-3a 空间、发布与引用（2026-12-17 按[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105) 重做，[做法](#space-publish)） | 个人空间排第一，第一次打开直接进去；一行随手记，后面选存到哪。个人空间看到想发的点「＋」，输入框那一行就多出一个「待发布」圆圈，点开选一次项目、一起发；项目里的引用是目录里单独一组，正文只读，先看改了什么再换，想改就另存 | `me-first` `me` `switch` `jot` `pick-pub` `pick-far` `publish` `publish-many` `publish-part` `publish-lost` `uses` `withdraw` `ref` `ref-look` `ref-copy` `ref-gone` `ref-away` `ref-bad` `library` `disk` `disk-load`；骨架：`shell` `plug` `plug-open` `plug-find` `pack-add` `plus` `layout` `rail` `floats` `floats-fold` `side-files` `side-idea` `side-talk` `split` `stack` |
 | 114-2 创作台 | 一句话开始，最多问两句，三个样子挑一个；谁在搭哪块看得见，搭好的先能点；试用时要真做的事只列出来；验收分「行的、修过的、要你试的」 | `studio` `studio-ask` `studio-pick` `studio-make` `studio-qa` `studio-code` `studio-install` |
 | 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
+| 115-3 检查与 Hooks（**已确认**，2026-12-26，[决定 135](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-135)） | 设置 › Coding 里一张清单，自己加的和仓库 `.molis/hooks.json` 带来的放在一起，点一行就地展开，能试跑。只写命令就能加一条，其余都有默认。仓库的第一次用、或命令变了，先看再开。细节见 [115-3 怎么做](#hooks-115-3) | `hooks-why` `hooks-list` `hooks-open` `hooks-new` `hooks-edit` `hooks-repo` `hooks-first` `hooks-changed` `hooks-block` `hooks-import` `hooks-none` `hooks-readonly` `hooks-nobox` `hooks-bad` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；2026-12-24 按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改过一版；2026-12-27 按用户「不分栏、不喧宾夺主」[整组重画](#memory-116-4)） | 一栏：先分类，再卡，卡里是一条条，点哪条就在哪条下面展开。一条只有一份，适用范围三选一，项目可多选，不复制；新记的默认只在当时的项目用；有期限的写到哪天，会变的写「用前先查」，AI 推断的标明并附原话，只给某个角色用的标「仅限…」；忘掉后原地留一行，1 分钟内能撤销；擦除部分内容先看结果再确认，没有撤销；不常动的（保留期限、适用角色、所属卡片、擦除）收在「更多」；卡和分类的设置也在原处展开；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、Delete 忘掉；日文写全 | `knows` `mem-one` `mem-long` `mem-short` `mem-guess` `mem-role` `mem-undo` `mem-erase` `mem-cat` `mem-find` `mem-many` `mem-said` `mem-inc` `mem-inc-ask` `mem-inc-old` `mem-none` `mem-load` `mem-bad` |
@@ -96,7 +97,7 @@
 | 121-2 在办圆钮（**已确认**，用户 2026-12-25，[决定 125](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-125)；[怎么做](#circle-121)，[源码](b-circle-121.js)） | 输入框左边那个圆点一次就看懂：批准看清后果，别人的话看原话，在做的看成果，助理的建议看依据，四种内容四种样子。一层平铺，只展开一件，答完自动换下一件。对话里先说这段对话，再说别处的 | `circle` `circle-split` `circle-ask` `circle-say` `circle-run` `circle-two` `circle-conv` `circle-max` `circle-chat` `circle-later` `circle-know` `circle-off` `circle-gone` `circle-bare` `circle-none` |
 | 121-3 自定义首页与工作卡（已确认，2026-12-27，[决定 132](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-132)；[怎么做](#home-121)，[源码](b-home-121.js)） | 首页是一张能自由摆的版：图片、文字、手绘、助理画的，和每个插件声明过的各种样子；拖到旁边就并排，拖角改宽度；说一句让助理排，先在原处看；对话里拼一张工作卡，点了就办，能留在首页 | `hm` `hm-free` `hm-free-ed` `hm-pic` `hm-add` `hm-edit` `hm-ask` `hm-pre` `hm-back` `hm-make` `hm-ink` `hm-draw` `hm-made` `hm-bad` `hm-kept` `wc` `wc-swap` `wc-send` `wc-text` `wc-plain` `wc-gone` `hm-fail` `hm-nomodel` `hm-save` `hm-split` `hm-me` |
 | 122-1 事项（2026-12-24 重做，**已确认**；[体检](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-review)） | 打开先是「顺着做」：一条线，办完的一段变实，眼前只有一件，用最大的字问，下面写明定下以后会带动什么。定下后先看见那几件动起来，再换下一件上来，回车就能一路走完，每件都能撤销。旗子是终点，写着「做到这里，就没你的事了」。旗子以后是虚线，列出到点会来找你的事，不用记。先后只看两件事：别的事在不在等它、日子近不近。理由写在旁边，点后面任意一件就能先做它，也能「先放一放」。中途来了新的排在后面，不打断眼前这件。日期和「顺着做 / 全部」固定在上面，只有线滚动，眼前这件一直停在同一个高度。去插件里写时，这条线平滑收到左边目录的位置陪着，写完点一下，下一件上来，右边也打开下一件的地方；要在原处定的就在右边定，线照样往下走。左边上方能换回目录，也能展开回整页。半屏和手机收成正文上面的一条。记一件事只要名字，页顶、项目菜单、跟助理说一句，三处都行；还没动的列在线的最后「还没开始的」，不催也不丢。空的事项点开后选去处：让助理看着办、写一篇文稿、建成待办、放进日历，建好的东西自动放进来。有东西的点开写明每样在哪个插件，点哪样去哪处理，只有一样就直接过去；事项只记着东西在哪，拿出去不动原件。「全部」是整理用的清单：分组、拖动、变成待办，名字旁的小图标就是它连着的插件。页名从「整理主线」改成「事项」，入口是项目菜单里的「全部事项」。跨项目和「撞上了」归 [122-3](#links-122-3) | `lines` `lines-go` `lines-ride` `lines-in` `lines-clear` `lines-new` `lines-start` `lines-where` `lines-all0` `lines-open` `lines-conv` `lines-group` `switch-matter` `lines-empty` `lines-load` `lines-error` `lines-off` |
-| 122-3 [事和事的关联](#links-122-3)（**①～⑥ 已定稿**，用户 2026-12-28，以实物为准） | 关联只有五种：先后、抢同一样、受影响、该放一起、只是有关。项目里：两件事各引几根发丝线，收到后一件那一行右端的一句话；点开，两个名字走到前面，右边写共同修改的内容和能做的事；定好先后，各自走回原处。排好以后，前一件做完它自己上来。个人空间勾选项目才带进来，只能看，要办去那个项目办；项目之间的由助理提 | `rel-order` `rel-clash` `rel-source` `rel-pair` `rel-share` `rel-new` `rel-follow` `rel-why` `rel-after` `rel-first` `rel-turn` `rel-wait` `rel-in` `rel-ring` `rel-tell` `rel-say` `rel-me` `lines-all` `rel-go` `finds` `rel-give` `rel-look` `rel-none` `rel-off` `rel-recs` `rel-bad` |
+| 122-3 [事和事的关联](#links-122-3)（**已定稿**：①～⑥ 用户 2026-12-28，⑦ 2026-12-29；以实物为准） | 关联只有五种：先后、抢同一样、受影响、该放一起、只是有关。项目里：两件事各引几根发丝线，收到后一件那一行右端的一句话；点开，两个名字走到前面，右边写共同修改的内容和能做的事；定好先后，各自走回原处。排好以后，前一件做完它自己上来。个人空间勾选项目才带进来，只能看，要办去那个项目办；项目之间的由助理提 | `rel-order` `rel-clash` `rel-source` `rel-pair` `rel-share` `rel-new` `rel-follow` `rel-why` `rel-after` `rel-first` `rel-turn` `rel-wait` `rel-in` `rel-ring` `rel-tell` `rel-say` `rel-me` `lines-all` `rel-go` `finds` `rel-give` `rel-look` `rel-none` `rel-off` `rel-recs` `rel-bad` |
 | [123-1 文稿与数据](../../../specs/post-anticorruption-roadmap/reference/batches/123.md#batch-123-review)（**已确认**，2026-12-21） | 用[报名表](index.html#data)并入加映，再刷新、定稿。问卷可断开后补齐。文稿用原工具栏比较固定版本，选一版预览 Word，评论与出处各自留在右栏。模拟项在页末，切换场景重置样例 | `data` `data-rows` `data-save` `data-retry` `data-form` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `doc-split` `flow` |
 | [123-5 出处与反查](../../../specs/content-origins/spec.md)（**本期暂停，未确认**，2026-12-22） | 接着 123-1 的「出处」一屏细化，那一屏不改。改动：相连的几段共用一个标签；点左侧细线也能打开出处；出处栏分「依据」「起草前读过」「数据来自」「引自」。可以试改字、拆段、让助理改写再撤销、引用原话、刷新图表、删页再撤销。后三屏各有一处待定，两种做法可以来回切 | `origin-doc` `origin-side` `origin-slides` `origin-todo` `origin-appendix` `origin-excerpt` `origin-rewrite` |
 | 124-1 资料与连接 | 资料与连接只有一页：每个服务两行字，看、找、写、盯着写成一句话；判断与搜索两句话；一个框连新的；要你做什么的只在那一行亮橙点。附件只存原件，列名字和大小，问到哪个才读哪个；资料变了逐条列出照旧版写的地方。细节见 [124-1 怎么做](#sources-124) | `links` `links-empty` `links-load` `service-off` `service-rate` `service-menu` `remove` `judge-key` `judge-clash` `judge-nomodel` `search-key` `nolink` `mcp` `mcp-try` `mcp-bad` `mcp-ok` `flow-unknown` `attach` `attach-ask` `recheck` `recheck-none` |
@@ -136,7 +137,7 @@
 | 项目和项目之间 | 只在个人空间出现，由助理提，写明读了哪两件的什么。「让助理看看」按了才看，看的时候写明在看什么，能停；没有就说看过了。抢的东西各有日子时，让的那件要改日子：去那个项目改，改完这条就没了 | `finds` `rel-give` `rel-look` `rel-none` |
 | 读不全 | 工作记录关着时只写任务板上的先后并说明；关联没读到时事项照常用；没有名字的写「打开后显示」 | `rel-recs` `rel-bad` `rel-off` |
 
-全部是模拟数据，关联不是真算出来的。规律准不准，要用真记录试跑来核对，还没做，放在 ⑦。
+全部是模拟数据，关联不是真算出来的。按习惯推的两种（常一起打开、常一起修改）没有画在这里，做法见[合同 §15、§16](../../../specs/work-mainline/contract-design.md)，组件板「事项」一节有样例；准不准要等真实使用后再看。
 
 <a id="circle-121"></a>
 
@@ -704,3 +705,21 @@
 - 评测、用量、同步、更新和备份的数字都是编的，只看摆法。
 - 91-0c 的开发示例和评审指引是文档，不在原型里。
 - 128-1 选了六种有代表性的去处，没有把 31 个场景逐个画出。
+
+<a id="hooks-115-3"></a>
+
+## 115-3 怎么做（已确认，2026-12-26）
+
+用户 2026-12-26 看过后「定这版」，记为[决定 135](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-135)。底层怎么做、分几步见 [115-3 定稿与范围](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-3-scope)。
+
+AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。第一屏 `hooks-why` 用同一件事比三种结果：没有检查、有检查、换成工作流。
+
+- **归 Coding，平台来画。** 清单在 设置 › Coding，按项目文件夹看。只有本人能存，插件自己存不了（S-42），所以由平台画在 Coding 的设置页里。空间配置 › 目录里现有的「写后检查」搬过来，原来那处删掉。
+- **一张清单。** 分「我自己的」和「仓库带来的」。一行写名称、时机、上次结果和开关；点开看命令、管哪些、在哪跑、报错和脚本。改和删都就地做，不弹窗，删和关能撤销。
+- **加一条只要一条命令。** 默认「改完后 · 整批一次 · 只我自己」。选「动手前」多一项「拦什么」。还没有检查时，列出项目里现成的命令，点一下就加上。
+- **五类时机**：动手前、改完后、某一步没做成、对话开始或结束、出错停下。只有前两类影响 AI。
+- **要本人定的只有三种**：仓库第一次带来、命令变了、从 Claude Code 带过来。命令全文列出，脚本当场能看；没点之前一条都不跑。对话里问的时候 AI 不停下来等，那一轮写明「没跑」。
+- **说清楚没跑的原因**：动手前的脚本没跑成，先停在那一步，能当场关掉这一条；`hooks.json` 写错，写明第几行，只停仓库那几条；没有沙箱，每次都问；用不了的写法照样列出来并写原因。
+- **只读文件夹**只能存给自己，不能写进仓库。
+
+`放行规则` 里原来那段「你写的检查脚本」改成一行，指到 Coding 的设置。虚线框里的切换只为演示，做进产品时不带过去。

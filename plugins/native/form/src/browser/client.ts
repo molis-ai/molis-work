@@ -321,6 +321,7 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
 };
 
 function mountFormWorkbench(root: HTMLElement): void {
+  const edit = uiText("form.tab.edit"), preview = uiText("form.try.label"), results = uiText("form.tab.result");
   mountPluginStage(root, {
     label: uiText.text("form.directory.name"),
     dataset: "form",
@@ -347,9 +348,9 @@ function mountFormWorkbench(root: HTMLElement): void {
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
         <div class="mw-toggle-group form-tabs mw-stage-tabs" data-slot="toggle-group" data-view-switch role="tablist" aria-label="${uiText("form.tab.label")}">
-          <button class="mw-toggle is-current" type="button" role="tab" aria-selected="true" data-form-tab="editor">${uiText("form.tab.edit")}</button>
-          <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="preview" title="${uiText("form.try.hint")}">${uiText("form.try.label")}</button>
-          <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="results">${uiText("form.tab.result")}</button>
+          <button class="mw-toggle is-current" type="button" role="tab" aria-selected="true" data-form-tab="editor" aria-label="${edit}">${edit}</button>
+          <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="preview" aria-label="${preview}" title="${uiText("form.try.hint")}">${preview}</button>
+          <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="results" aria-label="${results}">${results}</button>
         </div>
         <button class="mw-btn mw-btn--primary" type="button" data-form-publish title="${uiText("form.collect.hint")}">${uiText("form.collect.start")}</button>
         <button class="mw-btn mw-btn--primary" type="button" data-form-fill hidden title="${uiText("form.fill.open-hint")}">${uiText("form.fill.open")}</button>

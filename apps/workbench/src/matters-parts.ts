@@ -32,7 +32,7 @@ export function renderMatterLink({ pair, link }: Linkable): string {
 /**
  * Two matters side by side over the page they are on, and across from them what it is about and what can be done. `mark`: what is said under a name.
  * `says`: what the one that is `on` says; without an id, it is said whichever is. `reads`: what is written in each, word for word, with the few words
- * in it to hold against the other's. `title`: what it came to, once it is answered.
+ * in it to hold against the other's; or a thing of each, `mark`, and the `times` it was used. `title`: what it came to, once it is answered.
  */
 export interface MatterSceneView {
   readonly label: string;
@@ -40,14 +40,15 @@ export interface MatterSceneView {
   readonly caption: string;
   readonly thing?: string;
   readonly title?: string;
-  readonly reads?: readonly { readonly id: string; readonly quote: string; readonly mark: string }[];
+  readonly reads?: readonly { readonly id: string; readonly quote: string; readonly mark: string; readonly times?: readonly string[]; /** That time it was not: the times it was stand out from it. */ readonly not?: ReadonlySet<number>; /** This time, on a line of its own. */ readonly now?: string }[];
   readonly says: readonly { readonly id: string; readonly lines: readonly string[] }[];
   readonly actions: string;
 }
 export const renderSceneChoice = (what: string, label: string): string => `<button class="mt-scene-choice" type="button" data-mt-scene="${what}">${e(label)}</button>`;
 export const renderSceneSays = (says: MatterSceneView["says"]): string => says.map(({ id, lines }) => `<div data-of="${e(id)}">${lines.map(line => `<p>${e(line)}</p>`).join("")}</div>`).join("");
 /** What an assistant read in one of the two: the words to compare, large, and the sentence they are in. */
-const renderSceneReads = (reads: NonNullable<MatterSceneView["reads"]>): string => reads.map(({ id, quote, mark }) => {
+const renderSceneReads = (reads: NonNullable<MatterSceneView["reads"]>): string => reads.map(({ id, quote, mark, times, not, now }) => {
+  if (times) return `<div data-of="${e(id)}"><strong>${e(mark)}</strong><p class="mt-scene-times">${times.map((at, index) => `<span${not?.size && !not.has(index) ? " data-went" : ""}>${e(at)}</span>`).join("")}${now === undefined ? "" : `<b>${e(now)}</b>`}</p></div>`;
   const at = quote.indexOf(mark);
   return `<div data-of="${e(id)}"><strong>${e(mark)}</strong><p>${at < 0 ? e(quote) : `${e(quote.slice(0, at))}<b>${e(mark)}</b>${e(quote.slice(at + mark.length))}`}</p></div>`;
 }).join("");

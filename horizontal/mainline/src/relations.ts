@@ -25,9 +25,18 @@ export type BareEvidence = Omit<RelationEvidence, "by"> & { readonly by?: Action
 export interface BareRelation {
   readonly kind: RelationKind; readonly code: RelationReasonCode; readonly a: string; readonly b: string;
   readonly subject?: ActionSubject; readonly evidence: readonly BareEvidence[];
+  /** The person had this thing go into that matter as well, where it was not before. */
+  readonly joined?: { readonly item_id: string; readonly subject: ActionSubject };
 }
+/** What goes together by habit. Never kept. `now`: the first thing was changed then, and this time the second one was not. */
+export interface BareHabit { readonly days: number; readonly things: readonly [BareHabitThing, BareHabitThing]; readonly now?: string }
+/**
+ * `times`: null where it was not, that time. `surface` and `version`: where the records say it was opened, and the version they saw last; what its owner
+ * says now is held against them before anything is told.
+ */
+export interface BareHabitThing { readonly item_id: string; readonly subject: ActionSubject; readonly surface?: string; readonly version?: string; readonly times: readonly (string | null)[] }
 /** `rests_on` is what it stands on: with the same, it is the same relation. `at`: when it came to be. */
-export interface FoundRelation extends BareRelation { readonly rests_on: readonly string[]; readonly at: string }
+export interface FoundRelation extends BareRelation { readonly rests_on: readonly string[]; readonly at: string; readonly habit?: BareHabit }
 
 const keyOf = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
 export const pairOf = (one: { readonly a: string; readonly b: string }): string => JSON.stringify([one.a, one.b].sort());

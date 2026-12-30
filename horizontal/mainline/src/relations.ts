@@ -1,4 +1,4 @@
-import { actionSubjectKey as keyOf, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ObjectTouch, RelationEvidence, RelationKind, RelationReasonCode } from "@molis-ai/molis-work-contracts/services/relations";
 
 // How open matters bear on each other (122-3, specs/work-mainline/contract-design.md §11), worked out from what was done to which object. Only
@@ -40,6 +40,7 @@ export interface BareHabitThing { readonly item_id: string; readonly subject: Ac
 /** `rests_on` is what it stands on: with the same, it is the same relation. `at`: when it came to be. */
 export interface FoundRelation extends BareRelation { readonly rests_on: readonly string[]; readonly at: string; readonly habit?: BareHabit }
 
+const keyOf = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
 export const pairOf = (one: { readonly a: string; readonly b: string }): string => JSON.stringify([one.a, one.b].sort());
 
 /** What made a difference to a thing, or was made with it. */

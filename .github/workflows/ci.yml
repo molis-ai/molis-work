@@ -230,11 +230,13 @@ jobs:
         run: pnpm typecheck:tests
 
       # What the built product does: store baselines, release assets, the installer's dependencies, the one-page workbench, 成果
-      # declarations and the secret scan's rules. A test that scans source text or counts occurrences is not run here; its rule is
+      # declarations and the secret scan's rules; then the served stylesheets, the SDK's parts, the English plurals, the titles of
+      # system actions and what a deleted project takes with it, each a few seconds and each red on main only after a merge
+      # (user 2026-12-30). A test that scans source text or counts occurrences is not run here; its rule is
       # a norm (docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md §5).
       - name: Build product contracts hold
         if: ${{ needs.build.result == 'success' }}
-        run: node scripts/run-tests.mjs tests/storage-baseline.test.ts tests/home-store-baselines.test.ts tests/release-assets.test.ts tests/installer-symlink-dependencies.test.ts tests/shell-page-gate.test.ts tests/artifact-type-gate.test.ts tests/artifact-declaration-gate.test.ts tests/secret-scan.test.ts
+        run: node scripts/run-tests.mjs tests/storage-baseline.test.ts tests/home-store-baselines.test.ts tests/release-assets.test.ts tests/installer-symlink-dependencies.test.ts tests/shell-page-gate.test.ts tests/artifact-type-gate.test.ts tests/artifact-declaration-gate.test.ts tests/secret-scan.test.ts tests/style-has-scope.test.ts tests/soft-workbench-refinement.test.ts tests/fill-message.test.ts tests/sdk-ui-markup.test.ts tests/project-deletion-declarations.test.ts tests/system-action-words.test.ts
 
       # Action directory, Manifest and MCP grant contracts (2 concurrent workers to avoid stdio MCP test contention).
       - name: Action and plugin contracts

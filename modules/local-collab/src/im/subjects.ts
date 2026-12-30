@@ -1,4 +1,4 @@
-import { actionSubjectKey, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { ImError, textInput } from "../errors.js";
 
@@ -11,8 +11,8 @@ export function messageSubjects(value: unknown): ActionSubject[] {
   for (const reference of value) {
     if (!isRecord(reference) || Object.keys(reference).length !== 2
       || !validIdentity(reference.kind, 200) || !validIdentity(reference.id, 512)) throw invalidSubjects();
-    const subject = { kind: reference.kind, id: reference.id }, key = actionSubjectKey(subject);
-    if (!seen.has(key)) { seen.add(key); result.push(subject); }
+    const { kind, id } = reference, key = JSON.stringify([kind, id]);
+    if (!seen.has(key)) { seen.add(key); result.push({ kind, id }); }
   }
   return result;
 }

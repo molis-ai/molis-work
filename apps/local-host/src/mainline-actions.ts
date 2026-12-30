@@ -1,5 +1,5 @@
 import {
-  ActionError, actionSubjectKey, bindActionHandler, requireSynchronous,
+  ActionError, bindActionHandler, requireSynchronous,
   type ActionCallContext, type ActionClient, type ActionView, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -285,7 +285,7 @@ export async function mainlinePresentations(
     const actionWords = resolveActionLibraryWords(directory, { projectReaders, locale });
     for (const { install, object, subject, action } of routes) {
       install.assertCurrent();
-      const read = answers.get(actionSubjectKey(subject))?.item;
+      const read = answers.get(JSON.stringify([subject.kind, subject.id]))?.item;
       if (!read || read.state !== "ok") continue;
       const status = object.status, raw = status && read.values?.[status.field];
       const ring = status && typeof raw === "string" && Object.hasOwn(status.map, raw) ? status.map[raw]?.ring : undefined;

@@ -3094,6 +3094,8 @@
     "workbench.catalog.matters.equipment": "设备清单",
     "workbench.catalog.matters.habit": "常一起打开的两项内容",
     "workbench.catalog.matters.habit-open": "点开常一起打开的两项内容",
+    "workbench.catalog.matters.along": "常一起修改的内容，这次有一项尚未修改",
+    "workbench.catalog.matters.along-open": "点开常一起修改的两项内容",
     "workbench.catalog.matters.project": "周六活动",
     "workbench.catalog.matters.project-other": "官网改版",
     "workbench.catalog.matters.reminder": "完成志愿者提醒文案",

@@ -26,7 +26,7 @@ import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-ca
 import { registerHomePermissionServiceReader } from "./home-plugin-store.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import { invalidateExecutorOffers } from "./executor-offers.js";
-import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
+import { homeBinding, homeListeners } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 
 /**
@@ -229,13 +229,11 @@ const activeHomePermissions = homeBinding<LocalPermissionService>("permissions")
 const standaloneHomePermissions = homeBinding<{ readonly service: LocalPermissionService; readonly invalidate: () => void }>("standalone-permissions", { lifetime: "process" });
 type RevocationListener = Parameters<UnifiedPermissionService["onRevoked"]>[0];
 // A subscription leaves with its subscriber, never with a Host: one still listening must hear every revocation (C-09).
-const homeRevocationListeners = homeSlot("permission-revocation-listeners", () => new Set<RevocationListener>(), { lifetime: "process" });
+const homeRevocationListeners = homeListeners<RevocationListener>("permission-revocation-listeners");
 
 function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<RevocationListener>): void {
   invalidateExecutorOffers(key);
-  const listeners = existingHomeTable(key, homeRevocationListeners);
-  if (!listeners || listeners.size === 0) return;
-  for (const listener of [...listeners]) {
+  for (const listener of homeRevocationListeners.of(key)) {
     try { listener(...notice); } catch { /* One revocation subscriber failing never blocks others (C-09). */ }
   }
 }
@@ -245,12 +243,7 @@ function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<Revoca
  * `plugin:` subjects — covers `operate:computer`, `desktop_app:*`, `mcp_client:*`, `browser:*`, `space:*`, `plugin:*`, etc., `C-09`).
  */
 export function onHomePermissionRevoked(home: string, listener: RevocationListener): () => void {
-  const set = homeTable(home, homeRevocationListeners);
-  set.add(listener);
-  return () => {
-    set.delete(listener);
-    if (set.size === 0) dropHomeTable(home, homeRevocationListeners, set);
-  };
+  return homeRevocationListeners.add(home, listener);
 }
 
 /**

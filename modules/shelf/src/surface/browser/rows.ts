@@ -30,12 +30,11 @@ function waysIn(page: ShelfPage): string {
 }
 
 function fileTitle(item: Item | Child, note = ""): string {
-  const extension = splitDisplayFilename(item.name)?.[1].slice(1).toUpperCase();
-  const type = extension || cap(item.kind);
   const n = item.size_bytes;
-  const size = !n ? "" : " · " + (n < 1024 ? n + " B" : n < 1024 * 1024 ? Math.ceil(n / 1024) + " KB" : +(n / 1024 / 1024).toFixed(1) + " MB");
+  const size = n == null ? cap(item.kind) : n < 1024 ? n + " B"
+    : n < 1048576 ? (n / 1024).toFixed(n < 10240 ? 1 : 0) + " KB" : (n / 1048576).toFixed(1) + " MB";
   return '<span class="shelf-file" title="' + escapeAttr(item.name) + '">' + yieldName(item.name)
-    + '<span class="shelf-meta">' + escText(type + size) + '</span>' + note + '</span>';
+    + '<span class="shelf-meta">' + escText(size) + '</span>' + note + '</span>';
 }
 
 function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): string {

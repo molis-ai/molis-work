@@ -54,6 +54,8 @@ interface Spark { id: string; project_id: string; title: string; body: string; s
 const spark = (id: string, title: string, body = ""): Spark => ({ id, project_id: "p", title, body, source_kind: "manual", status: "inbox", created_at: "2026-10-09T00:00:00.000Z", updated_at: "2026-10-09T00:00:00.000Z" });
 
 async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Spark; /** Runs after the Host has answered a read: someone else writes to the spark before the page's next call. */ afterGet?: (store: Map<string, Spark>) => void;
+  priorDiscussion?: string;
+  waitForDiscussion?: () => Promise<void>;
   history?: readonly { role: string; body: string }[];
   discard?: () => Response | null; /** What the Host answers to a save; null saves it. */ update?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string }; describe?: () => Response | null } = {}) {
   const store = new Map<string, Spark>(initial.map(item => [item.id, item]));
@@ -98,6 +100,10 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       store.set(made.id, made);
       return json({ spark: made });
     }
+    if (options.priorDiscussion && parsed.pathname.endsWith("/sparks/conversations/previous")) {
+      await options.waitForDiscussion?.();
+      return json({ conversation: { id: "previous", spark_ids: [options.priorDiscussion] }, messages: options.history });
+    }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/conversations") {
       const ids = body.spark_ids as string[];
       return json({ conversation: { id: "C1" }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
@@ -127,7 +133,8 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       store.set(id, next);
       return json({ spark: next, previous: current });
     }
-    const answer = json({ spark: options.onGet ? options.onGet(current) : current });
+    const discussion = options.priorDiscussion === id ? { id: "previous", count: options.history?.length } : undefined;
+    const answer = json({ spark: options.onGet ? options.onGet(current) : current, discussion });
     options.afterGet?.(store);
     return answer;
   }) as typeof fetch;
@@ -148,11 +155,13 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   const onRefresh = (handler: Parameters<typeof delivery.onRefresh>[0]) =>
     delivery.onRefresh(event => { handled = Promise.resolve(handler(event)); return handled; });
   const toasts: Array<{ message: string; undo?: () => void }> = [];
-  factory(lingguangHost(lifetime, { root: workbench, onRefresh, showToast: (message: string, shown?: { undo?: () => void }) => { toasts.push({ message, undo: shown?.undo }); } }));
+  const openedBeside: (string | undefined)[][] = [];
+  const openBeside = (surface: string, id: string, title?: string) => { openedBeside.push([surface, id, title, store.get(id)?.body]); };
+  factory(lingguangHost(lifetime, { root: workbench, onRefresh, openBeside, showToast: (message: string, shown?: { undo?: () => void }) => { toasts.push({ message, undo: shown?.undo }); } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
-    store, calls, fire, parts, part, lifetime, offers, toasts,
+    store, calls, fire, parts, part, lifetime, offers, toasts, openedBeside,
     async refresh() { delivery.receive({ trigger: "invalidated" }); await handled; },
     editorOpen: () => part("[data-lingguang-stage-workspace]").hidden === false,
     expanded: () => attributes.get("data-expanded"),
@@ -653,6 +662,17 @@ test("when the page goes away, the discard is asked at the updated_at the page's
   } finally { page.restore(); }
 });
 
+test("opening an idea side by side passes the saved wording to the workbench and leaves the editor open", async () => {
+  const page = await mounted([spark("S1", "想法", "第一行")]);
+  try {
+    await page.openRow("S1");
+    await page.write({ title: "装箱照", body: "先拍下隔板的位置" });
+    await page.fire(click("[data-lingguang-other-pane]"));
+    assert.deepEqual(page.openedBeside, [[LINGGUANG_PLUGIN_ID, "S1", "装箱照", "先拍下隔板的位置"]]);
+    assert.equal(page.editorOpen(), true);
+  } finally { page.restore(); }
+});
+
 test("a move of the open spark waits for what is typed, and a save that fails stops it", async () => {
   let refuse = false;
   const page = await mounted([spark("OLD", "想法", "第一行")], { update: () => refuse ? json({ error: "暂时存不上" }, 503) : null });
@@ -692,6 +712,69 @@ test("RAC-1844 a file's reading with no title of its own is kept under the file'
   try {
     assert.equal(await titleKeptFrom(page, "a".repeat(79) + "🟢尾尾尾.md"), "a".repeat(79) + "🟢尾尾尾", "the whole name");
   } finally { page.restore(); }
+});
+
+test("stepping between ideas keeps the ask and the saved discussion with their owner, including after returning to the list", async () => {
+  const page = await mounted([spark("S1", "Window", "Light"), spark("S2", "Lamp", "Glass")], {
+    priorDiscussion: "S1", history: [{ role: "user", body: "Sunset" }, { role: "assistant", body: "Blue hour" }],
+  });
+  try {
+    await page.workbenchSelects("S1");
+    assert.equal(page.part("[data-lingguang-count]").textContent, "2");
+    await page.fire(click("[data-lingguang-ask-bring]"));
+    assert.match(page.offers.at(-1)!.materials![1]!.text, /Blue hour/);
+    assert.equal(page.calls.filter(call => call.method === "POST" && call.path.endsWith("/conversations")).length, 0);
+    const ask = page.part("[data-lingguang-ask-input]");
+    ask.value = "Where was the sun?";
+    await page.write({ body: "Evening light" });
+    await page.fire(click("[data-lingguang-next]"));
+    assert.equal(page.store.get("S1")!.body, "Evening light");
+    assert.equal(page.context()?.object?.id, "S2");
+    assert.equal(ask.value, "");
+    assert.equal(page.part("[data-lingguang-count]").textContent, "");
+    await page.fire(click("[data-lingguang-ask-bring]"));
+    const second = page.offers.at(-1)!;
+    assert.equal(second.materials!.length, 1);
+    assert.equal(second.materials![0]!.text, "Lamp\nGlass");
+    await page.fire(click("[data-lingguang-previous]"));
+    assert.equal(ask.value, "Where was the sun?");
+    await page.fire(click(BRAINSTORM));
+    await page.fire(click("[data-lingguang-back]"));
+    await page.workbenchSelects("S2");
+    await page.fire(click("[data-lingguang-ask-bring]"));
+    assert.equal(page.offers.at(-1)!.materials!.length, 1);
+    await page.workbenchSelects("S1");
+    assert.equal(ask.value, "Where was the sun?");
+    assert.equal(page.part("[data-lingguang-body]").value, "Evening light");
+  } finally { page.restore(); }
+});
+
+test("cancelling an assistant request while the saved discussion loads keeps the draft and sends nothing", async () => {
+  const reading = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const page = await mounted([spark("S1", "Window", "Light")], {
+    priorDiscussion: "S1", history: [{ role: "user", body: "Sunset" }],
+    waitForDiscussion: () => { reading.resolve(); return finish.promise; },
+  });
+  try {
+    await page.workbenchSelects("S1");
+    const ask = page.part("[data-lingguang-ask]");
+    ask.hidden = true;
+    await page.fire(click("[data-lingguang-ask-toggle]"));
+    const input = page.part("[data-lingguang-ask-input]");
+    input.value = "Check the time";
+    const sent = ask.listeners.submit!({ preventDefault() {} });
+    await reading.promise;
+    await page.fire(click("[data-lingguang-ask-cancel]"));
+    await page.fire(click("[data-lingguang-ask-toggle]"));
+    finish.resolve();
+    await sent;
+    assert.equal(page.offers.length, 0);
+    assert.equal(input.value, "Check the time");
+    assert.equal(ask.hidden, false);
+    await ask.listeners.submit!({ preventDefault() {} });
+    assert.deepEqual(page.offers.map(offer => offer.text), ["Check the time"]);
+    assert.equal(input.value, "");
+  } finally { finish.resolve(); page.restore(); }
 });
 
 test("P1-73 brainstorm labels user messages with handover.me instead of action.capture", async () => {

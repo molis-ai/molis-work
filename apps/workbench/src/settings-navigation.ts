@@ -1,3 +1,5 @@
+import { renderChecksSection } from "./checks-view.js";
+import { CHECKS_STYLES } from "./styles/checks.js";
 import { t as uiText, type PluginIconName, renderDirectoryPanel, renderDirectoryRow, escapeHtml, renderSettingsSection, renderButton, renderMenuItem, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
 import { listedSettingsSections, settingsGroupLabel, settingsRowLabel, PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
@@ -394,9 +396,11 @@ function settingsNotice(notice: SettingsNotice, projectId?: string) {
 export function renderSettingsSurface(view: MolisWorkSettingsView): string {
   const frame = view.settings_frame;
   const notice = view.settings_notice ? settingsNotice(view.settings_notice, view.context_project?.project_id) : "";
-  if (!frame) return notice;
+  // The platform's own part of the page stands outside the plugin's frame: the plugin gives it a place and has no hand in it (S-42).
+  const checks = view.settings_checks ? `<style>${CHECKS_STYLES}</style>${renderChecksSection(view.settings_checks.prefix)}` : "";
+  if (!frame) return checks + notice;
   const { surface } = frame;
-  if ("source" in frame) return renderPluginFrameSurface(surface, frame.source) + notice;
+  if ("source" in frame) return checks + renderPluginFrameSurface(surface, frame.source) + notice;
   const content = renderPlatformSettingsContribution(surface.mount.contribution_id, {
     ...frame.platform, primitives: { escape: escapeHtml, text: t.text },
   });

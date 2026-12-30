@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { HOME_DOCK_USE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, ActionError, assertWorkEventWindow, bindActionHandler, defineJudgmentSlotActions, exactActionView, judgmentViewForCaller, modelReadsAction, OPEN_TARGET_SCHEMA, requireSynchronous, retainActionAuthority, sameSlotRule, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, withinWorkEventWindow, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference, type ExactActionReference, type JudgmentSlot, type JudgmentUse, type ActionSchema, type ActionSubject, type ActionView, type BoundActionClient, type InferActionInput, type OpenTarget, type SubjectOffersInput, type WorkEventView, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey, ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, ActionError, assertWorkEventWindow, bindActionHandler, defineJudgmentSlotActions, exactActionView, judgmentViewForCaller, modelReadsAction, OPEN_TARGET_SCHEMA, requireSynchronous, retainActionAuthority, sameSlotRule, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, withinWorkEventWindow, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference, type ExactActionReference, type JudgmentSlot, type JudgmentUse, type ActionSchema, type ActionSubject, type ActionView, type BoundActionClient, type InferActionInput, type OpenTarget, type SubjectOffersInput, type WorkEventView, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { judgmentRecommendationKeys, subjectOfferChoices, subjectOfferMismatch, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape, isExactAction, sha256Json, errorCode, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
+import { gatherWorkEvents, isWorkEventSource, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
 import { hostLog, localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { functionsModelAvailable, parseRuleKey, withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
@@ -131,7 +131,6 @@ export function homeEventWindow(now: Date): WorkEventWindow {
   return { from: new Date(now.getTime() - 14 * day).toISOString(), to: new Date(now.getTime() + 7 * day).toISOString(), now: now.toISOString() };
 }
 
-const isWorkEventSource = ({ action }: Pick<ActionView, "action">) => action.input_type === WORK_EVENTS_INPUT_TYPE && action.output_type === WORK_EVENTS_OUTPUT_TYPE;
 
 /** The browser selects one installation on a slice refresh and retains ownership of each displayed answer. */
 export interface RecentDisplayRead {
@@ -201,8 +200,8 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
     if (!pinned && recommendations && directory.some(view => view.capability_id === recommendations.capability_id && view.availability.available)) {
       try {
         const result = await client.invoke(caller, recommendations, {}) as { judgments: Array<{ subject: { kind: string; id: string }; suggested_behavior_ids: string[] }> };
-        const bySubject = new Map(result.judgments.map(record => [JSON.stringify([record.subject.kind, record.subject.id]), record.suggested_behavior_ids]));
-        for (const event of events) event.suggested_behavior_ids = bySubject.get(JSON.stringify([event.subject.kind, event.subject.id])) ?? [];
+        const bySubject = new Map(result.judgments.map(record => [actionSubjectKey(record.subject), record.suggested_behavior_ids]));
+        for (const event of events) event.suggested_behavior_ids = bySubject.get(actionSubjectKey(event.subject)) ?? [];
       } catch (error) {
         // Recommendations are optional: a failed judgment never hides the original event. It leaves its code, not its content.
         hostLog.warn("home", "recommendations_failed", error, { capability: `${recommendations.capability_id}` });
@@ -485,7 +484,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     // can include related objects and must not stand in for provider identity.
     const revision = sha256Json([reader.capability_id, reader.provider_id,
       context.subject.kind, context.subject.id, context.revision, context.title, context.content, context.truncated,
-      (context.attached_to ?? []).map(item => JSON.stringify([item.kind, item.id])).sort()]);
+      (context.attached_to ?? []).map(actionSubjectKey).sort()]);
     return { ...subject, content: [context.title, context.content].filter(Boolean).join("\n"), revision, reader };
   };
   const assertSubjectFits = async (subject: HomeSubject, caller: ActionCallContext) => {
@@ -542,7 +541,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         return homeSlots(dock, caller);
       }),
       bindActionHandler(homeActions.evaluate, async (input, caller) => {
-        const subjects = [...new Map(input.subjects.map(subject => [JSON.stringify([subject.kind, subject.id]), subject])).values()];
+        const subjects = [...new Map(input.subjects.map(subject => [actionSubjectKey(subject), subject])).values()];
         for (const subject of subjects) { await assertSubjectFits(subject, caller); await resolve(subject, { ...caller, for_model: true }); }
         const records: JudgmentRecord[] = [];
         const authority = { ...caller, ...retainActionAuthority(caller, { ...homeActions.evaluate, provider_id: HOME_PROVIDER_ID }, caller.beforeEffect) };

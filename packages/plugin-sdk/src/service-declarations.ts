@@ -1,11 +1,11 @@
-import { isRecord } from "./json-value.js";
+import { isPositiveSafeInteger, isRecord } from "./json-value.js";
 import { textRefProblems } from "./ui/text-lookup.js";
 import { PLUGIN_LOCAL_TOOLS_PERMISSION, type StateMachineDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_VCS_PERMISSION, PLUGIN_VCS_PROGRAMS } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { PLUGIN_REVIEW_DOCUMENT_SHAPES, PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { defineErrorCodes, WORK_EXECUTOR_PROTOCOL, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { validVersion, isPluginUuid } from "./declaration-problems.js";
+import { isPluginUuid } from "./declaration-problems.js";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { eventTypeKey, hostEventType, isReservedEventType, isValidEventTypeId, isValidEventTypeVersion, ownsEventType, type PluginEventsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { isValidPortName, type PluginPortsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
@@ -167,7 +167,7 @@ export function limitsDeclarationProblems(value: unknown): string[] {
     if (!isRecord(declared)) { problems.push(`limits.${service} must be an object`); continue; }
     for (const [field, amount] of Object.entries(declared)) {
       if (!fields.has(field)) problems.push(`Unknown field in limits.${service}: ${field}`);
-      else if (!Number.isSafeInteger(amount) || (amount as number) <= 0) problems.push(`limits.${service}.${field} must be a positive integer`);
+      else if (!isPositiveSafeInteger(amount)) problems.push(`limits.${service}.${field} must be a positive integer`);
     }
   }
   return problems;
@@ -202,7 +202,7 @@ export function stateMachineDeclaration(value: unknown, at: string, pluginId?: s
   if (!stateMachineLocalId(machine_id.slice(split + 1)) || (!isPluginUuid(owner) && !(pluginId === undefined && PLATFORM_MACHINE_ID.test(machine_id))))
     return fail("has an invalid machine_id");
   if (pluginId !== undefined && owner !== pluginId) return fail("must prefix machine_id with its own plugin UUID");
-  if (!validVersion(version)) return fail("requires a positive integer version");
+  if (!isPositiveSafeInteger(version)) return fail("requires a positive integer version");
   if (!isRecord(states)) return fail("requires a mapping of states to families");
   const entries = Object.entries(states);
   if (!entries.length) return fail("requires at least one state");

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { atomicWriteFileSync, openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { assertRestorableArtifactVersions, assertRestorableInto, openProjectVersionStores, restoreArtifactVersions, WORK_ASSET_RESTORE_ACTOR_ID, type RestoredArtifactVersion } from "./project-version-stores.js";
@@ -64,7 +65,6 @@ function base64(value: unknown): Uint8Array {
   if (bytes.toString("base64") !== value) throw invalid("Bundled bytes are not base64");
   return bytes;
 }
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /**
  * A version's body, checked against what the bundle records before anything is created: a JSON body by the digest and size of its canonical form,
@@ -82,7 +82,7 @@ function checkedBody(version: WorkAssetVersion): CheckedBody {
     if (version.media_type === LIBRARY_BODY_MEDIA_TYPE) throw invalid("A JSON body is bundled as JSON");
     const bytes = base64(content.data_base64);
     if (bytes.byteLength > WORK_ASSET_VERSION_MAX_BYTES) throw invalid("Bundled version over its size limit");
-    if (bytes.byteLength < 1 || `sha256:${sha256(bytes)}` !== version.content_digest || bytes.byteLength !== version.size_bytes) throw mismatch("Bundled bytes do not match their digest");
+    if (bytes.byteLength < 1 || `sha256:${sha256Hex(bytes)}` !== version.content_digest || bytes.byteLength !== version.size_bytes) throw mismatch("Bundled bytes do not match their digest");
     return { kind: "bytes", bytes };
   }
   if (content?.kind !== "json") throw invalid("Unknown bundled content");
@@ -99,7 +99,7 @@ function checkedBody(version: WorkAssetVersion): CheckedBody {
   }
   const bytes = base64(content.original!.data_base64);
   if (version.size_bytes + bytes.byteLength > WORK_ASSET_VERSION_MAX_BYTES) throw invalid("Bundled version over its size limit");
-  if (sha256(bytes) !== named.sha256 || bytes.byteLength !== named.size_bytes) throw mismatch("Bundled original does not match its body");
+  if (sha256Hex(bytes) !== named.sha256 || bytes.byteLength !== named.size_bytes) throw mismatch("Bundled original does not match its body");
   return { kind: "json", payload, original: { bytes, named } };
 }
 

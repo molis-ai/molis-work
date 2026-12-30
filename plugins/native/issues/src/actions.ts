@@ -44,7 +44,7 @@ type NamingReply = { status: "named"; title: string; type?: IssueType | null } |
  * without asking it.
  * Nothing here writes: a caller that saves runs `validate()` (the model service's own recheck) inside its write.
  */
-export async function nameIssue(model: PluginModelClient | undefined, source: "issue-draft" | "issue-edit", input: IssueNamingInput, signal: AbortSignal | undefined): Promise<{ naming: IssueNaming; validate: () => void }> {
+export async function nameIssue(model: PluginModelClient | undefined, source: "issue-draft" | "issue-edit", input: IssueNamingInput, id: string | undefined, signal: AbortSignal | undefined): Promise<{ naming: IssueNaming; validate: () => void }> {
   if (!model) throw new ActionError("actions.model_required", "Issue naming needs a text model", { text_key: "common.error.model-required" });
   const state = model.availability();
   if (!state.available) throw actionErrorFromAvailability(state);
@@ -54,7 +54,7 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
   const evidence = { source, description: input.description, page: input.page?.title ?? null,
     screenshots: { count: input.images?.length ?? 0, attached: attached.length > 0 } };
   const { materials, text_materials } = planPromptMaterials(evidence, "Issue report", AGENT_TEXT_MATERIAL_CHARS);
-  const result = await model.complete({ prompt_id: "issues.name", data: "", materials }, {
+  const result = await model.complete({ prompt_id: "issues.name", data: "", materials, names: id ? { kind: "issue", id } : undefined }, {
     output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, text_materials,
     ...(attached.length ? { images: attached } : {}), ...(signal ? { signal } : {}),
   });
@@ -275,7 +275,7 @@ export class IssueCaptures {
     return this.runCoalesced(
       this.nameLane, draftId, held, caller,
       async (signal, bindCaller) => {
-        const { naming, validate } = await nameIssue(model, "issue-draft", held.input, signal);
+        const { naming, validate } = await nameIssue(model, "issue-draft", held.input, held.input.draft_id, signal);
         try {
           if (this.drafts.get(draftId) !== held) throw missingDraft();
           if (naming.status === "needs_input") { signal.throwIfAborted(); return { value: naming, committer: null }; }
@@ -420,7 +420,7 @@ export function issueActionHandlers(store: IssueStore, currentPage: () => Promis
     bindActionHandler(issuesActions.prepare, (input, caller) => captures.prepare(input, caller)),
     bindActionHandler(issuesActions.cancel, ({ draft_id }, caller) => captures.cancel(draft_id, caller)),
     bindActionHandler(issuesActions.nameDraft, ({ draft_id }, caller) => captures.name(draft_id, caller, model)),
-    bindActionHandler(issuesActions.suggestName, async (input, caller) => (await nameIssue(model, "issue-edit", editing(input), caller.signal)).naming),
+    bindActionHandler(issuesActions.suggestName, async (input, caller) => (await nameIssue(model, "issue-edit", editing(input), input.id, caller.signal)).naming),
     bindActionHandler(issuesActions.capture, (input, caller) => captures.capture(input, caller)),
     bindActionHandler(issuesActions.discard, input => store.discard(input)),
     bindActionHandler(issuesActions.list, input => store.list(input)),

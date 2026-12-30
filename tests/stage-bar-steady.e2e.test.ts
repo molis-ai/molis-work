@@ -55,7 +55,16 @@ for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's butt
     for (const type of ["keyDown", "keyUp"])
       await browser.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, browser.sessionId);
     await browser.waitFor("!document.querySelector('.placement-panel')");
-    if (plugin === "form") { await child.click("[data-form-tab=results]"); await idle(); }
+    if (plugin === "form") {
+      for (const tab of ["preview", "results", "editor"]) {
+        await child.click(`[data-form-tab=${tab}]`);
+        await child.waitFor(`document.querySelector('[data-form-tab=${tab}][aria-selected=true]') &&
+          document.querySelector('[data-form-pane=${tab}]')?.checkVisibility()`);
+        await idle();
+        // Include a painted frame of the selected tab in the position history.
+        await child.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+      }
+    }
     const seen = await child.evaluate<string[]>("window.__bar");
     assert.equal(seen.length, 1, `${plugin} at ${width}px: the buttons moved\n${seen.join("\n")}`);
     const shown = await child.evaluate<{ title: number; status: boolean; overflow: number }>(`(() => {

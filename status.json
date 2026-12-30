@@ -1,6 +1,6 @@
 {
-  "revision": "4f4204b5539f2dad5752f933ae32e6b1498049b4",
-  "generatedAt": "2026-12-30T03:22:50Z",
+  "revision": "49c6899636238ae073ac32e30fbac1c5a3227cd5",
+  "generatedAt": "2026-12-30T03:33:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9094,7 +9094,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4f4204b5539f2dad5752f933ae32e6b1498049b4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/49c6899636238ae073ac32e30fbac1c5a3227cd5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10116,22 +10116,6 @@
       "title": "汇总本轮审查修复，在同一分支继续验证和交接"
     },
     {
-      "number": 4596,
-      "title": "逐包精简 6 · 合并 Coding 会话写入，移除插件里未使用的辅助代码"
-    },
-    {
-      "number": 4597,
-      "title": "逐包精简 7 · 工作台共用加载重试，Host 和 MCP 复用已有校验与摘要"
-    },
-    {
-      "number": 4598,
-      "title": "逐包精简 8 · 云端 Worker 共用消息计量，删除网关无调用的包装函数"
-    },
-    {
-      "number": 4599,
-      "title": "逐包精简 9 · 桌面端共用命令结果解析与拖放列表的刷新线程"
-    },
-    {
       "number": 4602,
       "title": "逐包精简 10 · 删除工作台已无使用入口的 13 组样式选择器"
     },
@@ -10202,10 +10186,6 @@
     {
       "number": 4675,
       "title": "项目资料和置物架接续阅读同一页，统一文件标识和大小"
-    },
-    {
-      "number": 4676,
-      "title": "文档右栏分开评论与备注，保留原话和回复位置"
     },
     {
       "number": 4679,

@@ -4,19 +4,22 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT,
+  HOST_ASSISTANT_WORK_CHANGED_EVENT, HOST_EVENT_SOURCE, HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT,
   type PluginContribution, type PluginDefinition, type PluginEventDeliveryContext, type PluginEventDeliveryFailure, type PluginEventRecord,
   type PluginEventSubscribeDeclaration, type PluginHostServices, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces } from "@molis-ai/molis-work-app-local-host/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { currentPluginAction, ledBy, PluginHostEvents, type PluginHostEventsLifecycle, SqlitePluginPrivateStorage, workBehind } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
+import { scheduledTellings } from "../apps/local-host/dist/assistant/assistant-work-tellings.js";
+import { noteProjectOpened, noteProjectReleased } from "../apps/local-host/dist/periodic-tasks.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -359,6 +362,26 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   for (const item of [asker, bystander, deaf]) assert.deepEqual(item.heard(), [], item.definition.manifest.plugin_uuid);
 });
 
+test("BL-366 a round that wrote many files is read once to place them, and one that was not there is asked for again", async t => {
+  const watching = watcher(W), found: Record<string, string> = { "run-1": "/repo" }, known = places(found), read: string[] = [];
+  const { queue, settled } = await platform(t, [watching], { ...known, runDirectory: run => { read.push(run.run_id); return known.runDirectory(run); } });
+  const write = async (run_id: string, id: string) => {
+    queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: A, install_id: "install" }, id, version: "proposal-1" }, review_id: id, run: { run_id, session_id: "s" }, project_id: DEMO_PROJECT_ID, plugin_id: A,
+      kind: "text-edit", document: { kind: "text-edit", target_path: `${id}.ts`, exists: true, before_text: "a", after_text: "b" }, requested_at: "2026-12-29T00:00:00Z" });
+    await queue.respond({ review_id: id, version: "proposal-1", decision: "approve", actor_id: "owner" });
+    queue.consumeApproval(id);
+    queue.settle(id, { ok: true });
+  };
+  for (let at = 0; at < 20; at += 1) await write("run-1", `many-${at}`);
+  await write("run-late", "early");
+  await placed(); await settled();
+  assert.deepEqual([read, watching.heard().length], [["run-1", "run-late"], 20]);
+  found["run-late"] = "/repo";
+  await write("run-late", "again");
+  await placed(); await settled();
+  assert.deepEqual([read.at(-1), read.length, watching.heard().length], ["run-late", 3, 21]);
+});
+
 test("RAC-331 BL-366 S-54 an Agent's write still being placed when the Host stops forwarding is not announced", async t => {
   const watching = watcher(W);
   let open!: () => void;
@@ -624,4 +647,34 @@ test("P1-10 PluginHostEvents.close() waits for an active onEvent callback to set
   await closing;
   assert.equal(closeResolved, true);
   assert.equal(handlerFinished, true);
+});
+
+test("117-2 S-54 a conversation a plugin's time opened is told to that plugin alone once it stands otherwise, also by a part it handed out, naming only the conversation", async t => {
+  const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", home = "/home-of-scheduled-works";
+  const hears = { event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }, keeper = probe(KEEPER, [hears]), other = probe(OTHER, [hears]);
+  const { running, settled, installOf } = await platform(t, [keeper, other]);
+  const project = { ports: { homeDirectory: home, projectId: DEMO_PROJECT_ID }, ready: Promise.resolve({ partitions: { platforms: () => [running] } }) };
+  noteProjectOpened(project); t.after(() => { noteProjectReleased(project); });
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db); t.after(() => { db.close(); });
+  const open = (more: object, scope = DEMO_PROJECT_ID) => store.create({ actor_id: "person", title: "每晚检查", scope, origin: null, project_ref: { project_id: scope, database_path: "" } as never, ...more }).work_id;
+  let state: "running" | "waiting" | "succeeded" = "running";
+  const asked: string[] = [], tell = scheduledTellings(home, store, "person", async id => { asked.push(id); return state; });
+  /** What the two plugins hear once `work` changed while the conversation stands like that. */
+  const told = async (work: string, now: typeof state) => {
+    const from = [keeper.heard().length, other.heard().length] as const;
+    state = now; tell(work);
+    await new Promise(resolve => setImmediate(resolve)); await settled();
+    return { keeper: keeper.heard().slice(from[0]).map(record => record.payload), other: other.heard().slice(from[1]).map(record => record.payload) };
+  };
+  const work_id = open({ scheduled_by: KEEPER }), nobody = { keeper: [], other: [] }, theirs = { keeper: [{ work_id }], other: [] };
+  assert.deepEqual([await told(work_id, "running"), await told(work_id, "waiting"), await told(work_id, "waiting"), await told(work_id, "running")], [nobody, theirs, nobody, theirs], "no title, state or words, and nothing where it stands as before");
+  store.update("person", work_id, null, { taskboard_id: "board" });
+  const part = open({ delegated_by: { taskboard_id: "board", node_id: "part", title: "每晚检查", acceptance: "" } });
+  assert.deepEqual([await told(part, "waiting"), asked.at(-1)], [theirs, work_id], "a part is looked at as the conversation that plugin opened");
+  asked.length = 0;
+  assert.deepEqual([await told(open({ origin: { surface: KEEPER, plugin_id: KEEPER } }), "succeeded"), asked], [nobody, []], "one the person began on the plugin's page is theirs");
+  assert.deepEqual(await told(open({ scheduled_by: KEEPER }, "another-project"), "succeeded"), nobody, "the plugin runs here, and the conversation is elsewhere");
+  const { starts } = keeper.state;
+  await running.runtime.stop(installOf(KEEPER).install_id);
+  assert.deepEqual([await told(work_id, "succeeded"), keeper.state.starts], [nobody, starts], "a stopped plugin is not started for it");
 });

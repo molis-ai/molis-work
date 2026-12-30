@@ -65,7 +65,7 @@
   2. **新旧口径并存与成熟度虚标**：对照 `decisions.md` 与 `docs/backlog-removed.md`，核查已下线/已删机制（如退役 Manifest 字段、历史兼容锁与旧路径）是否在某处宣布退役，却在 `PRODUCT.md`、`docs/platform/*.md`、`skills/` 或 `specs/README.md` 仍写成现行能力；核查标为 `slice`、`experimental` 或 `absent` 的包是否被文档、CLI、MCP 或 UI 越级宣称为 `production` 已交付功能（`SSOT-MATRIX.md` §9.4）。
   3. **路线书、批次页与 Spec 状态漂移**：交叉核对 `pnpm roadmap:status`（基线表 `delivery-status.json` + 已合 PR `<!-- delivery -->` 回执）、`batches/*.md`、`specs/README.md` 摘要与各 `specs/<task>/spec.md` 首段状态句——已合入 `main` 的批次/需求不得仍写「未启动 / 实施中」，部分实现的条目必须写清剩余 `BL-*` 去向且合入 PR/SHA 真实准确。
   4. **概念与术语发散**：对照 `docs/system/GLOSSARY.md`「一个概念一个名字、一个定义」，严查旧称回潮或同一业务概念在界面、合同、手册与包 `README` 里各起一套名字。
-  5. **开发指引与实现一致。** 平台合同、Manifest、权限、UI 或 Prologue 用法变更时，检查对应的 `docs/platform/` 手册、`skills/` 入口、受影响的示例和创作台提示词。通用设计约定由 `docs/design/DESIGN.md` 维护，设计、插件开发与审查 Skill 指向同一处。SDK 和安装包内的使用方法要能独立执行。
+  5. **开发指引与实现一致。** 平台合同、Manifest、权限、UI 或 Prologue 用法变更时，检查对应的 `docs/platform/` 手册、`skills/` 入口、受影响的示例和创作台提示词。通用设计约定由 `docs/design/DESIGN.md` 维护，设计、插件开发与审查 Skill 指向同一处。SDK 和安装包内的使用方法要能独立执行。手册里画界面的样例，要在真实页面里画出来看过：编译通过、类名都有样式，只说明它能画，不说明它就是文字说的那样东西。
   6. **悬空断链、失效锚点与僵尸 `BL-*` 引用**：主动用 `rg` 核查活文档中的相对链接与 `#锚点` 是否真实存在、是否仍指向已迁入 `specs/archive/` 或 `docs/archive/` 的旧路径，以及是否仍引用已列入墓碑 `docs/backlog-removed.md` 的已删除/已并入 `BL-*` 编号。
 
 ### 3.2 各类 Docs 严控收口：防扩散、防发散七条硬规

@@ -889,6 +889,8 @@ export interface AgentActionClient {
    * every change is confirmed.
    */
   direct?(view: ActionView): boolean;
+  /** `false`: nothing this round calls is put to the person, so it is offered no tool that would wait for their confirmation. */
+  readonly confirms?: false;
   invoke(reference: ExactActionReference, input: unknown, signal?: AbortSignal,
     memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl,
     holdRead?: ActionSkillRound["hold_read"], step?: AgentActionStep): Promise<unknown>;

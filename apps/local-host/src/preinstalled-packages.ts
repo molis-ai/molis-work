@@ -131,12 +131,11 @@ function packageFile(entry: PreinstalledDeclaration, path: string): Buffer | nul
   catch (error) { if (errorCode(error) === "ENOENT") return null; throw error; }
 }
 
-/** The bodies a listed package ships, read by the same readers as a stored package's (`readPackagedSkills`, `readPackagedPrompts`). */
-function preinstalledPackagedBodies(entry: PreinstalledDeclaration): Pick<InstalledRelease["packaged"], "agentBodies" | "promptBodies"> {
-  const { manifest } = entry;
+/** The bodies a package ships, out of its files where they stand, read by the same readers as a stored package's (`readPackagedSkills`, `readPackagedPrompts`). */
+export function packagedBodies(manifest: PluginManifest, read: (path: string) => Uint8Array | null | undefined): Pick<InstalledRelease["packaged"], "agentBodies" | "promptBodies"> {
   const paths = [...(manifest.prompts ?? []).map(({ prompt_id }) => promptBodyPath(prompt_id)),
     ...(manifest.methods ?? []).flatMap(skill => [...(skill.body ? [skill.body] : []), ...(skill.resources ?? []).map(item => item.path)])];
-  const files = new Map(paths.flatMap(path => { const bytes = packageFile(entry, path); return bytes ? [[path, bytes] as const] : []; }));
+  const files = new Map(paths.flatMap(path => { const bytes = read(path); return bytes ? [[path, bytes] as const] : []; }));
   const prompts = readPackagedPrompts(manifest, files);
   const skills = readPackagedSkills(manifest.methods ?? [], files);
   const problems = [...prompts.problems, ...skills.problems];
@@ -202,8 +201,8 @@ export function preinstalledRelease(entry: PreinstalledDeclaration): InstalledRe
     get clientSha256() { return client(); },
     get styleSha256() { return style(); },
   };
-  let bodies: ReturnType<typeof preinstalledPackagedBodies> | undefined;
-  const read = () => bodies ??= preinstalledPackagedBodies(entry);
+  let bodies: ReturnType<typeof packagedBodies> | undefined;
+  const read = () => bodies ??= packagedBodies(entry.manifest, path => packageFile(entry, path));
   const packaged: InstalledRelease["packaged"] = {
     manifest,
     ...(code ? { code } : {}),

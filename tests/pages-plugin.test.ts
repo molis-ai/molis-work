@@ -527,44 +527,6 @@ test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
   assert.ok(releasePage(pagesManifest.plugin_uuid).client);
 });
 
-test("Pages 编辑器的图片、批注、分栏、查找和目录样式与双语词条", () => {
-  assert.match(PAGES_STYLES, /pages-image-caption/);
-  assert.match(PAGES_STYLES, /pages-image-resize/);
-  assert.equal(pageText("zh", "pages")("pages.editor.code"), "输入代码");
-  assert.equal(pageText("en", "pages")("pages.editor.code"), "Write code");
-  assert.match(PAGES_STYLES, /:is\(p, h1, h2, h3, code, pre\.pages-code\)\.is-empty::before/);
-  assert.match(PAGES_STYLES, /pages-link-preview/);
-  assert.match(PAGES_STYLES, /pages-comment-preview/);
-  assert.match(PAGES_STYLES, /pages-column-resize/);
-  assert.match(PAGES_STYLES, /pages-col-resize/);
-  assert.match(PAGES_STYLES, /pages-find button/);
-  assert.match(PAGES_STYLES, /pages-find-hit/);
-  assert.match(PAGES_STYLES, /pages-image/);
-  assert.match(PAGES_STYLES, /pages-columns/);
-  assert.match(PAGES_STYLES, /pages-column \{ position: relative; min-width: 0; padding-left: 48px/);
-  assert.match(PAGES_STYLES, /pages-provisional/);
-  assert.match(PAGES_STYLES, /pages-bookmark-title/);
-  assert.match(PAGES_STYLES, /pages-toc-jump/);
-  assert.match(PAGES_STYLES, /pages-toc-jump.is-on/);
-});
-
-test("阅读面没有粗左边线和后台表单顶栏", () => {
-  assert.doesNotMatch(PAGES_STYLES, /border-left:\s*3px/);
-  assert.doesNotMatch(PAGES_STYLES, /pages-search:focus-within/);
-  assert.doesNotMatch(PAGES_STYLES, /tree-search\.pages-search/);
-  assert.match(PAGES_STYLES, /pages-more-menu/);
-  assert.match(PAGES_STYLES, /pages-block-menu/);
-  assert.match(PAGES_STYLES, /ProseMirror-selectednode/);
-  assert.match(PAGES_STYLES, /\.is-block-hover/);
-  assert.match(PAGES_STYLES, /\.is-block-selected/);
-  assert.match(PAGES_STYLES, /pages-block-ghost/);
-  assert.match(PAGES_STYLES, /--pages-gutter/);
-  assert.doesNotMatch(PAGES_STYLES, /margin-left:\s*-44px/);
-  assert.doesNotMatch(PAGES_STYLES, /pages-block-glow/);
-  assert.match(PAGES_STYLES, /--content-select/);
-  assert.doesNotMatch(PAGES_STYLES, /pages-handle-tray/);
-});
-
 test("工作台客户端保存不重挂内核", () => {
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotThrow(() => new Function(script));

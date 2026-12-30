@@ -123,6 +123,9 @@ export const GATEWAY_GUIDES = {
     /** Of a round whose role changes nothing (`AgentDelegation.looks`). */
     looks: internalPrompt("system:agent-host", "tool.delegate.role-looks",
       "The id of one role from the roles directory (\"Available delegates\") whose row is marked `read_only`. This conversation works as a role that changes nothing, so a part goes only to one of those: it is done in the plugin the row names (`works`), with that plugin's own tools and folders, and the person is asked before it goes there. When what is wanted needs a change, hand nothing out: say so, and that the person can turn the role off for this conversation."),
+    /** Of a round nobody is there for (`AgentDelegation.chosen`). */
+    chosen: internalPrompt("system:agent-host", "tool.delegate.role-chosen",
+      "The id of one role from the roles directory (\"Available delegates\"): each works in the plugin the person chose beforehand for this. Choose the one whose way of working fits what has to be done. It works there with that plugin's own tools and folder, and nobody is asked."),
     folder: internalPrompt("system:agent-host", "tool.delegate.folder",
       "Only for a role that works in another plugin and lists `folders`: the name of the one this task is about, going by what the person said and by what you have seen of the work. With several listed, name it: the person sees your choice on the card and can change it there. Leave it out when nothing tells which."),
     requirements: internalPrompt("system:agent-host", "tool.delegate.requirements",
@@ -434,6 +437,8 @@ const DELEGATION_REFUSALS = {
     "The selected role is unavailable. Check the available delegates again. Do not substitute another role."),
   delegateLooks: internalPrompt("system:agent-host", "tool.feedback.delegate-looks",
     "This conversation works as a role that changes nothing, so a part goes only to a role marked `read_only`, and is told more or stopped only while it works as one. Nothing was done. If what the person wants needs a change, do not hand it out another way: say so, and that they can turn the role off for this conversation."),
+  delegateChosen: internalPrompt("system:agent-host", "tool.feedback.delegate-chosen",
+    "Nobody is here now, so work goes only to the plugin the person chose for this beforehand, by a role from Available delegates. Nothing was done. Do not hand it out another way: say what is left in your reply."),
   delegateSession: internalPrompt("system:agent-host", "tool.feedback.delegate-session",
     "The person handed over a session of another tool for this, and only whom they chose for it may be given what it says. Nothing was handed over. Do not pass it to another plugin in your own words either: hand the part to the one they named, or do it here, and say so if that is not enough."),
   delegateDeclined: internalPrompt("system:agent-host", "tool.feedback.delegate-declined",

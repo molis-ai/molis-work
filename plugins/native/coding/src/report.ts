@@ -127,7 +127,7 @@ export function createCodingExecutionReport(input: {
     return end === undefined || end === null ? item : { ...item, command_end: end };
   }) });
   const changedFiles = checks.edited;
-  const writeLines = [...ownCheckLines(checks.own), ...uncheckedLines(run.checks)].map(({ name, meta }) => [name, meta].filter(Boolean).join(" · "));
+  const writeLines = [...ownCheckLines(checks), ...uncheckedLines(run.checks)].map(({ name, meta }) => [name, meta].filter(Boolean).join(" · "));
   const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`).concat(writeLines);
   const shellCommands = input.commands.filter(({ call_id }) => !isCheckReceipt(call_id));
   const unknownCmdCount = shellCommands.filter(({ output }) => !output || (!output.timed_out && !output.cancelled && output.exit_code === null)).length;

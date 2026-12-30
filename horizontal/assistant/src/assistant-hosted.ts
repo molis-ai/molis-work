@@ -3,7 +3,7 @@ import { type ActionCallContext, type ActionExecutionContext, type WorkExecutorT
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
-import { agentRoundOver, type AgentCapabilityWords, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, type AgentCapabilityWords, type AgentChosenTaker, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantScheduledRead } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { homeBinding } from "@molis-ai/molis-work-host-base";
@@ -30,6 +30,10 @@ export interface HostedPorts {
 /** The project's default folder, held for the round; none when the project has none the Assistant may read, or `givenTo`, the plugin given what comes of it, may not read the project's files (decision 127). */
 export type HoldFolder = (project: string, givenTo?: string) => SendIntent["folder"];
 
+/** The same folder for a round that only reads. */
+export const onlyRead = (held: NonNullable<SendIntent["folder"]>): NonNullable<SendIntent["folder"]> => ({ ...held, folder: { ...held.folder, access: "read" }, directory: { ...held.directory, read_only: true },
+  authority: { folder_for_round_only: true, readFolder: { canonical_path: held.directory.canonical_path, workspace_id: held.folder.workspace_id }, ...(held.authority.prepareFolder ? { prepareFolder: held.authority.prepareFolder } : {}) } });
+
 export type HostedState = "running" | "waiting" | "succeeded" | "failed";
 /** What a conversation's state says of its first round. One the Host cannot read now is not called over; one that ended on something only the person can check is, and says so (`problem`). */
 export const HOSTED_STATE: Readonly<Record<AssistantWorkState, HostedState>> = {
@@ -46,7 +50,7 @@ interface HostedRequest {
   readonly text: string;
   readonly materials?: AssistantMaterial[];
   readonly project: LocalHostProjectReference;
-  readonly mark: Pick<StoredWork, "scheduled_by" | "hands_in" | "handed_by" | "handed_for" | "caller_tells" | "told_as">;
+  readonly mark: Pick<StoredWork, "scheduled_by" | "scheduled_to" | "hands_in" | "handed_by" | "handed_for" | "caller_tells" | "told_as">;
   readonly context: AssistantContextSnapshot | null;
   readonly intent: SendIntent;
   /** The conversation before its first round: the role it runs as. */
@@ -119,6 +123,14 @@ export const stillHosted = (store: Pick<AssistantStore, "rounds">, workId: strin
   const rounds = store.rounds(workId);
   return rounds[0] !== undefined && cameAlone(originsOf(rounds), rounds[0].run_id, run);
 };
+/**
+ * Whom the round about to start may hand work to, of a conversation a time opened with nobody there (`StoredWork.scheduled_to`): its first round, and those
+ * the Host goes on with from it. None once somebody speaks there: that round is theirs, with all a conversation of theirs has.
+ */
+export function chosenAt(store: Pick<AssistantStore, "rounds">, { work_id, scheduled_to }: StoredWork, by: { readonly host: boolean; readonly goes_on_from?: readonly string[] | undefined }): AgentChosenTaker | undefined {
+  if (!scheduled_to || !by.host) return undefined;
+  return !store.rounds(work_id, 1).length || (by.goes_on_from?.length ? by.goes_on_from : [undefined]).some(run => stillHosted(store, work_id, run)) ? scheduled_to : undefined;
+}
 /** What came of the request it was opened for (`cameOf`). */
 const hostedRounds = (rounds: readonly StoredRound[]) => rounds[0] ? cameOf(originsOf(rounds), rounds[0].run_id) : [];
 const problemOf = (read: Parameters<typeof stopWords>[0], now: AssistantWorkState): { problem?: OwnedTextRef } =>

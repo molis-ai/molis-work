@@ -3,22 +3,22 @@ import { lstat, readFile } from "node:fs/promises";
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import { capability, subjectKeyOf, type PermissionCaller, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckLast, type AgentCheckSteps, type AgentCheckProblem, type AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capability, permissionScopeKey, subjectKeyOf, type PermissionCaller, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, checkName, type AgentCheck, type AgentCheckInput, type AgentCheckLast, type AgentCheckProblem, type AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isPrologueError, type Runtime } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { projectScope, type ReviewPermission } from "../review-decisions.js";
 import { checkId, readHooks, type HookPlace, type ReadHook } from "./hooks-file.js";
-import { namedScripts } from "./command-line.js";
+import { foldersKeptWhole, looseScripts, namedScripts } from "./command-line.js";
 
 /**
  * One folder's checks (115-3, S-42): the person's own, kept on this computer, and those its repository brings, read from `.molis/hooks.json`
  * each time. Whether one runs is a lasting allow in the Unified Permission Service and nothing else, so turning it off here or taking the allow
- * back under 「权限与放行」 is the same act, and a changed command has no allow.
+ * back under 「权限与授权」 is the same act, and a changed command has no allow.
  */
 
 /** A check of the repository as the person last saw it: what a later change is compared with. */
-export interface SeenCheck { readonly check_id: string; readonly display_name: string; readonly command: string; readonly place: HookPlace; readonly steps?: AgentCheckSteps; readonly matcher?: string }
+export interface SeenCheck extends AgentCheckInput { readonly check_id: string; readonly place: HookPlace }
 
 export interface KeptChecks {
   readonly own: readonly AgentCheck[];
@@ -29,8 +29,8 @@ export interface KeptChecks {
 
 export interface FolderChecksStore {
   read(projectId: string, workspaceId: string): Promise<KeptChecks>;
-  /** The same folder's in every project it belongs to: what one project's person turned on, an AI working there for another may not change either. */
-  everywhere(workspaceId: string): Promise<ReadonlyMap<string, KeptChecks>>;
+  /** Every folder's in every project: what the person turned on for one, an AI working anywhere may not change. */
+  all(): Promise<readonly { readonly project: string; readonly workspace: string; readonly kept: KeptChecks }[]>;
   change(projectId: string, workspaceId: string, change: (kept: KeptChecks) => KeptChecks): Promise<KeptChecks>;
   last(projectId: string, workspaceId: string): Promise<Readonly<Record<string, AgentCheckLast>>>;
   ran(projectId: string, workspaceId: string, checkId: string, last: AgentCheckLast): Promise<void>;
@@ -72,11 +72,11 @@ export function createFolderChecksStore(runtime: Pick<Runtime, "collections">): 
   };
   return {
     read: async (project, workspace) => (await get(KEPT, project, workspace, EMPTY)).value,
-    async everywhere(workspace) {
-      const found = new Map<string, KeptChecks>();
+    async all() {
+      const found: { project: string; workspace: string; kept: KeptChecks }[] = [];
       for (let cursor: string | undefined, more = true; more;) {
         const page = await collection(KEPT).list({ limit: 200, ...(cursor ? { cursor } : {}) });
-        for (const { header } of page.rows) if (header.workspace_id === workspace && typeof header.project_id === "string") found.set(header.project_id, structuredClone(header.value) as unknown as KeptChecks);
+        for (const { header } of page.rows) if (typeof header.workspace_id === "string" && typeof header.project_id === "string") found.push({ project: header.project_id, workspace: header.workspace_id, kept: structuredClone(header.value) as unknown as KeptChecks });
         cursor = page.cursor; more = cursor !== undefined;
       }
       return found;
@@ -114,19 +114,24 @@ export async function turnChecks(permissions: UnifiedPermissionService, caller: 
   const subjectKey = subjectKeyOf(subject(at.workspaceId));
   for (const check of checks) {
     const { scope, capability: key, lasting } = checkPermission(at.projectId, at.workspaceId, at.folder, check);
-    if (checkIsOn(permissions, at.projectId, at.workspaceId, check.check_id) === on) continue;
+    const held = checkIsOn(permissions, at.projectId, at.workspaceId, check.check_id)
+      // This project's allow and no other: the same folder may be another project's too, where the person has it on for itself.
+      ? (await permissions.listGrants(caller, { scopeKey: permissionScopeKey(scope), subjectKey, capabilityPrefix: key, effect: "allow" })).items.filter(grant => grant.capability === key) : [];
     if (on) {
+      // One that is on already is said again only under a new name: its allow stands under the name it has now.
+      if (held.some(grant => grant.coverage?.check === check.display_name)) continue;
       await permissions.recordGrant(caller, { scope, subjectKey, capability: key, origin: "explicit_grant", source: "ui_toggle", subjectLabel: { literal: lasting!.label }, coverage: lasting!.coverage });
       continue;
     }
-    const held = await permissions.listGrants(caller, { subjectKey, capabilityPrefix: key, effect: "allow" });
-    for (const grant of held.items) if (grant.capability === key) await permissions.revoke(caller, grant.grantId);
+    for (const grant of held) await permissions.revoke(caller, grant.grantId);
   }
 }
 
-export const checkOfRevoked = (event: { readonly subjectKey: string; readonly capability: string }): { readonly workspaceId: string; readonly check_id: string } | undefined => {
+/** Which check of which folder an allow that was taken back was for, and whether it was this project's. */
+export const checkOfRevoked = (event: { readonly scopeKey: string; readonly subjectKey: string; readonly capability: string }): { readonly workspaceId: string; readonly check_id: string; of(projectId: string): boolean } | undefined => {
   const prefix = subjectKeyOf(subject("")), allow = allowOf("");
-  return event.subjectKey.startsWith(prefix) && event.capability.startsWith(allow) ? { workspaceId: event.subjectKey.slice(prefix.length), check_id: event.capability.slice(allow.length) } : undefined;
+  return event.subjectKey.startsWith(prefix) && event.capability.startsWith(allow)
+    ? { workspaceId: event.subjectKey.slice(prefix.length), check_id: event.capability.slice(allow.length), of: projectId => permissionScopeKey(projectScope(projectId)) === event.scopeKey } : undefined;
 };
 
 export type RepositoryChecks = { readonly source?: string; readonly hooks: readonly ReadHook[]; readonly broken?: { readonly line?: number } };
@@ -153,6 +158,9 @@ export function repositoryChecksNow(folder: string): RepositoryChecks {
   return readRepository(source);
 }
 
+/** What of a check's command an AI may change though the check runs it, and what it may not touch for the sake of one script. */
+const keptOf = (command: string, folder: string): Pick<AgentCheckRow, "loose" | "whole"> => { const loose = looseScripts(command, folder), whole = foldersKeptWhole(command, folder); return { ...(loose.length ? { loose } : {}), ...(whole.length ? { whole } : {}) }; };
+
 /** The repository's hooks nobody has decided about: one that is on, or that the person saw and left off, is decided. */
 export function unseenHooks(repository: RepositoryChecks, kept: KeptChecks, isOn: (id: string) => boolean): readonly ReadHook[] {
   const seen = new Set(kept.seen.map(one => one.check_id));
@@ -164,7 +172,7 @@ const samePlace = (a: HookPlace, b: HookPlace) => a.event === b.event && a.group
 /** What stood where this one stands now, or under its name, and is no longer in the file: the one the person decided about last. */
 function before(hook: ReadHook, repository: RepositoryChecks, kept: KeptChecks): SeenCheck | undefined {
   const present = new Set(repository.hooks.map(one => one.check.check_id)), gone = kept.seen.filter(one => !present.has(one.check_id));
-  return gone.filter(one => one.display_name === hook.check.display_name && one.display_name !== one.command).at(-1) ?? gone.filter(one => samePlace(one.place, hook.place)).at(-1);
+  return gone.filter(one => one.display_name === hook.check.display_name && one.display_name !== checkName(one.command)).at(-1) ?? gone.filter(one => samePlace(one.place, hook.place)).at(-1);
 }
 
 export async function checkRows(input: { readonly folder: string; readonly kept: KeptChecks; readonly repository: RepositoryChecks; readonly last: Readonly<Record<string, AgentCheckLast>>; isOn(id: string): boolean }): Promise<AgentCheckRow[]> {
@@ -172,16 +180,23 @@ export async function checkRows(input: { readonly folder: string; readonly kept:
   const unseen = new Set(unseenHooks(repository, kept, isOn));
   const row = async (check: AgentCheck, hook?: ReadHook): Promise<AgentCheckRow> => {
     const scripts = await namedScripts(check.command, folder, AGENT_CHECK_LIMITS.script), was = hook && unseen.has(hook) ? before(hook, repository, kept) : undefined;
-    return { ...check, on: !hook?.problem && isOn(check.check_id), ...(last[check.check_id] ? { last: last[check.check_id]! } : {}), ...(scripts.length ? { scripts } : {}),
-      ...(hook && unseen.has(hook) ? { unseen: true as const } : {}), ...(was && isOn(was.check_id) ? { was: was.command } : {}), ...(hook?.problem ? { problem: hook.problem } : {}) };
+    return { ...check, on: !hook?.problem && isOn(check.check_id), ...(last[check.check_id] ? { last: last[check.check_id]! } : {}), ...(scripts.length ? { scripts } : {}), ...(hook?.problem ? {} : keptOf(check.command, folder)),
+      ...(hook && unseen.has(hook) ? { unseen: true as const } : {}), ...(was && isOn(was.check_id) ? { was: writtenOf(was) } : {}), ...(hook?.problem ? { problem: hook.problem } : {}) };
   };
+  // While the file cannot be read, what the person saw of it and has on is still theirs to see and to turn off: one before a step is holding steps.
+  const unread = repository.broken ? kept.seen.filter(one => isOn(one.check_id)) : [];
   // The same hook written twice is one check: there is one switch for it.
   const once = new Map(repository.hooks.map(hook => [hook.check.check_id, hook]));
-  return Promise.all([...kept.own.map(check => row(check)), ...[...once.values()].map(hook => row(hook.check, hook))]);
+  return Promise.all([...kept.own.map(check => row(check)), ...[...once.values()].map(hook => row(hook.check, hook)),
+    ...unread.map(async ({ place: _place, ...seen }) => ({ ...await row({ ...seen, origin: "repository" }), unread: true as const }))]);
 }
 
+/** What a check says, without what only this computer knows of it. */
+const writtenOf = ({ display_name, when, command, pace, files, steps, edge, matcher, timeout_ms }: AgentCheckInput): AgentCheckInput => ({ display_name, when, command, ...(pace ? { pace } : {}), ...(files?.length ? { files } : {}),
+  ...(steps ? { steps } : {}), ...(edge ? { edge } : {}), ...(matcher ? { matcher } : {}), ...(timeout_ms === undefined ? {} : { timeout_ms }) });
+
 /** The person's words for a hook that was seen: kept so that a later change to it is shown as a change. */
-export const seenOf = ({ check, place }: ReadHook): SeenCheck => ({ check_id: check.check_id, display_name: check.display_name, command: check.command, place, ...(check.steps ? { steps: check.steps } : {}), ...(check.matcher ? { matcher: check.matcher } : {}) });
+export const seenOf = ({ check, place }: ReadHook): SeenCheck => ({ ...writtenOf(check), check_id: check.check_id, place });
 
 /** The repository's checks of one event that the person has on, by what they saw: what is known of them while the file cannot be read. */
 export const seenAndOn = (kept: KeptChecks, event: string, isOn: (id: string) => boolean): readonly SeenCheck[] => kept.seen.filter(one => one.place.event === event && isOn(one.check_id));
@@ -205,7 +220,7 @@ export async function claudeHooks(folder: string): Promise<{ readonly digest: st
       sources.push(checkId("own", check));
       if (rows.some(one => one.check_id === check.check_id)) continue;
       const scripts = await namedScripts(check.command, folder, AGENT_CHECK_LIMITS.script);
-      rows.push({ ...check, on: false, ...(scripts.length ? { scripts } : {}), ...(problem ? { problem: problem satisfies AgentCheckProblem } : {}) });
+      rows.push({ ...check, on: false, ...(scripts.length ? { scripts } : {}), ...(problem ? { problem: problem satisfies AgentCheckProblem } : keptOf(check.command, folder)) });
     }
   }
   return rows.length ? { digest: createHash("sha256").update(sources.sort().join("\n")).digest("hex"), rows } : undefined;

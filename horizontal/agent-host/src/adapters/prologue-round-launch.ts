@@ -16,7 +16,7 @@ import { isSkillSource } from "../start-materials.js";
 import { worksOnBoard } from "../tool-catalog.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
 import { goingOnFrom, heldByStop, stillThere } from "./prologue-collaboration.js";
-import { roundTextReader, stopSdkRun } from "./prologue-common.js";
+import { roundTextReader, stopControl, stopSdkRun } from "./prologue-common.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import { earlierStepReader } from "./prologue-earlier-steps.js";
 import { remindersOn, queuedForLater } from "./prologue-execution-reminders.js";
@@ -605,7 +605,7 @@ export async function cleanupFailedRoundStart(deps: RunDeps, input: PrologueStar
   let lifecycleDisposed = false;
   let cancelFailed = false;
   if (accepted) {
-    accepted.control.stop("cancelled");
+    stopControl(accepted.run, accepted.control, "cancelled");
     try {
       await accepted.run.cancel();
       if (lifecycle) {

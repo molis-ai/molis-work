@@ -99,6 +99,8 @@ test("RAC-215 the Sessions routes are gone while workspace settings and Goal ter
 });
 
 const EXTERNAL_SESSIONS_WORKBENCH_FILES = new Set([
+  // A past conversation held in an outside AI tool opens on the BL-177 surface (116-4).
+  "apps/workbench/src/browser/memory/open-said.ts",
   // Onboarding's source of the person's AI tool sessions reads them through the BL-177 surface (batch 35, SRB-09).
   "apps/workbench/src/browser/onboarding/actions.ts",
   "apps/workbench/src/browser/onboarding/ask.ts",

@@ -15,7 +15,8 @@ import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-brows
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
-const LINT = "file=$(node -p 'JSON.parse(require(\"fs\").readFileSync(0)).tool_input.file_path'); grep -q TODO \"$file\" && { echo \"$file: leaves a TODO\" >&2; exit 1; }; exit 0";
+// It takes a moment, so the page reads the conversation again while it runs.
+const LINT = "sleep 3; file=$(node -p 'JSON.parse(require(\"fs\").readFileSync(0)).tool_input.file_path'); grep -q TODO \"$file\" && { echo \"$file: leaves a TODO\" >&2; exit 1; }; exit 0";
 const hooks = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", name: "Page rules", command: LINT }] }] } });
 
 // 115-3: what a conversation says of the person's checks. The card that asks about the repository's is the shell's own, over a place Coding keeps:

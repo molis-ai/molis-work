@@ -519,17 +519,19 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     async catchUp(session: string, run: string, files: readonly string[]): Promise<void> {
       const place = await placeOf(session, run);
       if (!place) return;
-      await mark(place, { unseen: 0, blind: false });
-      if (!files.length) return;
-      const root = (await deps.runtime().workspace.authorize({ path: place.folder })).ref;
-      for (const check of await activeChecks(place, "after-changes")) {
-        const looked = files.filter(file => matches(check, file));
-        for (const some of check.pace === "file" ? looked.map(file => [file]) : looked.length ? [looked] : []) {
-          if (closed) return;
-          const file = check.pace === "file" ? some[0] : undefined;
-          await runAlone(hold(place, check, { files: some, pressed: true }), root, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: some.map(one => join(place.folder, one)) }, file);
+      if (files.length) {
+        const root = (await deps.runtime().workspace.authorize({ path: place.folder })).ref;
+        for (const check of await activeChecks(place, "after-changes")) {
+          const looked = files.filter(file => matches(check, file));
+          for (const some of check.pace === "file" ? looked.map(file => [file]) : looked.length ? [looked] : []) {
+            if (closed) return;
+            const file = check.pace === "file" ? some[0] : undefined;
+            await runAlone(hold(place, check, { files: some, pressed: true }), root, { tool_name: "Edit", tool_input: file === undefined ? {} : { file_path: join(place.folder, file) }, files: some.map(one => join(place.folder, one)) }, file);
+          }
         }
       }
+      // Said last: a page that reads the round meanwhile would take the question for answered and look no further for what came of it.
+      await mark(place, { unseen: 0, blind: false });
     },
     async close() {
       closed = true;

@@ -171,8 +171,10 @@ test("S-42 turning a check off while what a round had changed is checked stops t
   await round.change({ decide: shown, shown });
   const caught = round.adapter.checks!.catchUp(ref);
   await round.until(() => exists(join(round.project, "ran.txt")), "the first one running");
+  assert.equal((await round.adapter.read(ref)).checks?.unseen, 2, "the question stands until what the round had changed is checked");
   for (const turn of [...shown].reverse()) await round.change({ turn, on: false });
   await caught;
+  assert.equal((await round.adapter.read(ref)).checks?.unseen, undefined);
   assert.equal(await text(join(round.project, "ran.txt")), "one\n");
   assert.deepEqual((await round.adapter.read(ref)).checks?.runs.map(one => [one.display_name, one.state, one.reason]), [["one", "not-run", "turned-off"], ["two", "not-run", "turned-off"]]);
 });

@@ -2,21 +2,16 @@ import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platf
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import type { AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pluginInstallRecords, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
-import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { SCHEDULE_PLUGIN_ID, scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { existingPartitionPluginHost, startPartitionPeer } from "../apps/local-host/dist/partition-plugin-hosts.js";
-import { asideReply } from "./fixtures/background-calls.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
-import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { personOf, scheduleHome } from "./fixtures/schedule-home.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-const personOf = (project_id: string) => ({ actor_id: "web-user", project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["schedule:read", "schedule:write", "risk:read", "risk:write"] });
 async function until<T>(read: () => Promise<T | undefined | false>, what: string): Promise<T> {
   const end = Date.now() + 20_000;
   for (;;) {
@@ -27,30 +22,8 @@ async function until<T>(read: () => Promise<T | undefined | false>, what: string
   }
 }
 
-async function scheduled(t: TestContext, options: { model?: boolean } = {}) {
-  const f = await openTestHome(t), project = await f.createProject("定时项目", ["schedule", "risk"].map(builtinPluginUuid)), prompts: { system: string; body: string; tools: string[] }[] = [];
-  const model = createServer(async (request, response) => {
-    let body = "";
-    for await (const part of request.setEncoding("utf8")) body += part;
-    const aside = asideReply(body), read = JSON.parse(body) as { system?: unknown; tools?: { name: string }[] };
-    if (!aside) prompts.push({ system: JSON.stringify(read.system ?? ""), body, tools: (read.tools ?? []).map(tool => tool.name) });
-    response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end(await cogniaModelResponse(aside ?? "本周三件事都办完了。").text());
-  });
-  await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
-  t.after(async () => { model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
-  const address = model.address(); assert.ok(address && typeof address === "object");
-  if (options.model !== false) await seedConfiguredModels(f.home, [{ provider_id: "fixture", model_id: "fixture" }], `http://127.0.0.1:${address.port}`, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
-  const client = typedActionClient(f.host.actionClient(project.reference)), person = personOf(project.project_id);
-  return { ...f, project, client, person, prompts,
-    create: async (input: object) => (await client.invoke(person, scheduleActions.create, { title: "周一简报", instructions: "把这周的进展写成三句话的简报。", ...input }) as { item: ScheduleItem }).item,
-    item: async (id: string) => (await client.invoke(person, scheduleActions.get, { id }) as { item: ScheduleItem }).item,
-    fire: (item: ScheduleItem) => fireScheduleDue(f.home, project.project_id, new Date(Date.parse(item.next_at!) + 1000)),
-  };
-}
-
 test("125-4b a time opens an ordinary conversation that only reads, and the person goes on there as in any other", { timeout: 60_000 }, async t => {
-  const f = await scheduled(t);
+  const f = await scheduleHome(t);
   const { risk } = await f.client.invoke(f.person, { capability_id: "risk.create" } as never, { title: "场地可能被取消", statement: "场地方还没签字", impact: "high", likelihood: "medium" }) as { risk: { risk_id: string } };
   const task = await f.create({ at: new Date(Date.now() + 3_600_000).toISOString(), subject: { kind: "risk", id: risk.risk_id } });
   assert.deepEqual(await f.fire(task), { invoked: 1, failed: 0, skipped: 0 });
@@ -74,7 +47,7 @@ test("125-4b a time opens an ordinary conversation that only reads, and the pers
 });
 
 test("125-4b without a model the time says so, and the conversation nobody could answer is not left behind", { timeout: 60_000 }, async t => {
-  const f = await scheduled(t, { model: false }), task = await f.create({ at: new Date(Date.now() + 3_600_000).toISOString() });
+  const f = await scheduleHome(t, { model: false }), task = await f.create({ at: new Date(Date.now() + 3_600_000).toISOString() });
   await f.fire(task);
   const [run] = (await f.item(task.id)).runs;
   assert.deepEqual([run!.state, run!.work_id, run!.problem], ["failed", null, { text_key: "common.error.model-required" }]);

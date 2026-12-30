@@ -19,6 +19,7 @@ import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /** 「检查事项关联」 over its own door, by the real Host: the person presses, and what is read goes to a model. */
 const OPENS = "The east gate opens at 18:30 on Saturday.", ENTERS = "Enter by the east gate at 18:00 on Saturday.";
@@ -171,7 +172,7 @@ test("S-observation-records 15: what the person's check read and answered is not
   const f = await spaces(t, async () => OVERLAP), day = f.project.project_id;
   await f.matter(PERSONAL, "Acceptance meeting", NEEDS); await f.matter(day, "Screening area", BUSY); await f.use({ join: day });
   const records = async (project_id: string) => {
-    const reference = f.host.projects().find(one => one.project_id === project_id)!, client = f.host.actionClient(reference), assistant = { ...await f.host.localPersonContext(reference), audience: "agent" as const, principal: { kind: "assistant" as const }, audit_actor_id: "assistant:work-1" };
+    const reference = f.host.projects().find(one => one.project_id === project_id)!, client = typedActionClient(f.host.actionClient(reference)), assistant = { ...await f.host.localPersonContext(reference), audience: "agent" as const, principal: { kind: "assistant" as const }, audit_actor_id: "assistant:work-1" };
     const { records } = await client.invoke(assistant, observationActions.recordsQuery, { use: "assistant", limit: 200 });
     return Promise.all(records.map(async record => ({ record, items: (await client.invoke(assistant, observationActions.evidenceGet, { use: "assistant", record_id: record.record_id })).items })));
   };

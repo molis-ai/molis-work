@@ -11,7 +11,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
-type Page = Pick<Browser, "evaluate" | "waitFor"> & { click(selector: string): Promise<void> };
+type Page = Browser | Awaited<ReturnType<typeof pluginFrameBrowser>>;
 
 async function click(page: Page, selector: string) {
   await page.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`, 20_000);
@@ -21,8 +21,12 @@ async function click(page: Page, selector: string) {
 // Use the first and last lines of actual text, so a short sentence and a wrapped one both count.
 // A stretched link, or an inline link that just happens to wrap at one width, must fail.
 async function checkActions(b: Browser, page: Page, hints: string[]) {
-  for (const width of [320, 1440]) {
-    await b.setViewport(width, width === 320 ? 844 : 960, width === 320);
+  for (const width of [320, 1440]) for (const touch of [true, false]) {
+    await b.setViewport(width, width === 320 ? 844 : 960, touch && width === 320);
+    const emulation = { enabled: touch, maxTouchPoints: 1 };
+    await b.command("Emulation.setTouchEmulationEnabled", emulation, b.sessionId);
+    if ("frameCommand" in page) await page.frameCommand("Emulation.setTouchEmulationEnabled", emulation);
+    await page.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
     for (const hint of hints) {
       const root = `document.querySelector('${hint}')`;
       await page.waitFor(`${root}?.querySelector("a, button")?.checkVisibility()`, 15_000);
@@ -52,9 +56,10 @@ async function checkActions(b: Browser, page: Page, hints: string[]) {
           fits: box.right <= innerWidth && box.left >= 0 && box.width - label.width <= 40,
           offset: icon ? icon.top + icon.height / 2 - first.top - first.height / 2 : 0 };
       })()`);
-      const context = `${hint} at ${width}px: ${JSON.stringify(m)}`;
+      const context = `${hint} at ${width}px with ${touch ? "touch" : "mouse"}: ${JSON.stringify(m)}`;
       assert.ok(m.gap >= 10 && m.gap <= 18 && Math.abs(m.left) < 1, context);
-      assert.ok(m.fits && m.height >= (width === 320 ? 44 : 28), context);
+      assert.ok(m.fits && m.height >= (touch ? 44 : 28), context);
+      if (!touch && width === 320) assert.equal(m.height, 28, context);
       assert.ok(Math.abs(m.offset) <= 1, context);
     }
   }

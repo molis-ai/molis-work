@@ -382,18 +382,23 @@ async function checkInputWidths(browser: Browser, language: "zh" | "en") {
       return b.left < holder.left-1 || b.right > holder.right+1 || !root.querySelector(s).contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
     });
     return { aligned: Math.abs(holder.left-bar.left)<1 && Math.abs(holder.right-composer.right)<1 && (back.right<=stay.left+1 || back.bottom<=stay.top+1) && stay.right<=bar.right+1 && bar.right<composer.left,
-      back: back.width, stay: stay.width, input: box('.assistant-composer .mw-composer__input').width, misses };
+      back: Math.min(back.width, back.height), stay: Math.min(stay.width, stay.height), input: box('.assistant-composer .mw-composer__input').width, misses };
   })()`);
-  for (const theme of ["light", "dark"] as const) {
+  // A narrow desktop and a touch screen can have the same viewport. Check both at each width.
+  for (const theme of ["light", "dark"] as const) for (const touch of [true, false]) {
+    await browser.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, browser.sessionId);
+    await browser.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
     await browser.evaluate(`document.documentElement.dataset.theme = document.documentElement.dataset.resolvedTheme = ${JSON.stringify(theme)}`);
     const widths = language === "zh" ? [[1440, 960], [1024, 768], [800, 800], [460, 740], [390, 844], [375, 812], [320, 740]] : [[1440, 960], [1024, 768], [390, 844]];
     for (const [width, height] of widths) {
       await browser.setViewport(width, height);
       await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))))");
       const m = await dimensions();
-      await shoot(browser, `return-input-${language}-${theme}-${width}`);
-      assert.ok(m.aligned && !m.misses.length && m.input >= 44, `fit and hit targets at ${width}: ${JSON.stringify(m)}`);
-      if (width <= 600) assert.ok(m.back >= 44 && m.stay >= 44, "both touch targets are independent");
+      const context = `${language}-${theme}-${width}-${touch ? "touch" : "mouse"}`;
+      await shoot(browser, `return-input-${context}`);
+      assert.ok(m.aligned && !m.misses.length && m.input >= 44, `fit and hit targets at ${context}: ${JSON.stringify(m)}`);
+      if (touch) assert.ok(m.back >= 44 && m.stay >= 44, `both touch targets are independent at ${context}: ${JSON.stringify(m)}`);
+      else assert.equal(m.stay, 28, `dismiss stays compact at ${context}`);
     }
   }
 }

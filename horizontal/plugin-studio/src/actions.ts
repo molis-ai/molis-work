@@ -16,7 +16,7 @@ import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from ".
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
-import { earlierSheets, everKnown, ImportProblem, importIdOf, inPlaceOf, outgoing, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
+import { earlierSheets, everKnown, heirOf, ImportProblem, importIdOf, inPlaceOf, outgoing, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -536,8 +536,6 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const offeredBy = (manifest: PluginManifest | null | undefined): ReadonlySet<string> => new Set(manifest?.actions?.map(({ capability_id }) => capability_id));
   /** Whether a plugin with these actions takes this table. */
   const takenBy = (offered: ReadonlySet<string>, { take, progress }: StudioTable) => offered.has(take) && offered.has(progress);
-  /** Whether a sheet of this file goes into a plugin with these actions. */
-  const goesIn = (all: readonly StudioImport[], file: string, offered: ReadonlySet<string>) => (sheet: string | undefined) => all.some(one => !one.past && one.file === file && one.sheet === sheet && takenBy(offered, one));
   const reasonOf = (error: unknown) => error instanceof Error ? error.message : String(error);
   const tablesOf = (buildId: string): { tables?: StudioSandboxTables } => {
     const items = imports.of(buildId);
@@ -661,7 +659,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.get, async (_caller, input) => {
       const found = drafts.get(input.build_uuid), installed = ports.catalog?.()?.installed(found.plugin_uuid);
       if (!installed) return { draft: found, installed: null };
-      const { build_uuid, plugin_uuid } = found, built = await drafts.package(build_uuid).catch(() => null), renewal = renewals.get(build_uuid), takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file).length ? [one.file] : []));
+      const { build_uuid, plugin_uuid } = found, built = await drafts.package(build_uuid).catch(() => null), renewal = renewals.get(build_uuid), takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file, table => takenBy(takes, table)).length ? [one.file] : []));
       const current = !built || ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }) !== false;
       return { draft: found, installed: { trial: installed.trial, content: installed.content, current,
         renewal: renewal && renewal.version === drafts.version(build_uuid) ? renewal.outcome : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
@@ -924,6 +922,9 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         if (same && gone.length) left_out.push({ sheet: named, reason: `The latest build has no ${gone.join(", ")}: put it in by itself with the actions the build has for it, or leave it out if the plugin is no longer to keep it` });
         return same && !gone.length ? [{ sheet: same, table: tableOf(same, { take, progress, remove }), place: undefined, stands: import_id === importIdOf(input.file, same, take) }] : [];
       });
+      for (const name of new Set(all.flatMap(one => one.past && one.heir === undefined && one.file === input.file && one.sheet !== sheet.name ? [one.sheet] : []))) {
+        if (sheets!.some(one => one.name === name)) left_out.push({ sheet: name, reason: "It was gone from the file and is in it again, and is not put to use: put it in as well, or what it had in the plugin goes" });
+      }
       const into = (where: SandboxDraftRef) => orThrow((capability_id, given) => sandbox().invoke(where, { capability_id, input: given }, caller.signal));
       const used: { sheet: StudioTableSheet; table: StudioTable; place: StudioPlace | undefined }[] = [main];
       const put = async (one: typeof used[number], where: SandboxDraftRef, tried: boolean) => {
@@ -947,7 +948,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       // The person may have this very build open, in a sandbox of their own: their rows come in while they look, not at its next start.
       const theirs = { ...own, conversation: PERSON_SANDBOX };
       if (own.conversation !== PERSON_SANDBOX && sandbox().running(theirs) === sandbox().running(own)) for (const one of used) await put(one, theirs, false).catch((error: unknown) => { throw refused(error); });
-      const now = imports.all(build_uuid), bring_back = [...new Set(outgoing(now, input.file).flatMap(({ heir, by }) => !goesIn(now, input.file, offered)(heir) || by.some(one => offered.has(one.progress) && offered.has(one.remove)) ? [] : [by.at(-1)!.progress, by.at(-1)!.remove]))];
+      const now = imports.all(build_uuid), bring_back = [...new Set(outgoing(now, input.file, table => takenBy(offered, table)).flatMap(one => !heirOf(now, one) || one.by.some(({ progress, remove }) => offered.has(progress) && offered.has(remove)) ? [] : [one.by.at(-1)!.progress, one.by.at(-1)!.remove]))];
       return { ...placed, ...(also.length ? { also } : {}), ...(left_out.length ? { left_out } : {}), ...(bring_back.length ? { bring_back } : {}) };
     }),
     defineAction(pluginStudioActions.tablesMove, async (caller, input) => {
@@ -966,13 +967,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         seen.add(item.import_id);
         // What is installed takes no such table, for it is an earlier version or the plugin is no longer to keep it: the others go in all the same.
         if (!takenBy(offered, item)) continue;
-        const sheet = await sheetOf(build_uuid, item, caller.signal), known = everKnown(all), earlier = outgoing(all, item.file);
+        const sheet = await sheetOf(build_uuid, item, caller.signal), known = everKnown(all), earlier = outgoing(all, item.file, table => takenBy(offered, table));
         try {
           // What they made of the earlier file since would go with it: that is theirs to say, for this very file and all of its sheets.
           let waits = false;
           if (!replace.has(item.file)) for (const one of earlier) waits ||= await whereIs(one, known, offered, call) !== "out";
           if (waits) continue;
-          const { out, left } = await waysOut(earlier, goesIn(all, item.file, offered), known, offered, call);
+          const { out, left } = await waysOut(earlier, one => !!heirOf(all, one), known, offered, call);
           if (!imports.begin(build_uuid, item, callGuard(caller).assertCurrent)) continue;
           for (const { import_id, by } of out) {
             if (by) await takeOut(by, call);

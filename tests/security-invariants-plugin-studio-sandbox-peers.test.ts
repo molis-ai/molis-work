@@ -488,6 +488,21 @@ test("S-studio-sandbox-contained: a table goes by the actions the plugin has for
   await sum.install();
   await assert.rejects(sum.move("book.xlsx"), { code: "plugin_builder.import_failed", details: { reason: "removes" } });
   assert.deepEqual([await listed("expenses", sum), await listed("trips", sum)], [["9"], ["5"]]);
+  // What the version in use has no place for yet leaves the one before it where it is, whatever else of the file is swapped.
+  const early = await start("Before the next version", ["expenses", "import"]), workbookOf = (spent: string, far: string) => early.attach("book.xlsx", workbook({ Expenses: [["Train", spent]], Trips: [["Beijing", far]] }));
+  await workbookOf("11", "1200");
+  await early.place("book.xlsx", "expenses", { sheet: "Expenses" });
+  await early.place("book.xlsx", "import", { sheet: "Trips" });
+  await early.install();
+  await early.move();
+  await early.build(["expenses", "trips"]);
+  await workbookOf("12", "1250");
+  await early.place("book.xlsx", "expenses", { sheet: "Expenses" });
+  await early.place("book.xlsx", "trips", { sheet: "Trips" });
+  assert.deepEqual([await early.outside(), await early.move("book.xlsx"), await early.used(), await early.outside()], [[0, ["book.xlsx"]], ["Expenses"], ["12", "1200"], [0, []]]);
+  await early.install();
+  assert.deepEqual([await early.outside(), await early.move(), await early.used()], [[0, ["book.xlsx"]], [], ["12", "1200"]]);
+  assert.deepEqual([await early.move("book.xlsx"), await early.used(), await listed("trips", early), await early.outside()], [["Expenses", "Trips"], ["12"], ["1250"], [0, []]]);
   // A sheet that is no longer in the file comes in nowhere again: what the version cannot take out of it stays, and holds up none of the others.
   for (const [title, order] of [["Trips last", ["Expenses", "Trips"]], ["Trips first", ["Trips", "Expenses"]]] as const) {
     const gone = await start(title);
@@ -515,6 +530,7 @@ test("S-studio-sandbox-contained: a table goes by the actions the plugin has for
     await gone.attach("book.xlsx", workbook({ Expenses: [["Train", "13"]], Walks: [["Park", "3"]] }));
     await gone.place("book.xlsx", "expenses", { sheet: "Expenses" });
     await again("1250");
+    assert.partialDeepStrictEqual(await gone.place("book.xlsx", "expenses", { sheet: "Expenses" }), { left_out: [{ sheet: "Trips" }] });
     for (const sheet of order.toReversed()) await gone.place("book.xlsx", sheet.toLowerCase(), { sheet });
     assert.deepEqual([await gone.outside(), await listed("trips", gone), await gone.tried("trips")], [[0, []], ["3", "1250"], ["1250", "3"]], "all is as it was");
     await gone.move("book.xlsx");

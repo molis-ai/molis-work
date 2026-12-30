@@ -133,8 +133,17 @@ export function inPlaceOf(all: readonly StudioImport[], table: StudioTable, plac
 
 /** The actions any table of a draft ever went by: one that changed hands may be known to those of another. */
 export const everKnown = (all: readonly StudioImport[]): readonly StudioImportActions[] => pairs(all.flatMap(({ by }) => by));
-/** What is to be taken out of the installed plugin before a table of this file goes in: it was in, is put to use no more, and the person was not told that it stays. */
-export const outgoing = (all: readonly StudioImport[], file: string): readonly StudioImport[] => all.filter(one => one.file === file && one.past && one.begun && !one.left);
+/** What is put to use in its place; none where the file has no such sheet any more, or nothing of it is put to use. */
+export const heirOf = (all: readonly StudioImport[], { file, heir }: StudioImport): StudioImport | undefined => all.find(one => !one.past && one.file === file && one.sheet === heir);
+/**
+ * What is to be taken out of a plugin that `takes` only some tables before one of this file goes in: it was in, is put to use no more, and the person was
+ * not told that it stays. Where the plugin does not take what is in its place, it is left alone until a version does: they would have neither.
+ */
+export const outgoing = (all: readonly StudioImport[], file: string, takes: (table: StudioTable) => boolean): readonly StudioImport[] => all.filter(one => {
+  if (one.file !== file || !one.past || !one.begun || one.left) return false;
+  const heir = heirOf(all, one);
+  return !heir || takes(heir);
+});
 /**
  * Whether an earlier import is in a plugin with these actions, and what takes it out: an `import_id` is one import's alone, so whoever answers for it has
  * it. "unclear" where none does and those it went by are gone: its rows may well be there, with nothing left that tells.
@@ -148,15 +157,15 @@ export async function whereIs({ import_id, by }: StudioImport, known: readonly S
 }
 /**
  * How each of these is taken out of a plugin with these actions, found out for all of them before any is; null for one that is not in it. Refused where
- * one cannot be and an heir of it goes in (`goesIn`), for its rows would be there twice. `left`: those without one, which stay as they are.
+ * one cannot be and another goes in in its place (`hasHeir`), for its rows would be there twice. `left`: those without one, which stay as they are.
  */
-export async function waysOut(all: readonly StudioImport[], goesIn: (sheet: string) => boolean, known: readonly StudioImportActions[], offered: ReadonlySet<string>, call: Call): Promise<{ readonly out: readonly { readonly import_id: string; readonly by: Asked | null }[]; readonly left: readonly StudioImport[] }> {
+export async function waysOut(all: readonly StudioImport[], hasHeir: (one: StudioImport) => boolean, known: readonly StudioImportActions[], offered: ReadonlySet<string>, call: Call): Promise<{ readonly out: readonly { readonly import_id: string; readonly by: Asked | null }[]; readonly left: readonly StudioImport[] }> {
   const out: { import_id: string; by: Asked | null }[] = [], left: StudioImport[] = [];
   for (const one of all) {
-    const { import_id, heir } = one, at = await whereIs(one, known, offered, call), named = one.by.map(({ progress, remove }) => `${progress} and ${remove}`).join(", or ");
+    const { import_id } = one, at = await whereIs(one, known, offered, call), named = one.by.map(({ progress, remove }) => `${progress} and ${remove}`).join(", or ");
     if (at === "out") out.push({ import_id, by: null });
     else if (at !== "unclear" && at.remove !== undefined) out.push({ import_id, by: { import_id, progress: at.progress, remove: at.remove } });
-    else if (heir === undefined || !goesIn(heir)) left.push(one);
+    else if (!hasHeir(one)) left.push(one);
     else throw new ImportProblem("removes", at === "unclear" ? `What is to be replaced went in under ${named}, and nothing in this version answers for it: bring the two back, so that it can be taken out` : `${at.progress} answers for what is to be replaced, and nothing in this version takes it out: bring back ${named}`);
   }
   return { out, left };

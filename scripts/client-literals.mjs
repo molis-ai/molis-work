@@ -111,7 +111,7 @@ function applyEdits(source, edits) {
 export function poolModuleLiterals(file, result, valueLiteral) {
   const edits = [];
   const names = identifierNames(file);
-  poolScope(file, { byBytes: true, members: true, names, edits, valueLiteral });
+  poolScope(file, { byBytes: true, members: true, sharePrefixes: true, names, edits, valueLiteral });
   if (!edits.length) return;
   edits.push(result);
   // Local parameters let esbuild shorten repeated references. Keep the module in

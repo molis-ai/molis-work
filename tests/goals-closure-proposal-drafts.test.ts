@@ -175,7 +175,12 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
       controls: { "reason\n\n0": withReason ? "保留原因" : "" },
       ticks: [{ name: "deliverable", value: versionValue, checked: true, proposed: true }],
     }));
-    const reload = () => deliverables.loadDeliverables(form as never);
+    let readingSelection = false;
+    const reload = () => {
+      const loading = deliverables.loadDeliverables(form as never);
+      readingSelection = list.inert && !form.inert;
+      return loading;
+    };
     reads.fail = withReason;
     await drafts.restore(form as never, undefined, reload);
     if (withReason) {
@@ -187,6 +192,7 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
       retry();
       await settled();
       assert.equal(checked(), true, "the previously checked version is visibly selected after retry");
+      assert.ok(readingSelection && !list.inert, "only the old list is unavailable until the selection is restored");
     }
     assert.equal(status.hidden, false);
 

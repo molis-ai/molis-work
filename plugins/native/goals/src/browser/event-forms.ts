@@ -61,6 +61,8 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
   const releaseDraftTicks = (form: HTMLElement, box: HTMLElement) => {
     if (!box.dataset.ticks) return;
     delete box.dataset.ticks;
+    const list = box.querySelector<HTMLElement>("[data-closure-deliverable-list]");
+    if (list) list.inert = false;
     const submit = form.querySelector<HTMLButtonElement>('[type="submit"]');
     if (submit) submit.disabled = false;
     const retry = box.querySelector<HTMLElement>("[data-reconcile-deliverables]");
@@ -80,6 +82,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
     // A list already on show stays, with what the person ticks, until the new one takes its place.
     const again = reconcile || Boolean(list.querySelector("input"));
     if (box.dataset.ticks) {
+      list.inert = true;
       const submit = form.querySelector<HTMLButtonElement>('[type="submit"]');
       if (submit) submit.disabled = true;
       status.hidden = false;

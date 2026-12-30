@@ -106,7 +106,7 @@ async function openSurface(surface: SurfaceCase): Promise<ChromePage> {
       <span id="probe-ring" class="probe-ring"></span>
       <span id="probe-highlight" class="probe-highlight"></span>
       <button type="button" id="start-btn">Start</button>
-      ${renderButton({ label: "Save", size: "md", attrs: { id: "medium-action" } })}
+      ${renderButton({ label: "Go", size: "md", attrs: { id: "medium-action" } })}
       <input id="valid-input" class="mw-input" type="text" value="ok">
       <input id="invalid-input" class="mw-input" type="text" aria-invalid="true" value="bad">
       <textarea id="valid-textarea" class="mw-textarea">ok</textarea>
@@ -168,6 +168,7 @@ for (const surface of SURFACES) {
   test(`RAC-551 (${surface.name}): the SDK's medium action stays compact with a mouse and reachable by touch`, { skip }, async () => {
     const page = await openSurface(surface);
     await page.viewport(390, 844);
+    assert.ok(await page.evaluate("document.getElementById('medium-action').matches('.mw-btn.mw-btn--md')"));
     for (const touch of [false, true]) {
       await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
       await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
@@ -175,7 +176,10 @@ for (const surface of SURFACES) {
         "document.getElementById('medium-action').getBoundingClientRect().toJSON()",
       );
       if (touch) assert.ok(Math.min(width, height) >= 44, `target is ${width}×${height}`);
-      else assert.equal(height, 28);
+      else {
+        assert.equal(height, 28);
+        assert.ok(width < 44, "the short label needs extra hit area on a touch screen");
+      }
     }
   });
 

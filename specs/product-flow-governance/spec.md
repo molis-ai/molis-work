@@ -169,7 +169,7 @@
 2. 「独看」是新的状态字段，不复用 `exclusive`（`exclusive` 是市场、设置这类覆盖层）。
 3. 项目首页不再是 `kind: "home"` 标签；从 Dock 最前面的「项目首页」进。去掉首页标签的那一片同时给出 Dock 入口，不让首页一时没有入口。
 4. 浏览器里存的标签布局换形状（2026-12-21 用户弹窗改定）：多出这一版不认识的字段，或可有可无的字段（钉住、分组、视图、折叠、分屏树）写得不对，只忽略那一处，标签、分屏和会话历史照留，下次保存时不再写它；每份布局都有的必需部分缺了或写错了，才丢弃重建，不写兼容读取（阶段 1，[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)）；`molis:side-tab`、`molis:side-ratio` 和 `side-panel.ts` 回退读的 `molis:discussion-ratio` 都不再读写。「写错」只指形状：布局里有本项目不再提供的插件时，不整份重建，那个插件的标签留着（§4.6.1 共用部分「异常时标签留着」）。
-5. 右栏对外的三个名字保持不变：`body[data-side-open]`、`--side-panel-width`、`molis:side-open`（原来还有交还浏览器用的 `molis:side-browser-control`，[决定 138](../post-anticorruption-roadmap/reference/decisions.md#decision-138) 起交还由平台直接接着做，事件已删）。A 轨文件（`apps/workbench/src/scripts/client/assistant-*.ts`）读它们，插件框架的 `browser/plugin-frame/child.ts`、`messages.ts` 把插件发的 `molis:side-open` 转给外壳，所以事件名和 detail 的形状都不变；要改名由 A 轨落，并同步插件框架。
+5. 右栏对外的三个名字保持不变：`body[data-side-open]`、`--side-panel-width`、`molis:side-open`（原来还有交还浏览器用的 `molis:side-browser-control`，[决定 138](../post-anticorruption-roadmap/reference/decisions.md#decision-138) 起交还由平台直接接着做，事件已删）。A 轨文件（`apps/workbench/src/scripts/client/assistant-*.ts`）读它们，插件框架的 `browser/plugin-frame/child.ts`、`messages.ts` 把插件发的 `molis:side-open` 转给外壳，所以事件名和 detail 的形状都不变（12-30 起平台自己的浏览器和电脑可以带 `roomy`，让右栏占半屏；插件框架不转发它）；要改名由 A 轨落，并同步插件框架。
 6. 「窗格按钮」指每条标签条上的「布局与分屏」按钮，移到标题栏最右端的「布局」。
 7. 后台任务图标上的数是没做完的任务数（在跑的加等你的）。
 8. 召回跨栏找已打开的那一份，焦点移过去并提示落点；底栏、「＋」、切换器、深链都调这一个公共打开／激活，不再经隐藏按钮的 DOM 点击中转，「＋」也不再从页面结构读插件名单。

@@ -577,8 +577,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:side-open", kind: "request", owner: "side-panel", on: "document", cancelable: true,
-    detail: "{ tab, view?, target?, focus?, follow? }",
-    summary: "Open a block of the right column (files, browser, a plugin view) with a target. With follow it only tells a block already in sight that what it stands beside has changed, and opens nothing. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
+    detail: "{ tab, view?, target?, focus?, roomy?, follow? }",
+    summary: "Open a block of the right column (files, browser, a plugin view) with a target. With roomy, for a view AI has come to work in, the column takes half the window while that block stays in front, unless the person set a width. With follow it only tells a block already in sight that what it stands beside has changed, and opens nothing. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
   },
   {
     name: "molis:side-shown", kind: "announcement", owner: "side-panel", on: "document",

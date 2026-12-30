@@ -114,7 +114,7 @@ export function bindReviewCard(tool: ReviewCardTool) {
       const text = copy(), next = pressed ? approval.querySelector<HTMLElement>(`[${tool.answerAttribute}="${pressed}"]`) : text;
       (next?.getClientRects().length ? next : text?.getClientRects().length ? text : approval.querySelector("h2")!).focus({ preventScroll: true });
     }
-    if (!tool.visible()) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab } }));
+    if (!tool.visible()) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab, roomy: true } }));
     tool.drawn?.(row, summary);
   };
   /** `again`: after an answer, or while a card is in view, when nothing has said that something changed. */

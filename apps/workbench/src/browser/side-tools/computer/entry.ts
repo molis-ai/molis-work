@@ -1,7 +1,6 @@
-import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiRequestCall, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
-  ComputerActivity,
   ComputerClientMessage,
   ComputerPermission,
   ComputerServerMessage,
@@ -10,7 +9,7 @@ import type {
 import { aiName, type SideShown } from "../reviews.js";
 import { bindComputerReviews } from "./reviews.js";
 
-type Control = "pause" | "stop" | "takeover" | "handback" | "shelf";
+type Control = "stop" | "takeover" | "handback" | "shelf";
 
 /** One computer per Home: its routes are the Home's, whichever project the panel stands in. */
 const COMPUTER = "/api/computer";
@@ -86,10 +85,10 @@ export async function putComputerRecordOnShelf(env: ShelfHost) {
 interface ComputerElements {
   view: HTMLElement;
   canvas: HTMLCanvasElement;
-  cover: HTMLElement;
   marker: HTMLElement;
   strip: HTMLElement;
   appEl: HTMLElement;
+  title: HTMLElement;
   activityEl: HTMLElement;
   controls: NodeListOf<HTMLButtonElement>;
   statusBox: HTMLElement;
@@ -108,9 +107,10 @@ function renderQueue(box: HTMLElement, waiting: ComputerState["queue"]): void {
     if (!row) {
       row = document.createElement("li");
       (row as HTMLElement).dataset.computerWaiting = one.id;
-      row.innerHTML = "<span><b></b><small></small></span>" +
+      const skip = globalThis.t.text("workbench.side-panel-computer.not-needed");
+      row.innerHTML = `<span class="side-control__mark" aria-hidden="true">${icon("sparkles")}</span><span class="side-control__said"><b></b><small></small></span>` +
         renderButton({ label: globalThis.t.text("workbench.side-panel-computer.go-first"), size: "sm", variant: "secondary", attrs: { "data-computer-wait": "first" } }) +
-        renderButton({ label: globalThis.t.text("workbench.side-panel-computer.not-needed"), size: "sm", variant: "ghost", attrs: { "data-computer-wait": "skip" } });
+        renderButton({ label: skip, size: "sm", variant: "ghost", icon: "x", iconOnly: true, attrs: { "data-computer-wait": "skip", title: skip } });
     }
     const title = one.title || globalThis.t.text("workbench.side-panel-browser.unnamed-conversation");
     row.querySelector("b")!.textContent = title;
@@ -205,65 +205,60 @@ function renderComputerStatus(statusBox: HTMLElement, state: ComputerState, proj
   statusBox.hidden = !statusHtml;
 }
 
+/** Who has the computer and what they are at. While it is the person's, what happens once they give it back. */
+function controlWords(state: ComputerState): { title: string; sub: string } {
+  const { mode, activity, paused_reason, plugin_id } = state.control, app = state.target?.name ?? activity?.app;
+  if (mode !== "assistant") return {
+    title: mode === "paused" && paused_reason === "person" ? globalThis.t.text("workbench.side-panel-computer.stopped") : globalThis.t.text("workbench.side-panel-browser.you-have-it"),
+    sub: paused_reason === "person-input" ? globalThis.t.text("workbench.side-panel-computer.stopped-for-you") : globalThis.t.text("workbench.side-panel-browser.looks-again-after"),
+  };
+  const who = aiName(plugin_id), repeats = activity?.unchanged_repeats || 0;
+  return {
+    title: app ? globalThis.t.text("workbench.side-panel-computer.uses-app", { who, app }) : globalThis.t.text("workbench.side-panel-computer.uses-computer", { who }),
+    sub: repeats > 1 ? globalThis.t.text("workbench.side-panel-computer.unchanged-repeats", { count: repeats }) : activity?.summary ?? "",
+  };
+}
+
+/** Where on the picture AI is at, once there is one. */
+function placeMarker(els: ComputerElements, state: ComputerState): void {
+  const point = state.control?.mode === "assistant" ? state.control.activity?.point : null;
+  els.marker.hidden = !point || els.view.dataset.drawn === undefined;
+  if (!point || els.marker.hidden) return;
+  const { offsetLeft, offsetTop, offsetWidth, offsetHeight, width, height } = els.canvas;
+  els.marker.style.left = offsetLeft + (point.x / width) * offsetWidth + "px";
+  els.marker.style.top = offsetTop + (point.y / height) * offsetHeight + "px";
+}
+
 function renderComputerPanel(els: ComputerElements, state: ComputerState, projectId: string): void {
   renderComputerStatus(els.statusBox, state, projectId);
   renderQueue(els.queue, state.queue ?? []);
-  const mode = state.control?.mode || "idle";
-  const acting = mode === "assistant" || mode === "paused" || mode === "taken-over";
+  const mode = state.control?.mode || "idle", acting = mode !== "idle";
+  // A pause outlasts the round it stopped: then there is nothing to see or stop, only to hand back.
+  const round = (acting && state.control.session_id) || "";
   els.strip.hidden = !acting;
-  const placeMarker = (point: ComputerActivity["point"] | undefined) => {
-    if (!point || !els.canvas.width) {
-      els.marker.hidden = true;
-      return;
-    }
-    const rect = els.canvas.getBoundingClientRect(),
-      vrect = els.view.getBoundingClientRect();
-    els.marker.style.left = rect.left - vrect.left + (point.x / els.canvas.width) * rect.width + "px";
-    els.marker.style.top = rect.top - vrect.top + (point.y / els.canvas.height) * rect.height + "px";
-    els.marker.hidden = false;
-  };
-  if (acting) {
-    els.appEl.textContent = state.target
-      ? globalThis.t.text("workbench.side-panel-computer.app-quote", { name: state.target.name })
-      : state.control?.activity?.app || "";
-    const paused =
-      mode === "paused"
-        ? globalThis.t.text("workbench.side-panel-computer.paused-why", {
-            why:
-              state.control?.paused_reason === "person-input"
-                ? globalThis.t.text("workbench.side-panel-computer.moved-mouse-keyboard")
-                : globalThis.t.text("workbench.side-panel-computer.paused"),
-          })
-        : mode === "taken-over"
-          ? globalThis.t.text("workbench.side-panel-computer.have-taken-over")
-          : "";
-    const repeats = state.control?.activity?.unchanged_repeats || 0;
-    els.activityEl.toggleAttribute("data-repeating", !paused && repeats > 1);
-    els.activityEl.textContent =
-      paused ||
-      (repeats > 1 ? globalThis.t.text("workbench.side-panel-computer.unchanged-repeats", { count: repeats }) : "") ||
-      state.control?.activity?.summary ||
-      globalThis.t.text("workbench.side-panel-computer.using-computer");
-    placeMarker(mode === "assistant" ? state.control?.activity?.point : null);
-  } else els.marker.hidden = true;
-  const show = {
-    pause: mode === "assistant",
-    handback: mode === "paused" || mode === "taken-over",
-    takeover: mode === "assistant" || mode === "paused",
-    shelf: !!state.record_id,
-    stop: acting,
-  };
-  els.controls.forEach((btn) => (btn.hidden = !show[btn.dataset.computerAction as Control]));
-  els.cover.hidden = els.canvas.width > 0 && acting;
+  els.view.hidden = !round;
+  const show = { stop: Boolean(round), takeover: mode === "assistant", handback: acting && mode !== "assistant", shelf: Boolean(state.record_id) };
+  els.controls.forEach((button) => { button.hidden = !show[button.dataset.computerAction as Control]; });
+  // What another round, or nobody, was shown is not what this one sees.
+  if (els.view.dataset.round !== round) { els.view.dataset.round = round; delete els.view.dataset.drawn; }
+  placeMarker(els, state);
+  if (!acting) return;
+  const { title, sub } = controlWords(state);
+  els.strip.dataset.mode = mode === "assistant" ? "assistant" : "you";
+  els.appEl.textContent = state.target?.name ?? "";
+  els.title.textContent = els.title.title = title;
+  els.activityEl.textContent = els.activityEl.title = sub;
+  els.activityEl.toggleAttribute("data-repeating", mode === "assistant" && (state.control.activity?.unchanged_repeats || 0) > 1);
 }
 
 function createComputerSocket(opts: {
   els: ComputerElements;
   visible: () => boolean;
   onState: (state: ComputerState) => void;
+  onPicture: () => void;
   sayError: (error: unknown) => void;
 }) {
-  const { els, visible, onState, sayError } = opts;
+  const { els, visible, onState, onPicture, sayError } = opts;
   const ctx = els.canvas.getContext("2d")!;
   let socket: WebSocket | null = null,
     ready = false,
@@ -290,7 +285,8 @@ function createComputerSocket(opts: {
       els.canvas.height = bmp.height;
       ctx.drawImage(bmp, 0, 0);
       bmp.close?.();
-      els.cover.hidden = true;
+      els.view.dataset.drawn = "";
+      onPicture();
     } catch {
       /* a dropped frame is fine; the next one redraws */
     }
@@ -358,16 +354,18 @@ export function mountComputer() {
   const root = document.querySelector<HTMLElement>("[data-computer]");
   if (!root) return;
   const readText = globalThis.t.text;
+  /** The block it stands in: its header has a key of this panel's too. */
+  const block = root.closest<HTMLElement>("[data-side-block]") ?? root;
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const els: ComputerElements = {
     view: $("[data-computer-view]"),
     canvas: $<HTMLCanvasElement>("[data-computer-canvas]"),
-    cover: $("[data-computer-cover]"),
     marker: $("[data-computer-marker]"),
     strip: $("[data-computer-strip]"),
     appEl: $("[data-computer-app]"),
+    title: $("[data-computer-title]"),
     activityEl: $("[data-computer-activity]"),
-    controls: root.querySelectorAll<HTMLButtonElement>("[data-computer-action]"),
+    controls: block.querySelectorAll<HTMLButtonElement>("[data-computer-action]"),
     statusBox: $("[data-computer-status]"),
     queue: $("[data-computer-queue]"),
   };
@@ -395,6 +393,7 @@ export function mountComputer() {
     els,
     visible,
     sayError,
+    onPicture: () => { if (state) placeMarker(els, state); },
     onState: (next) => {
       state = next;
       renderComputerPanel(els, state, projectId);
@@ -413,7 +412,7 @@ export function mountComputer() {
     }
     ws.sendRaw({ type: action });
   };
-  root.addEventListener("click", (event) => {
+  block.addEventListener("click", (event) => {
     const target = event.target as Element;
     const review = target.closest<HTMLElement>("[data-computer-review]");
     if (review) {

@@ -521,7 +521,7 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
     const live = { set textContent(text: string) { said.push(text); done.resolve(); } };
     const button = { dataset: { computerAction: "shelf" }, hidden: true };
     const panel = Object.assign(new EventTarget(), {
-      querySelector: (selector: string) => selector === "[data-computer-live]" ? live : { contains: () => false, getContext: () => null, toggleAttribute() {} },
+      querySelector: (selector: string) => selector === "[data-computer-live]" ? live : { dataset: {}, contains: () => false, getContext: () => null, toggleAttribute() {} },
       querySelectorAll: () => [button],
       closest: (selector: string) => selector === "[data-computer-action]" ? button : null,
     });

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderButton, t as uiText, type MwButtonVariant, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBarTools, renderSideBlock, renderSideColumn } from "@molis-ai/molis-work-design-system";
 import { renderSideMemory } from "./memory/ui.js";
 import { BACKGROUND_TASKS_STYLES } from "./styles/workbench-frame.js";
@@ -131,10 +131,10 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
         </div>
         <div class="side-browser-sheet" data-browser-sheet hidden role="dialog" aria-modal="false" aria-labelledby="side-browser-sheet-title"></div>
       </div>
-      <div class="side-browser-control" data-browser-control hidden>
-        <span class="side-browser-control__mark" aria-hidden="true">${icon("sparkles")}${icon("user")}${icon("globe")}</span>
-        <div class="side-browser-control__said" role="status"><b></b><small></small></div>
-        <div class="side-browser-control__answers" data-browser-control-answers></div>
+      <div class="side-control" data-browser-control hidden>
+        <span class="side-control__mark" aria-hidden="true">${icon("sparkles")}${icon("user")}${icon("globe")}</span>
+        <div class="side-control__said" role="status"><b></b><small></small></div>
+        <div class="side-control__answers" data-browser-control-answers></div>
       </div>
       <p class="side-browser-live" data-browser-live role="alert" hidden></p>
       <input type="file" data-browser-file hidden tabindex="-1">
@@ -182,6 +182,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-view{position:relative;flex:1;min-height:0;margin:14px;overflow:hidden;border-radius:12px;background:var(--paper);box-shadow:0 0 0 1px var(--line),var(--lift-1);outline:none;cursor:default}
 .side-browser-view[data-laid-out]{overflow:visible;border-radius:0;background:none;box-shadow:none}
 .side-browser-view[data-laid-out] canvas{inset:0 0 auto;width:auto;height:auto;max-width:100%;max-height:100%;margin:0 auto;border-radius:12px;box-shadow:0 0 0 1px var(--line),var(--lift-1)}
+.side-browser-view[data-laid-out=desktop]{flex:0 1 auto;aspect-ratio:1280/800}
 .side-browser-view[data-laid-out=phone] canvas{border-radius:18px}
 .side-browser-view[data-turning]>:is(canvas,.side-browser-marker){visibility:hidden}
 .side-browser-view:focus-within{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 40%,transparent)}
@@ -189,10 +190,10 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-keys-textarea{position:absolute;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none;overflow:hidden;font-size:16px;pointer-events:none}
 .side-browser-marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent);pointer-events:none;transition:transform var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)}
 .side-browser-marker[hidden]{display:none}
- .side-browser-cover,.side-computer-cover{position:absolute;inset:0;overflow:auto;padding:16px;background:var(--paper);color:var(--muted);font-size:13px;line-height:1.65;overflow-wrap:anywhere}
-.side-browser-cover[hidden],.side-computer-cover[hidden]{display:none}
-:is(.side-browser-cover-copy,.side-computer-cover-copy) p{margin:0 0 6px}
-.side-browser-cover-title,.side-computer-cover-title{color:var(--ink);font-size:15px;font-weight:600}
+.side-browser-cover{position:absolute;inset:0;overflow:auto;padding:16px;background:var(--paper);color:var(--muted);font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.side-browser-cover[hidden]{display:none}
+.side-browser-cover-copy p{margin:0 0 6px}
+.side-browser-cover-title{color:var(--ink);font-size:15px;font-weight:600}
 .side-browser-cover .mw-btn{margin-top:8px}
 .side-browser-recent{display:grid;gap:8px;width:100%;text-align:start;padding:0 0 0 10px;color:var(--ink);border:0;border-inline-start:2px solid var(--line-strong);font:inherit;background:none;cursor:pointer;margin:0 0 16px}
 .side-browser-recent[hidden]{display:none}
@@ -208,19 +209,19 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-sheet p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;max-height:40vh;overflow:auto}
 .side-browser-sheet input[type=text]{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px}
 .side-browser-sheet .side-browser-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.side-browser-view:has(~.side-browser-control:not([hidden])){margin-bottom:6px}
-.side-browser-control{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;flex:none;min-height:58px;padding:8px 14px 14px 16px;animation:side-browser-in var(--dur-move) var(--ease-quint)}
-.side-browser-control[hidden]{display:none}
-.side-browser-control__mark{display:grid;place-items:center;flex:none;width:24px;height:24px;color:var(--muted)}
-.side-browser-control__mark svg{display:none;width:17px;height:17px}
-.side-browser-control[data-mode=assistant] .side-browser-control__mark{color:var(--accent)}
-.side-browser-control[data-mode=assistant] svg:nth-child(1),.side-browser-control[data-mode=you] svg:nth-child(2),.side-browser-control[data-mode=look] svg:nth-child(3){display:block}
-.side-browser-control__said{display:grid;flex:1 1 130px;min-width:0;line-height:1.45}
-.side-browser-control__said :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.side-browser-control__said b{font-size:13px;font-weight:560}
-.side-browser-control__said small{color:var(--muted);font-size:12px}
-.side-browser-control__answers{display:flex;gap:6px;margin-inline-start:auto}
-.side-browser-control__answers:empty{display:none}
+.side-browser-view:has(~.side-control:not([hidden])){margin-bottom:6px}
+.side-control{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;flex:none;min-height:58px;padding:8px 14px 14px 16px;animation:side-browser-in var(--dur-move) var(--ease-quint)}
+.side-control[hidden]{display:none}
+.side-control__mark{display:grid;place-items:center;flex:none;width:24px;height:24px;color:var(--muted)}
+.side-control__mark svg{display:none;width:17px;height:17px}
+.side-control[data-mode=assistant] .side-control__mark{color:var(--accent)}
+.side-control[data-mode=assistant] svg:nth-child(1),.side-control[data-mode=you] svg:nth-child(2),.side-control[data-mode=look] svg:nth-child(3){display:block}
+.side-control__said{display:grid;flex:1 1 130px;min-width:0;line-height:1.45}
+.side-control__said :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-control__said b{font-size:13px;font-weight:560}
+.side-control__said small{color:var(--muted);font-size:12px}
+.side-control__answers{display:flex;gap:6px;margin-inline-start:auto}
+.side-control__answers:empty{display:none}
 .mw-side-block[data-side-block=browser]>header>.mw-side-block__title{flex:none}
 .mw-side-block[data-side-block=browser]>header>.mw-side-block__tools{flex:1 1 auto;min-width:0;margin-inline-start:0}
 @container side-panel (width < 280px){
@@ -252,7 +253,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-page>small[data-mark=you]::before{background:var(--amber)}
 @keyframes side-browser-in{from{opacity:0;transform:translateY(6px)}}
 @keyframes side-browser-look{from{opacity:0;transform:scale(.96)}}
-@media(prefers-reduced-motion:reduce){.side-browser-control,.side-browser-page{animation:none}}
+@media(prefers-reduced-motion:reduce){.side-control,.side-browser-page{animation:none}}
 @media(pointer:coarse){.side-browser-pages-key{min-height:44px}.side-browser-bar{height:auto}}
 .side-browser-live{flex:none;margin:0;padding:6px 10px;border-top:1px solid var(--line);font:12px/1.4 var(--font);color:var(--red);overflow-wrap:anywhere}
 .side-browser-live[hidden]{display:none}
@@ -298,11 +299,11 @@ export const SIDE_BROWSER_STYLES = String.raw`
     .side-browser-approval{grid-row:2}
     .side-browser-strip{grid-row:3}
     .side-browser-view,.side-browser-sites{grid-row:4}
-    .side-browser-control{grid-row:5}
+    .side-control{grid-row:5}
     .side-browser-sites{z-index:1;align-self:start;min-height:0;max-height:100%;grid-template-columns:minmax(0,1fr);overflow:auto;background:var(--paper)}
     .side-browser-sites ul{grid-template-columns:minmax(0,1fr)}
     @media(max-height:750px){
-      .side-browser-control{min-height:0;padding-block:4px}
+      .side-control{min-height:0;padding-block:4px}
     }
   }
 }
@@ -310,73 +311,76 @@ export const SIDE_BROWSER_STYLES = String.raw`
 `.replace(/\n\s*/g, "");
 
 export function renderSideComputer({ icon }: SidePanelPrimitives): string {
-  const control = (action: string, label: string, glyph: Parameters<SidePanelPrimitives["icon"]>[0]) =>
-    `<button class="side-computer-btn" type="button" data-computer-action="${action}" hidden>${icon(glyph)}<span>${label}</span></button>`;
+  const control = (action: string, label: string, variant: MwButtonVariant = "secondary") =>
+    renderButton({ label, size: "sm", variant, attrs: { "data-computer-action": action, hidden: true } });
   return `<div class="side-computer" data-computer>
       <div class="side-computer-approval" data-computer-approval hidden role="alertdialog" aria-live="assertive" aria-labelledby="side-computer-approval-title"></div>
-      <div class="side-computer-view" data-computer-view role="application" aria-roledescription="${uiText("workbench.side-panel-computer.computer-screen")}" aria-label="${uiText("workbench.side-panel-computer.computer-screen")}">
+      <div class="side-computer-view" data-computer-view role="application" aria-roledescription="${uiText("workbench.side-panel-computer.computer-screen")}" aria-label="${uiText("workbench.side-panel-computer.computer-screen")}" hidden>
         <canvas data-computer-canvas aria-hidden="true"></canvas>
+        <div class="side-computer-blank" aria-hidden="true"><span><i></i><i></i><i></i><b data-computer-app></b></span>${icon("system")}</div>
         <span class="side-computer-marker" data-computer-marker hidden aria-hidden="true"></span>
-        <div class="side-computer-cover" data-computer-cover>
-          <div class="side-computer-cover-copy" data-computer-cover-copy>
-            <p class="side-computer-cover-title">${uiText("workbench.side-panel-computer.assistant-has-not-started-using-computer-yet")}</p>
-            <p>${uiText("workbench.side-panel-computer.when-ask-assistant-use-app-computer-shows-app")}</p>
-          </div>
-        </div>
       </div>
-      <div class="side-computer-strip" data-computer-strip hidden role="status" aria-live="polite">
-        <div class="side-computer-doing"><span class="side-computer-app" data-computer-app></span><span class="side-computer-activity" data-computer-activity></span></div>
-        <div class="side-computer-controls">
-          ${control("pause", uiText.text("workbench.side-panel-computer.pause"), "pause")}${control("handback", uiText.text("workbench.side-panel-computer.hand-back-assistant"), "play")}${control("takeover", uiText.text("workbench.side-panel-computer.take-over"), "switch")}${control("shelf", uiText.text("workbench.side-panel-computer.add-shelf"), "archive")}${control("stop", uiText.text("workbench.side-panel-computer.stop"), "x")}
-        </div>
+      <div class="side-control" data-computer-strip hidden>
+        <span class="side-control__mark" aria-hidden="true">${icon("sparkles")}${icon("user")}</span>
+        <div class="side-control__said" role="status"><b data-computer-title></b><small data-computer-activity></small></div>
+        <div class="side-control__answers">${control("stop", uiText.text("workbench.side-panel-computer.stop"))}${control("takeover", uiText.text("workbench.side-panel-browser.take-over"))}${control("handback", uiText.text("workbench.side-panel-browser.hand-back-assistant"), "primary")}</div>
       </div>
       <section class="side-computer-queue" data-computer-queue aria-labelledby="side-computer-queue-title" hidden><h3 id="side-computer-queue-title">${uiText("workbench.side-panel-computer.waiting")}</h3><ol></ol></section>
-      <div class="side-computer-status" data-computer-status hidden></div>
+      <div class="side-computer-status" data-computer-status data-setup><h3>${uiText("workbench.side-panel-computer.assistant-has-not-started-using-computer-yet")}</h3><p>${uiText("workbench.side-panel-computer.live-view")}</p></div>
       <p class="side-computer-live" data-computer-live role="status" aria-live="polite"></p>
     </div>`;
 }
 
+/** Beside the block's name while a round has a record: puts it on the Shelf. */
+export const renderSideComputerTools = (): string => {
+  const label = uiText.text("workbench.side-panel-computer.add-shelf");
+  return renderButton({ label, size: "sm", variant: "ghost", icon: "archive", iconOnly: true, attrs: { "data-computer-action": "shelf", title: label, hidden: true } });
+};
+
 export const SIDE_COMPUTER_STYLES = String.raw`
-.side-computer{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow-wrap:anywhere}
-.side-computer-view{position:relative;flex:1;min-height:0;display:grid;place-items:center;background:var(--terminal);overflow:hidden}
-.side-computer-view canvas{max-width:100%;max-height:100%;object-fit:contain;image-rendering:auto}
+.side-computer{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;padding-bottom:10px;overflow-wrap:anywhere}
+/* The picture is the app's own window. The card is as tall as what is in it, and the picture is what gives way. */
+@media(min-width:761px){.mw-side-column .mw-side-block[data-side-block=computer]{flex:0 1 auto}}
+.side-computer-view{position:relative;flex:0 99 auto;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;margin:4px 14px 6px}
+.side-computer-view[hidden]{display:none}
+.side-computer-view canvas{display:none;max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 0 0 1px var(--line),var(--lift-1)}
+.side-computer-view[data-drawn] canvas{display:block}
+.side-computer-blank{display:grid;grid-template-rows:30px minmax(0,1fr);place-items:center;width:100%;max-height:100%;aspect-ratio:16/10;overflow:hidden;border-radius:12px;background:var(--rail);box-shadow:0 0 0 1px var(--line),var(--lift-1);color:var(--faint,var(--muted))}
+.side-computer-view[data-drawn] .side-computer-blank{display:none}
+.side-computer-blank>span{position:relative;display:flex;align-items:center;justify-self:stretch;gap:6px;padding-inline:12px;background:color-mix(in srgb,var(--paper) 60%,transparent)}
+.side-computer-blank>span{height:100%;box-sizing:border-box}
+.side-computer-blank i{flex:none;width:8px;height:8px;border-radius:50%;background:color-mix(in srgb,var(--ink) 16%,transparent)}
+.side-computer-blank b{position:absolute;inset-inline:56px;overflow:hidden;color:var(--muted);font-size:12px;font-weight:500;text-align:center;text-overflow:ellipsis;white-space:nowrap}
+.side-computer-blank>svg{width:28px;height:28px;opacity:.6}
 .side-computer-marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 25%,transparent);pointer-events:none;animation:side-computer-ping var(--dur-move) var(--ease-quint)}
+.side-computer-marker[hidden]{display:none}
 @keyframes side-computer-ping{from{transform:scale(1.8);opacity:0}to{transform:scale(1);opacity:1}}
 @media (prefers-reduced-motion: reduce){.side-computer-marker{animation:none}}
-.side-computer-cover[hidden]{display:none}
-.side-computer-strip{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
-.side-computer-doing{display:flex;flex-direction:column;gap:2px;min-width:0}
-.side-computer-app{font:var(--weight-title,600) 12px/1.2 var(--font);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.side-computer-activity{font:13px/1.3 var(--font);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.side-computer-activity[data-repeating]{white-space:normal;overflow-wrap:anywhere}
-.side-computer-controls{margin-inline-start:auto;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
-.side-computer-btn{display:inline-flex;align-items:center;gap:4px;min-height:var(--compact-h);padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:var(--weight-title,600) 12px/1 var(--font)}
-.side-computer-btn[hidden]{display:none}
-.side-computer-btn[data-computer-action="stop"]{color:var(--red)}
-.side-computer-queue{flex:0 1 auto;min-height:0;padding:4px 14px 12px;overflow:auto}
+.side-computer .side-control{padding-bottom:8px}
+.side-computer .side-control__said{flex-basis:96px}
+.side-computer .side-control__said small[data-repeating]{white-space:normal;overflow-wrap:anywhere}
+.side-computer-queue{flex:0 1 auto;min-height:0;padding:4px 14px 4px 16px;overflow:auto}
 .side-computer-queue[hidden]{display:none}
 .side-computer-queue h3{margin:0;color:var(--muted);font-size:12px;font-weight:500;line-height:2}
-.side-computer-queue ol{display:grid;gap:4px;margin:0;padding:0;list-style:none}
-.side-computer-queue li{display:flex;align-items:center;gap:6px;min-height:44px}
-.side-computer-queue li>span{display:grid;flex:1;min-width:0;line-height:1.45}
-.side-computer-queue :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.side-computer-queue b{font-size:13px;font-weight:500}
-.side-computer-queue small{color:var(--muted);font-size:12px}
+.side-computer-queue ol{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.side-computer-queue li{display:flex;align-items:center;gap:6px;min-height:48px}
+.side-computer-queue .side-control__mark{margin-inline-end:4px}
+.side-computer-queue .side-control__mark svg{display:block}
+.side-computer-queue .side-control__said b{font-weight:500}
 .side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
-.side-computer:has(.side-computer-status[data-setup]) .side-computer-view{display:none}
 .side-computer-status[data-setup]{flex:1;padding:16px;border:0;line-height:1.7}
 .side-computer-status[data-setup] h3{font-size:15px;line-height:1.55}
 .side-computer-status .side-computer-policy{margin-top:4px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
-.side-computer:has(.side-computer-approval:not([hidden])) .side-computer-cover-copy{display:none}
 .side-computer-status[hidden]{display:none}
 .side-computer-status p{margin:0;color:var(--ink-soft)}
 .side-computer-status h3{font:var(--weight-title,600) 14px/1.3 var(--font);margin:0}
 .side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;max-height:calc(100% - 20px);overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);box-shadow:var(--lift-2);display:flex;flex-direction:column;gap:10px}
+.side-computer-approval{flex:0 1 auto;margin:4px 14px 10px;padding:12px 14px;overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);display:flex;flex-direction:column;gap:10px}
 .side-computer-approval[hidden]{display:none}
 .side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto;min-height:var(--compact-h);padding-block:0}
-@media(pointer:coarse){.side-computer .side-computer-btn,.side-computer .mw-btn{min-height:44px;min-width:44px}}
-.side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
+@media(pointer:coarse){.side-computer .mw-btn{min-height:44px;min-width:44px}}
+.side-computer-live{flex:none;margin:0;font:12px/1.4 var(--font);color:var(--muted)}
+.side-computer-live:not(:empty){padding:4px 16px 8px}
 `.replace(/\n\s*/g, "");
 
 export const SIDE_CONTROLS_SCRIPT = readFileSync(new URL("../dist/side-controls-client.js", import.meta.url), "utf8");
@@ -648,7 +652,7 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
     memory: { body: () => renderSideMemory() },
     discussion: { body: () => renderDiscussionPane(primitives.icon), tools: () => renderDiscussionTools(primitives.icon), flush: true },
     browser: { body: () => renderSideBrowser(primitives), tools: () => renderSideBrowserTools(primitives), attrs: { "data-side-browser": "" }, flush: true },
-    computer: { body: () => renderSideComputer(primitives), attrs: { "data-side-computer": "" }, flush: true },
+    computer: { body: () => renderSideComputer(primitives), tools: renderSideComputerTools, attrs: { "data-side-computer": "" }, flush: true },
     files: { body: () => renderSideFiles(primitives), attrs: { "data-side-files": "" }, flush: true },
     tasks: { body: () => `<div class="side-tasks-list" data-background-tasks-list><p class="side-tasks-empty">${uiText("workbench.attention.loading-background-tasks")}</p></div>` },
   };

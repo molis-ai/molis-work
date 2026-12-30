@@ -705,8 +705,9 @@ export function bindBrowserReviews({ routePrefix, approval, visible, current, se
     follow: (state: BrowserPageState) => {
       const mode = state.control?.mode || "person",
         work = state.control?.work_id || null;
-      if (mode === "assistant" && (lastMode !== "assistant" || work !== lastWork) && !visible() && !quiet)
-        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "browser" } }));
+      // In sight already it takes its room too, unless it only goes on from where the person handed it back.
+      if (mode === "assistant" && (lastMode !== "assistant" || work !== lastWork) && !quiet && (lastMode !== "taken-over" || !visible()))
+        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "browser", roomy: true } }));
       const changed = mode !== lastMode || work !== lastWork;
       lastMode = mode;
       lastWork = work;

@@ -31,6 +31,10 @@ interface SideCtx {
   tools: HTMLElement;
   workbench: boolean;
   needsArea: boolean;
+  /** The block AI came to work in, while it stays in front: the column is half the window for it. */
+  roomy?: string;
+  /** The width it has now. */
+  width?: number;
   div: HTMLElement;
   phone: MediaQueryList;
   views: ReturnType<typeof createSideViews>;
@@ -62,9 +66,11 @@ const sideOfferedViews = (c: SideCtx) => [
   })),
 ];
 
+const widthNow = (c: SideCtx, dragged = sideState(c).width) => sideWidth(innerWidth, dragged, c.workbench, c.needsArea, c.roomy !== undefined);
+
 function paintSideWidth(c: SideCtx, keepGiveWay = false) {
-  if (!keepGiveWay) cancelGiveWay();
-  const width = sideWidth(innerWidth, sideState(c).width, c.workbench, c.needsArea);
+  if (!keepGiveWay) for (const node of [stageOf(), c.panel]) cancelGiveWay(node);
+  const width = (c.width = widthNow(c));
   document.body.style.setProperty("--side-panel-width", width + "px");
   c.div.setAttribute("aria-valuenow", String(width));
   c.div.setAttribute("aria-valuemin", String(sideMin(c.workbench, c.needsArea)));
@@ -101,16 +107,19 @@ function giveSideFocusBack(c: SideCtx, key: string) {
   else (document.activeElement as HTMLElement | null)?.blur();
 }
 
-function cancelGiveWay(stage = document.querySelector<HTMLElement>("[data-plugin-stage]")) {
-  if (!stage || typeof stage.getAnimations !== "function") return;
-  for (const motion of stage.getAnimations()) if (motion.id === GIVE_WAY) motion.cancel();
+const stageOf = () => document.querySelector<HTMLElement>("[data-plugin-stage]");
+
+function cancelGiveWay(node: HTMLElement | null) {
+  if (!node || typeof node.getAnimations !== "function") return;
+  for (const motion of node.getAnimations()) if (motion.id === GIVE_WAY) motion.cancel();
 }
 
-function giveWay(stage: HTMLElement, from: string) {
-  cancelGiveWay(stage);
-  const to = getComputedStyle(stage).marginRight;
+/** The work beside the column makes room for it, and an open column takes its new width, at one pace. */
+function giveWay(node: HTMLElement, side: "marginRight" | "width", from: string) {
+  cancelGiveWay(node);
+  const to = getComputedStyle(node)[side];
   if (from === to || isCraftStill()) return;
-  stage.animate([{ marginRight: from }, { marginRight: to }], {
+  node.animate([{ [side]: from }, { [side]: to }], {
     duration: motionDuration(),
     easing: motionCurve(),
     id: GIVE_WAY,
@@ -233,13 +242,16 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   const front = side.open && !keepMain ? availableBlocks(c)[0] : undefined;
   const before = c.active;
   if (before !== front?.itemId) c.switcher?.close();
-  const stage = document.querySelector<HTMLElement>("[data-plugin-stage]"),
-    wasOpen = document.body.dataset.sideOpen === "true";
-  const from = stage && !phone.matches && wasOpen !== Boolean(front) ? getComputedStyle(stage).marginRight : "";
+  if (c.roomy !== front?.itemId) c.roomy = undefined;
+  const stage = stageOf(), wasOpen = document.body.dataset.sideOpen === "true";
+  const moves = moved && !phone.matches && (wasOpen !== Boolean(front) || c.width !== widthNow(c));
+  const stood = moves && wasOpen && front ? getComputedStyle(panel).width : "";
+  const from = stage && moves ? getComputedStyle(stage).marginRight : "";
   panel.hidden = !front;
   document.body.dataset.sideOpen = String(Boolean(front));
   paintSideWidth(c, moved);
-  if (stage && from && moved) giveWay(stage, from);
+  if (stage && from) giveWay(stage, "marginRight", from);
+  if (stood) giveWay(panel, "width", stood);
   const removed = host.removed ?? (() => false),
     gone = host.gone ?? (() => false);
   const place = () => {
@@ -324,7 +336,7 @@ function switchSide(c: SideCtx, from: HTMLElement) {
 }
 
 /** `pressed`: by its own button among the tools, or that button's keys. */
-function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean | "content" = false, pressed = false) {
+function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean | "content" = false, pressed = false, roomy = false) {
   const { ops, getState } = c.host;
   if (sideBlockOf(c, key)?.kind !== "pane" && !sideOffered(c, key)) return false;
   c.back = null;
@@ -346,6 +358,7 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
     drawSidePanel(c, undefined, stillFront && wasHidden ? "keep-main" : "dismiss");
     c.save();
   };
+  if (roomy) c.roomy = key;
   drawSidePanel(c, { key, target, restore: target ? restore : undefined, pressed }, "show");
   if (focus) focusSideBlock(c, key, focus === "content");
   c.save();
@@ -400,7 +413,7 @@ function toggleAllSide(c: SideCtx) {
   c.save();
 }
 
-function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut, follow }: SideRequest) {
+function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut, follow, roomy }: SideRequest) {
   const key = tab === "plugin" && view ? "plugin:" + view : tab;
   if (shut) return closeSideBlock(c, key!);
   if (follow) {
@@ -409,7 +422,7 @@ function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut, f
     return true;
   }
   if (key && c.views.tool(key)?.hasAttribute("data-side-context-owner")) c.ctx.sync();
-  if (key) return openSideBlock(c, key, target, focus);
+  if (key) return openSideBlock(c, key, target, focus, false, roomy);
   if (!sideState(c).blocks.length) return false;
   if (c.panel.hidden) toggleAllSide(c);
   return true;
@@ -434,9 +447,9 @@ function sideChord(c: SideCtx, keys: string) {
 function bindSideDivider(c: SideCtx) {
   const { div, panel, host, save } = c;
   const resize = (requested: number) => {
-    const width = sideWidth(innerWidth, requested, c.workbench, c.needsArea);
+    const width = widthNow(c, requested);
     // A blocked attempt to shrink a card must not turn its temporary minimum into a preference.
-    if (width === sideWidth(innerWidth, sideState(c).width, c.workbench, c.needsArea)) return false;
+    if (width === widthNow(c)) return false;
     host.ops.setSideWidth(host.getState(), width);
     paintSideWidth(c);
     return true;
@@ -473,7 +486,7 @@ function bindSideDivider(c: SideCtx) {
       endDrag(false);
       return;
     }
-    const width = sideWidth(innerWidth, sideState(c).width, c.workbench, c.needsArea);
+    const width = widthNow(c);
     const next = (
       { ArrowLeft: width + 24, ArrowRight: width - 24, Home: sideMin(c.workbench, c.needsArea), End: sideMax(innerWidth) } as Record<
         string,
@@ -486,6 +499,7 @@ function bindSideDivider(c: SideCtx) {
   });
   div.addEventListener("dblclick", () => {
     host.ops.setSideWidth(host.getState(), null);
+    c.roomy = undefined;
     paintSideWidth(c);
     save();
   });

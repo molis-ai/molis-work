@@ -53,6 +53,8 @@ export interface ComputerState {
     readonly mode: ComputerControlMode;
     /** The session whose round holds the computer (the Assistant's, Coding's, a workflow's or another plugin's); null when none. */
     readonly session_id: string | null;
+    /** The plugin whose AI it is, where that is known. */
+    readonly plugin_id?: string;
     readonly paused_reason: "person-input" | "person" | null;
     readonly activity: ComputerActivity | null;
   };

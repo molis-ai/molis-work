@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { BrowserHost, createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
@@ -126,9 +127,22 @@ test("the side panel's browser follows the conversation in front, shows its page
   // The conversation is no longer in front: back to their own page.
   await front(null);
   await ui.waitFor(`${line}.hidden && ${key}.textContent.includes('我的页面')`);
+
+  // The panel is away, and AI starts on the page of the conversation in front: it comes at half the window, with its line under the page.
+  await pages(null).navigate(`${origin}/gate`); await at("/gate");
+  await ui.click("[data-side-block=browser] [data-side-close]");
+  await front("c1"); await ui.waitFor(`${bar} === '${origin}/signup'`);
+  await observeSurface(coding, "dom", round);
+  await performSurface(coding, { what: "viewport", width: 1280, mobile: false }, round);
+  await ui.waitFor("!document.querySelector('[data-side-panel]').hidden && document.querySelector('[data-browser-view]').dataset.laidOut === 'desktop'");
+  await ui.waitFor("document.getAnimations().every(motion => motion.id !== 'mw-give-way')");
+  assert.equal(await ui.evaluate("Math.round(document.querySelector('[data-side-panel]').getBoundingClientRect().width)"), 720);
+  await ui.waitFor("(({ offsetWidth, offsetHeight }) => offsetWidth > 600 && Math.abs(offsetWidth / offsetHeight - 1.6) < 0.02)(document.querySelector('[data-browser-canvas]'))");
+  await ui.waitFor(`${line}.getBoundingClientRect().top - document.querySelector('[data-browser-canvas]').getBoundingClientRect().bottom < 40`);
+  await shot("half");
 });
 
-test("the computer's panel lists who waits for it, by the names of their conversations, and lets one go first or do without", { timeout: 180_000 }, async t => {
+test("the computer's panel lists who waits for it, by the names of their conversations, lets one go first or do without, and comes at half the window when AI starts on the computer", { timeout: 180_000 }, async t => {
   const ui = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!ui) return;
   await ui.setViewport(1440, 900);
   await ui.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
@@ -138,17 +152,62 @@ test("the computer's panel lists who waits for it, by the names of their convers
   })();` }, ui.sessionId);
   await ui.navigate(() => ui.command("Page.navigate", { url: `${ui.origin}/projects/${ui.projectId}/` }, ui.sessionId));
   await ui.waitFor("window.computerSocket?.readyState === 1 && document.querySelector('[data-side-tool=computer]')", 30_000);
-  await openSideTool(ui, "computer");
-  const state = (queue: unknown[], mode = "assistant") => ui.evaluate(`window.computerSocket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'state', state: ${JSON.stringify({
+  const state = (queue: unknown[], mode = "assistant", session_id: string | null = "holder") => ui.evaluate(`window.computerSocket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'state', state: ${JSON.stringify({
     enabled: true, helper: { state: "ready", problem: null, version: "1" }, permissions: { accessibility: true, screen_recording: true, input_monitoring: true }, presence: { locked: false, away: false, reason: null },
-    control: { mode, session_id: "holder", paused_reason: null, activity: { summary: "换开场那一页的图", point: null, at: new Date().toISOString(), app: "Keynote" } }, target: { bundle_id: "k", name: "Keynote", tier: "allowed", reason: null }, allowed_apps: [], record_id: null, queue })} }) }))`);
+    control: { mode, session_id, plugin_id: ASSISTANT_PLUGIN_ID, paused_reason: null, activity: { summary: "换开场那一页的图", point: { x: 640, y: 380 }, at: new Date().toISOString(), app: "Keynote" } }, target: { bundle_id: "k", name: "Keynote", tier: "allowed", reason: null }, allowed_apps: [], record_id: "r1", queue })} }) }))`);
+  const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    const { data } = await ui.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, ui.sessionId);
+    await mkdir(reviewEvidenceUrl(), { recursive: true }); await writeFile(reviewEvidenceUrl(`side-computer-${name}.png`), Buffer.from(data, "base64"));
+  };
+  const wide = () => ui.evaluate<number>("Math.round(document.querySelector('[data-side-panel]').getBoundingClientRect().width)");
+  const settled = () => ui.waitFor("document.getAnimations().every(motion => motion.id !== 'mw-give-way')");
+  const shown = "document.querySelector('[data-computer]').getClientRects().length > 0", view = "document.querySelector('[data-computer-view]')";
+
+  // AI starts on the computer while the person is at something else: the panel comes by itself, at half the window, and says who is at what.
+  await state([{ id: "w1", session_id: "s1", title: "海报导出" }, { id: "w2", session_id: "s2" }]);
+  await ui.waitFor(shown);
+  await settled();
+  assert.equal(await wide(), 720);
+  assert.equal(await ui.evaluate("document.querySelector('[data-computer-title]').textContent"), "助理 在用「Keynote」");
+  assert.equal(await ui.evaluate(`getComputedStyle(${view}.querySelector('canvas')).display`), "none", "before the first picture the panel shows no picture");
+  await shot("waiting");
+  // A picture of the app's window, as the helper sends it.
+  await ui.evaluate(`(async () => {
+    const canvas = new OffscreenCanvas(1280, 780), pen = canvas.getContext('2d');
+    pen.fillStyle = '#ecebe8'; pen.fillRect(0, 0, 1280, 780); pen.fillStyle = '#f7f6f4'; pen.fillRect(0, 0, 1280, 52); pen.fillRect(0, 52, 210, 728);
+    for (const [at, tone] of [[26, '#ff5f57'], [48, '#febc2e'], [70, '#28c840']]) { pen.fillStyle = tone; pen.beginPath(); pen.arc(at, 26, 7, 0, 7); pen.fill(); }
+    pen.fillStyle = '#44423e'; pen.font = '600 17px sans-serif'; pen.textAlign = 'center'; pen.fillText('周六开场片.key', 640, 32);
+    const slide = (x, y, w) => { pen.fillStyle = '#152442'; pen.fillRect(x, y, w, w * 9 / 16); pen.fillStyle = '#f4ead7'; pen.fillRect(x + w * .42, y + w * .1, w * .44, w * .24); pen.fillStyle = '#d9502e'; pen.beginPath(); pen.moveTo(x + w * .64, y + w * .13); pen.lineTo(x + w * .72, y + w * .26); pen.lineTo(x + w * .64, y + w * .26); pen.fill(); pen.fillRect(x + w * .54, y + w * .28, w * .2, w * .02);
+      pen.fillStyle = '#f4ead7'; pen.textAlign = 'left'; pen.font = '700 ' + w * .055 + 'px sans-serif'; pen.fillText('河岸放映会', x + w * .06, y + w * .48); };
+    slide(24, 80, 162); slide(24, 186, 162); slide(24, 292, 162); slide(280, 140, 930);
+    const bytes = await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer();
+    window.computerSocket.dispatchEvent(new MessageEvent('message', { data: bytes }));
+  })()`);
+  await ui.waitFor(`${view}.dataset.drawn === ''`);
   const rows = "[...document.querySelectorAll('[data-computer-waiting]')].map(row => row.querySelector('b').textContent)";
   await state([{ id: "w1", session_id: "s1", title: "海报导出" }, { id: "w2", session_id: "s2" }]);
   assert.deepEqual(await ui.evaluate(rows), ["海报导出", "没起名的对话"]);
-  if (shouldSaveReviewScreenshots()) {
-    const { data } = await ui.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, ui.sessionId);
-    await writeFile(reviewEvidenceUrl("side-computer-queue.png"), Buffer.from(data, "base64"));
-  }
+  assert.equal(await ui.evaluate("(({ offsetWidth, offsetHeight }) => Math.abs(offsetWidth / offsetHeight - 1280 / 780) < 0.02)(document.querySelector('[data-computer-canvas]'))"), true, "the picture keeps its shape");
+  await shot("queue");
+  await state([{ id: "w1", session_id: "s1", title: "海报导出" }], "taken-over");
+  assert.deepEqual(await ui.evaluate("[...document.querySelectorAll('[data-computer-action]')].filter(key => !key.hidden).map(key => key.dataset.computerAction)"), ["shelf", "stop", "handback"]);
+  await shot("taken");
+
+  // Opened by the person it has the usual width, and a width they gave the column stays theirs when AI comes again.
+  await ui.click("[data-side-block=computer] [data-side-close]");
+  await openSideTool(ui, "computer");
+  await settled();
+  assert.equal(await wide(), 320);
+  await state([{ id: "w1", session_id: "s1", title: "海报导出" }, { id: "w2", session_id: "s2" }]);
+  await shot("narrow");
+  await ui.evaluate("document.querySelector('.side-panel-divider').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))");
+  assert.equal(await wide(), 344);
+  await ui.click("[data-side-block=computer] [data-side-close]");
+  await state([], "idle", null);
+  await state([{ id: "w1", session_id: "s1", title: "海报导出" }, { id: "w2", session_id: "s2" }]);
+  await ui.waitFor(shown);
+  assert.equal(await wide(), 344);
   await ui.evaluate("document.querySelector('[data-computer-waiting=w2] [data-computer-wait=first]').focus()");
   await state([{ id: "w2", session_id: "s2", title: "周六住哪" }, { id: "w1", session_id: "s1", title: "海报导出" }]);
   assert.deepEqual(await ui.evaluate(rows), ["周六住哪", "海报导出"]);

@@ -319,7 +319,7 @@ export class ComputerDesk implements DeskContext {
         problem, version: status?.version ?? null },
       permissions: status ? { ...status.permissions } : null,
       presence: presenceOf(status),
-      control: { mode: this.mode, session_id: this.lease?.session_id ?? null, paused_reason: this.pausedReason, activity: this.activityNow },
+      control: { mode: this.mode, session_id: this.lease?.session_id ?? null, ...(this.lease?.control.plugin_id ? { plugin_id: this.lease.control.plugin_id } : {}), paused_reason: this.pausedReason, activity: this.activityNow },
       target: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name, tier: this.targetApp.verdict.tier, reason: this.targetApp.verdict.reason } : null,
       allowed_apps: this.options.settings.allowedAppIds(),
       record_id: this.lease?.record_id ?? null,

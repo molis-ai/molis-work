@@ -3,7 +3,7 @@ import { CODING_WAYS, sessionTitleFor, codingErrors, codingRefusalText, codingTe
 import { withoutRemovedWorktree } from "./worktrees.js";
 import { sessionState, waitsForWord } from "./projection.js";
 import { roundRevision, withRound, visibleRun, type RoundOutcomes } from "./rounds.js";
-import { codingSavedHistoryPage } from "./session-observation.js";
+import { carriedOver, codingSavedHistoryPage } from "./session-observation.js";
 import { type ActionLocale, defineErrorCodes, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { savedCharacter, savedCharacterSkills } from "./characters.js";
 import { codingContinuation } from "./interaction-data.js";
@@ -102,7 +102,7 @@ const ROUTES: RouteMaker[] = [
       const wait = await a.waits.openWaitOf(record).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; }), queuedView = wait ? waitViewOf(wait) : null, priority = priorityOf(a, record.session_id);
       // Looked at before the rounds are: one that has just begun is then either among them or still named here.
       const submitting = a.busy.has(record.session_id) ? { submitting: true as const } : {};
-      if (!record.runtime_session_id) return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...record, queued: queuedView, priority, ...submitting, goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null }, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision };
+      if (!record.runtime_session_id) return { saved_history:await codingSavedHistoryPage(execution,projectId,record.session_id,undefined,undefined,Number(request.query?.window??20)), session: { ...record, queued: queuedView, priority, ...submitting, goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null }, runs: [], draft, held_drafts, question_drafts,input_revision, budget, materials, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision };
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       try {
         const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
@@ -127,8 +127,8 @@ const ROUTES: RouteMaker[] = [
         // Held for a write of something that works for it, it waits for the person's word like for one of its own.
         const word = snapshot.unsettled_write || snapshot.unsettled_below ? { unsettled_write: true as const } : {};
         const state = snapshot.recovery || waitsForWord(word, last?.phase) ? "reconcile-required" : queuedView?.waiting_for === "work" ? "queued" : last ? sessionState(last) : "idle";
-        const updated = { ...record, state };
-        return { saved_history:codingSavedHistoryPage(execution,projectId,record.session_id,undefined,Number(request.query?.window??20)), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, ...submitting, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs), draft, held_drafts, question_drafts,input_revision, budget, materials, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
+        const updated = { ...record, state }, carried = await carriedOver(a, snapshot, beforeWrite);
+        return { ...(carried ? { forked_from: carried.from } : {}), saved_history:await codingSavedHistoryPage(execution,projectId,record.session_id,carried?.rounds,undefined,Number(request.query?.window??20)), session: { ...updated, queued: queuedView, queued_inputs: snapshot.queued_inputs, priority, ...submitting, checkpoint_busy: snapshot.checkpoint_busy === true, goal_title: updated.goal_id ? execution.goalTitles.known(updated.goal_id) ?? null : null }, runs: shown, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), round_plans: codingRoundPlans(context, record.session_id, runs), draft, held_drafts, question_drafts,input_revision, budget, materials, skills, configuration, mcp_sources, character, character_title, character_skill_ids: savedCharacterSkills(context, record.session_id), plan,plan_revision, checkpoint_busy: snapshot.checkpoint_busy === true,
           run_count: snapshot.runs.length, runs_offset: offset,
           ...(size === undefined ? {} : { earlier_fingerprint: earlierFingerprint, ...(request.query?.earlier === earlierFingerprint ? {} : { earlier }) }),
           usage_total: codingSessionUsage([...earlier.map(summary => summary.usage), ...runs.map(run => run.usage)], snapshot.compactions),
@@ -157,7 +157,8 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution);
       if (request.query?.history_before !== undefined && request.query.before !== undefined) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
       if (request.query?.history_before !== undefined) {
-        return { saved_history: codingSavedHistoryPage(execution, a.projectId, record.session_id, request.query.history_before, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], round_plans: [] };
+        const session = record.runtime_session_id ? await codingActions(context, beforeWrite).invoke(agent.readSession, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]) : undefined;
+        return { saved_history: await codingSavedHistoryPage(execution, a.projectId, record.session_id, session && (await carriedOver(a, session, beforeWrite))?.rounds, request.query.history_before, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], round_plans: [] };
       }
       if (!record.runtime_session_id) {
         if (request.query?.before !== undefined) {
@@ -166,7 +167,7 @@ const ROUTES: RouteMaker[] = [
           if (!Number.isSafeInteger(before) || before !== 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
           return { runs: [], runs_offset: 0, run_count: 0, subagents: [], round_plans: [] };
         }
-        return { saved_history: codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], round_plans: [] };
+        return { saved_history: await codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, undefined, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], round_plans: [] };
       }
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);

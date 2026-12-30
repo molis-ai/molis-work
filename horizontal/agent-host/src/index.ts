@@ -111,7 +111,7 @@ export { AGENT_RUNTIME, AGENT_TOOLS, changesFiles, SURFACE_TOOLS } from "./tool-
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
-export type { AsideMaterial } from "./capability-registration.js";
+export type { AsideMaterial, AsideMeans } from "./capability-registration.js";
 export { namedSkills, type TurnContextStarter } from "./turn-context.js";
 export { sessionSubagentExecution, subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";

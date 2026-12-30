@@ -27,6 +27,8 @@ interface HostTextRequestBase {
   beforeDispatch?(): void | Promise<void>;
   assertDispatchCurrent?: PrologueTextInput["assertDispatchCurrent"];
   readText?: PrologueTextInput["readText"];
+  /** A folder the model may look through and change nothing in. `beforeDispatch` refuses once it may not be read any more. */
+  folder?: PrologueTextInput["folder"];
   system?: string;
   prepared?: import("@molis-ai/molis-work-service-prompts").PreparedPrompt;
   /** Trusted Host sources; refused only for a configured model marked as not seeing images (decision 51 ③). */
@@ -544,6 +546,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           beforeDispatch: sent ? modelDispatch(recheck, sent, select) : recheck,
           ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
           ...(request.readText ? { readText: request.readText } : {}),
+          ...(request.folder === undefined ? {} : { folder: request.folder }),
           protocol, endpoint: modelEndpointUrl(config),
           model: config.model_id, credential_ref: primaryRef,
           resolveCredential: (ref: string) => {

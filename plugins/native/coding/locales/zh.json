@@ -1197,6 +1197,8 @@
     "coding.server.answered-not-next": "回答已接受。请查看对话。\n{reason}",
     "coding.server.answer-followup-unknown": "暂时无法确认下一轮是否已开始",
     "coding.server.archived-edit": "对话已归档，不能再修改",
+    "coding.server.archived-fork": "对话已归档。先恢复，再从它分叉。",
+    "coding.server.nothing-finished": "还没有做完的轮次。等这一轮做完再试。",
     "coding.server.archived-run": "对话已归档，不能再运行",
     "coding.server.authorize-workspace": "请先给这个项目选择已授权的项目目录",
     "coding.server.budget-range": "预算须为正整数个 token",

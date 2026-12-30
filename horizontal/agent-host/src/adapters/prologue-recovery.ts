@@ -15,7 +15,7 @@ import { recordRecoveredRun } from "./prologue-effects.js";
 import { restorePrologueRun, type CommandEnd } from "./prologue-run-store.js";
 import { applyToolFailures, nameCapabilitySteps, replaceActivity, type ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { type createPrologueCheckpoints, inspectReviewEffect } from "./prologue-checkpoints.js";
-import { claimsRun, readAsItStands, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
+import { claimsRun, readAsItStands, startedIn, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { createHash } from "node:crypto";
@@ -470,9 +470,12 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
   if(!saved||Object.entries(owner).some(([key,value])=>saved.owner[key as keyof typeof owner]!==value))throw agentErrors.history_scope("Session history owner mismatch", { key: "common.error.forbidden" });
   const settled=async()=>{const work=await runtime.listOpenWork();authorize();if(work.unavailable.length||work.items.some(item=>item.origin.session===sessionId)||saved.attempts.some(attempt=>!attempt.run_id&&!attempt.refused))throw agentErrors.history_waiting("Session history upload deferred until settlement", { key: "workbench.prologue.error.history-waiting" }, {sync_waiting:true});};
   await settled();const session=await runtime.sessions.open(saved.ref);authorize();if(!session)throw agentErrors.history_invalid("Original SDK session unavailable", { key: "workbench.prologue.error.session-missing" });
-  const exported=await session.exportPackage();authorize();const runs=[];
+  const exported=await session.exportPackage();authorize();const runs=[],started:SessionIndex[]=[];
   for(const run of exported.runs){
-   if(!saved.attempts.some(attempt=>attempt.run_id===run.runId))throw agentErrors.history_invalid("History lacks the original start record", { key: "common.error.invalid" });
+   // A round carried over when the conversation branched off has its start record with the one it was started in.
+   const own=await startedIn(saved,index,run.runId);authorize();
+   if(!own)throw agentErrors.history_invalid("History lacks the original start record", { key: "common.error.invalid" });
+   started.push(own);
    const events=await session.replay({kind:'run',id:run.runId,revision:1});authorize();
    // Preserve non-enumerable Error facts before the SDK's own export redaction.
    // The SDK redacts its own errors by safeMessage. Reducing one to a refusal first loses that field and breaks the export.
@@ -481,11 +484,12 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
   }
   await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting("Session history changed during export", { key: "workbench.prologue.error.history-changed" }, {sync_waiting:true});
   const portable=buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})});
-  const settlements = await readSettlements(runtime, index, sessionId); authorize();
+  const settlementsOf = new Map<string, ReturnType<typeof readSettlements>>();
   const rounds=[];for(const run of portable.runs){
-   const attempt = saved.attempts.find(attempt => attempt.run_id===run.runId)!;
-   const round=await savedRoundRecord(saved,attempt,run.events,reads);authorize();
-   const confirmed = await settlements(run.runId, run.events); authorize();
+   const own: SessionIndex = started[rounds.length]!, attempt = own.attempts.find(({ run_id }) => run_id===run.runId)!;
+   const round=await savedRoundRecord(own,attempt,run.events,reads);authorize();
+   if (!settlementsOf.has(own.ref.id)) settlementsOf.set(own.ref.id, readSettlements(runtime, index, own.ref.id));
+   const confirmed = await (await settlementsOf.get(own.ref.id)!)(run.runId, run.events); authorize();
    // A timeout can leave a call without a result. Match the call itself in the redacted export, and never guess between two.
    const settled_steps = confirmed.map(({ call_id, settled }) => ({ call_id: redactText(call_id), settled }))
      .filter(step => run.events.filter(event => event.type === "tool-call" && event.call.id === step.call_id).length === 1);

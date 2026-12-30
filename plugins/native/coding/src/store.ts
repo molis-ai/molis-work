@@ -328,6 +328,23 @@ export class CodingSessionStore {
     }, { before: beforeEffect }));
   }
 
+  /**
+   * The row of a branch of `from`, under the runtime session it was made with: the same Goal and next-round settings, and a name of its own once it
+   * has a round of its own. Where it came from is the platform's to say (`forked_from`), not kept here.
+   */
+  async branch(beforeEffect: CodingBeforeEffect, projectId: string, from: string, made: { session_id: string; runtime_session_id: string; at: string }): Promise<CodingSessionRecord> {
+    return notifyAfterWrite(this.changed, made.session_id, this.db.transaction(tx => {
+      const source = sessionIn(tx, projectId, from), configuration = configurationIn(tx, from);
+      tx.run(`
+        INSERT INTO coding_sessions
+          (session_id, title, untitled, state, goal_id, runtime_id, runtime_session_id, created_at, updated_at)
+        VALUES (?, '', 1, 'idle', ?, ?, ?, ?, ?)
+      `, [made.session_id, source.goal_id, source.runtime_id, made.runtime_session_id, made.at, made.at]);
+      if (configuration !== null) writeConfigurationIn(tx, made.session_id, configuration);
+      return sessionIn(tx, projectId, made.session_id);
+    }, { before: beforeEffect }));
+  }
+
   get(projectId: string, sessionId: string): CodingSessionRecord {
     return sessionIn(this.db, projectId, sessionId);
   }

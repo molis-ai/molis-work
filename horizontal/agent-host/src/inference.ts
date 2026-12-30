@@ -72,6 +72,11 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   text_materials?: readonly AgentOnDemandTextMaterial[];
   /** Original images selected by the trusted Host; never roots supplied by a model or serialized action. */
   images?: readonly PrologueInputImage[];
+  /**
+   * A folder this ephemeral Run may look through: its files are read, listed and searched, never changed, and no command runs. The trusted
+   * Host names it, and says through `beforeDispatch` before every request whether it still may be read.
+   */
+  folder?: string;
   /** A read-only capability for this ephemeral Run, bound by the Host to its own source. */
   readText?(id: string, offset: number, length?: number): Promise<TextRange>;
   onProgress?(event: PrologueTextProgress): void;

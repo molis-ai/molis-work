@@ -17,6 +17,7 @@ import {
   type AgentHost,
   type AgentHostWorktree,
   type AsideMaterial,
+  type AsideMeans,
   type DispatchTakers,
   type PrologueNodeAdapterOptions,
   type SuppliedWords,
@@ -46,21 +47,36 @@ import { installationCredentialFolders, resolveConfiguredHome } from "./product-
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 
-/** Single-shot text call answering an aside about the current conversation. */
+/** Whether the project lets its AI look in this folder now: one of its folders, whatever may be done in it, or another place a round may run. */
+async function mayLookIn(options: AgentHostCompositionOptions, projectId: string, folder: string): Promise<boolean> {
+  const listed = options.directoriesFor && await options.directoriesFor(projectId);
+  return listed?.directories.some(row => row.realpath_verified && row.canonical_path === folder)
+    || await hostConditionChecks(options).directoryAuthorized!(projectId, folder);
+}
+
+/** Single-shot text call answering an aside about the current conversation, with the conversation's model and a look through its folder. */
 export async function answerAside(
-  options: HostTextOptions & { homeDirectory: string },
-  { conversation, ...aside }: AsideMaterial,
-  execution: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "origin">,
+  options: AgentHostCompositionOptions, text: Pick<HostTextOptions, "resolveInference">, projectId: string,
+  { conversation, ...aside }: AsideMaterial, { model, folder }: AsideMeans,
+  execution: Pick<HostTextRequestOptions, "signal" | "origin"> & { beforeDispatch(): Promise<void> },
 ): Promise<AgentConversationAskResult> {
-  const generate = hostTextGeneration(options);
+  const homeDirectory = options.homeDirectory ?? resolveConfiguredHome();
+  const generate = hostTextGeneration({ ...text, homeDirectory, ...(model ? { selection: model } : {}) });
   if (!generate) throw textModelRequired();
+  // A folder the project no longer lets the AI look in is not opened, and the question is answered from the conversation. One taken away
+  // while it is being looked through ends the answer before anything more of it is sent (C-09).
+  const look = folder !== undefined && await mayLookIn(options, projectId, folder) ? folder : undefined;
+  const beforeDispatch = async () => {
+    await execution.beforeDispatch();
+    if (look !== undefined && !await mayLookIn(options, projectId, look)) throw new ActionError("actions.forbidden", "The folder may not be read any more", { text_key: "common.error.forbidden" });
+  };
   const { materials, deliver } = draftMaterials();
   const prompt = materialPrompt(
-    options.homeDirectory,
+    homeDirectory,
     CONVERSATION_ASIDE,
     fencedMaterials({ source: "conversation", conversation: deliver(conversation, "Conversation so far"), ...aside }, "ASIDE_" + randomUUID()),
   );
-  const result = await generate(prompt.user, promptRequest(prompt, { ...execution, ...(materials.length ? { text_materials: materials } : {}) }));
+  const result = await generate(prompt.user, promptRequest(prompt, { ...execution, beforeDispatch, ...(look === undefined ? {} : { folder: look }), ...(materials.length ? { text_materials: materials } : {}) }));
   return { answer: result.value, kept: result.kept === "truncated" ? "truncated" : "complete" };
 }
 

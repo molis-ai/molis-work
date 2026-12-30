@@ -1257,6 +1257,8 @@
     "coding.server.answered-not-next": "回答を受け付けました。会話をご確認ください。\n{reason}",
     "coding.server.answer-followup-unknown": "次のターンが始まったかどうかを確認できません。",
     "coding.server.archived-edit": "アーカイブ済みのセッションは変更できません。",
+    "coding.server.archived-fork": "この会話はアーカイブ済みです。元に戻してから分岐してください。",
+    "coding.server.nothing-finished": "完了した回がまだありません。この回が終わってからお試しください。",
     "coding.server.archived-run": "アーカイブ済みのセッションは実行できません。",
     "coding.server.authorize-workspace": "まずこのプロジェクトに認可済みのプロジェクトフォルダーを選択してください。",
     "coding.server.budget-range": "予算には正の整数のトークン数を指定してください。",

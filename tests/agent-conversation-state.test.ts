@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
-import { AgentHost, AgentReviewQueue, COORDINATION_PROMPTS, createPrologueNodeAdapter, modelDispatch } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, COORDINATION_PROMPTS, createPrologueNodeAdapter, modelDispatch, savedAgentHistoryView } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -570,6 +570,23 @@ test("a conversation branches off after a finished round: the branch sees its hi
   assert.deepEqual((await c.at.adapter.conversation!.read(another)).forked_from?.run, (await c.at.adapter.readSession(c.session)).runs.at(-1), "without a round named, it branches after the last one");
   await c.at.adapter.sessionLifecycle!.removeProject("project");
   for (const gone of [c.session, another]) await assert.rejects(c.at.adapter.conversation!.read(gone), { code: "agent.session_unknown" });
+});
+
+test("a branch is copied out for the person's other devices with the rounds it was given, and can be compacted before it has one of its own", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, ["第一轮答完。", "第二轮答完。", "提醒发给志愿者。", "从分叉接着答。"].map(text => () => text));
+  await ended(c.at.adapter, await c.start("第一问：提醒发给谁"));
+  await ended(c.at.adapter, await c.start("第二问：什么时候发"));
+  const saved = async (session: AgentSessionRef) => savedAgentHistoryView(await c.at.adapter.savedHistory.read(session.session_id, c.owner, () => {})).runs.map(run => run.turns.map(turn => turn.text));
+  const branch = await c.at.adapter.conversation!.fork(c.session), given = [["第一问：提醒发给谁", "第一轮答完。"], ["第二问：什么时候发", "第二轮答完。"]];
+  assert.deepEqual(await saved(branch), given);
+  assert.deepEqual(await c.at.adapter.conversation!.compact(branch, { prompt: "压缩", window_ratio: 0.8 }, {}), { status: "compacted" });
+  await ended(c.at.adapter, await c.start("接着说", branch));
+  assert.match(c.seen.at(-1)!, /提醒发给志愿者。/, "it goes on from what the compaction made");
+  // One branched off the branch has all of it, whichever conversation a round was run in.
+  const another = await c.at.adapter.conversation!.fork(branch);
+  await c.restart();
+  assert.deepEqual(await saved(another), [...given, ["接着说", "从分叉接着答。"]]);
+  assert.deepEqual(await saved(c.session), given);
 });
 
 test("a branch from an earlier round is told that what was open then is not any more, however often it changed after that round", { timeout: 60_000 }, async t => {

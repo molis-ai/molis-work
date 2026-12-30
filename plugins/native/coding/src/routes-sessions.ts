@@ -628,7 +628,7 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   const entry = codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined), summary = entry.summary;
   const lines = [`Status: ${record.state}${intent ? `; next turn mode: ${intent}` : ""}`, summary];
   // A copied session keeps its historical requests and answers even before it has a local runtime binding.
-  for (const run of codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, 3).runs) {
+  for (const run of (await codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, undefined, 3)).runs) {
     lines.push("", ...run.turns.filter(turn => (turn.kind === "user" || turn.kind === "assistant") && turn.text).map(turn => turn.text));
   }
   if (record.runtime_session_id) {

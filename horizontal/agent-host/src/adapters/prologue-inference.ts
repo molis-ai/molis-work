@@ -241,14 +241,18 @@ export function createPrologueInference(runtime: Runtime,
   };
   const execute = <T>(input: ExecutionInput, wait: InferenceWait, operation: ExecutionOperation<T>) =>
     executeWithCredentials(host, input, wait, operation);
-  const startTextRun: TextRunStarter = (session, { readers, toolNames, start }, windowTokens) =>
-    // Neither path has a workspace root. The only executors here are the supplied read-only material readers.
-    // Decision 88 D8: disarm the SDK's default 15-minute wall-clock kill on on-demand material reading runs.
-    readers.length ? runtime.startAgentRun({
-      session, start, tools: readers, grants: { toolNames, paths: [] },
+  const startTextRun: TextRunStarter = async (session, { readers, toolNames, start, folder }, windowTokens) => {
+    if (!toolNames.length) return session.startRun(start);
+    // The executors here are the supplied read-only material readers and, over a folder the Host named, the runtime's own reads.
+    const root = folder === undefined ? undefined : await runtime.workspace.authorize({ path: folder, posture: "read-only" });
+    // Decision 88 D8: disarm the SDK's default 15-minute wall-clock kill on on-demand reading runs.
+    const { run } = await runtime.startAgentRun({
+      session, start, ...(root ? { rootRef: root.ref } : {}), tools: readers, grants: { toolNames, paths: [] },
       ...(windowTokens ? { context: { windowTokens } } : {}),
       agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], budget: { maxWallClockMs: Infinity }, memory: { skip: true, recall: false, write: false } },
-    }).then(started => started.run) : session.startRun(start);
+    });
+    return run;
+  };
   const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => hearGateway(async answer => {
     const result = await bounded(input, wait => execute(input, wait, (credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs) =>
       runTextCompletion(input, { runtime, budgets, trackTextRun, launchRun: startTextRun, wait, credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs })));

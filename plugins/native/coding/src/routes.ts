@@ -25,6 +25,7 @@ import { codingErrors } from "./words.js";
 import { readCitedSource } from "./materials.js";
 import { setTimeout } from "node:timers/promises";
 import { readCodingSessions } from "./session-observation.js";
+import { besideRoutes } from "./routes-beside.js";
 import type { CodingSessionState } from "./projection.js";
 
 export { planContinuesAfterTalk } from "./routes-timeline.js";
@@ -79,7 +80,7 @@ export function codingSurface(context: PluginStartContext, sessions: CodingSessi
   const actions: ActionHandlerBinding[] = [];
   const execution: CodingExecution = { sessions, models: codingModels(context), goalTitles, characters: codingCharacters(context), savedHistoryView: context.services?.savedHistory?.view };
   const activation = startCodingActivation(context, execution, actions, failure);
-  const routes = [subtaskConversationRoutes, worktreesRoutes, changesetsRoutes, goalsRoutes, setupRoutes, sessionsRoutes, timelineRoutes, cardsRoutes, imageRoutes, excerptRoutes, sourceRoutes, commandRoutes].flatMap(group => group(activation));
+  const routes = [subtaskConversationRoutes, worktreesRoutes, changesetsRoutes, goalsRoutes, setupRoutes, sessionsRoutes, besideRoutes, timelineRoutes, cardsRoutes, imageRoutes, excerptRoutes, sourceRoutes, commandRoutes].flatMap(group => group(activation));
   // The work-executor roles have no route: they answer through the handlers just made.
   codingExecutor(activation);
   codingDrafts(activation);

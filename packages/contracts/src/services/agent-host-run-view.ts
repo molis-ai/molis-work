@@ -731,6 +731,20 @@ export function agentRoundMessages(rounds: readonly AgentRunView[]): Array<Agent
   });
 }
 
+/** A session's place among its conversation's: its own rounds, and where the earlier ones are. */
+export type AgentConversationPart = Pick<AgentSessionView, "continues" | "forked_from" | "runs">;
+
+/**
+ * A conversation's rounds, oldest first, each under the session it was run in, which is where it is read: this session's (up to round `through`), and
+ * before them those of the session it took over from, or of the conversation it branched off up to the last one it carried over.
+ */
+export async function agentConversationRounds({ continues, forked_from, runs }: AgentConversationPart, readSession: (session: AgentSessionRef) => Promise<AgentConversationPart>, through?: string): Promise<AgentRunRef[]> {
+  const upto = through === undefined ? runs.length : runs.findIndex(run => run.run_id === through) + 1, further = upto ? undefined : through;
+  const earlier = continues ? await agentConversationRounds(await readSession(continues), readSession, further)
+    : forked_from?.run ? await agentConversationRounds(await readSession(forked_from.session), readSession, further ?? forked_from.run.run_id) : [];
+  return [...earlier, ...runs.slice(0, upto)];
+}
+
 /** Where a session stands, without its rounds: enough for a directory of many sessions. */
 export interface AgentSessionStatus {
   session_id: string;

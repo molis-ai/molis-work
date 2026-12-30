@@ -77,12 +77,21 @@ export interface AgentRoundMaterialsResult { materials: Array<MaterialText & { i
 /** What a plugin's declaration holds its goals to (`agent.conversation.done`), kept with a goal as it is set. */
 export type AgentGoalRules = AgentGoalConditions & { stuck_after?: number };
 
-/** A question asked beside the conversation. `earlier` carries the questions and answers before it: nothing of them is kept. */
-export interface AgentAsideInput { session: AgentSessionRef; question: string; earlier?: ReadonlyArray<{ question: string; answer: string }> }
+/**
+ * A question asked beside the conversation. `earlier` carries the questions and answers before it: nothing of them is kept.
+ * `model_selection`: the model chosen for the conversation's next round; without one, the model its latest round used.
+ */
+export interface AgentAsideInput { session: AgentSessionRef; question: string; earlier?: ReadonlyArray<{ question: string; answer: string }>; model_selection?: { provider_id: string; model_id: string } }
 
 /** Whether an aside answer finished normally or stopped early at the model's output limit. */
 export type AgentConversationAskKept = "complete" | "truncated";
 export const AGENT_CONVERSATION_ASK_KEPT: readonly AgentConversationAskKept[] = ["complete", "truncated"];
+
+export const AGENT_CONVERSATION_EXPORT_FORMATS = ["markdown", "html"] as const;
+export type AgentConversationExportFormat = typeof AGENT_CONVERSATION_EXPORT_FORMATS[number];
+
+/** A conversation as one file. `hidden`: how many keys were taken out of it; names, addresses and what a company keeps to itself are not looked for. */
+export interface AgentConversationExport { filename: string; media_type: "text/markdown" | "text/html"; text: string; rounds: number; hidden: number }
 
 /** One answer beside a conversation, preserving whether the model's output was truncated. */
 export interface AgentConversationAskResult {
@@ -257,12 +266,20 @@ export const agentConversationActions = {
       ...write, scheduling: "concurrent", execution: { cost: "metered" }, input_schema: inputSchemaFor<OfSession>()({ type: "object", required: ["session"], properties: { session } }),
       output_schema: { type: "object", required: ["status"], properties: { status: { enum: [...AGENT_CONVERSATION_COMPACT_STATUSES] } } } },
   } as ActionDefinition<OfSession, AgentConversationCompactResult>,
+  /** For the person to keep or pass on. The page saves it (`host.download`); nothing is sent anywhere. */
+  export: {
+    capability_id: "agent.conversation.export", operation: "query",
+    action: { title: "Export a conversation", description: "Write one of the caller's own conversations as a Markdown or HTML file, with every finished round and one line for each step. Keys are taken out. Command output and the model's thinking are left out.",
+      kind: "query", effect: "read", scheduling: "concurrent", ...own,
+      input_schema: inputSchemaFor<OfSession & { format: AgentConversationExportFormat; title?: string }>()({ type: "object", required: ["session", "format"], properties: { session, format: { enum: [...AGENT_CONVERSATION_EXPORT_FORMATS] }, title: { type: "string" } } }),
+      output_schema: { type: "object", required: ["filename", "media_type", "text", "rounds", "hidden"], properties: { filename: text, media_type: { enum: ["text/markdown", "text/html"] }, text, rounds: { type: "integer", minimum: 0 }, hidden: { type: "integer", minimum: 0 } } } },
+  } as ActionDefinition<OfSession & { format: AgentConversationExportFormat; title?: string }, AgentConversationExport>,
   ask: {
     capability_id: "agent.conversation.ask", operation: "query",
-    action: { title: "Ask beside a conversation", description: "Answer one question from what a conversation of the caller's own holds so far, its running round and task board included. It uses the configured model, changes nothing and leaves no trace in the conversation.",
+    action: { title: "Ask beside a conversation", description: "Answer one question from what a conversation of the caller's own holds so far, its running round and task board included, and from the files of the folder it works in. It uses the conversation's model, changes nothing and leaves no trace in the conversation.",
       kind: "query", effect: "read", scheduling: "concurrent", execution: { cost: "metered" }, ...own, permissions: ["model:invoke"],
       input_schema: inputSchemaFor<AgentAsideInput>()({ type: "object", required: ["session", "question"], properties: { session, question: text,
-        earlier: { type: "array", items: { type: "object", required: ["question", "answer"], properties: { question: text, answer: { type: "string" } } } } } }),
+        earlier: { type: "array", items: { type: "object", required: ["question", "answer"], properties: { question: text, answer: { type: "string" } } } }, model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: id, model_id: id } } } }),
       output_schema: { type: "object", required: ["answer", "kept"], properties: { answer: { type: "string" }, kept: { enum: [...AGENT_CONVERSATION_ASK_KEPT] } } } },
   } as ActionDefinition<AgentAsideInput, AgentConversationAskResult>,
 } as const;

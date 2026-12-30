@@ -438,7 +438,7 @@ export function childGeneration(facts: unknown, parentRun: string, session: Exac
  * The session whose start record a round of this one has: its own, or for a round carried over when the conversation branched off,
  * the conversation it came from (and so on up), only while they have the same owner.
  */
-async function startedIn(saved: SessionIndex, store: SessionIndexStore, runId: string): Promise<SessionIndex | undefined> {
+export async function startedIn(saved: SessionIndex, store: SessionIndexStore, runId: string): Promise<SessionIndex | undefined> {
   const seen = new Set<string>();
   let at: SessionIndex | undefined = saved;
   while (at && !at.attempts.some(attempt => attempt.run_id === runId)) {

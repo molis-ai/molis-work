@@ -352,7 +352,7 @@ const asideLabel = { literal: "conversation.aside" };
 export const CONVERSATION_ASIDE = definePlatformPrompt({
   owner_id: "system:agent-host", prompt_id: "conversation.aside", kind: "instruction", class: "internal",
   reply_language: "follow", title: asideLabel, purpose: asideLabel,
-  body: "The person asks a question beside a conversation that may still be running. Answer it briefly from the conversation, its tasks and the earlier questions below. Say so when they do not hold the answer. You can change nothing and pass nothing on. If the person wants something done, tell them to say it in the conversation.",
+  body: "The person asks a question beside a conversation that may still be running. Answer it briefly from the conversation, its tasks and the earlier questions below. When you have tools that read the project's files, look there for what these do not say. Say so when you cannot find the answer. You can change nothing and pass nothing on. If the person wants something done, tell them to say it in the conversation.",
 });
 
 export const RUN_PROMPTS = [

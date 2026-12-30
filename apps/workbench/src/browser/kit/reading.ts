@@ -1,5 +1,5 @@
 import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { setLetters } from "../letters.js";
+import { setLetters } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { SKILL_CARD_STYLES } from "../../styles/skill-cards.js";
 import { SKILL_READING_STYLES } from "../../styles/skill-reading.js";
 

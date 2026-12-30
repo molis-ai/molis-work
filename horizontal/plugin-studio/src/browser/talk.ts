@@ -4,7 +4,6 @@ import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-readi
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { agentConversationWords, createSubtaskQuestions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { AskedQuestion } from "./facts.js";
 import { esc, glyph, key, type StudioCalls, type StudioHost } from "./page.js";
 
@@ -49,9 +48,9 @@ export function followConversation(host: StudioHost, call: StudioCalls, build_uu
 }
 
 export const saidView = (text: string, id = "said", files: readonly string[] = []): string => (files.length ? `<p class="as-files" translate="no" ${key(`${id}:files`)}>${files.map(name => `<span>${glyph("file")}${esc(name)}</span>`).join("")}</p>` : "")
-  + `<p class="as-me" translate="no" ${key(id)}>${esc(text)}</p>`;
-/** What the person handed over with a message. The rest a turn is given (the draft, the plan) goes by names of the Studio's own, a file by its attachment's id. */
-const filesOf = ({ frozen }: AgentRunView): string[] => [...frozen.text_materials, ...(frozen.image_materials ?? [])].flatMap(({ material_id, title }) => title && isUuid(material_id) ? [title] : []);
+  + `<p class="as-me" translate="no"${text.length > 64 ? " data-long" : ""} ${key(id)}>${esc(text)}</p>`;
+/** What the person handed over with a message. The rest a turn is given (the draft, the plan) goes by names of the Studio's own, a file by the name the platform keeps it under (`CONVERSATION_ATTACHMENT_SUBJECT_KIND`). */
+const filesOf = ({ frozen }: AgentRunView): string[] => [...frozen.text_materials, ...(frozen.image_materials ?? [])].flatMap(({ material_id, title }) => title && /^ca_[0-9a-f]{64}$/u.test(material_id) ? [title] : []);
 /** What the person answered to the round's questions, each where it was asked. */
 const answersOf = ({ activity }: AgentRunView) => activity.flatMap(({ call_id, sequence = 0, answers, answered_by_parent }) => {
   const text = answered_by_parent ? "" : (answers ?? []).flatMap(({ values }) => values).join("\n");

@@ -395,6 +395,70 @@ export const SKILL_PACK_STYLES = `
   }
 `;
 
+/** One line for each thing, and the bar that searches and filters them: on every plugin's page, for its lists are made of them. */
+export const LIST_PART_STYLES = `
+  /* The row is a grid of what it says, what can be done, and the chevron. The part that opens it (the summary) runs under
+     all three and leaves the middle one empty: the action sits there, beside the summary and never inside it. The
+     <details> itself draws no box, so its summary and what it opens are the row's own cells: an engine that will not lay a
+     <details> out as a grid (the desktop shell's WebKit before 18.4) has nothing to refuse. Where what it opens is wrapped
+     (::details-content), the wrapper takes the cell instead. */
+  .mw-object-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: auto auto auto; min-width: 0; border-bottom: 1px solid var(--line); }
+  .mw-object-row__fold { display: contents; }
+  .mw-object-row__fold::details-content { grid-area: 3 / 1 / 4 / -1; }
+  .mw-object-row__head { grid-area: 1 / 1 / 2 / 2; display: flex; align-items: center; min-width: 0; min-height: 60px; padding: 12px 0; box-sizing: border-box; list-style: none; }
+  summary.mw-object-row__head { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; cursor: pointer; border-radius: 8px; transition: background-color var(--dur-hover, 130ms) var(--ease-quint); }
+  summary.mw-object-row__head:hover { background: var(--nav-hover); }
+  summary.mw-object-row__head::-webkit-details-marker { display: none; }
+  summary.mw-object-row__head:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  .mw-object-row__main { grid-column: 1; flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .mw-object-row__tile { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; overflow: hidden; background: var(--control-fill); color: var(--ink-soft); }
+  .mw-object-row__tile :is(svg, img) { width: 16px; height: 16px; }
+  .mw-object-row__copy { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .mw-object-row__copy > strong { overflow: hidden; color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-object-row__copy > span { overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-object-row__state { flex: none; display: inline-flex; align-items: center; gap: 8px; color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mw-object-row__state > i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+  .mw-object-row__state > svg { flex: none; width: 14px; height: 14px; }
+  .mw-object-row__state[data-mw-state] > :is(i, svg:not(.mw-state-ring)) { display: none; }
+  .mw-object-row__state[data-tone="success"] > i { background: var(--green); }
+  .mw-object-row__state[data-tone="warning"] { color: var(--tone-attention, var(--amber)); }
+  .mw-object-row__state[data-tone="danger"] { color: var(--red); font-weight: var(--weight-control, 500); }
+  .mw-object-row__action { grid-area: 1 / 2 / 2 / 3; display: flex; align-items: center; gap: 8px; min-height: 60px; margin-left: 12px; }
+  .mw-object-row__chevron { grid-column: 3; display: grid; margin-left: 12px; color: var(--faint); transition: transform var(--dur-move) var(--ease-quint), color var(--dur-hover) var(--ease-quint); }
+  .mw-object-row__chevron svg { width: 14px; height: 14px; }
+  summary.mw-object-row__head:hover .mw-object-row__chevron { color: var(--ink-soft); }
+  .mw-object-row__fold[open] > summary .mw-object-row__chevron { transform: rotate(90deg); color: var(--ink-soft); }
+  .mw-object-row__body { grid-area: 3 / 1 / 4 / -1; min-width: 0; margin: 0 0 0 var(--text-start, 44px); padding: 0 0 12px; }
+  .mw-object-row--plain .mw-object-row__body { margin-left: 0; }
+  .mw-object-row--alert .mw-object-row__tile { color: var(--red); }
+
+  .mw-list-toolbar { min-width: 0; margin: 0 0 8px; }
+  .mw-list-toolbar__main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .mw-list-toolbar__search { flex: 1 1 200px; min-width: 0; display: flex; }
+  .mw-list-toolbar__search > * { flex: 1; min-width: 0; }
+  .mw-list-toolbar__main > .mw-select-picker { flex: 0 0 auto; width: auto; }
+  .mw-list-toolbar__main > .mw-select-picker > .mw-select-picker__trigger { width: auto; min-width: 112px; }
+  .mw-list-toolbar__more { position: relative; flex: none; }
+  .mw-list-toolbar__more > summary { list-style: none; cursor: pointer; }
+  .mw-list-toolbar__more > summary::-webkit-details-marker { display: none; }
+  .mw-list-toolbar__more > summary > svg { width: 14px; height: 14px; transition: transform var(--dur-hover) var(--ease-quint); }
+  .mw-list-toolbar__more[open] > summary { color: var(--ink); background: var(--nav-active); }
+  .mw-list-toolbar__more[open] > summary > svg { transform: rotate(180deg); }
+  .mw-list-toolbar__more-body { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 220px; display: grid; gap: 8px; padding: 8px; border-radius: 12px; background: var(--popover, var(--paper)); box-shadow: var(--lift-3); }
+  .mw-list-toolbar__end { flex: none; margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  @media (max-width: 600px) {
+    /* No room beside the name: the state goes under it, and the action takes its own line between the head and what it opens. */
+    .mw-object-row__main { flex-wrap: wrap; }
+    .mw-object-row__copy { flex-basis: calc(100% - 44px); }
+    .mw-object-row:not(.mw-object-row--plain) .mw-object-row__state { margin-left: 44px; }
+    .mw-object-row__action { grid-area: 2 / 1 / 3 / -1; flex-wrap: wrap; min-height: 0; margin: -4px 0 12px 44px; }
+    .mw-object-row--plain > .mw-object-row__action { margin-left: 0; }
+    .mw-object-row__body { margin-left: 0; }
+    .mw-list-toolbar__more-body { left: 0; right: auto; }
+  }
+  @media (prefers-reduced-motion: reduce) { .mw-object-row__chevron, .mw-list-toolbar__more > summary > svg { transition: none; } }
+`;
+
 /**
  * The rows of a settings document (the SDK's `renderSettingsSection`, `renderSettingRow`, `renderObjectRow`, `renderQuestionList`,
  * `renderListToolbar`; specs/screen-polish/p5-settings.md). Every settings page is the same thing: a title, then one card of rows, one
@@ -403,7 +467,7 @@ export const SKILL_PACK_STYLES = `
  * The component board's 设置的行 section is their specimen. They are the only setting rows there are: a page that needs a row of
  * another shape (a folder, a role, a project's permit) gives it its own class and borrows none of these.
  */
-export const SETTINGS_DOCUMENT_STYLES = `
+export const SETTINGS_DOCUMENT_STYLES = `${LIST_PART_STYLES}
   /* The host and plugin frames both load this sheet. A frame's viewport is just its column. */
   :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) { max-width: none; margin: 0 0 24px; padding: 0; border: 0; }
   :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) h1 { margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; letter-spacing: -.02em; }
@@ -469,40 +533,6 @@ export const SETTINGS_DOCUMENT_STYLES = `
   .mw-setting-open .mw-choice:not([aria-pressed="true"]) .mw-choice__check { display: none; }
   .mw-setting-open .mw-choice__check { order: -1; }
 
-  /* The row is a grid of what it says, what can be done, and the chevron. The part that opens it (the summary) runs under
-     all three and leaves the middle one empty: the action sits there, beside the summary and never inside it. The
-     <details> itself draws no box, so its summary and what it opens are the row's own cells: an engine that will not lay a
-     <details> out as a grid (the desktop shell's WebKit before 18.4) has nothing to refuse. Where what it opens is wrapped
-     (::details-content), the wrapper takes the cell instead. */
-  .mw-object-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: auto auto auto; min-width: 0; border-bottom: 1px solid var(--line); }
-  .mw-object-row__fold { display: contents; }
-  .mw-object-row__fold::details-content { grid-area: 3 / 1 / 4 / -1; }
-  .mw-object-row__head { grid-area: 1 / 1 / 2 / 2; display: flex; align-items: center; min-width: 0; min-height: 60px; padding: 12px 0; box-sizing: border-box; list-style: none; }
-  summary.mw-object-row__head { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; cursor: pointer; border-radius: 8px; transition: background-color var(--dur-hover, 130ms) var(--ease-quint); }
-  summary.mw-object-row__head:hover { background: var(--nav-hover); }
-  summary.mw-object-row__head::-webkit-details-marker { display: none; }
-  summary.mw-object-row__head:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  .mw-object-row__main { grid-column: 1; flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .mw-object-row__tile { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; overflow: hidden; background: var(--control-fill); color: var(--ink-soft); }
-  .mw-object-row__tile :is(svg, img) { width: 16px; height: 16px; }
-  .mw-object-row__copy { flex: 1; min-width: 0; display: grid; gap: 2px; }
-  .mw-object-row__copy > strong { overflow: hidden; color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
-  .mw-object-row__copy > span { overflow: hidden; color: var(--muted); font-size: 12px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
-  .mw-object-row__state { flex: none; display: inline-flex; align-items: center; gap: 8px; color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .mw-object-row__state > i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
-  .mw-object-row__state > svg { flex: none; width: 14px; height: 14px; }
-  .mw-object-row__state[data-mw-state] > :is(i, svg:not(.mw-state-ring)) { display: none; }
-  .mw-object-row__state[data-tone="success"] > i { background: var(--green); }
-  .mw-object-row__state[data-tone="warning"] { color: var(--tone-attention, var(--amber)); }
-  .mw-object-row__state[data-tone="danger"] { color: var(--red); font-weight: var(--weight-control, 500); }
-  .mw-object-row__action { grid-area: 1 / 2 / 2 / 3; display: flex; align-items: center; gap: 8px; min-height: 60px; margin-left: 12px; }
-  .mw-object-row__chevron { grid-column: 3; display: grid; margin-left: 12px; color: var(--faint); transition: transform var(--dur-move) var(--ease-quint), color var(--dur-hover) var(--ease-quint); }
-  .mw-object-row__chevron svg { width: 14px; height: 14px; }
-  summary.mw-object-row__head:hover .mw-object-row__chevron { color: var(--ink-soft); }
-  .mw-object-row__fold[open] > summary .mw-object-row__chevron { transform: rotate(90deg); color: var(--ink-soft); }
-  .mw-object-row__body { grid-area: 3 / 1 / 4 / -1; min-width: 0; margin: 0 0 0 var(--text-start, 44px); padding: 0 0 12px; }
-  .mw-object-row--plain .mw-object-row__body { margin-left: 0; }
-  .mw-object-row--alert .mw-object-row__tile { color: var(--red); }
 
   .mw-question-list { margin: 0; display: grid; }
   .mw-question { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 36px; }
@@ -511,34 +541,12 @@ export const SETTINGS_DOCUMENT_STYLES = `
   .mw-question > dd code { color: var(--ink-soft); font: 12px/1.5 var(--font-mono, ui-monospace, monospace); }
   .mw-question__action { display: flex; align-items: center; gap: 8px; }
 
-  .mw-list-toolbar { min-width: 0; margin: 0 0 8px; }
   .mw-setting-open > .mw-list-toolbar { margin: 0 0 4px; }
-  .mw-list-toolbar__main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .mw-list-toolbar__search { flex: 1 1 200px; min-width: 0; display: flex; }
-  .mw-list-toolbar__search > * { flex: 1; min-width: 0; }
-  .mw-list-toolbar__main > .mw-select-picker { flex: 0 0 auto; width: auto; }
-  .mw-list-toolbar__main > .mw-select-picker > .mw-select-picker__trigger { width: auto; min-width: 112px; }
-  .mw-list-toolbar__more { position: relative; flex: none; }
-  .mw-list-toolbar__more > summary { list-style: none; cursor: pointer; }
-  .mw-list-toolbar__more > summary::-webkit-details-marker { display: none; }
-  .mw-list-toolbar__more > summary > svg { width: 14px; height: 14px; transition: transform var(--dur-hover) var(--ease-quint); }
-  .mw-list-toolbar__more[open] > summary { color: var(--ink); background: var(--nav-active); }
-  .mw-list-toolbar__more[open] > summary > svg { transform: rotate(180deg); }
-  .mw-list-toolbar__more-body { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 220px; display: grid; gap: 8px; padding: 8px; border-radius: 12px; background: var(--popover, var(--paper)); box-shadow: var(--lift-3); }
-  .mw-list-toolbar__end { flex: none; margin-left: auto; display: flex; align-items: center; gap: 8px; }
   .mw-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; min-width: 0; padding: 12px 0; border-bottom: 1px solid var(--line); }
 
   @media (max-width: 600px) {
-    /* No room beside the name: the state goes under it, and the action takes its own line between the head and what it opens. */
-    .mw-object-row__main { flex-wrap: wrap; }
-    .mw-object-row__copy { flex-basis: calc(100% - 44px); }
-    .mw-object-row:not(.mw-object-row--plain) .mw-object-row__state { margin-left: 44px; }
-    .mw-object-row__action { grid-area: 2 / 1 / 3 / -1; flex-wrap: wrap; min-height: 0; margin: -4px 0 12px 44px; }
-    .mw-object-row--plain > .mw-object-row__action { margin-left: 0; }
-    .mw-object-row__body { margin-left: 0; }
     .mw-question { grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 8px 0; }
     .mw-question > dt { grid-column: 1 / -1; }
-    .mw-list-toolbar__more-body { left: 0; right: auto; }
     .mw-list-row { grid-template-columns: minmax(0, 1fr); }
   }
   /* A choice is a finger's target on a phone (DESIGN.md: 44px). */
@@ -546,7 +554,7 @@ export const SETTINGS_DOCUMENT_STYLES = `
     .mw-setting-open .mw-choice { min-height: 44px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .mw-object-row__chevron, .mw-list-toolbar__more > summary > svg, .mw-setting-fold__label > svg { transition: none; }
+    .mw-setting-fold__label > svg { transition: none; }
     .mw-setting-fold[open] > .mw-setting-open { animation: none; }
   }
 `;

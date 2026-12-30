@@ -65,6 +65,24 @@ export function doingNow(board: AgentConversationBoardView | null): string | nul
   return running.find(task => !running.some(other => other.parent === task.id))?.title ?? null;
 }
 
+/** The step the round is on, or was on last while it thinks: `t("plugin-builder.page.step.<this>")`. Read from the record's own names, never from its words. */
+export type StudioStep = "given" | "look" | "handbook" | "read" | "write" | "build" | "run" | "table" | "try" | "needs" | "plan" | "share";
+const STUDIO_STEPS: readonly (readonly [prefix: string, step: StudioStep])[] = [["plugin_builder.files.given", "given"], ["plugin_builder.build", "build"], ["plugin_builder.sandbox.", "run"], ["plugin_builder.tables.", "table"],
+  ["plugin_builder.qa.", "try"], ["plugin_builder.requirements.save", "needs"], ["plugin_builder.plan.save", "plan"], ["skills.", "handbook"]];
+export function stepNow(run: AgentRunView | null): StudioStep | null {
+  if (!run || agentRoundOver(run)) return null;
+  for (const { name, activity_kind, target } of [...run.activity].reverse()) {
+    const named = STUDIO_STEPS.find(([prefix]) => target?.startsWith(prefix));
+    if (named) return named[1];
+    if (name === "read-round-text") return "given";
+    if (activity_kind === "file-read") return "read";
+    if (activity_kind === "file-change") return "write";
+    if (activity_kind === "subagent" || activity_kind === "delegate") return "share";
+    if (activity_kind === "capability-lookup" || activity_kind === "capability-read") return "look";
+  }
+  return null;
+}
+
 export interface RulePart { readonly text: string; readonly word?: { readonly id: string; readonly value: string; readonly choices: readonly string[] } }
 /** A rule with its word in place: 「报价发出去 {7 天} 没回」 has one part that can be another way. A rule without one is said as it is. */
 export function ruleParts(rule: StudioPlan["rules"][number], words: Readonly<Record<string, string>>): RulePart[] {

@@ -82,18 +82,20 @@ test("only what a build holds is connected, and only what QA could not see is le
   assert.deepEqual(toLookAt(seen as never).map(one => one.requirement_id), ["q2", "q4"], "what they saw on an earlier build says nothing of this one");
 });
 
-test("the conversation is read a turn at a time: what the person said, their answers where they were asked, what came of it, and what they added on the way", () => {
+test("the conversation is read a turn at a time: what the person said and handed over, their answers where they were asked, what came of it, and what they added on the way", () => {
   const given = (input_id: string, text: string) => ({ ref: { input_id }, text, written_by: "person" }), frozen = { text_materials: [], image_materials: [] };
+  const brought = (title: string, digit: string) => ({ material_id: `ca_${digit.repeat(64)}`, title });
+  const handed = { ...frozen, text_materials: [{ material_id: "studio-plan", title: "The plan" }, brought("November.xlsx", "a")], image_materials: [brought("taxi.png", "b")] };
   const turn = (turn_id: string, kind: string, text: string, sequence: number, more = {}) => ({ turn_id, kind, text, sequence, ...more });
   const rounds = [
-    { ref: { session_id: "s", run_id: "1" }, original_input: given("i1", "Track contracts"), frozen, turns: [turn("a", "user", "Track contracts", 1), turn("b", "assistant", "Looking first", 2), turn("c", "assistant", "Three ways to do it", 6)],
+    { ref: { session_id: "s", run_id: "1" }, original_input: given("i1", "Track contracts"), frozen: handed, turns: [turn("a", "user", "Track contracts", 1), turn("b", "assistant", "Looking first", 2), turn("c", "assistant", "Three ways to do it", 6)],
       activity: [{ call_id: "q", sequence: 4, answers: [{ values: ["30 days before", "<b>mine</b>"] }] }, { call_id: "helper", sequence: 5, answered_by_parent: true, answers: [{ values: ["not theirs"] }] }] },
     { ref: { session_id: "s", run_id: "2" }, original_input: given("i1", "Track contracts"), frozen: { ...frozen, continued_from: {} }, turns: [turn("a", "user", "Track contracts", 1), turn("d", "assistant", "It is ready", 3)], activity: [] },
     { ref: { session_id: "s", run_id: "3" }, original_input: given("i2", "Make it red"), frozen, turns: [turn("a", "user", "Make it red", 1), turn("e", "user", "and larger", 2, { steer: { id: "x", state: "read" } }), turn("f", "assistant", "Red and larger", 3)], activity: [] },
   ];
   const words = (html: string) => html.replace(/<[^>]+>/g, "|").split("|").map(one => one.trim()).filter(Boolean);
   const turns = threadTurns(rounds as never);
-  assert.deepEqual(turns.map(words), [["Track contracts", "30 days before\n&lt;b&gt;mine&lt;/b&gt;", "Three ways to do it", "It is ready"], ["Make it red", "and larger", "Red and larger"]]);
+  assert.deepEqual(turns.map(words), [["November.xlsx", "taxi.png", "Track contracts", "30 days before\n&lt;b&gt;mine&lt;/b&gt;", "Three ways to do it", "It is ready"], ["Make it red", "and larger", "Red and larger"]]);
   assert.equal(turns[1]!.match(/data-receipt=/gu)?.length, 1, "only what was said while a round was on has a receipt");
   assert.deepEqual(threadTurns([]), []);
 });

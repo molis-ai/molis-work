@@ -34,6 +34,15 @@
     "applies_to": "assistant"
   },
   {
+    "source": "skills/molis-plugin-dev/parts.md",
+    "name": "plugin-parts",
+    "summary": "Pick a page's parts from the component board.",
+    "description": "Find the control, list, table, notice or chart for what a page needs, and see how each is called.",
+    "when_to_use": "You are writing or judging what stands on a plugin's page.",
+    "when_not_to_use": "The person asked for a look of its own, or the plugin has no page.",
+    "applies_to": "assistant"
+  },
+  {
     "source": "skills/molis-plugin-dev/ui.md",
     "name": "plugin-views",
     "summary": "Build a plugin view with the SDK.",

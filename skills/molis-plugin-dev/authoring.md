@@ -143,33 +143,27 @@ export default definePlugin({
 `src/client.ts` draws the page in `host.root`. `host.view.initial.data` is what the `stage_data` action answered. `host.onRefresh` runs after an action that `invalidates` this view, whoever called it.
 
 ```ts
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderButton, renderEmpty, renderField, renderInput, renderObjectRow, renderPageHead, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
 
 type List = { books: { id: string; title: string }[]; next_cursor: string | null };
 
 export default function mount(host: UiPluginClientHost<HTMLElement>) {
   const { root, scope, view } = host;
+  // Every part is the workbench's own (parts.md); the page's styles only place them.
   root.innerHTML = `<style>
     .page { display: grid; gap: 16px; max-width: 640px; margin: 0 auto; padding: 24px 16px; }
-    form { display: flex; flex-wrap: wrap; gap: 8px; }
-    input { flex: 1 1 200px; min-width: 0; }
-    ul { list-style: none; margin: 0; padding: 0; }
-    li { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-    .empty { color: var(--muted); }
+    form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+    form > :first-child { flex: 1 1 200px; min-width: 0; }
   </style>
-  <main class="page"><h1></h1><form><input name="title" required><button type="submit"></button></form><p role="alert" hidden></p><p class="empty" hidden></p><ul></ul></main>`;
+  ${renderPageHead({ title: t.text("reading.name") })}
+  <main class="page"><form>${renderField({ label: t.text("reading.title"), control: renderInput({ name: "title", required: true }) })}${renderButton({ label: t.text("reading.add"), type: "submit" })}</form><p role="alert" hidden></p><div data-books></div></main>`;
   const find = <E extends HTMLElement>(selector: string) => root.querySelector<E>(selector)!;
-  const form = find<HTMLFormElement>("form"), field = find<HTMLInputElement>("input"), add = find<HTMLButtonElement>("button");
-  const problem = find("[role=alert]"), empty = find(".empty"), list = find("ul");
-  find("h1").textContent = t.text("reading.name");
-  add.textContent = t.text("reading.add");
-  field.setAttribute("aria-label", t.text("reading.title"));
-  empty.textContent = t.text("reading.empty");
+  const form = find<HTMLFormElement>("form"), field = find<HTMLInputElement>("[name=title]"), add = find<HTMLButtonElement>("[type=submit]");
+  const problem = find("[role=alert]"), list = find("[data-books]");
 
   const draw = ({ books }: List) => {
-    empty.hidden = books.length > 0;
-    list.replaceChildren(...books.map(({ title }) => Object.assign(document.createElement("li"), { textContent: title })));
+    list.innerHTML = books.length ? books.map(({ title }) => renderObjectRow({ name: title })).join("") : renderEmpty({ title: t.text("reading.empty"), body: "" });
   };
   let revision = 0;
   const read = async (initial?: List) => {

@@ -231,12 +231,24 @@ export function observeReviewSettlements(
   places?: AgentWritePlaces,
 ): () => void {
   let observing = true;
+  // A round's directory is frozen as it starts, and reading a round copies all of it. One that wrote two hundred files settles each of them again
+  // after a restart, so its directory is read once, and only the path of it is kept.
+  const directories = new Map<string, Promise<string | null>>();
+  const placedOnce: AgentWritePlaces | undefined = places && { workspaces: () => places.workspaces(), runDirectory(run) {
+    const id = `${run.session_id}/${run.run_id}`, known = directories.get(id);
+    if (known) return known;
+    const reading = places.runDirectory(run);
+    directories.set(id, reading);
+    // One that was not there may be there later.
+    void reading.then(found => { if (found === null) directories.delete(id); }, () => { directories.delete(id); });
+    return reading;
+  } };
   const stop = queue.observeSettlement((request, receipt, origin) => {
     const operation = pluginOperationOf(request);
     if (request.project_id !== projectId) return;
     // An Agent's own write, whatever its outcome: a failed or unknown one may have written part of its change (BL-366).
-    if (!request.operation && places && AGENT_WRITES.has(request.kind)) {
-      void agentWriteWorkspace(request, places).then(workspace_id => {
+    if (!request.operation && placedOnce && AGENT_WRITES.has(request.kind)) {
+      void agentWriteWorkspace(request, placedOnce).then(workspace_id => {
         if (workspace_id && observing) listener({ recipient: null, changed: { workspace_id, cause: "agent-change" } });
       }, () => undefined);
       return;

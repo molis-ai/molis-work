@@ -422,6 +422,8 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
   const queue = deps.options.reviewQueue;
   if (!queue) return undefined;
   const restoredBoards = new Set<string>();
+  /** Over before this process started. Its outcome is put on the record, and nobody is told of it as if it had just happened. */
+  const overBefore = new Set<string>();
   const refreshing = new Map<string, Promise<void>>();
   let closed = false;
   const restore = async (projectId: string) => {
@@ -437,6 +439,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       const restored = await pendings.read(pending.ref);
       if (!restored) throw agentErrors.review_unreadable("Cannot read historical approval reference", { key: "common.error.unavailable" });
       const reference = await pendings.reference(restored);
+      if (["denied", "cancelled", "failed", "completed"].includes(effect.state)) overBefore.add(reference.id);
       const undecided = async () => {
         const document = await pendings.document(restored);
         const request = { review_id: reference.id, reference, run: { session_id: pending.origin!.session!, run_id: pending.origin!.run! },
@@ -516,10 +519,10 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
         } else if (await settledBySaying(effect, request.review_id)) {
           continue;
         } else if (effect.state === "completed") {
-          queue.settle(request.review_id, { ok: true });
+          queue.settle(request.review_id, { ok: true }, { restored: overBefore.has(request.review_id) });
         } else if (["failed", "denied", "cancelled"].includes(effect.state)) {
           if (dispatched.state === "not-dispatched") queue.settleNotDispatched(request.review_id, { code: "actions.execution_failed", text_key: "workbench.prologue.error.not-run" });
-          else queue.settle(request.review_id, { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.prologue.error.result-incomplete" } });
+          else queue.settle(request.review_id, { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.prologue.error.result-incomplete" } }, { restored: overBefore.has(request.review_id) });
         }
       }
       if (receipt?.status === "rejected" && ["denied", "cancelled", "failed"].includes(effect.state)) queue.confirmDecisionClosed(request.review_id);

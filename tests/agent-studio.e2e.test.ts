@@ -484,7 +484,7 @@ test("Studio tells drafts with the same title apart, and deletes the one that is
   assert.deepEqual((await call<{ drafts: StudioDraft[] }>("drafts.list", {})).drafts.map(draft => draft.build_uuid), [kept.build_uuid]);
 });
 
-test("The Studio opens in the person's own space from any project; what cannot be read or done is said, with a way to try again", { timeout: 90_000 }, async t => {
+test("The Studio opens in the person's own space from any project; what cannot be read or done is said, with a way to try again", { timeout: 180_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, localHost, sessionId } = browser;
@@ -504,8 +504,11 @@ test("The Studio opens in the person's own space from any project; what cannot b
   t.after(off);
   await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/host/plugin-page-action*" }] }, sessionId);
   const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
-  await browser.waitFor(`document.body.dataset.projectId === ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}`, WAIT_MS);
+  const visit = async () => {
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
+    await browser.waitFor(`document.body.dataset.projectId === ${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)}`, WAIT_MS);
+  };
+  await visit();
 
   await frame.waitFor("document.querySelector('[data-load-failed]')?.innerText.trim().length > 0", WAIT_MS);
   assert.equal(refusing.times, 0);
@@ -522,6 +525,19 @@ test("The Studio opens in the person's own space from any project; what cannot b
   await frame.click("[data-page-dialog=confirm][open] button[type=submit]");
   await frame.waitFor("[...document.querySelectorAll('[data-failure-toast]')].some(toast => toast.checkVisibility() && toast.innerText.trim())", WAIT_MS);
   assert.equal(await frame.evaluate("document.querySelector('[data-studio-title]').textContent"), draft.title, "what was refused changed nothing");
+
+  // B6: a read that fails as the page opens says nothing of the draft that was open. It is still the one to come back to.
+  const opened = `!document.querySelector("[data-studio-work]")?.hidden && document.querySelector("[data-studio-title]")?.textContent === ${JSON.stringify(draft.title)}`;
+  refusing = { action: "plugin_builder.drafts.list", times: 1 };
+  await visit();
+  await frame.waitFor(opened, WAIT_MS);
+  assert.equal(refusing.times, 0);
+  refusing = { action: "plugin_builder.drafts.get", times: 1 };
+  await visit();
+  await frame.waitFor("document.querySelector('[data-studio-start]')?.hidden === false && document.querySelectorAll('.as-drafts [data-act=open]').length === 1", WAIT_MS);
+  assert.equal(refusing.times, 0);
+  await visit();
+  await frame.waitFor(opened, WAIT_MS);
 });
 
 test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-10) and starts its trial through the real install sheet", { timeout: 120_000 }, async t => {

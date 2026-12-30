@@ -36,6 +36,7 @@ export {
 } from "./browser/floating-and-ime.js";
 
 export { followPen, inkPath, inkPoint, inkSheet } from "./browser/ink.js";
+export { lettersOf, setLetters } from "./browser/letters.js";
 
 export {
   CONTENT_TAGS,

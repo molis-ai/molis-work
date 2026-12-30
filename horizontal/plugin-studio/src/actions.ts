@@ -19,7 +19,7 @@ import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type Studio
 import { ImportProblem, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports } from "./tables.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
-import type { StudioAttachmentPort } from "./attachments.js";
+import type { StudioAttachmentPort, StudioGivenFile, StudioTableSheet } from "./attachments.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
 import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, studioQaVerdict, type StudioQaState } from "./qa.js";
 import { effectiveStudioSettings, readStudioSettings, resetStudioSettings, saveStudioSettings, studioStandardsText, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
@@ -183,7 +183,7 @@ const settingsView = {
 } as const;
 const buildUuid = { type: "object", properties: { build_uuid: idString }, required: ["build_uuid"] } as const;
 const okOutput = { type: "object", properties: { ok: { const: true } }, required: ["ok"] } as const;
-const qaState = { type: "object", required: ["version", "requirements"], properties: { version: { type: ["string", "null"] }, requirements: { type: "array", items: {
+const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } }, requirements: { type: "array", items: {
   type: "object", required: ["requirement_id", "statement", "expected", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" },
     result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
@@ -193,7 +193,7 @@ const words = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const planContent = {
   title: { ...words, description: "What the plugin is called, short and in the person's words. It names the draft from then on." },
   steps: { type: "array", maxItems: 20, items: { type: "object", required: ["now", "then", "who"], properties: { now: words, then: words, who: { enum: ["person", "plugin"] } } } },
-  options: { type: "array", maxItems: 4, items: { type: "object", required: ["title", "why"], properties: { title: words, why: words, sketch: { type: "string", minLength: 1, maxLength: 20000, description: "What this way looks like, as a static HTML fragment for a picture about 260 by 170 pixels, with the person's own figures in it. Style it inline with var(--ink), var(--muted), var(--line), var(--paper) and var(--blue). No script runs and nothing is loaded from elsewhere." } } } },
+  options: { type: "array", maxItems: 4, items: { type: "object", required: ["title", "why"], properties: { title: words, why: words, sketch: { type: "string", minLength: 1, maxLength: 20000, description: "What this way looks like, as a static HTML fragment for a picture 176 pixels high that fills its width, from 200 to 420 pixels, with the person's own figures in it. Style it inline with var(--ink), var(--muted), var(--line), var(--paper) and var(--blue). No script runs and nothing is loaded from elsewhere." } } } },
   pages: { type: "array", maxItems: 20, items: { type: "object", required: ["title", "why"], properties: { title: words, why: words } } },
   rules: { type: "array", maxItems: 20, items: { type: "object", required: ["text", "choices"], properties: { text: words, choices: { type: "array", minItems: 1, maxItems: 6, uniqueItems: true, items: words } } } },
   uses: { type: "array", maxItems: 40, items: { type: "object", required: ["reason"], oneOf: [{ required: ["permission"] }, { required: ["capability_id"] }],
@@ -286,10 +286,11 @@ export const pluginStudioActions = {
     }, required: ["kind"] } }, required: ["build_uuid", "run_id", "control"] }, okOutput),
   requirementsSave: define<StudioQaState>(TEAM, STUDIO_WRITE)("plugin_builder.requirements.save", "local_write", "Save the requirement list",
     "Replace the draft's list of what the plugin must do. An entry kept word for word keeps its id and what QA found; a reworded one is a new requirement. Saving the list sets what this conversation works towards. Only the creation assistant can save it, in a turn that began with a message.",
-    { type: "object", properties: { build_uuid: idString, requirements: { type: "array", minItems: 1, items: { type: "object", properties: {
-      statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected"] } } }, required: ["build_uuid", "requirements"] }, qaState),
+    { type: "object", properties: { build_uuid: idString, title: planContent.title, requirements: { type: "array", minItems: 1, items: { type: "object", properties: {
+      statement: { type: "string", minLength: 1, pattern: "\\S" }, expected: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["statement", "expected"] } },
+      look: { type: ["string", "null"], minLength: 1, pattern: "\\S", description: "Only when the person asked for a look of the plugin's own, in words, with a picture or by drawing: what they asked for, in their words. Left out, it stays as it is; null goes back to the workbench's component board. Without one every control, list and table on its pages is a part of the board." } }, required: ["build_uuid", "requirements"] }, qaState),
   requirementsGet: define<StudioQaState>(EVERY_CALLER, STUDIO_READ)("plugin_builder.requirements.get", "query", "Read the requirement list",
-    "Read what the draft must do and what QA recorded for each requirement on the latest build. A null result means nobody has checked it on that build.", buildUuid, qaState),
+    "Read what the draft must do and what QA recorded for each requirement on the latest build. A null result means nobody has checked it on that build. `drawn` names what the pages of that build draw themselves though the person asked for no look of its own and the component board has a part for it: the work is not done while there is any.", buildUuid, qaState),
   planSave: define<StudioPlanState & { not_offered?: string[] }>(TEAM, STUDIO_WRITE)("plugin_builder.plan.save", "local_write", "Save the plan",
     "Replace the draft's plan: what the person does by hand now and whose each step is afterwards, up to four ways to have it done, its pages, its rules and what it would use of the platform and of other plugins, each with a reason in the person's words. In a rule, put the part that can be another way in braces and list what it can be, your own pick first. An entry kept word for word keeps its id and what the person picked; a reworded one is another entry. Never write what the person chose. If uses names something nobody offers, nothing is saved and not_offered lists it: look it up with plugin_builder.capabilities.find or leave it out. Only the creation assistant can save it, in a turn that began with a message.",
     { type: "object", properties: { build_uuid: idString, ...planContent }, required: ["build_uuid", "steps", "options", "pages", "rules", "uses"] }, { ...planState, properties: { ...planState.properties, not_offered: { type: "array", items: { type: "string" } } } }),
@@ -320,6 +321,10 @@ export const pluginStudioActions = {
     "List the files of the draft's source, or with path also return the text of one of them.",
     { type: "object", properties: { build_uuid: idString, path: idString }, required: ["build_uuid"] },
     { type: "object", properties: { files: { type: "array", items: { type: "object", required: ["path", "bytes"], properties: { path: { type: "string" }, bytes: { type: "integer" } } } }, text: { type: "string" } }, required: ["files"] }),
+  filesGiven: define<{ files: StudioGivenFile[]; text?: string; sheets?: { name: string; rows: number }[] }>(TEAM, STUDIO_READ)("plugin_builder.files.given", "query", "Read what the person gave",
+    "List the files the person gave this draft, in whichever turn, or with file also return the text of one of them and, for a table, its sheets and how many rows each has. A picture is listed and shown only in the turn it came with.",
+    { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "A file's name, as listed." } }, required: ["build_uuid"] },
+    { type: "object", properties: { files: { type: "array", items: { type: "object", required: ["name", "kind"], properties: { name: { type: "string" }, kind: { enum: ["image", "document"] } } } }, text: { type: "string" }, sheets: { type: "array", items: { type: "object", required: ["name", "rows"], properties: { name: { type: "string" }, rows: { type: "integer" } } } } }, required: ["files"] }),
   qaPerson: define<StudioQaState>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.qa.person", "local_write", "Record what the person saw",
     "Record whether the person found that a requirement holds on the latest build. It stands beside what QA recorded and never counts as QA having verified it.",
     { type: "object", properties: { build_uuid: idString, requirement_id: idString, result: { enum: [...STUDIO_PERSON_RESULTS] }, note: words }, required: ["build_uuid", "requirement_id", "result"] }, qaState),
@@ -352,7 +357,7 @@ export const pluginStudioActions = {
     }, required: ["ok", "problems", "actions", "views"] }),
   tablesPlace: define<StudioImported>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.place", "local_write", "Put a table into the plugin",
     "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD; it keeps each row under import_id and row, so that a row handed over twice is kept once. `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. Returns how many rows were given and how many entries were kept; compare them with the sheet.",
-    { type: "object", properties: { build_uuid: idString, attachment: MATERIAL_REF_SCHEMA, sheet: idString, take: idString, progress: idString }, required: ["build_uuid", "attachment", "take", "progress"] }, imported),
+    { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "The file's name, as plugin_builder.files.given lists it." }, sheet: idString, take: idString, progress: idString }, required: ["build_uuid", "file", "take", "progress"] }, imported),
   tablesMove: define<{ sheets: StudioImported[] }>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.move", "local_write", "Put my tables into the installed plugin",
     "Put the tables the person gave this draft into its installed plugin, as they are in the sandbox. Called again, it goes on from where it stopped and doubles nothing.",
     buildUuid, { type: "object", properties: { sheets: { type: "array", items: imported } }, required: ["sheets"] }),
@@ -398,6 +403,7 @@ const PERSON_SANDBOX = "person";
 const roundMaterials = (item: StudioDraft, state: StudioQaState, plan: StudioPlanState) => [
   { id: "draft", title: "This draft", text: `build_uuid: ${item.build_uuid}\nplugin_uuid: ${item.plugin_uuid}\ntitle: ${item.title}\nlatest working build: ${state.version ?? "none"}` },
   ...(state.requirements.length ? [{ id: "requirements", title: "The requirement list, with what QA recorded on the latest build", text: JSON.stringify(state.requirements) }] : []),
+  ...(state.look !== null ? [{ id: "look", title: "The look the person asked for", text: state.look }] : state.drawn.length ? [{ id: "drawn", title: "What the pages draw themselves though nobody asked, with the part to take instead", text: state.drawn.join("\n") }] : []),
   ...(plan.plan ? [{ id: "plan", title: "Your plan, with what the person picked of it", text: JSON.stringify(plan) }] : []),
 ];
 
@@ -490,6 +496,14 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     const speaker = ports.agent?.()?.speaker();
     return speaker?.build_uuid === buildId ? speaker : undefined;
   };
+  /** A file of the person's by its name; handed over again under the same name, the last one is the one they mean. */
+  const givenFile = (buildId: string, name: string) => {
+    const found = attachments().given(buildId).filter(({ title }) => title === name).at(-1);
+    if (!found) throw studioErrors.file_missing("The person gave this draft no such file", { key: "workbench.plugin-studio.error.file-missing" }, { path: name });
+    return found;
+  };
+  const sheetsIn = async (buildId: string, { kind, ref }: ConversationAttachment, signal?: AbortSignal) => kind === "document" ? await attachments().tables(buildId, ref, signal) : null;
+  const sizes = (sheets: readonly StudioTableSheet[]) => sheets.map(({ name, rows }) => ({ name, rows: rows.length }));
   /** One of the person's sheets as the platform reads it, now. */
   const sheetOf = async (buildId: string, { ref, sheet }: Pick<StudioImport, "ref" | "sheet">, signal?: AbortSignal) => {
     const found = (await attachments().tables(buildId, ref, signal))?.find(({ name }) => name === sheet);
@@ -535,7 +549,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     return view ? Object.assign({ view }, question) : question;
   };
   const withCards = async (round: AgentRunView): Promise<AgentRunView> => round.awaiting_input.length ? { ...round, awaiting_input: await Promise.all(round.awaiting_input.map(withCard)) } : round;
-  const stateOf = (buildId: string) => qa.state(buildId, drafts.version(buildId));
+  const stateOf = (buildId: string) => qa.state(buildId, drafts.version(buildId), drafts.drawn(buildId));
   /** The creation assistant's own round, begun with a message: the team never moves its own goal, nor the plan it works to. */
   const leadInTurn = (buildId: string, what: string) => {
     const speaker = speakerIn(buildId) as (ReturnType<typeof speakerIn> & { readonly mayEditRequirements?: boolean }) | undefined;
@@ -715,10 +729,16 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const { build_uuid } = drafts.get(input.build_uuid), port = attachments();
       await caller.beforeEffect();
       const attachment = await port.attach(build_uuid, { file_name: input.file_name, data_base64: input.data_base64 }, caller.signal);
-      const sheets = attachment.kind === "document" ? await port.tables(build_uuid, attachment.ref, caller.signal) : null;
+      const sheets = await sheetsIn(build_uuid, attachment, caller.signal);
       // Deleted while it was being kept: nothing of a draft that is gone stays.
       try { drafts.get(build_uuid); } catch (error) { await port.forget(build_uuid); throw error; }
-      return { attachment, ...(sheets ? { sheets: sheets.map(({ name, rows }) => ({ name, rows: rows.length })) } : {}) };
+      return { attachment, ...(sheets ? { sheets: sizes(sheets) } : {}) };
+    }),
+    defineAction(pluginStudioActions.filesGiven, async (caller, input) => {
+      const { build_uuid } = drafts.get(input.build_uuid), files = attachments().given(build_uuid).map(({ title, kind }) => ({ name: title, kind }));
+      if (input.file === undefined) return { files };
+      const found = givenFile(build_uuid, input.file), { text } = await attachments().read(build_uuid, found.ref, caller.signal), sheets = await sheetsIn(build_uuid, found, caller.signal);
+      return { files, ...(text === undefined ? {} : { text }), ...(sheets ? { sheets: sizes(sheets) } : {}) };
     }),
     defineAction(pluginStudioActions.sessionContinue, (caller, input) => inLine(input.build_uuid, async () => {
       caller.signal?.throwIfAborted();
@@ -744,7 +764,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.requirementsSave, async (caller, input) => {
       const { build_uuid } = drafts.get(input.build_uuid), speaker = leadInTurn(build_uuid, "The requirement list");
       await caller.beforeEffect();
-      qa.save(build_uuid, input.requirements, callGuard(caller).assertCurrent);
+      qa.save(build_uuid, input.requirements, callGuard(caller).assertCurrent, input.look);
+      if (input.title !== undefined) drafts.rename(build_uuid, input.title);
       await agent().setGoal(speaker.session_id, speaker.words);
       return stateOf(build_uuid);
     }),
@@ -822,7 +843,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return sandbox().start(sandboxed(caller, input.build_uuid), caller.signal);
     }),
     defineAction(pluginStudioActions.tablesPlace, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), ref = input.attachment as MaterialRef, sheets = await attachments().tables(build_uuid, ref, caller.signal);
+      const { build_uuid } = drafts.get(input.build_uuid), { ref, ...given } = givenFile(build_uuid, input.file), sheets = await sheetsIn(build_uuid, { ref, ...given }, caller.signal);
       const sheet = input.sheet === undefined ? sheets?.length === 1 ? sheets[0] : undefined : sheets?.find(({ name }) => name === input.sheet);
       const failed = (reason: string, message: string) => studioErrors.import_failed(message, { key: "workbench.plugin-studio.error.import-failed" }, { reason });
       if (!sheet) throw failed("sheet", sheets?.length ? `Name one of its sheets: ${sheets.map(({ name }) => name).join(", ")}` : "The file is not a table");

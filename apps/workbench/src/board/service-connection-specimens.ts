@@ -264,6 +264,7 @@ export function renderPackageInstallSection(readText: Say): string {
     [s("workbench.package-install-specimens.tried-first"), installView("review", tried), [720, 375]],
     [s("workbench.package-install-specimens.next-version-of-a-trial"), installView("review", triedOn), [720, 375]],
     [s("workbench.package-install-specimens.trial-started"), installView("done", tried, { answered: true, openable: true }), [720, 375]],
+    [s("workbench.package-install-specimens.kept-for-good"), installView("keep", null, { kept: { name: tried.name } }), [720, 375]],
     [s("workbench.package-install-specimens.into-the-personal-space"), installView("review", home), [720, 375]],
     [s("workbench.package-install-specimens.takes-over-uninstalled"), installView("review", leftBehind), [720, 375]],
     [s("workbench.package-install-specimens.already-installed-elsewhere"), installView("review", elsewhere), [720, 375]],

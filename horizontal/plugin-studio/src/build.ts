@@ -9,6 +9,7 @@ import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/plat
 import { bundlePluginEntry, inside, PLUGIN_ENTRIES, stylesheetProblem, type BundleProblem, type BundleProblemCode } from "@molis-ai/molis-work-plugin-cli/bundle";
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleFilePaths, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { drawnIn } from "./drawn.js";
 
 export const studioErrors = defineErrorCodes("plugin_builder", {
   /** C-03: a file, link or import leaves the draft's real directory. */
@@ -83,7 +84,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text";
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand";
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -362,7 +363,7 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
       if (source !== null) files.set(file, source);
     }
     for (const note of manifestAdvisories(authored, files)) result.warnings.push(note);
-    await checkInterfaceText(root, out, authored, result);
+    await checkSources(root, out, authored, result);
   }
   result.ok = result.errors.length === 0;
   return result;
@@ -372,8 +373,9 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
  * The interface words, by the checker the plugin command line packs with: a missing word or one whose arguments do not match stops the
  * build as it would stop the package, and anything else it says is advice. A Manifest that does not parse is reported where the plugin
  * starts, so its words are not looked at yet. Sources come from the build's own copy, the language files as they are packaged.
+ * What the pages draw themselves though the component board has it is advice too: whether the person asked for it the build cannot know (`qa.ts`).
  */
-async function checkInterfaceText(root: string, out: string, authored: unknown, result: StudioBuildResult): Promise<void> {
+async function checkSources(root: string, out: string, authored: unknown, result: StudioBuildResult): Promise<void> {
   let manifest: PluginManifest;
   try { manifest = parsePluginManifest(authored); } catch { return; }
   // The checker brings the TypeScript parser with it, so it is loaded by the first build and not with the Studio.
@@ -387,6 +389,10 @@ async function checkInterfaceText(root: string, out: string, authored: unknown, 
     }
   };
   await collect("");
+  const style = result.outputs.includes(PLUGIN_PACKAGE_FILES.style) ? await readFile(join(out, PLUGIN_PACKAGE_FILES.style), "utf8") : null;
+  for (const [path, text] of [...texts, ...(style === null ? [] : [[PLUGIN_PACKAGE_FILES.style, style] as const])]) if (!/(?:^|\/)tests?\//u.test(path)) for (const { file, line, what, take } of drawnIn(path, text)) {
+    result.warnings.push({ code: "drawn_by_hand", file, line, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });
+  }
   for (const path of pluginLocaleFilePaths(manifest)) if (result.outputs.includes(path)) texts.set(path, await readFile(join(out, path), "utf8"));
   for (const { file, line, key, reason, fix, blocking } of checkPluginTranslations({ files: [...texts.keys()], read: path => texts.get(path) ?? null }, manifest)) {
     const at = { code: "interface_text" as const, file, ...(line === undefined ? {} : { line }) }, detail = [key && `${key}:`, reason, fix].filter(Boolean).join(" ");

@@ -9,17 +9,17 @@ import { renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { StudioDraft, StudioKeptBuild } from "../drafts.js";
 import type { StudioDraftFile } from "../files.js";
-import type { StudioPlanState } from "../plan.js";
+import type { StudioPlan, StudioPlanState } from "../plan.js";
 import type { StudioQaState } from "../qa.js";
 import type { StudioUses } from "../uses.js";
 import { drawingPad } from "./canvas.js";
-import { asked, type AskedQuestion, doingNow, latestRound, missing, stageOf, type StudioFacts, type StudioStage, unread, working } from "./facts.js";
+import { asked, type AskedQuestion, doingNow, latestRound, missing, stageOf, stepNow, type StudioFacts, type StudioStage, unread, working } from "./facts.js";
 import { press, studioCalls, type StudioHost, t } from "./page.js";
 import { settingsPage } from "./settings-page.js";
 import { drawSketches } from "./sketches.js";
 import { followConversation, type Following, paintThread, questionCards, receiptsOf, saidView, threadTurns } from "./talk.js";
 import { toolPane } from "./tool.js";
-import { codeView, EXAMPLE_INDEXES, exampleWords, openingView, panelView, type Picking, startView, turnsView } from "./views.js";
+import { codeView, EXAMPLE_INDEXES, exampleWords, headView, openingView, panelView, type Picking, startView, turnsView, wayInView } from "./views.js";
 
 /** How often a draft is read again while its team works: what its members build and check is on record, and nothing tells the page of it. */
 const WHILE_WORKING = 3000;
@@ -47,12 +47,21 @@ interface Open {
   usesFor: string;
 }
 
+/** A screen comes up as a title does: what it is about first and by itself, the rest behind it. Nothing waits for it, and nothing moves for whoever asked for less motion. */
+function comeUp(places: readonly HTMLElement[]): void {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  let at = 0;
+  for (const place of places) if (place.checkVisibility() && place.childElementCount) {
+    place.animate([{ opacity: 0, filter: "blur(5px)", transform: "translateY(6px)" }, { opacity: 1, filter: "none", transform: "none" }], { duration: 720, delay: at++ * 260, easing: "cubic-bezier(.22,1,.36,1)", fill: "backwards" });
+  }
+}
+
 function studioPage(host: StudioHost): void {
   const root = host.root.querySelector<HTMLElement>("[data-agent-studio]");
   if (!root) return;
   const call = studioCalls(host), receipts = receiptsOf(host), { signal } = host.scope, failed = createFailureToast(root, host.scope);
   const region = (name: string) => root.querySelector<HTMLElement>(`[data-studio-${name}]`)!;
-  const parts = { start: region("start"), work: region("work"), settings: region("settings"), title: region("title"), thread: region("thread"), panel: region("panel"), questions: region("questions"), tool: region("tool"), talk: region("talk"), composer: region("composer"), turns: region("turns"), cap: region("cap"), more: region("more"), files: region("files") as HTMLInputElement };
+  const parts = { start: region("start"), work: region("work"), settings: region("settings"), title: region("title"), head: region("head"), thread: region("thread"), panel: region("panel"), questions: region("questions"), tool: region("tool"), talk: region("talk"), composer: region("composer"), turns: region("turns"), cap: region("cap"), more: region("more"), files: region("files") as HTMLInputElement };
   let drafts: readonly StudioDraft[] = [], open: Open | null = null, composer: ComposerHandle | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   /** A draft made for words that did not go through: the next try is for the same one. */
   let begun: string | null = null;
@@ -112,7 +121,9 @@ function studioPage(host: StudioHost): void {
   // ── drawing ──
   const roundsOf = ({ following, facts }: Open): AgentRunView[] => { const latest = latestRound(facts!, following.live); return [...following.ended, ...(latest ? [latest] : [])]; };
   function wordsNow(one: Open, stage: StudioStage): string {
-    const facts = one.facts!, doing = doingNow(one.following.board);
+    const facts = one.facts!, step = stepNow(latestRound(facts, one.following.live)), doing = doingNow(one.following.board);
+    // Before anything is made, what it reads of the draft's own files is the empty start of one.
+    if (step && !(stage === "talk" && step === "read")) return t(`plugin-builder.page.step.${step}`);
     if (doing) return doing;
     return t(stage === "talk" ? "plugin-builder.page.now.reading" : stage === "pick" ? "plugin-builder.page.now.planning" : facts.installed ? "plugin-builder.page.now.improving" : "plugin-builder.page.now.making");
   }
@@ -137,16 +148,14 @@ function studioPage(host: StudioHost): void {
     paintThread(parts.thread, rounds, turns[at] ?? "", receipts);
     paintReading(parts.turns, turnsView(at, turns.length));
     parts.turns.hidden = turns.length < 2;
-    parts.panel.hidden = back;
+    parts.panel.hidden = parts.head.hidden = back;
     offer("code", facts.builds.length > 0); offer("delete", true);
-    paintReading(parts.panel, panelView(facts, { stage, working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(one) }));
-    drawSketches(parts.panel, facts.plan.plan);
+    const state = { stage, working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(one) };
+    paintReading(parts.head, headView(facts, state));
+    paintReading(parts.panel, panelView(facts, state));
+    drawSketches(parts.head, facts.plan.plan);
     one.questions.show(one.id, back ? [] : asked(facts, live).filter(question => !unread(question)));
-    // A new screen begins with what the person said, and moves on only as far as it takes to see what is there to do.
-    if (turned) {
-      const { talk, panel } = parts, above = panel.offsetTop - talk.offsetTop;
-      talk.scrollTop = panel.offsetHeight < talk.clientHeight ? Math.max(0, above + panel.offsetHeight - talk.clientHeight + 24) : above < talk.clientHeight / 2 ? 0 : above - 96;
-    } else if (following && busy) parts.talk.scrollTop = parts.talk.scrollHeight;
+    if (turned) { parts.talk.scrollTop = 0; comeUp([parts.head, parts.thread, parts.panel]); } else if (following && busy && stage === "talk") parts.talk.scrollTop = parts.talk.scrollHeight;
     if (one.code) paintReading(parts.tool.querySelector<HTMLElement>("[data-code]")!, codeView(one.code.files, one.code.path, one.code.text));
     else if (beside) void one.tool.show(facts, stage, one.qa).catch(error => { if (isOpen(one)) failed(error, t("plugin-builder.page.tool.cannot-show")); });
     composer?.setRunning(live !== null && !agentRoundOver(live));
@@ -249,7 +258,7 @@ function studioPage(host: StudioHost): void {
     clearTimeout(timer);
     if (!open) return;
     open.life.abort(); open.following.close(); open.questions.clear(); open.tool.close(); receipts.release(parts.thread);
-    parts.thread.replaceChildren(); parts.panel.replaceChildren();
+    for (const place of [parts.head, parts.thread, parts.panel]) place.replaceChildren();
     open = null;
   }
   async function openDraft(id: string, said?: string): Promise<void> {
@@ -269,13 +278,14 @@ function studioPage(host: StudioHost): void {
     void host.drafts.write(OPEN, id).catch(() => { /* Only which draft to open here next time. */ });
     await refresh();
     if (!isOpen(one)) return;
-    if (!one.facts) { await openStart(); return; }
+    // It could not be read now, and is still the one to open next time.
+    if (!one.facts) { await openStart(false); return; }
     mountComposer();
   }
-  async function openStart(): Promise<void> {
+  async function openStart(left = true): Promise<void> {
     leave();
     show("start");
-    void host.drafts.write(OPEN, null).catch(() => { /* As above. */ });
+    if (left) void host.drafts.write(OPEN, null).catch(() => { /* As above. */ });
     paintReading(parts.start, startView(drafts, false));
     mountComposer();
     try {
@@ -285,7 +295,7 @@ function studioPage(host: StudioHost): void {
       if (open || signal.aborted || isAbort(error)) return;
       paintReading(parts.start, startView([], true));
       const place = parts.start.querySelector<HTMLElement>("[data-load-failed]");
-      if (place) molisWorkRequest.show(place, error, t("plugin-builder.page.failed.read"), { retry: () => void openStart() });
+      if (place) molisWorkRequest.show(place, error, t("plugin-builder.page.failed.read"), { retry: () => void openStart(left) });
     }
   }
 
@@ -304,15 +314,15 @@ function studioPage(host: StudioHost): void {
     paint(one);
     const place = document.createElement("div");
     place.className = "as-sheet";
-    parts.panel.querySelector("[data-sheet]")!.append(place);
+    parts.head.querySelector("[data-sheet]")!.append(place);
     // The sheet can only be agreed to while all of it is in sight, and its height is known once it is drawn.
     const seen = new ResizeObserver(() => { place.scrollIntoView({ block: "nearest" }); });
     seen.observe(place);
     try { return (await host.packageInstall(place, target, { signal: one.life.signal })).status === "installed"; }
     finally { seen.disconnect(); place.remove(); }
   }
-  const begin = (one: Open, option: string) => doing(one, "begin", async () => {
-    const { later, rules } = one.picking, title = one.facts!.plan.plan!.options.find(({ id }) => id === option)!.title;
+  const begin = (one: Open, { id: option, title }: StudioPlan["options"][number]) => doing(one, "begin", async () => {
+    const { later, rules } = one.picking;
     await call("plan.choose", { build_uuid: one.id, option, ...(later.size ? { later: [...later] } : {}), ...(Object.keys(rules).length ? { rules } : {}) });
     await say(one.id, t("plugin-builder.page.pick.said", { way: title }), [], crypto.randomUUID());
     one.picking = { later: new Set(), rules: {} };
@@ -325,12 +335,12 @@ function studioPage(host: StudioHost): void {
   function draw(one: Open): void {
     one.drawing = true;
     paint(one);
-    drawingPad(parts.panel.querySelector<HTMLElement>("[data-pad]")!, one.life.signal, async picture => {
+    drawingPad(parts.head.querySelector<HTMLElement>("[data-pad]")!, one.life.signal, async picture => {
       try { if (picture) await say(one.id, t("plugin-builder.page.draw.said"), [picture], crypto.randomUUID()); }
       catch (error) { failed(error, t("plugin-builder.page.failed.send")); return; }
       if (!isOpen(one)) return;
       one.drawing = false;
-      parts.panel.querySelector("[data-pad]")!.replaceChildren();
+      parts.head.querySelector("[data-pad]")!.replaceChildren();
       await refresh();
     });
   }
@@ -361,11 +371,11 @@ function studioPage(host: StudioHost): void {
   const presses: Record<string, (value: string, one: Open) => unknown> = {
     "show-part": (_value, one) => showOnTool(one, "part"),
     "show-drawing": (_value, one) => showOnTool(one, "drawing"),
-    pick: (value, one) => { const { pages, rules } = one.facts!.plan.plan!; if (pages.length < 2 && !rules.length) return begin(one, value); one.picking.option = value; paint(one); },
+    pick: (value, one) => { one.picking.option = value; paint(one); },
     later: (value, one) => { const { later } = one.picking; if (!later.delete(value)) later.add(value); paint(one); },
     word: (value, one) => { if (one.picking.word === value) delete one.picking.word; else one.picking.word = value; paint(one); },
     "word-pick": (value, one) => { const [id, index] = value.split(" ") as [string, string]; one.picking.rules[id] = one.facts!.plan.plan!.rules.find(rule => rule.id === id)!.choices[Number(index)]!; delete one.picking.word; paint(one); },
-    begin: (_value, one) => one.picking.option && begin(one, one.picking.option),
+    begin: (_value, one) => begin(one, wayInView(one.facts!.plan.plan!, one.picking)),
     draw: (_value, one) => draw(one),
     picture: () => { parts.files.click(); },
     "go-on": (_value, one) => doing(one, "go-on", async () => { await call("session.continue", { build_uuid: one.id }); }),
@@ -407,9 +417,10 @@ function studioPage(host: StudioHost): void {
   void host.drafts.read(OPEN).catch(() => null).then(async id => {
     if (signal.aborted) return;
     if (!id) return openStart();
-    // Deleted meanwhile, elsewhere: the start says what there is.
-    drafts = (await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {}).catch(() => ({ drafts: [] }))).drafts;
-    if (drafts.some(({ build_uuid }) => build_uuid === id)) await openDraft(id); else await openStart();
+    // Deleted meanwhile, elsewhere: the start says what there is. A list that could not be read says nothing of the draft.
+    const listed = await call<{ drafts: readonly StudioDraft[] }>("drafts.list", {}).then(found => drafts = found.drafts, () => null);
+    if (signal.aborted) return;
+    if (!listed || listed.some(({ build_uuid }) => build_uuid === id)) await openDraft(id); else await openStart();
   });
 }
 

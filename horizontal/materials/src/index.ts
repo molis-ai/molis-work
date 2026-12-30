@@ -1,5 +1,5 @@
 export {
-  attachConversationFile, attachmentFilesByOwner, attachmentInfo, conversationAttachmentFile, CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES,
+  attachConversationFile, attachmentFilesByOwner, attachmentInfo, attachmentsOf, conversationAttachmentFile, CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES,
   forgetInstallationAttachments, forgetOwnedAttachments, holdsConversationAttachment, imageTypeOf, keepConversationFile, keepReceivedFile, keepServiceMaterial, receivingAttachment, type ReceivedAttachment,
   readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult, type KeptAttachment,
 } from "./material-attachments.js";

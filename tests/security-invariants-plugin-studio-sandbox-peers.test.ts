@@ -156,9 +156,15 @@ test("S-studio-sandbox-contained: the sandbox asks the person's model with the d
 
 test("S-studio-sandbox-contained: the person's table goes into the sandbox and into the plugin they installed as it is, once however often it is handed over", { timeout: 180_000 }, async t => {
   const h = await world(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
-  const { attachment, sheets } = await h.studio<{ attachment: { ref: object }; sheets: { name: string; rows: number }[] }>("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
+  const { sheets } = await h.studio<{ sheets: { name: string; rows: number }[] }>("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
   assert.deepEqual(sheets.map(({ rows }) => rows), [4]);
-  const place = () => h.studio<{ given: number; kept: number }>("tables.place", { build_uuid, attachment: attachment.ref, take: "expenses.take", progress: "expenses.progress" }, true);
+  // The team finds it in any turn by the name the person knows it by, and nothing of another draft's.
+  const given = await h.studio<{ files: object[]; text: string; sheets: object[] }>("files.given", { build_uuid, file: "november.csv" }, true);
+  assert.deepEqual([given.files, given.sheets, given.text.includes("120.50")], [[{ name: "november.csv", kind: "document" }], sheets, true]);
+  const other = await h.built("Other", first.code, first.manifest);
+  assert.deepEqual(await h.studio("files.given", { build_uuid: other.build_uuid }, true), { files: [] });
+  await assert.rejects(h.studio("files.given", { build_uuid: other.build_uuid, file: "november.csv" }, true), { code: "plugin_builder.file_missing" });
+  const place = () => h.studio<{ given: number; kept: number }>("tables.place", { build_uuid, file: "november.csv", take: "expenses.take", progress: "expenses.progress" }, true);
 
   // A plugin that takes a row twice would double the person's figures: it is found out here, and nothing is remembered.
   const careless = expenses({ careless: true });
@@ -187,7 +193,7 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
 test("S-studio-sandbox-contained: before a new version takes the installed one's place, it is tried on data the installed one made, and the installed one's own data stays out of it", { timeout: 180_000 }, async t => {
   const h = await world(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
   const { attachment } = await h.studio<{ attachment: { ref: object } }>("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
-  await h.studio("tables.place", { build_uuid, attachment: attachment.ref, take: "expenses.take", progress: "expenses.progress" }, true);
+  await h.studio("tables.place", { build_uuid, file: "november.csv", take: "expenses.take", progress: "expenses.progress" }, true);
   await h.install((await h.drafts.package(build_uuid)).bundle);
   const sandbox = pluginStudioSandboxFor(h.f.home), sheet = { name: "november", rows: [{ row: 1, cells: [{ kind: "text", text: "What" }, { kind: "text", text: "Amount" }] }, { row: 2, cells: [{ kind: "text", text: "Train" }, { kind: "number", text: "120.50" }] }] } as never;
   const item = { ref: attachment.ref, sheet: "november", take: "expenses.take", progress: "expenses.progress" } as never;

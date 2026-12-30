@@ -1,5 +1,5 @@
 import { type MatterSceneView, renderMatterScene, renderSceneSays } from "../../matters-parts.js";
-import { setLetters } from "../letters.js";
+import { setLetters } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { still } from "./fly.js";
 import { asOrdered, type Linked, otherOf } from "./relations.js";
 

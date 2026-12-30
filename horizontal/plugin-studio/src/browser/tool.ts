@@ -3,7 +3,7 @@ import type { StudioSandboxPreview } from "../actions.js";
 import type { StudioFacts, StudioStage } from "./facts.js";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { esc, press, type StudioCalls, type StudioHost, t } from "./page.js";
-import { growingView } from "./views.js";
+import { cardView } from "./views.js";
 
 /** What stands beside the conversation: nothing yet, the draft in its sandbox, what QA looks at, or the plugin the person uses. */
 type Shown = { readonly kind: "growing" } | { readonly kind: "preview"; readonly version: string } | { readonly kind: "qa"; readonly address: string } | { readonly kind: "plugin"; readonly surface: string; readonly content: string };
@@ -19,9 +19,10 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
   const slot = () => root.querySelector<HTMLElement>("[data-place]")!;
   /** The tool stands there and can be pointed at or drawn on. */
   const settled = (can: boolean) => { tools.hidden = !can; tools.querySelector<HTMLElement>("[data-act=open-plugin]")!.hidden = shown?.kind !== "plugin"; };
-  const fresh = (): HTMLElement => { settled(false); const next = document.createElement("div"); next.className = "as-slot"; next.dataset.place = ""; held?.dispose(); held = null; slot().replaceWith(next); return next; };
+  const fresh = (): HTMLElement => { settled(false); const next = document.createElement("div"); next.className = "as-slot"; next.dataset.place = ""; delete stage.dataset.card; held?.dispose(); held = null; slot().replaceWith(next); return next; };
   const say = (words: string) => { cap.innerHTML = words ? `<span title="${esc(words)}">${esc(words)}</span>` : ""; };
-  const tell = (body: string) => { fresh().innerHTML = `<div class="as-plain">${body}</div>`; };
+  /** Nothing to use stands there now: the tool's name on the page's own ground, and how it is with it. */
+  const tell = (facts: StudioFacts, note: string, more = "") => { fresh().innerHTML = cardView(facts.draft.title, note, more); stage.dataset.card = ""; };
 
   async function embed(target: Parameters<StudioHost["view"]["embed"]>[1], mine: number): Promise<boolean> {
     const place = fresh(), one = host.view.embed(place, target);
@@ -29,16 +30,17 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
     try { await one.ready; if (held === one && shown?.kind !== "qa") settled(true); return true; } catch { if (mine === turn && !closed) shown = null; return false; }
   }
   async function preview(facts: StudioFacts, version: string, mine: number) {
+    tell(facts, t("plugin-builder.page.tool.opening"));
     const found = await call<StudioSandboxPreview>("sandbox.preview", { build_uuid: facts.draft.build_uuid });
     if (mine !== turn || closed) return;
-    if (!found.ok) { say(""); tell(`<p>${esc(t("plugin-builder.page.tool.cannot-start"))}</p><p class="as-why">${esc(found.problems[0]?.text ?? "")}</p>`); return; }
+    if (!found.ok) { say(""); tell(facts, t("plugin-builder.page.tool.cannot-start")); return; }
     if (!found.has_client || !found.preview_url) {
       say(t("plugin-builder.page.tool.no-page"));
-      tell(`<p>${esc(t("plugin-builder.page.tool.no-page-note"))}</p><ul class="as-lines">${found.actions.map(action => `<li><span class="as-mark"></span><span class="as-line">${esc((action as { title?: string }).title ?? action.capability_id)}</span></li>`).join("")}</ul>`);
+      tell(facts, t("plugin-builder.page.tool.no-page-note"), `<ul class="as-lines">${found.actions.map(action => `<li><span class="as-mark"></span><span class="as-line">${esc((action as { title?: string }).title ?? action.capability_id)}</span></li>`).join("")}</ul>`);
       return;
     }
     say(t("plugin-builder.page.tool.preview"));
-    if (!await embed({ sandbox: found.preview_url, title: facts.draft.title }, mine) && mine === turn) tell(`<p>${esc(t("plugin-builder.page.tool.cannot-show"))}</p>${press("tool-again", t("plugin-builder.page.tool.again"), { variant: "secondary" })}`);
+    if (!await embed({ sandbox: found.preview_url, title: facts.draft.title }, mine) && mine === turn) tell(facts, t("plugin-builder.page.tool.cannot-show"), press("tool-again", t("plugin-builder.page.tool.again"), { variant: "secondary" }));
     if (version !== found.version && mine === turn) shown = null;
   }
 
@@ -53,10 +55,10 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement,
       const mine = ++turn;
       shown = next;
       stage.dataset.shown = next.kind;
-      if (next.kind === "growing") { say(""); fresh().innerHTML = growingView(); return; }
+      if (next.kind === "growing") { say(""); tell(facts, t("plugin-builder.page.tool.growing")); return; }
       if (next.kind === "qa") { say(t("plugin-builder.page.tool.trying")); await embed({ sandbox: next.address, title: t("plugin-builder.page.tool.trying") }, mine); return; }
       if (next.kind === "preview") { await preview(facts, next.version, mine); return; }
-      if (!await embed({ surface: next.surface, title: facts.draft.title }, mine) && mine === turn) tell(`<p>${esc(t("plugin-builder.page.tool.elsewhere"))}</p>${press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" })}`);
+      if (!await embed({ surface: next.surface, title: facts.draft.title }, mine) && mine === turn) tell(facts, t("plugin-builder.page.tool.elsewhere"), press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" }));
     },
     again() { shown = null; },
     /** What the person shows on the tool: the part they press, or the tool with what they draw on it, as a file for the box. Null when they leave it. */

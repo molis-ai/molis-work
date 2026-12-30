@@ -1,0 +1,91 @@
+# The component board, as code
+
+Every control, list, table, notice and chart on a plugin's pages is a part of the workbench's component board. Pick it here for what it is for, and call its function. A page looks its own way only when the person asked for that, in words, with a picture or by drawing.
+
+- **Import the parts** from `@molis-ai/molis-work-plugin-sdk/ui`. Each function returns HTML. Write no `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>` or `<details>` yourself.
+- **Text or HTML.** A name, label, hint, title, value or cell is text, and the part escapes it. `body`, `control`, `actions`, `action`, `filters`, `items`, `header`, `footer`, `start` and `end` take HTML: give them other parts, and pass your own text through `escapeHtml`.
+- **Your own styles only place the parts**: grid, flex, gap, widths, margins, padding, overflow. Colours, borders, type, corners and shadows come with the parts. Small print is `<small>`. A figure that changes or lines up with others is `class="mw-num"`.
+- **Listen by attribute.** Give a part `attrs: { "data-act": "add" }` and read it in one click listener on `host.root`. An event attribute such as `onclick` is dropped.
+- **Nothing here fits?** Look at the row above and below it first. If the board really has no part for it, say so and leave it out; do not draw one.
+
+## A whole page
+
+```ts
+import { escapeHtml, renderAlert, renderButton, renderEmpty, renderField, renderForm, renderInput, renderObjectRow, renderPageHead, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+type Row = { id: string; name: string; day: string; amount: string; missing: boolean };
+export function page(rows: readonly Row[], failed: string | null): string {
+  return renderPageHead({ title: t.text("expenses.title"), count: String(rows.length), actions: renderButton({ label: t.text("expenses.export"), icon: "download", variant: "primary", size: "sm", attrs: { "data-act": "export" } }) })
+    + (failed ? renderAlert({ tone: "danger", title: failed }) : "")
+    + (rows.length ? rows.map(({ id, name, day, amount, missing }) => renderObjectRow({
+      name, hint: day, attrs: { "data-row": id },
+      ...(missing ? { state: { label: t.text("expenses.no-invoice"), tone: "warning" as const } } : {}),
+      action: `<span class="mw-num">${escapeHtml(amount)}</span>`,
+    })).join("") : renderEmpty({ icon: "file", title: t.text("expenses.empty"), body: t.text("expenses.empty-note") }))
+    + renderForm({ header: "", body: renderField({ label: t.text("expenses.name"), control: renderInput({ name: "name", required: true }) }), footer: renderButton({ label: t.text("expenses.add"), type: "submit" }), attrs: { "data-form": "add" } });
+}
+```
+
+## Pick by what it is for
+
+| What the page needs | Part |
+| --- | --- |
+| Its name, a count, its main actions, a search | `renderPageHead` |
+| Something to press | `renderButton`: one `primary` on a screen, `secondary` for the rest, `ghost` in a row, `danger` for what cannot be undone |
+| A few choices that are all in sight | `renderToggleGroup`; `viewSwitch: true` when it changes what the page shows |
+| One line for each thing, with its state and an action | `renderObjectRow`; with `body` it opens in place |
+| Pages within the page | `renderTabs` |
+| The same facts compared across things | `renderTable` |
+| Search and filters over a list | `renderListToolbar` |
+| A heading over a set of rows | `renderGroup` |
+| One thing that stands by itself | `renderCard` |
+| A form | `renderForm`, and in it `renderField` around each control |
+| Words, a number, a day, one of many, on or off | `renderInput`, `renderTextarea`, `renderNumberField`, `renderInput({ type: "date" })`, `renderSelect`, `renderRadioGroup`, `renderCheckbox`, `renderSwitch` |
+| How something stands | `renderBadge` for a word, `renderStatusMark` for a state that moves |
+| Something the person has to know now | `renderAlert`; `renderNote` for a quiet remark |
+| Nothing there yet | `renderEmpty`, with the first thing to do as its `action` |
+| It is loading, or how far it got | `renderSkeleton`, `renderProgress` |
+| More that is seldom needed | `renderCollapsible` |
+| One figure that matters | `renderFigure` |
+| Figures over time, by group, as shares of a whole | `renderTrendChart`, `renderColumnChart`, `renderShareBar` |
+| A question before something that cannot be undone | `await host.confirm({ title, body, confirmLabel, tone: "danger" })` |
+| It is done, and can be taken back | `host.showToast` |
+
+A page with `renderFigure` or a chart declares `"style_features": ["charts"]` under `ui` in the Manifest. Every other part here has its styles on every page.
+
+## How each is called
+
+```ts
+import { renderBadge, renderButton, renderCard, renderCheckbox, renderCollapsible, renderColumnChart, renderEmpty, renderField, renderFigure, renderGroup, renderInput, renderListToolbar, renderNote, renderNumberField, renderObjectRow, renderProgress, renderRadioGroup, renderSelect, renderShareBar, renderSkeleton, renderStatusMark, renderSwitch, renderTable, renderTabs, renderTextarea, renderToggleGroup, renderTrendChart } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export const samples: Record<string, string> = {
+  button: renderButton({ label: "Add", icon: "plus", variant: "secondary", size: "sm", attrs: { "data-act": "add" } }),
+  iconButton: renderButton({ label: "Remove", icon: "trash", iconOnly: true, variant: "ghost", size: "sm", attrs: { "data-act": "remove", title: "Remove" } }),
+  toggle: renderToggleGroup({ label: "Month", items: [{ value: "11", label: "November", current: true, attrs: { "data-month": "11" } }, { value: "12", label: "December", attrs: { "data-month": "12" } }] }),
+  tabs: renderTabs({ label: "Clients", tabs: [{ id: "open", label: "Open", selected: true }, { id: "won", label: "Won" }] }),
+  row: renderObjectRow({ name: "Train to Shanghai", hint: "10 November", icon: "file", state: { label: "No invoice", tone: "warning" }, action: renderButton({ label: "Add invoice", variant: "ghost", size: "sm" }) }),
+  table: renderTable({ head: ["Day", "What", "Amount"], rows: [["11-10", "Train", "553"], ["11-11", "Taxi", "38"]] }),
+  toolbar: renderListToolbar({ label: "Clients", search: renderInput({ type: "search", placeholder: "Search clients", attrs: { "data-search": "" } }), filters: renderToggleGroup({ label: "State", items: [{ value: "all", label: "All", current: true }, { value: "late", label: "Late" }] }) }),
+  group: renderGroup({ label: "Shanghai, 3 days", body: "<div>the rows</div>" }),
+  card: renderCard({ title: "This month", description: "9 entries", body: "<p>…</p>", footer: renderButton({ label: "Open", size: "sm" }) }),
+  field: renderField({ label: "Amount", hint: "In yuan", required: true, control: renderNumberField({ name: "amount", value: 38, min: 0, step: 0.01 }) }),
+  day: renderField({ label: "Day", control: renderInput({ name: "day", type: "date" }) }),
+  words: renderField({ label: "Note", control: renderTextarea({ name: "note", rows: 3 }) }),
+  select: renderField({ label: "Kind", control: renderSelect({ name: "kind", optionsHtml: `<option value="taxi">Taxi</option><option value="hotel">Hotel</option>` }) }),
+  radio: renderRadioGroup({ legend: "Paid in", name: "parts", items: [{ value: "3", label: "Three parts", checked: true }, { value: "1", label: "One" }] }),
+  checkbox: renderCheckbox({ name: "mine", label: "Only mine" }),
+  switch: renderSwitch({ name: "remind", label: "Remind me on the 25th", checked: true }),
+  badge: renderBadge({ label: "Late", tone: "warning" }),
+  status: renderStatusMark({ label: "Reading", state: "running" }),
+  note: renderNote({ text: "Taken from your November table." }),
+  empty: renderEmpty({ icon: "file", title: "No invoices yet", body: "Drop one here, or pick a file.", action: renderButton({ label: "Pick a file", size: "sm" }) }),
+  loading: renderSkeleton(),
+  progress: renderProgress({ value: 6, max: 9, label: "6 of 9 matched" }),
+  more: renderCollapsible({ summary: "How it was matched", body: "<p>…</p>" }),
+  figure: renderFigure({ value: "2,956", unit: "yuan", change: { direction: "up", label: "12% more than in October" } }),
+  columns: renderColumnChart({ caption: "By month", columns: [{ label: "Oct", value: 2640, valueLabel: "2,640" }, { label: "Nov", value: 2956, valueLabel: "2,956", current: true }] }),
+  trend: renderTrendChart({ caption: "Owed", series: [{ name: "Owed", values: [3, 5, 4], summary: "5 at most, 4 now" }], start: "1 Nov", end: "30 Nov" }),
+  shares: renderShareBar({ caption: "Where it went", total: "2,956", parts: [{ name: "Hotel", value: "1,280", share: 0.43, shareLabel: "43%" }, { name: "Other", value: "1,676", share: 0.57, shareLabel: "57%" }] }),
+};
+```
+

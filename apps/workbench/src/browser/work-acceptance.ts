@@ -515,7 +515,7 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
     read() {
       if (!request || loading || receivers.targets) return;
       loading = true;
-      void request<{ targets: NonNullable<ReceiversCache["targets"]> }>(host.route("/api/mainline/receive/targets"), { body: {} }).then(answer => {
+      void request<{ targets: NonNullable<ReceiversCache["targets"]> }>(host.route("/api/mainline/receive/targets"), { body: {}, readOnly: true }).then(answer => {
         receivers.targets = answer.targets;
         receivers.paint();
       }, error => request.toast?.(document.querySelector("[data-toast]") as never, error, undefined, { steps: { retry: receivers.read } }))

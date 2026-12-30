@@ -6,7 +6,8 @@ import type { AcceptanceDecideRequest, AcceptanceReadRequest, AcceptanceSetReque
 import { ACCEPTANCE_SCHEMA_SQL, openAcceptance } from "@molis-ai/molis-work-module-acceptance";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { MiniElement } from "./fixtures/mini-element.js";
-import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { pageRequest } from "./fixtures/page-request.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { browserBundle } from "./fixtures/workbench-browser-module.js";
 
 function acceptanceModule(globals: Record<string, unknown>) {
@@ -147,28 +148,33 @@ for (const readFails of [false, true]) test("an added requirement survives a los
   assert.deepEqual(view().requirements.map(item => item.statement), ["route", "map", readFails ? later : statement]);
 });
 
-test("putting a finished result elsewhere retries just its destination even after reopening the card", async () => {
-  const slot = new MiniElement("div"), body = new MiniElement("body");
+test("putting a finished result elsewhere retries just its destination even after reopening the card", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const slot = new MiniElement("div"), body = new MiniElement("body"), toast = new MiniElement("div");
   let pending = Promise.withResolvers<void>();
   body.dataset.projectId = "p";
-  body.append(slot);
+  toast.dataset.toast = "";
+  body.append(slot, toast);
   const document = Object.assign(new EventTarget(), { documentElement: {}, body, querySelector: (query: string) => body.querySelector(query), createElement: (tag: string) => new MiniElement(tag) });
   const { subject: object } = subject, sent: { place: string; request_id: string }[] = [];
   let event = { subject: object, id: "v1", event_id: "v1", title: "地铁路线", content: "北门集合", wing: "done" };
-  const failures: unknown[] = [];
   let reads = 0;
-  const molisWorkRequest = async (path: string, { body }: { body: typeof sent[number] }) => {
-    if (path.endsWith("/targets")) {
-      if (++reads === 1) throw new Error("offline");
-      return { targets: ["system.shelf", "todo", "notes"].map(place => ({ place, title: place, icon: "plus" })) };
-    }
-    assert.equal(path, "/api/mainline/receive");
-    sent.push(body);
-    if (sent.length <= 2) throw new Error("reply lost");
-    return pending.promise;
-  };
-  molisWorkRequest.toast = (_slot: unknown, error: unknown) => failures.push(error);
-  const { installEventCards } = acceptanceModule({ document, molisWorkRequest, location: { origin: "https://example.test" } });
+  const origin = "https://example.test";
+  const molisWorkRequest = pageRequest({
+    origin, token: () => "page", newKey: () => crypto.randomUUID(), readText: pageTextForPacks("zh", chinesePagePacks()),
+    async fetch(url, init) {
+      if (url === origin + "/api/mainline/receive/targets") {
+        if (++reads === 1) throw new Error("offline");
+        return Response.json({ targets: ["system.shelf", "todo", "notes"].map(place => ({ place, title: place, icon: "plus" })) });
+      }
+      assert.equal(url, origin + "/api/mainline/receive");
+      sent.push(JSON.parse(String(init.body)));
+      if (sent.length <= 2) throw new Error("reply lost");
+      await pending.promise;
+      return Response.json({});
+    },
+  }, document.createElement, { documentElement: { dataset: {} }, addEventListener: (type, run) => body.addEventListener(type, event => run({ target: event.target })) });
+  const { installEventCards } = acceptanceModule({ document, molisWorkRequest, location: { origin } });
   const cards = installEventCards({ route: (path: string) => path }, {
     keyOf: () => "trip", event: () => event, facts: () => "", parts: () => ({ owner: "", state: "", glyph: "done" }), press: () => event,
     decisions: () => ({ html: "" }), rows: () => ({ html: "" }), acceptance: () => ({ update() {}, destroy() {} }),
@@ -183,10 +189,17 @@ test("putting a finished result elsewhere retries just its destination even afte
   const first = mount();
   await settled();
   assert.ok(slot.querySelector("[data-event-receive]"), "the Shelf remains available during an outage");
-  first.update();
+  const again = toast.querySelector('[data-molis-failure-step="retry"]');
+  assert.ok(again, "the offline list can be retried directly from its toast");
+  again.click();
   await settled();
-  await send("todo");
-  await send("notes");
+  assert.equal(sent.length, 0);
+  for (const place of ["todo", "notes"]) {
+    await send(place);
+    assert.ok(toast.classList.contains("is-visible"));
+    assert.equal(toast.querySelector("button"), null, "a lost write receipt is not a read retry");
+    t.mock.timers.runAll();
+  }
   first.destroy();
   const second = mount();
   await send("todo");
@@ -209,7 +222,6 @@ test("putting a finished result elsewhere retries just its destination even afte
   }
   assert.equal(sent.length, 3);
   assert.equal(reads, 2);
-  assert.equal(failures.length, 3, "the list outage and both lost receipts were reported");
   page.destroy();
   pending = Promise.withResolvers<void>();
   event = { ...event, id: "v2", event_id: "v2" };

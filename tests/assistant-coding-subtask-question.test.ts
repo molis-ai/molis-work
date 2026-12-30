@@ -161,10 +161,12 @@ for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as
     const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
     await adapter.inputs!.send(original.binding.run, { text: "UNRELATED_QUEUE_93", key: "send.unrelated-93", mode: "after-run" });
     const resume = { kind: "resume-answer" as const, request_id: "sai-coding-resume-answer", pending_id: question.pending_id, pending_revision: question.pending_revision! };
-    const competing = await Promise.all([resume, { ...resume, request_id: "sai-coding-resume-answer-other" }].map(one => call<AgentSubagentRequestResult>(task, act(one))));
-    assert.ok(competing.some(one => one.state === "applied"), JSON.stringify(competing));
-    assert.ok(competing.every(one => one.state !== "unknown"), JSON.stringify(competing));
-    const went = competing[0]!.state === "applied" ? resume.request_id : "sai-coding-resume-answer-other";
+    const competing = await Promise.all([resume, { ...resume, request_id: "sai-coding-resume-answer-other" }].map(one => f.call<AgentSubagentRequestResult & { recovery?: string }>(project, "/api/assistant" + task, act(one))));
+    const goes = competing.map(one => one.status === 200 && one.body.state === "applied");
+    assert.ok(goes.includes(true), JSON.stringify(competing));
+    // The other one is refused, or was on its way already and has to be checked. Neither says it went on.
+    assert.ok(competing.every((one, at) => goes[at] || one.status === 200 && one.body.state === "not-applied" || one.status === 409 && one.body.recovery === "check_result"), JSON.stringify(competing));
+    const went = goes[0] ? resume.request_id : "sai-coding-resume-answer-other";
     assert.equal((await call<AgentSubagentRequestResult>(task, act({ ...resume, request_id: went }))).state, "applied", "the one that went on says so again");
   }
   const after = await until(async () => { const view = await call<AssistantWorkView>(workPath); return view.work.state === "completed" ? view : undefined; }, "Coding original question resumes");

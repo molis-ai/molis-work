@@ -414,12 +414,12 @@ async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjec
  * them is asked where it waits: the approval queue, or the conversation itself. What is told of a part of a plugin's conversation stands until it is
  * taken down (`notifications/person-notices.ts`).
  */
-export async function assistantNotifications(ports: AssistantHttpPorts, surface: string | null): Promise<PersonNotifications> {
+export async function assistantNotifications(ports: AssistantHttpPorts): Promise<PersonNotifications> {
   const { service, store } = assistantServiceFor(ports);
   await service.list();
   await service.sdkSubtasks.noticeResults();
   await service.notices.settleHandledNotices().catch(error => { hostLog.warn("assistant", "handled_notices_settlement_failed", error); return 0; });
-  return personNotifications(ports.homeDirectory, surface, ({ content: { place }, work_id }) => {
+  return personNotifications(ports.homeDirectory, ({ content: { place }, work_id }) => {
     if (place !== undefined) { const asks = ports.agentHost.reviews.awaitedAt(place); return asks.length ? { asks } : undefined; }
     if (work_id === undefined) return {};
     const work = whenThere(() => store.get(WEB_ACTOR, work_id));

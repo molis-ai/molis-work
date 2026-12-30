@@ -10,7 +10,7 @@ import { isRuntimeContextMcpTool, RUNTIME_MCP_TOOLS, type McpToolCallContext } f
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { changeMcpClientCredential, createHostPermissions, hostEnabledPlugins, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host/testing";
-import { onAttentionChange } from "@molis-ai/molis-work-service-attention";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { assertMcpActionAuthority, clientSubjectKey, personalConfirmationNeeded, resolveMcpActionContext, settingsPerson } from "../apps/local-host/dist/mcp-action-client.js";
@@ -345,7 +345,7 @@ test("S-mcp-personal-binding the twenty-first waiting client displaces the oldes
   assert.equal(requests.take(clients[0]!), null);
   await new Promise<void>(resolve => setImmediate(resolve));
   let changes = 0;
-  const stop = onAttentionChange(null, () => { changes++; });
+  const stop = onAttentionChangeOf(() => { changes++; });
   t.after(stop);
   t.mock.timers.tick(REQUEST_TTL_MS);
   await new Promise<void>(resolve => setImmediate(resolve));

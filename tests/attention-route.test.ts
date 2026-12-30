@@ -14,7 +14,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEMO_PROJECT_ID, handleAttentionHttp, runningPluginPlatform, serveShellEvents, pluginPagesFor, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources } from "@molis-ai/molis-work-app-local-host/testing";
-import { attentionChanged, onAttentionChange } from "@molis-ai/molis-work-service-attention";
+import { attentionChanged, onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { CODING_RUN_UPDATED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
@@ -51,13 +51,13 @@ test("W4-10-01 the Home page's attention read answers background tasks and notic
   assert.equal(attention.board_cursor, null, "the Home page has no board");
 });
 
-test("W4-10-01 a project page's attention read carries the board cursor the Goal board reads, and the surface's notices", async t => {
+test("W4-10-01 a project page's attention read carries the board cursor the Goal board reads, and the person's notices", async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("Attention");
   const base = `/projects/${encodeURIComponent(project.project_id)}`;
   // Wait for the first Goals action's catch-up before comparing two successive reads of a stable cursor.
   await home.web.get(`${base}/api/board`);
-  const attention = await home.web.get<Attention>(`${base}/api/attention?surface=${builtinPluginUuid("todo")}`);
+  const attention = await home.web.get<Attention>(`${base}/api/attention`);
   const { observed_event_cursor } = await home.web.get<{ observed_event_cursor: number }>(`${base}/api/board/cursor`);
   assert.equal(attention.board_cursor, observed_event_cursor, "the cursor is the board's own");
   assert.equal(attention.background_tasks, null, "a project page has no cross-project list: its tasks come with its line");
@@ -116,7 +116,7 @@ test("W4-10-01 QA-022 a project page's attention read tells of the plugin delive
   const { events: deliveries } = (await home.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, "920e5488-c8d1-41dc-a336-5bcfd3581a69")))!;
   await deliveries.resume(project.project_id);
   await deliveries.drain();
-  const attention = await home.web.get<Attention>(`${base}/api/attention?surface=${builtinPluginUuid("todo")}`);
+  const attention = await home.web.get<Attention>(`${base}/api/attention`);
   const { pending } = await home.web.get<{ pending: PluginEventRecoveryView[] }>(`${base}/api/plugins/runtime/events`);
   assert.deepEqual(pending.map(view => [view.cursor.subscriber_plugin_id, view.cursor.state]), [["920e5488-c8d1-41dc-a336-5bcfd3581a69", "quarantined"]]);
   const told = attention.notifications!.items;
@@ -154,10 +154,10 @@ async function serveAttention(t: TestContext, sources: AttentionSources) {
 // QA-022: each part keeps to its own reader. One that throws, or whose answer is refused, is null; the other three stay exact.
 test("W4-10-01 QA-022 a reader that fails nulls only its own part of the attention read", async t => {
   const tasks: HomeBackgroundTasksReadResult = { tasks: [], issues: [{ project_id: "project-a", source: null, code: "actions.execution_failed" }] };
-  const told = (surface: string | null) => ({ items: [], put_off: [], paused: { rule_id: String(surface), until: "2026-12-24T00:00:00.000Z" } });
+  const told = { items: [], put_off: [], paused: { rule_id: "pause", until: "2026-12-24T00:00:00.000Z" } };
   const table = { tasks: [{ id: "task-1" }], issues: [] }, line = { events: [{ id: "event-1" }], table, issues: [] };
   let lineReads = 0;
-  const exact: Attention = { background_tasks: tasks, notifications: told(builtinPluginUuid("todo")), board_cursor: 41, line, tasks: table };
+  const exact: Attention = { background_tasks: tasks, notifications: told, board_cursor: 41, line, tasks: table };
   const failing = { current: null as keyof Attention | null, rejects: false };
   const fail = (part: keyof Attention) => failing.current === part && (failing.rejects ? "rejects" : "throws");
   const answer = <T>(part: keyof Attention, value: T): T | Promise<T> => {
@@ -168,27 +168,26 @@ test("W4-10-01 QA-022 a reader that fails nulls only its own part of the attenti
   // A reader that throws does so before it hands back a promise; one that rejects hands back a promise that fails.
   const read = await serveAttention(t, {
     backgroundTasks: () => answer("background_tasks", tasks),
-    notifications: surface => Promise.resolve(answer("notifications", told(surface))),
+    notifications: () => Promise.resolve(answer("notifications", told)),
     boardCursor: () => answer("board_cursor", 41) as number,
     mainline: { line: () => { lineReads++; return Promise.resolve(answer("line", line)); } },
   });
-  assert.deepEqual(await read(`/api/attention?surface=${builtinPluginUuid("todo")}`), exact);
+  assert.deepEqual(await read(), exact);
   // N42: the task panel's table is the one the line was placed with; one read of the line answers both.
   assert.equal(lineReads, 1, "the line is read once for the line and the task panel");
-  assert.deepEqual((await read()).notifications, told(null), "no surface asked about is none in front");
   const logs: HostLogEntry[] = [];
   t.after(captureHostLog(logs));
   for (const part of (Object.keys(exact) as Array<keyof Attention>).filter(name => name !== "tasks")) {
     for (const rejects of part === "board_cursor" ? [false] : [false, true]) {
       failing.current = part; failing.rejects = rejects;
       // The task table comes with the line: an unreadable line leaves the panel with what it last showed, too.
-      assert.deepEqual(await read(`/api/attention?surface=${builtinPluginUuid("todo")}`), { ...exact, [part]: null, ...(part === "line" ? { tasks: null } : {}) }, `${part} ${rejects ? "rejected" : "threw"}: only it is null`);
+      assert.deepEqual(await read(), { ...exact, [part]: null, ...(part === "line" ? { tasks: null } : {}) }, `${part} ${rejects ? "rejected" : "threw"}: only it is null`);
     }
   }
   const partLogs = logs.filter(entry => entry.area === "attention" && entry.event === "part_failed");
   assert.deepEqual(partLogs.map(entry => entry.fields?.part).sort(), ["background_tasks", "board_cursor", "line", "notifications"], "each failing attention reader logs once until it recovers");
   failing.current = null;
-  assert.deepEqual(await read(`/api/attention?surface=${builtinPluginUuid("todo")}`), exact, "a reader that answers again is read again");
+  assert.deepEqual(await read(), exact, "a reader that answers again is read again");
 });
 
 test("W4-10-01 QA-022 where a page has no plugins, no board or no line, those parts answer none, not a failure", async t => {
@@ -208,7 +207,7 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
     listening++;
     let seq = 0;
     const send = () => listener({ seq: ++seq, kind: "attention", partition_id: project }, () => true, "fixture:" + seq);
-    const off = onAttentionChange(project, send); send();
+    const off = onAttentionChangeOf(changed => { if (project === null || changed === null || changed === project) send(); }); send();
     return () => { off(); listening--; };
   } });
   const page = await serveAttentionStream(t, counted(projectA));
@@ -252,7 +251,7 @@ test("WLN-27 a plugin library transaction says changed only when it changed a ro
   const library = openPartitionPluginDatabase(scope, root, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
   t.after(() => { library.close(); });
   let heard = 0;
-  const stop = onAttentionChange(DEMO_PROJECT_ID, () => { heard++; });
+  const stop = onAttentionChangeOf(changed => { if (changed === null || changed === DEMO_PROJECT_ID) heard++; });
   t.after(stop);
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   await library.client.transaction(tx => tx.run("UPDATE schedule_tasks SET title=title WHERE task_id=?", ["no-such-task"]));

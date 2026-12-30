@@ -77,7 +77,6 @@ export function createLocalWebComposition(
   registerOnboardingStagingCleanup(home, periodicTasks);
   return {
     PAGE_CSP, accountRegistration, appearance, withCatalog, workbenchRenderer, desktopRenderer: platform.desktopRenderer, installationDiagnostics: diagnostics,
-    desktopRuntimeAvailability: platform.cliAvailability,
     projectSettings, servePtyClient, serveWorkbenchAsset, handleArtifactNativePluginHttp, projectPagesHttp, handleOnboarding,
     /** Ends undo receipts from local control clients when this Web server closes. */
     contextualUndoLifetime: new AbortController(),

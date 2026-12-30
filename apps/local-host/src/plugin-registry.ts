@@ -61,10 +61,6 @@ export function builtinPluginByManifestId(pluginId: string): ProjectRuntimeDecla
 /** All build-owned UUIDs, independent of partition membership. */
 export const BUILTIN_PLUGIN_IDS: readonly ProjectPluginId[] = PREINSTALLED_LIST.map(entry => entry.manifest.plugin_uuid);
 
-export function projectRuntimeDeclarations(): readonly ProjectRuntimeDeclaration[] {
-  return PREINSTALLED_LIST;
-}
-
 /** The Projects registry reads membership and companion relationships from Manifest UUIDs. */
 export type ProjectPluginDeclaration = { manifest: Pick<PluginManifest, "plugin_uuid" | "ports" | "dependencies"> };
 

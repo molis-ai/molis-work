@@ -10,7 +10,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type MemoryCardAccess, MEMORY_CONSUMERS, MEMORY_EVERYWHERE, type MemoryConsumer, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { formationAllowed, MEMORY_ALWAYS, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryInputIdentity, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
+import { formationAllowed, MEMORY_ALWAYS, MEMORY_LAYER, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryInputIdentity, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
 import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
 import { memorySceneTaxonomy, pluginMemoryScene } from "./memory-plugin-scene.js";
@@ -71,13 +71,13 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
       kinds: { values: KINDS.map(id => ({ id, label: id })) },
       lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },
         { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
-      extra: [MEMORY_MAY_CHANGE, MEMORY_ALWAYS],
+      extra: [MEMORY_MAY_CHANGE, MEMORY_ALWAYS, MEMORY_LAYER],
     },
     // The runtime takes the narrower of the two, and gives a whole round no more than this one.
     budgets: UNBOUNDED,
     matrix: { default: { actions: ["read", "write"], formation: [] },
       rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
-        actions: ACTIONS, formation: extractor ? ["run-end" as const] : [],
+        actions: ACTIONS, formation: extractor ? ["run-end" as const, "app-scheduled" as const] : [],
         read: { modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
         write: { approval: "person-or-policy" as const, classes: { scenes } },
         budgets: UNBOUNDED,

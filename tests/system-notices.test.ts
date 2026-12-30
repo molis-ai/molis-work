@@ -48,20 +48,24 @@ test("the Host answers from the person's own notifications, and gives each banne
   assert.deepEqual([next.badge, next.banners, next.again_ms], [1, [], undefined], "a window took it");
 });
 
-test("what a quiet time holds back on the page in front is said to that page, since the system does not know which page it is", async t => {
-  const { home } = await openTestHome(t), marks = (surface: string | null) => personNotifications(home, surface, () => undefined).items.map(({ banner, held }) => ({ banner, held: held === true }));
+test("a quiet time on some pages is told with those pages, since the Host does not know which one is in front; one on every page holds the banner back", async t => {
+  const { home } = await openTestHome(t), marks = () => personNotifications(home, () => undefined).items.map(({ banner, held, quiet_on }) => ({ banner, held, quiet_on }));
+  const quiet = { except: [], enabled: true, created_at: new Date().toISOString() };
   withPersonNotices(home, true, notices => {
     notices.all.choose({ owner_id: "system.platform", channel_id: "stuck" }, "strong");
-    notices.all.saveQuietRule({ rule_id: "writing", kind: "places", surfaces: ["pages"], except: [], enabled: true, created_at: new Date().toISOString() });
     notices.raise("stuck", null, { text: { literal: "Not sent" } }, "one");
   });
-  assert.deepEqual([marks("pages"), marks("home"), marks(null)], [[{ banner: false, held: true }], [{ banner: true, held: false }], [{ banner: true, held: false }]]);
+  assert.deepEqual(marks(), [{ banner: true, held: undefined, quiet_on: undefined }]);
+  withPersonNotices(home, false, ({ all }) => all.saveQuietRule({ ...quiet, rule_id: "writing", kind: "places", surfaces: ["pages"] }));
+  assert.deepEqual(marks(), [{ banner: true, held: undefined, quiet_on: ["pages"] }]);
+  withPersonNotices(home, false, ({ all }) => all.saveQuietRule({ ...quiet, rule_id: "pause", kind: "pause" }));
+  assert.deepEqual(marks(), [{ banner: false, held: true, quiet_on: undefined }]);
 });
 
 test("a notification names the project it was said in, and the person's own space has no name", async t => {
   const home = await openTestHome(t), river = await home.createProject("河岸放映会");
   withPersonNotices(home.home, true, notices => { for (const [space, key] of [[river.project_id, "one"], [PERSONAL_SPACE_PROJECT_ID, "two"], [null, "three"]] as const) notices.raise("stuck", space, { text: { literal: key } }, key); });
-  const items = personNotifications(home.home, null, () => undefined).items;
+  const items = personNotifications(home.home, () => undefined).items;
   assert.deepEqual(Object.fromEntries(items.map(one => [(one.text as { literal: string }).literal, one.space])), { one: "河岸放映会", two: undefined, three: undefined });
   assert.deepEqual([noticePlace(items.find(one => one.space)!), noticePlace(items.find(one => one.space)!, river.project_id)], [`河岸放映会 · ${noticeFrom(items[0]!)}`, noticeFrom(items[0]!)], "on its own project's page it goes without");
 });

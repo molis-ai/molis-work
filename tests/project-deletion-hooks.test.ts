@@ -359,7 +359,7 @@ test("deleting a project clears the names given there by the person's habits and
     t.after(() => releaseHeldHomeSqlite(home));
     const ledger = openMemoryLedger({ homeDirectory: home }), at = new Date().toISOString();
     try {
-      for (const project_id of [gone, kept]) ledger.noteName("test-user", { name: `名字-${project_id}`, at, project_id, kind: "sheet", id: "1" }, ["habit"]);
+      for (const project_id of [gone, kept]) ledger.noteName("test-user", { name: `名字-${project_id}`, at, by: null, project_id, kind: "sheet", id: "1" }, ["habit"]);
       const named = () => [gone, kept].map(project => ledger.namesBy("test-user", "habit", "", project).length);
       assert.deepEqual(named(), [1, 1]);
       const { deletion: receipt } = await catalog.deleteProject(deletion(gone));

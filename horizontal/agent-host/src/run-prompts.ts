@@ -9,7 +9,7 @@ import { skillChoiceRow } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { fencedByDigest } from "./rounds/going-on.js";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
-import { GATEWAY_FEEDBACK, GATEWAY_PROMPTS, TOOL_PROMPTS, WAIT_QUERY, WAIT_FILE } from "./gateway-prompts.js";
+import { GATEWAY_FEEDBACK, GATEWAY_PROMPTS, TOOL_PROMPTS, WAIT_QUERY, WAIT_FILE, WAIT_SESSION } from "./gateway-prompts.js";
 import type { AgentRoleExecution } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { CharacterRoleContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import { isDeepStrictEqual } from "node:util";
@@ -367,7 +367,7 @@ export const CONVERSATION_ASIDE = definePlatformPrompt({
 
 export const RUN_PROMPTS = [
   ...GATEWAY_PROMPTS, ...Object.values(GATEWAY_FEEDBACK),
-  ...Object.values(TOOL_PROMPTS), ...Object.values(WAIT_QUERY), ...Object.values(WAIT_FILE),
+  ...Object.values(TOOL_PROMPTS), ...Object.values(WAIT_QUERY), ...Object.values(WAIT_FILE), ...Object.values(WAIT_SESSION),
   SUPPLEMENT_READER, SUPPLEMENT_FILES, CONVERSATION_ASIDE,
   SKILL_BINDINGS,
   REASK_QUESTION, PARKED_ANSWER,

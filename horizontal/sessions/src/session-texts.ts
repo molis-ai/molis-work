@@ -63,6 +63,14 @@ export class SessionTexts {
     }, request, caller);
   }
 
+  /** A session as a source to name: what the list says of it, for whoever may read the project's sessions, and nothing that was said in it. */
+  async projectSubject(request: SubjectContextRequest, caller: SessionsCaller): Promise<ActionSubjectContext> {
+    const { session, tool } = await precheckHistoryRead({ session_key: request.subject_id }, caller, false, this.store, this.ports);
+    const entry = buildSearchEntry(session, tool);
+    return subjectContextPage({ subject: { kind: EXTERNAL_SESSION_SUBJECT_KIND, id: session.session_key }, revision: entry.revision, title: redactSecrets(entry.title),
+      content: `Tool: ${tool.display_name}\nLast activity: ${session.last_activity_at}`, ...(entry.open ? { open: entry.open } : {}) }, request, caller);
+  }
+
   /** Withdrawing any source, or the project's permission, ends a search under way; what it found by then is asked for again before it is told. */
   async search(input: ExternalSessionTextSearchInput, asked: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
     const person = isPersonalCaller(asked), op = this.active.track({ entry_id: null, location_key: null, project_id: person ? null : asked.project_id }, asked.signal), caller = { ...asked, signal: op.signal };

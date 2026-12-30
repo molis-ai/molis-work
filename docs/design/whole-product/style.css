@@ -745,6 +745,26 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 @container (max-width:600px){.b4h{font-size:24px;margin:26px 0 26px}:lang(ja) .b4h{font-size:22px}.b4a>p[data-b4p],.b4big,.b4w{font-size:18.5px}.b4p{padding:16px 16px 12px}.b4 .say{font-size:17px}.b4id{width:64px}.b4i{gap:10px}.b4ao{padding-left:10px}.b4mb{flex-wrap:wrap;gap:2px 10px}.b4mb .low{flex-basis:100%;padding-left:24px}.b4rd{display:flex;flex-wrap:wrap;gap:4px 18px}.b4is.b4t2 .b4id{width:78px}.b4st>span[role=status]{flex:1 1 0}.b4st .sp{flex-basis:100%;height:0}.b4st{padding:12px 12px 10px 16px}.b4c.add span{display:none}.b4w{flex-wrap:wrap}.b4go>.low{margin-left:0}}
 .phone .b4 :is(.b4c,.b4i,.b4mb,.bt:not([data-demo])){min-height:44px}.phone .b4c{min-width:44px;padding:0 8px;justify-content:center}.phone .b4l{gap:0 2px;margin-left:-8px}.phone .b4lk::after{inset:-13px -8px}.phone .b4a .src button::after{inset:-15px -16px}.phone .b4 .tok::after{inset:-12px -2px}.phone .b4 .sw::before{inset:-12px -6px}.phone .b4fc textarea{min-height:44px;padding:11px 14px}
 @media (prefers-reduced-motion:reduce){.b4f,.b4f.on,.b4c svg.i{transition:none}}.still .b4f,.still .b4f.on{transition:none}
+
+/* ==== 115-12 外部会话持续跟进 ==== 列表一行一段：有新内容的字才是深的；设置在原处展开，没有弹窗 */
+.ct>.sc.fw>:is(.fwls,.fwts){max-width:calc(var(--mw,680px) + 20px)}
+.fwls,.fwts{margin:0 -10px;width:calc(100% + 20px)}
+.fwr{display:flex;align-items:center;gap:12px;width:100%;min-height:44px;padding:8px 10px;border-radius:10px;text-align:left;color:var(--soft)}.fwr:hover{background:var(--mist)}.fwr .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fwr.fresh{color:var(--ink)}.fwr.fresh .nm{font-weight:560}
+.fwi{width:20px;height:20px;flex:none;display:grid;place-items:center}.fwm{display:grid;place-items:center;border-radius:6px;background:var(--hov2);color:var(--soft);font-size:10.5px;font-weight:650;line-height:1}
+.fwn{flex:none;font-size:12.5px;font-weight:560;color:var(--accent)}.fwa{flex:none;min-width:64px;display:inline-flex;align-items:center;justify-content:flex-end;gap:7px;font-size:12.5px;color:var(--low)}.fwa .st{width:12px;height:12px}.fwa .st::before{width:11px;height:11px;border-width:1.5px}
+.fw .b4l{margin-top:2px}.fwst{font-size:13.5px;padding-left:10px}.fw .h2{margin-top:26px}
+.fwo{margin-top:18px;padding:22px 24px 20px;border-radius:16px;background:var(--mist)}.fwo .fwq{font-size:19px;font-weight:620;letter-spacing:-.012em;line-height:1.5;margin:0 0 4px;text-wrap:balance}.fwo>p.low{margin:0 0 8px;line-height:1.7}.fwo>.fx{margin-top:14px}
+.fwp{background:var(--mist);border-radius:16px;padding:6px 20px 14px;margin:6px 0 4px}.fwp>p{margin:10px 0 0;line-height:1.7}
+.fwk{display:flex;align-items:center;gap:18px;padding:12px 0}.fwk+.fwk{border-top:1px solid var(--rule)}.fwk>div{flex:1;min-width:0;display:grid;gap:2px}.fwk .b{font-size:14px;font-weight:560}.fwk .low{line-height:1.6;text-wrap:pretty}.fwo .fwk{border-top:1px solid var(--rule);margin-top:14px;padding-bottom:2px}
+.fwg{margin-top:10px}.fwstop{color:var(--accent)}
+.fwwt{margin:4px 0 0;line-height:1.7;text-wrap:pretty}
+.fwkvs{margin-top:12px;display:grid;gap:7px}.fwkv{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;line-height:1.6;overflow-wrap:anywhere}.fwkv>.low{font-size:13px;line-height:1.75}.fwfoot{margin:12px 0 0;line-height:1.65;text-wrap:pretty}.card .s6cmd{margin-bottom:0}
+.fwt{display:flex;align-items:center;gap:12px;width:100%;min-height:46px;padding:6px 10px;border-radius:10px;text-align:left}.fwt .nm{min-width:0;font-weight:530}.fwt .nm.low{font-weight:450;padding-left:32px}.fwt .r{margin-left:auto;display:flex;align-items:center;gap:16px}.fwx:hover{background:var(--mist)}.fwx>svg.i{width:12px;height:12px;margin-left:auto;margin-right:12px;color:var(--low);transition:transform .22s var(--ease)}.fwx[aria-expanded=true]>svg.i{transform:rotate(180deg)}
+.fwgone{display:flex;flex-wrap:wrap;gap:8px 20px;padding:4px 10px 12px 42px;font-size:13.5px;color:var(--soft)}.fwgone>span{display:inline-flex;align-items:center;gap:7px}.fwwhy{padding:0 48px 14px 42px;font-size:14px;line-height:1.7;text-wrap:pretty}.fwwhy p{margin:0}.fwwhy p+p{margin-top:2px}.fwmore2{margin:12px 10px 0;line-height:1.7;text-wrap:pretty}
+.s6t .tp .st{width:14px;height:14px}.who.w6{--c:light-dark(#cd6547,#f08f72)}.mk.w6{--c:light-dark(#cd6547,#f08f72)}
+.mid .ln.run .by:has(+.r){display:none}
+.phone .fw .b4l{width:calc(100% + 8px)}.phone .fwr{gap:10px;min-height:48px}.phone .fwa{min-width:0}.phone .fwo{padding:18px 18px 16px}.phone .fwkv{grid-template-columns:56px minmax(0,1fr)}.phone .fwt{min-height:48px}.phone .fwwhy{padding-right:10px}
+@media (prefers-reduced-motion:reduce){.fwx>svg.i{transition:none}}.still .fwx>svg.i{transition:none}
 /* 121-4 插件的东西在别处：收着是一条浅底，展开是画幅。靠底色、圆角和 8px 的间隔分开，不画线；缝窄了也像线，所以不收窄。按钮靠底色浮出来，不描边 */
 .kc{display:grid;gap:8px;margin:12px 0 4px;container-type:inline-size}.kcs{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:12.5px;line-height:1.5;font-weight:400;color:var(--low)}
 .kcr{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) auto;column-gap:18px;align-items:center;min-height:56px;padding:10px 12px 10px 18px;border-radius:13px;background:var(--mist);outline:none;transition:background-color .16s}.kcr:not(.open,.ask,.gone,.more):hover{background:var(--hov)}

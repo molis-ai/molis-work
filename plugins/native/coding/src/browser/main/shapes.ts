@@ -256,8 +256,13 @@ export interface Checkpoint {
 export interface QueuedRound {
   readonly wait_id: string;
   readonly note?: string;
-  readonly waiting_for?: "reply" | "command" | "run" | "subtasks";
+  readonly waiting_for?: "reply" | "command" | "run" | "subtasks" | "tool";
   readonly after_title: string;
+  /** What the round said it waits for. */
+  readonly reason?: string;
+  /** The session of another tool it waits for, and when that was last looked at. */
+  readonly session?: { readonly surface: string; readonly id: string };
+  readonly looked_at?: string;
 }
 
 /** A session's start as the person left it: what the composer is set to. */

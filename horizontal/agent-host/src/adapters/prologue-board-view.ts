@@ -2,14 +2,14 @@ import { isDeepStrictEqual } from "node:util";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentRoleExecution } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { AGENT_TOOLS } from "../tool-catalog.js";
-import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardHolder, AgentBoardTask, AgentBoardTaskState, AgentConversationBoardView, AgentFollowedNews, AgentFollowedSession } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedState } from "./prologue-followed-cell.js";
-import { followedSessionsPort } from "./prologue-followed-sessions.js";
+import { followedSessionsPort, type ToldSessions } from "./prologue-followed-sessions.js";
 import { boardGoal, wholeGoal, type GoalScope } from "./prologue-goal.js";
 import { addedByPerson, boardOrder, handedOver, hasPartOut, isJobStep, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-board-nodes.js";
-import { followedJobOf } from "./prologue-work-graphs.js";
+import { awaitedSessionOf, followedJobOf } from "./prologue-work-graphs.js";
 import { stepWorkReader } from "./prologue-step-work.js";
 import { isPartStep } from "../dispatch/parts.js";
 import { planOfCell, readAsItStands, type SessionIndexStore } from "./prologue-session-index.js";
@@ -62,13 +62,14 @@ export const subtaskTitle = (child: { readonly key: string }) => child.key.slice
 
 /** The board as a person reads it: only what the board says, with each holder placed relative to this conversation. */
 export function conversationBoardView(runtime: Runtime, board: Board, session: string, others: ReadonlyMap<string, { readonly plugin?: string; readonly own: boolean; readonly part?: boolean }>,
-  sessionOf: (board: string) => string | undefined, unconfirmed?: WeakSet<import("@prologue/sdk").SubagentHandle>, writes: ReadonlyMap<string, "unknown" | "said"> = new Map()): AgentConversationBoardView {
+  sessionOf: (board: string) => string | undefined, unconfirmed?: WeakSet<import("@prologue/sdk").SubagentHandle>, writes: ReadonlyMap<string, "unknown" | "said"> = new Map(), told: ToldSessions = new Map()): AgentConversationBoardView {
   const subtasks = runtime.subagents.list();
   const holderOf = (node: Node): AgentBoardHolder | undefined => {
     const who = node.assignee;
     if (!who) return undefined;
-    const followed = followedOf(node);
-    if (followed) return { kind: "external", ...followed, open: { surface: EXTERNAL_SESSION_SURFACE, id: followed.session_key } };
+    // A step that waits for one is that session's to go on with, as far as the person sees.
+    const awaited = awaitedSessionOf(runtime, board.ref.id, node), followed = followedOf(node) ?? (awaited === undefined ? undefined : told.get(awaited));
+    if (followed) return { kind: "external", ...followed, ...told.get(followed.session_key), open: { surface: EXTERNAL_SESSION_SURFACE, id: followed.session_key } };
     if (who.kind === "human") return { kind: "person", actor_id: who.id };
     if (who.kind === "character") return { kind: "role", character_id: who.id };
     const other = others.get(who.id);
@@ -142,8 +143,9 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
  * with the board as it is now and then on every change to it; a board that cannot be read is reported to `failed`, not shown empty.
  */
 export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore,
-  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "viewChanges" | "settledRuns">) {
+  state?: Pick<import("./prologue-node-kit.js").RoundState, "unconfirmedQueues" | "viewChanges" | "settledRuns" | "toldSessions">) {
   // Whose another session holding a task is: kept once read from the index, it never changes. A failed read is tried again.
+  const told = state?.toldSessions ?? new Map<string, AgentFollowedSession & AgentFollowedNews>(), watchers = new Set<() => void>();
   const known = new Map<string, { plugin?: string; conversation: string; handed_on?: string }>();
   const read = async (session: string): Promise<AgentConversationBoardView> => {
     const board = await boards.read(session), conversation = (await index.read(session))?.conversation ?? session;
@@ -160,7 +162,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation, part: handed_on === board.ref.id });
     }
     const done_when = await boardGoal(await objectiveOf(session), board, session, index);
-    const view = conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues, await writesOf(board));
+    const view = conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; }, state?.unconfirmedQueues, await writesOf(board), told);
     return done_when ? { ...view, done_when } : view;
   };
   const objectiveOf = async (id: string) => { const saved = await index.read(id); return saved && readAsItStands(async () => (await runtime.sessions.open(saved.ref).catch(() => undefined))?.objective()); };
@@ -175,7 +177,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
   return {
     read,
     work: stepWorkReader({ runtime, index, boards }),
-    followed: followedSessionsPort(runtime, boards, index),
+    followed: followedSessionsPort(runtime, boards, index, told, () => { for (const next of [...watchers]) next(); }),
     // A spawned run belongs to the SDK. Its open questions and approvals survive
     // normal shutdown in the pending ledger, outside the Host's own run store.
     subtaskAsking(session: string, run: string) {
@@ -189,7 +191,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const next = () => { reading = reading.then(async () => {
         if (stopped) return;
         const view = await read(session);
-        const key = JSON.stringify([view.version, view.tasks.map(task => [task.state, !!task.job]), view.done_when]);
+        const key = JSON.stringify([view.version, view.tasks.map(task => [task.state, !!task.job, task.holder?.kind === "external" && [task.holder.session_key, task.holder.tool, task.holder.new_count]]), view.done_when]);
         if (!stopped && key !== sent) { sent = key; listener(view); }
       }).catch(error => { sent = undefined; if (!stopped) failed(error); }); };
       const stop = boards.watch(target => { if (target.kind === "conversation" && target.id === session) next(); });
@@ -198,6 +200,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
         if (event.type === "admission") changed(event.handle.parentSession.id);
       });
       // A line is known to follow a background job once its wait is armed, which comes after the line itself and changes nothing on the board.
+      watchers.add(next);
       const offWaits = runtime.waits.subscribe(event => {
         if (event.type !== "armed" || event.wait.scope.kind !== "board-step") return;
         const owner = boards.owner(event.wait.scope.board);
@@ -207,7 +210,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       // What the person says of a write changes nothing on the board.
       state?.settledRuns.any.add(next);
       next();
-      return () => { stopped = true; state?.viewChanges.delete(changed); state?.settledRuns.any.delete(next); offWaits(); off(); stop(); };
+      return () => { stopped = true; watchers.delete(next); state?.viewChanges.delete(changed); state?.settledRuns.any.delete(next); offWaits(); off(); stop(); };
     },
   };
 }

@@ -29,8 +29,8 @@ export type AgentBoardTaskState = "queued" | "running" | "waiting" | "held" | "c
 /**
  * Who holds a task. A session is this conversation's own (`self`), one of its subtasks (`subtask`), or another conversation it
  * was handed to (`conversation`, with that conversation's plugin, so a page can say which Agent has it). A role holds a task no
- * session has taken up yet; a person holds one they took on themselves. `external` is a session of another tool the person
- * follows here: only the Host writes its task, from what that session reports, and no round takes it up.
+ * session has taken up yet; a person holds one they took on themselves. `external` is a session of another tool: one the person put
+ * here, whose task only the Host writes and no round takes up, or the one a step of this conversation waits for.
  */
 export type AgentBoardHolder =
   | { readonly kind: "session"; readonly relation: "self"; readonly session_id: string }
@@ -40,7 +40,7 @@ export type AgentBoardHolder =
   | { readonly kind: "person"; readonly actor_id: string }
   /** Background work of a plugin's action (`background_job`): the plugin does it, no session and no round. */
   | { readonly kind: "job"; readonly plugin_id: string; /** Where the person opens it, when its owner says so (`job_report`). */ readonly open?: { readonly surface: string; readonly id: string } }
-  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession);
+  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession & Partial<AgentFollowedNews>);
 
 /** The current attempt at a task: the session and round doing it. What was done is read when a person opens the task (`AgentBoardStepWork`). */
 export interface AgentBoardAttempt {
@@ -134,6 +134,9 @@ export type AgentConversationBoardFrame =
 /** A session another tool keeps (an entry of the external tool registry), by the key Sessions knows it by. */
 export interface AgentFollowedSession { readonly entry_id: string; readonly session_key: string }
 
+/** What is told of a session beside where it stands: the tool it is in, and how many messages in it the person has not seen. */
+export interface AgentFollowedNews { readonly tool: string; readonly new_count: number }
+
 export type AgentFollowedState = Extract<AgentBoardTaskState, "running" | "waiting" | "held" | "unknown">;
 
 /** The conversation whose board a followed session is on, or would be. */
@@ -151,6 +154,8 @@ export interface AgentFollowedSessionsCapability {
   follow(session: AgentFollowedSession, on: { readonly session_id: string; readonly title: string; readonly state: AgentFollowedState }): Promise<void>;
   /** Where the session stands now; nothing happens to one that is not followed. */
   report(session: AgentFollowedSession, state: AgentFollowedState): Promise<void>;
+  /** Said of the session wherever a board shows it, also where a step only waits for it. It is kept as long as the runtime runs, and is told again after that. */
+  tell(session: AgentFollowedSession, news: AgentFollowedNews): void;
   unfollow(session: AgentFollowedSession): Promise<void>;
 }
 

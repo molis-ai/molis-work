@@ -7,14 +7,15 @@ import {
   type ExternalToolEntry, type ExternalToolPath,
 } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import {
-  sessionsErrors,
-  type ExternalSessionActivity, type ExternalSessionEntry,
+  EXTERNAL_SESSION_FILE_MAX_BYTES, sessionsErrors,
+  type ExternalSessionActivity,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
   readSessionSourceFailure, sessionSourceFailure, sourceFailureWords,
-  type CodexThreadListResponse, type CodexThreadReadResponse, type SessionDirectoryEntry,
+  type CodexThreadEntry, type CodexThreadListResponse, type CodexThreadReadResponse, type SessionDirectoryEntry,
   type SessionPortFailureKind, type SessionsPorts,
 } from "../ports.js";
 import { isPathWithin } from "@molis-ai/molis-work-storage";
@@ -150,13 +151,12 @@ export function createSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.Proce
       const result: SessionDirectoryEntry[] = [];
       for (const dirent of entries) {
         signal.throwIfAborted();
-        let childReal: string;
-        try {
-          childReal = await fs.realpath(path.join(resolved.realTarget, dirent.name));
-        } catch {
-          continue;
+        // Only a link can lead out of the folder it is in.
+        let childReal = path.join(resolved.realTarget, dirent.name);
+        if (dirent.isSymbolicLink()) {
+          try { childReal = await fs.realpath(childReal); } catch { continue; }
+          if (!isPathWithin(resolved.realRoot, childReal)) continue;
         }
-        if (!isPathWithin(resolved.realRoot, childReal)) continue;
         try {
           const st = await fs.stat(childReal);
           if (st.isFile()) result.push({ name: dirent.name, kind: "file", size: st.size, mtime_ms: st.mtimeMs });
@@ -179,7 +179,7 @@ export function createSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.Proce
         throw sourceFailure("read_error", "Cannot stat session file", false);
       }
     },
-    async open(root: string, relative: string, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
+    async open(root: string, relative: string, signal: AbortSignal, start = 0): Promise<ReadableStream<Uint8Array>> {
       signal.throwIfAborted();
       const resolved = await resolveContainedTarget(root, relative, false);
       if (!resolved) throw sourceFailure("read_error", "Session record missing", false);
@@ -209,7 +209,7 @@ export function createSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.Proce
         await handle.close().catch(() => {});
         throw sourceFailure("read_error", "Session file verification failed", false);
       }
-      return Readable.toWeb(handle.createReadStream({ signal })) as ReadableStream<Uint8Array>;
+      return Readable.toWeb(handle.createReadStream({ signal, start })) as ReadableStream<Uint8Array>;
     },
   };
 }
@@ -217,6 +217,9 @@ export function createSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.Proce
 // ---- Codex app-server RPC port ----
 
 const COMMAND_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+/** Every page of the list starts the program again, which costs more than what is on it. */
+const THREADS_PER_PAGE = 100;
+const TURNS_PER_PAGE = 20;
 const UNREAD_ATTACHMENT_NOTE = "[附件未读取]";
 
 /** What a step of Codex's is called on the page: its protocol's own names (`commandExecution`) are for programs. Null for an item that is no step. */
@@ -245,131 +248,129 @@ function mapCodexStatus(status: unknown): ExternalSessionActivity {
   return "unknown";
 }
 
-async function callCodexAppServer<T>(
-  binary: string,
-  env: NodeJS.ProcessEnv,
-  cwd: string,
-  productVersion: string,
-  method: "thread/list" | "thread/read",
-  params: Record<string, unknown>,
-  signal: AbortSignal,
-): Promise<T> {
-  signal.throwIfAborted();
-  return new Promise<T>((resolvePromise, rejectPromise) => {
-    const child = startProgram<ChildProcessByStdio<Writable, Readable, null>>(binary, ["app-server"], { stdio: ["pipe", "pipe", "ignore"], cwd, env });
-    let settled = false, buffer = "", totalBytes = 0;
+const TOO_LARGE = () => sessionsErrors.material_too_large("Codex thread exceeds the protocol buffer", { key: "workbench.sessions.error.thread-too-large" });
 
-    const cleanup = () => {
-      signal.removeEventListener("abort", onAbort);
-      void endProgram(child);
-    };
-    const fail = (err: Error) => {
-      if (settled) return;
-      settled = true; cleanup(); rejectPromise(err);
-    };
-    const succeed = (val: T) => {
-      if (settled) return;
-      settled = true; cleanup(); resolvePromise(val);
-    };
-    const writeLine = (payload: Record<string, unknown>) => {
-      if (settled) return;
-      if (child.stdin.destroyed || !child.stdin.writable) { fail(sourceFailure("read_error", "Codex input stream not writable", true)); return; }
-      try { child.stdin.write(`${JSON.stringify(payload)}\n`); }
-      catch { fail(sourceFailure("read_error", "Codex request write failed", true)); }
-    };
+/** One `codex app-server` for the requests of one read. It answers one at a time; `end` takes it away however the read went. */
+class CodexReader {
+  private child: ChildProcessByStdio<Writable, Readable, null> | null = null;
+  private waiting: { id: number; resolve(result: unknown): void; reject(error: unknown): void } | null = null;
+  private buffer: Buffer[] = [];
+  private held = 0;
+  private lastId = 0;
 
-    const onAbort = () => fail(signal.reason instanceof Error ? signal.reason : new Error("Aborted"));
-    signal.addEventListener("abort", onAbort, { once: true });
+  constructor(private readonly binary: string, private readonly env: NodeJS.ProcessEnv, private readonly cwd: string, private readonly productVersion: string) {}
 
-    child.on("error", () => fail(sourceFailure("read_error", "Could not start Codex app-server", true)));
-    child.stdin.on("error", () => fail(sourceFailure("read_error", "Codex input stream interrupted", true)));
-    child.stdout.on("error", () => fail(sourceFailure("read_error", "Codex output stream interrupted", true)));
+  async read(method: "thread/list" | "thread/turns/list", params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (!this.child) {
+      this.lastId = 0;
+      this.start();
+      await this.ask("initialize", { clientInfo: { name: "molis-work", version: this.productVersion } });
+      this.write({ jsonrpc: "2.0", method: "initialized", params: {} });
+    }
+    const result = await this.ask(method, params);
+    return isRecord(result) ? result : {};
+  }
 
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      if (settled) return;
-      totalBytes += Buffer.byteLength(chunk, "utf8");
-      if (totalBytes > COMMAND_MAX_BUFFER_BYTES) {
-        fail(method === "thread/read" ? sessionsErrors.material_too_large("Codex thread exceeds the protocol buffer", { key: "workbench.sessions.error.thread-too-large" })
-          : sourceFailure("read_error", "Codex response exceeds buffer limit", false));
-        return;
-      }
-      buffer += chunk;
-      let newlineIdx = buffer.indexOf("\n");
-      while (newlineIdx >= 0) {
-        const line = buffer.slice(0, newlineIdx).trim();
-        buffer = buffer.slice(newlineIdx + 1);
-        newlineIdx = buffer.indexOf("\n");
-        if (!line) continue;
-        let parsed: unknown;
-        try { parsed = JSON.parse(line); }
-        catch { fail(sourceFailure("parse_error", "Invalid JSON from Codex app-server", false)); return; }
-        if (!isRecord(parsed)) {
-          fail(sourceFailure("parse_error", "Expected an object from Codex app-server", false));
-          return;
-        }
-        const msg = parsed as Record<string, unknown>;
-        if (msg.id === 1) {
-          if (msg.error) { fail(sourceFailure("version_mismatch", "Codex initialization failed", false)); return; }
-          writeLine({ jsonrpc: "2.0", method: "initialized", params: {} });
-          writeLine({ jsonrpc: "2.0", id: 2, method, params });
-        } else if (msg.id === 2) {
-          if (msg.error) { fail(sourceFailure("read_error", "Codex read failed", false)); return; }
-          succeed(msg.result as T);
-          return;
-        }
-      }
+  private ask(method: string, params: Record<string, unknown>): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const id = ++this.lastId;
+      this.waiting = { id, resolve, reject };
+      this.write({ jsonrpc: "2.0", id, method, params });
     });
+  }
 
-    child.on("close", () => { if (!settled) fail(sourceFailure("read_error", "Codex exited before replying", true)); });
-    writeLine({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "molis-work", version: productVersion } } });
-  });
+  private write(message: Record<string, unknown>): void {
+    if (!this.child?.stdin.writable) { this.end(sourceFailure("read_error", "Codex input stream not writable", true)); return; }
+    this.child.stdin.write(`${JSON.stringify(message)}\n`);
+  }
+
+  private start(): void {
+    const child = startProgram<ChildProcessByStdio<Writable, Readable, null>>(this.binary, ["app-server"], { stdio: ["pipe", "pipe", "ignore"], cwd: this.cwd, env: this.env });
+    this.child = child;
+    const broken = (diagnostic: string) => () => { if (this.child === child) this.end(sourceFailure("read_error", diagnostic, true)); };
+    child.on("error", broken("Could not start Codex app-server"));
+    child.stdin.on("error", broken("Codex input stream interrupted"));
+    child.stdout.on("error", broken("Codex output stream interrupted"));
+    child.on("close", broken("Codex exited before replying"));
+    child.stdout.on("data", (chunk: Buffer) => { if (this.child === child) this.take(chunk); });
+  }
+
+  private take(chunk: Buffer): void {
+    for (let rest = chunk; rest.length;) {
+      const at = rest.indexOf(0x0a), part = at < 0 ? rest : rest.subarray(0, at);
+      this.held += part.length;
+      if (this.held > COMMAND_MAX_BUFFER_BYTES) { this.end(TOO_LARGE()); return; }
+      this.buffer.push(part);
+      if (at < 0) return;
+      const line = Buffer.concat(this.buffer, this.held).toString("utf8").trim();
+      this.buffer = [];
+      this.held = 0;
+      if (line && !this.hear(line)) return;
+      rest = rest.subarray(at + 1);
+    }
+  }
+
+  private hear(line: string): boolean {
+    let message: unknown;
+    try { message = JSON.parse(line); } catch { message = null; }
+    if (!isRecord(message)) { this.end(sourceFailure("parse_error", "Expected an object from Codex app-server", false)); return false; }
+    const { waiting } = this;
+    if (!waiting || message.id !== waiting.id) return true;
+    this.waiting = null;
+    if (!message.error) { waiting.resolve(message.result); return true; }
+    // JSON-RPC's own code for a method the program does not have: this Codex is older than the reads made here.
+    const unknown = isRecord(message.error) && message.error.code === -32601;
+    waiting.reject(unknown || waiting.id === 1 ? sourceFailure("version_mismatch", "This Codex cannot be read from here", false) : sourceFailure("read_error", "Codex read failed", false));
+    return true;
+  }
+
+  end(reason: unknown): void {
+    const { child, waiting } = this;
+    this.child = this.waiting = null;
+    this.buffer = [];
+    this.held = 0;
+    waiting?.reject(reason);
+    if (child) void endProgram(child);
+  }
 }
 
-function parseCodexThreadItems(turns: readonly unknown[]): ExternalSessionEntry[] {
-  const entries: ExternalSessionEntry[] = [];
-  let seq = 0;
-  for (let tIdx = 0; tIdx < turns.length; tIdx++) {
-    const turn = turns[tIdx];
-    if (!turn || typeof turn !== "object") continue;
-    const items = Array.isArray((turn as Record<string, unknown>).items) ? ((turn as Record<string, unknown>).items as unknown[]) : [];
-    for (let iIdx = 0; iIdx < items.length; iIdx++) {
-      const item = items[iIdx];
-      if (!item || typeof item !== "object") continue;
-      const rec = item as Record<string, unknown>;
-      const type = typeof rec.type === "string" ? rec.type : "";
-      if (type === "reasoning" || type === "thinking") continue;
-      const position = `turn:${tIdx}:item:${iIdx}:seq:${seq++}`;
-      if (type === "userMessage" || type === "user_message") {
-        const content = Array.isArray(rec.content) ? rec.content : [];
-        const parts: string[] = [];
-        for (const part of content) {
-          if (!part || typeof part !== "object") continue;
-          const p = part as Record<string, unknown>;
-          if (p.type === "text" && typeof p.text === "string") parts.push(p.text);
-          else if (p.type === "image" || p.type === "localImage" || p.type === "file") parts.push(UNREAD_ATTACHMENT_NOTE);
-        }
-        const joined = parts.length > 0 ? parts.join("\n") : (typeof rec.text === "string" ? rec.text : "");
-        if (!joined) continue;
-        entries.push({ position, role: "you", at: null, text: joined, truncated: false });
-      } else if (type === "agentMessage" || type === "assistant_message") {
-        const textVal = typeof rec.text === "string" ? rec.text : "";
-        if (!textVal) continue;
-        entries.push({ position, role: "tool", at: null, text: textVal, truncated: false });
-      } else if (type === "commandExecution" || type === "mcpToolCall" || type === "fileChange") {
-        const label = typeof rec.command === "string" ? rec.command : typeof rec.tool === "string" ? rec.tool : type;
-        const out = typeof rec.aggregatedOutput === "string" ? rec.aggregatedOutput : typeof rec.output === "string" ? rec.output : "";
-        const stepText = out ? `${label}\n${out}` : label;
-        const rawStatus = typeof rec.status === "string" ? rec.status.toLowerCase() : "";
-        const stepStatus: "ok" | "failed" | "unknown" =
-          rawStatus === "completed" || rawStatus === "ok" || rawStatus === "succeeded" ? "ok"
-            : rawStatus === "failed" || rawStatus === "error" || rawStatus === "declined" ? "failed" : "unknown";
-        entries.push({ position, role: "tool_step", at: null, text: stepText, truncated: false, step: { name: codexStepName(rec) ?? type, status: stepStatus } });
+/** Where an item is, in the words of the thread itself: neither changes as the thread goes on. */
+const itemPosition = (turn: Record<string, unknown>, item: Record<string, unknown>) => `${String(turn.id)}:${String(item.id)}`;
+
+function parseCodexTurn(turn: Record<string, unknown>): CodexThreadEntry[] {
+  const entries: CodexThreadEntry[] = [];
+  for (const rec of Array.isArray(turn.items) ? turn.items.filter(isRecord) : []) {
+    const type = typeof rec.type === "string" ? rec.type : "";
+    if (type === "reasoning" || type === "thinking") continue;
+    const position = itemPosition(turn, rec), at = isoOf(rec.startedAtMs) ?? isoOf(turn.startedAt);
+    if (type === "userMessage" || type === "user_message") {
+      const content = Array.isArray(rec.content) ? rec.content : [];
+      const parts: string[] = [];
+      for (const part of content) {
+        if (!isRecord(part)) continue;
+        if (part.type === "text" && typeof part.text === "string") parts.push(part.text);
+        else if (part.type === "image" || part.type === "localImage" || part.type === "file") parts.push(UNREAD_ATTACHMENT_NOTE);
       }
+      const joined = parts.length > 0 ? parts.join("\n") : (typeof rec.text === "string" ? rec.text : "");
+      if (joined) entries.push({ position, role: "you", at, text: joined, truncated: false, ...(typeof rec.clientId === "string" ? { message_id: rec.clientId } : {}) });
+    } else if (type === "agentMessage" || type === "assistant_message") {
+      if (typeof rec.text === "string" && rec.text) entries.push({ position, role: "tool", at, text: rec.text, truncated: false });
+    } else if (type === "commandExecution" || type === "mcpToolCall" || type === "fileChange") {
+      const label = typeof rec.command === "string" ? rec.command : typeof rec.tool === "string" ? rec.tool : type;
+      const out = typeof rec.aggregatedOutput === "string" ? rec.aggregatedOutput : typeof rec.output === "string" ? rec.output : "";
+      const stepText = out ? `${label}\n${out}` : label;
+      const rawStatus = typeof rec.status === "string" ? rec.status.toLowerCase() : "";
+      const stepStatus: "ok" | "failed" | "unknown" =
+        rawStatus === "completed" || rawStatus === "ok" || rawStatus === "succeeded" ? "ok"
+          : rawStatus === "failed" || rawStatus === "error" || rawStatus === "declined" ? "failed" : "unknown";
+      entries.push({ position, role: "tool_step", at, text: stepText, truncated: false, step: { name: codexStepName(rec) ?? type, status: stepStatus } });
     }
   }
   return entries;
 }
+
+/** Codex writes a time in seconds or milliseconds. */
+const isoOf = (value: unknown): string | null => typeof value === "number" && value > 0 ? new Date(value * (value < 10_000_000_000 ? 1000 : 1)).toISOString() : null;
 
 export function createCodexProtocolsPort(params: {
   homeRoot: string;
@@ -380,27 +381,19 @@ export function createCodexProtocolsPort(params: {
   const { homeRoot, sourceEnv, productVersion, resolveBinary } = params;
   const codexTool = EXTERNAL_TOOLS.find(item => item.id === "codex");
 
-  const readThread = async (root: string, nativeId: string, signal: AbortSignal): Promise<{ thread: Record<string, unknown>; turns: unknown[] }> => {
-    if (!EXTERNAL_SESSION_NATIVE_ID_PATTERN.test(nativeId) || nativeId.startsWith("-")) {
-      throw sessionsErrors.not_allowed("Invalid Codex thread ID", { key: "common.error.forbidden" });
-    }
+  const reading = async <T>(root: string, signal: AbortSignal, work: (reader: CodexReader) => Promise<T>): Promise<T> => {
     if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
     const { binary, env } = await resolveBinary(codexTool, root ? { ...sourceEnv, CODEX_HOME: root } : sourceEnv, signal);
-    const raw = await callCodexAppServer<Record<string, unknown>>(
-      binary, env, homeRoot, productVersion, "thread/read", { threadId: nativeId, includeTurns: true }, signal,
-    );
-    const thread = raw?.thread && typeof raw.thread === "object" ? (raw.thread as Record<string, unknown>) : raw;
-    const turns = Array.isArray(thread?.turns) ? thread.turns : [];
-    return { thread, turns };
+    signal.throwIfAborted();
+    const reader = new CodexReader(binary, env, homeRoot, productVersion), giveUp = () => reader.end(signal.reason instanceof Error ? signal.reason : new Error("Aborted"));
+    signal.addEventListener("abort", giveUp, { once: true });
+    try { return await work(reader); }
+    finally { signal.removeEventListener("abort", giveUp); reader.end(new Error("Read")); }
   };
 
   return {
     async codexThreadList(root: string, cursor: string | null, signal: AbortSignal): Promise<CodexThreadListResponse> {
-      if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
-      const { binary, env } = await resolveBinary(codexTool, root ? { ...sourceEnv, CODEX_HOME: root } : sourceEnv, signal);
-      const raw = await callCodexAppServer<Record<string, unknown>>(
-        binary, env, homeRoot, productVersion, "thread/list", { limit: 50, ...(cursor ? { cursor } : {}) }, signal,
-      );
+      const raw = await reading(root, signal, reader => reader.read("thread/list", { limit: THREADS_PER_PAGE, ...(cursor ? { cursor } : {}) }));
       const list = Array.isArray(raw?.data) ? raw.data : Array.isArray(raw?.threads) ? raw.threads : [];
       const threads: CodexThreadListResponse["threads"] = [];
       for (const item of list) {
@@ -432,18 +425,41 @@ export function createCodexProtocolsPort(params: {
         : typeof raw?.next_cursor === "string" && raw.next_cursor ? raw.next_cursor : null;
       return { threads, next_cursor: nextCursor };
     },
-    async codexThreadRead(root: string, nativeId: string, signal: AbortSignal): Promise<CodexThreadReadResponse> {
-      const { thread, turns } = await readThread(root, nativeId, signal);
-      return { activity: mapCodexStatus(thread?.status), entries: parseCodexThreadItems(turns) };
-    },
-    async codexThreadMessageIds(root: string, nativeId: string, signal: AbortSignal): Promise<ReadonlySet<string>> {
-      const ids = new Set<string>();
-      for (const turn of (await readThread(root, nativeId, signal)).turns) {
-        for (const item of isRecord(turn) && Array.isArray(turn.items) ? turn.items : []) {
-          if (isRecord(item) && item.type === "userMessage" && typeof item.clientId === "string") ids.add(item.clientId);
-        }
+    async codexThreadRead(root: string, nativeId: string, signal: AbortSignal, from?: { position: string } | { since: string }): Promise<CodexThreadReadResponse> {
+      if (!EXTERNAL_SESSION_NATIVE_ID_PATTERN.test(nativeId) || nativeId.startsWith("-")) {
+        throw sessionsErrors.not_allowed("Invalid Codex thread ID", { key: "common.error.forbidden" });
       }
-      return ids;
+      const isFrom = (turn: Record<string, unknown>) => from !== undefined
+        && ("position" in from ? from.position.startsWith(`${String(turn.id)}:`) : (isoOf(turn.startedAt) ?? "") < from.since);
+      const turns: Array<Record<string, unknown>> = [];
+      let cursor: string | null = null, limit = TURNS_PER_PAGE, bytes = 0, reached: CodexThreadReadResponse["reached"] = "start";
+      // Newest first, so what is left out of a thread too long to read whole is its beginning.
+      await reading(root, signal, async reader => {
+        for (;;) {
+          let page: Record<string, unknown>;
+          try {
+            page = await reader.read("thread/turns/list", { threadId: nativeId, itemsView: "full", sortDirection: "desc", limit, ...(cursor ? { cursor } : {}) });
+          } catch (error) {
+            // Turns this long are asked for one at a time; one that is too long by itself is refused.
+            if (limit === 1 || !(error instanceof ActionError) || error.code !== "sessions.material_too_large") throw error;
+            limit = 1;
+            continue;
+          }
+          const data = Array.isArray(page.data) ? page.data.filter(isRecord) : [];
+          bytes += Buffer.byteLength(JSON.stringify(data));
+          turns.push(...data);
+          cursor = typeof page.nextCursor === "string" && page.nextCursor && data.length ? page.nextCursor : null;
+          if (data.some(isFrom)) { reached = "from"; break; }
+          if (!cursor) break;
+          if (bytes > EXTERNAL_SESSION_FILE_MAX_BYTES) { reached = "limit"; break; }
+        }
+      });
+      const [last] = turns;
+      return {
+        // A turn under way in another process looks like one that was cut off: neither has an end.
+        activity: !last ? "unknown" : last.status === "inProgress" ? "running" : typeof last.completedAt === "number" ? "idle" : "unknown",
+        entries: turns.reverse().flatMap(parseCodexTurn), reached,
+      };
     },
   };
 }

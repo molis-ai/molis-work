@@ -16443,6 +16443,7 @@
     },
     "workbench.memory.change.erased": "Erased the selected passage and cleared the original memory and its history",
     "workbench.memory.change.promoted": "Saved from your statement and verified against your original words",
+    "workbench.memory.change.quote-forgotten": "You forgot a message it quoted. The text is as you changed it and may still mention it",
     "workbench.memory.change.reason-basis": "Basis: {why}",
     "workbench.memory.change.reason-said": "You said: “{said}”",
     "workbench.memory.change.renewed": "Renewed until {expiry}",

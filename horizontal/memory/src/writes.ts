@@ -398,6 +398,7 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
     },
     change: changes.change,
     eraseAgain: changes.eraseAgain,
+    eraseMessages: changes.eraseMessages,
     undo: changes.undo,
     signal: (caller: MemoryCaller, report: MemorySignalReport) => reportSignal(ports, caller, report),
   };

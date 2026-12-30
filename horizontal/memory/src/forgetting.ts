@@ -14,7 +14,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { personOriginals } from "./formation.js";
-import { accountsOf, matterStands } from "./matters.js";
+import { accountsOf, matterStands, noteEditedAccounts } from "./matters.js";
 import { automaticMemoryHold, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { sameSpaces, spaceOf, usedIn } from "./spaces.js";
@@ -216,7 +216,7 @@ export function createMemoryForgetting(ports: {
   const alongWith = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
     const ids = memories.map(one => one.memory_id), twins = mergedInto(ports.ledger, caller.actor_id, ids), said = (id: string) => ports.ledger.sources(caller.actor_id, id);
     if (!twins.size && !ids.some(id => said(id).length)) return [];
-    const entries = await current(), accounts = new Set(accountsOf(ids, entries, said));
+    const entries = await current(), accounts = new Set(accountsOf(ids, entries, said).accounts);
     return entries.filter(entry => (isMergedAway(entry) && twins.has(entry.memory_id) || accounts.has(entry.memory_id)) && !ids.includes(entry.memory_id));
   };
   const prepareSelection = async (caller: MemoryCaller, memories: Selection,
@@ -242,7 +242,7 @@ export function createMemoryForgetting(ports: {
     // An erase may delete only the memory it names, so each merged duplicate it takes along is named in turn.
     const deleting = (id: string) => caller.erase_target && twins.some(one => one.memory_id === id) ? ports.backend.withCaller({ ...caller, erase_target: id }) : backend;
     const selection = (candidates: readonly MemoryBackendCandidate[]): Fixed => exact ? { ...exact, memories } : related(caller, memories, candidates, planned ?? []);
-    let fixed: Fixed, retried = false;
+    let fixed: Fixed, retried = false, edited: ReturnType<typeof accountsOf>["edited"] = [];
     if (previous) {
       if (previous.selection_mode !== (exact?.selection_mode ?? "related") || !isDeepStrictEqual(previous.memories, memories)
         || exact && !isDeepStrictEqual({ selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids }, selection([])))
@@ -268,6 +268,7 @@ export function createMemoryForgetting(ports: {
         mutation: { kind: "remove" }, ...optSignal(caller.signal) });
       const currentCandidates = await backend.candidates.list(), current = await backend.list();
       there?.(current, currentCandidates);
+      edited = accountsOf(memories.map(one => one.memory_id), current, id => ports.ledger.sources(caller.actor_id, id)).edited;
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       // Upkeep finished merging one in, or an account was kept, since the selection was made: accepted as it is, the decision would leave a duplicate hidden for good,
@@ -297,6 +298,7 @@ export function createMemoryForgetting(ports: {
     try {
       decision = ports.ledger.forgetting.accept({ operation_id: caller.operation_id!, actor_id: caller.actor_id,
         selection_mode: fixed.selection_mode, memories: fixed.memories, candidates, source_event_ids });
+      noteEditedAccounts(ports.ledger, caller.actor_id, edited, new Date().toISOString());
     } catch (error) {
       if (isErrorCode(error, "memory.conflict"))
         throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" }, { operation_id: caller.operation_id, forgetting: "conflict" });

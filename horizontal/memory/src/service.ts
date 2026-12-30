@@ -159,7 +159,7 @@ export class MemoryService {
       remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }) });
     this.resumeUnfinished = createMemoryResume({
       soon: this.soon,
-      ledger: ports.ledger, operations: this.operations, change: this.writes.change, eraseAgain: this.writes.eraseAgain, undo: this.writes.undo,
+      ledger: ports.ledger, operations: this.operations, change: this.writes.change, eraseAgain: this.writes.eraseAgain, eraseMessages: this.writes.eraseMessages, undo: this.writes.undo,
       recordMissed: this.maintenance.recordMissed, clear: this.scopeCommands.clear, recordPaused: this.batch.recordPaused,
       finishDecision: this.forgetting.finish, recordRemoved, projectExists: ports.projectExists,
     });

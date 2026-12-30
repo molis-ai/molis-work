@@ -15186,6 +15186,7 @@
     "workbench.memory.change.cleared": "已清除 {count} 条记忆",
     "workbench.memory.change.erased": "已擦除选定内容，原记忆及其历史版本均已清除",
     "workbench.memory.change.promoted": "记录自你的明确表述，已与原话核对",
+    "workbench.memory.change.quote-forgotten": "你忘掉了它引用的一句话；正文是你改过的，可能还提到这件事",
     "workbench.memory.change.reason-basis": "依据：{why}",
     "workbench.memory.change.reason-said": "你说：「{said}」",
     "workbench.memory.change.renewed": "续期至 {expiry}",

@@ -15106,6 +15106,7 @@
     "workbench.memory.change.cleared": "{count} 件のメモリを消去しました",
     "workbench.memory.change.erased": "指定箇所を消去し、元のメモリと履歴を削除しました",
     "workbench.memory.change.promoted": "ご本人の発言から記録し、元の表現と照合しました",
+    "workbench.memory.change.quote-forgotten": "引用していた発言をあなたが忘れさせました。本文はあなたが直したもので、まだその件に触れている場合があります",
     "workbench.memory.change.reason-basis": "根拠：{why}",
     "workbench.memory.change.reason-said": "発言：「{said}」",
     "workbench.memory.change.renewed": "{expiry} まで延長しました",

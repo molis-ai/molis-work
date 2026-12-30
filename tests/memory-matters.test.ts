@@ -159,3 +159,25 @@ test("116-4: forgetting what was noted from one of its messages forgets the acco
   await look("d2");
   assert.ok(!env.asked.at(-1)!.messages.some(one => [DROOPS, WATERED, MOVED, STANDS].includes(one.text)), "none of its messages is told again");
 });
+
+test("116-4: an account the person changed keeps their text when one of its messages is forgotten, and loses that message in its evidence and every earlier version", { timeout: 60_000 }, async t => {
+  const env = await night(t), { service, say, tell, pass, tonight: look, kept } = env;
+  say(DROOPS); say(WATERED); say(MOVED); say(STANDS);
+  const note = await env.note(STANDS, "罗勒放窗帘后面养");
+  tell(data => [basil(data)]);
+  await look("d1");
+  const account = (await service.list(person)).items.find(item => item.kind === "experience")!, MINE = "罗勒怕中午的太阳，放窗帘后面。";
+  await service.change({ ...person, operation_id: "edit-1" }, { action: "update", memory_id: account.memory_id, expected_version: account.version, text: MINE });
+  const gone = await service.forget({ ...person, operation_id: "forget-1" }, [note]);
+  assert.deepEqual(gone.memory_ids, [note], "what they wrote themselves is not taken along");
+  pass(61_000);
+  await service.resumeUnfinished(person);
+  assert.deepEqual(await kept(), [MINE]);
+  const [mine] = (await service.list(person)).items, history = await service.history(person, mine!.memory_id);
+  assert.ok(!JSON.stringify([mine, history]).includes(STANDS), "the forgotten message is in none of it");
+  assert.ok(JSON.stringify(mine).includes(DROOPS), "the others are still its evidence");
+  assert.match((await service.changes(person, { limit: 1 }))[0]!.reason!, /forgot|忘掉/);
+  const before = mine!.memory_id;
+  await service.resumeUnfinished(person);
+  assert.equal((await service.list(person)).items[0]!.memory_id, before, "done once");
+});

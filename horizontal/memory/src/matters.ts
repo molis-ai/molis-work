@@ -5,6 +5,7 @@ import { formationSlots, personOriginals, saidOn, type FormationSlot, type Forma
 import { isMatter, MEMORY_LAYER } from "./policy.js";
 import { readMemoryInputSource } from "./sources.js";
 import { DO_NOT_REMEMBER } from "./spoken.js";
+import { readTask, saveTask } from "./tasks.js";
 import type { MemoryBackendEntry, MemoryCaller } from "./support.js";
 
 /*
@@ -52,13 +53,38 @@ export function matterMaterial(caller: MemoryCaller, messages: readonly MatterMe
 }
 
 /**
- * The accounts that tell what one of these memories came from, by their entries: forgotten, it takes them along, since they say it too. Not one
- * the person wrote or changed: that stays.
+ * The accounts that tell what one of these memories came from, by their entries. Forgotten, it takes them along, since they say it too (`accounts`). One
+ * the person wrote or changed stays as they have it, and only loses those messages (`edited`, see `careForEditedAccounts`).
  */
-export function accountsOf(memoryIds: readonly string[], entries: readonly Pick<MemoryBackendEntry, "memory_id" | "meta">[], sourcesOf: (memoryId: string) => readonly { event_id: string }[]): string[] {
-  const said = new Set(memoryIds.flatMap(id => sourcesOf(id)).map(one => one.event_id));
-  return !said.size ? [] : entries.filter(({ memory_id, meta }) => isMatter(meta) && meta.source === "auto" && !memoryIds.includes(memory_id)
-    && sourcesOf(memory_id).some(one => said.has(one.event_id))).map(one => one.memory_id);
+export function accountsOf(memoryIds: readonly string[], entries: readonly Pick<MemoryBackendEntry, "memory_id" | "meta">[], sourcesOf: (memoryId: string) => readonly { event_id: string }[]): { accounts: string[]; edited: { memory_id: string; event_ids: string[] }[] } {
+  // No two accounts tell the same message, but for one and the copy that is taking its place.
+  const itself = new Set(entries.flatMap(one => isMatter(one.meta) ? [one.memory_id] : []));
+  const said = new Set(memoryIds.flatMap(id => itself.has(id) ? [] : sourcesOf(id)).map(one => one.event_id)), found = { accounts: [] as string[], edited: [] as { memory_id: string; event_ids: string[] }[] };
+  if (said.size) for (const { memory_id, meta } of entries) {
+    if (!isMatter(meta) || memoryIds.includes(memory_id)) continue;
+    const event_ids = sourcesOf(memory_id).flatMap(one => said.has(one.event_id) ? [one.event_id] : []);
+    if (!event_ids.length) continue;
+    if (meta.source === "auto") found.accounts.push(memory_id); else found.edited.push({ memory_id, event_ids });
+  }
+  return found;
+}
+
+const CARE = "matter-care:";
+/** Told by the decision to forget itself: these messages leave this account's evidence and earlier versions. */
+export function noteEditedAccounts(ledger: MemoryLedgerPort, actorId: string, edited: readonly { memory_id: string; event_ids: readonly string[] }[], at: string): void {
+  for (const { memory_id, event_ids } of edited) {
+    const id = `${CARE}${memory_id}`, before = readTask(ledger, "tidy", actorId, id);
+    saveTask(ledger, "tidy", actorId, id, { fingerprint: JSON.stringify([...new Set([...before ? JSON.parse(before.fingerprint) as string[] : [], ...event_ids])]) }, at);
+  }
+}
+/** The accounts still to be cared for. `erase` writes the copy without what those messages said and removes the original with its versions. */
+export async function careForEditedAccounts(ledger: MemoryLedgerPort, actorId: string, erase: (memoryId: string, without: ReadonlySet<string>) => Promise<unknown>): Promise<void> {
+  for (const { id, body } of ledger.tasks("tidy", actorId)) {
+    if (!id.startsWith(CARE)) continue;
+    const memory_id = id.slice(CARE.length);
+    if (!ledger.removed(memory_id)) await erase(memory_id, new Set(JSON.parse((body as { fingerprint: string }).fingerprint) as string[]));
+    ledger.dropTask("tidy", actorId, id);
+  }
 }
 
 /** As much as one request takes, the latest first: whole messages, and an account with all of its own or not at all. */

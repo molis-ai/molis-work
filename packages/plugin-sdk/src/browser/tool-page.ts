@@ -123,14 +123,14 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
       + deep.map(key => Array.isArray(entry[key]) ? listView(entry[key], known[key]?.items) : "").join("")).join("");
     return renderTable({ head: flat.map(([, name]) => name), rows: entries.map(entry => flat.map(([key]) => isScalar(entry[key]) ? shown(key, entry[key], known[key]) : "")) });
   }
-  /** What came back, by what the action declares of it: its title and words first, then the rest of what it answers. */
-  function answerView({ action }: Declared, output: unknown): string {
+  /** What came back, by what the action declares of it: its title and words first, then the rest of what it answers. What was filled in stands in the form and is not said again. */
+  function answerView({ action }: Declared, output: unknown, input: Readonly<Record<string, unknown>>): string {
     const view = action!.result_view, first = presentActionResult(view, output), schema = action!.output_schema, taken = new Set([view?.title_pointer, view?.text_pointer].map(at => at?.slice(1)));
     let lead = (first?.title ? `<p data-lead class="mw-num">${escapeHtml(first.title)}</p>` : "") + (first?.text ? `<p>${escapeHtml(first.text)}</p>` : "");
     if (Array.isArray(output)) return lead + listView(output, schema?.items);
     if (isScalar(output)) return lead || `<p data-lead class="mw-num">${escapeHtml(shown("", output, schema))}</p>`;
     if (!isRecord(output)) return lead || renderNote({ icon: "check", text: t.text("common.presentation.done") });
-    const known = schema?.properties ?? {}, said = Object.entries(output).filter(([key, value]) => isScalar(value) && !taken.has(key)), lists = Object.entries(output).filter((one): one is [string, unknown[]] => Array.isArray(one[1]));
+    const known = schema?.properties ?? {}, said = Object.entries(output).filter(([key, value]) => isScalar(value) && !taken.has(key) && input[key] !== value), lists = Object.entries(output).filter((one): one is [string, unknown[]] => Array.isArray(one[1]));
     // With nothing named as the answer, the first thing it says is taken for it.
     if (!lead && said.length) { const [key, value] = said.shift()!; lead = `<p data-lead class="mw-num">${escapeHtml(shown(key, value, known[key]))}</p>`; }
     const word = worded(schema, action!.input_schema?.properties), facts = said.flatMap(([key, value]) => { const name = word(key); return name === null ? [] : [renderObjectRow({ name, action: `<span class="mw-num">${escapeHtml(shown(key, value, known[key]))}</span>` })]; });
@@ -151,7 +151,7 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
       if (button) button.disabled = true;
       try {
         const output = await host.invokeAction({ capability_id: one.capability_id }, input);
-        if (scope.alive && mine === asked) answer.innerHTML = answerView(one, output);
+        if (scope.alive && mine === asked) answer.innerHTML = answerView(one, output, input);
       } catch (error) {
         if (!scope.alive || mine !== asked || isAbort(error)) return;
         problem.hidden = false;

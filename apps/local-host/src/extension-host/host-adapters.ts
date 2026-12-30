@@ -14,7 +14,7 @@ import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-r
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { currentPluginInvocation, isActivePluginRouteControl, isPluginRaised, platformRefusal, pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, isActivePluginRouteControl, isPluginRaised, platformRefusal, pluginInvocationReadOnly, pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { isRoutedControl } from "../plugin-actions-client.js";
 import { pluginDatabaseWrites, type PluginDatabaseWrites } from "../plugin-database-client.js";
@@ -233,7 +233,7 @@ const calling = new AsyncLocalStorage<HostCall>();
 /** A Host call a plugin is running in: the token the plugin carries back, and the Host context its calls run in. */
 export class HostCall {
   readonly token = randomBytes(16).toString("base64url");
-  readonly invocation: { readonly signal?: AbortSignal } | undefined = currentPluginInvocation();
+  readonly invocation: ReturnType<typeof currentPluginInvocation> = currentPluginInvocation();
   readonly channel: string;
   readonly #parent = calling.getStore();
   #context = AsyncLocalStorage.snapshot();
@@ -330,8 +330,8 @@ export class PluginChannel {
     };
   }
 
-  /** Whether more than `besides` calls of it are being waited for; what it keeps running in the background is not. */
-  calling(besides = 0): boolean { return this.calls.size > 1 + besides; }
+  /** Whether something of it is being waited for; what it keeps running in the background is not, nor is a read that whoever asked for it gave up. What writes is, given up or not. */
+  calling(): boolean { return [...this.calls.values()].some(call => call !== this.activation && !(call.invocation?.signal?.aborted && pluginInvocationReadOnly(call.invocation))); }
 
   tellCallEnded(): void { const told = [...this.callEnded]; this.callEnded.clear(); for (const tell of told) tell(); }
 

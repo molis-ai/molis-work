@@ -12,6 +12,7 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { BUILDER_PLUGIN_ID, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
+import { pluginCallUnderWay } from "../apps/local-host/dist/extension-host/extension-host.js";
 import { outOfSight, shownIn } from "../apps/local-host/dist/plugin-holdings.js";
 import { renewTrial, trialAdditions } from "../apps/local-host/dist/plugin-trial.js";
 import { packageInstallHtml } from "../apps/workbench/dist/package-install-card.js";
@@ -212,11 +213,11 @@ test("S-plugin-trial what one version shows is held against the other by its ent
 });
 
 /** A renewal of `old` by `new` over ports of its own; `reads` answers for whichever of the two is in place. */
-function renewing(reads: (digest: string, signal: AbortSignal) => unknown, underWay: (besides: number) => Promise<{ ended: Promise<void> } | undefined> = async () => undefined) {
+function renewing(reads: (digest: string, signal: AbortSignal) => unknown, underWay: () => Promise<{ ended: Promise<void> } | undefined> = async () => undefined) {
   const { manifest } = codeBundle(packageAuthor(), undefined, { pluginId: ID }).payload, source = { plugin_id: ID, ref: DRAFT }, done: string[] = [];
   let record = { plugin_id: ID, state: "running", installation_generation: "one", package_digest: "old", trial: { source, since: "" } }, held = false;
   const answer = renewTrial({
-    consent: { watch: () => () => {} }, underWay: (_id: string, besides: number) => underWay(besides), installedHere: async () => record, preview: async () => ({ view: {}, digest: "new", pkg: { manifest } }),
+    consent: { watch: () => () => {} }, underWay, installedHere: async () => record, preview: async () => ({ view: {}, digest: "new", pkg: { manifest } }),
     packages: { record: () => record, installed: () => ({ packaged: { manifest } }), discard: (_id: string, digest: string) => { done.push(`discard ${digest}`); }, async withInstallation(_id: string, work: () => Promise<unknown>) { held = true; try { return await work(); } finally { held = false; } } },
     install: async (_held: unknown, _open: () => void, settled: () => Promise<void>) => { record = { ...record, package_digest: "new" }; await settled(); }, installRelease: async () => { record = { ...record, package_digest: "old" }; done.push("back"); },
     read: async (_plugin: string, _read: string, signal: AbortSignal) => reads(record.package_digest, signal),
@@ -235,9 +236,9 @@ test("S-plugin-trial a version that starts and does not come to an answer is not
 
 test("S-plugin-trial a read the version in use does not answer holds up nothing: it is asked once, and what goes on of it is not taken for something the person is in the middle of", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const waiting = Promise.withResolvers<void>(), theirs = Promise.withResolvers<void>(), waited = Promise.withResolvers<void>(), asked: string[] = [], besides: number[] = [];
+  const waiting = Promise.withResolvers<void>(), theirs = Promise.withResolvers<void>(), waited = Promise.withResolvers<void>(), asked: string[] = [];
   let busy = true;
-  const h = renewing(digest => { asked.push(digest); waiting.resolve(); return new Promise(() => {}); }, async count => { besides.push(count); if (!busy) return undefined; waited.resolve(); return { ended: theirs.promise }; });
+  const h = renewing(digest => { asked.push(digest); waiting.resolve(); return new Promise(() => {}); }, async () => { if (!busy) return undefined; waited.resolve(); return { ended: theirs.promise }; });
   await waiting.promise;
   assert.equal(h.held(), false);
   t.mock.timers.tick(20_000);
@@ -245,7 +246,29 @@ test("S-plugin-trial a read the version in use does not answer holds up nothing:
   busy = false;
   theirs.resolve();
   assert.equal((await h.answer).status, "replaced");
-  assert.deepEqual([asked, besides], [["old"], [1, 1]]);
+  assert.deepEqual(asked, ["old"]);
+});
+
+test("S-plugin-trial what the person is in the middle of is told by the call itself: a read that was given up holds up nothing, and what writes does until it is over", slow, async t => {
+  const h = await trialHome(t), under = () => pluginCallUnderWay(h.f.home, ID);
+  await h.agree(h.version("1", (files, manifest) => {
+    for (const { action } of manifest.actions ?? []) (action as { scheduling?: string }).scheduling = "concurrent";
+    files["index.mjs"] = files["index.mjs"]!.replace("handle: () => read()", "handle: async () => { await new Promise(done => setTimeout(done, 1500)); return read(); }").replace("handle: (_caller, input) => {", "handle: async (_caller, input) => {\n        await new Promise(done => setTimeout(done, 1500));");
+  }));
+  const client = h.f.host.actionClient(h.personal.reference), offered = await operationsOf(client, person(PERSONAL_SPACE_PROJECT_ID), ID);
+  const given = async (operation: string, input: unknown) => {
+    const leaves = new AbortController(), call = operate(client, { ...person(PERSONAL_SPACE_PROJECT_ID), signal: leaves.signal }, offered, operation, input).then(() => {}, () => {});
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const before = await under();
+    leaves.abort();
+    return { call, before: !!before, after: await under() };
+  };
+  const read = await given("notes.list", {});
+  assert.deepEqual([read.before, read.after], [true, undefined]);
+  const write = await given("notes.add", { text: "left while it was added" });
+  assert.deepEqual([write.before, !!write.after], [true, true]);
+  await write.after!.ended;
+  await Promise.all([read.call, write.call]);
 });
 
 test("S-package-install-sheet only a draft of the person's own is said to be made by them, whatever the page that hands it over says of it", slow, async t => {

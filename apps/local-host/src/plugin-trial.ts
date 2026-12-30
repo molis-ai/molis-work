@@ -147,8 +147,8 @@ export interface TrialRenewalPorts<Held> {
   /** `settled` is asked once the version runs, before the one it replaced is let go. */
   install(held: Held, assertOpen: () => void, settled: () => Promise<void>): Promise<unknown>;
   installRelease(release: InstalledRelease): Promise<void>;
-  /** Something of the plugin's is being waited for, beside this many calls nobody waits for any more; `ended` resolves as soon as one such call is over. */
-  underWay(pluginId: string, besides: number): Promise<{ readonly ended: Promise<void> } | undefined>;
+  /** Something of the plugin's is being waited for; `ended` resolves as soon as one such call is over. A read that was given up is waited for by nobody. */
+  underWay(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
   /** One read of the plugin as the person makes it, in the personal space. */
   read(pluginId: string, capabilityId: string, signal: AbortSignal): Promise<unknown>;
 }
@@ -209,15 +209,15 @@ export async function renewTrial<Held>(ports: TrialRenewalPorts<Held>, input: Tr
   let seen: Look | undefined;
   for (;;) {
     stands();
-    // Read with the installation let go as well: what it shows may take it a while. One that did not come to an answer is not asked again, and what goes on of it is nobody's.
+    // Read with the installation let go as well: what it shows may take it a while. One that did not come to an answer is not asked again.
     if (!seen?.late) seen = await shownNow(ports, plugin_id);
-    const result = await attempt(ports, input, stands, seen.shown, seen.late ? 1 : 0);
+    const result = await attempt(ports, input, stands, seen.shown);
     if (!("ended" in result)) return result;
     await result.ended;
   }
 }
 
-async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal, stands: () => void, shown: ReadonlyMap<string, Shown>, besides: number): Promise<TrialRenewalResult | { readonly ended: Promise<void> }> {
+async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal, stands: () => void, shown: ReadonlyMap<string, Shown>): Promise<TrialRenewalResult | { readonly ended: Promise<void> }> {
   const { plugin_id, source, expected } = input, { packages } = ports;
   return packages.withInstallation(plugin_id, async () => {
     stands();
@@ -232,7 +232,7 @@ async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal
     if (held.digest === prior.package_digest) return { status: "replaced", package_digest: held.digest };
     const added = trialAdditions(before.packaged.manifest, held.pkg.manifest, held.view);
     if (added.length) return { status: "asks_more", added };
-    const calls = await ports.underWay(plugin_id, besides);
+    const calls = await ports.underWay(plugin_id);
     if (calls) return calls;
     stands();
     try {

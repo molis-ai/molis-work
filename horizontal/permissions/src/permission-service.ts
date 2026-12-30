@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorMessage, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ALL_MCP_CLIENTS_SUBJECT_KEY, capability as capabilities, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type AssetPublishingGrants, type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
@@ -266,7 +266,7 @@ function emitRevocations(state: GrantState, rows: readonly RevokedGrant[], pendi
   for (const error of listenerFailures) listenerFailed("onRevoked", error);
 }
 
-const listenerFailed = (which: string, error: unknown) => process.emitWarning(`a listener of ${which} failed: ${error instanceof Error ? error.message : String(error)}`,
+const listenerFailed = (which: string, error: unknown) => process.emitWarning(`a listener of ${which} failed: ${errorMessage(error)}`,
   { code: REVOKE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
 
 function emitChanges(state: GrantState, by: PermissionChange["by"], granted: readonly PermissionGrantRecord[], revoked: readonly PermissionGrantRecord[]): void {

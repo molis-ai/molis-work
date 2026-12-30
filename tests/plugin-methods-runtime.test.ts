@@ -22,7 +22,7 @@ import { ensureStorageSpace, readStorageSpace, openHomeSqliteDatabase } from "@m
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentDefinitions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { pagesManifest, pagesSkills } from "@molis-ai/molis-work-plugin-pages";
 import { pluginActions } from "./fixtures/plugin-actions.js";
-import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /**

@@ -233,12 +233,3 @@ export function withFunctionsService<T>(
   try { return run(resource.service); }
   finally { resource.close(); }
 }
-
-export function parseRuleKey(body: Readonly<Record<string, unknown>>): string | null | undefined {
-  if (!("function_key" in body)) return undefined;
-  const value = body.function_key;
-  if (value === null) return null;
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed.length === 0 ? null : trimmed;
-}

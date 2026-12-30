@@ -14,7 +14,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEMO_PROJECT_ID, handleAttentionHttp, runningPluginPlatform, serveShellEvents, pluginPagesFor, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources } from "@molis-ai/molis-work-app-local-host/testing";
-import { attentionChanged, onAttentionChange } from "@molis-ai/molis-work-service-attention";
+import { attentionChanged, onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { CODING_RUN_UPDATED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
@@ -208,7 +208,7 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
     listening++;
     let seq = 0;
     const send = () => listener({ seq: ++seq, kind: "attention", partition_id: project }, () => true, "fixture:" + seq);
-    const off = onAttentionChange(project, send); send();
+    const off = onAttentionChangeOf(changed => { if (project === null || changed === null || changed === project) send(); }); send();
     return () => { off(); listening--; };
   } });
   const page = await serveAttentionStream(t, counted(projectA));
@@ -252,7 +252,7 @@ test("WLN-27 a plugin library transaction says changed only when it changed a ro
   const library = openPartitionPluginDatabase(scope, root, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
   t.after(() => { library.close(); });
   let heard = 0;
-  const stop = onAttentionChange(DEMO_PROJECT_ID, () => { heard++; });
+  const stop = onAttentionChangeOf(changed => { if (changed === null || changed === DEMO_PROJECT_ID) heard++; });
   t.after(stop);
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   await library.client.transaction(tx => tx.run("UPDATE schedule_tasks SET title=title WHERE task_id=?", ["no-such-task"]));

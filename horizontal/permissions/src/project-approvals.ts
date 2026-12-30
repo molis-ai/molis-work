@@ -99,23 +99,6 @@ function decodeRule({ scope_json, requires_person, row_ref, ...row }: RuleRow): 
   return { ...row, scope, requires_person: requires_person === null ? null : requires_person === 1 };
 }
 
-/** Apply the project's default, then allow the current object's owner to strengthen it. */
-export function approvalRequiresPerson(snapshot: ProjectApprovalRules, object?: Extract<ProjectApprovalRuleScope, { owner: ApprovalRuleOwner }>,
-  ancestors: readonly Readonly<{ kind: string; id: string }>[] = []): boolean {
-  const applicable = snapshot.rules.filter(active);
-  const defaults = applicable.flatMap(rule => rule.scope.kind === "project_default" && rule.requires_person !== null
-    ? [{ owner: rule.scope.owner, requires_person: rule.requires_person }] : []);
-  const projectRequiresPerson = defaults.some(rule => !rule.owner && rule.requires_person === true);
-  const owns = (owner: ApprovalRuleOwner) => object && canonical(owner) === canonical(object.owner);
-  const ownerDefaultRequiresPerson = defaults.some(rule => rule.owner && owns(rule.owner) && rule.requires_person === true);
-  return projectRequiresPerson || ownerDefaultRequiresPerson || !!object && applicable.some(rule => {
-    const scope = rule.scope;
-    if (scope.kind === "project_default" || !rule.requires_person || !owns(scope.owner)) return false;
-    const matches = (subject: Readonly<{ kind: string; id: string }>) => subject.kind === scope.subject.kind && subject.id === scope.subject.id;
-    return matches(object.subject) || scope.kind === "ancestor_minimum" && ancestors.some(matches);
-  });
-}
-
 /** The project library is supplied by the Host. The transaction may join an owner's existing write on that same connection. */
 export function projectApprovalRules(db: SqliteDatabase, projectId: string) {
   const read = (includeHistory = true, owner?: ApprovalRuleOwner): ProjectApprovalRules => {

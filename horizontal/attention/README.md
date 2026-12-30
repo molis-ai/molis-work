@@ -8,7 +8,7 @@ Package name: `@molis-ai/molis-work-service-attention`. It is an internal worksp
 
 The Host finds who keeps entries in a partition now and passes that in as an `AttentionPartition`: the main database, the Home, the project and its owners. `attentionReader` reads the owners page by page, checks each row again against what its owner declared, and lays the person's handling over it. `handleAttentionEntry` records that the person finished an entry, put it aside or opened it again, and answers with the entry as it now stands.
 
-Anything that may change the list calls `attentionChanged`. Pages listen with `onAttentionChange` and read again; nothing is polled.
+Anything that may change the list calls `attentionChanged`. Listeners subscribe with `onAttentionChangeOf` and read again; nothing is polled.
 
 ## Where to read the code
 

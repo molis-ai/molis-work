@@ -11,7 +11,8 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testin
 import { borrowedReplicaDatabase } from "@molis-ai/molis-work-module-sync-replication";
 import { homeSqlitePath, openSqliteConnection, runImmediateTransaction, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, initializeReplica, namespacedReplicaDatabase, readReplicaConflictPage, replicaSchemaSql, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
-import { createBlueprintsService } from "@molis-ai/molis-work-service-blueprints";
+import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { blueprintProvider } from "@molis-ai/molis-work-service-blueprints";
 import { partitionEnablementJournal, projectCatalogJournal } from "../apps/local-host/dist/catalog-schema.js";
 import { openPersonSettings } from "../apps/local-host/dist/person-settings/index.js";
 import { pluginSyncDatabase } from "../apps/local-host/dist/plugin-sync-database.js";
@@ -42,11 +43,13 @@ test("a personal setting that could not be written says why, and the next write 
 
 test("a scenario draft that could not be saved says why", async t => {
   const { home, fillDisk } = await openHome(t);
-  const drafts = createBlueprintsService(home), scope = { actor_id: "web-user", project_id: null };
+  const provider = blueprintProvider({ home, locale: () => "en", access: async () => { throw new Error("unused"); }, packs: () => [], projectExists: async () => false, ensureProject: async () => {}, notify: () => {} });
+  const saveDraft = provider.handlers.find(h => h.capability_id === blueprintActions.draftSave.capability_id)!;
+  const caller = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], locale: "en", beforeEffect: async () => {} } as never;
   const input = { blueprint: { title: "Weekly review" } } as never;
-  drafts.saveDraft(scope, input, "en");
+  await saveDraft.handle(caller, input);
   fillDisk("blueprint_drafts");
-  assert.throws(() => drafts.saveDraft(scope, input, "en"), { message: CAUSE });
+  await assert.rejects(async () => saveDraft.handle(caller, input), { message: CAUSE });
 });
 
 test("runImmediateTransaction handles raw DatabaseSync, nested savepoints, reject mode, async refusal, and ProjectConnection", () => {

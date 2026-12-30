@@ -279,9 +279,9 @@ export function assistantPersonActions(localHost: HostActionClients,
     } };
   };
   // Background task reports read one exact provider with the grants effective when that report arrives.
-  const freshPersonClient = (reference: LocalHostProjectReference): Pick<PersonActions, "invoke"> => {
+  const freshPersonClient = (reference: LocalHostProjectReference, given: Pick<ActionCallContext, "reads_without"> = {}): Pick<PersonActions, "invoke"> => {
     const client = localHost.actionClient(reference);
-    return { invoke: async (action, input) => client.invoke(await makeContext(reference), action, input) };
+    return { invoke: async (action, input) => client.invoke({ ...await makeContext(reference), ...given }, action, input) };
   };
   return { personContext, personClient, personBound, freshPersonClient };
 }

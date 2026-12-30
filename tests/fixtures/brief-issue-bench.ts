@@ -53,14 +53,17 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
   const asking = new AsyncLocalStorage<string>();
   const lookup = (id: string) => ({ ...reader, capability_id: `${id}.look`, action: { ...reader.action, subject_kinds: [] } });
   const stands = (read: () => unknown) => { try { read(); return { available: true as const }; } catch (error) { const { code, message, text_key } = error as ActionError; return { available: false as const, code, reason: message, text_key: text_key! }; } };
+  /** As the Host refuses it: the directory is asked inside a call, so not by what runs as the plugin starts. */
+  const inCall = () => { if (!asking.getStore()) throw new ActionError("actions.forbidden", "Plugin directory access requires an active call", { text_key: "common.error.forbidden" }); };
   const directory = {
-    discover: async () => [...world.offers.map(id => ({ ...lookup(id), provider: { provider_id: id, kind: "system" as const, title: id }, availability: { available: true } })),
+    discover: async () => (inCall(), [...world.offers.map(id => ({ ...lookup(id), provider: { provider_id: id, kind: "system" as const, title: id }, availability: { available: true } })),
       ...[...world.sources].flatMap(([id, source]) => {
         const provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: source.name, title_text: { literal: source.name } };
         return [{ ...lookup(id), provider, availability: stands(source.read) }, { ...overviews(id), provider, availability: { available: true } }];
       }),
-      { ...reader, provider: { provider_id: SHOP, plugin_id: SHOP, kind: "plugin" as const, title: "待办" }, availability: { available: true } }].filter(view => asking.getStore() !== "plugin" || view.action.audiences.some(audience => audience === "plugin" || audience === "agent")),
+      { ...reader, provider: { provider_id: SHOP, plugin_id: SHOP, kind: "plugin" as const, title: "待办" }, availability: { available: true } }].filter(view => asking.getStore() !== "plugin" || view.action.audiences.some(audience => audience === "plugin" || audience === "agent"))),
     invoke: async (ref: { capability_id: string; provider_id?: string }, input: { subject_id?: string }) => {
+      inCall();
       if (ref.capability_id === reader.capability_id) return { subject: { kind: "thing", id: input.subject_id }, revision: "1", title: `事 ${input.subject_id}`, content: "" };
       const { subjects } = world.sources.get(ref.provider_id!)!.read();
       return { summary: { key: "shop.overview" }, items: subjects, start: [], next_cursor: null };
@@ -93,12 +96,15 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
       list: (request = {}) => page(due.entries({ ...request, partition_id: PROJECT })), missed: (request: { entry_key?: string } = {}) => { const all = page(due.expired({ ...request, partition_id: PROJECT })); return { ...all, items: all.items.filter(one => !request.entry_key || one.entry_key === request.entry_key) }; } },
     notifications: { settle: async () => {}, send: async (post: PluginNotificationPost) => { const at = told.findIndex(one => one.key === post.key); if (at < 0) told.push(post); else told[at] = post; } },
     background: { keep: (_job: string, run: (control: object) => Promise<void>) => { reconciled = run({ signal: new AbortController().signal, beforeEffect: async () => { world.authority(); }, assert_authority_current() {} }); } } };
+  const timer = new DueTimer(due, { now: () => new Date(clock.now), failed: (_entry, error) => { failures.push(error); },
+    wake: async entry => { await instance.onDue!({ entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late: false }, { project_id: PROJECT, plugin_id: WORK_BRIEF_PLUGIN_ID, install_id: of.install_id, signal: new AbortController().signal, beforeEffect: () => world.authority() }); } });
   const start = async () => {
     instance = await createWorkBriefPlugin().start({ project_id: PROJECT, services, requireGrant: (permission: string) => { if (world.withheld.has(permission)) throw new Error("not held"); } } as unknown as PluginStartContext) as PluginContribution;
     await reconciled;
+    // What it found under way is looked at a moment later, in a wake.
+    clock.now += 1000;
+    await timer.fire(new Date(clock.now));
   };
-  const timer = new DueTimer(due, { now: () => new Date(clock.now), failed: (_entry, error) => { failures.push(error); },
-    wake: async entry => { await instance.onDue!({ entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late: false }, { project_id: PROJECT, plugin_id: WORK_BRIEF_PLUGIN_ID, install_id: of.install_id, signal: new AbortController().signal, beforeEffect: () => world.authority() }); } });
   const call = async <O>(definition: Pick<ActionDefinition, "capability_id">, input: unknown, caller: Partial<ActionExecutionContext> = {}): Promise<O> =>
     await asking.run(caller.audience ?? "user", async () => await (instance.actions as ActionHandlerBinding[]).find(entry => entry.capability_id === definition.capability_id)!.handle({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: [], signal: new AbortController().signal, beforeEffect: async () => { world.authority(); }, ...caller } as unknown as ActionExecutionContext, input)) as O;

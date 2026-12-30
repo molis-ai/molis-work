@@ -407,6 +407,7 @@
     "work-brief.issues.write-kind-at": "写{name}（{when}）",
     "work-brief.issues.writing-kind": "正在写{name}",
     "work-brief.actions.reads-save.title": "定时简报读不读这类内容",
-    "work-brief.actions.reads-save.description": "让这里的定时简报读或不读某一类私人内容。关掉后，正在写的一期会停下且不保存，以后的每期会写明没读。"
+    "work-brief.actions.reads-save.description": "让这里的定时简报读或不读某一类私人内容。关掉后，正在写的一期会停下且不保存，以后的每期会写明没读。",
+    "work-brief.issues.reads-records": "工作记录这时只看做过什么，不看原文，因为里面可能有你关掉的内容。"
   }
 }

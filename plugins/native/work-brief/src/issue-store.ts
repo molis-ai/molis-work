@@ -22,7 +22,6 @@ export const ISSUE_TABLES = `CREATE TABLE brief_rhythms (
     asked TEXT NOT NULL CHECK (asked IN ('due', 'now')),
     state TEXT NOT NULL CHECK (state IN ('writing', 'written', 'failed')),
     facts_json TEXT NOT NULL,
-    for_plugins_json TEXT NOT NULL,
     work_id TEXT,
     draft_json TEXT,
     problem_json TEXT,
@@ -39,7 +38,7 @@ const rhythmOf = (row: PluginSqlRow): Rhythm => ({ rhythm_id: String(row.id), ti
 const runOf = (row: PluginSqlRow): IssueRun => {
   const facts = JSON.parse(String(row.facts_json)) as IssueRun["facts"];
   return { run_id: String(row.id), rhythm_id: String(row.rhythm_id), due_at: String(row.due_at), asked: String(row.asked) as IssueRun["asked"], state: String(row.state) as IssueRun["state"],
-    title: issueTitle(facts), facts, for_plugins: JSON.parse(String(row.for_plugins_json)) as string[], work_id: text(row.work_id), problem: row.problem_json === null ? null : JSON.parse(String(row.problem_json)) as IssueRun["problem"],
+    title: issueTitle(facts), facts, work_id: text(row.work_id), problem: row.problem_json === null ? null : JSON.parse(String(row.problem_json)) as IssueRun["problem"],
     started_at: String(row.started_at), finished_at: text(row.finished_at) };
 };
 
@@ -69,8 +68,8 @@ export class IssueRows {
   /** Those that were not written, the newest first. */
   failed(limit = 100): IssueRun[] { return this.db.all("SELECT * FROM brief_runs WHERE state = 'failed' ORDER BY due_at DESC LIMIT ?", [limit]).map(runOf); }
   lastDue(rhythmId: string): string | null { return text(this.db.get("SELECT MAX(due_at) AS at FROM brief_runs WHERE rhythm_id = ?", [rhythmId])?.at); }
-  begin(run: Pick<IssueRun, "run_id" | "rhythm_id" | "due_at" | "asked" | "facts" | "for_plugins" | "started_at">): void {
-    this.tx().run("INSERT INTO brief_runs (id, rhythm_id, due_at, asked, state, facts_json, for_plugins_json, started_at) VALUES (?, ?, ?, ?, 'writing', ?, ?, ?)", [run.run_id, run.rhythm_id, run.due_at, run.asked, JSON.stringify(run.facts), JSON.stringify(run.for_plugins), run.started_at]);
+  begin(run: Pick<IssueRun, "run_id" | "rhythm_id" | "due_at" | "asked" | "facts" | "started_at">): void {
+    this.tx().run("INSERT INTO brief_runs (id, rhythm_id, due_at, asked, state, facts_json, started_at) VALUES (?, ?, ?, ?, 'writing', ?, ?)", [run.run_id, run.rhythm_id, run.due_at, run.asked, JSON.stringify(run.facts), run.started_at]);
   }
   /** Its conversation, which may have handed the issue in already by the time that is known here. False when it was stopped while its conversation was being opened: nothing waits for that one. */
   opened(id: string, workId: string): boolean { return Number(this.tx().run("UPDATE brief_runs SET work_id = ? WHERE id = ?", [workId, id]).changes) === 1; }

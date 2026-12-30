@@ -129,9 +129,12 @@ export async function authorizeObservationScope(
   return { kind: "single", project_id: caller.project_id };
 }
 
-/** A plugin that may not read the project's records opens the evidence of its own reports only (S-observation-records ⑭). */
+/**
+ * A plugin that may not read the project's records opens the evidence of its own reports only (S-observation-records ⑭), and so does one whose call
+ * goes without anything: what was read by that before stands in the content of any record since, a call's answer or an AI's words, and none says so.
+ */
 export function assertEvidenceOwner(env: ObservationEnvironment, caller: ActionCallContext, records: readonly { readonly owner_kind: string; readonly owner_id: string | null }[]): void {
-  const plugin = narrowedTo(env, caller);
+  const plugins = readingPlugins(caller), plugin = caller.reads_without?.length ? plugins.length === 1 ? plugins[0]! : null : narrowedTo(env, caller);
   if (plugin !== undefined && records.some(record => record.owner_kind !== "plugin" || record.owner_id !== plugin)) {
     throw observationErrors.forbidden("Evidence reported by another owner", { key: "common.error.forbidden" });
   }

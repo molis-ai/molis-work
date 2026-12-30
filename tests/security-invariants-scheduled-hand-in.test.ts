@@ -10,8 +10,13 @@ import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction, type PluginActionClient, PluginDefinition, PluginDueChange, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
+import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { stillReadsBy } from "../apps/local-host/dist/agent-host-start-authority.js";
+import { shippedOwnerManifest } from "../apps/local-host/dist/host-surfaces.js";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
 import { ensureSystemAgentService } from "../apps/local-host/dist/system-agent-service.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
@@ -28,7 +33,7 @@ const note = action("keeper.note", "command"), look = action("keeper.look", "que
 const refused = [look, action("keeper.send", "command", { effect: "external_send" }), action("keeper.wipe", "command", { effect: "destructive" }), action("keeper.outside", "command", { external: true }),
   action("keeper.paid", "command", { execution: { cost: "metered" } }), action("keeper.private", "command", { audiences: ["user"] })];
 /** Something of the person's own that asks every plugin for its permission by name, as Feed does, and one that tells of it through its own plugin. */
-const mail = action("keeper.mail", "query", { explicit_plugin_permissions: ["feed:read"] }), digest = action("neighbour.digest", "query");
+const mail = action("keeper.mail", "query", { explicit_plugin_permissions: ["feed:read"] }), digest = action("neighbour.digest", "query"), lookup = action("neighbour.lookup", "query");
 /** Has a time come for whoever calls it. */
 const ask = action("keeper.ask", "command");
 const theirs = action("neighbour.take", "command"), lookNext = action("neighbour.look", "query", { input_schema: { type: "object", properties: { why: { type: "string" } }, required: ["why"] } });
@@ -53,7 +58,7 @@ function keeping(taken: Taken[], woken: PluginDueChange[], given: { client?: Plu
       return { kept: true };
     } }] };
   }), of(BYSTANDER, ["storage:private", "actions:invoke"], [], async context => { given.bystander = context.services!.actions!; return { actions: [] }; }),
-  of(NEIGHBOUR, ["storage:private", "actions:invoke", "feed:read"], [theirs, lookNext, digest], async context => ({ actions: [{ ...theirs, handle: async () => ({}) }, { ...digest, handle: async () => context.services!.actions!.invoke(mail, {}) }, { ...lookNext, handle: async (_caller: ActionExecutionContext, input: unknown) => {
+  of(NEIGHBOUR, ["storage:private", "actions:invoke", "feed:read", KNOWLEDGE_READ_PERMISSION], [theirs, lookNext, digest, lookup], async context => ({ actions: [{ ...theirs, handle: async () => ({}) }, { ...digest, handle: async () => context.services!.actions!.invoke(mail, {}) }, { ...lookup, handle: async () => context.services!.actions!.invoke({ ...knowledgeActions.search, provider_id: KNOWLEDGE_PROVIDER_ID }, { query: "ZEBRATITLE" }) }, { ...lookNext, handle: async (_caller: ActionExecutionContext, input: unknown) => {
     const { why } = input as { why: string };
     if (why === "missing") throw new ActionError("neighbour.not_found", "No such thing", { kind: "not_found", text_key: "common.error.not-found" });
     if (why === "down") throw new ActionError("neighbour.down", "Out of reach", { kind: "unavailable", text_key: "common.error.unavailable" });
@@ -71,7 +76,7 @@ const toolsOf = (body: ModelWire) => body.tools as { name: string; description: 
 const reads = (one: ActionDefinition, provider_id: string) => ({ name: "read-capability", input: { capability_id: one.capability_id, provider_id, input: {} } });
 const lastResult = (body: ModelWire) => JSON.stringify(body.messages.at(-1));
 
-async function world(t: TestContext, script: Reply[] = []) {
+async function world(t: TestContext, script: Reply[] = [], plugins: readonly string[] = []) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-hand-in-"))), seen: ModelWire[] = [], taken: Taken[] = [], woken: PluginDueChange[] = [], given: Parameters<typeof keeping>[2] = {};
   await recordingTextModel(t, home, async body => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
@@ -82,7 +87,7 @@ async function world(t: TestContext, script: Reply[] = []) {
   const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined, pluginFixtures: { project: keeping(taken, woken, given) } } });
   t.after(async () => { await f.close(); await f.host.close(); await rm(home, { recursive: true, force: true }); });
   const system = ensureSystemAgentService(f.host, home); await system.ready;
-  const project = await f.createProject("Reports"), by: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["agent:run", "storage:private"] };
+  const project = await f.createProject("Reports", plugins), by: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["agent:run", "storage:private"] };
   const offered = await f.host.inspectActions(by, project.reference);
   for (const one of [take, theirs]) assert.ok(offered.some(view => view.capability_id === one.capability_id), `${one.capability_id} is there`);
   const client = () => given.client!;
@@ -223,4 +228,18 @@ test("S-task-grant-subjects C-09 what it is written for another by, taken back f
   gate.resolve();
   const { state, taken_back } = await w.over(work_id);
   assert.deepEqual([state, taken_back, w.taken], ["failed", true, []]);
+});
+
+test("C-11 what is left alone is not looked up either by a plugin the round asks, which the Host answers as the person", { timeout: 120_000 }, async t => {
+  const seen: string[] = [], ask = (): Reply[] => [() => reads(lookup, NEIGHBOUR), body => { seen.push(lastResult(body)); return "Read."; }], script: Reply[] = [], w = await world(t, script, [FEED_PLUGIN_ID, INBOX_PLUGIN_ID]);
+  const all = { ...w.by, permissions: [...LOCAL_OWNER_PERMISSIONS, ...[FEED_PLUGIN_ID, INBOX_PLUGIN_ID].flatMap(id => shippedOwnerManifest(id)!.permissions.map(one => one.permission))] };
+  // Feed keeps what is put in: it may still be starting.
+  await until("something to be found", async () => {
+    const capture = (await w.host.inspectActions(all, w.project.reference)).find(view => view.capability_id === "inbox.capture" && view.availability.available);
+    return capture && w.host.actionClient(w.project.reference).invoke(all, { capability_id: capture.capability_id, provider_id: capture.provider.provider_id } as never, { title: "ZEBRATITLE", body: "ZEBRABODY", request_id: "one" } as never).catch(() => undefined);
+  });
+  let round = 0;
+  const found = async (more: Partial<AssistantScheduledRunInput>) => { script.push(...ask()); await w.over(await w.run({ request_id: `round-${round++}`, ...more })); return seen.at(-1)!.includes("ZEBRATITLE"); };
+  await until("the index to have it", () => found({}));
+  assert.equal(await found({ without: ["feed:read"] }), false);
 });

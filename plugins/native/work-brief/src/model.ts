@@ -90,13 +90,14 @@ export interface Rhythm { rhythm_id: string; timing: RecurrenceTiming; length: I
   /** Other plugins that set it, changed it or turned it on: its issues are read from only what each of them may read too. */
   for_plugins: readonly string[]; created_at: string; updated_at: string }
 /** What an issue lacks: a source that could not be read then (`source`), or a kind of the person's content nothing was read of (`permission`): they had that left alone, or another plugin the issue is for may not read it. `since`: from when on it has not been read. */
-export type IssueGap = { source: string; name: OwnedTextRef; since: string } | { permission: PrivateRead; since: string };
+export type IssueGap = { source: string; name: OwnedTextRef; since: string; /** It was left alone, which is said by the kind it belongs to: still behind, and no failure. */ left?: true } | { permission: PrivateRead; since: string };
 /** What an issue is about, frozen as it is written. */
 export interface IssueFacts {
   rhythm_id: string; kind: IssueKind; length: IssueLength;
   /** The changes it tells of: from the end of the one before, to when its sources were read. */
   from: string; to: string;
   /** None came before it. */ first?: true;
+  /** The plugins it was written for besides the person, those of its rhythm and whoever had this one written: it is read from only what each of them may read too. */ for?: readonly string[];
   /** How many times nobody was running since the one before. */ missed?: number;
   /** Nothing changed. */ quiet?: true;
   /** It came as one text with no sources to its sentences, and is kept whole. */ raw?: true;
@@ -111,7 +112,7 @@ export interface IssueFacts {
 export interface IssueRun {
   run_id: string; rhythm_id: string; due_at: string; asked: "due" | "now"; state: "writing" | "written" | "failed";
   /** As the reader's language has it now; it is not kept. */ title: string; facts: IssueFacts;
-  /** The plugins it is for besides the person: those of its rhythm, and whoever had this one written. */ for_plugins: readonly string[]; work_id: string | null; problem: IssueProblem | null; started_at: string; finished_at: string | null;
+  work_id: string | null; problem: IssueProblem | null; started_at: string; finished_at: string | null;
 }
 /** Why one was not written. `model`: none is chosen, which the person can put right at once. */
 export interface IssueProblem { text: OwnedTextRef; model?: true }

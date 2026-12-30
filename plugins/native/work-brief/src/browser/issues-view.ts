@@ -94,8 +94,10 @@ function joinedNote({ joined }: IssuesView, short: boolean): string {
 /** What is read, and of the person's own content each kind with a switch of its own. It is the same for every rhythm here. */
 function readsList({ reads, joined }: IssuesView, busy: boolean): string {
   const row = (glyph: Parameters<typeof icon>[0], name: string, toggle = "") => `<li><label>${icon(glyph)}<span>${esc(name)}</span>${toggle}</label></li>`;
+  // What was read by one that is off stands in the text of the records made then.
+  const records = reads.some(one => !one.on) && reads.some(one => one.permission === "work-records:read" && one.on) ? `<p class="wi-note">${esc(uiText.text("work-brief.issues.reads-records"))}</p>` : "";
   return `<ul>${row("list", uiText.text(joined === undefined ? "work-brief.issues.reads-project" : "work-brief.issues.reads-personal"))}${reads.map(({ permission, on }) => row(READS[permission][1], uiText.text(READS[permission][0]),
-    renderSwitch({ checked: on, disabled: busy, attrs: { "data-wi-read": permission, "data-wb-focus": `read:${permission}` } }))).join("")}</ul>`;
+    renderSwitch({ checked: on, disabled: busy, attrs: { "data-wi-read": permission, "data-wb-focus": `read:${permission}` } }))).join("")}</ul>${records}`;
 }
 export const readName = (permission: PrivateRead) => uiText.text(READS[permission][0]);
 /** `plugins`: others that set the rhythm. They are given what is written, so nothing is read for it that they may not read themselves. */
@@ -163,7 +165,7 @@ function claimRow(claim: Claim, numbers: Map<string, number>, briefId: string, t
   return `${claim.section ? `<h3>${esc(claim.section)}</h3>` : ""}<p class="wi-claim" data-wb-key="${esc(claim.claim_id)}">${claim.catch_up ? `<span class="wi-tag">${esc(uiText.text("work-brief.issues.catch-up"))}</span>` : ""}<span class="wi-words" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="false" aria-label="${esc(uiText.text("work-brief.issues.sentence"))}" data-wi-claim="${esc(claim.claim_id)}" data-wi-brief="${esc(briefId)}">${esc(typed ?? claim.text)}</span>${sources}${typed !== undefined ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.unsaved"))}</span>` : claim.edited ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.edited"))}</span>` : ""}</p>`;
 }
 function gapRows(gaps: readonly IssueGap[]): string {
-  const sources = gaps.flatMap(gap => "source" in gap ? [said.text(gap.name)] : []), taken = gaps.flatMap(gap => "permission" in gap ? [uiText.text(READS[gap.permission][0])] : []);
+  const sources = gaps.flatMap(gap => "source" in gap && !gap.left ? [said.text(gap.name)] : []), taken = gaps.flatMap(gap => "permission" in gap ? [uiText.text(READS[gap.permission][0])] : []);
   return `${sources.length ? `<p class="wi-gap"><strong>${esc(uiText.text("work-brief.issues.gap", { names: namesOf(sources) }))}</strong> ${esc(uiText.text("work-brief.issues.gap-next"))}</p>` : ""}${taken.length ? `<p class="wi-gap">${esc(uiText.text("work-brief.issues.withheld", { names: namesOf(taken) }))} ${link(uiText.text("work-brief.issues.choose-reads"), "choose-reads")}</p>` : ""}`;
 }
 const steps = (next: readonly NextOption[]) => next.length ? `<section class="wi-steps"><h2>${esc(uiText.text("work-brief.issues.pick-up"))}</h2>${next.map(option => `<button type="button" class="wi-step" data-wb-act="step" data-wb-value="${esc(option.option_id)}"><span>${esc(option.text)}</span><small>${esc(option.why)}</small>${icon("chevron-right")}</button>`).join("")}</section>` : "";

@@ -8,11 +8,12 @@ import { hostedOutcome, hostedReads, openHostedWork, stillHosted, type HoldFolde
 import type { BindRoundReport } from "./assistant-inputs.js";
 import { givenWith, workPartition } from "./assistant-service-shared.js";
 import { homeBinding } from "@molis-ai/molis-work-host-base";
-import type { StoredWork } from "./assistant-store.js";
+import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { declaredChannel } from "@molis-ai/molis-work-service-notifications";
 import { AGENT_RUN_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 export interface ScheduledPorts extends HostedPorts {
+  readonly store: HostedPorts["store"] & Pick<AssistantStore, "endHandIns" | "workChanged">;
   /** The Skills the catalog offers the Assistant in that project now, off ones left out. */
   skills(project: LocalHostProjectReference): Promise<readonly SkillCatalogEntry[]>;
   /**
@@ -83,11 +84,8 @@ export function createScheduledWorks(ports: ScheduledPorts): ScheduledWorks {
   return {
     lost,
     turnedOff(plugin, projectId) {
-      for (const id of handsIn.keys()) {
-        const work = whenThere(() => ports.store.get(ports.actorId, id));
-        if (work?.hands_in && !work.hands_in.over && workPartition(work) === projectId && (work.scheduled_by === plugin || work.opened_with?.plugins?.includes(plugin)))
-          ports.store.update(ports.actorId, id, null, { hands_in: { ...work.hands_in, over: true } }, false);
-      }
+      // Only one of this process can still be at it, and is heard of now; what an earlier one left is asked about by its plugin.
+      for (const id of ports.store.endHandIns(ports.actorId, projectId, plugin)) if (handsIn.has(id)) ports.store.workChanged(id);
     },
     named: plugins => plugins.map(plugin_id => ({ plugin_id, name: ports.pluginTitle(plugin_id) ?? null })),
 

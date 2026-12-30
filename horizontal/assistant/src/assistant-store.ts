@@ -563,7 +563,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "done_when" | "remembering" | "handoff_preview" | "created_work_items" | "hands_in">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "done_when" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -581,6 +581,14 @@ export class AssistantStore extends AssistantStoreEntries {
     if (Object.hasOwn(patch, "continuation_hold") || Object.hasOwn(patch, "archived") || Object.hasOwn(patch, "session_id")) notifyWorkHoldWatchers(this.db);
     this.emitChange(workId, keys.length > 0 && keys.every(key => key === "draft" || key === "draft_base" || key === "draft_view_base" || key === "held_drafts" || key === "question_drafts") ? "draft" : "changed");
     return next;
+  }
+
+  /** What is written for a plugin in a project is not taken from now on (`hands_in.over`), whichever process opened its conversation. Answers which had not ended so before. */
+  endHandIns(actorId: string, projectId: string, plugin: string): string[] {
+    return this.db.prepare(`UPDATE assistant_works SET body=json_set(body,'$.hands_in.over',json('true'))
+      WHERE actor_id=? AND json_type(body,'$.hands_in')='object' AND json_type(body,'$.hands_in.over') IS NULL AND json_extract(body,'$.scope.project_id')=?
+        AND (json_extract(body,'$.scheduled_by')=? OR EXISTS (SELECT 1 FROM json_each(body,'$.opened_with.plugins') WHERE value=?)) RETURNING work_id`)
+      .all(actorId, projectId, plugin, plugin).map(row => String(row.work_id));
   }
 
   addRound(workId: string, round: StoredRound, order?: "restore-first"): void {

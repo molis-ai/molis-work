@@ -1,4 +1,4 @@
-import { ActionError, actionErrorFromAvailability, bindActionHandler, RUN_MISSED_GRACE_MS, type ActionView, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, bindActionHandler, readsWithout, RUN_MISSED_GRACE_MS, type ActionView, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueDelivery, type PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { KNOWLEDGE_REF_PATTERN } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
@@ -48,14 +48,14 @@ function problemOf(error: unknown): IssueProblem {
 
 /** Sources whose last read is older than this issue: what they held since is still to be told. */
 function behindOf(last: ReturnType<BriefStore["lastIssue"]>): IssueFacts["behind"] {
-  return last?.brief.issue!.gaps.flatMap(gap => "source" in gap ? [gap] : []) ?? [];
+  return last?.brief.issue!.gaps.flatMap(gap => "source" in gap ? [{ source: gap.source, name: gap.name, since: gap.since }] : []) ?? [];
 }
 
 /**
  * Whether each plugin of the space could be read as the round ended, by what it offers an Agent to look up: that is what the round had of it. A plugin
  * by itself is given no overviews, which are the person's page's. One that cannot be read now keeps when it last could.
  */
-function sourcesNow(views: readonly ActionView[], before: readonly SourceRow[], at: string): SourceRow[] {
+function sourcesNow(views: readonly ActionView[], before: readonly SourceRow[], at: string, without: readonly string[] = []): SourceRow[] {
   const found = new Map<string, ActionView[]>();
   for (const view of views) {
     const { plugin_id } = view.provider;
@@ -64,6 +64,8 @@ function sourcesNow(views: readonly ActionView[], before: readonly SourceRow[], 
   }
   return [...found].map(([plugin_id, offers]): SourceRow => {
     const { provider } = offers[0]!, old = before.find(row => row.plugin_id === plugin_id), row = { plugin_id, name: provider.title_text ?? { literal: provider.title }, ...(provider.title_locales ? { names: provider.title_locales } : {}), subjects: [], turn: "idle" as const };
+    // What all of it is read by was left alone.
+    if (offers.every(view => readsWithout({ reads_without: without }, view.action))) return { ...row, read: "unauthorized" };
     if (offers.some(view => view.availability.available)) return { ...row, read: "ok", read_at: at };
     if (offers.every(({ availability }) => !availability.available && actionErrorKind(actionErrorFromAvailability(availability)) === "forbidden")) return { ...row, read: "unauthorized" };
     return old?.read_at ? { ...row, read: "stale", read_at: old.read_at } : { ...row, read: "unreadable" };
@@ -131,7 +133,7 @@ export class IssueWriter {
       if (problem) throw workBriefErrors.invalid("Rhythm timing cannot be used", { key: problem === "over" ? "work-brief.error.rhythm-over" : "work-brief.error.rhythm-invalid" });
     }
     // Whoever sets a time is given what comes of it. Turning one off reads nothing.
-    const asking = input.enabled === false && input.rhythm_id && !input.repeat && input.focus === undefined ? [] : (await this.#behind(authority)).map(one => one.plugin_id);
+    const { rhythm_id: _id, enabled: _on, ...rest } = input, asking = input.rhythm_id && input.enabled === false && !Object.values(rest).some(value => value !== undefined) ? [] : (await this.#behind(authority)).map(one => one.plugin_id);
     const { rhythm, dropped } = await this.ports.write(store => {
       const at = this.stamp(), before = input.rhythm_id ? store.issues.rhythm(input.rhythm_id) : null;
       if (!before && !(input.repeat && input.length)) throw input.rhythm_id ? workBriefErrors.not_found("Rhythm not found", { key: "work-brief.error.rhythm-missing" }) : workBriefErrors.invalid("A new rhythm needs repeat and length", { key: "work-brief.error.rhythm-incomplete" });
@@ -162,9 +164,9 @@ export class IssueWriter {
   // ---- Writing one -----------------------------------------------------------------------------------------------------------
 
   /** Frozen as it begins: what the issue tells of, from the end of the last one that was written. */
-  #facts(rhythm: Rhythm, last: ReturnType<BriefStore["lastIssue"]>, now: number): IssueFacts {
+  #facts(rhythm: Rhythm, last: ReturnType<BriefStore["lastIssue"]>, now: number, forPlugins: readonly string[]): IssueFacts {
     const from = last ? last.brief.issue!.to : timeBefore(rhythm.timing, now), missed = last ? this.missed(rhythm, from).length : 0;
-    return { rhythm_id: rhythm.rhythm_id, kind: kindOf(rhythm.timing), length: rhythm.length, from, to: new Date(now).toISOString(), ...(last ? {} : { first: true as const }), ...(missed ? { missed } : {}), gaps: [], behind: behindOf(last) };
+    return { rhythm_id: rhythm.rhythm_id, kind: kindOf(rhythm.timing), length: rhythm.length, from, to: new Date(now).toISOString(), ...(last ? {} : { first: true as const }), ...(missed ? { missed } : {}), ...(forPlugins.length ? { for: forPlugins } : {}), gaps: [], behind: behindOf(last) };
   }
 
   /** What the Assistant is asked, as the person would put it: they read it in the conversation. Their own words go in as they are. */
@@ -191,17 +193,17 @@ export class IssueWriter {
       const kept = store.issues.runAt(rhythm.rhythm_id, dueAt);
       if (kept) return kept.state === "writing" && !kept.work_id ? kept : null;
       if (store.issues.writing(rhythm.rhythm_id).length) { if (asked === "now") throw workBriefErrors.conflict("An issue of this rhythm is being written", { key: "work-brief.error.already-writing" }); return null; }
-      const at = this.clock(), started_at = new Date(at).toISOString(), facts = this.#facts(rhythm, store.lastIssue(rhythm.rhythm_id), at);
-      store.issues.begin({ run_id: this.ports.newId("issue"), rhythm_id: rhythm.rhythm_id, due_at: dueAt, asked, facts, for_plugins: [...new Set([...rhythm.for_plugins, ...asking])], started_at });
+      const at = this.clock(), started_at = new Date(at).toISOString(), forPlugins = [...new Set([...rhythm.for_plugins, ...asking])], facts = this.#facts(rhythm, store.lastIssue(rhythm.rhythm_id, forPlugins), at, forPlugins);
+      store.issues.begin({ run_id: this.ports.newId("issue"), rhythm_id: rhythm.rhythm_id, due_at: dueAt, asked, facts, started_at });
       return store.issues.runAt(rhythm.rhythm_id, dueAt)!;
     }, { before: () => authority.beforeEffect() });
     if (!run || this.#opening.has(run.run_id)) return null;
     this.#opening.add(run.run_id);
     this.ports.changed(["self", "overview"]);
     try {
-      const { last, without } = this.ports.read(store => ({ last: store.lastIssue(rhythm.rhythm_id), without: store.issues.readsOff() }));
+      const { last, without } = this.ports.read(store => ({ last: store.lastIssue(rhythm.rhythm_id, run.facts.for ?? []), without: store.issues.readsOff() }));
       const input: AssistantScheduledRunInput = { request_id: run.run_id, title: run.title, text: this.#request(rhythm, run.facts, this.ports.personal ? await this.joined(authority) ?? [] : []), skills: [REPORT_SKILL], report: { action: issueActions.take.capability_id, input: { run_id: run.run_id } },
-        ...(without.length ? { without } : {}), ...(run.for_plugins.length ? { for_plugins: [...run.for_plugins] } : {}),
+        ...(without.length ? { without } : {}), ...(run.facts.for ? { for_plugins: [...run.facts.for] } : {}),
         tell: { done: "ready", failed: "failed", open: { id: run.run_id, title: run.title } },
         ...(last ? { about: { kind: BRIEF_KIND, id: last.brief.brief_id, title: t.text("work-brief.request.last", { title: last.brief.title }) } } : {}) };
       try {
@@ -271,20 +273,20 @@ export class IssueWriter {
   /** What the issue lacks. A source that could not be read is behind since it was last read, however many issues ago that is. */
   #gaps(run: IssueRun, work: AssistantScheduledWork, sources: readonly SourceRow[], views: readonly ActionView[]): IssueGap[] {
     const { behind, from } = run.facts, since = (source: string, at: string) => behind.find(gap => gap.source === source)?.since ?? at, looked = new Map((work.reads ?? []).map(read => [read.plugin_id ?? read.provider_id, read]));
-    // Not read is what its owner cannot give now, and what every look-up of the round itself failed at, whatever the owner answers a moment later. What may not be read here is no gap to go back for.
-    const unread = sources.filter(row => row.read !== "ok" && row.read !== "none" && row.read !== "unauthorized").map(row => ({ source: row.plugin_id, name: row.name, since: since(row.plugin_id, row.read_at ?? from) }));
+    // Not read is what its owner cannot give now, and what every look-up of the round itself failed at, whatever the owner answers a moment later.
+    const unread = sources.filter(row => row.read === "stale" || row.read === "unreadable").map(row => ({ source: row.plugin_id, name: row.name, since: since(row.plugin_id, row.read_at ?? from) }));
     // One that offers Work Brief nothing to read is none of its sources, however the round came to try it.
     const offered = new Set(views.filter(view => view.operation === "query" && view.availability.available).map(view => view.provider.provider_id));
     const failed = [...looked].filter(([source, read]) => read.state === "failed" && offered.has(read.provider_id) && !unread.some(gap => gap.source === source)).map(([source, { name }]) => ({ source, name, since: since(source, from) }));
-    // One this issue was to make up for is made up for by being looked at, and not by being there again.
-    const there = new Set(views.map(view => view.provider.plugin_id ?? view.provider.provider_id));
-    const still = behind.filter(({ source }) => there.has(source) && !looked.has(source) && !unread.some(gap => gap.source === source));
+    // One this issue was to make up for is made up for by being read, and not by being there again. Left alone, it stays behind without being called a failure.
+    const there = new Set(views.map(view => view.provider.plugin_id ?? view.provider.provider_id)), left = new Set(sources.filter(row => row.read === "unauthorized").map(row => row.plugin_id));
+    const still = behind.filter(({ source }) => there.has(source) && looked.get(source)?.state !== "read" && ![...unread, ...failed].some(gap => gap.source === source)).map(gap => left.has(gap.source) ? { ...gap, left: true as const } : gap);
     return [...unread, ...failed, ...still, ...PRIVATE_READS.filter(permission => work.without?.includes(permission) || !this.ports.holds(permission)).map(permission => ({ permission, since: from }))];
   }
 
   /** The issue as it was handed in, with what each sentence stands on and what it lacks, looked up here and never taken from its word; its whole answer where it handed nothing in. */
   async #checked(run: IssueRun, handed: IssueHandedIn | null, work: AssistantScheduledWork): Promise<{ facts: IssueFacts; body: BriefBody }> {
-    const views = await this.ports.directory().discover(undefined, { provider_titles: "all-locales" }), last = this.ports.read(store => store.lastIssue(run.rhythm_id))?.version.sources ?? [], sources = sourcesNow(views, last, run.facts.to), facts = { ...run.facts, gaps: this.#gaps(run, work, sources, views) };
+    const views = await this.ports.directory().discover(undefined, { provider_titles: "all-locales" }), last = this.ports.read(store => store.lastIssue(run.rhythm_id, run.facts.for ?? []))?.version.sources ?? [], sources = sourcesNow(views, last, run.facts.to, work.without), facts = { ...run.facts, gaps: this.#gaps(run, work, sources, views) };
     if (!handed) return { facts: { ...facts, raw: true }, body: { ...emptyBriefBody(), sources, claims: [{ claim_id: this.ports.newId("c"), text: work.reply!.trim(), cites: [], no_basis: true }] } };
     // That nothing changed is one line of the page's own, whatever was written out besides.
     const { claims, next = [] } = handed.changed ? handed : { claims: [] };
@@ -316,24 +318,25 @@ export class IssueWriter {
     await this.#letGo(work_id, authority);
   }
 
-  /** A conversation stands otherwise than before. Once it is over its issue is written down, or its whole answer where it handed nothing in, or why there is nothing. */
+  /** A conversation stands otherwise than before, or is looked at after a start. Once it is over its issue is written down, or its whole answer where it handed nothing in, or why there is nothing. */
   async settle(run: IssueRun, authority: IssueAuthority): Promise<void> {
     if (run.state === "writing" && run.work_id) {
-      try {
-        const [work] = await this.works([run.work_id], authority, true);
-        if (!work || work.state === "running" || work.state === "waiting") return;
-        const now = this.ports.read(store => ({ run: store.issues.run(run.run_id), handed: store.issues.handedIn(run.run_id) }));
-        if (now.run?.state === "writing") {
-          if (work.taken_back) await this.#void(now.run, work, authority);
-          else if (now.handed || work.state === "succeeded" && work.reply?.trim()) { const { facts, body } = await this.#checked(now.run, now.handed, work); await this.#publish(now.run, facts, body, authority); }
-          else await this.#fail(now.run, { text: work.problem ?? { owner: WORK_BRIEF_PLUGIN_ID, key: work.state === "gone" ? "work-brief.problem.gone" : "work-brief.problem.unfinished" } }, authority);
-        }
-      } catch (error) {
+      let work: AssistantScheduledWork | undefined;
+      try { [work] = await this.works([run.work_id], authority, true); }
+      catch (error) {
         authority.signal.throwIfAborted();
-        // It may not run Agents, ask of them or look anything up any more: nothing will come of this one, and the next is not to wait for it.
+        // It may not run Agents, or ask of them, any more: nothing will come of this one, and the next is not to wait for it.
         if (!(error instanceof ActionError) || actionErrorKind(error) !== "forbidden") throw error;
         await this.#fail(run, problemOf(error), authority);
         return;
+      }
+      // What waits for its end was let go when Work Brief was turned off meanwhile, and goes with being woken by the clock.
+      if (!work || work.state === "running" || work.state === "waiting") { this.#watch(run.run_id, run.work_id); return; }
+      const now = this.ports.read(store => ({ run: store.issues.run(run.run_id), handed: store.issues.handedIn(run.run_id) }));
+      if (now.run?.state === "writing") {
+        if (work.taken_back) await this.#void(now.run, work, authority);
+        else if (now.handed || work.state === "succeeded" && work.reply?.trim()) { const { facts, body } = await this.#checked(now.run, now.handed, work); await this.#publish(now.run, facts, body, authority); }
+        else await this.#fail(now.run, { text: work.problem ?? { owner: WORK_BRIEF_PLUGIN_ID, key: work.state === "gone" ? "work-brief.problem.gone" : "work-brief.problem.unfinished" } }, authority);
       }
     }
     this.ports.due.cancel(endKey(run.run_id));
@@ -373,7 +376,7 @@ export class IssueWriter {
         authority.signal.throwIfAborted();
         authority.assertCurrent();
         // One that cannot be dealt with now holds up none of the others; it is looked at again by itself.
-        this.ports.due.register({ entry_key: endKey(run.run_id), due_at: new Date(this.clock() + SOON_MS).toISOString() });
+        this.#lookSoon(run);
       }
     }
     // The same key again says nothing twice, so a stop right after one failed costs nothing.
@@ -382,14 +385,15 @@ export class IssueWriter {
     this.#keepTimes(rhythms.map(one => one.rhythm_id));
   }
   async #putRight(run: IssueRun, rhythm: Rhythm | undefined, authority: IssueAuthority): Promise<void> {
-    // What waits for its end was let go when Work Brief was turned off meanwhile.
-    if (run.work_id) { this.#watch(run.run_id, run.work_id); await this.settle(run, authority); return; }
+    if (run.work_id) { this.#lookSoon(run); return; }
     // Cut off before its conversation was known: asked for again within the grace; the person who pressed is no longer there to be answered.
     if (!rhythm || this.clock() - Date.parse(run.started_at) > RUN_MISSED_GRACE_MS) { await this.#fail(run, { text: { owner: WORK_BRIEF_PLUGIN_ID, key: "work-brief.problem.interrupted" } }, authority); return; }
     const begun = await this.begin(rhythm, run.due_at, run.asked, authority).catch(() => null);
     // That answers the conversation already opened, which may have ended meanwhile and will not say so again.
-    if (begun?.work_id) await this.settle(begun, authority);
+    if (begun?.work_id) this.#lookSoon(begun);
   }
+  /** What a start finds under way is settled in a wake of its own: by itself, outside a call, Work Brief may look nothing up in the directory. */
+  #lookSoon({ run_id }: IssueRun): void { this.ports.due.register({ entry_key: endKey(run_id), due_at: new Date(this.clock() + SOON_MS).toISOString() }); }
 }
 
 const openingOf = (store: BriefStore, brief: BriefRecord) => store.version(brief)?.claims[0]?.text ?? null;

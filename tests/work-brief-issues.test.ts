@@ -426,3 +426,38 @@ test("an issue is called by what it is in the language it is read in; nothing of
   assert.equal(b.owner.client.get("SELECT title FROM briefs WHERE scope = 'issue'")!.title, "");
   assert.doesNotMatch(JSON.stringify(b.owner.client.all("SELECT * FROM brief_runs")), /日报/u);
 });
+
+test("one another plugin had written is not where the person's next one goes on from: what it left out is told then", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
+  await b.at(morning(17)); await b.handIn(); await b.ends();
+  b.set("2026-12-17T06:00:00.000Z");
+  b.world.behind = ["x"]; b.world.lacks = ["feed:read"];
+  await b.call(issueActions.write, { rhythm_id });
+  b.world.behind = [];
+  await b.handIn(); await b.ends();
+  await b.at(morning(18)); await b.handIn(); await b.ends();
+  const { issues } = await b.view();
+  assert.deepEqual(issues.items.map(({ issue }) => [issue.from, issue.for ?? []]), [[morning(17), []], [morning(17), ["x"]], [morning(16), []]]);
+});
+
+test("U-01 a change another plugin makes as it turns a rhythm off is one it made", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
+  b.world.behind = ["x"];
+  await b.call(issueActions.save, { rhythm_id, enabled: false, length: "page" });
+  assert.deepEqual((await b.view()).rhythms[0]!.for?.map(one => one.plugin_id), ["x"]);
+});
+
+test("a source that is behind and left alone now stays behind without being called a failure", async t => {
+  const b = await briefIssueBench(t), mail = { name: "订阅", read: (): { subjects: { kind: string; id: string }[] } => ({ subjects: [] }) };
+  b.world.sources.set(MAIL, mail);
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn(); await b.ends("succeeded", { reads: [{ provider_id: MAIL, plugin_id: MAIL, name: { literal: "订阅" }, state: "read" }] });
+  mail.read = () => { throw new ActionError("feed.unavailable", "Not signed in", { text_key: "common.error.unavailable" }); };
+  await b.at(morning(18)); await b.handIn(); await b.ends();
+  mail.read = () => { throw new ActionError("actions.forbidden", "Left alone", { text_key: "common.error.forbidden" }); };
+  await b.at(morning(21)); await b.handIn(); await b.ends("succeeded", { reads: [{ provider_id: MAIL, plugin_id: MAIL, name: { literal: "订阅" }, state: "refused" }] });
+  assert.deepEqual((await b.view()).issues.items[0]!.issue.gaps, [{ source: MAIL, name: { literal: "订阅" }, since: morning(17), left: true }]);
+  mail.read = () => ({ subjects: [] });
+  await b.at(morning(22));
+  assert.match(b.last().input.text, /订阅上次只读到/u);
+});

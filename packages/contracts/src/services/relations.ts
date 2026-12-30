@@ -14,9 +14,9 @@ export type RelationKind = (typeof RELATION_KINDS)[number];
 /**
  * What the platform saw. `waits`: b's conversation is queued behind a's; `both_change`: both are changing the same thing; `basis_changed`: what
  * b was made from changed in a afterwards; `both_use`: both hold or use the same thing; `opened_together`: the person had a thing of each before them
- * within half an hour, on several days. `read` it did not see: an assistant read both and says why in its own words, with what is written in each.
+ * within half an hour, on several days; `goes_along`: whenever a thing in a was changed, one in b was as well, and this time it was not. `read` it did not see: an assistant read both and says why in its own words, with what is written in each.
  */
-export const RELATION_REASONS = ["waits", "both_change", "basis_changed", "both_use", "opened_together", "read"] as const;
+export const RELATION_REASONS = ["waits", "both_change", "basis_changed", "both_use", "opened_together", "goes_along", "read"] as const;
 export type RelationReasonCode = (typeof RELATION_REASONS)[number];
 
 /** A project of the person's own, by its name now. */
@@ -32,8 +32,11 @@ export interface RelationEvidence { who: "person" | "conversation" | "matter"; i
 /** What stands in one of the two, word for word: `quote` is a sentence of the thing, `mark` the few words in it to hold against the other's. */
 export interface RelationPart { item_id: string; subject: ActionSubject & { title: string }; quote: string; mark: string; open?: { surface: string; id: string } }
 
-/** A thing the person uses together with one of the other matter. `times`: when they had it before them, on the latest of those days, the earliest first. */
-export interface RelationHabitThing { item_id: string; subject: ActionSubject & { title: string }; times: string[] }
+/**
+ * A thing that goes together with one of the other matter by habit. `times`: when it was before the person, or was changed, the latest few, the earliest
+ * first; null where it was not, that time.
+ */
+export interface RelationHabitThing { item_id: string; subject: ActionSubject & { title: string }; times: (string | null)[] }
 
 export interface Relation {
   /** The same for as long as what it rests on is the same: put away, it does not come back; once that changes it is another one. */
@@ -47,8 +50,11 @@ export interface Relation {
   evidence: RelationEvidence[];
   /** With `read`, while it is open: what is written in `a` and in `b`. Told only as long as both still say so. */
   read?: { at: string; parts: [RelationPart, RelationPart] };
-  /** With `opened_together`: the thing in `a` and the one in `b`, and on how many days. Told to the person alone. */
-  habit?: { days: number; things: [RelationHabitThing, RelationHabitThing] };
+  /**
+   * With `opened_together` and `goes_along`: the thing in `a` and the one in `b`, and on how many days they went together. `now`: the one in `a` was
+   * changed then, and since then the other was not. Told to the person alone.
+   */
+  habit?: { days: number; things: [RelationHabitThing, RelationHabitThing]; now?: string };
   found_by: "platform" | "assistant";
   /** `fact`: it stands already and nobody is asked; `open`: for the person to settle; `linked`: they put one after the other. */
   state: "fact" | "open" | "linked";
@@ -128,7 +134,7 @@ const matter = { type: "object", properties: { item_id: id, title: { type: "stri
 const named = { ...ACTION_SUBJECT_SCHEMA, properties: { ...ACTION_SUBJECT_SCHEMA.properties, title: { type: "string" } }, required: ["kind", "id", "title"] } as const;
 const RELATION_SCHEMA = { type: "object", properties: { relation_id: id, kind: { enum: RELATION_KINDS }, a: matter, b: matter,
   reason: { type: "object", properties: { code: { enum: RELATION_REASONS }, subject: named, words: { type: "string" } }, required: ["code"] },
-  habit: { type: "object", properties: { days: { type: "integer" }, things: { type: "array", minItems: 2, maxItems: 2, items: { type: "object", properties: { item_id: id, subject: named, times: { type: "array", items: at } }, required: ["item_id", "subject", "times"] } } }, required: ["days", "things"] },
+  habit: { type: "object", properties: { days: { type: "integer" }, things: { type: "array", minItems: 2, maxItems: 2, items: { type: "object", properties: { item_id: id, subject: named, times: { type: "array", items: { anyOf: [at, { type: "null" }] } } }, required: ["item_id", "subject", "times"] } }, now: at }, required: ["days", "things"] },
   read: { type: "object", properties: { at, parts: { type: "array", minItems: 2, maxItems: 2, items: { type: "object", properties: { item_id: id, subject: named, quote: { type: "string" }, mark: { type: "string" }, open: { type: "object", properties: { surface: id, id: { type: "string" } }, required: ["surface", "id"] } }, required: ["item_id", "subject", "quote", "mark"] } } }, required: ["at", "parts"] },
   evidence: { type: "array", items: { type: "object", properties: { who: { enum: ["person", "conversation", "matter"] }, item_id: id, did: { enum: ["changed", "used", "holds", "waits", "wants"] }, at, by: named }, required: ["who", "item_id", "did"] } },
   found_by: { enum: ["platform", "assistant"] }, state: { enum: ["fact", "open", "linked"] }, first_done: { const: true } },

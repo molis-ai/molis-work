@@ -402,11 +402,11 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
       return true;
     },
     goOn,
-    thing({ relation: { a, b, reason, read } }: Linked, on: string) {
+    thing({ relation: { a, b, reason, read, habit } }: Linked, on: string) {
       const project = [a, b].find(one => one.item_id === on)?.project, part = read?.parts.find(one => one.item_id === on);
       // What is done about one of another project is done there.
       if (project) { location.assign(hrefFor(project.project_id, part?.open ? { ...part.open, title: part.subject.title } : null)); return; }
-      const subject = reason.subject ?? read?.parts.find(part => part.item_id === on)?.subject; if (subject) void host.openObject({ kind: subject.kind, id: subject.id }, true);
+      const subject = reason.subject ?? habit?.things[1].subject ?? read?.parts.find(part => part.item_id === on)?.subject; if (subject) void host.openObject({ kind: subject.kind, id: subject.id }, true);
     },
   };
 }

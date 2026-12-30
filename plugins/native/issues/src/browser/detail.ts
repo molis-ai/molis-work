@@ -201,7 +201,7 @@ export function installReview(page: IssuesPage): void {
     let result: NamedResult | QuestionResult;
     try {
       const signal = typeof AbortSignal.any === "function" ? AbortSignal.any([scope.signal, controller.signal]) : controller.signal;
-      result = await page.api<NamedResult | QuestionResult>("suggest-name", { description: data.description, images: data.images, ...(reported ? { page: { url: reported.url, title: reported.title } } : {}) }, signal);
+      result = await page.api<NamedResult | QuestionResult>("suggest-name", { ...(record ? { id: record.id } : {}), description: data.description, images: data.images, ...(reported ? { page: { url: reported.url, title: reported.title } } : {}) }, signal);
     } catch (error) {
       if (isAbort(error) || !active()) return;
       await page.stopReview();

@@ -187,6 +187,7 @@ export const ASSISTANT_WORK_TITLE = definePlatformPrompt({
   owner_id: "system:assistant", prompt_id: "assistant.work-title", kind: "instruction", class: "editable", reply_language: "follow",
   title: { key: "workbench.agent-assistant-prompt.assistant-work-title.title" }, purpose: { key: "workbench.agent-assistant-prompt.assistant-work-title.purpose" },
   used_by: [{ key: "workbench.agent-assistant-prompt.assistant-work-title.used-by-1" }],
+  memory_cards: [{ provider_id: "system.assistant", category_id: "conversation", card_id: "naming", reason: "Names conversations the way you like" }],
   body: promptBody("assistant.work-title"),
 });
 

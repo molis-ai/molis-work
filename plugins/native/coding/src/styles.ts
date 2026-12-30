@@ -102,6 +102,21 @@ export const CODING_STYLES = `
 .coding-tasks-line { max-width:var(--coding-reading); margin:0 auto; }
 [data-coding-showing=board] .coding-tasks-line { display:none; }
 .coding-tasks { box-sizing:border-box; height:100%; overflow:auto; overscroll-behavior:contain; padding:4px 16px 24px; overflow-wrap:anywhere; }
+.coding-tasks .mw-task-line {
+  display:grid; grid-template-columns:18px minmax(0,1fr) auto; align-items:start; gap:4px 10px;
+  min-height:var(--compact-h); padding-block:12px; padding-inline-start:min(calc(var(--depth,0) * 16px),20%); line-height:1.65;
+}
+.coding-tasks .mw-task-line + .mw-task-line:not([data-phase]) { border-top:1px solid var(--line); border-radius:0; }
+.coding-tasks .mw-task-line__name { grid-column:2; grid-row:1; white-space:normal; font-weight:var(--weight-control); overflow-wrap:anywhere; }
+.coding-tasks .mw-task-mark { margin-block-start:3px; }
+.coding-tasks .mw-task-line__more { grid-area:1/3; padding:3px 0; opacity:1; }
+.coding-tasks :is(.mw-task-line__by,.mw-task-line__note) { grid-column:2/-1; max-width:none; margin:0; padding:0; white-space:normal; }
+.coding-tasks .mw-task-line[data-phase] { grid-template-columns:minmax(0,1fr) auto; align-items:baseline; font-size:16px; }
+.coding-tasks .mw-task-line[data-phase] .mw-task-line__name { grid-column:1; font-weight:var(--weight-title); }
+.coding-tasks [data-phase] .mw-task-line__note { grid-row:1; }
+.coding-tasks [data-phase] + .mw-task-line { border-top:0; }
+.coding-tasks :is(button.mw-step-add,.mw-task-source,.mw-btn) { min-height:var(--compact-h); }
+.coding-tasks button.mw-step-add { margin-top:10px; }
 .coding-stage { height:100%; min-height:0; display:grid; grid-template-columns:minmax(0,1fr); }
 [data-coding-results=true] .coding-stage { grid-template-columns:minmax(0,1fr) 320px; }
 /* The bar's input grows over the page's foot while there is more than a line in it: the conversation and what asks stay above it. */

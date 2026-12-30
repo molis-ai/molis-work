@@ -123,7 +123,7 @@ export class AssistantMemoryBridge {
     if (!recipe) return undefined;
     const tools = assistantMemoryTools({ memory, controlled: (control, bindChangeTarget, checked) => checked
       ? this.ports.memory?.(control, bindChangeTarget, assistantActionContext(work)) : this.ports.memory?.(control, bindChangeTarget), sources: this.ports.memorySources, currentWork: () => this.store.get(this.actorId, work.work_id), currentInput: this.link.continuations.currentInput(work.work_id), actorId: this.actorId, work, projectId, hostStarted, caller: { ...this.memoryCaller(work, projectId),
-      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.skipped ? { skipped: [...recipe.skipped] } : {}), ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}) },
+      current_scene: recipe.current_scene, spaces: [...recipe.spaces], ...(recipe.skipped ? { skipped: [...recipe.skipped] } : {}), ...(recipe.for_plugin ? { for_plugin: recipe.for_plugin } : {}), ...(recipe.facts ? { facts: recipe.facts } : {}) },
       onSourceWithdrawal: listener => { this.memorySourceWithdrawals.add(listener); return () => { this.memorySourceWithdrawals.delete(listener); }; },
       spoken: async () => {
         // A work deleted meanwhile has spoken nothing more; a store that cannot be read is thrown, not taken for that.
@@ -449,6 +449,16 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
   } finally { db.close(); }
 }
 
+/** What the person chose for this work's memories: with the work until it has a conversation, and with that from then on. */
+export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: { no_earlier: boolean }; session_id?: string } {
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const work = assistantWorkIn(db, actorId, workId);
+    const session_id = work.executor.kind === "plugin" ? work.executor.runtime_session_id : work.session_id;
+    return { ...(work.remembering ? { remembering: { no_earlier: work.remembering.no_earlier } } : {}), ...(session_id ? { session_id } : {}) };
+  } finally { db.close(); }
+}
+
 /**
  * What the person typed to the Assistant in the work a plugin's conversation carries, and when. That conversation's rounds only open with it, as
  * they do with a handover or another AI's words. `latest`: its latest round, whose model may be quicker than the note of its start here.
@@ -599,6 +609,7 @@ export async function assistantMemorySources(home: string, adapter: AgentRuntime
 export function assistantMemorySourcePort(home: string): AssistantMemorySourcePort {
   return {
     sourceWork: (actorId, sessionId, explicit) => assistantMemorySourceWork(home, actorId, sessionId, explicit),
+    choiceOf: (actorId, workId) => assistantChoiceOf(home, actorId, workId),
     wordsFor: (actorId, conversationId, latest) => assistantWordsFor(home, actorId, conversationId, latest),
     queuedSources: (adapter, task, over) => assistantMemorySources(home, adapter, task, over),
     messageTaken: (actorId, sessionId, over) => messageTaken(home, actorId, sessionId, over),

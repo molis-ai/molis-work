@@ -20,7 +20,7 @@ export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
       ${side ? "" : renderPageHead({ directory: true, title: t.text("issues.directory.name"), countAttrs: { "data-issue-count": "" }, more: { id: "issues-page-more", help: true } })}
       <p class="mw-alert mw-alert--info issues-gone" data-issue-gone role="status" hidden></p>
       <form class="issues-composer" data-issue-composer>
-        <textarea data-fit name="description" rows="3" aria-label="${t("issues.composer.label")}" placeholder="${t("issues.composer.placeholder")}"></textarea>
+        <textarea data-fit name="description" rows="${side ? 2 : 3}" aria-label="${t("issues.composer.label")}" placeholder="${t("issues.composer.placeholder")}"></textarea>
         ${shots("thumbs")}
         <div class="issues-bar">
           <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-issue-pick aria-label="${t("issues.composer.add-shot")}" title="${t("issues.composer.add-shot")}">${icon("image")}</button>
@@ -29,6 +29,12 @@ export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
         </div>
       </form>
       <p class="mw-alert mw-alert--danger" data-issue-list-error role="alert" hidden></p>
+      ${side ? `<div class="issues-recent" hidden>
+        <strong>${t("issues.list.recent")}</strong>
+        <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-issue-find aria-label="${t("issues.list.find")}" aria-expanded="false">${icon("search")}</button>
+        <input type="search" data-issue-filter aria-label="${t("issues.list.find")}" placeholder="${t("issues.list.find")}" hidden>
+        <span role="status" hidden>${t("issues.list.unmatched")}</span>
+      </div>` : ""}
       <ol class="issues-list" data-issue-list aria-label="${t("issues.list.title")}" aria-busy="true"></ol>
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm issues-more" data-issue-more hidden>${t("issues.list.more")}</button>
     </section>

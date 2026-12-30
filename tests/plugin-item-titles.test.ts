@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiConfirmOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scheduleActions, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
+import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 import { FEED_PLUGIN_ID } from "../plugins/native/feed/src/constants.js";
-import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { MiniElement } from "./fixtures/mini-element.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { itemTabs } from "./fixtures/plugin-item-tabs.js";
 import { holdPageRequest } from "./fixtures/page-request.js";
@@ -34,7 +36,7 @@ async function schedule(ctx: TestContext, host: object = {}) {
   class Box extends EventTarget {
     dataset = {};
     innerHTML = "";
-    querySelector(selector: string): Box | null { return parts.get(selector) ?? null; }
+    querySelector(selector: string): Box | MiniElement | null { return selector === "[data-schedule-error]" ? error : parts.get(selector) ?? null; }
     querySelectorAll() { return []; }
     inert = false;
     fill(fields: Record<string, string>) {
@@ -59,12 +61,19 @@ async function schedule(ctx: TestContext, host: object = {}) {
   const root = new Box(), panel = new Box();
   const parts = new Map(["page", "main", "head", "new", "list", "slot"].map(name => ["[data-schedule-" + name + "]", new Box()]));
   const page = parts.get("[data-schedule-page]")!, list = parts.get("[data-schedule-list]")!;
-  const packs = chinesePagePacks("schedule");
+  const packs = chinesePagePacks("schedule"), error = new MiniElement("p");
+  const failures = createUiFailureView({
+    createElement: tag => new MiniElement(tag), copy: async () => {}, readText: pageTextForPacks("zh", packs),
+    setTimeout, clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
+  });
+  failures.install({ documentElement: error, addEventListener: (name, run) => error.addEventListener(name, event => run({ target: event.target })) });
   ctx.after(installTextForTest({ locale: "zh", packs }));
+  // Use the bench clock for both time validation and the local day shown by the form.
+  const clock = new Proxy(Date, { construct: (date, args) => Reflect.construct(date, args.length ? args : [Date.now()]) });
   const scheduleClient = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n" + pageClientScript("schedule"), {
-    HTMLElement: Box, window: {}, document: { documentElement: {}, createElement: () => panel }, crypto, AbortController, setTimeout, clearTimeout, queueMicrotask,
+    HTMLElement: Box, Date: clock, molisWorkRequest: failures, window: {}, document: { documentElement: {}, createElement: () => panel }, crypto, AbortController, setTimeout, clearTimeout, queueMicrotask,
   }) as (host: object) => void;
-  const bridge = itemTabs(SCHEDULE_PLUGIN_ID), now = new Date().toISOString();
+  const bridge = itemTabs(SCHEDULE_PLUGIN_ID), now = new clock().toISOString();
   const sources = ["Announcements", sourceLimit, "来源" + sourceLimit].map((title, index) => ({
     id: "s" + index, title, source: { provider_id: FEED_PLUGIN_ID }, origin: { title: "Sources" }, when: { every_minutes: 30 }, next_at: null,
     state: "off", open: { kind: "item", surface: FEED_PLUGIN_ID, id: "feed" + index, title, label: "Sources" },
@@ -79,7 +88,7 @@ async function schedule(ctx: TestContext, host: object = {}) {
     ...host,
   });
   await setImmediate();
-  return { ...bridge, page, list, panel, sources, items };
+  return { ...bridge, page, list, panel, sources, items, error };
 }
 
 test("Schedule opens the exact source beside the list even when its tab label does not fit", async ctx => {
@@ -190,37 +199,96 @@ for (const from of ["form", "sentence"]) test(`Schedule returns to the original 
   assert.deepEqual([bench.entries().length, bench.works.size], [2, 0]);
 });
 
-for (const restore of [true, false]) test(`Schedule checks a lost edit before saving the ${restore ? "original title" : "same time"}`, async ctx => {
-  const bench = await scheduleBench(ctx), updates: unknown[] = [];
-  const { id, title } = await bench.create({ at: "2027-05-01T02:00:00Z" });
+async function interruptedEdit(ctx: TestContext, bench: Awaited<ReturnType<typeof scheduleBench>>, id: string, host: object = {}) {
+  const updates: unknown[] = [];
   let offline = false;
-  const { page, panel, selected } = await taskPage(ctx, bench, async (ref, input) => {
-    if (offline) throw new Error("Offline");
+  const view = await taskPage(ctx, bench, async (ref, input) => {
+    if (offline) {
+      offline = false;
+      throw Object.assign(new Error("Offline"), { recovery: "retry" });
+    }
     const result = await bench.call(ref, input);
     if (ref.capability_id === "schedule.tasks.update") {
       updates.push(structuredClone(input));
-      if (updates.length === 1) throw Object.assign(new Error("Reply lost"), { recovery: "check_result" });
+      if (updates.length === 1) {
+        offline = true;
+        throw Object.assign(new Error("Reply lost"), { recovery: "check_result" });
+      }
     }
     return result;
-  });
-  await page.click({ scheduleRow: id });
-  await page.click({ scheduleAct: "edit" });
+  }, host);
+  await view.page.click({ scheduleRow: id });
+  await view.page.click({ scheduleAct: "edit" });
+  return { ...view, updates };
+}
+
+for (const restore of [true, false]) test(`Schedule checks a lost edit before saving the ${restore ? "original title" : "same time"}`, async ctx => {
+  const bench = await scheduleBench(ctx);
+  const { id, title } = await bench.create({ at: "2027-05-01T02:00:00Z" });
+  const { panel, selected, updates } = await interruptedEdit(ctx, bench, id);
   const changed = { title: "月报", ...(restore ? {} : { date: "2027-05-02", time: "09:15" }) };
   await panel.submit(changed);
   assert.equal((await bench.item(id)).title, changed.title);
   await bench.call(scheduleActions.update, { task_id: id, instructions });
   await bench.call(scheduleActions.setEnabled, { id, enabled: false });
   const final = restore ? { ...changed, title } : changed;
-  offline = true;
   await panel.submit(final);
   assert.ok(!panel.inert && panel.innerHTML.includes("data-schedule-form") && panel.innerHTML.includes(final.title));
-  offline = false;
   await panel.submit(final);
   const item = await bench.item(id);
   assert.deepEqual([item.title, item.instructions, item.state], [final.title, instructions, "paused"]);
   assert.deepEqual(selected.at(-1), [id, final.title]);
   assert.deepEqual(updates.slice(1), restore ? [{ task_id: id, title }] : []);
   assert.equal(bench.entries().length, 0);
+});
+
+test("Schedule keeps a newer time and pause until the person reviews and confirms that exact schedule", async ctx => {
+  const bench = await scheduleBench(ctx), prompts: UiConfirmOptions[] = [];
+  const at = (day: number, hour: number, minute = 0) => new Date(2027, 4, day, hour, minute).toISOString();
+  const { id } = await bench.create({ at: at(3, 9) });
+  const tuesday = at(4, 9, 15), wednesday = at(5, 10, 45), thursday = at(6, 11, 30);
+  const setEnabled = (enabled: boolean) => bench.call(scheduleActions.setEnabled, { id, enabled });
+  const change = (fields: object) => bench.call(scheduleActions.update, { task_id: id, ...fields });
+  const { page, panel, error, updates } = await interruptedEdit(ctx, bench, id, { async confirm(options: UiConfirmOptions) {
+    prompts.push(options);
+    if (prompts.length === 1) return false;
+    if (prompts.length === 2) { await change({ at: thursday }); await setEnabled(false); }
+    if (prompts.length === 3) await setEnabled(true);
+    if (prompts.length === 4) await change({ instructions });
+    return true;
+  } });
+  await panel.submit({ date: "2027-05-04", time: "09:15" });
+  assert.equal((await bench.item(id)).run_at, tuesday);
+  await change({ at: wednesday });
+  await setEnabled(false);
+  await page.click({ scheduleAct: "save" });
+  const retry = async () => {
+    assert.ok(!error.hidden);
+    error.querySelector('[data-molis-failure-step="retry"]')!.click();
+    await setImmediate();
+  };
+  await retry();
+  for (const [when, state] of [[wednesday, "paused"], [thursday, "paused"], [thursday, "on"]]) {
+    const item = await bench.item(id);
+    assert.deepEqual([item.run_at, item.state], [when, state]);
+    assert.equal(bench.entries().length, state === "paused" ? 0 : 1);
+    assert.ok(!panel.inert && panel.innerHTML.includes("2027-05-04"));
+    if (when === wednesday) {
+      assert.ok(error.hidden);
+      await page.click({ scheduleAct: "save" });
+    } else await retry();
+  }
+  assert.equal(prompts.length, 4);
+  assert.ok(prompts[0]!.body?.includes("10:45") && prompts[0]!.body.includes("9:15"));
+  assert.ok(prompts[0]!.title.includes(t.text("schedule.state.paused")));
+  assert.equal(prompts[0]!.cancelLabel, t.text("schedule.leave.stay"));
+  assert.equal(prompts[0]!.confirmLabel, t.text("schedule.reschedule.enable"));
+  assert.ok(prompts[2]!.body?.includes("11:30"));
+  assert.equal(prompts[3]!.confirmLabel, t.text("schedule.reschedule.confirm"));
+  assert.equal(updates.length, 2);
+  const saved = await bench.item(id);
+  assert.deepEqual([saved.run_at, saved.state, saved.instructions], [tuesday, "on", instructions]);
+  assert.deepEqual([bench.entries().length, bench.works.size], [1, 0]);
 });
 
 test("Opening a workflow reports its id to the tab without shortening the displayed name", async ctx => {

@@ -6,9 +6,9 @@ import type { ScheduleSentence } from "../sentence.js";
 
 const uiText = globalThis.t;
 
-/** A task being written: a new one (`id` null) or one being changed. */
+/** The task being edited, or null for a new one. */
 export interface Draft {
-  readonly id: string | null; readonly inactive: boolean; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
+  item: ScheduleItem | null; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
   busy: boolean; error: unknown; invalid?: string;
   initialRepeat?: { readonly original: RecurrenceDraft; readonly shown: RecurrenceDraft };
   /** Comparable title, instructions and timing. Only an acknowledged field becomes a new baseline. */
@@ -190,15 +190,15 @@ export function renderOther(row: AutomaticRow): string {
 
 export function renderForm(draft: Draft): string {
   const modes = (["repeat", "once"] as const).map(mode => `<button type="button" class="mw-toggle" aria-pressed="${draft.mode === mode}" data-schedule-mode="${mode}">${uiText(mode === "once" ? "schedule.form.once" : "schedule.form.repeat")}</button>`).join("");
-  const when = draft.mode === "repeat" ? `<details class="sch-repeat"${draft.id ? " open" : ""}>
+  const when = draft.mode === "repeat" ? `<details class="sch-repeat"${draft.item ? " open" : ""}>
       <summary><span data-schedule-timing></span>${icon("chevron-down")}</summary>
       <div data-schedule-recurrence></div></details>`
     : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "aria-label": uiText.text("schedule.form.time") } })}</div>`;
-  return `${draft.id ? "" : `<h2 class="sch-new-title">${uiText("schedule.action.new")}</h2>`}<form class="sch-form" data-schedule-form novalidate>
+  return `${draft.item ? "" : `<h2 class="sch-new-title">${uiText("schedule.action.new")}</h2>`}<form class="sch-form" data-schedule-form novalidate>
     <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea><small>${uiText("schedule.form.instructions-hint")}</small></label>
     <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderTextarea({ rows: /[\r\n]/u.test(draft.title) ? 2 : 1, value: draft.title, placeholder: uiText.text("schedule.form.name-placeholder"), attrs: { name: "title", autocomplete: "off" } })}</label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
     ${when}
-    ${draft.inactive ? `<p class="sch-muted">${uiText("schedule.form.restart")}</p>` : ""}
+    ${draft.item && draft.item.state !== "on" ? `<p class="sch-muted">${uiText("schedule.form.restart")}</p>` : ""}
     </form>${problemSlot}<div class="sch-acts">${act("save", uiText.text("schedule.form.save"), "primary")}${act("back", uiText.text("schedule.action.cancel"), "ghost")}</div>`;
 }

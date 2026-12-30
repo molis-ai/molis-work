@@ -212,7 +212,7 @@ export function scheduleClient(host: ScheduleHost): void {
 
   const drawn = new WeakMap<Element, string>();
   function place(): void {
-    const at = state.sentence || state.draft && !state.draft.id ? fresh : list.querySelector<HTMLElement>("[data-schedule-slot]");
+    const at = state.sentence || state.draft && !state.draft.item ? fresh : list.querySelector<HTMLElement>("[data-schedule-slot]");
     if (!at) panel.remove();
     else if (panel.parentElement !== at) at.append(panel);
   }
@@ -252,7 +252,7 @@ export function scheduleClient(host: ScheduleHost): void {
   function paint(): void {
     draw(head, renderHead(state));
     // The table stands still while a row of it is being written in.
-    if (!state.draft?.id || state.draft !== shown) draw(list, renderList(state));
+    if (!state.draft?.item || state.draft !== shown) draw(list, renderList(state));
     if (state.load === "failed") showError(list.querySelector("[data-schedule-load-error]"), state.error, uiText.text("schedule.error.load"), () => run(load));
     paintPanel();
     const item = state.draft || state.sentence ? null : state.detail;

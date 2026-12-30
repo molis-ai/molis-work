@@ -3,7 +3,7 @@ import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissi
 import type { PluginActionDirectory, PluginDefinition, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { MAINLINE_PROVIDER_ID, automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { bindSearchEntriesHandler, collectPagesSync, modelAvailabilityOf, pageCaller, pageInOrder, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindSearchEntriesHandler, canonicalJsonText, collectPagesSync, modelAvailabilityOf, pageCaller, pageInOrder, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, recurrenceTimingText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scheduleDirectoryHandler } from "./directory.js";
 import { scheduleActions, scheduleManifest, scheduleUiContribution, scheduleWakeAction, type ScheduleItem, type ScheduleRunView } from "./manifest.js";
@@ -122,7 +122,12 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     bind(scheduleActions.update, async (input, caller) => {
       const timing = timingOf(input, runtime.clock());
       await runtime.write(caller, (tx, touched) => {
-        const before = mustTask(tx, input.task_id);
+        const before = mustTask(tx, input.task_id), reviewed = input.reviewed_timing;
+        // Changing a time also turns the task on. Check only that decision, never an unrelated name or instruction.
+        if (timing && reviewed && (before.enabled !== reviewed.enabled || before.run_at !== (reviewed.at ?? null)
+          || canonicalJsonText(before.repeat) !== canonicalJsonText(reviewed.repeat ?? null))) {
+          throw new ActionError("actions.conflict", "The reviewed schedule has changed", { text_key: "schedule.error.timing-changed", recovery: "retry" });
+        }
         saveTask(tx, { ...before, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
           ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: true } : {}) }, nowIso());
         touched(before.task_id);

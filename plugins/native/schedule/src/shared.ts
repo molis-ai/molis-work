@@ -70,7 +70,8 @@ export const taskFields = {
 } as const;
 export const createTaskInput = object(taskFields, ["title", "instructions"]);
 export type CreateTaskInput = InferActionInput<typeof createTaskInput>;
-export const updateTaskInput = object({ task_id: id, ...taskFields }, ["task_id"]);
+const reviewedTiming = object({ enabled: { type: "boolean" }, at: text, repeat: recurrenceTimingSchema }, ["enabled"]);
+export const updateTaskInput = object({ task_id: id, ...taskFields, reviewed_timing: reviewedTiming }, ["task_id"]);
 export type UpdateTaskInput = InferActionInput<typeof updateTaskInput>;
 
 export const wakeInput = object({ entry_key: text, due_at: text });

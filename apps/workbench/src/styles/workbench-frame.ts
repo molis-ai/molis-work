@@ -606,7 +606,7 @@ export const GLOBAL_SEARCH_CONTENT_STYLES = `
 
 /** The background tasks running or waiting, listed in their tab of the right side (side-panel.ts `.side-tasks`). */
 export const BACKGROUND_TASKS_STYLES = `
-.side-tasks-list h3{margin:6px 0 2px;color:var(--ink);font-size:16px;line-height:1.6}
+.side-tasks-list h3{margin:6px 0 2px;color:var(--ink);font-size:15px;line-height:1.6}
 .side-tasks-list h3~h3{margin-top:16px;color:var(--muted);font-size:12px}
 .background-task{display:grid;grid-template-columns:16px minmax(0,1fr);gap:4px 10px;padding:12px 0;line-height:1.6;border-top:1px solid var(--line);text-decoration:none;color:var(--ink)}
 .side-tasks-list h3+.background-task{border:0}

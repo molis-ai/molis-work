@@ -92,9 +92,10 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   const view = await until(async () => { const now = await ask<{ work: { state: string }; rounds: { text: string }[] }>(`/works/${started.work_id}`); return now.work.state === "completed" ? now : undefined; }, "the round it started");
   assert.deepEqual([view.rounds.length, view.rounds[0]!.text], [1, "从建议开始\n提醒里还写着南门，场地已改到东门"]);
   const told = asked.slice(before).find(body => body.includes("把提醒改成东门"))!;
-  assert.ok(told.includes(reminder) && !told.includes("从建议开始"), "the model gets what it wrote as its own notes, not the page's words as the person's");
+  assert.ok(told.includes(reminder), "the model gets what it rests on");
+  assert.ok(!told.includes("从建议开始"), "and none of the page's own words");
   assert.deepEqual(await stands(), []);
-  assert.deepEqual((await ask<{ items: { work_id: string }[] }>("/works")).items.map(work => work.work_id), [started.work_id]);
+  assert.deepEqual((await ask<{ items: { work_id: string; title: string }[] }>("/works")).items.map(work => [work.work_id, work.title.includes("从建议开始")]), [[started.work_id, false]]);
 });
 
 test("117-5 one whose source changed is withdrawn where the person presses Start, and a start that reaches no model leaves nothing behind", { timeout: 120_000 }, async t => {

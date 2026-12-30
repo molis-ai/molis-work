@@ -14,7 +14,7 @@ const EASE = "cubic-bezier(.2,.8,.2,1)";
  */
 export function createSpeaker(speak: (lines: readonly SpokenLine[]) => Promise<readonly string[]>) {
   let waiting: { list: readonly SpokenLine[]; stage: SuggestionStage } | undefined, timer: ReturnType<typeof setInterval> | undefined, wasFree = false;
-  let shown: { readonly node: HTMLElement; readonly stage: SuggestionStage; readonly life: AbortController } | undefined, leaves: ReturnType<typeof setTimeout> | undefined;
+  let shown: { readonly node: HTMLElement; readonly stage: SuggestionStage; readonly life: AbortController; /** What the person asked for as it folds. */ then?: () => void } | undefined, leaves: ReturnType<typeof setTimeout> | undefined;
 
   const free = (stage: SuggestionStage) => !document.hidden && document.hasFocus() && stage.free() && !document.querySelector("dialog[open]");
   const rest = () => { clearInterval(timer); timer = undefined; wasFree = false; };
@@ -63,7 +63,7 @@ export function createSpeaker(speak: (lines: readonly SpokenLine[]) => Promise<r
     node.addEventListener("click", event => {
       if ((event.target as Element).closest("[data-suggestion-see]")) sink(() => stage.show(first!.id));
       else if ((event.target as Element).closest("[data-suggestion-away]")) sink(() => stage.circle.focus({ preventScroll: true }));
-    }, { signal });
+    });
     node.addEventListener("keydown", event => { if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); event.stopPropagation(); sink(() => stage.circle.focus({ preventScroll: true })); } }, { signal });
     // The person begins to write, or opens something: it makes way at once.
     document.addEventListener("input", event => { if (event.target instanceof Node && stage.input.contains(event.target)) sink(); }, { signal, capture: true });
@@ -74,10 +74,13 @@ export function createSpeaker(speak: (lines: readonly SpokenLine[]) => Promise<r
   function sink(then?: () => void): void {
     clearTimeout(leaves);
     if (!shown) { then?.(); return; }
-    const { node, stage, life } = shown;
+    const now = shown, { node, stage, life } = now;
+    // Pressed while it was already on its way back, it still leads there.
+    if (then) now.then = then;
     if (life.signal.aborted) return;
     life.abort();
-    const end = () => { node.remove(); if (shown?.node === node) shown = undefined; then?.(); };
+    // After the press itself is over: without motion this ends within it, and the list would take that press for one outside it and close.
+    const end = () => { node.remove(); if (shown === now) shown = undefined; if (now.then) setTimeout(now.then); };
     if (isCraftStill()) { end(); return; }
     for (const part of words(node)) part.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: "forwards" });
     const width = `${node.offsetWidth}px`;

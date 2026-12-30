@@ -173,7 +173,9 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     const serves = existing ? undefined : await eventServes(input, scopeActions);
     const workItemId = existing ? existing.work_item_id : await verifyWorkItem(input.work_item_id, scopeActions);
     assertOrigin();
-    work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, serves, workItemId);
+    // One begun from a suggestion is named by the suggestion, not by the notice the page shows over it.
+    const named = caller.page_event?.source === "suggestion" ? caller.page_event.words : text;
+    work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(named, context, caller, partition, serves, workItemId);
     // The person goes on where the Assistant had looked by itself: from here on it is a conversation of theirs.
     if (work.look && !author) work = store.update(actorId, work.work_id, null, { look: undefined });
     // Before anything is started: its first message is already said in 无痕.
@@ -187,7 +189,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     describe(!work.title_is_words && !work.title_kept ? work.title : undefined);
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
-    if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },
+    if (!existing && ports.workTitle) titleWork(store, actorId, work, named, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },
       error => hostLog.warn("assistant", "work_title_failed", error), describe);
     store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });

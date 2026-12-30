@@ -10,6 +10,7 @@ import { FEED_PLUGIN_ID } from "../plugins/native/feed/src/constants.js";
 import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { itemTabs } from "./fixtures/plugin-item-tabs.js";
+import { holdPageRequest } from "./fixtures/page-request.js";
 import { scheduleBench } from "./fixtures/schedule-bench.js";
 
 const atLimit = "🧭".repeat(UI_ITEM_TITLE_LIMIT / 2), over = atLimit + "末";
@@ -35,9 +36,13 @@ async function schedule(ctx: TestContext, host: object = {}) {
     innerHTML = "";
     querySelector(selector: string): Box | null { return parts.get(selector) ?? null; }
     querySelectorAll() { return []; }
-    async submit(fields: Record<string, string>) {
+    inert = false;
+    fill(fields: Record<string, string>) {
       const elements = { namedItem: (name: string) => name in fields ? { value: fields[name] } : null };
       parts.set("form", Object.assign(new Box(), { elements }));
+    }
+    async submit(fields: Record<string, string>) {
+      this.fill(fields);
       if (!("sentence" in fields)) return page.click({ scheduleAct: "save" });
       this.dispatchEvent(new Event("submit", { cancelable: true }));
       await setImmediate();
@@ -97,32 +102,72 @@ test("Schedule reports the current task to its tab after switching to a long tit
   }
 });
 
-for (const from of ["form", "sentence"]) test(`Schedule returns to the original task after a lost reply and a refused rename (${from})`, async ctx => {
-  const bench = await scheduleBench(ctx), keys: string[] = [], notices: [string, boolean][] = [];
-  const once = { date: "2027-05-01", time: "09:00" }, instructions = "整理每周进展";
-  bench.world.modelReady = from === "sentence";
+const once = { date: "2027-05-01", time: "09:00" }, instructions = "整理每周进展", sentence = "明年五月一日九点整理每周进展";
+
+async function taskPage(ctx: TestContext, bench: Awaited<ReturnType<typeof scheduleBench>>,
+  request: (ref: { capability_id: string }, input: { request_id: string; title: string }) => Promise<unknown>, host: object = {}) {
   const readData = async () => ({ data: await bench.list() });
-  const { page, panel, selected } = await schedule(ctx, {
+  return schedule(ctx, {
     view: { initial: await readData(), readData },
-    actionAvailability: async () => ({ available: false }), readRefusal: () => "",
-    showToast: (message: string, options?: { undo?: unknown }) => notices.push([message, !!options?.undo]),
+    actionAvailability: async () => ({ available: false }), readRefusal: () => "", showToast() {},
     async invokeAction(ref: { capability_id: string }, input: { request_id: string; title: string }) {
       if (ref.capability_id === "schedule.others.read") return { items: [], issues: [] };
-      if (ref.capability_id === "schedule.tasks.get") return bench.call(ref, input);
       if (ref.capability_id === "schedule.sentence.read") return { title: "周报", instructions, once, repeat: null, unclear: null };
-      assert.equal(ref.capability_id, "schedule.tasks.create_on_page");
-      keys.push(input.request_id);
-      if (input.title === "月报") throw new Error("Rename refused");
-      const answer = await bench.call(ref, input);
-      if (keys.length === 1) throw new Error("Reply lost");
-      return answer;
+      return request(ref, input);
     },
+    ...host,
   });
+}
+
+for (const confirm of [false, true]) test(`Schedule manual edit waits for availability while the person ${confirm ? "confirms" : "keeps typing"}`, async ctx => {
+  const bench = await scheduleBench(ctx), available = holdPageRequest(ctx), receipt = holdPageRequest(ctx);
+  const { page, panel, selected } = await taskPage(ctx, bench, async (ref, input) => {
+    const result = await bench.call(ref, input);
+    if (ref.capability_id === "schedule.tasks.create_on_page") await receipt.wait();
+    return result;
+  }, { async actionAvailability() { await available.wait(); return { available: false }; } });
+  await page.click({ scheduleAct: "new" });
+  await panel.submit({ sentence });
+  await page.click({ scheduleAct: "by-hand" });
+  assert.ok(available.waiting());
+  const more = sentence + "，保留原文和链接";
+  if (confirm) await page.click({ scheduleAct: "yes" });
+  else panel.fill({ sentence: more });
+  available.release();
+  await setImmediate();
+  if (!confirm) {
+    assert.ok(panel.innerHTML.includes("data-schedule-form") && panel.innerHTML.includes(more));
+    assert.ok(!panel.innerHTML.includes("周报"));
+    assert.equal((await bench.list()).items.length, 0);
+    return;
+  }
+  assert.ok(receipt.waiting());
+  assert.ok(panel.inert);
+  assert.ok(!panel.innerHTML.includes("data-schedule-form"));
+  receipt.release();
+  await setImmediate();
+  const { items } = await bench.list();
+  assert.equal(items.length, 1);
+  assert.deepEqual(selected.at(-1), [items[0]!.id, "周报"]);
+});
+
+for (const from of ["form", "sentence"]) test(`Schedule returns to the original task after a lost reply and a refused rename (${from})`, async ctx => {
+  const bench = await scheduleBench(ctx), keys: string[] = [], notices: [string, boolean][] = [];
+  bench.world.modelReady = from === "sentence";
+  const { page, panel, selected } = await taskPage(ctx, bench, async (ref, input) => {
+    if (ref.capability_id === "schedule.tasks.get") return bench.call(ref, input);
+    assert.equal(ref.capability_id, "schedule.tasks.create_on_page");
+    keys.push(input.request_id);
+    if (input.title === "月报") throw new Error("Rename refused");
+    const answer = await bench.call(ref, input);
+    if (keys.length === 1) throw new Error("Reply lost");
+    return answer;
+  }, { showToast: (message: string, options?: { undo?: unknown }) => notices.push([message, !!options?.undo]) });
   const submit = (title: string) => panel.submit({ title, instructions, ...once });
   const create = async () => {
     await page.click({ scheduleAct: "new" });
     if (from === "sentence") {
-      await panel.submit({ sentence: "明年五月一日九点整理每周进展" });
+      await panel.submit({ sentence });
       await page.click({ scheduleAct: "yes" });
     } else {
       await page.click({ scheduleMode: "once" });

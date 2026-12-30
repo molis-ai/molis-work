@@ -106,7 +106,9 @@ function syncFormToState(
   if (!form) return;
   const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null)?.value;
   if (sentence && !draft) {
-    sentence.text = value("sentence") ?? sentence.text;
+    const text = value("sentence") ?? sentence.text;
+    if (text !== sentence.text) sentence.read = null;
+    sentence.text = text;
     onSentence(sentence.text);
     return;
   }
@@ -180,7 +182,7 @@ export function createScheduleEditor(
   let editor: RecurrenceEditor | undefined;
   let editorLife: AbortController | undefined;
   let readable = false;
-  let unfinished = "";
+  let unfinished = "", opening = 0;
   // Remember each unconfirmed submission on this form, including when a sentence becomes an editable draft.
   const attempts = new WeakMap<object, Map<string, string>>();
 
@@ -204,12 +206,15 @@ export function createScheduleEditor(
       confirmLabel: uiText.text("schedule.leave.confirm"), cancelLabel: uiText.text("schedule.leave.stay"), tone: "danger",
     });
   }
-  async function write(item: ScheduleItem | null, draft = draftOf(item)): Promise<void> {
+  async function write(item: ScheduleItem | null, answer?: ScheduleSentence): Promise<void> {
     if (item && !await leaveForm()) return;
     // Whether a sentence can be read decides if its line is drawn, so it is known before the form opens.
-    const { sentence, draft: prior, open } = state;
+    const { sentence, draft: prior, open } = state, turn = ++opening;
     const available = await host.actionAvailability({ capability_id: recurrenceReadAction.capability_id }).then(answer => answer.available, () => false);
-    if (sentence !== state.sentence || prior !== state.draft || open !== state.open || host.scope.signal.aborted) return;
+    if (turn !== opening || sentence !== state.sentence || prior !== state.draft || open !== state.open || host.scope.signal.aborted) return;
+    // Read at the hand-off: the sentence was still editable during the availability check.
+    if (sentence) readForm();
+    const draft = sentence ? draftFrom(sentence.text, answer ?? sentence.read) : draftOf(item);
     readable = available;
     const pending = sentence && attempts.get(sentence);
     if (!item && pending) attempts.set(draft, pending);
@@ -230,14 +235,15 @@ export function createScheduleEditor(
   async function readSentence(): Promise<void> {
     const { sentence } = state;
     if (!sentence || sentence.busy) return;
+    ++opening;
     readForm();
-    if (!sentence.text.trim()) return;
+    if (!sentence.text.trim()) { paintPanel(); return; }
     Object.assign(sentence, { busy: true, read: null, error: null });
     paintPanel();
     try {
       const answer = await call<ScheduleSentence>("schedule.sentence.read", { text: sentence.text });
       if (state.sentence !== sentence) return;
-      if (!answer.title || !answer.once && !answer.repeat) return await write(null, draftFrom(sentence.text, answer));
+      if (!answer.title || !answer.once && !answer.repeat) return await write(null, answer);
       Object.assign(sentence, { busy: false, read: answer });
     } catch (error) {
       if (isAbort(error)) return;
@@ -247,11 +253,7 @@ export function createScheduleEditor(
     paintPanel();
     panel.querySelector<HTMLElement>('[data-schedule-act="yes"]')?.focus({ preventScroll: true });
   }
-  const byHand = async () => {
-    const { sentence } = state, text = sentence?.text;
-    readForm();
-    if (sentence) await write(null, draftFrom(sentence.text, sentence.text === text ? sentence.read : null));
-  };
+  const byHand = () => state.sentence && !state.sentence.busy ? write(null) : undefined;
   const create = (input: Record<string, unknown>): Promise<CreatedOnPage> => {
     const form = state.draft ?? state.sentence!;
     const pending = attempts.get(form) ?? new Map<string, string>();
@@ -279,9 +281,9 @@ export function createScheduleEditor(
     const { sentence } = state, answer = sentence?.read;
     if (!sentence || sentence.busy || !answer) return;
     // Changed since it was read: what is said yes to is read first.
-    const { text } = sentence;
     readForm();
-    if (sentence.text !== text) return readSentence();
+    if (!sentence.read) return readSentence();
+    ++opening;
     panel.inert = sentence.busy = true;
     try {
       await added(await create({

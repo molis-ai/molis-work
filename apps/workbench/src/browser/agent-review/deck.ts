@@ -20,9 +20,9 @@ export const deckCards = (deck: HTMLElement) => all(deck, "[data-deck-card]");
 export const noteOf = (card: HTMLElement) => one<HTMLTextAreaElement>(card, "[data-deck-other]")?.value ?? "";
 /** The version an answer is given to: of a card for several things, all of theirs, so that one that joined them is asked about anew. */
 export const versionOf = (card: HTMLElement) => card.dataset.deckTogether ?? card.dataset.agentReviewVersion!;
-/** The things a card asks about: its own, or each of those it was put together from. */
-export const membersOf = (card: HTMLElement): { review_id: string; version: string }[] => card.dataset.deckTogether
-  ? (JSON.parse(card.dataset.deckTogether) as [string, string][]).map(([review_id, version]) => ({ review_id, version })) : [{ review_id: cardId(card), version: card.dataset.agentReviewVersion! }];
+/** The things a card asks about: its own, then the later steps it lists, each by its step (`later_of`: the review they are answered with). */
+export const membersOf = (card: HTMLElement): { review_id: string; version: string; later_of?: string }[] => card.dataset.deckTogether
+  ? (JSON.parse(card.dataset.deckTogether) as [string, string][]).map(([review_id, version], index) => ({ review_id, version, ...(index ? { later_of: cardId(card) } : {}) })) : [{ review_id: cardId(card), version: card.dataset.agentReviewVersion! }];
 const lets = (choice: DeckChoice | null) => choice === "approve" || choice === "always" || choice === "files" || choice === "no-more";
 export const labelOf = (card: HTMLElement) => one(card, ".agent-review-card__q")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 /** The keyboard was in the deck (or nowhere, after the answered card went away): the next thing to answer takes it. */

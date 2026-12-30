@@ -295,8 +295,8 @@ export async function respondManyReviews(state: ReviewQueueState, { items, actor
         request.run.session_id !== first.run!.session_id || request.run.run_id !== first.run!.run_id;
     })) throw agentErrors.answer_invalid("All submitted reviews must belong to the same round", { key: "common.error.invalid" });
   }
-  const inputs = items.map(({ review_id, version, decision, note, lifespan, remember, folder }) =>
-    ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}), ...(remember ? { remember } : {}), ...(folder ? { folder } : {}) }));
+  const inputs = items.map(({ review_id, version, decision, note, lifespan, remember, folder, later }) =>
+    ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}), ...(remember ? { remember } : {}), ...(folder ? { folder } : {}), ...(later ? { later } : {}) }));
   const handoff = boundary?.withdrawForHandoff && items.every(item => item.decision === "reject");
   const results = await respondReviewBatch(state, inputs, { kind: "person", actor_id, ...(handoff ? { handoff: true } : {}) }, boundary, submission_id);
   return results.map((result, index) => {

@@ -34,16 +34,17 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
   const submit = async (deck: HTMLElement) => {
     const run = deckRun(deck), cards = deckCards(deck);
     if (decks.submitting.has(run)) return;
-    const answers = () => cards.flatMap(card => decks.answersOf(card).map(({ review_id, version, choice }) => {
-      return { review_id, version, choice, folder: card.querySelector<HTMLSelectElement>("[data-deck-folder]")?.value,
+    const answers = () => cards.flatMap(card => decks.answersOf(card).map(({ review_id, version, later_of, choice }) => {
+      return { review_id, version, ...(later_of ? { later_of } : {}), choice, folder: card.querySelector<HTMLSelectElement>("[data-deck-folder]")?.value,
         note: choice === "fix" ? card.querySelector<HTMLElement>("[data-deck-choice=fix]")?.dataset.agentReviewNote ?? "" : noteOf(card) };
     }));
-    const picks = answers(), plan = agentReviewDeckDecisions(picks, picks.length > 1 && !host.decide), sending = [...plan.items, ...plan.singles];
+    const picks = answers(), plan = agentReviewDeckDecisions(picks, picks.filter(({ later_of }) => !later_of).length > 1 && !host.decide), sending = [...plan.items, ...plan.singles];
     if (!sending.length) return;
     const cardOf = (id: string) => cards.find(card => membersOf(card).some(({ review_id }) => review_id === id));
     const thing = (card: HTMLElement, id: string) => card.querySelector(`[data-deck-member="${CSS.escape(id)}"]`)?.closest("label")?.textContent?.trim();
-    const lines = sending.map(({ review_id }) => { const card = cardOf(review_id)!, name = thing(card, review_id); return choiceWord(picks.find(pick => pick.review_id === review_id)!.choice!) + " · " + labelOf(card) + (name ? " · " + name : ""); });
-    if (!await host.confirm(t.text("workbench.agent-review.deck-confirm", { n: sending.length }) + "\n" + lines.join("\n"))) {
+    const answered = picks.filter(({ review_id, later_of }) => sending.some(input => input.review_id === (later_of ?? review_id)));
+    const lines = answered.map(({ review_id, choice }) => { const card = cardOf(review_id)!, name = thing(card, review_id); return choiceWord(choice!) + " · " + labelOf(card) + (name ? " · " + name : ""); });
+    if (!await host.confirm(t.text("workbench.agent-review.deck-confirm", { n: answered.length }) + "\n" + lines.join("\n"))) {
       if (cards.length === 1) memory.saveChoice(cardId(cards[0]!), null);
       if (deck.isConnected) decks.hydrate(deck);
       return;
@@ -75,7 +76,7 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
       const id = result.review_id, input = sending.find(item => item.review_id === id), card = cardOf(id);
       if (!input || !card || !result.receipt && memory.submission(input)) continue;
       memory.saveChoice(cardId(card), null);
-      if (result.receipt) { saved++; memory.saveFolder(id, null); decks.returned.delete(id); if (!result.receipt.delivery_error) memory.saveNote(id, ""); }
+      if (result.receipt) { saved += 1 + (input.later?.length ?? 0); memory.saveFolder(id, null); decks.returned.delete(id); if (!result.receipt.delivery_error) memory.saveNote(id, ""); }
       else { back.push(id); decks.returned.set(id, { version: input.version, label: labelOf(card), code: result.code, reason: reasonText(result.reason) }); }
     }
     const said = failure ? failure.message || t.text("workbench.agent-review.unavailable")

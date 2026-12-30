@@ -340,6 +340,7 @@ async function continueSubagentAttempt(
   const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => stopControl(continued.run, continued.control, "cancelled"));
   unsubContinued = continued.run.subscribe(event => {
     observeSupplement(event);
+    deps.state.laterSteps.observe(newRunId, event);
     deps.folderChecks?.observe(child.session.id, newRunId, event);
     for (const changed of state.subagentListeners) changed(parentRun.run_id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
     if (isTerminalEventType(event.type)) {

@@ -364,7 +364,7 @@ const DECK_RINGS: readonly StateRingState[] = ["idle", "done", "cancelled", "pau
  */
 function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentReviewPrimitives): string {
   const items = [...rows].sort((a, b) => a.request.requested_at.localeCompare(b.request.requested_at) || a.request.review_id.localeCompare(b.request.review_id));
-  const groups = askedTogether(items), leads = groups.map(group => group[0]!);
+  const groups = items.map(askedTogether), leads = groups.map(group => group[0]!);
   const many = groups.length > 1, id = (part: string) => p.escape(`agent-review-${part}-${deck}`);
   const word = (key: string, values?: Record<string, string | number>) => p.escape(uiText.text(key, values));
   const inWords = (row: AgentReviewRow, draw: () => string): string => p.rowWords ? p.rowWords(row, draw) : draw();
@@ -402,14 +402,11 @@ function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentRevie
   </section>`;
 }
 
-/** One card for each thing a round asks; the same action asked for several things at once is one card for them all (decision 143), where the first stood. */
-function askedTogether(rows: readonly AgentReviewRow[]): AgentReviewRow[][] {
-  const together = new Map<string, AgentReviewRow[]>();
-  for (const row of rows) {
-    const { alike, document, review_id } = row.request, key = alike !== undefined && document.kind === "tool-operation" && isReviewDocumentReadable(document) && row.decisions.approve.available && row.decisions.reject.available ? "alike:" + alike : review_id;
-    together.set(key, [...together.get(key) ?? [], row]);
-  }
-  return [...together.values()];
+/** What one card asks about: its own thing, and the same done to others by later steps of that reply, each a row of the card under its step (decision 143 ③). */
+function askedTogether(row: AgentReviewRow): AgentReviewRow[] {
+  const { later = [], ...request } = row.request, { document, reference } = request;
+  if (!later.length || document.kind !== "tool-operation" || !isReviewDocumentReadable(document) || !row.decisions.approve.available || !row.decisions.reject.available) return [row];
+  return [row, ...later.map(step => ({ ...row, request: { ...request, review_id: step.step_id, reference: { ...reference, version: step.version }, document: step.document } }))];
 }
 
 /** What tells each of them from the others: the fields that differ, as they read; where none does, only its number. */

@@ -1,7 +1,7 @@
 import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
-import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
-import { ROUND_REPORT_TOOL } from "./prologue-action-invocation.js";
+import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS, feedbackFor } from "../gateway-prompts.js";
+import { ROUND_REPORT_TOOL, gatewayInput, parseCapability } from "./prologue-action-invocation.js";
 import { actionToolReview, gatewayReview } from "./prologue-gateway-review.js";
 import { isGatewayChange } from "./prologue-action-gateway.js";
 import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
@@ -9,8 +9,11 @@ import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-app
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import { actionReferenceOf, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentReviewDocument, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { reviewField, reviewText } from "../review-decisions.js";
+import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentReviewDocument, AgentReviewLaterStep, AgentReviewWords, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PrologueActionReviews } from "./prologue-action-reviews.js";
+import type { AskedStep } from "./prologue-later-steps.js";
+import { reviewField, reviewProposalVersion, reviewText } from "../review-decisions.js";
 import { createSurfaceReview, type SurfaceReview } from "./prologue-surface-review.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { readResource, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
@@ -23,7 +26,7 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { reviewRefresh, reviewNotice } from "../review-helpers.js";
 import { commandFile } from "../command-rules.js";
-import { actionReviewPermission, commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
+import { actionReviewPermission, askedAlike, commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
 import { reversibleAppAction, standingPlaces } from "./prologue-surfaces.js";
 
 /**
@@ -57,6 +60,23 @@ const jsonObject = (input: string, message: string) => {
   return args;
 };
 
+const fixedToolCard = (tool: string, { capability_id, provider_id }: ExactActionReference, args: Record<string, unknown>, summary: string): AgentToolOperationReviewDocument => ({ kind: "tool-operation", tool, summary_text: [summary], fields: [
+  reviewField("capability", { value: capability_id }), reviewField("provider", { value: provider_id }), reviewField("arguments", { value: JSON.stringify(args, null, 2) })] });
+
+type HeldAction = ReturnType<PrologueActionReviews["forEffect"]>;
+
+/** What exactly a step would do, and by which action: with anything of it changed, an answer given beforehand is not this step's. */
+const stepVersion = ({ capability_id, provider, action }: ActionView, tool: string, input: unknown, account: string | undefined) => reviewProposalVersion([tool, input, account ?? null, capability_id, provider, action]);
+
+/** The card of a later step as its turn would show it, by the action held for the first; none for another action. It throws for one that could not be made as it was asked for. */
+async function stepAhead(held: HeldAction, { id, name, input }: AskedStep): Promise<{ account: string | undefined; document: AgentToolOperationReviewDocument } | undefined> {
+  const { view } = held, args = isRecord(input) ? input : {}, gateway = isGatewayChange(name);
+  if (gateway && (args.capability_id !== view.capability_id || args.provider_id !== view.provider.provider_id)) return undefined;
+  const { accountSelection: selection } = await held.ahead(id, gateway ? gatewayInput(view, parseCapability(feedbackFor(), args)) : input);
+  return { account: selection?.account, document: gateway ? gatewayReview(JSON.stringify(args), view, name, selection)
+    : view.action.agent_scenario?.review || selection ? actionToolReview(view, name, args, selection) : fixedToolCard(name, actionReferenceOf(view), args, view.action.title) };
+}
+
 /** A change through the business gateway, a catalog action, or an MCP call: the card from the round's frozen tools. */
 async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, subject: { name: string; input?: unknown }): Promise<Card | undefined> {
   if (isGatewayChange(subject.name)) {
@@ -85,10 +105,7 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
     if ((held?.view.action.agent_scenario?.review || held?.control.accountSelection) && sameActionReference(actionReferenceOf(held.view), selected))
       return actionToolReview(held.view, subject.name, args, held.control.accountSelection);
-    return { kind: "tool-operation", tool: subject.name, summary_text: [effect.proposal.summary], fields: [
-      reviewField("capability", { value: selected.capability_id }),
-      reviewField("provider", { value: selected.provider_id }), reviewField("arguments", { value: JSON.stringify(args, null, 2) }),
-    ] };
+    return fixedToolCard(subject.name, selected, args, effect.proposal.summary);
   }
   if (subject.name.startsWith("mcp:")) {
     if (typeof subject.input !== "string") throw agentErrors.review_unreadable("Original MCP arguments unavailable", { key: "workbench.agent-review.unreadable" });
@@ -246,6 +263,30 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const { round_allow: _roundAllow, ...once } = presented;
       return once;
     },
+    async later(pending, permission) {
+      const effect = pending.effectRef && runtime.effects.get(pending.effectRef), { origin, subject } = effect?.proposal ?? {}, kind = askedAlike(permission);
+      if (!effect || !kind || !permission?.action || !origin?.session || !origin.run || !origin.toolCall || subject?.what !== "tool") return [];
+      const steps = state.laterSteps.after(origin.run, origin.toolCall).filter(({ name }) => name === subject.name);
+      const held = steps.length ? state.actionReviews.get(origin.session)?.forEffect(effect) : undefined, owner = held && (await deps.index.read(origin.session))?.owner;
+      if (!held || held.mcp_tool || !owner) return [];
+      const later: AgentReviewLaterStep[] = [];
+      for (const step of steps) {
+        // One that is something else, or that would be refused as it stands, is left to its own turn.
+        const ahead = await stepAhead(held, step).catch(() => undefined);
+        if (ahead && askedAlike(actionReviewPermission(owner, held.view, ahead.account, true)) === kind)
+          later.push({ step_id: step.id, version: stepVersion(held.view, step.name, step.input, ahead.account), document: ahead.document });
+      }
+      return later;
+    },
+    answered(pending) {
+      const effect = pending.effectRef && runtime.effects.get(pending.effectRef), { origin, subject } = effect?.proposal ?? {};
+      const given = origin?.run && origin.toolCall ? state.laterSteps.take(origin.run, origin.toolCall) : undefined;
+      // A check of the person's wants them asked about this very step after all.
+      if (!given || !effect || !origin?.session || subject?.what !== "tool" || typeof subject.input !== "string" || state.askedSteps.has(`${origin.run}\0${origin.toolCall}`)) return undefined;
+      const held = state.actionReviews.get(origin.session)?.forEffect(effect);
+      return held && stepVersion(held.view, subject.name, JSON.parse(subject.input), held.control.accountSelection?.account) === given.version ? given : undefined;
+    },
+    keepAnswers(pending, answers, actor_id) { if (pending.origin?.run) state.laterSteps.keep(pending.origin.run, answers, actor_id); },
     async answer(ref, answer, assertBeforeAnswer) { return runtime.effects.answer(ref, answer, { assertBeforeAnswer }); },
     async approvalAuthority(pending, owner) {
       const run = pending.origin?.run && state.activeRuns.get(pending.origin.run);

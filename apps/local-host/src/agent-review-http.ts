@@ -11,7 +11,7 @@ import {
   type AgentReviewRequest,
   type AgentReviewRow,
   type AgentReviewStatus,
-  AGENT_REVIEW_REMEMBER,
+  AGENT_REVIEW_LATER_SCHEMA, AGENT_REVIEW_REMEMBER,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -84,7 +84,7 @@ interface ReviewEntry { readonly ports: AgentReviewHttpPorts; readonly page: Ret
 const door = webEntryDoor<ReviewEntry>("agent:reviews");
 const reviewId = { type: "string", minLength: 1, maxLength: 200 } as const;
 const choice = { type: "object", properties: { review_id: reviewId, version: reviewId, decision: { enum: ["approve", "reject"] },
-  note: { type: "string" }, remember: { enum: [...AGENT_REVIEW_REMEMBER] }, lifespan: { enum: ["permanent", "once"] }, folder: reviewId }, required: ["review_id", "version", "decision"] } as const;
+  note: { type: "string" }, remember: { enum: [...AGENT_REVIEW_REMEMBER] }, lifespan: { enum: ["permanent", "once"] }, folder: reviewId, later: AGENT_REVIEW_LATER_SCHEMA }, required: ["review_id", "version", "decision"] } as const;
 const missingReview = () => new ActionError("actions.missing", "Pending review not found", { text_key: "workbench.agent-review.review-missing" });
 const missingOperation = () => new ActionError("actions.missing", "Original operation not found", { text_key: "workbench.agent-review.operation-missing" });
 const REVIEW_CONFLICT = "agent.review_conflict";
@@ -145,7 +145,7 @@ export const agentReviewActions = {
         return { results };
       }
       return { receipt: await queue.respond({ review_id: input.review_id, version: input.version, decision: input.decision, actor_id: ports.actorId,
-        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.lifespan ? { lifespan: input.lifespan } : {}), ...(input.folder ? { folder: input.folder } : {}) }, boundary) };
+        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.lifespan ? { lifespan: input.lifespan } : {}), ...(input.folder ? { folder: input.folder } : {}), ...(input.later ? { later: input.later } : {}) }, boundary) };
     } catch (error) { throw conflict(error, "decide"); }
   }),
   recover: door.define({ capability_id: "agent.reviews.recover", scope: "home", effect: "local_write",

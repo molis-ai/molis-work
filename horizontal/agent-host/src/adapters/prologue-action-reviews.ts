@@ -17,6 +17,8 @@ interface HeldActionReview {
   readonly view: ActionView;
   readonly control: AgentActionReviewControl;
   automatic(policy: PolicySnapshot): { source: AutomaticSource; assertCurrent(): void; activate(): void } | undefined;
+  /** The same action with another input, as a later step of this run would be held (the account it would use); nothing is bound by it. */
+  ahead(step: string, input: unknown): Promise<Pick<AgentActionReviewControl, "accountSelection">>;
 }
 
 /** One Run's original SDK tool calls. Neither a tool argument nor a later page can supply this identity. */
@@ -83,6 +85,11 @@ export class PrologueActionReviews {
     if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("A proposal is already bound to this tool call", { key: "common.error.conflict" });
     this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), view: structuredClone(view), control: heldControl,
       ...(mcpTool ? { mcp_tool: mcpTool } : {}),
+      ahead: async (step, other) => {
+        this.#assertRun();
+        await client.check?.(actionReferenceOf(view), other);
+        return await client.prepareReview?.(view, other, undefined, { step: { call_id: step, run_id: origin.run! }, assertCurrent: () => this.#assertRun() }) ?? {};
+      },
       automatic: policy => automaticReview ? {
         source: automaticReview.source(policy), assertCurrent: assertAutomatic,
         activate: () => { assertAutomatic(); usedAutomatic = true; },

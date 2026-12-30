@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test, { type TestContext } from "node:test";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { AgentReviewLaterAnswer } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantGateway, until, write } from "./fixtures/assistant-gateway.js";
+import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
+
+// Decision 143 ③: the same thing done to several is one card, answered once. The runtime makes changes one after another, so the card of the first
+// lists the later steps of that reply, and what the person said to each is given to it when its turn comes.
+installHostUiText();
+
+const NOTES = "51356ef3-5972-4da7-acd6-9636384c01ff";
+const note = (input: unknown, capability_id = write.capability_id) => ({ name: "change-capability", input: { capability_id, provider_id: NOTES, input } });
+
+/** A round whose one reply asks for `calls`, standing at its first card. */
+async function asked(t: TestContext, calls: ReturnType<typeof note>[]) {
+  const f = await assistantGateway(t, [() => reply(calls), () => reply()]);
+  t.after(() => f.close());
+  const { work } = await f.service.send({ text: "记几条笔记", request_id: randomUUID() }, { project_ref: f.project });
+  const read = () => f.service.read(work.work_id);
+  const card = (but?: string) => until(async () => (await read()).reviews.find(({ review_id }) => review_id !== but), "a card");
+  const answer = (review: AssistantPendingReview, decision: "approve" | "reject", later?: AgentReviewLaterAnswer[], remember?: "permanent") =>
+    f.service.outcomes.decide(work.work_id, { review_id: review.review_id, version: review.version, decision, ...(remember ? { remember } : {}), ...(later ? { later } : {}) });
+  const over = async () => { await until(async () => (await read()).work.state === "completed", "the end of the round"); return read(); };
+  const saved = () => (f.notes.prepare("SELECT body FROM notes").all() as { body: string }[]).map(({ body }) => body);
+  return { f, work, read, card, answer, over, saved };
+}
+const each = (review: AssistantPendingReview, ...said: ("approve" | "reject")[]) => review.later!.map(({ step_id, version }, index) => ({ step_id, version, decision: said[index]! }));
+
+test("S-answered-together one card lists what the reply does alike further on, one answer covers each of them as the person said, and nothing is asked again", async t => {
+  const w = await asked(t, [note({ text: "一" }), note({ text: "二" }), note({ text: "三" })]);
+  const first = await w.card();
+  assert.deepEqual(first.later!.map(({ fields }) => fields.some(({ value }) => value === "二") ? "二" : fields.some(({ value }) => value === "三") ? "三" : fields), ["二", "三"], "each as its own card would have it");
+  assert.equal((await w.read()).reviews.length, 1);
+  const waited: string[] = [], stop = w.f.queue.observeWaiting(({ review_id }, waiting) => { if (waiting) waited.push(review_id); });
+  await w.answer(first, "approve", each(first, "reject", "approve"));
+  const done = await w.over();
+  stop();
+  assert.deepEqual(w.saved(), ["一", "三"]);
+  assert.deepEqual(waited, [], "no later step waited for the person");
+  assert.deepEqual(w.f.queue.list(w.f.project.project_id).map(({ review_id }) => { const { status, decided_by } = w.f.queue.receipt(review_id)!; return [status, decided_by]; }),
+    [["approved", "web-user"], ["rejected", "web-user"], ["approved", "web-user"]], "each keeps the person's decision of its own");
+  assert.equal(done.rounds.at(-1)!.phase, "completed");
+});
+
+test("S-answered-together a card answered without its list decides its own step, and the next is asked about in its turn; a list that is not the card's is refused", async t => {
+  const w = await asked(t, [note({ text: "一" }), note({ text: "二" }), note({ text: "三" })]);
+  const first = await w.card(), list = each(first, "approve", "approve");
+  for (const wrong of [list.slice(1), [{ ...list[0]!, version: "0".repeat(64) }, list[1]!], [{ ...list[0]!, step_id: "call-other" }, list[1]!]]) {
+    await assert.rejects(w.answer(first, "approve", wrong), { code: "agent.review_version_changed" });
+  }
+  assert.deepEqual([w.saved(), (await w.read()).reviews[0]!.review_id], [[], first.review_id], "it stays to be answered");
+  await w.answer(first, "approve");
+  const second = await w.card(first.review_id);
+  assert.deepEqual([w.saved(), second.later!.length], [["一"], 1], "it lists what is left");
+  await w.answer(second, "reject", each(second, "reject"));
+  await w.over();
+  assert.deepEqual(w.saved(), ["一"]);
+});
+
+test("S-answered-together only what is the same action and could be made as asked is listed; always allowing it said with the list goes for all of it", async t => {
+  const w = await asked(t, [note({ text: "一" }), note({ text: 7 }), note({}, "fixture.notes.count"), note({ text: "二" })]);
+  const first = await w.card();
+  assert.deepEqual(first.later!.map(({ fields }) => fields.some(({ value }) => value === "二")), [true]);
+  await w.answer(first, "approve", each(first, "approve"), "permanent");
+  await w.over();
+  assert.deepEqual(w.saved(), ["一", "二"]);
+  assert.deepEqual(w.f.local.permissions.service.listGrantsSync({ capabilityPrefix: capability.actionOf(NOTES, write.capability_id) }).map(({ effect }) => effect), ["allow"]);
+});
+
+test("S-answered-together C-09 「不允许」 said after the card was answered stops the steps whose turn has not come, whatever the card said to them", async t => {
+  const w = await asked(t, [note({ text: "一" }), note({ text: "二" })]);
+  const first = await w.card(), { service } = w.f.local.permissions;
+  // The first step is being made when the person changes their mind.
+  let said: Promise<unknown> | undefined;
+  w.f.seen.push = () => {
+    said = service.setAnswer({ principal: { kind: "human", entry: "workbench" }, project_id: w.f.project.project_id },
+      { scope: { kind: "home" }, subjectKey: "agents", capability: capability.actionOf(NOTES, write.capability_id), answer: "deny" });
+    return 1;
+  };
+  await w.answer(first, "approve", each(first, "approve"));
+  const done = await w.over();
+  await said;
+  assert.deepEqual(w.saved(), ["一"]);
+  assert.deepEqual(done.reviews, [], "and nobody is asked about it");
+});

@@ -556,6 +556,9 @@ export async function executeRespondOne(ctx: RespondOneContext) {
   const { input, source, store, save, boundary, claims, deciders, authorities, consumed } = ctx;
   const row = ctx.pending(input.review_id), request = row.request;
   if (input.version !== request.reference.version) throw agentErrors.review_version_changed("Review proposal version changed", { key: "workbench.agent-review.error.proposal-changed" });
+  // What the card lists beside its own is answered as it stood there, all of it or none.
+  if (input.later && (input.later.length !== (request.later?.length ?? 0) || !request.later?.every(step => input.later!.some(answer => answer.step_id === step.step_id && answer.version === step.version))))
+    throw agentErrors.review_version_changed("The later steps are not the ones the card listed", { key: "workbench.agent-review.error.proposal-changed" });
   if (claims.has(input.review_id)) throw agentErrors.review_decision_pending("Review decision is being saved or checked", { key: "workbench.agent-review.decision-saving" });
   const handler = deciders.get(input.review_id);
   if (!handler) throw agentErrors.capability_unavailable("Review has no active decision handler", { key: "workbench.agent-review.no-owner" });

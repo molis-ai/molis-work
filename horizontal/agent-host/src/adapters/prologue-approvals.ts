@@ -1,11 +1,12 @@
 import { savedRefusal } from "./prologue-refusals.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentReviewDocument, AgentReviewKind, AgentReviewReceipt, AgentReviewRequest, AgentRunRef, AgentReviewDecisionInput, ReviewReference, AgentActionReviewControl, ReviewDecisionSource, AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewDocument, AgentReviewKind, AgentReviewLaterAnswer, AgentReviewLaterStep, AgentReviewReceipt, AgentReviewRequest, AgentRunRef, AgentReviewDecisionInput, ReviewReference, AgentActionReviewControl, ReviewDecisionSource, AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MANAGED_CREDENTIAL_REF } from "@molis-ai/molis-work-contracts/services/models";
 import { AgentReviewQueue } from "../reviews.js";
 import type { ReviewDecisionCommit } from "../review-helpers.js";
-import { askedAlike, type ReviewPermission } from "../review-decisions.js";
+import type { ReviewPermission } from "../review-decisions.js";
+import type { GivenAnswer } from "./prologue-later-steps.js";
 import type { CommandDispatchContext, CommandDispatchGuard } from "@prologue/sdk/node";
 import type { DispatchControl, DispatchGuards, CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 import type { PrologueCredentialInput } from "../inference.js";
@@ -46,6 +47,11 @@ export interface ProloguePendingPort {
   document(pending: ProloguePending): Promise<AgentReviewDocument>;
   /** Synchronous tail: preserve refusal-only summaries, never publish stale live details after an await. */
   finalPresentation?(pending: ProloguePending, document: AgentReviewDocument): AgentReviewDocument;
+  /** The steps further on in the same reply that do the same to something else, for the person to answer on this one's card (decision 143 ③). */
+  later?(pending: ProloguePending, permission: ReviewPermission | undefined): Promise<readonly AgentReviewLaterStep[]>;
+  /** What the person answered to this one on the card of an earlier step, while it is still exactly what that card listed. */
+  answered?(pending: ProloguePending): GivenAnswer | undefined;
+  keepAnswers?(pending: ProloguePending, answers: readonly AgentReviewLaterAnswer[], actor_id: string): void;
   reference(pending: ProloguePending): Promise<ReviewReference>;
   /** Persistent original-owner authority, independent of the completed start request. */
   approvalAuthority(pending: ProloguePending, owner: MirrorPendingInput["owner"]): Promise<PrologueApprovalControl>;
@@ -85,6 +91,9 @@ interface MirrorPendingInput {
   document: AgentReviewDocument;
   reference: ReviewReference;
   approval: PrologueApprovalControl;
+  later?: readonly AgentReviewLaterStep[];
+  /** The person answered it already: their answer is given to it, and it is put to nobody. */
+  answered?: boolean;
 }
 
 export class PrologueApprovalBridge {
@@ -144,7 +153,8 @@ export class PrologueApprovalBridge {
     if (previousRef && (previousRef.kind !== input.pending.ref.kind || previousRef.revision !== input.pending.ref.revision)) {
       throw agentErrors.pending_unknown("Cannot rebind a review to another pending revision", { key: "common.error.invalid" });
     }
-    const alike = askedAlike(input.approval.permission);
+    // Announced once more it lists what it listed the first time.
+    const known = this.#queue.get(reviewId), later = known ? known.later : input.later;
     const request = this.#queue.request({
       review_id: reviewId,
       reference: input.reference,
@@ -154,8 +164,8 @@ export class PrologueApprovalBridge {
       kind: input.kind,
       document: input.document,
       requested_at: new Date(input.pending.preparedAtMs).toISOString(),
-      ...(alike === undefined ? {} : { alike }),
-    }, undefined, undefined, (input.approval.automatic ?? input.approval.refused) !== undefined);
+      ...(later?.length ? { later } : {}),
+    }, undefined, undefined, input.answered || (input.approval.automatic ?? input.approval.refused) !== undefined);
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };
       const { approval } = input;
@@ -201,6 +211,10 @@ export class PrologueApprovalBridge {
       let approval: PrologueApprovalControl;
       try { approval = await this.#pendings.approvalAuthority(pending, input.owner); }
       catch (error) { approval = { assertCurrent: () => { throw error; }, beforeEffect: () => { throw error; } }; }
+      // What the person does not allow at all since then goes before what they said to it on that card.
+      const given = this.#pendings.answered?.(pending), answered = approval.refused ? undefined : given;
+      // Listing the others is a convenience: whatever keeps them from being read leaves this one to be asked about by itself.
+      const later = answered || approval.refused || approval.automatic ? undefined : await this.#pendings.later?.(pending, approval.permission).catch(() => undefined);
       // Reading the document and its authority can outlive the original waiter. Do not recreate a pending card after
       // cancellation already removed it; the execution owner's synchronous check is immediately before publication.
       if (!this.#pendings.canAnswer(pending.ref)) {
@@ -216,7 +230,15 @@ export class PrologueApprovalBridge {
         document: this.#pendings.finalPresentation?.(pending, document) ?? document,
         reference,
         approval,
+        ...(later ? { later } : {}),
+        ...(answered ? { answered: true } : {}),
     });
+    if (answered) {
+      const { decision, remember, actor_id } = answered;
+      try { await this.#queue.respond({ review_id: request.review_id, version: request.reference.version, decision, actor_id, ...(remember ? { remember } : {}) }); }
+      catch { this.#queue.awaitPerson(request.review_id); /* It could not be given: it is the person's to answer again. */ }
+      return request;
+    }
     if (approval.refused) {
       try { await this.#queue.respondAutomatically(request, approval.refused, () => {}, undefined, "reject"); return request; }
       catch { this.#queue.awaitPerson(request.review_id); /* The refusal could not be saved: what is left is the person's to answer. */ }
@@ -290,6 +312,7 @@ export class PrologueApprovalBridge {
       recorded = true;
       assertCurrent();
       if (input.decision === "approve") this.#queue.consumeApproval(input.review_id);
+      if (input.later) this.#pendings.keepAnswers?.(pending, input.later, input.actor_id);
       const result = await commit.effect(() => this.#pendings.answer(pendingRef, {
         kind: "effect-approval", answer: input.decision === "approve" ? "allow" : "deny",
       }, () => {

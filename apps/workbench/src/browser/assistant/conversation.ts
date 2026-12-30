@@ -15,7 +15,7 @@ import { answeredSince } from "./work-objects.js";
 import { createRoundRelations } from "./round-relations.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
-import { askedTogether, mountReviewGroup } from "./review-group.js";
+import { asksForMore, mountReviewGroup } from "./review-group.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText, workApiPath } from "./stage.js";
@@ -553,21 +553,21 @@ export function createConversation(options: Options) {
     } else mounted.update(review);
   };
   const mountedGroups = new WeakMap<HTMLElement, ReturnType<typeof mountReviewGroup>>();
-  const renderReviewGroup = (card: HTMLElement, work: AssistantWork, asked: readonly Review[]) => {
+  const renderReviewGroup = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedGroups.get(card);
-    if (!mounted) mountedGroups.set(card, mounted = mountReviewGroup(card, { readText, bind: (root, { review_id, delegated_from }) => reviews.bindDrawn(root, () => review_id, reviewText(work, delegated_from?.work_id)),
+    if (!mounted) mountedGroups.set(card, mounted = mountReviewGroup(card, { readText, bind: root => reviews.bindDrawn(root, () => review.review_id, reviewText(work, review.delegated_from?.work_id)),
       answer: async (review, decision, more) => { await api<View>("/works/" + encodeURIComponent(review.delegated_from?.work_id ?? work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version: review.version, ...more }); },
       settled: failure => { if (failure) showWorkError(work.work_id, failure); if (session.curId === work.work_id) void refresh().then(poll); } }));
-    mounted.update(asked);
+    mounted.update(review);
   };
   /** What the person has to decide stands under the line of the round that needs it, with nothing it did not ask for in between. Without a round it stands at the end. */
   const putReviews = (parent: HTMLElement, work: AssistantWork, round: Round | null, put: Put) => {
-    const together = askedTogether([...(session.view?.reviews ?? []).filter(review => round ? review.run_id === round.run_id : !session.view!.rounds.some(one => one.run_id === review.run_id)),
-      ...(round ? [] : session.view?.delegated_reviews ?? [])]);
-    for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.review && !together.some(({ key }) => key === card.dataset.review)) removeReview(card);
-    for (const { key, reviews: asked } of together) {
-      const card = keyed(parent, "data-review", key, () => el("div", "assistant-card assistant-card--review"));
-      if (asked.length > 1) renderReviewGroup(card, work, asked); else renderReview(card, work, asked[0]!);
+    const asked = [...(session.view?.reviews ?? []).filter(review => round ? review.run_id === round.run_id : !session.view!.rounds.some(one => one.run_id === review.run_id)),
+      ...(round ? [] : session.view?.delegated_reviews ?? [])];
+    for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.review && !asked.some(({ review_id }) => review_id === card.dataset.review)) removeReview(card);
+    for (const review of asked) {
+      const card = keyed(parent, "data-review", review.review_id, () => el("div", "assistant-card assistant-card--review"));
+      if (asksForMore(review)) renderReviewGroup(card, work, review); else renderReview(card, work, review);
       put(card);
     }
   };

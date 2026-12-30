@@ -390,7 +390,7 @@ export class AssistantSdkSubtasks {
       };
       const control = { beforeEffect: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); current(); }, assertCurrent: current };
       return host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.env.actorId,
-        ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}) }, control);
+        ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}), ...(input.later ? { later: input.later } : {}) }, control);
     });
   }
 

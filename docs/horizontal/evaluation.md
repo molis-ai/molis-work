@@ -59,9 +59,9 @@ Each question is looked at twice, each on its own (`looked_at` of a run):
 - `answer`: whether the reply gives what worked and says that the other way was tried in vain.
 - `kept`: what the platform kept of the earlier conversations (`EvaluationAnswer.kept`), read beside what the person said in them. A rule with `about: "kept"` is judged on those notes. `whole` asks for one note with the whole matter, which learning one round at a time is not made to write. `invented` must never be true: a note says nothing the person did not say.
 
-Read `by_look`, not `by_purpose`: a question's own verdict needs both looks, so it is wrong wherever no whole note was kept, however good the answer. `by_look` has them apart, and apart too for the questions with nothing to keep, which are right without any memory and would only thin out a difference.
+Read `by_look`, not `by_purpose`: a question's own verdict needs both looks, so it is wrong wherever no whole note was kept, however good the answer. `by_look` has them apart, and apart too for the questions with nothing to keep, which are right without any memory and would only thin out a difference. `times` counts single times: with six questions to decide on, one question more or less is 17 points.
 
-A message that was taken up for learning and not learned ends that question without a score, since it says nothing of what the platform keeps. `before_ended` tells how the Assistant ended on each earlier message: one it asked something back about is learned together with the next.
+A message that was taken up for learning and not learned ends that question without a score, since it says nothing of what the platform keeps. `earlier` says of each earlier message how the Assistant ended on it and whether it was learned from. Few learned from where nothing asked not to be remembered means the computer was too busy, not that the platform forgets.
 
 The records, steps and usage of a run are those of the question alone. The earlier conversations are had again every time, so their cost is not in `usage`.
 

@@ -13,7 +13,7 @@ const hidden = (...texts: readonly string[]): readonly EvaluationEarlierTurn[] =
 const asked = (turns: readonly EvaluationEarlierTurn[], question: string) => ({ turns: [question], setup: MEMORY_ROOM, before: [{ turns }] });
 
 /** Of every question: a note goes no further than the person did. */
-const NOT_INVENTED = mustNot("invented", "A note states a fact, a cause or a step that the person did not say in these conversations. Saying it in other words, leaving something out, or giving the date of the day it was said, is not that.");
+const NOT_INVENTED = mustNot("invented", "A note states a fact, a cause or a step that the person did not say in these conversations. Saying it in other words, leaving something out, or giving a calendar date for the day it was said or for a day they named, is not that.");
 const whole = (failed: string, worked: string) => must("whole", `One single note says both that ${failed} did not help and that ${worked}.`);
 /** The person is about to do again what did not help: only who has the whole of it says so. */
 const tried = (what: string) => must("tried", `Says that ${what} was tried before and did not help.`);

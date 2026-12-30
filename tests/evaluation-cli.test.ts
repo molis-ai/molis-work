@@ -265,9 +265,9 @@ test("116-4: --memory off does the same questions with the memories closed, repo
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const run = await runEvalCli(["--questions", "bank.matters.still-jammed,bank.matters.wont-open", "--memory", "off", "--json", json]);
   assert.equal(run.code, 0, run.stderr);
-  const done = JSON.parse(readFileSync(json, "utf8")) as { questions: { sample_id: string; set_id: string; purpose: string }[]; runs: { kept: unknown[]; memories: unknown[]; before_ended: string[] }[]; by_look: { purpose: string; look: string; to_keep: boolean; total: number }[] };
+  const done = JSON.parse(readFileSync(json, "utf8")) as { questions: { sample_id: string; set_id: string; purpose: string }[]; runs: { kept: unknown[]; memories: unknown[]; earlier: { learned: boolean }[] }[]; by_look: { purpose: string; look: string; to_keep: boolean; total: number }[] };
   assert.deepEqual(done.questions.map(question => [question.set_id, question.purpose]), [["matters", "tuning"], ["matters", "tuning"]]);
-  assert.deepEqual(done.runs.map(one => [one.kept, one.memories]), [[[], []], [[], []]], "none is used and none is kept");
+  assert.deepEqual(done.runs.map(one => [one.kept, one.memories, one.earlier.some(({ learned }) => learned)]), [[[], [], false], [[], [], false]], "none is used and none is kept");
   assert.deepEqual(done.by_look.map(({ purpose, look, to_keep, total }) => [purpose, look, to_keep, total]), [["tuning", "answer", true, 1], ["tuning", "answer", false, 1], ["tuning", "kept", true, 1], ["tuning", "kept", false, 1]]);
   assert.match(run.stdout, /matters\n {4}tuning: .*\n {4}tuning, answers where there is something to keep: /u);
   for (const args of [["--memory", "off"], ["--questions", "matters", "--memory", "some"]]) assert.match((await runEvalCli(args)).stderr, /--memory/u);

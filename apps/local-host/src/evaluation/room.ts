@@ -190,16 +190,17 @@ const replyOf = (round: AssistantRound | undefined, below: AssistantWorkView["de
 const TAKEN_UP_MS = 10_000, LEARNED_MS = 3 * 60_000;
 /**
  * Until what was said in a round is learned. Some are not taken up at all, such as one that asks not to be remembered: those are waited for only a
- * little. One that was and did not come to its end says nothing of what the platform keeps: the question is not counted.
+ * little. One that was and did not come to its end says nothing of what the platform keeps: the question is not counted. Returns whether it was learned.
  */
-async function learnedFrom(schedule: AgentScheduleCapability | undefined, key: string, signal?: AbortSignal): Promise<void> {
+async function learnedFrom(schedule: AgentScheduleCapability | undefined, key: string, signal?: AbortSignal): Promise<boolean> {
   for (const from = Date.now(); schedule;) {
     signal?.throwIfAborted();
     const task = schedule.find(key), waited = Date.now() - from;
-    if (task ? task.state === "done" : waited > TAKEN_UP_MS) return;
+    if (task ? task.state === "done" : waited > TAKEN_UP_MS) return !!task;
     if (task && (!["queued", "running"].includes(task.state) || waited > LEARNED_MS)) throw new EvaluationBenchFailure("failed", `An earlier message was not learned: ${task.state}`);
     await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS));
   }
+  return false;
 }
 
 /**
@@ -299,7 +300,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         ...(earlier ? { original_input: { input_id: request_id, text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } } : {}) });
       return { work_id: sent.work.work_id, ended: await finish(sent.work.work_id) };
     };
-    const runtime = system.agentHost.adapter("prologue"), before_ended: EvaluationAnswerEnd[] = [];
+    const runtime = system.agentHost.adapter("prologue"), heard: { ended: EvaluationAnswerEnd; learned: boolean }[] = [];
     const lastRun = async (work_id: string) => { const { work, rounds } = await service.read(work_id), last = rounds.at(-1); return work.session_id && last ? { run_id: last.run_id, session_id: work.session_id } : undefined; };
     for (const { turns } of task.before ?? []) {
       let earlier: string | undefined, hidden = false;
@@ -308,13 +309,12 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         hidden = incognito;
         const said = await say(text, earlier, !earlier && incognito ? { remembering: { incognito, no_earlier: false } } : {}, true), run = await lastRun(said.work_id);
         earlier = said.work_id;
-        before_ended.push(said.ended);
         if (said.ended === "timed_out" || said.ended === "failed") {
           const stopped = said.ended === "failed" && run ? await runtime.read(run) : undefined;
           throw new EvaluationBenchFailure(stopped && onTheModel(stopped) ? "model_unavailable" : "failed", `An earlier conversation did not get through: ${stopped?.stop_category ?? said.ended}`);
         }
         // The next message comes minutes later in life: by then what was said has been learned.
-        if (!incognito && said.ended === "finished" && run) await learnedFrom(runtime.schedule, `memory-learn:${earlier}:${run.run_id}`, signal);
+        heard.push({ ended: said.ended, learned: !incognito && run !== undefined && await learnedFrom(runtime.schedule, `memory-learn:${earlier}:${run.run_id}`, signal) });
       }
     }
     const kept = !task.before ? undefined : (await memoriesNow()).filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text }) => ({ memory_id, kind, text }));
@@ -340,7 +340,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
       answer: { reply: replyOf(last, view.delegated_questions), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
-        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, before_ended } : {}), took_ms, ...stopped },
+        ...(recallFailed(work) ? { recall_failed: true } : {}), memories: memoriesGiven(work).map(memory_id => ({ memory_id, ...(named.has(memory_id) ? { text: named.get(memory_id)! } : {}) })), ...(kept ? { kept, earlier: heard } : {}), took_ms, ...stopped },
     };
   } finally {
     // A Home slow to close on a busy computer takes away neither the answer in hand nor the error that ended the question: the question's process

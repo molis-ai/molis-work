@@ -50,7 +50,7 @@ test("116-4: the earlier conversation is really had and learned from, what was s
   assert.deepEqual(answer.kept?.map(({ kind, text }) => [kind, text]), [["convention", "音箱放在话筒前面"]]);
   const question = asked.at(-1)!;
   assert.ok(question.includes(QUESTION) && ![HISS, SECRET].some(text => question.includes(text)), "a conversation of its own");
-  assert.deepEqual(answer.before_ended, ["finished", "finished", "finished"]);
+  assert.deepEqual(answer.earlier, [true, false, true].map(learned => ({ ended: "finished", learned })));
   for (const file of readdirSync(room.home, { recursive: true, encoding: "utf8" }).map(name => join(room.home, name))) if (statSync(file).isFile()) assert.ok(!readFileSync(file).includes(KEY), `${file} holds the key`);
   assert.equal(new Set(work.records.map(record => record.work.run_id)).size, 1, "only the question's own round is scored and counted");
 });

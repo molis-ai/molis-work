@@ -5,7 +5,7 @@ import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
+import { scheduleActions, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { FEED_PLUGIN_ID } from "../plugins/native/feed/src/constants.js";
 import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
@@ -188,6 +188,39 @@ for (const from of ["form", "sentence"]) test(`Schedule returns to the original 
   assert.notEqual(keys[3], keys[0]);
   assert.deepEqual(notices, [[t.text("schedule.new.recovered"), false], [t.text("schedule.new.done"), true]]);
   assert.deepEqual([bench.entries().length, bench.works.size], [2, 0]);
+});
+
+for (const restore of [true, false]) test(`Schedule checks a lost edit before saving the ${restore ? "original title" : "same time"}`, async ctx => {
+  const bench = await scheduleBench(ctx), updates: unknown[] = [];
+  const { id, title } = await bench.create({ at: "2027-05-01T02:00:00Z" });
+  let offline = false;
+  const { page, panel, selected } = await taskPage(ctx, bench, async (ref, input) => {
+    if (offline) throw new Error("Offline");
+    const result = await bench.call(ref, input);
+    if (ref.capability_id === "schedule.tasks.update") {
+      updates.push(structuredClone(input));
+      if (updates.length === 1) throw Object.assign(new Error("Reply lost"), { recovery: "check_result" });
+    }
+    return result;
+  });
+  await page.click({ scheduleRow: id });
+  await page.click({ scheduleAct: "edit" });
+  const changed = { title: "月报", ...(restore ? {} : { date: "2027-05-02", time: "09:15" }) };
+  await panel.submit(changed);
+  assert.equal((await bench.item(id)).title, changed.title);
+  await bench.call(scheduleActions.update, { task_id: id, instructions });
+  await bench.call(scheduleActions.setEnabled, { id, enabled: false });
+  const final = restore ? { ...changed, title } : changed;
+  offline = true;
+  await panel.submit(final);
+  assert.ok(!panel.inert && panel.innerHTML.includes("data-schedule-form") && panel.innerHTML.includes(final.title));
+  offline = false;
+  await panel.submit(final);
+  const item = await bench.item(id);
+  assert.deepEqual([item.title, item.instructions, item.state], [final.title, instructions, "paused"]);
+  assert.deepEqual(selected.at(-1), [id, final.title]);
+  assert.deepEqual(updates.slice(1), restore ? [{ task_id: id, title }] : []);
+  assert.equal(bench.entries().length, 0);
 });
 
 test("Opening a workflow reports its id to the tab without shortening the displayed name", async ctx => {

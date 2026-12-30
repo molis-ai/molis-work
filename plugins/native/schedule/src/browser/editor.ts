@@ -1,7 +1,7 @@
 import { recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import { mountRecurrenceEditor, type RecurrenceDraft, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -21,7 +21,9 @@ type ShowError = (slot: HTMLElement | null, error: unknown, fallback: string, re
 
 // Compare in the textarea's line endings and with the same outer trim as the store. Send the entered words.
 const comparable = (text: string): string => text.trim().replace(/\r\n?/gu, "\n");
-const written = (draft: Draft): string => JSON.stringify([comparable(draft.title), comparable(draft.instructions), draft.mode, draft.mode === "once" ? [draft.date, draft.time] : draft.repeat]);
+const written = (draft: Draft) => [
+  comparable(draft.title), comparable(draft.instructions), JSON.stringify(draft.mode === "once" ? [draft.date, draft.time] : draft.repeat),
+];
 const isoWeekday = (day: string): number => new Date(`${day}T12:00:00`).getDay() || 7;
 
 function draftOf(item: ScheduleItem | null): Draft {
@@ -30,7 +32,7 @@ function draftOf(item: ScheduleItem | null): Draft {
     id: item?.id ?? null, inactive: !!item && item.state !== "on", title: item?.title ?? "", instructions: item?.instructions ?? "", mode: at ? "once" : "repeat",
     date: at ? localDate(at) : tomorrow, time: at ? `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}` : "09:00",
     repeat: item?.repeat ?? { rule: { unit: "week", every: 1, weekdays: [isoWeekday(tomorrow)] }, start: localDate(), time: "09:00", time_zone: null },
-    busy: false, error: null, opened: "",
+    busy: false, error: null, opened: [],
   };
   draft.opened = written(draft);
   return draft;
@@ -47,9 +49,9 @@ function validateAndBuildSaveInput(draft: Draft): { readonly ok: true; readonly 
   if (!draft.instructions.trim()) return { ok: false, field: "instructions", message: uiText.text("schedule.error.instructions-missing") };
   if (!draft.title.trim()) return { ok: false, field: "title", message: uiText.text("schedule.error.title-missing") };
   const { time } = draft.repeat;
-  const before = draft.id ? JSON.parse(draft.opened) as unknown[] : null, now = JSON.parse(written(draft)) as unknown[];
+  const before = draft.id ? draft.opened : null, now = written(draft);
   // An unchanged time is left out: sending it again would also turn a paused one on.
-  const timed = !before || JSON.stringify(before.slice(2)) !== JSON.stringify(now.slice(2));
+  const timed = !before || before[2] !== now[2];
   const at = new Date(`${draft.date}T${draft.time}`);
   if (timed && draft.mode === "once") {
     if (!draft.date) return { ok: false, field: "date", message: uiText.text("schedule.error.date-invalid") };
@@ -133,24 +135,38 @@ async function saveScheduleDraft(
   const { draft } = state;
   if (!draft || draft.busy) return;
   readForm();
-  const built = validateAndBuildSaveInput(draft);
-  if (!built.ok) {
-    if (built.field && built.message) {
-      draft.error = new Error(built.message);
-      draft.invalid = built.field;
-      paintPanel();
-      panel.querySelector<HTMLElement>(`[name="${built.field}"]`)?.focus();
-    }
-    return;
-  }
   // While it is being saved the form stands still: what is sent is what is shown, and nothing typed meanwhile is lost with it.
   const hold = (busy: boolean) => { draft.busy = busy; if (state.draft === draft) panel.inert = busy; };
   hold(true);
   try {
+    const read = () => call<{ item: ScheduleItem }>("schedule.tasks.get", { id: draft.id });
+    const { sent } = draft;
+    let result = sent && await read();
+    if (sent && result) {
+      // Only acknowledge fields actually sent. Others still belong to whoever edited them elsewhere.
+      const saved = draftOf(result.item).opened;
+      draft.opened = draft.opened.map((value, i) => saved[i] === sent[i] ? sent[i]! : value);
+      draft.sent = undefined;
+    }
+    const built = validateAndBuildSaveInput(draft);
+    if (!built.ok) {
+      hold(false);
+      if (built.field && built.message) {
+        draft.error = new Error(built.message);
+        draft.invalid = built.field;
+        paintPanel();
+        panel.querySelector<HTMLElement>(`[name="${built.field}"]`)?.focus();
+      }
+      return;
+    }
     if (!draft.id) { await added(await create(built.input)); return; }
-    const { item } = Object.keys(built.input).length
-      ? await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: draft.id, ...built.input })
-      : await call<{ item: ScheduleItem }>("schedule.tasks.get", { id: draft.id });
+    if (Object.keys(built.input).length) {
+      result = await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: draft.id, ...built.input }).catch(error => {
+        if (stepOf(error) === "check_result") draft.sent = written(draft);
+        throw error;
+      });
+    }
+    const { item } = result ?? await read();
     if (state.draft === draft) Object.assign(state, { draft: null, open: item.id, detail: item });
     recordLatest(item.id, item);
     await load();
@@ -200,7 +216,8 @@ export function createScheduleEditor(
   async function leaveForm(): Promise<boolean> {
     if (state.draft?.busy || state.sentence?.busy && state.sentence.read) return false;
     readForm();
-    if (!state.draft || written(state.draft) === state.draft.opened) return true;
+    const { draft } = state;
+    if (!draft || !draft.sent && written(draft).every((value, i) => value === draft.opened[i])) return true;
     return host.confirm({
       title: uiText.text("schedule.leave.title"), body: uiText.text("schedule.leave.body"),
       confirmLabel: uiText.text("schedule.leave.confirm"), cancelLabel: uiText.text("schedule.leave.stay"), tone: "danger",

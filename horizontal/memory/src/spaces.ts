@@ -64,9 +64,9 @@ export function bindableSpaces(reader: Reader, ports: MemorySpaceRule, automatic
   return spaces;
 }
 
-/** How a plugin's AI reads: the person's preferences and conventions, a project's facts in that project only, and never an experience. */
+/** How a plugin's AI reads: the person's preferences and conventions, and a project's facts and experiences in that project only. */
 export const pluginReadsKind = (kind: MemoryFormalKind | string | undefined, spaces: readonly string[], here: string): boolean =>
-  kind === "preference" || kind === "convention" || kind === "fact" && here !== PERSONAL_SPACE_PROJECT_ID && spaces.includes(here);
+  kind === "preference" || kind === "convention" || (kind === "fact" || kind === "experience") && here !== PERSONAL_SPACE_PROJECT_ID && spaces.includes(here);
 
 /**
  * Whether a reader's call may be handed this memory once its spaces allow it: a plugin's own memories are read by that plugin alone, and

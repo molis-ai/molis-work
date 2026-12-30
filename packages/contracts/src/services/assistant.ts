@@ -16,7 +16,7 @@ import type { PartitionId } from "../platform/partition-scope.js";
 import type { MemoryConversation, MemoryKept } from "./memory.js";
 
 export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
-export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
+export { subtaskSegment, subtaskOfSegment, type AssistantSubtaskBinding, type AssistantSubtaskRef, type AssistantSubtaskCommand, type AssistantSubtaskReview, type AssistantSubtaskView, type AssistantRequestResult } from "./assistant-parts.js";
 export type { AssistantWorkCard, AssistantWorkCardItem } from "./assistant-parts.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-parts.js";
 export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";
@@ -311,6 +311,15 @@ export type AssistantExecutor =
   | { kind: "plugin"; plugin_id: string; title: string; session_id: string | null;
       /** The Agent Host session its rounds run in, once that plugin said which: whether anything goes on there is read from it, that plugin being up or not. */
       runtime_session_id?: string };
+
+/** A part that waits for its turn: what it will begin with, which no round of it shows yet, and what it waits for. */
+export interface AssistantPartInLine {
+  /** The person's own words it goes with, each as they wrote it. */
+  person_said?: readonly string[];
+  brief: string;
+  /** Another part is changing the same folder, and this one begins once that is over. `title`: absent where it is no part of this person's Assistant. Absent altogether: it waits for room. */
+  behind?: { title?: string };
+}
 
 /** Which of the two a part was with as the person opened it (`AssistantSubtaskBinding`). */
 export type AssistantExecutorChoice = { kind: "assistant" } | { kind: "plugin"; plugin_id: string };
@@ -956,6 +965,7 @@ export const assistantMethod = (skill_id: "project-materials" | "connecting-serv
 /** A review as the Assistant's card shows it: a field in the words a review document carries, or a text of its own format. */
 export interface FormattedReviewField { readonly label: AgentReviewWords; readonly value: string; readonly format: "sh" | "diff" | "json" | "exact" }
 export type AssistantReviewField =
-  | { readonly label: AgentReviewWords; readonly value: AgentReviewWords; readonly format?: undefined; /** A text of this title that can be long: opened in full. */ readonly opens?: string }
+  | { readonly label: AgentReviewWords; readonly value: AgentReviewWords; readonly format?: undefined; /** A text of this title that can be long: opened in full. */ readonly opens?: string;
+      /** The value is a title alone: what that text says is asked for as the person opens it (`works/:id/reviews/:review/text`). */ readonly reads?: string }
   | FormattedReviewField;
 export interface AssistantReviewDisplay { readonly summary: AgentReviewWords; readonly fields: readonly AssistantReviewField[] }

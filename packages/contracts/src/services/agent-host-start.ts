@@ -838,7 +838,7 @@ export interface AgentActionReviewAuthority extends AgentActionReviewControl {
 }
 
 /** A single report tool bound to the launching installation and run. Its input cannot name a target. */
-interface AgentRoundReport {
+export interface AgentRoundReport {
   view: ActionView;
   submit(input: unknown, signal: AbortSignal): Promise<unknown>;
 }

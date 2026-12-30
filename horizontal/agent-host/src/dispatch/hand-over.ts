@@ -97,7 +97,7 @@ const handCard = (to: DispatchTaker, { title, brief, done, way, original, later,
     fields: [reviewField("hand-to", { value: to.title }), ...(way ? [reviewField("hand-way", { value: way })] : []), ...(place ? [reviewField("hand-folder", { value: place.name })] : []),
       ...(original ? [reviewField("hand-said", { value: original.said.map(({ text }) => text).join("\n\n") })] : []), reviewField("hand-task", { value: brief }), ...(done ? [reviewField("hand-done", { value: done })] : []), ...(look ? [reviewField("hand-look", { value: look })] : []),
       ...(original?.skills?.length ? [reviewField("hand-skill", { value: original.skills.map(skill => skill.title).join("\n") })] : []),
-      ...(original?.materials ?? []).map(({ title: opens, text }) => reviewField("hand-given", text === undefined ? { value: opens } : { value: text, opens })), ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
+      ...(original?.materials ?? []).map(({ title: opens, text, at }) => reviewField("hand-given", text === undefined ? { value: opens, reads: at } : { value: text, opens })), ...materials.map(({ title: opens, text }) => reviewField("hand-material", { value: text, opens }))],
     ...(asks ? { folders: { chosen: folder!, items: to.folders.map(({ workspace_id, name }) => ({ workspace_id, name })) } } : {}) };
 };
 
@@ -185,7 +185,7 @@ export async function holdPermit(scene: DispatchScene, from: DispatchConversatio
 /**
  * A round that may change nothing goes no further through others: a part goes only to a role another plugin declares to read only, and is told more,
  * answered or stopped only while its conversation there works as one; the person can have changed that on the plugin's own page since. Asked again as
- * what waited for its turn starts.
+ * what waited for its turn starts. The round's own helpers are no part, and not asked about here (`Dispatches.tools`).
  */
 export async function assertLooks(scene: DispatchScene, from: DispatchConversation, to: { readonly role: string | undefined } | { readonly part: DispatchConversation | undefined }): Promise<void> {
   let way: DispatchTaker["roles"][number] | undefined;

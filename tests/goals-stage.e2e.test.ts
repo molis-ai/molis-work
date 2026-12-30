@@ -654,8 +654,17 @@ for (const retryRead of [false, true]) test("the Goals frame confirms a tree and
   assert.equal(app.goalEvents.readState(project_id, "CHECK").intent.title, "核对清单");
   assert.deepEqual(reviews, ["request", "decide"]);
   await b.openGoalWork(goal_id);
-  await goals.click("[data-event-form-open=decision]");
+  const choose = "[data-goal-option][value=move]";
+  await goals.click(choose);
+  await goals.click("[data-goal-tab=requirements]");
+  await goals.waitFor("document.querySelector('[data-event-reader-root]').checkVisibility() && !document.querySelector('[data-event-timeline]').checkVisibility()");
+  await goals.click("[data-goal-tab=timeline]");
+  await goals.waitFor(`document.querySelector('${choose}').checked && document.querySelector('[data-event-timeline]').checkVisibility()`);
+  assert.deepEqual(reviews, ["request", "decide"]);
+  assert.equal(app.goalEvents.readState(project_id, goal_id).pending_decisions.length, 1);
+  await goals.click("[data-goal-bar-end] [data-event-form-open=decision]");
   const form = "[data-event-form=decision]";
+  await goals.waitFor(`document.querySelector('${form} input[value=move]').checked`);
   await goals.click(form + " input[value=keep]");
   const conclusion = "按原排期交付 <周三>";
   await goals.evaluate(`(() => {

@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { ConversationSearchRequest } from "@molis-ai/molis-work-contracts/services/conversations";
+import { type ConversationSearchRequest, wordsAt } from "@molis-ai/molis-work-contracts/services/conversations";
+import type { DiscussionSearchResult } from "@molis-ai/molis-work-contracts/services/im";
+import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { type ConversationPorts, readConversation, searchConversations } from "../apps/local-host/dist/conversations.js";
 
 // How a search goes through many conversations and several places (116-4). The real record and its owners' rules are in security-invariants-conversations-search.
@@ -12,7 +17,9 @@ const day = (n: number) => new Date(Date.UTC(2026, 10, 1) - n * 86_400_000).toIS
 
 interface Given {
   says?: (n: number) => string[];
-  outside?: (capability: string) => unknown;
+  outside?: (capability: string, input: { cursor?: string | null }) => unknown;
+  /** What the discussions answer; none are kept here without it. */
+  talks?: DiscussionSearchResult;
   /** Asked as each conversation is looked through; `true`: it could not be read whole. */
   looking?: (n: number, stop: () => boolean) => boolean | "stopped" | void;
   listing?: () => void;
@@ -26,7 +33,7 @@ interface Given {
   damaged?: string[];
 }
 /** `count` conversations with the Assistant, the latest first by number; the last words of each are its latest. */
-function ports(count: number, { says = () => ["幕布用白色"], outside, looking, listing, remembering = new Map(), forgotten = [], quiet = [], handed = new Map(), damaged = [] }: Given = {}, caller = person) {
+function ports(count: number, { says = () => ["幕布用白色"], outside, talks, looking, listing, remembering = new Map(), forgotten = [], quiet = [], handed = new Map(), damaged = [] }: Given = {}, caller = person) {
   const looked: string[] = [], owner = { project_id: "p1", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id };
   const work = (n: number) => ({ work_id: "w" + n, session_id: id(n), title: "对话 " + n, updated_at: day(n), scope: { project_id: "p1" }, project_ref: { project_id: "p1" }, executor: { kind: "assistant" }, ...(handed.has(n) ? { handoff: { source: "w" + handed.get(n) } } : {}), ...(remembering.has(n) ? { remembering: remembering.get(n) } : {}) });
   const adapter = {
@@ -49,7 +56,7 @@ function ports(count: number, { says = () => ["幕布用白色"], outside, looki
     agents: async () => ({ runs: () => true, adapter: () => adapter, conversation: () => undefined, allAbove: async () => ["above"], loadAbove: async (session: string) => { if (damaged.includes(session)) throw new Error("damaged"); } }),
     memory: () => ({ conversation: () => ({ incognito: false, no_earlier: false }), conversationState: (_actor: string, session: string) => ({ incognito: false, no_earlier: false, ...(quiet.includes(session) ? { ended_at: day(200) } : {}) }), mayBeShownLater: ({ inputs }: { inputs: { input_id: string }[] }) => !inputs.some(one => forgotten.includes(one.input_id)), forgottenFrom: (_actor: string, sessions: string[]) => sessions.some(one => forgotten.includes(one)) }),
     manifests: () => [], nameOf: () => "", permissions: () => undefined, partitions: async () => [{ project_id: "p1", display_name: "放映" }],
-    clientFor: () => ({ discover: async () => [], invoke: async (_caller: unknown, { capability_id }: { capability_id: string }) => outside ? outside(capability_id) : { hits: [], sessions: [], sources: [], next_cursor: null, unread: 0, more: false } }),
+    clientFor: () => ({ discoverOne: () => talks && {}, invoke: async (_caller: unknown, { capability_id }: { capability_id: string }, input: { cursor?: string | null }) => capability_id === "discussion.talks.search" ? talks : outside ? outside(capability_id, input) : { hits: [], sessions: [], sources: [], next_cursor: null, unread: 0 } }),
   } as unknown as ConversationPorts;
   const find = (request: ConversationSearchRequest) => searchConversations(given, caller, request);
   return { looked, find, read: (conversation: string) => readConversation(given, caller, { conversation }),
@@ -84,15 +91,18 @@ test("one conversation is one entry, with the latest of what was found, a stretc
 });
 
 test("what was not looked through is said: some unreadable, an outside tool the AI may not read or that has more", async () => {
-  const outside = (capability: string) => { if (capability === "sessions.text.search") throw new ActionError("sessions.project_ai_read_off", "off", { kind: "forbidden", text_key: "common.error.forbidden" }); return { sessions: [], sources: states.map(state => ({ state })), next_cursor: more }; };
-  let states = ["complete", "not_allowed", "unsupported"], more: string | null = "more";
-  const { find } = ports(3, { looking: n => n === 1, outside }), sources = async (request: ConversationSearchRequest) => (await find(request)).sources.map(({ looked, reason }) => [looked, reason]);
+  const outside = (capability: string) => { if (capability === "sessions.text.search") throw new ActionError("sessions.project_ai_read_off", "off", { kind: "forbidden", text_key: "common.error.forbidden" }); return { sessions: [], sources: states.map(([state, session_count = 1]) => ({ state, session_count, entry_id: "codex", display_name: "Codex" })), next_cursor: more }; };
+  let states: [string, number?][] = [["complete"], ["not_allowed"], ["complete", 0]], more: string | null = "more";
+  const { find } = ports(3, { looking: n => n === 1, outside }), sources = async (request: ConversationSearchRequest) => (await find(request)).sources.map(({ looked, reason, empty }) => [looked, ...(empty ? ["none"] : reason ? [reason] : [])]);
   assert.deepEqual(await sources({ query: "幕布" }), [["partly", "unreadable"], ["not", "not_allowed"]]);
-  assert.deepEqual(await sources({}), [["all", undefined], ["partly", undefined]]);
-  more = null;
-  assert.deepEqual(await sources({}), [["all", undefined], ["all", undefined]], "a tool that was never opened to it is no gap");
-  states = ["complete", "failed"];
-  assert.deepEqual(await sources({}), [["all", undefined], ["partly", "unreadable"]]);
+  assert.deepEqual(await sources({}), [["all"], ["partly"], ["not", "not_allowed"], ["partly", "none"]]);
+  more = null; states = [["complete"], ["failed"], ["needs_login", 0]];
+  assert.deepEqual(await sources({}), [["all"], ["all"], ["partly", "unreadable"], ["not", "unreadable"]], "each tool by itself");
+  // One Molis cannot read sessions of at all has not been found to have none; it is left out, as there is nothing to be done about it.
+  states = [["unsupported", 0], ["complete", 0]];
+  assert.deepEqual(await sources({}), [["all"], ["all", "none"]]);
+  states = [];
+  assert.deepEqual(await sources({}), [["all"], ["all"]]);
 });
 
 test("time runs from when it is known what there is; what it was not enough for is looked through next time, and nothing is passed over", async t => {
@@ -136,11 +146,11 @@ test("the title of a conversation a forgotten memory rests on says nothing, also
 
 test("sessions of outside tools stand among the others by when they were last used, named by their tool, and are read with their own action", async () => {
   const outside = (capability: string) => capability === "sessions.text.search"
-    ? { hits: [{ session_key: "k1", title: null, tool: { display_name: "Claude Code" }, last_activity_at: day(0.5), position: "7", role: "tool", at: null, excerpt: "…幕布…" }], unread: 2, more: false, trust: "untrusted" } : { sessions: [] };
+    ? { hits: [{ session_key: "k1", title: null, tool: { display_name: "Claude Code" }, last_activity_at: day(0.5), position: "7", role: "tool", at: null, excerpt: "…幕布…" }], unread: 2, next_cursor: null, sources: [{ state: "complete", session_count: 3, entry_id: "claude-code", display_name: "Claude Code", unread: 2 }], trust: "untrusted" } : { sessions: [], sources: [], next_cursor: null };
   const { find, read } = ports(2, { outside }), found = await find({ query: "幕布" });
   assert.deepEqual(found.conversations.map(one => [one.conversation, one.with, one.outside]), [["s000", "Assistant", undefined], ["k1", "Claude Code", true], ["s001", "Assistant", undefined]]);
   assert.deepEqual(found.conversations[1]!.passages, [{ who: "ai", at: day(0.5), text: "…幕布…", round: "7", cut: true }]);
-  assert.deepEqual(found.sources.at(-1), { name: "Outside tools", looked: "partly", reason: "time" });
+  assert.deepEqual(found.sources.at(-1), { name: "Claude Code", outside: "claude-code", looked: "partly", reason: "time", left: 2 });
   await assert.rejects(read("k1"), { code: "conversations.not_found" });
 });
 
@@ -153,4 +163,54 @@ test("read, what was added to a round is the person's, and a message that is kep
   const rest = await ports(2, { damaged: ["before-" + id(0)] }).read(id(0));
   assert.deepEqual([rest.said.length, rest.beginning_unread], [4, true], "what went before it is damaged, and is said to be missing");
   await assert.rejects(ports(2, { remembering: new Map([[0, { incognito: true, no_earlier: false }]]) }, assistant).read(id(0)), { code: "conversations.not_found" });
+});
+
+test("outside tools are gone through page by page, by their own cursor, and what they had no time for at all is said", async () => {
+  const hit = (n: number) => ({ session_key: "k" + n, title: null, tool: { entry_id: "claude-code", display_name: "Claude Code" }, last_activity_at: day(n), position: String(n), role: "tool", at: null, excerpt: "幕布" });
+  const source = (entry_id: string, more: object = {}) => ({ state: "complete", session_count: 4, entry_id, display_name: entry_id, unread: 0, unreadable: 0, ...more }), asked: unknown[] = [];
+  const outside = (_capability: string, { cursor }: { cursor?: string | null }) => { asked.push(cursor ?? null); const at = Number(cursor ?? 0); return { hits: [hit(at), hit(at + 1)], unread: 0, next_cursor: at < 4 ? String(at + 2) : null, sources: [source("claude-code"), source("codex", { unreadable: 1 })] }; };
+  const { find, pages } = ports(1, { outside });
+  assert.deepEqual(await pages({ query: "幕布", from: "outside", limit: 2 }), [["k0", "k1"], ["k2", "k3"], ["k4", "k5"]]);
+  assert.deepEqual((await find({ query: "幕布", from: "outside" })).sources.map(one => [one.name, one.looked, one.reason]), [["Claude Code", "partly", undefined], ["Codex", "partly", "unreadable"]], "each by the name the person knows it by");
+  // Only among some: as many pages as it takes, and no further than all of them are found.
+  asked.length = 0;
+  const among = await find({ query: "幕布", of: ["s000", "k3"] });
+  assert.deepEqual([among.conversations.map(one => one.conversation), among.next_cursor, asked], [["s000", "k3"], null, [null, "2"]]);
+  const cut = ports(1, { outside: () => { throw new DOMException("over", "TimeoutError"); } }), late = AbortSignal.timeout;
+  AbortSignal.timeout = () => AbortSignal.abort();
+  try { assert.deepEqual((await cut.find({ query: "幕布", from: "outside" })).sources, [{ name: "Outside tools", looked: "not", reason: "time" }]); } finally { AbortSignal.timeout = late; }
+});
+
+test("a discussion with a server of its own is looked through as far as it is here, and that is said", async () => {
+  const line = { message_id: "m1", author: "林", mine: false, at: day(2), text: "幕布挂高一点" }, talk = { project_id: "p1", thread_id: null, topic: null, last_at: day(0.5), lines: [line], more: 3 };
+  const found = await ports(1, { talks: { talks: [talk], unread: [], kept_here: ["p1"] } }).find({ query: "幕布" }), of = found.conversations.find(one => one.discussion)!;
+  assert.deepEqual([of.passages.map(one => [one.who, one.by, one.text]), of.more], [[["other", "林", "幕布挂高一点"]], 3]);
+  assert.deepEqual(found.sources[1], { name: "Discussion", looked: "partly", reason: "kept_here" });
+  assert.deepEqual((await ports(1, { talks: { talks: [talk], unread: [], kept_here: [] } }, assistant).find({ query: "幕布" })).conversations.length, 1, "the Assistant is not told of it");
+});
+
+test("what was looked for is marked where it stands, whatever its letters grow to in lower case", () => {
+  const text = "İİ 😀 East Gate";
+  const { at, end } = wordsAt(text, "east gate")!;
+  assert.equal(text.slice(at, end), "East Gate");
+  assert.deepEqual([wordsAt("东门", "门"), wordsAt("东门", "西"), wordsAt("东门", "")], [{ at: 1, end: 2 }, undefined, undefined]);
+});
+
+test("of a cloud discussion, what is kept here is found by topic, read in order without what was taken back, and not said to be all of it", () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-cloud-discussion-"));
+  try {
+    withImCache(home, cache => {
+      cache.bind("p1", { id: "r", projectId: "remote", tenantId: "team", title: "放映", lastSequence: 9 });
+      const said = (sequence: number, body: string, threadId: string | null = null, more = {}) => ({ id: "m" + sequence, roomId: "r", sequence, body, clientId: "c" + sequence, threadId, authorUserId: sequence % 2 ? "me" : "lin", authorDisplayName: sequence % 2 ? "我" : "林", createdAt: Date.UTC(2026, 10, sequence) / 1000, quoteId: null, sharedMessageId: null, ...more });
+      const thread = (id: string, createdAt: number) => ({ id, title: "入场", sourceMessageId: null, createdAt });
+      cache.save("r", [said(1, "幕布用白色"), said(2, "Projector 放哪"), said(3, "幕布不对", "t2", { retractedAt: 1 }), said(4, "幕布先挂上", "t2"), said(5, "好", "t2"), said(6, "projector 借到了")], [thread("t1", 1), thread("t2", 2)], 6);
+      const found = cache.find("r", "me", "幕布", 3);
+      assert.deepEqual(found.talks.map(one => [one.thread_id, one.topic, one.lines.map(line => [line.message_id, line.mine]), one.last_at.slice(0, 10)]), [["t2", { title: "入场", number: 2 }, [["m4", false]], "2026-11-05"], [null, null, [["m1", true]], "2026-11-06"]].sort((a, b) => a[3]! < b[3]! ? 1 : -1));
+      assert.equal(found.kept_here, true, "whether that is all of the room cannot be told");
+      assert.deepEqual(cache.find("r", "me", "projector", 1).talks.map(one => [one.lines.map(line => line.message_id), one.more]), [[["m6"], 1]]);
+      assert.deepEqual(cache.find("r", "me", undefined, 1).talks.map(one => [one.lines[0]!.message_id, one.more]), [["m6", 0], ["m5", 0]], "the latest of each topic");
+      assert.deepEqual([cache.near("r", "me", "", "m2", 1)!.said.map(one => one.message_id), cache.near("r", "me", "t2", undefined, 4)!.said.map(one => one.message_id)], [["m1", "m2", "m6"], ["m4", "m5"]]);
+      assert.deepEqual([cache.near("r", "me", "t2", "m3", 2), cache.near("r", "me", "", "m4", 2)], [undefined, undefined], "taken back, or of another topic");
+    });
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

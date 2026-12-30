@@ -450,12 +450,12 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
 }
 
 /** What the person chose for this work's memories: with the work until it has a conversation, and with that from then on. */
-export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: { no_earlier: boolean }; session_id?: string } {
+export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: NonNullable<StoredWork["remembering"]>; session_id?: string; title: string } {
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
     const work = assistantWorkIn(db, actorId, workId);
     const session_id = work.executor.kind === "plugin" ? work.executor.runtime_session_id : work.session_id;
-    return { ...(work.remembering ? { remembering: { no_earlier: work.remembering.no_earlier } } : {}), ...(session_id ? { session_id } : {}) };
+    return { title: work.title, ...(work.remembering ? { remembering: work.remembering } : {}), ...(session_id ? { session_id } : {}) };
   } finally { db.close(); }
 }
 
@@ -550,7 +550,7 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
     };
     const originalRun = await readRun(trigger.run_id), spaces = originalRun?.memory_spaces;
     if (!spaces || originalRun.memory_scene !== "assistant") return null;
-    if (!Array.isArray(body.sources) || !body.sources.length || body.sources.length > 6) return null;
+    if (!Array.isArray(body.sources) || !body.sources.length) return null;
     const refs: AssistantMemorySourceRef[] = [];
     for (const raw of body.sources) {
       const ref = object(raw);

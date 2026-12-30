@@ -4,7 +4,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type {
   MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCardGuide, MemoryCardReader, MemoryCategory, MemoryConversation,
-  MemoryHistoryResponse, MemoryItem, MemoryRevisionView, MemoryRound, MemorySessionClearResult, MemorySessionTarget, MemoryTidied,
+  MemoryHistoryResponse, MemoryItem, MemoryNamed, MemoryRevisionView, MemoryRound, MemorySessionClearResult, MemorySessionTarget, MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { ERASED_MARK, erasedParts } from "@molis-ai/molis-work-contracts/services/memory-erase";
 import { afterPress, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -28,6 +28,7 @@ interface Unsaved { text: string; why: string; told?: boolean }
 interface Shown {
   target: SideTarget;
   item?: MemoryItem;
+  names?: MemoryNamed[];
   /** What it said before, the latest first, when it ever said something else. */
   earlier?: MemoryRevisionView[];
   readers?: MemoryCardReader[];
@@ -141,6 +142,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
     `)}
     ${at.earlier?.length && !over ? `${heading(say("workbench.memory-page.earlier"))}<ul class="memory-dids" role="list">${at.earlier.map(one => `<li class="memory-line"><span>${e(one.text)}<small>${e(shortDay(one.at))}</small></span>${act(say("workbench.memory-page.go-back"), "go-back", String(one.version), { variant: "ghost" })}</li>`).join("")}</ul>` : ""}
     ${memorySetting("manage", "more", say("workbench.memory-page.manage"), "", `<div class="memory-actions">${act(say("workbench.memory-page.forget-this"), "forget", id, { variant: "ghost" })}${over ? "" : act(say("workbench.memory-page.erase"), "erase", "", { variant: "ghost" })}</div>`)}
+    ${at.names?.length ? `${heading(say("workbench.memory-page.names"))}<ul class="memory-dids" role="list" data-memory-names>${at.names.map(one => `<li class="memory-line"><span>${e(one.name)}<small>${e([shortDay(one.at), one.by].filter(Boolean).join(" · "))}</small></span></li>`).join("")}</ul>` : ""}
     </div>`;
 }
 
@@ -352,6 +354,8 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     try {
       if (one.view === "one") {
         const path = "/items/" + encodeURIComponent(one.id), { item } = await read<{ item: MemoryItem }>(path); if (mine === turn) at.item = item;
+        // Shown once they are known; not read just now, those that were stay.
+        void read<{ names: MemoryNamed[] }>(path + "/names").then(({ names }) => { if (shown !== at || mine !== turn) return; at.names = names; settled(paint); }, () => undefined);
         const { revisions } = item.version > 1 ? await read<MemoryHistoryResponse>(path + "/history") : { revisions: [] };
         if (mine === turn) at.earlier = revisions.filter((one, index) => one.text && one.snapshot_available && one.text !== item.text && one.text !== revisions[index + 1]?.text).reverse().slice(0, 5);
       }

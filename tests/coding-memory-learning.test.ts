@@ -256,6 +256,28 @@ test("MEM-V0-C2 with 自己记 on, one message to Coding is enough, and the same
   assert.deepEqual([extracted, (await kept()).map(one => one.memory_id)], [2, [first!.memory_id]]);
 });
 
+test("what a Coding conversation learned the hard way is there for the next one in the project (decision 139)", { timeout: 90_000 }, async t => {
+  const text = "这个项目的测试要先清缓存再跑", offered: string[][] = []; let looked = "";
+  const f = await codingProductHost(t, request => {
+    const data = formation(request);
+    if (data) {
+      const slots = data.destinations.find(item => !item.replacement)!.slots; offered.push(Object.keys(slots).sort());
+      const source = data.sources.find(one => one.text === text);
+      return cogniaModelResponse(JSON.stringify({ drafts: source ? [{ slot_id: slots.experience, text, suggested_basis: "explicit", evidence: [{ source_id: source.id, quote: text }] }] : [] }));
+    }
+    if (!JSON.stringify(request.messages).includes("继续修测试") || !request.tools?.some(tool => tool.name === "list-memories")) return cogniaModelResponse("已读。");
+    const last = JSON.stringify(request.messages.at(-1));
+    if (!last.includes("tool_result")) return cogniaScriptedResponse({ name: "list-memories", input: { card_id: "unfiled" } });
+    looked = JSON.stringify(request.messages); return cogniaModelResponse("已看。");
+  });
+  const { project_id } = f.project, first = await round(f, text); assert.equal((await settled(f, (await queued(f, first.ref)).key)).state, "done");
+  assert.deepEqual(offered[0], ["convention", "experience", "fact", "preference"]);
+  const { items } = (await f.call<{ items: Array<{ kind: string; spaces: string[] }> }>(project_id, "/api/memory/overview?scope=project")).body;
+  assert.deepEqual(items.map(item => [item.kind, item.spaces]), [["experience", [project_id]]], "kept where it was learned");
+  await round(f, "继续修测试");
+  assert.ok(looked.includes(text), "a new conversation of the project opens it");
+});
+
 test("MEM-V0-C2 SDK candidate success followed by App projection failure retries the same operation and records one candidate", { timeout: 60_000 }, async t => {
   let extracted = 0;
   const text = "本项目以后统一用 pnpm 安装依赖";

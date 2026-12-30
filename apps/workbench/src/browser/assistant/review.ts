@@ -9,6 +9,8 @@ interface ReviewControl<T> {
   decide(decision: Decision, version: string, more: { remember?: AgentReviewRemember; folder?: string }): Promise<T>;
   refresh(next: T): void;
   error(error: unknown): void;
+  /** What a text says that the card only names, read from its owner now. */
+  text?(reviewId: string, at: string): Promise<string>;
   permission?(trigger: HTMLElement, reviewId: string, version: string): void;
 }
 interface Options {
@@ -60,6 +62,21 @@ export function createReview({ kit, bindReviewCode }: Options) {
     };
     const numbered = () => buttons().forEach((button, index) => button.setAttribute("aria-keyshortcuts", String(index + 1)));
     const answer = (button: HTMLElement) => { if (current() && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision, button.dataset.assistantRemember as AgentReviewRemember | undefined); };
+    /** What was read stands there as long as the card does. One that could not be read says so, and is asked for again as it is opened again. */
+    const readsOnOpening = (box: HTMLDetailsElement) => box.addEventListener("toggle", async () => {
+      const place = box.querySelector<HTMLElement>(".agent-review-text__body")!;
+      if (!box.open || !control.text || box.dataset.read !== undefined) return;
+      box.dataset.read = "asked";
+      place.textContent = globalThis.t.text("workbench.assistant-source.loading");
+      try {
+        place.textContent = await control.text(review.review_id, box.dataset.reviewReads!);
+        // Said once that it is there; a long text is not read out whole.
+        place.removeAttribute("role");
+      } catch (error) {
+        delete box.dataset.read;
+        place.textContent = window.molisWorkRequest.text(error, globalThis.t.text("workbench.assistant-source.failed"));
+      }
+    });
     const paint = (next: Review) => {
       review = next;
       const decisions = JSON.stringify([review.decisions, review.permission_available]);
@@ -83,6 +100,7 @@ export function createReview({ kit, bindReviewCode }: Options) {
       card.querySelectorAll<HTMLElement>("[data-assistant-review-glyph]").forEach((node) => node.replaceWith(kit.glyph(node.dataset.assistantReviewGlyph!)));
       retitleReviewText(card);
       bindReviewCode(card);
+      card.querySelectorAll<HTMLDetailsElement>("[data-review-reads]").forEach(readsOnOpening);
       numbered();
       row().addEventListener("click", event => {
         if (!event.isTrusted || !current()) return;

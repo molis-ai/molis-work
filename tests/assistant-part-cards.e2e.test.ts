@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
@@ -86,6 +89,41 @@ test("Coding's approval and its question stand in the Assistant's conversation, 
   } finally { await browser.close(); }
 });
 
+test("a part that waits for the one before it in the same folder says so on the board and on its own page, with what it was given, and asks for no check of something that never ran", { timeout: 300_000 }, async t => {
+  const hand = (title: string, brief: string) => ({ name: "delegate-work", input: { title, brief, acceptance: "做好了", role: `plugin:${CODING_PLUGIN_ID}/builder` } });
+  const steps = { assistant: [hand("登录页按钮", "只改 button.css"), hand("首页字号", "只改 home.css"), "两件都交给 Coding 了。"], coding: [{ name: "ask-user", input: { purpose: "person", why: "悬停时要不要深一点？" } }] };
+  const home = await codingProductHost(t, request => {
+    const names = request.tools?.map(tool => tool.name) ?? [];
+    if (!names.length) return cogniaModelResponse("{}");
+    const next = steps[names.includes("check-delegated-work") ? "assistant" : "coding"].shift() ?? "好的。";
+    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+  }, { memoryExtractAside: true });
+  const project = home.project.project_id, text = "@Coding 改登录页按钮，再改首页字号";
+  const { work: { work_id } } = await home.web.post<AssistantSendResult>(`/projects/${project}/api/assistant/send`, { text, request_id: randomUUID(), scope: project });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page(), always = "[data-assistant-thread] .assistant-card--review[data-review] [data-assistant-remember=permanent]", island = "document.querySelector('[data-assistant-island]').innerText";
+    const shot = async (name: string) => { if (shouldSaveReviewScreenshots()) await page.screenshot(join(process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", `in-line-${name}.png`)); };
+    await page.viewport(1440, 900);
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(`/projects/${project}/`) });
+    await page.wait("document.readyState === 'complete' && !!document.querySelector('[data-assistant-island]')", { timeoutMs: 60_000 });
+    await page.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: ${JSON.stringify(work_id)} } }))`);
+    await page.wait(`document.querySelector(${JSON.stringify(always)})?.checkVisibility()`, { timeoutMs: 60_000 });
+    await page.click(always);
+    const line = `[...document.querySelectorAll("[data-assistant-island] .mw-task-line")].find(one => one.innerText.includes("首页字号"))`;
+    // Coding is opened and asks its question first, which takes a while on a busy machine.
+    await page.wait(`${line}?.querySelector(".mw-task-line__note")?.textContent === "排队中"`, { timeoutMs: 180_000 });
+    await shot("board");
+    await page.evaluate(`${line}.click()`);
+    await page.wait(`${island}.includes("排队中。「登录页按钮」也在改这个文件夹，等它办完就开始")`, { timeoutMs: 60_000 });
+    const said = await page.evaluate<string>(island);
+    assert.ok(said.includes(text) && said.includes("只改 home.css") && said.includes("还没开始。要补充，请在「对话」里告诉助理"), said);
+    assert.ok(!said.includes("请先核对原执行结果"), said);
+    await shot("page");
+  } finally { await browser.close(); }
+});
+
 // Naming says whom the person means and lets nothing go there: the card still comes the first time.
 test("@ lists whom the Assistant can hand to, the name stands in the person's words, and the board and the step say whose it is", { timeout: 240_000 }, async t => {
   const WORDS = "把登录页按钮改成蓝色，别的都别动";
@@ -159,5 +197,64 @@ test("@ lists whom the Assistant can hand to, the name stands in the person's wo
     await page.wait(`[...document.querySelectorAll("[data-assistant-thread] [data-entry=not-handed]")].some(one => one.checkVisibility() && one.textContent === "这句话没有交给 Coding")`, { timeoutMs: 60_000 });
     await page.evaluate(`[...document.querySelectorAll("[data-assistant-thread] [data-entry=not-handed]")].at(-1).scrollIntoView({ block: "center" })`);
     await shot("not-handed-wide");
+  } finally { await browser.close(); }
+});
+
+// The card names the session by its title; what goes along is read from Sessions as the person asks for it, and is not on the card.
+test("the card for a session of another tool names it, and the person can open what it says before they answer", { timeout: 300_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-handed-session-"))), user = join(root, "user"), id = randomUUID(), SAID = "按钮先改成蓝色，圆角 8px";
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  await mkdir(join(user, ".claude/projects/p"), { recursive: true });
+  const line = (role: "user" | "assistant", content: string, minute: number) => JSON.stringify({ type: role, uuid: randomUUID(), sessionId: id, cwd: root, timestamp: `2026-12-21T06:0${minute}:00Z`, message: { role, content } });
+  await writeFile(join(user, ".claude/projects/p", `${id}.jsonl`), [line("user", "改登录页按钮", 0), line("assistant", "想改成什么样？", 1), line("user", SAID, 2), ""].join("\n"));
+  const home = await codingProductHost(t, request => {
+    const names = request.tools?.map(tool => tool.name) ?? [];
+    if (!names.length) return cogniaModelResponse("{}");
+    return names.includes("check-delegated-work") ? cogniaScriptedResponse({ name: "delegate-work", input: { title: "登录页按钮", brief: "接着把登录页按钮改完", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } }) : cogniaModelResponse("好的。");
+  }, { memoryExtractAside: true, sessions: { homeRoot: user, env: { HOME: user } } });
+  const project = home.project.project_id, { service } = home.host.sessions!, handoff_id = randomUUID();
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
+  await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, person);
+  await service.waitForDiscoveryIdle();
+  const { session_key } = (await service.list({ view: "all" }, person)).sessions[0]!;
+  const { request_id } = await service.handoffs.begin({ handoff_id, session_key, project_id: project, to: { kind: "plugin", plugin_id: CODING_PLUGIN_ID }, original: "stopped", task: "接着做", carried: [], whole: true }, person);
+  const { work: { work_id } } = await home.web.post<AssistantSendResult>(`/projects/${project}/api/assistant/send`, { text: "@Coding 接着做", request_id, scope: project, hand_to: [{ id: `plugin:${CODING_PLUGIN_ID}`, title: "Coding" }], session_handoff: { handoff_id, title: "登录页改版" } });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page(), card = "[data-assistant-thread] .assistant-card--review[data-review]", box = `${card} [data-review-reads]`, whole = `${box} .agent-review-text__body`;
+    const text = (at: string) => page.evaluate<string>(`document.querySelector(${JSON.stringify(at)}).textContent`);
+    const shot = async (name: string) => { if (shouldSaveReviewScreenshots()) await page.screenshot(join(process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", `whole-text-${name}.png`)); };
+    const open = async (lang: string) => {
+      await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent(`/projects/${project}/`) });
+      await page.wait("document.readyState === 'complete' && !!document.querySelector('[data-assistant-island]')", { timeoutMs: 60_000 });
+      await page.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: ${JSON.stringify(work_id)} } }))`);
+      await page.wait(`document.querySelector(${JSON.stringify(box)})?.checkVisibility()`, { timeoutMs: 90_000 });
+      await page.evaluate(`document.querySelector(${JSON.stringify(box)}).scrollIntoView({ block: "center" })`);
+    };
+    await page.viewport(1440, 900);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await open("zh");
+    assert.match(await text(`${box} summary`), /看全文$/u);
+    assert.equal((await text(card)).includes(SAID), false, "nothing of it is on the card before it is asked for");
+    await shot("closed-zh");
+    // It cannot be read just now: the card says so where the text would stand, and asks again as it is opened again.
+    await page.evaluate(`(() => { const reach = window.molisWorkUiTransport ?? fetch; window.down = true;
+      window.molisWorkUiTransport = (input, init) => window.down && /\\/reviews\\/[^/]+\\/text$/u.test(new URL(input, location.href).pathname) ? Promise.reject(new TypeError("offline")) : reach(input, init); })()`);
+    await page.click(`${box} summary`);
+    await page.wait(`document.querySelector(${JSON.stringify(whole)}).textContent && !document.querySelector(${JSON.stringify(box)}).dataset.read`, { timeoutMs: 30_000 });
+    assert.equal((await text(whole)).includes(SAID), false);
+    await shot("refused-zh");
+    await page.click(`${box} summary`);
+    await page.evaluate("window.down = false");
+    await page.click(`${box} summary`);
+    await page.wait(`document.querySelector(${JSON.stringify(whole)}).textContent.includes(${JSON.stringify(SAID)})`, { timeoutMs: 30_000 });
+    assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(`${card} [data-assistant-decision=approve]`)}).ariaDisabled`), null, "looking answers nothing");
+    await shot("open-zh");
+    await page.viewport(390, 844);
+    assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+    await shot("open-narrow-zh");
+    await page.viewport(1440, 900);
+    for (const lang of ["en", "ja"]) { await open(lang); await page.click(`${box} summary`); await page.wait(`document.querySelector(${JSON.stringify(whole)}).textContent.includes(${JSON.stringify(SAID)})`, { timeoutMs: 30_000 }); await shot(`open-${lang}`); }
   } finally { await browser.close(); }
 });

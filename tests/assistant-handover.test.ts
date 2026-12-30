@@ -28,7 +28,7 @@ test("a part another plugin finishes before the reply that handed it over ends s
 
 const FOLLOW = (said: string, text = "再改改"): Call => ({ name: "follow-up-delegated-work", input: { work_id: /work_id\\+": ?\\+"(work-[0-9a-f-]{36})/u.exec(said)![1], text } });
 /** What the person stops or takes back, as the page names it. */
-const binding = async (b: Awaited<ReturnType<typeof bench>>, id: string) => (await b.service.readSubtask(id)).binding!;
+const binding = async (b: Awaited<ReturnType<typeof bench>>, id: string) => (await b.service.workSubtasks.conversation(id)).binding!;
 
 test("the step ends with the whole conversation there, not with a turn of it: one that waits for something of its own goes on by itself, and only then does its result come back", { timeout: 90_000 }, async t => {
   const held = Promise.withResolvers<void>(), results: string[] = [];
@@ -337,13 +337,16 @@ for (const restarted of [false, true]) test(`two parts that change the same fold
   await until(async () => await states() === "waiting-input,queued", "the first one's question");
   await b.ended(id, 1);
   if (restarted) await b.restart();
-  const first = (await b.read(id)).delegated![0]!.work_id, asked = await until(async () => { const last = (await b.read(first)).rounds.at(-1); return last?.awaiting_input[0] && { run_id: last.run_id, ...last.awaiting_input[0] }; }, "its question");
+  const [first, second] = (await b.read(id)).delegated!.map(part => part.work_id) as [string, string], inLine = async (part: string) => (await b.service.workSubtasks.conversation(part)).in_line;
+  assert.deepEqual([await inLine(first), await inLine(second)], [undefined, { person_said: ["按钮和标题都改"], brief: "SECOND", behind: { title: "按钮" } }], "opened, it says what it will begin with and what it waits for");
+  const asked = await until(async () => { const last = (await b.read(first)).rounds.at(-1); return last?.awaiting_input[0] && { run_id: last.run_id, ...last.awaiting_input[0] }; }, "its question");
   await b.service.outcomes.answer(first, { run_id: asked.run_id, pending_id: asked.pending_id, ...(asked.pending_revision ? { pending_revision: asked.pending_revision } : {}), text: "天蓝" } as never, { project_ref: PROJECT });
   await until(() => seen.includes("first goes on"), "the first going on");
   assert.ok(!seen.includes("second"));
   held.resolve();
   await until(async () => await states() === "completed,completed", "both ends");
   assert.deepEqual(seen, ["first asks", "first goes on", "first ends", "second"]);
+  assert.equal(await inLine(second), undefined);
 });
 
 test("a part keeps the folder it changes while it waits for something of its own between two rounds, and gives it up when the person stops it", { timeout: 90_000 }, async t => {

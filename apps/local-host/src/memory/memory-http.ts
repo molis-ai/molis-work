@@ -7,9 +7,10 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import {
   isMemorySessionScene, MEMORY_CONFIGURE_PERMISSION, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, memoryActions,
-  type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse,
+  type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, MemoryNamed, MemoryNameGiven,
   type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryKeptHere, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import {
   decodePreferenceSetting, MEMORY_SETTING_KEYS, memoryErrors, memorySettingActions,
@@ -88,7 +89,8 @@ export const memoryConversationSkipAction: ActionDefinition<InferActionInput<typ
 };
 
 export interface MemoryHttpHost {
-  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "skippedInSession" | "sessionClear">;
+  namesOf(memoryId: string, projectId?: string, signal?: AbortSignal): Promise<MemoryNameGiven[]>;
+  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "skippedInSession" | "sessionClear" | "nameWentBy">;
   bindSession(input: { caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
     mode: "read" | "write" | "delete";
     projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; operation_id?: string }): ReturnType<typeof bindMemorySession>;
@@ -246,6 +248,16 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
     if (!item) throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
     return { status: 200, body: { item } };
   }
+  // Asked for apart: whether a thing still has its name is its plugin's to say, and the memory is not kept waiting for that.
+  if (parts.length === 3 && parts[0] === "items" && parts[2] === "names") {
+    const given = await hostOf()!.namesOf(parts[1]!, projectRef?.project_id, abort.signal), who = given.length ? await readerCards() : [];
+    return { status: 200, body: { names: given.map(({ name, at, by }): MemoryNamed => ({ name, at, by: who.find(one => one.reader === (by ?? "assistant"))?.name ?? "" })) } };
+  }
+  // What a name went by, asked where the person changes it: the Assistant's (`by` absent) or a plugin's.
+  if (parts.length === 1 && parts[0] === "named") {
+    const { by, kind = "", id = "", name = "" } = Object.fromEntries(url.searchParams);
+    return { status: 200, body: { memory_ids: hostOf()!.service.nameWentBy(LOCAL_PERSON, { by: by || null, project_id: projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID, kind, id }, name) } };
+  }
   if (parts.length === 1 && parts[0] === "card-readers") return { status: 200, body: await call(memoryActions.cardReaders, { card_id: url.searchParams.get("card") ?? "" }) };
   if (parts.length === 3 && parts[0] === "items" && parts[2] === "history") return { status: 200, body: await call(memoryActions.history, { memory_id: parts[1] }) };
   return null;
@@ -295,6 +307,15 @@ async function handleMemoryPost(ctx: HttpRouteContext, parts: string[], body: Re
   }
   if (parts.length === 1 && parts[0] === "export") return { status: 200, body: await call(memoryActions.export, body) };
   if (parts.length === 1 && parts[0] === "import") return { status: 200, body: await call(memoryActions.import, body) };
+  return null;
+}
+
+/** 「以前的对话」: what was said before, in every project of the person's, for the page beside their memories. */
+async function handleConversationsGet({ searchParams }: URL, parts: readonly string[], ask: (action: { capability_id: string }, input: object) => Promise<unknown>): Promise<{ status: number; body: unknown } | null> {
+  const given = (...names: string[]) => Object.fromEntries(names.flatMap(name => { const value = searchParams.get(name); return value ? [[name, value]] : []; })), marks = (...names: string[]) => Object.fromEntries(names.flatMap(name => searchParams.has(name) ? [[name, true]] : []));
+  const limit = searchParams.has("limit") ? { limit: Number(searchParams.get("limit")) } : {};
+  if (parts.length === 1) return { status: 200, body: await ask(conversationActions.search, { ...given("query", "cursor", "from"), ...(searchParams.has("of") ? { of: searchParams.getAll("of") } : {}), ...limit, all: true }) };
+  if (parts.length === 2 && parts[1] === "read") return { status: 200, body: await ask(conversationActions.read, { ...given("conversation", "around"), ...marks("outside", "discussion"), ...limit, all: true }) };
   return null;
 }
 
@@ -357,6 +378,7 @@ export async function dispatchMemoryHttp(
             page.items.flatMap(item => item.applies.objects ?? []), await context()).catch(() => ({})) });
           const readerCards = async () => hostOf()!.readerCards((await call(memoryActions.cards, {}) as { categories: MemoryCategory[] }).categories);
           const routeCtx: HttpRouteContext = { url, ports, hostOf, abort, session, sessionOwner, context, call, preferenceView, pageLabels, readerCards };
+          if (method === "GET" && parts[0] === "conversations") return await handleConversationsGet(url, parts, async (action, input) => client.invoke(await context(), action, input));
           if (method === "GET") return await handleMemoryGet(routeCtx, parts);
           if (method === "POST") return await handleMemoryPost(routeCtx, parts, body);
           return null;

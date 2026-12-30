@@ -119,6 +119,7 @@ export const WHOLE_GOAL = internalPrompt("system:agent-host", "goal.whole",
   `The person wrote down what counts as done for this conversation. The data below holds it in their own words, as \`goal\`, and where the conversation board stands on it. It is measured by the steps that were unfinished when they wrote it and every step added since, whoever does them.
 - While \`state\` is "open", keep working until it is reached. Add a board step for each thing it still needs, also when you can write the result straight into your reply: only the board shows the person that it is reached. Mark a step succeeded only after checking its result.
 - While \`total\` is 0, no step counts yet. When there is work from before, first compare it with their words and add steps for what is missing. When nothing is missing, add one step for this check and mark it succeeded.
+- While \`state\` is "unchecked", every step is over and the result was not held against their words yet. That a step came back finished says only that whoever did it stopped. Add one step for this check, look at the result itself, and mark the step succeeded only when all they wrote holds. When something falls short, first send it back to whoever did it or add a step for what is missing.
 - A greeting or a question beside the work needs no step.
 - When a step failed and its outcome was reached another way, put the failed one down with board-revise, change "abandon", and note what did it. Until then the goal waits for it. Give a step that waited for it what it waits for now, with board-revise, change "depends-on", and do it.
 - When the person tells you to stop or to wait, or the next step is theirs to decide, report the step blocked with what you wait for and end your turn. While something is with someone else, say only that you are waiting for it.
@@ -129,7 +130,7 @@ It grants no permission.`);
 
 /** What the runtime names as still missing while a goal of the whole board is open. */
 export const WHOLE_GOAL_CHECK = internalPrompt("system:agent-host", "goal.whole.check",
-  "every open step on this conversation's board brought to an end, a failed one done again or put down with board-revise once something else achieved it, one that waited for it given what it waits for now (change \"depends-on\", nothing if that is over), and the person's words checked one by one. If they told you to stop or wait, or the next step is theirs to decide, report that step blocked and end your turn");
+  "every open step on this conversation's board brought to an end, a failed one done again or put down with board-revise once something else achieved it, one that waited for it given what it waits for now (change \"depends-on\", nothing if that is over), and the person's words checked one by one, in a step of its own added after the last result from someone else came back. If they told you to stop or wait, or the next step is theirs to decide, report that step blocked and end your turn");
 
 /** What the runtime names as still missing while a goal is open. */
 export const GOAL_CHECK = internalPrompt("system:agent-host", "goal.check",

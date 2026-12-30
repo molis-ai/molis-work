@@ -567,11 +567,11 @@ test("SAI-08/09: request recovery looks in the session of the plugin that took t
       return { accepted_run: ref };
     } };
   t.mock.method(f.host, "adapter", () => adapter);
-  assert.deepEqual(await f.service.checkSubtaskRequest(workId, requestId), { state: "applied", run: ref });
+  assert.deepEqual(await f.service.workSubtasks.checkRequest(workId, requestId), { state: "applied", run: ref });
   assert.equal(reads, 1);
   for (const field of ["actor_id", "project_id", "plugin_id", "install_id"] as const) {
     const before = owner; owner = { ...owner, [field]: "foreign" };
-    await assert.rejects(f.service.checkSubtaskRequest(workId, requestId), (error: unknown) => (error as { code?: string }).code === "assistant.scope");
+    await assert.rejects(f.service.workSubtasks.checkRequest(workId, requestId), (error: unknown) => (error as { code?: string }).code === "assistant.scope");
     assert.equal(reads, 1, "foreign history is never read"); owner = before;
   }
   f.service.continuations.close();

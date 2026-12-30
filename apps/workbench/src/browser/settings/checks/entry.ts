@@ -11,7 +11,7 @@ export function mount(root: HTMLElement): void {
   if (root.hasAttribute("data-bound")) return;
   root.dataset.bound = "";
   const prefix = root.dataset.prefix ?? "", list = root.querySelector<HTMLElement>("[data-checks-list]")!, add = root.querySelector<HTMLElement>("[data-checks-new]")!;
-  let screen: Screen | undefined, workspace: string | undefined, asked = 0;
+  let screen: Screen | undefined, workspace: string | undefined = root.dataset.folder, asked = 0;
   const route = () => prefix + PATH + (workspace === undefined ? "" : `?${new URLSearchParams({ workspace })}`);
   const refusal = (error: unknown) => { const box = document.createElement("p"); molisWorkRequest.show(box, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again")); return box.textContent ?? ""; };
 
@@ -35,7 +35,11 @@ export function mount(root: HTMLElement): void {
   const read = async () => {
     const mine = ++asked;
     try { const view = await molisWorkRequest<AgentChecksView>(route()); if (mine === asked) { show(view); draw(); } }
-    catch (error) { if (mine === asked && !screen) list.replaceChildren(Object.assign(document.createElement("p"), { role: "alert", textContent: refusal(error) })); }
+    catch (error) {
+      // The folder an address named may be gone from the project: then the list begins where it always does.
+      if (mine === asked && !screen && workspace !== undefined && workspace === root.dataset.folder) { delete root.dataset.folder; workspace = undefined; return read(); }
+      if (mine === asked && !screen) list.replaceChildren(Object.assign(document.createElement("p"), { role: "alert", textContent: refusal(error) }));
+    }
   };
   /** One change after another; what was refused is said where it was asked, and the list stays as it was read. */
   const change = async (body: AgentChecksChange, after: { readonly said?: string; readonly undo?: AgentChecksChange; readonly focus?: string } = {}): Promise<boolean> => {
@@ -76,7 +80,9 @@ export function mount(root: HTMLElement): void {
     if (!screen?.form) return;
     const { editing, form } = screen, check = checkFromForm(form);
     if (!check.command) { screen.refused = uiText.text("workbench.checks.refusal.no-command"); draw(`[data-checks-field="command"]`); return; }
-    const kept = await change({ save: check, shared: form.shared, ...(editing === "new" ? {} : { replaces: editing! }) }, { said: uiText.text(form.shared ? "workbench.checks.said.shared" : "workbench.checks.said.saved") });
+    // One that was off stays off when it is changed.
+    const off = editing !== "new" && row(editing!)?.on === false;
+    const kept = await change({ save: check, shared: form.shared, ...(editing === "new" ? {} : { replaces: editing! }) }, { said: uiText.text(form.shared ? "workbench.checks.said.shared" : off ? "workbench.checks.said.saved-off" : "workbench.checks.said.saved") });
     if (kept && screen) { screen.editing = screen.form = screen.tried = screen.open = undefined; draw(`[data-checks-act="new"]`); }
   };
 

@@ -148,7 +148,8 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
   const row = (id: string) => ({ subject: goal(id), owner_plugin_id: owner, form: "row", state: "ok", fields: [{ key: "title", role: "title" }], actions: [] }) satisfies SurfaceGroup["items"][number];
   const outline = { kind: "outline", owner_plugin_id: owner, state: "ok", title: { owner, key: "notes.home.outline" }, items: [row("a"), row("b")],
     outline: [{ subject: goal("a"), depth: 0, progress: { done: 1, total: 2 } }, { subject: goal("b"), depth: 1 }] } satisfies SurfaceGroup;
-  const lede = { label: { owner, key: "notes.home.version" }, as_of: "2026-11-22T08:00:00.000Z",
+  const lede = { label: { owner, key: "notes.home.version" }, subject: { kind: "note", id: "main" }, as_of: "2026-11-22T08:00:00.000Z",
+    latest: { label: { owner, key: "notes.home.daily" }, at: "2026-11-22T08:30:00.000Z", text: "开门提前到 18:30。", subject: { kind: "note", id: "monday" } },
     sentences: [{ text: "交付有延期风险。", sources: ["a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe"], mark: "yours" }, { text: "其余按计划。" }] } satisfies NonNullable<SurfacePluginCard["lede"]>;
   const written = { ...group, plugin_card: { ...card, lede } } satisfies SurfaceGroup;
   const candidate = description([written, outline]);
@@ -162,6 +163,7 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
   assert.deepEqual(assertSurfaceDescription(picked([{ ...written, plugin_card: undefined }, { ...outline, outline: undefined }]), candidate).description.groups, candidate.groups);
   for (const [what, groups] of [
     ["a rewritten count", [written, { ...outline, outline: [{ ...outline.outline[0], progress: { done: 2, total: 2 } }, outline.outline[1]] }]],
+    ["a rewritten newest line", [{ ...written, plugin_card: { ...card, lede: { ...lede, latest: { ...lede.latest, text: "一切正常。" } } } }, outline]],
     ["a rewritten sentence", [{ ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "一切正常。" }] } } }, outline]],
   ] as const) assert.throws(() => assertSurfaceDescription(picked([...groups]), candidate), { code: "actions.output_invalid" }, what);
   const subjects = Array.from({ length: 13 }, (_, index) => String(index));
@@ -178,6 +180,9 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
     ["another plugin's object in it", { ...outline, items: [{ ...row("a"), owner_plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }] }],
     ["a label that is not the owner's", { ...written, plugin_card: { ...card, lede: { ...lede, label: { owner: "other", key: "notes.home.version" } } } }],
     ["an empty sentence", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: " " }] } } }],
+    ["a newest line with another plugin's label", { ...written, plugin_card: { ...card, lede: { ...lede, latest: { ...lede.latest, label: { owner: "other", key: "notes.home.daily" } } } } }],
+    ["a newest line that opens nothing", { ...written, plugin_card: { ...card, lede: { ...lede, latest: { ...lede.latest, subject: undefined } } } }],
+    ["a newest line without its time", { ...written, plugin_card: { ...card, lede: { ...lede, latest: { ...lede.latest, at: "yesterday" } } } }],
     ["an unknown mark", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "x", mark: "urgent" }] } } }],
     ["sentences on a card without a summary", { ...written, state: "unreadable", plugin_card: { ...card, summary: undefined, lede } }],
   ];

@@ -10,7 +10,7 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import type { HostActionClients, HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPrice, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/services/models";
-import { ActionError, defineErrorCodes, requireSynchronous, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, assertAuthorityThenCheckAbort, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -159,7 +159,7 @@ export const modelWebSettingsActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
+    const assertCurrent = () => assertAuthorityThenCheckAbort(caller);
     return executeModelProviderDelete(entry, input, assertCurrent);
   }),
   setManaged: modelSettingsDoor.define({
@@ -177,7 +177,7 @@ export const modelWebSettingsActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
+    const assertCurrent = () => assertAuthorityThenCheckAbort(caller);
     return executeManagedModelSet(entry, input, assertCurrent);
   }),
   testProvider: modelSettingsDoor.define({
@@ -197,7 +197,7 @@ export const modelWebSettingsActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
+    const assertCurrent = () => assertAuthorityThenCheckAbort(caller);
     return executeModelProviderTest(entry, input, assertCurrent, caller.signal);
   }),
   setPrice: modelSettingsDoor.define({
@@ -229,7 +229,7 @@ export const modelWebSettingsActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
+    const assertCurrent = () => assertAuthorityThenCheckAbort(caller);
     return executeModelPriceSet(entry, input, assertCurrent);
   }),
 };

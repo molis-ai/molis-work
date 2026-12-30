@@ -2,7 +2,7 @@ import { isNonBlankText, isRecord } from "./json.js";
 import { JUDGMENT_MISMATCHES, judgmentMismatchTextKey, type JudgmentUse, type JudgmentUseReference } from "./judgment-uses.js";
 import type { ActionSchema, ActionExecutionPolicy, ActionDelegationDeclaration, ActionDelegationSource, ActionPersonEntry, ActionResultView, SubjectOfferChoice } from "./action-types-meta.js";
 import type { EffectClass, CallPrincipal } from "./permissions.js";
-import { ACTION_ERROR_KINDS, ACTION_ERROR_TEXT_KEYS as errorTextKeys, ActionError, type ActionErrorKind } from "./action-errors-and-client.js";
+import { ACTION_ERROR_KINDS, ACTION_ERROR_TEXT_KEYS as errorTextKeys, ActionError, requireSynchronous, type ActionErrorKind } from "./action-errors-and-client.js";
 import type { OwnedTextRef, TextArgs, TextRef, UiLanguageTag } from "./ui-surface-types.js";
 import type { HostCapabilityDescriptor } from "./app-host.js";
 import type { WorkflowContentStation, SearchSourceDeclaration } from "./search-workflow-types.js";
@@ -649,8 +649,9 @@ export interface ActionMetadata {
    * `{ list: "items", id: "id", title: "title" }`. The id stays the same for the same thing in every answer. A caller that handles each thing once (a workflow that does its steps for each) goes by it; without
    * this declaration it cannot tell what was already done. Several paths in `id` tell a thing apart only together (a kind and an id, a channel and a time).
    * An answer that says `more: true` and has no way to ask for the rest is taken for a list that was cut, not for a whole one. `next` is the input that takes the answer's `next_cursor`, where that is not `cursor`.
+   * `words` is the input that holds what is looked for, where the query is a search: a conversation then says what was searched and how much was found.
    */
-  readonly result_items?: { readonly list: string; readonly id: string | readonly string[]; readonly title?: string; readonly next?: string };
+  readonly result_items?: { readonly list: string; readonly id: string | readonly string[]; readonly title?: string; readonly next?: string; readonly words?: string };
   /**
    * A command that starts background work (a research run, a generation job): how a caller follows it to its end.
    * `id` is the dot path to the job id in this command's output; the `status` query, declared in the same registration and scope,
@@ -896,6 +897,12 @@ const INPUT_MISMATCH_KEYS = {
 } as const;
 
 export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT_MISMATCH_KEYS[rule];
+
+/** These callers must report loss of authority before cancellation, even when both happened. */
+export function assertAuthorityThenCheckAbort(caller: Pick<ActionCallContext, "assert_authority_current" | "signal">): void {
+  requireSynchronous(caller.assert_authority_current?.());
+  caller.signal?.throwIfAborted();
+}
 
 export function invalidActionInput(message: string): ActionError {
   return new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });

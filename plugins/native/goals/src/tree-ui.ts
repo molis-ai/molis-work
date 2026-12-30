@@ -20,6 +20,14 @@ export {
   type GoalsTreeUiPrimitives, type GoalsTreeView,
 };
 
+/** Counts come from the same acceptance reading as the open Goal. No reading means no ratio. */
+export function renderRequirementCount(item: GoalsTreeItem): string {
+  const counts = item.requirement_counts;
+  if (!counts?.total) return "";
+  const label = uiText("goals.reading.met", { done: counts.satisfied, total: counts.total });
+  return `<span class="goal-met mw-num" title="${label}" aria-label="${label}">${counts.satisfied} / ${counts.total}</span>`;
+}
+
 const treeObject = { ...goalObject, owner: GOALS_PLUGIN_ID, owner_prefix: GOALS_TEXT_PREFIX };
 const treeOwner = { name: "Goals", icon: "target", hue: presentationOwnerHue(GOALS_PLUGIN_ID) } as const;
 
@@ -74,6 +82,9 @@ function renderTreeDependencies(item: GoalsTreeItem, view: GoalsTreeView): strin
 }
 
 function renderTreeProgress(item: GoalsTreeItem, children: readonly GoalsTreeItem[]): string {
+  const tally = renderRequirementCount(item);
+  if (tally) return `<span class="tree-progress">${tally}</span>`;
+  if (item.presentation_status && !children.length) return '<span class="tree-progress is-empty"></span>';
   const units = children.length ? children : [item];
   const done = units.filter(goalWorkSatisfied).length;
   const blocked = units.filter((unit) => isBlockedWorkStatus(unit.status)).length;
@@ -95,18 +106,19 @@ function renderGoalTree(
   const html: string[] = [];
   walkGoalTree(items, view.snapshot.relations, (item, depth, nodeChildren) => {
     const hasChildren = nodeChildren.length > 0;
-    const searchValue = `${item.goal.goal_id} ${item.goal.title} ${treeDependencySearchText(item, view)}`.toLowerCase();
+    const searchValue = `${item.goal.goal_id} ${item.goal.title} ${item.action_summary ?? ""} ${treeDependencySearchText(item, view)}`.toLowerCase();
     const selected = item.goal.goal_id === selectedGoalId;
     // Done, called-off, archived and trashed Goals step back (decision 63); their row still opens and keeps its status colour.
     const dimmed = ["completed", "cancelled", "archived", "trashed"].includes(visibleGoalStatus(item)) ? " data-dimmed" : "";
-    const createdLabel = item.goal.created_at ? uiFormat.date(item.goal.created_at, "month-day") : "";
+    const date = item.goal.updated_at || item.goal.created_at;
+    const createdLabel = date ? uiFormat.date(date, item.goal.updated_at ? "month-day-time" : "month-day") : "";
     const creatorId = item.created_by?.trim() || item.goal.accepted_by?.trim() || "";
     const creatorInitial = creatorId ? goalTreeCreatorInitial(creatorId) : "";
     const avatar = creatorId
       ? `<span class="tree-avatar" title="${escapeHtml(creatorId)}" aria-label="${uiText("goals.tree-ui.creator")} ${escapeHtml(creatorId)}" style="--tree-avatar-hue:${goalTreeCreatorHue(creatorId)}">${escapeHtml(creatorInitial)}</span>`
       : `<span class="tree-avatar is-unknown" aria-hidden="true"></span>`;
     const created = createdLabel
-      ? `<time class="tree-created" datetime="${escapeHtml(item.goal.created_at)}" title="${escapeHtml(item.goal.created_at)}">${createdLabel}</time>`
+      ? `<time class="tree-created" datetime="${escapeHtml(date)}" title="${escapeHtml(date)}">${createdLabel}</time>`
       : `<time class="tree-created is-empty" aria-hidden="true"></time>`;
     const title = escapeHtml(item.goal.title);
     const chip = item.presentation_status && renderPresentationForm(treeObject, "chip", { locale: primitives.presentationLocale?.() ?? null,
@@ -122,7 +134,7 @@ function renderGoalTree(
                 ? `<button class="tree-toggle" type="button" data-tree-toggle aria-expanded="true" aria-label="${uiText("goals.tree-ui.toggle")} ${escapeHtml(item.goal.title)}">${icon("chevron-down")}</button>`
                 : `<span class="tree-guide" aria-hidden="true"></span>`
             }
-            ${chip ? `<div class="tree-presentation-name" title="${title}"><div aria-hidden="true">${chip}</div>${choose(`<strong class="mw-sr-only">${title}</strong>`)}</div>`
+            ${chip ? `<div class="tree-presentation-name" title="${title}"><div aria-hidden="true">${chip}</div>${item.action_summary && item.action_summary !== item.goal.title ? `<span class="goal-row-summary" title="${escapeHtml(item.action_summary)}">${escapeHtml(item.action_summary)}</span>` : ""}${choose(`<strong class="mw-sr-only">${title}</strong>`)}</div>`
               : choose(`<span class="tree-copy"><span class="tree-title-line"><strong title="${title}">${title}</strong></span></span>`)}
           </div>
           <span class="directory-row-state">${renderVisibleGoalStatus(item.presentation_status === "changed_after_completion"
@@ -204,7 +216,7 @@ function renderTreeChrome(view: GoalsTreeView): string {
   return `<header class="tree-chrome" data-tree-chrome data-directory-list-actions>
     <div class="tree-tools">
       <div class="tree-filter-control">
-        <button class="mw-btn mw-btn--ghost tree-filter-trigger" type="button" data-tree-filter-trigger aria-expanded="false" aria-controls="tree-status-filter" aria-label="${uiText("goals.tree-ui.filter-goals")}" title="${uiText("goals.tree-ui.filter-goals")}">${icon("filter")}<span>${uiText("goals.tree-ui.status")}</span></button>
+        <button class="mw-btn mw-btn--ghost tree-filter-trigger" type="button" data-tree-filter-trigger aria-expanded="false" aria-controls="tree-status-filter" aria-label="${uiText("goals.tree-ui.filter-goals")}" title="${uiText("goals.tree-ui.filter-goals")}">${icon("filter")}<span>${uiText("goals.reading.filter")}</span></button>
       </div>
       ${renderTreeStatusFilter(view.goals)}
     </div>
@@ -235,6 +247,6 @@ function renderGoalRefreshDirectory(view: GoalsTreeView, collection: GoalCollect
  * Each cell already says what it is to a screen reader (status words, the progress label, the date), so the line is decoration there.
  */
 function treeColumns(): string {
-  const names = [uiText.text("goals.tree-ui.column-goal"), uiText.text("goals.tree-ui.status"), uiText.text("goals.tree-ui.column-progress"), uiText.text("goals.tree-ui.column-relations"), uiText.text("goals.tree-ui.column-created")];
+  const names = [uiText.text("goals.tree-ui.column-goal"), uiText.text("goals.tree-ui.status"), uiText.text("goals.tree-ui.column-progress"), uiText.text("goals.tree-ui.column-relations"), uiText.text("goals.document-ui.last-updated")];
   return renderListColumns(names, { className: "tree-columns", attrs: { "data-tree-columns": true } });
 }

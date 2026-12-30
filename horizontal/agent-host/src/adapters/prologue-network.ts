@@ -157,6 +157,8 @@ export function createRoundNetwork(deps: {
   readonly state: Pick<RoundState, "runRoots" | "runSessions" | "activeRuns">;
   readonly commands: Pick<NetworkCommands, "running" | "portsOpened">;
   readonly sandboxed: () => boolean;
+  /** Whom a check that runs outside a round's own root answers to. */
+  readonly checkAt?: (rootId: string) => { readonly project: string; readonly session: string } | undefined;
   readonly toolAttempt?: RunToolAttempt;
 }): RoundNetwork {
   const { permissions, index, state } = deps;
@@ -189,11 +191,14 @@ export function createRoundNetwork(deps: {
     sessionAt(state, rootId) ?? deps.commands.running().find(command => command.root === rootId)?.session;
   const openAt = (rootId: string) => {
     const session = sessionForRoot(rootId);
-    return session !== undefined && open(session);
+    if (session !== undefined) return open(session);
+    // A check of the person's outside a round: its conversation's switch, or, run by hand, the project's.
+    const check = deps.checkAt?.(rootId);
+    return check !== undefined && (check.session ? open(check.session) : permissions.agentNetworkOpen(check.project));
   };
   /** Stop what is using the network where it is now off. A command that already ended has nothing to stop. */
   const stopClosed = async () => {
-    await Promise.all(deps.commands.running().filter(command => command.session === undefined || !open(command.session)).map(command => command.stop()));
+    await Promise.all(deps.commands.running().filter(command => !(command.session === undefined ? openAt(command.root) : open(command.session))).map(command => command.stop()));
   };
   const offRevoked = permissions.onRevoked((event, waitUntil) => {
     if (event.capability !== "trust:agent-network") return;

@@ -3,7 +3,7 @@ import type { GoalEventStateView } from "./contract/goals.js";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE } from "./contract/goal-event-state.js";
 import type { GoalsDocumentUiPrimitives, GoalsDocumentContext, GoalsDocumentItem } from "./document-ui.js";
 import { unmetReasonText, type GoalHistoryIndexItem } from "./event-history-map.js";
-import { renderProgressSource, formatEventTime } from "./event-history-body.js";
+import { renderProgressSource } from "./event-history-body.js";
 import { createEventDocumentForms } from "./event-forms.js";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 import { goalRelationLabel } from "./view-models.js";
@@ -41,7 +41,7 @@ export function renderGoalEventDocument(
       : "";
   // The Goal's own actions, in the detail bar's 「···」 (the page moves this menu there): its record templates, its work frame, and archiving
   // or moving it to the trash.
-  const moreActions = `<details class="goal-more" data-goal-more><summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("goals.event-document-ui.more-goal-actions")}" title="${uiText("goals.event-document-ui.more-goal-actions")}">${icon("more")}</summary><div class="mw-menu goal-more-menu">
+  const moreActions = `<details class="goal-more" data-goal-more><summary class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" aria-label="${uiText("goals.event-document-ui.more-goal-actions")}" title="${uiText("goals.event-document-ui.more-goal-actions")}">${icon("more")}</summary><div class="mw-menu goal-more-menu">
     <div class="mw-menu__group">
     <button class="mw-menu__item" type="button" data-event-reader="planning">${icon("tune")}<span data-slot="menu-item-label">${uiText("goals.event-document-ui.record-templates")}</span></button>
     ${goal.archived_at || goal.trashed_at ? "" : `<button class="mw-menu__item" type="button" data-goal-open-frame="${goalId}">${icon("target")}<span data-slot="menu-item-label">${uiText("goals.event-document-ui.open-work-frame")}</span></button>`}
@@ -51,13 +51,34 @@ export function renderGoalEventDocument(
     </div>
     ${goal.archived_at ? "" : `<div class="mw-menu__group"><button class="mw-menu__item mw-menu__item--danger" type="button" data-open-goal-trash data-goal-id="${goalId}" data-goal-title="${escapeHtml(goal.title)}">${icon("trash")}<span data-slot="menu-item-label">${uiText("goals.event-document-ui.move-trash")}</span></button></div>`}
   </div></details>`;
-  const recordMenu = owned ? `<details class="timeline-compose" data-record-menu><summary class="mw-btn mw-btn--secondary">${icon("plus")}<span>${uiText("goals.event-document-ui.add-entry")}</span></summary><div class="timeline-compose-options">
+  const recordMenu = owned ? `<details class="timeline-compose" data-record-menu><summary class="mw-btn mw-btn--ghost mw-btn--sm" title="${uiText("goals.event-document-ui.add-entry")}" aria-label="${uiText("goals.event-document-ui.add-entry")}">${icon("plus")}<span>${uiText("goals.event-document-ui.add-entry")}</span></summary><div class="timeline-compose-options">
     <button type="button" data-event-form-open="note"><strong>${uiText("goals.event-document-ui.note")}</strong><small>${uiText("goals.event-document-ui.save-thoughts-facts-without-messaging-ai")}</small></button>
     <button type="button" data-event-form-open="progress"><strong>${uiText("goals.event-document-ui.progress-update")}</strong><small>${uiText("goals.event-document-ui.update-where-things-stand-what-comes-next")}</small></button>
     <button type="button" data-event-form-open="concern"><strong>${uiText("goals.event-document-ui.issues-risks")}</strong><small>${uiText("goals.event-document-ui.log-resolve-issues-affecting-completion")}</small></button>
   </div></details>` : "";
   const timeline = renderTimeline(doc?.timeline.items ?? [], readText, escapeHtml, state);
-  const created = goal.created_at ? `<span class="goal-doc-created">${uiText("goals.event-document-ui.created-on", { date: format.date(goal.created_at, "month-day") })}</span>` : "";
+  const updated = doc?.timeline.items[0]?.received_at || goal.updated_at;
+  const date = updated ? uiText("goals.reading.updated", { date: format.date(updated, "datetime-numeric") })
+    : goal.created_at ? uiText("goals.event-document-ui.created-on", { date: format.date(goal.created_at, "month-day") }) : "";
+  const done = rows.filter(row => row.satisfied).length;
+  const progress = doc?.acceptance && rows.length ? uiText("goals.reading.met", { done, total: rows.length })
+    : rows.length ? uiText("goals.event-document-ui.count", { count: rows.length }) : uiText("goals.event-document-ui.not-defined");
+  const request = judgment.form === "decision" ? state?.pending_decisions[0] : undefined;
+  const compare = request && request.purpose !== "agreement_change" && request.options.length
+    ? `<fieldset class="goal-options"><legend class="mw-sr-only">${escapeHtml(request.question)}</legend>
+        <div aria-hidden="true"><span>${uiText("goals.reading.option")}</span><span>${uiText("goals.reading.impact")}</span></div>
+        ${request.options.map(option => `<label><span><input data-goal-option type="radio" name="goal-option-${goalId}" value="${escapeHtml(option.option_id)}"><strong>${escapeHtml(option.label)}</strong></span><span>${escapeHtml(option.impact)}</span></label>`).join("")}
+      </fieldset>` : "";
+  const resume = owned && doc?.transfer.available && !judgment.action;
+  const action = resume ? { form: "resume", action: uiText.text("goals.event-document-ui.continue-goal") } : judgment;
+  const primary = action.action && owned ? `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" ${action.form ? `data-event-form-open="${action.form}"` : 'data-event-reader="requirements"'}>${icon(action.form === "decision" ? "target" : action.form === "progress" ? "plus" : "clipboard")}<span>${escapeHtml(action.action)}</span></button>` : "";
+  const linked = context.linked ?? [];
+  const sections = `<nav class="mw-toggle-group goal-sections" data-view-switch data-slot="toggle-group" aria-label="${uiText("goals.reading.sections")}">
+    <button type="button" class="mw-toggle" data-goal-tab="timeline" aria-pressed="true">${uiText("goals.event-document-ui.timeline")} <span data-event-count>${doc?.timeline.items.length ?? 0}</span></button>
+    <button type="button" class="mw-toggle" data-goal-tab="requirements" aria-pressed="false">${uiText("goals.event-document-ui.completion-requirement")}</button>
+    <button type="button" class="mw-toggle" data-goal-tab="relations" aria-pressed="false">${uiText("goals.reading.links")} <span>${linked.length}</span></button>
+    <button type="button" class="mw-toggle" data-goal-tab="description" data-goal-requirements-entry aria-pressed="false">${uiText("goals.proposal-ui.goal-summary")}</button>
+  </nav>`;
   const parent = context.parent
     ? `<p class="goal-doc-crumb">${uiText("goals.event-document-ui.part-of")}<a href="#" data-goal-open="${escapeHtml(context.parent.goal_id)}">${escapeHtml(context.parent.title)}</a>${icon("chevron-right")}</p>`
     : "";
@@ -81,30 +102,32 @@ export function renderGoalEventDocument(
           ${parent}
           <header class="goal-doc-head">
             <h1 id="goal-title-${goalId}">${escapeHtml(goal.title)}</h1>
-            <p class="goal-doc-line">${renderVisibleGoalStatus(item)}${created}</p>
-            ${recordMenu ? `<div class="goal-doc-acts">${recordMenu}</div>` : ""}
+            <div class="goal-doc-line">${renderVisibleGoalStatus(item)}
+              <button type="button" data-goal-requirement-progress data-event-reader="requirements" title="${uiText("goals.event-document-ui.completion-requirement")}">${icon("clipboard")}${progress}</button>
+              ${date ? `<span class="goal-doc-created" title="${uiText("goals.event-document-ui.created-on", { date: format.date(goal.created_at, "month-day") })}">${icon("history")}${date}</span>` : ""}
+            </div>
           </header>
           <p class="goal-info-outcome">${escapeHtml((state?.agreement.outcome || goal.outcome) || uiText.text("goals.event-document-ui.intended-result-has-not-been-explained-yet"))}</p>
-          <div class="goal-info-status" data-current-summary><p class="goal-current-fact">${escapeHtml(judgment.lead)}</p>${judgment.action ? `<button type="button" class="mw-btn mw-btn--link" ${judgment.form && owned ? `data-event-form-open="${judgment.form}"` : `data-event-reader="${judgment.reader || "requirements"}"`}>${escapeHtml(judgment.action)}${icon("chevron-right")}</button>` : ""}${state?.progress_summary?.summary && state.progress_summary.summary !== judgment.lead ? `<p class="goal-progress-fact">${escapeHtml(state.progress_summary.summary)}</p>` : ""}${stale}${renderProgressSource(state?.progress_summary?.source, escapeHtml)}${state?.progress_summary?.next_step ? `<p>${uiText("goals.event-document-ui.next", { step: state.progress_summary.next_step })}</p>` : ""}</div>
-          ${owned && (doc?.transfer.kind === "resume_cancelled" || doc?.transfer.kind === "reopen_event_completed") ? `<button type="button" class="mw-btn mw-btn--primary goal-doc-resume" data-event-form-open="resume">${uiText("goals.event-document-ui.continue-goal")}</button>` : ""}
+          <div class="goal-info-status" data-current-summary>
+            ${judgment.lead && judgment.lead !== (state?.agreement.outcome || goal.outcome) ? `<p class="goal-current-fact">${escapeHtml(judgment.lead)}</p>` : ""}
+            ${compare}
+            ${state?.progress_summary?.summary && state.progress_summary.summary !== judgment.lead ? `<p class="goal-progress-fact">${escapeHtml(state.progress_summary.summary)}</p>` : ""}${stale}${renderProgressSource(state?.progress_summary?.source, escapeHtml)}${state?.progress_summary?.next_step ? `<p>${uiText("goals.event-document-ui.next", { step: state.progress_summary.next_step })}</p>` : ""}
+          </div>
+          ${owned && doc?.transfer.kind && !resume ? `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm goal-doc-resume" data-event-form-open="resume">${uiText("goals.event-document-ui.continue-goal")}</button>` : ""}
           <div class="goal-doc-facts">
-          ${fact("data-event-reader=\"requirements\" data-goal-requirement-progress", uiText("goals.event-document-ui.completion-requirement"), doc?.acceptance && rows.length ? uiText("goals.event-document-ui.done-total-satisfied", { done: rows.filter((requirement) => requirement.satisfied).length, total: rows.length }) : rows.length ? uiText("goals.event-document-ui.count", { count: rows.length }) : uiText("goals.event-document-ui.not-defined"))}
-          ${fact("data-event-reader=\"description\" data-goal-materials-entry", uiText("goals.event-document-ui.inputs"), waiting ? uiText("goals.event-document-ui.count-inputs-waiting", { count: materials, waiting }) : materials ? uiText("goals.event-document-ui.count", { count: materials }) : uiText("goals.event-document-ui.create-link"))}
+          ${fact("data-event-reader=\"description\" data-goal-materials-entry" + (materials ? "" : " data-empty"), uiText("goals.event-document-ui.inputs"), waiting ? uiText("goals.event-document-ui.count-inputs-waiting", { count: materials, waiting }) : materials ? uiText("goals.event-document-ui.count", { count: materials }) : uiText("goals.event-document-ui.create-link"))}
           ${handedIn || proposed ? fact("data-event-reader=\"requirements\" data-goal-deliverables-entry", uiText("goals.event-document-ui.deliverable"), !proposed ? uiText("goals.event-document-ui.count", { count: handedIn })
             : handedIn ? uiText("goals.event-document-ui.count-deliverables-waiting", { count: handedIn, waiting: proposed }) : uiText("goals.event-document-ui.deliverables-waiting", { waiting: proposed })) : ""}
-          ${state?.pending_decisions.length ? fact("data-event-form-open=\"decision\" data-goal-attention-entry", uiText("goals.event-document-ui.decisions"), uiText("goals.event-document-ui.count-awaiting-decision", { count: state.pending_decisions.length })) : ""}
-          ${fact("data-event-reader=\"description\" data-goal-requirements-entry", uiText("goals.event-document-ui.goal-requirements"), "")}
+          ${state && state.pending_decisions.length > 1 ? fact("data-event-form-open=\"decision\" data-goal-attention-entry", uiText("goals.event-document-ui.decisions"), uiText("goals.event-document-ui.count-awaiting-decision", { count: state.pending_decisions.length })) : ""}
           </div>
-          <div class="goal-doc-more" hidden>${moreActions}</div>
+          <div class="goal-doc-more" hidden><div class="goal-doc-acts goal-doc-more" data-goal-actions>${recordMenu}${primary}${moreActions}</div></div>
         </div>
       </details>
     </aside>
     ${context.decisionHtml ? `<section class="goal-pending-proposals" data-goal-decision-panel aria-label="${uiText("goals.event-document-ui.proposals-waiting-decision")}">${context.decisionHtml}</section>` : ""}
-    ${childList}
-    <section class="goal-doc-section goal-doc-children" aria-labelledby="goal-conversations-${goalId}" data-goal-conversations hidden><header><h2 id="goal-conversations-${goalId}">${uiText("goals.conversations.title")}</h2><small data-goal-conversation-count></small></header><ul data-goal-conversation-list></ul></section>
+    ${sections}
     <div class="goal-layout" data-goal-layout>
-      <section class="timeline-pane" aria-labelledby="stream-title-${goalId}">
-        <div class="stream-toolbar"><h2 id="stream-title-${goalId}">${uiText("goals.event-document-ui.timeline")} <span data-event-count>${doc?.timeline.items.length ?? 0}</span></h2></div>
+      <section class="timeline-pane" aria-label="${uiText("goals.event-document-ui.timeline")}">
         <nav data-event-timeline data-pending-decision-events="${escapeHtml(JSON.stringify(state?.pending_decisions.map((request) => request.event_id) ?? []))}" aria-label="${uiText("goals.event-document-ui.choose-events-time")}">${timeline}</nav>
         <div class="timeline-footer">${uiText("goals.event-document-ui.newest-first")} <button type="button" class="mw-btn mw-btn--link" data-load-more-timeline${doc?.timeline.next_cursor == null ? " hidden" : ""} data-next-cursor="${doc?.timeline.next_cursor ?? ""}">${uiText("goals.event-document-ui.view-earlier-records")}</button><span>${uiText("goals.event-document-ui.switch-events")}</span></div>
       </section>
@@ -122,6 +145,10 @@ export function renderGoalEventDocument(
           <header class="reader-header"><button type="button" class="mw-btn mw-btn--link" data-event-back>${icon("chevron-left")}${uiText("goals.event-document-ui.back-goal")}</button><h2 data-reader-title></h2></header>
           <div class="reader-content" data-reader-content>
             ${doc ? forms.renderPlanning(doc, owned) : ""}
+            <div class="event-reader-panel" data-event-panel="relations" hidden>
+              ${linked.map(row => `<a href="#" class="goal-doc-child goal-link" data-goal-open="${escapeHtml(row.goal_id)}">${icon("link")}<strong>${escapeHtml(row.title)}</strong><small>${escapeHtml(row.relation)}</small>${row.status_html}</a>`).join("") || `<p>${uiText("goals.reading.empty-links")}</p>`}
+              <a href="#goal-factor-tab-relations-${goalId}" class="mw-btn mw-btn--link">${uiText("goals.reading.edit-links")}</a>
+            </div>
             ${renderDescription(doc, item, context, escapeHtml)}
             ${renderRequirements(doc, item, context, readText, escapeHtml, owned)}
           </div>
@@ -139,6 +166,8 @@ export function renderGoalEventDocument(
         <p class="event-conflict" data-event-conflict hidden></p>
       </section>
     </div>
+    ${childList}
+    <section class="goal-doc-section goal-doc-children" aria-labelledby="goal-conversations-${goalId}" data-goal-conversations hidden><header><h2 id="goal-conversations-${goalId}">${uiText("goals.conversations.title")}</h2><small data-goal-conversation-count></small></header><ul data-goal-conversation-list></ul></section>
   </article>`;
 }
 
@@ -165,22 +194,23 @@ function currentJudgment(state: GoalEventStateView | undefined, acceptance: Goal
   const human = rows.find((item) => item.person === "pending" && item.satisfied === false);
   if (human) return { lead: uiText.text("goals.event-document-ui.awaiting-review-text", { text: human.statement }), action: review, reader: "requirements" };
   const requirement = rows.find((item) => item.satisfied === false);
-  if (requirement) return { lead: uiText.text("goals.event-document-ui.still-complete-text", { text: requirement.statement }), action: review, reader: "requirements" };
+  if (requirement) return { lead: uiText.text("goals.event-document-ui.still-complete-text", { text: requirement.statement }), action: uiText.text("goals.event-document-model.record-progress"), form: "progress" };
   if (!rows.length) return { lead: uiText.text("goals.event-document-ui.completion-requirements-have-not-been-defined-yet"), action: uiText.text("goals.event-document-ui.add-completion-requirement"), reader: "requirements" };
-  return { lead: state.progress_summary?.summary || uiText.text("goals.event-document-ui.requirements-satisfied-completion-still-needs-confirmation"), action: review, reader: "requirements" };
+  if (!acceptance?.complete) return { lead: state.progress_summary?.summary || uiText.text("goals.event-document-ui.requirements-not-read"), action: review, reader: "requirements" };
+  return { lead: state.progress_summary?.summary || uiText.text("goals.event-document-ui.requirements-satisfied-completion-still-needs-confirmation"), action: uiText.text("goals.event-document-ui.check-close"), form: "closure" };
 }
 
 function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumentUiPrimitives["translate"], escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"], state?: GoalEventStateView): string {
   if (!items.length) return `<p class="no-results">${uiText("goals.event-document-ui.no-timeline-points-yet-they-appear-after-intent")}</p>`;
   const groups = new Map<string, GoalHistoryIndexItem[]>();
   for (const item of items) {
-    const day = formatEventTime(item.received_at).slice(0, 10) || uiText.text("goals.event-document-ui.no-date");
+    const day = item.received_at ? format.date(item.received_at, "date") : uiText.text("goals.event-document-ui.no-date");
     groups.set(day, [...(groups.get(day) ?? []), item]);
   }
   return [...groups.entries()].map(([day, rows]) => `<div class="day-label">${escapeHtml(day)}</div>${rows.map((item) => {
     const current = false;
     const kind = item.lane && item.lane !== "other" ? item.lane : "";
-    const time = formatClock(item.received_at);
+    const time = item.received_at ? format.date(item.received_at, "time") : "--:--";
     const isDecisionRequest = item.type_key === "decision_requested";
     const pending = isDecisionRequest ? state?.pending_decisions.find((request) => request.event_id === item.event_id) : undefined;
     const typeKey = item.type_key;
@@ -288,21 +318,13 @@ function renderRequirements(
   return `<div class="event-reader-panel" id="goal-requirements-${escapeHtml(item.goal.goal_id)}" data-event-panel="requirements" hidden>
     <h3>${uiText("goals.event-document-ui.current-completion-requirements")}</h3>
     ${hints}
-    ${rows.length ? `<ul>${rows.map((requirement) => {
+    ${rows.length ? `<ul class="goal-requirements-list">${rows.map((requirement) => {
       const boundType = owned ? escapeHtml(requirement.bound_type_ids[0] ?? "") : "";
       const words = standing(requirement);
-      return `<li>${boundType ? `<button type="button" class="mw-btn mw-btn--link" data-locate-event="" data-bound-type="${boundType}">${escapeHtml(requirement.statement)}</button>` : `<span>${escapeHtml(requirement.statement)}</span>`}${words ? `<small>${escapeHtml(words)}</small>` : ""}</li>`;
+      return `<li${requirement.satisfied ? " data-satisfied" : ""}>${boundType ? `<button type="button" class="mw-btn mw-btn--link" data-locate-event="" data-bound-type="${boundType}">${escapeHtml(requirement.statement)}</button>` : `<span>${escapeHtml(requirement.statement)}</span>`}${words ? `<small>${escapeHtml(words)}</small>` : ""}</li>`;
     }).join("")}</ul>` : `<p>${uiText("goals.event-document-ui.there-no-completion-requirements-yet")}</p>`}
-    <div class="event-actions">${doc ? `<button type="button" class="mw-btn mw-btn--secondary" data-acceptance-review="${subject}">${uiText("goals.event-document-ui.review-requirements")}</button>` : ""}${owned ? `<button type="button" class="mw-btn mw-btn--secondary" data-event-form-open="agreement">${uiText("goals.event-document-ui.change-current-agreement")}</button><button type="button" class="mw-btn mw-btn--secondary" data-event-form-open="decision">${uiText("goals.event-document-ui.record-decision")}</button><button type="button" class="mw-btn mw-btn--primary" data-event-form-open="closure">${uiText("goals.event-document-ui.check-close")}</button>` : ""}</div>
+    <div class="event-actions">${doc ? `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-acceptance-review="${subject}">${uiText("goals.event-document-ui.review-requirements")}</button>` : ""}${owned ? `<button type="button" class="mw-btn mw-btn--link mw-btn--sm" data-event-form-open="agreement">${uiText("goals.event-document-ui.change-current-agreement")}</button><button type="button" class="mw-btn mw-btn--link mw-btn--sm" data-event-form-open="decision">${uiText("goals.event-document-ui.record-decision")}</button><button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-event-form-open="closure">${uiText("goals.event-document-ui.check-close")}</button>` : ""}</div>
     ${renderOriginalCriteria(original, readText, escapeHtml)}
     ${context.artifactHtml}
   </div>`;
-}
-
-function formatClock(value: string): string {
-  if (!value) return "--:--";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(11, 16) || "--:--";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }

@@ -292,7 +292,7 @@ export function presentActivity(activity: readonly AgentToolActivity[], ended = 
     const { detail, failure } = compaction
       ? { detail: item.state === "failed" ? compaction.output : "" }
       : failedStep(item);
-    const capability = isCapability && item.target ? { capability_id: item.target, ...(item.subject ? { subject: { ...item.subject } } : {}) } : {};
+    const capability = isCapability && item.target ? { capability_id: item.target, ...(item.subject ? { subject: { ...item.subject } } : {}), ...(item.looked ? { looked: { ...item.looked, ids: [...item.looked.ids] } } : {}) } : {};
     // Where it went, for the page showing this conversation: read out of the plugin into it, or out of it into the plugin.
     const plugin = provider?.plugin_id && state === "completed" ? { kind: "plugin" as const, plugin_id: provider.plugin_id } : undefined, here = { kind: "assistant-composer" as const };
     const hint = plugin && verb === "read" ? { transfer_hint: { from: plugin, to: here } } : plugin && verb === "change" ? { transfer_hint: { from: here, to: plugin } } : {};
@@ -436,6 +436,7 @@ function displayReview(document: Document, raw: RawReview, titleOf: (value: stri
         if (field.format) return { label: field.label_text, value: field.value ?? reviewWordsText(field.value_text), format: field.format };
         if (field.value_text || field.value === undefined) return { label: field.label_text, value: field.value_text ?? [] };
         if (field.opens !== undefined) return { label: field.label_text, value: [field.value], opens: field.opens };
+        if (field.reads !== undefined) return { label: field.label_text, value: [field.value], reads: field.reads };
         const title = field.subject ? titleOf(field.value.trim()) : null;
         return { label: field.label_text, value: [title ? quoted(title) : field.value] };
       });

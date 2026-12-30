@@ -266,12 +266,14 @@ async function goalStanding(board: Board, scope: GoalScope, session: string, run
     // What is left waits for the person, a sub-task, another conversation or a condition outside: the round may end, the goal stays open.
     : open.some(node => node.state === "failed" || isMine(node, session) && (node.state === "ready" || node.state === "running")) ? "continue" : "park";
   if (scope.with_open_steps) {
-    const { done, open } = wholeGoal(board, scope, session);
-    if (!open.length) return done ? "met" : undefined;
+    const { done, open, checked } = wholeGoal(board, scope, session);
+    if (!open.length && (!done || checked(run))) return done ? "met" : undefined;
     // They asked something beside the work, after they stopped it say: answered, the round is not sent back to steps it left alone.
     const atWork = board.nodes.some(node => !isWorkRoot(node, session) && (node.addedIn?.run === run
       || node.attempts.some(attempt => attempt.run?.id === run) || node.reports.some(report => report.madeIn?.run === run)));
     if (!atWork && asked()) return "park";
+    // All of it is over, and nobody held the result against the person's words yet.
+    if (!open.length) return "continue";
     // The AI put down what it waits for, or took that off: it can go on once the AI says what it waits for now. What the person stopped is theirs to say.
     const stopped = await theirs(), givenUp = (before?: Node) => Boolean(before?.abandoned) || before?.state === "cancelled" && !stopped.has(before.id);
     const cutLoose = (node: Node) => isMine(node, session) && ["blocked", "not-started"].includes(node.state) && node.dependsOn.some(id => givenUp(byId.get(id)))

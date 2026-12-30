@@ -29,6 +29,9 @@ interface PluginSettingsNavItem {
   readonly order?: number;
 }
 
+/** The folder whose checks a settings address opens on. */
+export const CHECKS_FOLDER_PARAM = "checks_folder";
+
 export interface ManifestSettingsViewDescriptor {
   readonly section_id: string;
   readonly view_id: string;
@@ -72,7 +75,8 @@ export function manifestSettingsViews(
       ? manifest.actions?.find(item => item.capability_id === declaredAction)
       : undefined;
     const address = {
-      query: (view.settings_address?.query ?? []).join(" "),
+      // The platform's own part of the page (`settings_checks`) reads which folder to begin with.
+      query: [...(view.settings_checks ? [CHECKS_FOLDER_PARAM] : []), ...view.settings_address?.query ?? []].join(" "),
       hash: (view.settings_address?.hash ?? []).join(" "),
     };
     return [{

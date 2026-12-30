@@ -2,9 +2,11 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver, type AgentActionReviewControl, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { holdAssistantWorkLifetime, assistantEndControl, assistantWorkEnding } from "./assistant-work-permissions.js";
-import { type AssistantControl, type AssistantSendResult, type AssistantSubtaskAnswer, type AssistantSubtaskBinding, type AssistantSubtaskResumeAnswer, type AssistantSubtaskReview, type AssistantWorkView, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantEndControl, assistantWorkEnding } from "./assistant-work-permissions.js";
+import { type AssistantControl, type AssistantPartInLine, type AssistantSendResult, type AssistantSubtaskBinding, type AssistantSubtaskReview, type AssistantWorkView, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import { holdSubtask } from "./assistant-subtask-hold.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, carriedBy, ownerOf, RUNTIME, sessionRef } from "./assistant-service-shared.js";
@@ -22,7 +24,7 @@ export { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 
 // A lost acknowledgement or a failed refresh must lead back to the original receipt, never another command.
 
-type Links = Pick<AssistantWorkReads, "summary" | "publicWork"> & Pick<AssistantDispatch, "dispatch" | "executorOf"> & Pick<AssistantDelegations, "parentOf"> & {
+type Links = Pick<AssistantWorkReads, "summary" | "publicWork"> & Pick<AssistantDispatch, "dispatch" | "executorOf"> & Pick<AssistantDelegations, "inLine" | "parentOf"> & {
   outcomes: AssistantOutcomes;
   applyControl(work: StoredWork, control: Extract<AssistantControl, { kind: "stop" }>, caller?: AgentActionReviewControl): Promise<void>;
   read(workId: string): Promise<AssistantWorkView>;
@@ -32,7 +34,13 @@ type Links = Pick<AssistantWorkReads, "summary" | "publicWork"> & Pick<Assistant
 const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object"
   ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)])) : value;
 
-/** Work-origin child conversations and controls use the original owners and request ledger. No second task or question state. */
+/** What the person does to a part, with the assignment (`subtask`) they had in front of them. */
+export type PartAnswer = Omit<AgentAnswerControl, "kind"> & { request_id: string; subtask: AssistantSubtaskBinding; pending_revision: number };
+export interface PartResume { request_id: string; subtask: AssistantSubtaskBinding; pending_id: string; queued_input_id: string }
+export type PartReview = Omit<AssistantSubtaskReview, "child_run" | "part"> & { subtask: AssistantSubtaskBinding };
+export interface PartTakeBack { request_id: string; subtask: AssistantSubtaskBinding }
+
+/** The parts a conversation handed out: conversations of their own, changed through their original owners and request ledger. No second task or question state. */
 export class AssistantWorkSubtasks {
   constructor(private readonly store: AssistantStore, private readonly ports: AssistantServicePorts, private readonly actor: string, private readonly link: Links) {}
 
@@ -57,7 +65,12 @@ export class AssistantWorkSubtasks {
     assertSubtaskRun(binding, latest, operation);
   }
 
-  async conversation(workId: string): Promise<{ view: AssistantWorkView; binding: AssistantSubtaskBinding | null; parent_subtask: boolean; input_unavailable?: string }> {
+  async conversation(workId: string): Promise<{ view: AssistantWorkView; binding: AssistantSubtaskBinding | null; parent_subtask: boolean; input_unavailable?: string; in_line?: AssistantPartInLine }> {
+    const read = await this.read(workId), in_line = await this.link.inLine(this.store.get(this.actor, workId));
+    return in_line ? { ...read, in_line } : read;
+  }
+
+  private async read(workId: string): Promise<{ view: AssistantWorkView; binding: AssistantSubtaskBinding | null; parent_subtask: boolean; input_unavailable?: string }> {
     const work = this.store.get(this.actor, workId), parent = this.link.parentOf(work);
     if (!work.delegated_by || !parent) throw assistantErrors.scope("Work is not a delegated child", { key: "workbench.assistant.error.not-subtask" });
     const view = await this.link.read(workId), latest = await this.latest(work);
@@ -138,21 +151,18 @@ export class AssistantWorkSubtasks {
   }
 
   private async scope(binding: AssistantSubtaskBinding, caller: AssistantRoundControl, queue?: { pending_id: string; queued_input_id: string }) {
-    const input = this.store.permissionTransitions.holdWorkInput(binding.work_id);
-    try { return await this.heldScope(binding, caller, input, queue); }
-    catch (error) { input.release(); throw error; }
+    const held = await holdSubtask(this.store, () => this.ports.host(), binding?.work_id, () => assertSubtaskWork(this.store, this.actor, binding));
+    try { return await this.heldScope(binding, caller, held, queue); }
+    catch (error) { held.release(); throw error; }
   }
 
-  private async heldScope(binding: AssistantSubtaskBinding, caller: AssistantRoundControl, input: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>, queue?: { pending_id: string; queued_input_id: string }) {
-    const work = assertSubtaskWork(this.store, this.actor, binding), revision = work.revision;
-    const host = await this.ports.host(), adapter = host.adapter("prologue");
-    const assertLifetime = await holdAssistantWorkLifetime(host, work);
-    input.assertCurrent(); assertLifetime?.();
+  private async heldScope(binding: AssistantSubtaskBinding, caller: AssistantRoundControl, held: Awaited<ReturnType<typeof holdSubtask>>, queue?: { pending_id: string; queued_input_id: string }) {
+    const { work } = held, { revision } = work, adapter = (await this.ports.host()).adapter("prologue");
     const graph = watchSubtaskGraph(adapter, work, this.store.get(this.actor, binding.parent_work_id));
     let accepted = false, prepared = false;
     const current = () => {
-      input.assertCurrent(); assertLifetime?.(); requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
-      const current = assertSubtaskWork(this.store, this.actor, binding);
+      requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
+      const current = held.assertCurrent();
       graph.assertCurrent();
       if (!accepted && current.revision !== revision) throw assistantErrors.stale("The original task changed before submission", { key: "workbench.assistant.error.subtask-changed" });
     };
@@ -169,10 +179,10 @@ export class AssistantWorkSubtasks {
         current(); if (!queued || queued.input_id !== queue.queued_input_id) throw assistantErrors.stale("Accepted answer no longer queued", { key: "workbench.assistant.error.answer-not-queued" });
       }
     };
-    try { await beforeEffect(); prepared = true; return { work, adapter, current, beforeEffect, dispose: () => { graph.dispose(); input.release(); }, accepted: () => { accepted = true; } }; } catch (error) { graph.dispose(); throw error; }
+    try { await beforeEffect(); prepared = true; return { work, adapter, current, beforeEffect, dispose: () => { graph.dispose(); held.release(); }, accepted: () => { accepted = true; } }; } catch (error) { graph.dispose(); throw error; }
   }
 
-  async review(workId: string, input: AssistantSubtaskReview, caller: AssistantRoundControl & { assertReview?(request: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest): void }): Promise<AssistantWorkView> {
+  async review(workId: string, input: PartReview, caller: AssistantRoundControl & { assertReview?(request: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest): void }): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
     if (frozen.subtask?.work_id !== workId) throw assistantErrors.invalid("Incomplete subtask review binding", { key: "common.error.invalid" });
     const scope = await this.scope(frozen.subtask, caller);
@@ -180,7 +190,7 @@ export class AssistantWorkSubtasks {
     finally { scope.dispose(); }
   }
 
-  async answer(workId: string, input: AssistantSubtaskAnswer, caller: AssistantCaller | AssistantRoundControl = {}): Promise<AssistantWorkView> {
+  async answer(workId: string, input: PartAnswer, caller: AssistantCaller | AssistantRoundControl = {}): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
     return this.run(workId, { operation: "answer", input: frozen }, caller, async (scope, handed, accepted) => {
       return this.link.outcomes.answer(workId, { ...frozen, run_id: frozen.subtask.run.run_id }, caller, {
@@ -189,7 +199,7 @@ export class AssistantWorkSubtasks {
     });
   }
 
-  async resume(workId: string, input: AssistantSubtaskResumeAnswer, caller: AssistantRoundControl = {}): Promise<AssistantWorkView> {
+  async resume(workId: string, input: PartResume, caller: AssistantRoundControl = {}): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
     return this.run(workId, { operation: "resume-answer", input: frozen }, caller, async (scope, handed, accepted) => {
       const result = await this.link.dispatch(scope.work, "", [], null, "host", () => { scope.current(); return true; },
@@ -201,7 +211,7 @@ export class AssistantWorkSubtasks {
     });
   }
 
-  private async run(workId: string, request: { operation: "answer"; input: AssistantSubtaskAnswer } | { operation: "resume-answer"; input: AssistantSubtaskResumeAnswer },
+  private async run(workId: string, request: { operation: "answer"; input: PartAnswer } | { operation: "resume-answer"; input: PartResume },
     caller: AssistantRoundControl,
     execute: (scope: Awaited<ReturnType<AssistantWorkSubtasks["scope"]>>, handed: () => void, accepted: (result?: AssistantSendResult) => void) => Promise<AssistantWorkView>) {
     const { operation, input } = request;

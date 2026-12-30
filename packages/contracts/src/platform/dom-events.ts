@@ -146,6 +146,10 @@ export const PAGE_STATE_OWNERS = {
     files: ["apps/workbench/src/browser/side-tools/discussion/entry.ts"],
     state: "The project discussion: its room, topics and unread counts, and which topic is open.",
   },
+  "session-scope": {
+    files: ["apps/workbench/src/browser/sessions/scope-sheet.ts"],
+    state: "The sheet for what Molis may read of outside tools: the tools and folders as they were last saved, and the choices on it until they are.",
+  },
   "mainline-switcher": {
     files: [
       "apps/workbench/src/browser/mainline-switcher.ts",
@@ -335,8 +339,13 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:select-item", kind: "announcement", owner: "tab-workspace", on: "element",
-    detail: "{ itemId?, quiet?, view?, panel?, intent?, invalidate? }",
-    summary: "The workbench projects its current item or finite view selection onto one plugin surface; invalidate asks it to reread its own document without a business payload. quiet: a reopen the person did not ask for (a reload, Back), so an item that is gone is forgotten without a word. Dispatched on the surface root, not bubbling. A frame dispatch is cancelable: a plugin that handles the complete selection synchronously calls preventDefault to take responsibility for its reads, saves and navigation, so the frame does not also find and click a row. Claiming the request does not report success or cancel a business operation.",
+    detail: "{ itemId?, quiet?, view?, panel?, intent?, at?, invalidate? }",
+    summary: "The workbench projects its current item or finite view selection onto one plugin surface; invalidate asks it to reread its own document without a business payload. quiet: a reopen the person did not ask for (a reload, Back), so an item that is gone is forgotten without a word. at: the one place in the item that was asked for (the round something was said in). Dispatched on the surface root, not bubbling. A frame dispatch is cancelable: a plugin that handles the complete selection synchronously calls preventDefault to take responsibility for its reads, saves and navigation, so the frame does not also find and click a row. Claiming the request does not report success or cancel a business operation.",
+  },
+  {
+    name: "molis-work:sessions-scope-saved", kind: "announcement", owner: "session-scope", on: "document",
+    detail: "none",
+    summary: "The person saved what Molis may read of outside tools. A page open under the sheet that looks through those sessions (「以前的对话」) looks again.",
   },
   {
     name: "molis-work:settings-embed", kind: "announcement", owner: "settings-directory", on: "document",

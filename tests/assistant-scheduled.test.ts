@@ -17,6 +17,8 @@ function bench() {
   const store = new AssistantStore(new DatabaseSync(":memory:")), started: string[] = [];
   const world = { state: "running" as AssistantWorkState, parts: null as "running" | "waiting" | null, rounds: new Map<string, { phase: string; turns: unknown[] }>() };
   const works = createScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
+    // Skills, a report and a stop are asked for in tests/security-invariants-scheduled-hand-in.test.ts.
+    skills: async () => [], stop: async () => {}, stillReads: () => true, reportTo: () => { throw new Error("No report is asked for here"); },
     round: async (_work, runId) => { const round = world.rounds.get(runId); if (!round) throw new Error("unreadable"); return round as never; },
     start: async (work, text, _materials, _context, intent, caller) => {
       await caller.beforeStart();
@@ -96,7 +98,7 @@ test("125-3a S-notification-source the first round's end is told under the plugi
   // It has ended once nothing it handed out is still to come back, which is looked up: told a moment later.
   let partsOut: "running" | null = "running";
   const looked = () => new Promise(resolve => setImmediate(resolve));
-  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { rewinding: new Set(), assistantPart: async () => ({ sourceViews: [] }), continuations: { fromParts: async () => partsOut } } as never, new AbortController().signal);
+  const notices = new AssistantNotices(b.store, {} as never, "person", () => new Date("2026-12-14T01:00:00.000Z"), { rewinding: new Set(), phases: new Map(), assistantPart: async () => ({ sourceViews: [] }), continuations: { fromParts: async () => partsOut } } as never, new AbortController().signal);
   const told = () => b.store.notices.all.current().filter(row => row.state === "new").map(row => [row.owner_id, row.install_id, row.partition_id, row.channel_id, row.level, row.work_id]);
   const own = (channel: string, level: string, work_id: string) => [KEEPER, "keeper-install", PROJECT, channel, level, work_id];
 

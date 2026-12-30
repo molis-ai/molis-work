@@ -22,7 +22,7 @@ import {
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { elsewhereAvailability, readElsewhere, type ElsewherePorts } from "./elsewhere.js";
+import { elsewhereAvailability, joinedNamesAvailability, readElsewhere, readJoinedNames, readJoinedProject, type ElsewherePorts } from "./elsewhere.js";
 import { joinedProjects, type JoinedProjectsPorts } from "./joined-projects.js";
 import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
@@ -117,7 +117,9 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     { ...bindActionHandler(relationActions.check, (_input, caller) => checks.run(caller, clientFor(caller))), availability: checks.availability },
   ] : [];
   if (host && items && relations) bindRelationGate(host.homeDirectory, clientFor, items, relations);
-  const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [{ ...bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input)), availability: elsewhereAvailability }] : [];
+  const elsewhere = host?.elsewhere, elsewhereHandlers = elsewhere ? [{ ...bindActionHandler(elsewhereActions.read, (input, caller) => readElsewhere(elsewhere, caller, input)), availability: elsewhereAvailability },
+    { ...bindActionHandler(elsewhereActions.joined, (_input, caller) => readJoinedNames(elsewhere, caller)), availability: joinedNamesAvailability },
+    { ...bindActionHandler(elsewhereActions.project, (input, caller) => readJoinedProject(elsewhere, caller, input.subject_id)), availability: joinedNamesAvailability }] : [];
   const automaticHandlers = host ? [
     bindActionHandler(automaticActions.read, (_input, caller) => readAutomatic(caller, clientFor(caller), partitionHeldUntil(host.homeDirectory, caller.project_id!),
       views => resolveActionLibraryWords(views, { homeDirectory: host.homeDirectory }).providers)),

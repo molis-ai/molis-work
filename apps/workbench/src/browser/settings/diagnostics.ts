@@ -9,6 +9,28 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import { element as el, findPage, type SettingsContainer } from "./elements.js";
 import { marked } from "../assistant/usage-format.js";
+
+function bindDiagnostics<T>(root: HTMLElement, body: HTMLElement, path: string, draw: (data: T) => void) {
+  const load = async () => {
+    if (root.dataset.loaded) return;
+    root.dataset.loaded = "1";
+    try {
+      draw(await molisWorkRequest<T>(path));
+    } catch (failure) {
+      delete root.dataset.loaded;
+      const note = el("p", "settings-form-error");
+      molisWorkRequest.show(note, failure);
+      body.replaceChildren(note);
+    }
+  };
+  // The row's own <details>: a toggle does not bubble, so it is listened for where it happens.
+  const fold = root.querySelector("details")!;
+  fold.addEventListener("toggle", () => {
+    if (fold.open) void load();
+  });
+  return { fold, load };
+}
+
 function bindRegistry(container: SettingsContainer) {
   const root = findPage(container, "[data-prompt-diagnostics]");
   if (!root || root.dataset.promptRegistryBound) return;
@@ -22,49 +44,34 @@ function bindRegistry(container: SettingsContainer) {
     ("state" in source && source.state === "disabled"
       ? " · " + say("workbench.settings-prompts.disabled-not-called-now")
       : "");
-  const load = async () => {
-    if (root.dataset.loaded) return;
-    root.dataset.loaded = "1";
-    try {
-      const data = await molisWorkRequest<AgentDefinitionsDiagnostics>("/api/agent-definitions/diagnostics");
-      const list = el("ul", "prompt-diagnostics-list");
-      data.owners.forEach((owner) => {
-        const item = el("li", "prompt-diagnostics-owner");
-        const counts = [
-          owner.prompts ? say("workbench.settings-prompts.role-part", { n: owner.prompts }) : "",
-          owner.instructions
-            ? say("workbench.settings-prompts.model-call-instructions", { n: owner.instructions })
-            : "",
-          owner.roles ? say("workbench.settings-prompts.character-part", { n: owner.roles }) : "",
-          owner.edited ? say("workbench.settings-prompts.edited-2", { n: owner.edited }) : "",
-        ]
-          .filter(Boolean)
-          .join(" · ");
-        item.append(
-          el("strong", "", sourceTitle(owner.source)),
-          el("span", "settings-muted", counts || say("workbench.settings-prompts.no-prompts-registered")),
+  bindDiagnostics<AgentDefinitionsDiagnostics>(root, body, "/api/agent-definitions/diagnostics", data => {
+    const list = el("ul", "prompt-diagnostics-list");
+    data.owners.forEach((owner) => {
+      const item = el("li", "prompt-diagnostics-owner");
+      const counts = [
+        owner.prompts ? say("workbench.settings-prompts.role-part", { n: owner.prompts }) : "",
+        owner.instructions
+          ? say("workbench.settings-prompts.model-call-instructions", { n: owner.instructions })
+          : "",
+        owner.roles ? say("workbench.settings-prompts.character-part", { n: owner.roles }) : "",
+        owner.edited ? say("workbench.settings-prompts.edited-2", { n: owner.edited }) : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      item.append(
+        el("strong", "", sourceTitle(owner.source)),
+        el("span", "settings-muted", counts || say("workbench.settings-prompts.no-prompts-registered")),
+      );
+      if (owner.issues.length) {
+        const issues = el("ul", "prompt-diagnostics-issues");
+        owner.issues.forEach((issue) =>
+          issues.append(el("li", "prompt-diagnostics-issue prompt-diagnostics-issue--" + issue.level, issue.text)),
         );
-        if (owner.issues.length) {
-          const issues = el("ul", "prompt-diagnostics-issues");
-          owner.issues.forEach((issue) =>
-            issues.append(el("li", "prompt-diagnostics-issue prompt-diagnostics-issue--" + issue.level, issue.text)),
-          );
-          item.append(issues);
-        }
-        list.append(item);
-      });
-      body.replaceChildren(list);
-    } catch (failure) {
-      delete root.dataset.loaded;
-      const note = el("p", "settings-form-error");
-      molisWorkRequest.show(note, failure);
-      body.replaceChildren(note);
-    }
-  };
-  // The row's own <details>: a toggle does not bubble, so it is listened for where it happens.
-  const fold = root.querySelector("details")!;
-  fold.addEventListener("toggle", () => {
-    if (fold.open) void load();
+        item.append(issues);
+      }
+      list.append(item);
+    });
+    body.replaceChildren(list);
   });
 }
 // An identifier, shown exactly and breakable so a long one never widens the page.
@@ -402,36 +409,21 @@ export function mount(container: SettingsContainer) {
   if (!root || root.dataset.agentDiagnosticsBound) return;
   root.dataset.agentDiagnosticsBound = "1";
   const body = root.querySelector<HTMLElement>("[data-agent-diagnostics-body]")!;
-  const load = async () => {
-    if (root.dataset.loaded) return;
-    root.dataset.loaded = "1";
-    try {
-      const data = await molisWorkRequest<AssistantDiagnostics>("/api/assistant/diagnostics");
-      const rounds = el("section");
+  const { fold, load } = bindDiagnostics<AssistantDiagnostics>(root, body, "/api/assistant/diagnostics", data => {
+    const rounds = el("section");
+    rounds.append(
+      el("h3", "prompt-diagnostics-heading", globalThis.t.text("workbench.settings-agent-diagnostics.recent-assistant-turns")),
+    );
+    if (!data.rounds.length)
       rounds.append(
-        el("h3", "prompt-diagnostics-heading", globalThis.t.text("workbench.settings-agent-diagnostics.recent-assistant-turns")),
+        el("p", "settings-muted", globalThis.t.text("workbench.settings-agent-diagnostics.no-assistant-turns-last-7-days")),
       );
-      if (!data.rounds.length)
-        rounds.append(
-          el("p", "settings-muted", globalThis.t.text("workbench.settings-agent-diagnostics.no-assistant-turns-last-7-days")),
-        );
-      else {
-        const list = el("ul", "prompt-diagnostics-list");
-        data.rounds.forEach((round) => list.append(renderRoundItem(round)));
-        rounds.append(list);
-      }
-      body.replaceChildren(renderRuntimePart(data.runtime), rounds);
-    } catch (failure) {
-      delete root.dataset.loaded;
-      const note = el("p", "settings-form-error");
-      molisWorkRequest.show(note, failure);
-      body.replaceChildren(note);
+    else {
+      const list = el("ul", "prompt-diagnostics-list");
+      data.rounds.forEach((round) => list.append(renderRoundItem(round)));
+      rounds.append(list);
     }
-  };
-  // The row's own <details>: a toggle does not bubble, so it is listened for where it happens.
-  const fold = root.querySelector("details")!;
-  fold.addEventListener("toggle", () => {
-    if (fold.open) void load();
+    body.replaceChildren(renderRuntimePart(data.runtime), rounds);
   });
   if (location.hash === "#agent-diagnostics") {
     fold.open = true;

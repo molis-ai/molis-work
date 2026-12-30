@@ -11,6 +11,7 @@ export interface EventRestore {
   readonly goal?: string;
   readonly item?: string;
   readonly reader?: string;
+  readonly inline?: boolean;
   readonly filter?: string;
   readonly form?: string;
   /** Which record template's form, where each template has its own. */

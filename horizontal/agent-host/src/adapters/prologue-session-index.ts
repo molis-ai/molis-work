@@ -104,6 +104,7 @@ export interface SessionIndex {
     /** What people call each capability this round used, as it was called then. */
     capability_words?: import("./prologue-stream-helpers.js").CapabilityWords;
     step_subjects?: import("./prologue-stream-helpers.js").StepSubjects;
+    step_looks?: import("./prologue-stream-helpers.js").StepLooks;
     /** Memories whose words a look-up of the round answered with itself, by id and version. */
     memories_answered?: { memory_id: string; version: number }[];
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */

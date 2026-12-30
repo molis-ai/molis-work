@@ -1,23 +1,36 @@
 import type { ActionDefinition, InferActionInput } from "../platform/actions.js";
+import type { OwnedTextRef } from "../platform/ui.js";
 
 const text = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const runInput = { type: "object", properties: {
   request_id: { type: "string", minLength: 1, maxLength: 200, description: "The same for the same due time: a repeated call answers the conversation already opened." },
   title: { ...text, description: "The conversation's name, as the person named the schedule." },
   text: { ...text, description: "What the person wrote to be done, unchanged." },
-  about: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"], additionalProperties: false,
-    description: "The object the words are about. It is read from its owner as the conversation's own, and grants nothing." },
-  tell: { type: "object", properties: { done: { type: "string", minLength: 1 }, failed: { type: "string", minLength: 1 } }, required: ["done", "failed"], additionalProperties: false,
+  about: { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: text }, required: ["kind", "id"], additionalProperties: false,
+    description: "The object the words are about. It is read from its owner as the conversation's own, and grants nothing. `title` says what it is there, where that is not the conversation's own title." },
+  tell: { type: "object", properties: { done: { type: "string", minLength: 1 }, failed: { type: "string", minLength: 1 },
+    open: { type: "object", properties: { id: { type: "string", minLength: 1 }, title: text }, required: ["id", "title"], additionalProperties: false, description: "What of yours a press on it opens, instead of the conversation." } }, required: ["done", "failed"], additionalProperties: false,
     description: "Under which of your own declared notification kinds the person is told how this round ended, instead of under the platform's." },
+  skills: { type: "array", uniqueItems: true, items: { type: "object", properties: {
+    source: { type: "object", properties: { kind: { const: "plugin" }, plugin_id: { type: "string", minLength: 1 } }, required: ["kind", "plugin_id"], additionalProperties: false },
+    skill_id: { type: "string", minLength: 1 } }, required: ["source", "skill_id"], additionalProperties: false },
+    description: "Skills the round is to work by, put before it whole. Only ones the Assistant may open here by itself: one the person turned off, keeps for when they name it, or does not have is left out." },
+  report: { type: "object", properties: { action: { type: "string", minLength: 1 }, input: { type: "object" } }, required: ["action"], additionalProperties: false,
+    description: "The one command of your own the round hands its result in with, beside what it may read. It has to be a local_write of this project, open to Agents, that writes your own data and nothing else. `input` goes with every call and is not shown to the model, which cannot name another target." },
 }, required: ["request_id", "title", "text"], additionalProperties: false } as const;
 const readInput = { type: "object", properties: {
   work_ids: { type: "array", items: { type: "string", minLength: 1 }, uniqueItems: true }, with_reply: { type: "boolean", description: "Also answer what each one's own round replied, whole." },
+  with_reads: { type: "boolean", description: "Also answer whose records each one's own round has looked up so far, as the platform recorded its steps." },
 }, required: ["work_ids"], additionalProperties: false } as const;
 
 export type AssistantScheduledRunInput = InferActionInput<typeof runInput>;
 
 /** How the round a schedule opened a conversation with went. `waiting`: it stopped for the person. `gone`: deleted, or not one this plugin's times opened in this project. */
-export interface AssistantScheduledWork { work_id: string; state: "running" | "waiting" | "succeeded" | "failed" | "gone"; reply: string | null }
+export interface AssistantScheduledWork { work_id: string; state: "running" | "waiting" | "succeeded" | "failed" | "gone"; reply: string | null; /** Something the round read by was taken back from the plugin since it was asked for: it `failed`, its reply is not given, and what it handed in before that is not to be kept either (C-09). */ taken_back?: true; /** With `failed`: why, where the platform has words for it. */ problem?: OwnedTextRef; /** With `with_reads`, in the order they were first asked. */ reads?: readonly AssistantScheduledRead[] }
+/** One source the round looked something up at, by its recorded steps and not by what it says: `failed` where every look-up there did not come through, `refused` where it may not be read; one that named something wrong does not count. */
+export interface AssistantScheduledRead { provider_id: string; plugin_id?: string; name: OwnedTextRef; state: "reading" | "read" | "failed" | "refused" }
+/** What such a conversation is to `services.due.watch`: an object of the plugin whose time opened it, that changes as `state` does. */
+export const ASSISTANT_SCHEDULED_KIND = "assistant_scheduled_work";
 
 const shared = { scope: "project", scheduling: "concurrent", audiences: ["plugin"], subject_kinds: [] } as const;
 /**
@@ -27,7 +40,7 @@ const shared = { scope: "project", scheduling: "concurrent", audiences: ["plugin
  */
 export const assistantScheduledActions = {
   run: { capability_id: "assistant.scheduled.run", provider_id: "system.assistant.rules", operation: "command", action: { ...shared,
-    title: "Open a scheduled conversation", description: "Open one conversation with the Assistant in this project and have it carry out the person's standing words once. That unattended round only reads. Answers as soon as it has started.",
+    title: "Open a scheduled conversation", description: "Open one conversation with the Assistant in this project and have it carry out the person's standing words once. That unattended round only reads, and hands in with `report` where you name it. Answers as soon as it has started.",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-run.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-run.description" },
     kind: "operation", effect: "local_write", permissions: ["agent:run"], execution: { cost: "metered" }, input_schema: runInput,
     output_schema: { type: "object", properties: { work_id: { type: "string" } }, required: ["work_id"] } } } as ActionDefinition<AssistantScheduledRunInput, { work_id: string }>,
@@ -35,6 +48,11 @@ export const assistantScheduledActions = {
     title: "Read scheduled conversations", description: "Read how the rounds this plugin opened with assistant.scheduled.run went, and what they replied when asked for, unless another plugin's call stands behind this one. What the person said there afterwards is not told.",
     title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.description" },
     kind: "query", effect: "read", permissions: ["agent:run"], input_schema: readInput,
-    output_schema: { type: "object", properties: { works: { type: "array", items: { type: "object", properties: { work_id: { type: "string" }, state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] }, reply: { type: ["string", "null"] } },
+    output_schema: { type: "object", properties: { works: { type: "array", items: { type: "object", properties: { work_id: { type: "string" }, state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] }, reply: { type: ["string", "null"] }, taken_back: { const: true }, problem: { type: "object" }, reads: { type: "array", items: { type: "object" } } },
       required: ["work_id", "state", "reply"] } } }, required: ["works"] } } } as ActionDefinition<InferActionInput<typeof readInput>, { works: AssistantScheduledWork[] }>,
+  stop: { capability_id: "assistant.scheduled.stop", provider_id: "system.assistant.rules", operation: "command", action: { ...shared,
+    title: "Stop a scheduled conversation", description: "Stop the round this plugin opened with assistant.scheduled.run, while it is still at that. What the person went on to say there is theirs and goes on. One that is over or gone stays as it is.",
+    title_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.title" }, description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.description" },
+    kind: "operation", effect: "local_write", permissions: ["agent:run"], execution: { cost: "none" }, input_schema: { type: "object", properties: { work_id: { type: "string", minLength: 1 } }, required: ["work_id"], additionalProperties: false },
+    output_schema: { type: "object", properties: { stopped: { type: "boolean" } }, required: ["stopped"] } } } as ActionDefinition<{ work_id: string }, { stopped: boolean }>,
 };

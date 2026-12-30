@@ -1,7 +1,7 @@
 import { EFFECT_CLASSES, type ActionDefinition, type EffectClass, type ExactActionReference } from "../platform/actions.js";
 import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "../platform/action-types-meta.js";
 import { SKILL_APPLIES_TO_SCHEMA } from "../platform/plugin-agent.js";
-import { HOME_PLATFORM_BLOCKS, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type PresentationBlockAnswer, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
+import { HOME_PLATFORM_BLOCKS, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_LOOKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, presentationLedeLatestSchema, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type PresentationBlockAnswer, type PresentationBlockDeclaration, type PresentationBlockGives, type PresentationBlockLook, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeLatest, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-surface-types.js";
 import { CONTEXT_RELATION_TYPES, type ContextRelationType } from "../modules/context-ledger.js";
 import { HOME_BLOCK_WIDTHS, type HomeBlockWidth } from "./home-blocks.js";
@@ -113,9 +113,11 @@ export interface SurfacePluginCard {
 }
 export interface SurfaceLede {
   label: OwnedTextRef;
+  subject?: ActionSubject;
   as_of?: string;
   sentences: PresentationLedeSentence[];
   invite?: { text: OwnedTextRef; action: OwnedTextRef };
+  latest?: PresentationLedeLatest<OwnedTextRef>;
 }
 
 /** Every word here is an `OwnedTextRef`: the service binds its owner from the plugin directory, so a page finds the words without asking. */
@@ -290,8 +292,8 @@ const PLUGIN_CARD_SCHEMA = { type: "object", properties: {
     properties: { kind: { const: "stage" }, installation: INSTALLATION, view_id: text } },
   enable: ENABLE_SCHEMA, rest: { type: "integer", minimum: 1 },
   lede: { type: "object", required: ["label", "sentences"], properties: {
-    label: OWNED_TEXT_REF_SCHEMA, as_of: { type: "string", format: "date-time" }, sentences: PRESENTATION_LEDE_SENTENCES_SCHEMA,
-    invite: { type: "object", required: ["text", "action"], properties: { text: OWNED_TEXT_REF_SCHEMA, action: OWNED_TEXT_REF_SCHEMA } } } },
+    label: OWNED_TEXT_REF_SCHEMA, subject: ACTION_SUBJECT_SCHEMA, as_of: { type: "string", format: "date-time" }, sentences: PRESENTATION_LEDE_SENTENCES_SCHEMA,
+    invite: { type: "object", required: ["text", "action"], properties: { text: OWNED_TEXT_REF_SCHEMA, action: OWNED_TEXT_REF_SCHEMA } }, latest: presentationLedeLatestSchema(OWNED_TEXT_REF_SCHEMA) } },
 } };
 const GROUP_SCHEMA = { type: "object", required: ["kind", "state", "items"], properties: {
   kind: { enum: ["attention", "continue", "plugin", "slot", "outline"] }, owner_plugin_id: text, state: { enum: ["ok", "reading", "unreadable", "stale", "disabled", "undeclared"] },

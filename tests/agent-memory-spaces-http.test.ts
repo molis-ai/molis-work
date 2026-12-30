@@ -63,7 +63,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
           assert.ok(input.tools?.some(tool => tool.name === "read-capability"), "a Coding round reads through the platform's gateway");
           if (round === 0) { firstRequest.resolve(); await releaseFirst.promise; }
           reply = cogniaScriptedResponse({ name: "read-capability", input: { capability_id: readAction.capability_id, provider_id: MEMORY_PROVIDER_ID,
-            input: readAction.capability_id !== "memory.list" ? { query: "项目约定" } : round === 0 ? {} : { card_id: MEMORY_UNFILED } } });
+            input: round === 0 ? {} : { card_id: MEMORY_UNFILED } } });
         }
       }
       response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text());
@@ -158,10 +158,8 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   const toolResults = (index: number) => requests[index]!.flatMap(request => request.messages.flatMap(message =>
     Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []));
   assert.ok(toolResults(0).length > 0, "the real action result reached the next HTTP model request");
-  if (readAction.capability_id === "memory.list") {
-    const answers = toolResults(0).map(block => (JSON.parse(String(block.content)) as Partial<MemoryListResponse>).directory);
-    assert.deepEqual(answers.map(one => one?.unfiled), [0], "asked for no card, it is told which there are, and of this one nothing");
-  }
+  const answers = toolResults(0).map(block => (JSON.parse(String(block.content)) as Partial<MemoryListResponse>).directory);
+  assert.deepEqual(answers.map(one => one?.unfiled), [0], "asked for no card, it is told which there are, and of this one nothing");
   assert.ok(!JSON.stringify(requests[0]).includes(SENTINEL), "turning it on must not disclose to the old round what it was not bound to");
   assert.ok(!JSON.stringify(oldView).includes(SENTINEL), "the old Run's visible tool output must not disclose the source either");
 

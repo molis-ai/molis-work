@@ -63,10 +63,10 @@ test("said once is enough: kept by itself, tidied into a sentence, with the pers
   assert.deepEqual(await service.candidates(person), [], "and asks nothing");
   const [change] = await service.changes(person, { spaces: ["project-q4"] });
   assert.equal(change!.kind, "auto_kept"); assert.match(change!.reason!, /checked against your own words/);
-  assert.ok((await service.recall(inWork("work-3", "周报 10/7"), { query: "写周报" })).items.some(item => item.memory_id === kept!.memory_id));
+  assert.ok((await service.recall(inWork("work-3", "周报 10/7"), { card_id: "unfiled" })).items.some(item => item.memory_id === kept!.memory_id));
   // Undo: gone from the store, never recalled again.
   await service.undo(person, change!.change_id);
-  assert.deepEqual([(await service.list(person)).items, (await service.recall(inWork("work-3", "周报 10/7"), { query: "写周报 风险" })).items], [[], []]);
+  assert.deepEqual([(await service.list(person)).items, (await service.recall(inWork("work-3", "周报 10/7"), { card_id: "unfiled" })).items], [[], []]);
 });
 
 test("background, a lesson and a guess are kept the same way, the guess marked as one; with 自己记 off it waits, and is asked about once however often it is said", { timeout: 60_000 }, async t => {
@@ -264,7 +264,7 @@ async function queuedLearning(t: test.TestContext) {
   // declared scratch project available for independent persisted-state inspection after that invocation ends.
   const policyOwner = {
     forgettingPhase: () => service.forgettingPhase(),
-    alive: () => memoryAlive,
+    skipped: () => [], alive: () => memoryAlive,
     prefsIn: (space: string) => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     cards: () => ({ access: () => "usual" as const, inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (reader: Parameters<MemoryService["bindableSpaces"]>[0], automatic?: boolean) => service.bindableSpaces(reader, automatic),
     projectExists: async (project: string) => project === "project-q4", deletingProject: () => undefined,
@@ -909,7 +909,7 @@ test("memory source port fails closed for Assistant sessions when assistantSourc
   const sourceRef = { event_id: "molis-input:1:" + JSON.stringify([LOCAL_PERSON_ACTOR_ID, sessionRef, "original", first.task.payload.sources[0]!.original!.input_id]), version: "1" as const };
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" as const, current_scene: "assistant", purpose: "management" as const, source_use: "learning" as const, session_id: sessionRef };
   const policy = {
-    alive: () => true,
+    skipped: () => [], alive: () => true,
     forgettingPhase: () => f.service.forgettingPhase(),
     prefsIn: (space: string) => { const { scope, project_id } = switchesOf(space); return f.service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     bindableSpaces: () => ["*", "project-q4"],
@@ -947,4 +947,30 @@ test("memory source port fails closed for Assistant sessions when assistantSourc
   });
   assert.equal(skipped.ran, false);
   assert.deepEqual(skipped.learned, []);
+});
+
+test("assistantMemorySourcePort messageTaken wakes on store continuation_hold update without polling", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-hold-wake-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
+  const store = new AssistantStore(db);
+  t.after(() => store.close());
+  const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, scope: "project-q4", project_ref: { project_id: "project-q4" }, origin: null, title: "Hold test" } as never);
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "sess-1", continuation_hold: "input" }, false);
+  const port = assistantMemorySourcePort(home);
+  let settled = false;
+  const waiting = port.messageTaken(LOCAL_PERSON_ACTOR_ID, "sess-1", () => false).then(() => { settled = true; });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(settled, false, "stays parked while continuation_hold is input");
+  const releasedAt = Date.now();
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { continuation_hold: undefined }, false);
+  await waiting;
+  assert.ok(Date.now() - releasedAt < 250, "wakes via event notification rather than 500ms fallback");
+
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { continuation_hold: "input" }, false);
+  const archivedAt = Date.now();
+  const archived = port.messageTaken(LOCAL_PERSON_ACTOR_ID, "sess-1", () => false);
+  setTimeout(() => store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { archived: true }, false), 15);
+  await archived;
+  assert.ok(Date.now() - archivedAt < 250, "wakes immediately when work is archived");
 });

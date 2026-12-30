@@ -225,11 +225,11 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       ...(attrs ? { actions: [{ variant: "secondary", label: uiText.text(left && !cut ? "coding.round.continue-plan" : "coding.reading.go-on"), attrs }] } : {}), ...rowKey(run, "way-on") };
   };
 
-  /** How many memories the round was given; which ones is in the platform's block beside the conversation. */
-  const memoryStep = (count: number): ReadingStep => {
-    const name = uiText.text("coding.reading.memories-step", { count });
+  /** How many memories the round was given. Which ones is the platform's to show, in the place behind the line once that is opened. */
+  const memoryStep = (ids: readonly string[]): ReadingStep => {
+    const count = ids.length, name = uiText.text("coding.reading.memories-step", { count });
     return { id: "memories", icon: "sparkles", outcome: "done", words: { name, doing: name, done: name }, tally: { key: "memories", say: () => uiText.text("coding.reading.memories", { count }) },
-      detail: `<button class="mw-btn mw-btn--link" type="button" data-coding-memory-round>${escapeHtml(uiText.text("coding.reading.memories-which"))}</button>` };
+      detail: `<div class="coding-looked" data-coding-memory-looked="${escapeHtml(ids.join(" "))}"></div>` };
   };
 
   const turnOf = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): ReadingTurn => {
@@ -237,9 +237,9 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => check.call_id)), thinking = thinkingStep(run, over, !tools.length);
     const prep = context.prep && (context.prep.alone || tools.length || thinking) ? context.prep : undefined, end = over ? stoppedAt(run) : undefined;
     const given = run.memory_recalled, own = (given?.injected ?? []).filter(one => !run.memory_carried?.includes(one.memory_id));
-    const memories = new Set([...own, ...given?.answered ?? []].map(one => one.memory_id)).size;
+    const memories = [...new Set([...own, ...given?.answered ?? []].map(one => one.memory_id))];
     // Looking them up is one thing with what came of it.
-    const steps = [...(memories ? [memoryStep(memories)] : []), ...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.filter(item => !(memories && item.name === "list-memories" && item.state === "completed")).map(item => stepOf(item, run, context, over, said, checks.writeByStep.get(item)))];
+    const steps = [...(memories.length ? [memoryStep(memories)] : []), ...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.filter(item => !(memories.length && item.name === "list-memories" && item.state === "completed")).map(item => stepOf(item, run, context, over, said, checks.writeByStep.get(item)))];
     const now = over ? undefined : between(run);
     return { id: run.ref.run_id, phase, steps, writing: context.writing, ...(end && run.started_at ? { seconds: (Date.parse(end) - Date.parse(run.started_at)) / 1000 } : {}),
       ...(!over && run.started_at ? { since: run.started_at } : {}), ...(now ? { now } : {}), ...(run.command_preview?.tail.length ? { tail: run.command_preview.tail } : {}),

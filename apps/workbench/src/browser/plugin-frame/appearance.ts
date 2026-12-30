@@ -32,8 +32,6 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
   let sentColumn: string | undefined;
   let last: { left: number; right: number; axis: number } | undefined;
   let sequence = 0, pending = 0;
-  /** Whether the child's column stands on the window's axis: moved out of the main area, it has to be told that it no longer does. */
-  let columned = false;
   // A single page's frame has its width in pixels, against its right edge. At 100% any measurement made while the
   // directory moves would hand the child a new size before its column is ready for it.
   const hold = (width?: number) => {
@@ -51,10 +49,10 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
     const pane = frame.closest(".tab-pane");
     if (!pane) {
       // The same page moved beside the main area: the width and the axis it had there are not its own any more.
-      if (!columned) return;
+      if (sentColumn === "side" || !frame.closest("[data-side-pane-tab]")) return;
       release();
-      columned = false;
-      port.postMessage({ type: "page-column", center: null, width: 0, gap: 0, frame: 0 });
+      sentColumn = "side";
+      port.postMessage({ type: "page-column", center: null, width: 0, gap: 0, frame: 0, side: true });
       return;
     }
     const at = input.getBoundingClientRect(), sheet = (frame.offsetParent ?? root).getBoundingClientRect();
@@ -77,7 +75,6 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
     const key = `${center},${at.width},${gap},${sheet.width}`;
     if (key === sentColumn) return;
     sentColumn = key;
-    columned = center !== null;
     port.postMessage({ type: "page-column", center, width: at.width, gap, frame: sheet.width });
   };
   if (input) scope.whenVisible(signal => {

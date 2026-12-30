@@ -9,6 +9,14 @@
 
 ---
 
+## 同页视图切换和窄窗搜索（2026-12-29 一骏确认）
+
+- 「评论 / 备注」样稿确认后，按[设计规范](../../docs/design/DESIGN.md#components)统一检查插件、全局目录、工作台和设置中切换同一块内容的短标签组。由各调用方明确用途，设计系统按现有选中状态绘制，保留点击范围、键盘操作、滚动和草稿。只改这类切换，语言、权限、类型等写入选项仍用分段选择器。保留工作台标签、可关闭的记录及导航卡片各自的行为。
+- 并排检查收件箱、待办和文档列表。窄窗使用鼠标时，切换行跟随同样紧凑的搜索工具，首个标签对齐标题。待办六个常用视图排为两行，较长译文可换行。触屏目标至少 44px。
+- 置物架在矮窗里要容纳两行视图标签。保留两行文件名和预览高度，打开、复制、提取和更多操作均在可点击区域内。用 `tests/shelf-client-boundaries.e2e.test.ts` 检查三语 209 × 280 场景。
+- 订阅阅读页的工具栏变窄时，按方向键在「更多」中选择命令只滚动菜单，正文保持原位。用 `tests/feed-source-menu-refresh.e2e.test.ts` 检查窄窗下的选择、退出和保存。
+- 用 `pnpm build` 和 `pnpm page-assets:check` 检查共享样式和插件资源。用 `tests/todo.e2e.test.ts` 验证搜索框尺寸、对齐和聚焦，用 `tests/shelf-client-boundaries.e2e.test.ts` 检查视图切换。文档评论与备注的焦点和切换在文档插件内单独验证。
+
 
 > [!IMPORTANT]
 > **2026-11-22 / 11-25 架构与排期终校（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)；[决定 68](../post-anticorruption-roadmap/reference/decisions.md#decision-68)：[`112`](../post-anticorruption-roadmap/reference/batches/112.md) Jelly 瘦身）**：① **执行顺序**：`91-0a`（`#2221`）与 `91-0b`（`#2222`/`#2230`）已合入，`#2258` 已提前完成 `BL-b44-shared-styles-plugin-names`（UXP-19）共享样式去插件名及 `findSharedStylePluginSelectors` 永久门禁，`#2259` 的统一布局要求已由 [§2.3](#workbench-directory) 调整。后续按真实接口逐项排期。② **纯平台部件归 `91B-1`**：Shelf 已收归纯平台 `modules/shelf`（`system.shelf`，`/api/platform/shelf`）、创作台已归 `horizontal/plugin-studio`，连同 `111` 交付的个人空间置顶切换器与按类市场一并在 `91B-1` 收口；③ **内置插件校准为 20 个平等分区插件 + 3 统一连接器驱动**：移除已于 `#2243` 删除的 `text-stats`、已于 `44B` 彻底删除的旧 `alchemist`（第 82 批重写）、并入 `rss` 的 `youtube` 及不存在的 `goal-canvas.ts`，且 `Jelly` 按 `112-2` 瘦身后「日历日程＋极简随手记」终态在 `91B-3` 打磨（不再保留原进展页、块级格式条与自造模型台）；④ 全量界面文案、词包与走查统一遵循 `#2307` **中 / 英 / 日（`zh`/`en`/`ja`）三语零二元语言分支**铁律（下文 §1～§6 早先基线盘点中提及的 `Alchemist`、`youtube`、`Plugin Builder` 等均以此终校与 [`91b.md`](../post-anticorruption-roadmap/reference/batches/91b.md) 为准）。
@@ -44,6 +52,16 @@
 - 订阅附件按同一组对齐文件名、大小和可选的「提问」。异常或权限说明单独放到名称下方，不能迫使操作换到左边。保留附件是正文和附件辅助正文两种层次。覆盖 `tests/feed-attachments.e2e.test.ts` 的权限组合和窄窗。
 - 共用文件列表按组对齐勾选框、类型、名称、大小、状态和移除按钮。会话资料的时间与轮次各自对齐，窄窗改在名称下读时间。用 `tests/arrival-components.test.ts`、`tests/conversation-reading.test.ts` 和不同列组合检查，保留项目规则、首次使用和资料打开行为。
 - 用同一条待办比较 390px 前后坐标，另查宽窗、更窄分栏、触屏、长关系、多语言、只读和可展开来源。运行 `pnpm run build`、`pnpm test:run tests/todo-plugin.test.ts tests/style-has-scope.test.ts tests/plugin-styles.test.ts` 和受影响调用方检查。独立浏览器用例覆盖关联与打开。
+
+## 2026-12-29 Cognia 资料阅读与对照
+
+一骏确认了「样品运输与现场交接」的交互样稿。当前引用直接跳转，返回仅记条目编号，窄窗搜索框比同排操作高。改动限 Cognia 插件、三语词典及对应测试。沿用全局目录、历史版本、附件限制、草稿和明确提交语义，不改资料存储、授权、AI 选材与导入核查规则。
+
+- 列表右上可直接新建资料，更多菜单与空资料库均可导入文件夹。搜索与提问共用输入，领域、来源和可读范围清楚。宽窗左上标返回目标，按当前列表在资料间切换。右侧放出处、整理为草稿、编辑与更多，宽度不足先收整理。保留导入、新建、多选、附件下载、目录及反向链接。桌面单行搜索与操作对齐，触屏保留命中范围。
+- 阅读时点引用可核对固定版本的文字，宽窗并排，窄窗从下方展开。查看原件、查看最新版本再回来，仍在原资料的原段落。失效、失败和历史版本保留原有提示及只读边界。整理结果须经确认才写入资料库。丢弃草稿放在更多菜单，继续保留二次确认。
+- 在「运费与单据」中改字，编辑、预览、核对已保存原文与引用之间切换，选区和未提交内容不串到其他条目。返回暂存，放弃修改先确认，保存失败可重试，保存为新版本后再读。
+- 保持原插件资源预算。浏览器文件选择器仅需后缀、大小上限和跳过的目录，构建时从同版资料目录和 Cognia 的校验函数提取。对照完整目录测试，服务端仍独立核查每个文件，界面不载入其他读取器或错误定义。
+- 以插件构建、`pnpm test:run tests/cognia-workbench.test.ts tests/cognia-directory-list.test.ts`、`pnpm t1` 和 CI 的 Cognia 目录、阅读浏览器用例验收。核对 320、390、600 及宽窗，覆盖三语和明暗主题。
 
 ## 1. 目标与边界分工
 

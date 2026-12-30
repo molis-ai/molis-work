@@ -12,7 +12,7 @@ import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workHash } from "../../place-hash.js";
 import { askHtml, didHtml, pairHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
-import { openSide, type SideTarget } from "./open.js";
+import { conversationPath, openSide, type SideTarget } from "./open.js";
 import { applyCards, applyChange, change, changeCards, forget, ours, read, say, send, settle, store, takeBack, undoChange } from "./store.js";
 import { act, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, placeMode, segments, shortDay, tagOf, untilText } from "./words.js";
 
@@ -75,9 +75,6 @@ function passages(text: string, picked: ReadonlySet<number>): string[] {
   return out;
 }
 
-/** A conversation's memories are asked for where the conversation is. */
-const conversationPath = ({ kind, id, project_id, plugin_id, provider_id }: MemorySessionTarget, what: "round" | "clear" | "conversation") => `${project_id ? "/projects/" + encodeURIComponent(project_id) : ""}/api/memory/sessions/${
-  [kind, ...(plugin_id ? [plugin_id] : []), id, what].map(encodeURIComponent).join("/")}${provider_id ? "?memory_session_provider=" + encodeURIComponent(provider_id) : ""}`;
 async function readSession(session: MemorySessionTarget): Promise<NonNullable<Shown["round"]>> {
   const { used, ...rest } = await molisWorkRequest<MemoryRound>(conversationPath(session, "round"));
   return { used: new Map(used.map(one => [one, ""])), left: new Map(), ...rest };
@@ -134,6 +131,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
       : item?.created_at ? `<p class="memory-hint">${e(say("workbench.memory-page.kept-on", { date: shortDay(item.created_at) }))}${work ? " " + act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</p>` : at.failure ? unreadHtml(at.failure) : ""}
     ${item?.last_used ? `<p class="memory-hint">${e(say("workbench.memory-page.last-used", { what: item.last_used.title, date: shortDay(item.last_used.at) }))}</p>` : ""}
     ${row.state === "disabled" ? `<div class="memory-said"><span>${e(say("workbench.memory-page.put-away", { why: awayWords(row) }))}</span>${over ? "" : `<footer>${act(say("workbench.memory-page.put-back"), "put-back", id)}</footer>`}</div>` : ""}
+    ${over || row.state === "disabled" ? "" : toggle(say("workbench.memory-page.every-time"), "always", id, !!row.always)}
     ${over ? "" : `${memorySetting("scope", "folder", say("workbench.memory-page.where"), scope, "<div data-memory-places></div>")}${who && memorySetting("role", "user", say("workbench.memory-page.who"), board.characters ? role : say("common.text.unavailable"), who)}`}
     ${memorySetting("cards", "tag", say("workbench.memory-page.on-cards"), globalThis.format.list(on.map(cardPath)) || say("workbench.memory-page.unfiled"), `<div class="memory-chips">${on.map(one => `<span class="memory-chip">${e(cardPath(one))}${glyphAct(say("workbench.memory-page.take-off", { card: one.card.name }), "x", "take-off", one.card.card_id)}</span>`).join("") || `<span class="memory-hint">${e(say("workbench.memory-page.unfiled"))}</span>`}${glyphAct(say("workbench.memory-page.one-more-card"), "plus", "place", "", { attrs: { "aria-expanded": String(!!at.placing) } })}</div>
     ${at.placing ? `<div class="memory-choose">${board.categories.map(category => ({ category, left: category.cards.filter(card => !row.cards.includes(card.card_id)) })).filter(({ left }) => left.length).map(({ category, left }) => `<p class="memory-hint">${e(category.name)}</p>${left.map(card => act(card.name, "put-on", card.card_id, { variant: "ghost" })).join("")}`).join("")}</div>` : ""}
@@ -309,6 +307,7 @@ function bindMemorySideEvents(ctx: SideContext): void {
       const { round, session } = shown ?? {};
       if (session) void after(molisWorkRequest(conversationPath(session, "conversation"), { body: { ...round?.conversation, [memorySwitch]: field.checked } }));
     }
+    if (memorySwitch === "always") { store.patch(memoryArg!, { always: field.checked || undefined }); void change({ memory_id: memoryArg!, action: "always", always: field.checked }); }
     if (memorySwitch === "ai_adds") editCard({ ai_adds: field.checked }, { ai_adds: !field.checked });
     if (memorySwitch === "reader" && one?.view === "card") void send<{ readers: MemoryCardReader[] }>("/card-readers", { card_id: one.id, reader: memoryArg, opens: field.checked })
       .then(({ readers }) => { if (getShown()?.target === one) { getShown()!.readers = readers; paint(); } }, error => { field.checked = !field.checked; window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });

@@ -81,21 +81,21 @@ test("MEM-14 Assistant and plugin Agent recipes retain their own switches withou
   assert.deepEqual(forAgent?.scopes, [STORE]);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items[0]!.last_used, null, "preparing a recipe is not memory use");
   const agentCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "agent" as const, plugin_id: CODING, current_scene: forAgent!.current_scene };
-  assert.deepEqual((await service.recall(agentCaller, { query: "帮我评审这次改动" })).items.map(item => item.memory_id), [kept.memory!.memory_id]);
+  assert.deepEqual((await service.recall(agentCaller, { card_id: "unfiled" })).items.map(item => item.memory_id), [kept.memory!.memory_id]);
   const forAssistant = await service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant", work: { work_id: "w-1", title: "评审" } }, {});
   assert.deepEqual([forAssistant?.pinned, forAssistant?.directory], [[], { cards: [], unfiled: true }]);
   assert.deepEqual(forAssistant?.scopes, forAgent?.scopes, "both recipes use the same user store");
   assert.deepEqual((await service.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant", work: { work_id: "w-1", title: "评审" } },
-    { query: "帮我评审这次改动" })).items.map(item => item.memory_id), [kept.memory!.memory_id]);
+    { card_id: "unfiled" })).items.map(item => item.memory_id), [kept.memory!.memory_id]);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items[0]!.last_used, null, "MEM-30 an explicit recall is returned data, not a confirmed model dispatch");
 
   await asPerson.invoke(memoryActions.saveReader, { scope: "personal", reader: "plugins", allowed: false });
   assert.equal((await memoryForAgentRun(local, { project_id: null, session_id: "session-1", used_for: "Coding · 评审", plugin_id: CODING }))?.directory, undefined, "Agent work switched off: it is told of nothing");
-  assert.equal((await service.recall(agentCaller, { query: "帮我评审这次改动" })).state, "off");
+  assert.equal((await service.recall(agentCaller, { card_id: "unfiled" })).state, "off");
   assert.ok(await service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant" }, {}), "the Assistant still has it");
   const current = (await asPerson.invoke(memoryActions.list, {})).items.find(item => item.memory_id === kept.memory!.memory_id)!;
   await asPerson.invoke(memoryActions.change, { memory_id: current.memory_id, expected_version: current.version, action: "disable" });
-  assert.deepEqual((await service.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant" }, { query: "帮我评审这次改动" })).items, [], "a disabled entry is unavailable to every consumer");
+  assert.deepEqual((await service.recall({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "assistant" }, { card_id: "unfiled" })).items, [], "a disabled entry is unavailable to every consumer");
 });
 
 

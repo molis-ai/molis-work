@@ -129,13 +129,20 @@ export const asPresser = (localHost: Pick<MolisWorkLocalHost, "actionClient" | "
 };
 
 /** The person takes one back that this round shows, and no other. `person`: that one action, as they call it themself. */
-export async function takeBack(home: string, project_id: string, run: AgentRunView, undoId: string, person: (action: ExactActionReference) => Promise<(input: unknown) => Promise<unknown>>, assertCurrent: () => void): Promise<AgentStepUndo> {
+export async function takeBack(
+  home: string,
+  project_id: string,
+  run: AgentRunView,
+  undoId: string,
+  person: (action: ExactActionReference) => Promise<(input: unknown) => Promise<unknown>>,
+  assertCurrent: () => void,
+  names: CapabilityStepReader = capabilityStepReader({ homeDirectory: home }),
+): Promise<AgentStepUndo> {
   const kept = undosIn(home, shownIn(run)), shown = byStep(run, kept).flat().some(undo => undo.undo_id === undoId);
   const holder = [...kept].find(([, undos]) => shown && undos.some(undo => undo.undo_id === undoId))?.[0], at = holder === undefined ? undefined : { ...conversation(holder), project_id };
   const read = () => at && inUndos<ChangeUndo | undefined>(home, ({ writer }) => readUndos(writer, at).find(undo => undo.undo_id === undoId));
   // What a sub-task changed is taken back in the conversation above it, whose next round has to know.
   const save = (undo: ChangeUndo) => writeUndos(home, ({ writer }) => { writeUndo(writer, at!, holder === run.ref.session_id ? undo : { ...undo, shown_in: run.ref.session_id }); });
-  const names = capabilityStepReader({ homeDirectory: home });
   await taking.take(undoId, { read, save, titles: names.titles }, async () => {
     const invoke = await person(read()!.reference);
     assertCurrent();

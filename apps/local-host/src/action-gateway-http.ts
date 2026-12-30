@@ -77,7 +77,7 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
     const identity = authenticateMcpClientProof(credentialHome, home, host.instanceId, request.headers["x-molis-work-client-proof"], body.operation === "invoke");
     const clientId = identity.clientId;
     const fields = ["operation", "home_id", "project_id", "instance_id", "capability", "input", "runtime_session_id", "call_id", "unlisted_tool"];
-    if (Object.keys(body).some(key => !fields.includes(key)) || !["discover", "discoverOne", "invoke"].includes(String(body.operation))
+    if (Object.keys(body).some(key => !fields.includes(key)) || typeof body.operation !== "string" || !["discover", "discoverOne", "invoke"].includes(body.operation)
       || !(body.project_id === null || typeof body.project_id === "string" && body.project_id.length > 0 && body.project_id === body.project_id.trim())
       || (body.instance_id !== undefined && typeof body.instance_id !== "string")
       || (body.unlisted_tool !== undefined && (body.operation !== "invoke" || typeof body.unlisted_tool !== "string" || body.input !== undefined))

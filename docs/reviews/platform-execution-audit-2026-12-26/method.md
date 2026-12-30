@@ -1,8 +1,8 @@
 # 证据口径与复验
 
-[阶段一总表](report.md)　[完整离线包](phase1.zip)　·　以下记录对应报告中的固定版本。
+[阶段一总表](report.md)　·　以下记录对应报告中的固定版本（原始离线包 `phase1.zip` 已按仓库卫生规范移出工作树，SHA-256 `9c958171c42f28f0734d2e8a8923b64a61dfddda776483b46f0b47f8a07e1f17`，可经 `git show c84b0a0ae6:docs/reviews/platform-execution-audit-2026-12-26/phase1.zip` 取回）。
 
-[回总表](report.md)　[下载交互总表与完整证据](phase1.zip)　[当前三层矩阵](matrix.tsv)　[增量比对](delta.md)
+[回总表](report.md)　[当前三层矩阵](matrix.tsv)　[增量比对](delta.md)
 
 ## 从目录回到调用者
 

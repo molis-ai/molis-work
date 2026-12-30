@@ -70,10 +70,15 @@ interface RowActions {
 }
 
 /** What else can be done with a message: the person's own can also be changed or taken back. */
-function moreChoices(msg: ImMessage, mine: boolean, from: HTMLElement, { topic, share, revise, ask, own }: RowActions): Choice[][] {
+function moreChoices(msg: ImMessage, mine: boolean, from: HTMLElement, { topic, share, revise, ask, own, quote, note }: RowActions): Choice[][] {
   const { t } = globalThis,
     choice = (glyph: PluginIconName, label: string, pick: () => void): Choice => ({ glyph, label, pick });
+  const compact = !from.parentElement?.querySelector<HTMLElement>("[data-discussion-act=quote]")?.offsetWidth;
   return [
+    compact ? [
+      choice("undo", t.text("workbench.discussion.reply-quote"), () => quote(msg)),
+      ...(note && canCite(msg) ? [choice("flag", t.text("workbench.discussion.record-conclusion"), () => note(msg))] : []),
+    ] : [],
     [
       choice("sparkles", t.text("workbench.discussion.ask-assistant"), () => ask(msg)),
       msg.thread_id
@@ -249,7 +254,7 @@ function paintStream(
     existing.delete(id);
   }
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
-  let before: ImMessage | undefined;
+  let before: ImMessage | undefined, previousText: ImMessage | undefined;
   const mine = (msg: ImMessage) => msg.author.id === state.member?.id;
   for (const msg of state.messages) {
     const drawn = existing.get(msg.id),
@@ -261,6 +266,11 @@ function paintStream(
     node.toggleAttribute("data-solo", mine(msg) && state.members.length < 2);
     if (!old) looks.set(node, look);
     node.toggleAttribute("data-same", goesOn(before, msg));
+    // A pinned decision has no visible row. Keep the minute on its first spoken line.
+    const previous = before?.conclusion ? previousText : before;
+    node.toggleAttribute("data-minute", !!previous && !msg.conclusion && previous.author.id === msg.author.id
+      && Math.floor(Date.parse(previous.created_at) / 60_000) === Math.floor(Date.parse(msg.created_at) / 60_000));
+    if (!msg.conclusion || before?.conclusion) previousText = msg.conclusion ? undefined : msg;
     before = msg;
     paintNext(node, msg, state, (thread, id, act) => actions.follow(thread, id, act, msg.id));
     paintMatter(node, msg.id);

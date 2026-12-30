@@ -164,7 +164,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     beforeEffect(): void | Promise<void>; assertCurrent(): void;
   };
   /** The spaces the Host bound this Run's memory reads to; never an Action input or plugin callback field. */
-  readonly runtime_memory?: { readonly plugin_id: string; readonly current_scene: string; readonly spaces: readonly string[] };
+  readonly runtime_memory?: { readonly plugin_id: string; readonly current_scene: string; readonly spaces: readonly string[]; /** `AgentRecalledMemory.skipped`. */ readonly skipped?: readonly string[] };
   /** Host-authenticated delivery of a completed discussion run; never accepted from business input. */
   readonly assistant_reply?: import("../services/assistant.js").AssistantReplyDelivery;
   /**

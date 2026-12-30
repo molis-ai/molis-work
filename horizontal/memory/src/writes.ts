@@ -121,7 +121,7 @@ async function replaceApproved(
     ports.promotions.link(caller.actor_id, updated.memory_id, input.sources ?? []);
     ports.ledger.addRevision(updated.memory_id, { version: updated.version, change: "replaced", by, at });
     if (!automatic) disableEarlierContentUndo(ports.ledger, updated.memory_id, updated.version);
-    return ports.recordChange(caller, { kind: automatic ? "auto_replaced" : "replaced", spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, memory_id: updated.memory_id, text,
+    return ports.recordChange(caller, { kind: automatic ? "auto_replaced" : "replaced", spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, expires_at: meta.expires_at, memory_id: updated.memory_id, text,
       applied_version: updated.version, by, rule: automatic ? rule : null,
       ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...ownEvidence(meta) } : {}),
       reason: null, undo: automatic || personalWrite ? { action: "restore", version: before } : null });
@@ -177,7 +177,7 @@ async function createApproved(
     ports.promotions.link(caller.actor_id, entry.memory_id, input.sources ?? []);
     if (entry.version === 1) ports.ledger.addRevision(entry.memory_id, { version: 1, change: "created", by, at });
     if (automatic && input.candidate_id) ports.candidates.markKept(caller.actor_id, input.candidate_id, entry.memory_id);
-    return ports.recordChange(caller, { kind, spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, memory_id: entry.memory_id, text,
+    return ports.recordChange(caller, { kind, spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, expires_at: meta.expires_at, memory_id: entry.memory_id, text,
       applied_version: creation.result?.version ?? entry.version, by, rule: automatic ? rule : null,
       ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...ownEvidence(meta) } : {}),
       ...(input.said ? { reason: saidReason(input.said), content: { reason: "said" as const } } : { reason: null }),

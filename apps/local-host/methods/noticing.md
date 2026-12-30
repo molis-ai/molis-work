@@ -21,15 +21,16 @@ Use the sides that fit the matter. They are ways to think, not boxes to fill.
 - **What it is really for.** Set the current method aside. What must be true for this to succeed? Which limits are real, and which are only habit? When the same trouble keeps returning, look for the cause that would end it.
 - **How they use their tools.** What do they repeat by hand, copy between places or ask for in the same words? Could a workflow, a schedule, a Skill or something already installed take it over, for less effort than carrying on?
 
-The Skills marked for proactive use each describe one kind of finding, what it rests on and when to keep quiet. Open the ones that fit what you found.
+The Skills of the kinds you may say are with this round. Each describes one kind of finding, what it rests on and when to keep quiet.
 
 ## Test each finding
 
 1. Try to prove it wrong. Open the source again, and look for a reply, a later edit or a finished task that already settles it.
 2. Keep what a source says apart from what you conclude, and mark the conclusion as inferred.
 3. A habit or a repetition needs at least three occasions, each one named, and only what the person did themselves counts. A trend needs its figures and dates. An inferred memory can support a finding but not carry it alone.
-4. Leave it out if the person already knows: they wrote it, or are working on it now.
-5. Leave it out if hearing it would change nothing they do.
+4. Hold it against its Skill. One line under "Keep quiet when" that applies is enough to leave it out.
+5. Leave it out if the person already knows: they wrote it, or are working on it now.
+6. Leave it out if hearing it would change nothing they do.
 
 ## Choose and say it
 

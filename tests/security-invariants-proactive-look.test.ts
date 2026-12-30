@@ -21,7 +21,7 @@ const SUBJECT_READER = { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJEC
 function bench({ records = [] as { record_id: string; entry: string; who?: string }[], habit = false } = {}) {
   const store = new AssistantStore(new DatabaseSync(":memory:")), clock = { now: new Date("2026-12-30T01:00:00.000Z") };
   const things = new Map([["n1", "入口在南门。17:30 集合。"], ["n2", "场地今天改了：从东门进。"]]), stopped: string[] = [];
-  const world = { state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined };
+  const world = { state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined, skills: [] as unknown[] };
   const gate = store.proactiveGate("person", () => "Asia/Shanghai");
   store.preferences.transaction({ actor_id: "person", project_id: null } as never, tx => tx.writeChange({ key: ASSISTANT_PROACTIVE_SETTING, change: { set: { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true } } } as never));
   const reads = { discover: async () => [view("note.read", "query", SUBJECT_READER)], invoke: async ({ capability_id }: { capability_id: string }, input: { subject_id: string; record_ids?: string[] }) => {
@@ -33,8 +33,8 @@ function bench({ records = [] as { record_id: string; entry: string; who?: strin
   const looks = createProactiveLooks({ actorId: "person", store, gate, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => null, round: async () => { throw new Error("unreadable"); },
     skills: async () => [{ ref: { source: { kind: "plugin", plugin_id: "pack" }, install_id: "i", skill_id: "reconcile" }, name: "两边对不上", description: "d", proactive: habit ? "habit" : true, state: "auto", availability: { available: true } }] as never,
     heldUntil: () => null, changedSince: async () => true, lately: async () => ({ changed: [], by_hand: [] }), settleUse: async () => {}, reads: async () => reads as never, stop: (async work => { stopped.push(work.work_id); }) as ProactiveLooksPorts["stop"],
-    start: (async (work, _text, _materials, _context, intent, caller) => {
-      await caller.beforeStart(); intent.handed?.(); world.intent = intent;
+    start: (async (work, _text, materials, _context, intent, caller) => {
+      await caller.beforeStart(); intent.handed?.(); world.intent = intent; world.skills = materials.map(one => one.kind === "method" && one.method?.kind === "skill" ? one.method.ref.skill_id : one.kind);
       store.addRound(work.work_id, { run_id: "run-1", text: "", materials: [], context: null, started_at: clock.now.toISOString(), written_by: "host", opening: { kind: "look" } } as never);
       return { work, run_id: "run-1" } as never;
     }) as ProactiveLooksPorts["start"] } as never);
@@ -120,6 +120,7 @@ test("S-task-report-read-only a source that is gone or says something else takes
 test("117-5 a look's conversation is in no list and no search, nothing is told of it, and it is the person's once they speak there", async () => {
   const b = bench(), work = await b.arrive();
   assert.equal(work.opened_by, undefined, "no plugin is behind it");
+  assert.deepEqual(b.world.skills, ["reconcile"], "when to keep quiet is in a kind's Skill, so each goes with the round");
   assert.deepEqual(b.store.workPage("person", {}).items, []);
   assert.deepEqual(b.store.searched.entries("person", PROJECT), []);
   const over: string[] = [], notices = new AssistantNotices(b.store, {} as never, "person", () => new Date(), { lookOver: (one: { work_id: string }) => { over.push(one.work_id); }, phases: new Map(), rewinding: new Set() } as never, new AbortController().signal);

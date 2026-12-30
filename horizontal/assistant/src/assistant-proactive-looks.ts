@@ -187,7 +187,9 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
         said_before: said.slice(-SAID_BEFORE).map(({ body, said_at, answer: came }) => ({ words: body.words, said_at, answer: came ?? "none" })) };
       try {
         const title = readWorkbenchText("workbench.assistant-proactive.look-title");
-        const { work_id } = await openHostedWork(ports, { kind: "look", surface: LOOK_SURFACE, request_id: look.look_id, title, text: title, project, mark: { look: { look_id: look.look_id } }, context: null,
+        // Each kind's Skill goes along whole, as one the person would bring with “/”: when to keep quiet is in its body, and a round left to open it by itself does not.
+        const materials = [...kinds.values()].map((skill, index) => ({ material_id: `kind-${index}`, kind: "method" as const, title: skill.name, explicit: false, method: { kind: "skill" as const, ref: skill.ref, name: skill.name } }));
+        const { work_id } = await openHostedWork(ports, { kind: "look", surface: LOOK_SURFACE, request_id: look.look_id, title, text: title, project, mark: { look: { look_id: look.look_id } }, materials, context: null,
           intent: { byHost: true, report_only: true, event, report: handIn(look, project, kinds, room, work, stands), ...(held ? { folder: onlyRead(held) } : { no_folder: { default: true } }) } }, caller);
         opened = work_id;
         gate.runsIn(look.look_id, work_id);

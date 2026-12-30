@@ -79,9 +79,8 @@ export function findVisibleStream(
   return open.find((stream) => stream === shown) ?? open[0] ?? null;
 }
 
-export function measurePlace(stream: HTMLElement, state: DiscussionState): Place | null {
-  const rows = rowsOf(stream),
-    top = stream.getBoundingClientRect().top,
+export function measurePlace(stream: HTMLElement, state: DiscussionState, rows = rowsOf(stream)): Place | null {
+  const top = stream.getBoundingClientRect().top,
     row = rows[firstBelow(rows, top)],
     message = row && state.messages.find((item) => item.id === row.dataset.message);
   if (!row || !message) return null;
@@ -121,19 +120,26 @@ export function holdStreamPlace(
   found: string,
   owner: (stream: HTMLElement) => ScrollFollower | undefined,
   put: (stream: HTMLElement, place: Place) => boolean,
-  clearHere: () => void,
+  setHere: (place: Place | null) => void,
 ): () => void {
   // With nothing left below and all of it read, the person is at the end however they got there, unless they are selecting words.
-  const last = rowsOf(stream).at(-1)?.dataset.message,
+  const rows = rowsOf(stream),
+    last = rows.at(-1)?.dataset.message,
     done = state.messages.some((message) => message.id === last && message.sequence <= readPos);
   if (done && !found && atLatest(state) && toBottom(stream) <= 1 && getSelection()?.isCollapsed !== false) {
     owner(stream)?.resume();
-    clearHere();
+    setHere(null);
     return () => {};
   }
-  const place = measurePlace(stream, state);
+  // When the previous page joins, the old first row can lose its author and time. Anchor the
+  // next visible message instead, then remember the new top row for the resize notification.
+  const head = rows[0]?.dataset.message;
+  const joining = head && head !== state.messages[0]?.id && rows[1] &&
+    rows[1].getBoundingClientRect().top < stream.getBoundingClientRect().bottom &&
+    state.messages.some((message) => message.id === head);
+  const place = measurePlace(stream, state, joining ? rows.slice(1) : rows);
   return () => {
-    if (place) put(stream, place);
+    if (place && put(stream, place) && joining) setHere(measurePlace(stream, state));
   };
 }
 
@@ -229,6 +235,15 @@ export function landAtUnread(
   return true;
 }
 
+const highlights = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
+function highlightMessage(row: HTMLElement): void {
+  clearTimeout(highlights.get(row));
+  row.dataset.highlight = "true";
+  highlights.set(row, setTimeout(() => {
+    delete row.dataset.highlight;
+  }, 1800));
+}
+
 /** Place the stream at a search hit, a saved place, the first unread message, or the newest end. */
 export function placeInStream(
   stream: HTMLElement,
@@ -244,6 +259,8 @@ export function placeInStream(
   const row = found && rowOf(stream, found),
     back = !row && !toEnd && here && put(stream, here) ? here : null;
   if (row) {
+    // Highlighting expands a compact message. Count only what still fits once it has its full height.
+    highlightMessage(row);
     owner(stream)?.release();
     row.scrollIntoView({ block: "center" });
   } else if (back) owner(stream)?.release();

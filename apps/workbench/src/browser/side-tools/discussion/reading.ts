@@ -150,7 +150,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     return true;
   };
   const hold = (stream: HTMLElement) => stream !== shown || following(stream) ? () => {}
-    : holdStreamPlace(stream, state, positions.position(), found, owner, put, () => { here = null; });
+    : holdStreamPlace(stream, state, positions.position(), found, owner, put, (place) => { here = place; });
   const land = (stream: HTMLElement, now: string) => {
     if (key !== now) { here = found ? null : savedPlace(now); mark = null; finished = true; }
     key = now; shown = stream;

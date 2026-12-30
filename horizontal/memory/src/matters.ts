@@ -16,6 +16,11 @@ import type { MemoryBackendEntry, MemoryCaller } from "./support.js";
 
 export interface MatterRound { run_id: string; sources: readonly AgentMemorySourceSnapshot[] }
 export type MatterMessage = AgentMemorySourceSnapshot & { run_id: string };
+/** Whether each of these messages is still there as it was read, whatever was said since. */
+export function stillSaid(rounds: readonly MatterRound[], now: readonly MatterRound[] | undefined): boolean {
+  const there = new Map(now?.flatMap(round => round.sources.map(source => [source.event_id, JSON.stringify(source)] as const)));
+  return rounds.every(round => round.sources.every(source => there.get(source.event_id) === JSON.stringify(source)));
+}
 /** An account kept already, with the messages it alone rests on. */
 export interface MatterAccount { memory: LocatedMemory; messages: readonly MatterMessage[] }
 export interface MatterMaterial { fresh: readonly MatterMessage[]; accounts: readonly MatterAccount[] }

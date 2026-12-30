@@ -210,7 +210,7 @@ function memoryBackgroundWork(input: {
       assertBusiness();
       // What a round read across was bound when it began; which projects there are is asked again, the first time after a start above all.
       await refreshProjects();
-      if (task.payload.source_kind === "plugin-run") {
+      if (task.payload.source_kind === "plugin-run" || task.payload.source_kind === "plugin-conversation") {
         // Told however it ended, since one part of a long round can be kept where another failed: a page only reads again. It is learned by now, and
         // a page that could not be told does not have it done again.
         try { await pluginLearning.run(task); }

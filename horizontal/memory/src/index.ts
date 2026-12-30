@@ -16,7 +16,7 @@ export {
 export { sameText, sameWords, looksLikeInstruction } from "./text.js";
 export { lastSaid, type MemoryInputIdentity, memoryInputSnapshots, memoryInputSource, readMemoryInputSource, saidAt } from "./sources.js";
 export { DO_NOT_REMEMBER, quotedFrom, theirMessage } from "./spoken.js";
-export { prepareMatterAccounts, projectMatterAccounts, tonight, type MatterModelAccount, type MatterRound } from "./matters.js";
+export { prepareMatterAccounts, projectMatterAccounts, stillSaid, tonight, type MatterModelAccount, type MatterRound } from "./matters.js";
 export {
   prepareMemoryExtraction, projectMemoryExtractionDrafts,
   type MemoryExtractionModelDraft, type PreparedMemoryExtraction,

@@ -7,7 +7,7 @@ import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { MEMORY_EVERYWHERE, memoryLine, type MemoryConversation, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
-import { type AssistantConversationRef, type MatterRound, type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts, lastSaid, memoryInputSnapshots, memoryInputSource, saidAt, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest, type AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
+import { type AssistantConversationRef, type MatterRound, stillSaid, type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts, lastSaid, memoryInputSnapshots, memoryInputSource, saidAt, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest, type AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
@@ -626,8 +626,7 @@ export async function assistantConversationSources(home: string, adapter: AgentR
   if (!first) return null;
   return { ...first, current: async () => {
     const now = await readConversation(home, adapter, conversation).catch(() => undefined);
-    const there = new Map(now?.rounds.flatMap(round => round.sources.map(source => [source.event_id, JSON.stringify(source)] as const)));
-    return now !== undefined && now.caller.project_id === first.caller.project_id && first.rounds.every(round => round.sources.every(source => there.get(source.event_id) === JSON.stringify(source)));
+    return now?.caller.project_id === first.caller.project_id && stillSaid(first.rounds, now.rounds);
   } };
 }
 

@@ -84,8 +84,11 @@ test("115-3: a repository's checks are asked about after the round and looked at
     const say = pageTextForPacks(lang, [shippedPagePack("coding", lang)]);
     const evidence = "document.querySelector('[data-coding-verdict] .coding-verdict-evidence')?.innerText";
     const pending = say("coding.checks.unseen", { count: 1 }), failed = say("coding.checks.failed", { name: "Page rules" });
-    await frame.click(`[data-run="${first.run_id}"] [data-coding-after] .mw-made__name[data-coding-change-open]`);
-    await frame.waitFor(`${evidence}?.includes(${JSON.stringify(pending)})`, 30_000);
+    const review = async () => {
+      await frame.click(`[data-run="${first.run_id}"] [data-coding-after] .mw-made__name[data-coding-change-open]`);
+      await frame.waitFor(`${evidence}?.includes(${JSON.stringify(pending)})`, 30_000);
+    };
+    await review();
     await frame.evaluate("document.querySelector('[data-coding-checks]').scrollIntoView({ block: 'nearest' })");
     // A script cannot press it for the person: only a real press on the whole card, once it has been there to be read, turns anything on.
     await page.evaluate(`document.querySelector('${control("decide:all")}').click()`);
@@ -98,6 +101,8 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await page.wait(waiting, { timeoutMs: 30_000 });
     await open();
     await page.wait(waiting, { timeoutMs: 30_000 });
+    // Its changes are looked at again too: the open review takes the result in by itself.
+    await review();
     await writeFile(join(home.directory, ".go"), "");
     await frame.waitFor("!document.querySelector('[data-coding-checks]') && /Page rules/.test(document.querySelector('[data-reading-key^=\"own-check:\"]')?.textContent ?? '')", 60_000)
       // The frame's own words say nothing of the shell's card or of what the Host did, and one of the two is where this went wrong.

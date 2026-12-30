@@ -1,4 +1,5 @@
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor, type RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -169,7 +170,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
 
   async function act(action: string, value: string): Promise<void> {
     switch (action) {
-      case "menu": state.menu = state.menu === value ? "" : value; page.render(); if (state.menu) body.querySelector<HTMLElement>('.wi-menu [aria-checked="true"], .wi-menu [role^="menuitem"]')?.focus({ preventScroll: true }); return;
+      case "menu": state.menu = state.menu === value ? "" : value; page.render(); if (state.menu) (body.querySelector<HTMLElement>('.wi-menu [aria-checked="true"]') ?? body.querySelector<HTMLElement>('.wi-menu [role^="menuitem"]'))?.focus({ preventScroll: true }); return;
       case "choose": {
         const [id = "", part, picked = ""] = value.split("|"), from = id === "+" ? state.draft! : { repeat: rhythmOf(id)!.timing };
         await keep(id, part === "rule" ? { repeat: { ...from.repeat, rule: PATTERNS[Number(picked)]! } } : part === "time" ? { repeat: { ...from.repeat, time: picked } } : { length: picked as RhythmDraft["length"] }, `menu:${id}:${part}`);
@@ -231,6 +232,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       }
       case "model": { const outcome = await host.returns.go({ kind: "model" }, {}, { signal: scope.signal }).catch(error => { if (isAbort(error)) return null; throw error; }); if (outcome?.status === "ready") await write(value); return; }
       case "permissions": document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: "/settings/authorizations" } })); return;
+      case "projects": document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: `/projects/${PERSONAL_SPACE_PROJECT_ID}/settings` } })); return;
       case "main": await openMain(); return;
       default:
     }

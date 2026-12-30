@@ -1,5 +1,6 @@
-import { ActionError, bindActionHandler, RUN_MISSED_GRACE_MS, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, RUN_MISSED_GRACE_MS, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueDelivery, type PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { collectPagesSync, nextRecurrenceTimes } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_TEXT_OWNER, dateArg, say, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -130,7 +131,7 @@ export class IssueWriter {
   /** What the Assistant is asked, as the person would put it: they read it in the conversation. Their own words go in as they are. */
   #request(rhythm: Rhythm, facts: IssueFacts): string {
     const at = (iso: string) => dateArg(iso, "datetime");
-    return [t.text("work-brief.request.period", { name: nameOf(facts.kind), from: at(facts.from), to: at(facts.to) }), t.text(LENGTH_ASKED[facts.length]),
+    return [t.text("work-brief.request.period", { name: nameOf(facts.kind), from: at(facts.from), to: at(facts.to) }), t.text(LENGTH_ASKED[facts.length]), ...(facts.first ? [t.text("work-brief.request.first")] : []),
       ...facts.behind.map(gap => t.text("work-brief.request.behind", { source: say.text(gap.name), since: at(gap.since) })),
       ...(rhythm.focus ? [t.text("work-brief.request.focus", { focus: rhythm.focus })] : [])].join("\n");
   }
@@ -214,10 +215,12 @@ export class IssueWriter {
     const draft = { claims: claims.map(({ text, cites }) => ({ text, ...(cites ? { cites } : {}) })), next: next.map(option => ({ ...option, act: { kind: "assistant" as const } })) };
     const checked = await checkedDraft(draft, null, views, this.ports, this.stamp()), sources = await readBriefSources(directory, views, last, run.facts.to, signal), behind = new Set(run.facts.behind.map(gap => gap.source));
     // Not read is what its owner refuses now, and what every look-up of the round itself failed at, whatever the owner answers a moment later.
+    // One that offers Work Brief nothing to read is none of its sources, however the round came to try it.
+    const offered = new Set(views.filter(view => view.operation === "query" && view.availability.available).map(view => view.provider.provider_id));
     const unread = sources.filter(row => row.read !== "ok" && row.read !== "none").map(row => ({ source: row.plugin_id, name: row.name, since: row.read_at ?? run.facts.from }));
-    const failed = (work.reads ?? []).filter(read => read.state === "failed" && !unread.some(gap => gap.source === read.plugin_id)).map(read => ({ source: read.plugin_id ?? read.provider_id, name: read.name, since: run.facts.from }));
+    const failed = (work.reads ?? []).filter(read => read.state === "failed" && offered.has(read.provider_id) && !unread.some(gap => gap.source === read.plugin_id)).map(read => ({ source: read.plugin_id ?? read.provider_id, name: read.name, since: run.facts.from }));
     return { facts: { ...run.facts, gaps: [...unread, ...failed, ...this.#withheld(run)], ...(claims.length ? {} : { quiet: true as const }) },
-      body: { sources: withTurns(sources, checked.attention, last), attention: checked.attention, next: checked.next, claims: checked.claims.map((claim, index) => ({ ...claim, ...(claims[index]!.section ? { section: claims[index]!.section } : {}),
+      body: { sources: withTurns(sources, checked.attention, last), attention: checked.attention, next: checked.next, claims: checked.claims.map((claim, index) => ({ ...claim, ...(claims[index]!.section && run.facts.length === "page" ? { section: claims[index]!.section } : {}),
         // Only what stands on a source that was behind makes up for one.
         ...(claims[index]!.catch_up && claim.cites.some(cite => behind.has(cite.owner_plugin_id)) ? { catch_up: true as const } : {}) })) } };
   }
@@ -310,7 +313,8 @@ export function createIssueHandlers(writer: IssueWriter, ports: IssuePorts): Act
       const mine = <T extends { rhythm_id: string }>(rows: readonly T[]) => input.rhythm_id ? rows.filter(row => row.rhythm_id === input.rhythm_id) : [...rows];
       return { rhythms: stored.rhythms.map(rhythm => writer.view(rhythm)), reads: PRIVATE_READS.map(permission => ({ permission, held: ports.holds(permission) })),
         runs: mine([...stored.writing.map(run => lineOf(run, works.find(work => work.work_id === run.work_id))), ...stored.failed.map(run => lineOf(run))]),
-        missed: mine(stored.rhythms.flatMap(rhythm => writer.missed(rhythm).map(due_at => ({ rhythm_id: rhythm.rhythm_id, kind: kindOf(rhythm.timing), due_at })))), latest: stored.latest, issues: stored.issues };
+        missed: mine(stored.rhythms.flatMap(rhythm => writer.missed(rhythm).map(due_at => ({ rhythm_id: rhythm.rhythm_id, kind: kindOf(rhythm.timing), due_at })))), latest: stored.latest, issues: stored.issues,
+        ...(caller.project_id === PERSONAL_SPACE_PROJECT_ID ? { joined: await ports.invokeOwn(elsewhereActions.joined, {}, authorityOf(caller)).then(({ projects }) => projects, () => null) } : {}) };
     }),
     bindActionHandler(issueActions.save, async (input, caller) => ({ rhythm: await writer.save(input, authorityOf(caller)) })),
     bindActionHandler(issueActions.setEnabled, async ({ rhythm_id, enabled }, caller) => { mustRhythm(rhythm_id); return { rhythm: await writer.save({ rhythm_id, enabled }, authorityOf(caller)) }; }),

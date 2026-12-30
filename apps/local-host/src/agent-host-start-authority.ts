@@ -145,7 +145,7 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
  */
 /** Under what the person ticks the projects the personal space may read (`personal-access-http.ts`), and what is ticked now. */
 const PERSONAL_TICKS = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }), subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}` };
-const personalSpaceTicks = (service: { listGrantsSync(query: PermissionGrantQuery): readonly { readonly capability: string }[] }, effect: "allow" | "deny") => service.listGrantsSync({ ...PERSONAL_TICKS, capabilityPrefix: "space:", effect }).map(({ capability: tick }) => tick);
+const personalSpaceTicks = (service: { listGrantsSync(query: PermissionGrantQuery): readonly { readonly capability: string }[] }) => service.listGrantsSync({ ...PERSONAL_TICKS, capabilityPrefix: "space:", effect: "allow" }).map(({ capability: tick }) => tick);
 
 export function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient" | "permissions" | "lifecycle">, runtimeId: string,
   owner: HostPluginCaller, project: LocalHostProjectReference, asked: { readonly action: string; readonly input?: Readonly<Record<string, unknown>> }) {
@@ -156,10 +156,9 @@ export function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspec
   const holds = (permission: string) => declaredAndHeld(service, owner.plugin_id, project.project_id, [permission]);
   const held = owner.declaration.manifest.permissions.map(({ permission }) => permission).filter(holds);
   // In the personal space it reads the projects the person ticked: one they untick ends the report as well, whichever it was reading.
-  const personal = project.project_id === PERSONAL_SPACE_PROJECT_ID, ticked = personal ? personalSpaceTicks(service, "allow") : [];
+  const ticked = project.project_id === PERSONAL_SPACE_PROJECT_ID ? personalSpaceTicks(service) : [];
   const takenBack = () => localHost.permissions?.service !== service || held.some(permission => !holds(permission) || scopes.some(scope => service.revokedSince(epoch, scope, subjectKey, capability.service(permission))))
-    // One taken out while all are ticked was no tick of its own before.
-    || personal && [...ticked, ...personalSpaceTicks(service, "deny")].some(tick => service.revokedSince(epoch, PERSONAL_TICKS.scopeKey, PERSONAL_TICKS.subjectKey, tick));
+    || ticked.some(tick => service.revokedSince(epoch, PERSONAL_TICKS.scopeKey, PERSONAL_TICKS.subjectKey, tick));
   const stands = () => {
     owner.assertActive();
     if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });

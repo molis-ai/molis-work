@@ -10,7 +10,7 @@ import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { SendIntent } from "./assistant-inputs.js";
-import { stateOf, stopWords } from "./assistant-present.js";
+import { activityFailure, stateOf, stopWords } from "./assistant-present.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { PART_ENDED, type RoundsKeeper } from "./handed-conversation.js";
 import { cameAlone, cameOf } from "@molis-ai/molis-work-service-agent-host";
@@ -126,8 +126,11 @@ const problemOf = (read: Parameters<typeof stopWords>[0], now: AssistantWorkStat
 /** Whose records its own rounds looked up, as their steps were recorded. `except`: providers that hold no source, or are the asker itself. */
 export async function hostedReads(ports: Pick<HostedPorts, "store" | "round">, work: StoredWork, except: (provider: AgentCapabilityWords["provider"]) => boolean): Promise<AssistantScheduledRead[]> {
   const views = await Promise.all(hostedRounds(ports.store.rounds(work.work_id)).map(round => ports.round(work, round.run_id).catch(() => null))), found = new Map<string, AssistantScheduledRead>();
-  for (const { capability, state } of views.flatMap(view => view?.activity ?? [])) {
+  for (const step of views.flatMap(view => view?.activity ?? [])) {
+    const { capability, state } = step, mistake = state === "started" || state === "completed" ? undefined : activityFailure(step)?.kind;
     if (!capability || except(capability.provider)) continue;
+    // A look-up that named something wrong says nothing of the source: it answered.
+    if (mistake === "invalid" || mistake === "not_found") continue;
     const { provider_id, plugin_id, title, title_text } = capability.provider, before = found.get(provider_id)?.state;
     const now = state === "started" ? "reading" : state === "completed" || before === "read" ? "read" : before === "reading" ? "reading" : "failed";
     found.set(provider_id, { provider_id, ...(plugin_id ? { plugin_id } : {}), name: title_text ?? { literal: title }, state: now });

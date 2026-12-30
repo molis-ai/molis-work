@@ -151,7 +151,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-words{border-radius:4px;outline:none;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-color var(--dur-hover)}
 .wi-words:hover{background:var(--surface-soft);box-shadow:0 0 0 4px var(--surface-soft)}
 .wi-words:focus{background:none;box-shadow:none;text-decoration:underline;text-decoration-color:var(--line-strong);text-decoration-thickness:1px;text-underline-offset:7px}
-.wi-source{position:relative;height:18px;min-width:18px;margin-inline-start:5px;padding:0 5px;border:0;border-radius:var(--r-tag);background:var(--surface-soft);color:var(--muted);font-family:inherit;font-size:11px;font-weight:500;line-height:18px;letter-spacing:0;font-variant-numeric:tabular-nums;vertical-align:4px;cursor:pointer}
+.wi-source{position:relative;display:inline-block;box-sizing:border-box;text-align:center;text-decoration:none;height:18px;min-width:18px;margin-inline-start:5px;padding:0 5px;border:0;border-radius:var(--r-tag);background:var(--surface-soft);color:var(--muted);font-family:inherit;font-size:11px;font-weight:500;line-height:18px;letter-spacing:0;font-variant-numeric:tabular-nums;vertical-align:4px;cursor:pointer}
 .wi-source::after{content:"";position:absolute;inset:-7px -4px}
 .wi-source:hover{background:var(--accent-soft);color:var(--accent-strong)}
 .wi-source:disabled{cursor:default;opacity:.6}

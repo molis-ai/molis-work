@@ -38,12 +38,14 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
   const works = new Map<string, AssistantScheduledWork & { input: AssistantScheduledRunInput }>(), told: PluginNotificationPost[] = [], stopped: string[] = [], failures: unknown[] = [];
   const world = {
     open: async (): Promise<void> => {}, authority: () => {}, withheld: new Set<string>(),
+    /** Others that offer something to look up and no overview of their own. */
+    offers: ["system.connectors"],
     sources: new Map<string, { name: string; read: () => { subjects: { kind: string; id: string }[] } }>([[SHOP, { name: "待办", read: () => ({ subjects: [{ kind: "thing", id: "a" }] }) }]]),
   };
   const overviews = (id: string) => ({ ...definePresentationOverviewAction(`s${id.slice(-2)}.overview`, "概况", []), id });
   const reader = defineSubjectContextAction("shop.subject.read", "thing", "thing", []);
   const directory = {
-    discover: async () => [...[...world.sources].map(([id, source]) => ({ ...overviews(id), provider: { provider_id: id, plugin_id: id, kind: "plugin" as const, title: source.name, title_text: { literal: source.name }, text_prefix: "shop" }, availability: { available: true } })),
+    discover: async () => [...world.offers.map(id => ({ ...reader, capability_id: `${id}.look`, action: { ...reader.action, subject_kinds: [] }, provider: { provider_id: id, kind: "system" as const, title: id }, availability: { available: true } })), ...[...world.sources].map(([id, source]) => ({ ...overviews(id), provider: { provider_id: id, plugin_id: id, kind: "plugin" as const, title: source.name, title_text: { literal: source.name }, text_prefix: "shop" }, availability: { available: true } })),
       { ...reader, provider: { provider_id: SHOP, plugin_id: SHOP, kind: "plugin" as const, title: "待办" }, availability: { available: true } }],
     invoke: async (ref: { capability_id: string; provider_id?: string }, input: { subject_id?: string }) => {
       if (ref.capability_id === reader.capability_id) return { subject: { kind: "thing", id: input.subject_id }, revision: "1", title: `事 ${input.subject_id}`, content: "" };

@@ -1,5 +1,6 @@
 import type { RecurrenceRule, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { escapeHtml as esc, icon, renderAlert, renderButton, renderInput, renderMenu, renderMenuItem, renderStateRing, renderSwitch, recurrenceText, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PROJECT_KIND } from "@molis-ai/molis-work-contracts/services/project-line";
 import { nextRecurrenceTimes } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import type { IssueLine, IssuesView, RhythmView, RunLine } from "../issue-actions.js";
 import type { BriefVersion, Claim, IssueGap, IssueKind, IssueLength, NextOption, PrivateRead } from "../model.js";
@@ -80,17 +81,24 @@ const patternBox = (id: string, open: boolean) => open ? `<div class="wi-pattern
 const firstTime = (timing: RecurrenceTiming) => nextRecurrenceTimes(timing, Date.now())[0]?.at;
 const comes = (iso: string | null | undefined) => iso ? day(iso, "month-day-time") : "";
 
-function readsShort(reads: IssuesView["reads"]): string {
+/** In the personal space: whose overviews are read besides what is in it, and where that is chosen. */
+function joinedNote({ joined }: IssuesView, short: boolean): string {
+  if (!joined) return "";
+  const words = !joined.length ? uiText.text("work-brief.issues.joined-none") : short ? uiText.text("work-brief.issues.joined-short", { count: joined.length }) : uiText.text("work-brief.issues.joined", { names: namesOf(joined.map(one => one.title)) });
+  return `<p class="wi-note">${esc(words)} ${link(uiText.text("work-brief.issues.joined-change"), "projects")}</p>`;
+}
+function readsShort({ reads, joined }: IssuesView): string {
   const off = reads.filter(one => !one.held), count = reads.length - off.length;
-  return `<p class="wi-note">${esc(off.length ? uiText.text("work-brief.issues.reads-withheld", { count, names: namesOf(off.map(one => uiText.text(READS[one.permission][0]))) }) : uiText.text("work-brief.issues.reads-short", { count }))} ${link(uiText.text("work-brief.issues.permissions"), "permissions")}</p>`;
+  const space = joined !== undefined;
+  return `<p class="wi-note">${esc(space && !off.length ? uiText.text("work-brief.issues.reads-short-personal", { count }) : off.length ? uiText.text("work-brief.issues.reads-withheld", { count, names: namesOf(off.map(one => uiText.text(READS[one.permission][0]))) }) : uiText.text("work-brief.issues.reads-short", { count }))} ${link(uiText.text("work-brief.issues.permissions"), "permissions")}</p>`;
 }
 
 /** Before anything is written: one sentence, what will be read, and both ways to begin, on one screen. */
-function firstTimeHere({ reads }: IssuesView, draft: RhythmDraft, { menu, pattern, busy }: IssuesState): string {
-  const rows = [["list", uiText.text("work-brief.issues.reads-project")] as const, ...reads.filter(one => one.held).map(one => [READS[one.permission][1], uiText.text(READS[one.permission][0])] as const)];
+function firstTimeHere(view: IssuesView, draft: RhythmDraft, { menu, pattern, busy }: IssuesState): string {
+  const { reads } = view, rows = [["list", uiText.text(view.joined === undefined ? "work-brief.issues.reads-project" : "work-brief.issues.reads-personal")] as const, ...reads.filter(one => one.held).map(one => [READS[one.permission][1], uiText.text(READS[one.permission][0])] as const)];
   return `<section class="wi-first"><div class="wi-headline">${sentence("+", draft, menu)}</div>${patternBox("+", pattern === "+")}${focusField("+", draft.focus)}
     <div class="wi-reads"><h2>${esc(uiText.text("work-brief.issues.reads"))}</h2><ul>${rows.map(([glyph, name]) => `<li>${icon(glyph)}${esc(name)}</li>`).join("")}</ul>
-    <p class="wi-note">${esc(uiText.text("work-brief.issues.reads-only"))} ${link(uiText.text("work-brief.issues.permissions"), "permissions")}</p></div>
+    <p class="wi-note">${esc(uiText.text("work-brief.issues.reads-only"))} ${link(uiText.text("work-brief.issues.permissions"), "permissions")}</p>${joinedNote(view, false)}</div>
     <div class="wi-row wi-begin">${act(uiText.text("work-brief.issues.turn-on"), "turn-on", { variant: "primary", size: "md", disabled: busy })}${act(uiText.text("work-brief.issues.try"), "try", { variant: "ghost", size: "md", disabled: busy })}
     <span class="wi-note">${esc(uiText.text("work-brief.issues.once-on", { at: comes(firstTime(draft.repeat)) }))}</span></div></section>`;
 }
@@ -99,7 +107,7 @@ function firstTimeHere({ reads }: IssuesView, draft: RhythmDraft, { menu, patter
 function rhythms(view: IssuesView, state: IssuesState): string {
   const { fold, menu, pattern, draft, busy } = state, soonest = view.rhythms.flatMap(one => one.next_at ?? []).sort()[0];
   const chip = (one: RhythmView) => `<button type="button" class="wi-chip" data-wb-act="fold" data-wb-value="${esc(one.rhythm_id)}" data-wb-focus="${esc(`fold:${one.rhythm_id}`)}" aria-expanded="${fold === one.rhythm_id}"${one.enabled ? "" : " data-off"}>${esc(whenText(one.timing))}<span>${esc(one.enabled ? kindName(one.kind) : uiText.text("work-brief.issues.off"))}</span>${icon("chevron-down")}</button>`;
-  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "") => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view.reads)}<div class="wi-row">${foot}</div></div>`;
+  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "") => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view)}${joinedNote(view, true)}<div class="wi-row">${foot}</div></div>`;
   const under = (id: string, body: string) => `<div class="wi-fold" data-wb-key="fold-${esc(id)}"${fold === id ? " data-open" : " inert"}><div>${body}</div></div>`;
   return `<div class="wi-line">${view.rhythms.map(chip).join("")}<button type="button" class="wi-chip wi-chip--add" data-wb-act="add" data-wb-focus="add:" aria-expanded="${fold === "+"}">${icon("plus")}<span>${esc(uiText.text("work-brief.issues.add"))}</span></button>${spacer}
     <span class="wi-note wi-wide">${esc(soonest ? uiText.text("work-brief.issues.next", { at: comes(soonest) }) : uiText.text("work-brief.issues.all-off"))}</span></div>
@@ -133,7 +141,10 @@ function claimRow(claim: Claim, numbers: Map<string, number>, briefId: string): 
     const key = JSON.stringify(cite.subject), number = numbers.get(key) ?? numbers.size + 1;
     numbers.set(key, number);
     const title = cite.title || uiText.text(cite.gap === "gone" ? "work-brief.cite.gone" : "work-brief.cite.unreadable");
-    return `<button type="button" class="wi-source" data-wb-act="source" data-wb-value="${esc(key)}" title="${esc(title)}" aria-label="${esc(uiText.text("work-brief.issues.source", { number, title }))}"${cite.title ? "" : " disabled"}>${number}</button>`;
+    const named = `title="${esc(title)}" aria-label="${esc(uiText.text("work-brief.issues.source", { number, title }))}"`;
+    // A whole project is another place to go to, not something to open beside this page.
+    if (cite.subject.kind === PROJECT_KIND && cite.title) return `<a class="wi-source" href="/projects/${encodeURIComponent(cite.subject.id)}/" target="_top" ${named}>${number}</a>`;
+    return `<button type="button" class="wi-source" data-wb-act="source" data-wb-value="${esc(key)}" ${named}${cite.title ? "" : " disabled"}>${number}</button>`;
   }).join("");
   return `${claim.section ? `<h3>${esc(claim.section)}</h3>` : ""}<p class="wi-claim" data-wb-key="${esc(claim.claim_id)}">${claim.catch_up ? `<span class="wi-tag">${esc(uiText.text("work-brief.issues.catch-up"))}</span>` : ""}<span class="wi-words" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="false" aria-label="${esc(uiText.text("work-brief.issues.sentence"))}" data-wi-claim="${esc(claim.claim_id)}" data-wi-brief="${esc(briefId)}">${esc(claim.text)}</span>${sources}${claim.edited ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.edited"))}</span>` : ""}</p>`;
 }

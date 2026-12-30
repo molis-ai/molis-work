@@ -340,7 +340,8 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
               next_cursor = page.next_cursor;
             }
           }
-          return { items, next_cursor, ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
+          const named = new Set(items.map(row => row.partition_id));
+          return { items, next_cursor, spaces: partitions.filter(({ project_id }) => named.has(project_id)).map(({ project_id, display_name }) => ({ partition_id: project_id, title: display_name })), ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
         } finally {
           stopRevoked?.();
         }

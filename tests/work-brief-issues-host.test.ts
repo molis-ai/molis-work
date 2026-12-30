@@ -88,6 +88,23 @@ test("C-09 stopped while it is written, it is gone at once and what the round st
   assert.deepEqual(issues.items.map(line => [line.brief_id, line.issue.first]), [[again.run.run_id, true]]);
 });
 
+test("in the personal space the page names the projects the person joined, and a sentence stands on one of them only while it is joined", { timeout: 120_000 }, async t => {
+  const subject = { kind: "project", id: "" };
+  const w = await world(t, [() => ({ name: "report-round", input: { claims: [{ text: "Riverside sold 206 tickets.", cites: [subject] }] } })], "personal");
+  const other = await w.f.project("Riverside"), apart = await w.f.project("Kitchen"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body);
+  assert.deepEqual((await w.view()).joined, [], "nothing of another project is named before the person joins it");
+  subject.id = other.project_id;
+  await ticks({ join: other.project_id });
+  assert.deepEqual((await w.view()).joined, [{ project_id: other.project_id, title: "Riverside" }]);
+  const { rhythm_id } = await w.rhythm(), { run } = await w.action.invoke(issueActions.write, { rhythm_id });
+  await w.settled();
+  const cites = async () => (await w.action.invoke(workBriefActions.get, { brief_id: run.run_id })).version!.claims[0]!.cites.map(cite => [cite.title, cite.gap]);
+  assert.deepEqual(await cites(), [["Riverside", undefined]]);
+  await ticks({ project_id: other.project_id, project_enabled: false });
+  assert.deepEqual([await cites(), (await w.view()).joined], [[["", "gone"]], []]);
+  assert.ok(apart.project_id);
+});
+
 test("C-09 in the personal space, a project the person unticks while the issue is written ends it: neither the draft nor the whole answer is kept, and the page says why", { timeout: 120_000 }, async t => {
   let asked!: () => void, go!: () => void;
   const reached = new Promise<void>(done => { asked = done; }), unticked = new Promise<void>(done => { go = done; });
@@ -96,7 +113,7 @@ test("C-09 in the personal space, a project the person unticks while the issue i
     body => { assert.doesNotMatch(JSON.stringify(body.messages.at(-1)), /"kept"/u); return "The other project sold 206 tickets."; },
   ], "personal");
   const other = await w.f.project("Riverside"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body);
-  await ticks({ enabled: true, all_projects: true });
+  await ticks({ join: other.project_id });
   const { rhythm_id } = await w.rhythm();
   await w.action.invoke(issueActions.write, { rhythm_id });
   await reached;

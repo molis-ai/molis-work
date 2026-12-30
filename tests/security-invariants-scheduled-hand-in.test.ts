@@ -7,7 +7,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginDefinition, PluginDueChange, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
@@ -26,7 +26,7 @@ const take = action("keeper.take", "command", { input_schema: { type: "object", 
 const note = action("keeper.note", "command"), look = action("keeper.look", "query");
 const refused = [look, action("keeper.send", "command", { effect: "external_send" }), action("keeper.wipe", "command", { effect: "destructive" }), action("keeper.outside", "command", { external: true }),
   action("keeper.paid", "command", { execution: { cost: "metered" } }), action("keeper.private", "command", { audiences: ["user"] })];
-const theirs = action("neighbour.take", "command");
+const theirs = action("neighbour.take", "command"), lookNext = action("neighbour.look", "query", { input_schema: { type: "object", properties: { why: { type: "string" } }, required: ["why"] } });
 
 interface Taken { readonly slot: string; readonly words: string; readonly principal: unknown; readonly audience: string }
 /** One that keeps a time and takes what came of it, and one beside it. */
@@ -44,7 +44,12 @@ function keeping(taken: Taken[], woken: PluginDueChange[], given: { client?: Plu
       taken.push({ slot, words, principal: caller.principal, audience: caller.audience });
       return { kept: true };
     } }] };
-  }), of(NEIGHBOUR, ["storage:private"], [theirs], async () => ({ actions: [{ ...theirs, handle: async () => ({}) }] }))];
+  }), of(NEIGHBOUR, ["storage:private"], [theirs, lookNext], async () => ({ actions: [{ ...theirs, handle: async () => ({}) }, { ...lookNext, handle: async (_caller: ActionExecutionContext, input: unknown) => {
+    const { why } = input as { why: string };
+    if (why === "missing") throw new ActionError("neighbour.not_found", "No such thing", { kind: "not_found", text_key: "common.error.not-found" });
+    if (why) throw new ActionError("actions.forbidden", "Refused by the neighbour", { text_key: "common.error.forbidden" });
+    return {};
+  } }] }))];
 }
 
 type Reply = (body: ModelWire) => string | { name: string; input: object } | Promise<string | { name: string; input: object }>;
@@ -129,6 +134,18 @@ test("S-skill-delegation a time's round works by the Skills named for it that th
   await w.web.post(`${skills}/set`, { install_id: ref.install_id, skill_id: ref.skill_id, scope: "home", expected_revision: settings_revision, state: "manual" });
   await w.over(await w.run({ request_id: "tuesday", skills: [of("work-report")] }));
   assert.ok(!JSON.stringify(w.seen.at(-1)!.messages).includes(body));
+});
+
+test("what a time's round looked up is told by its source: one that refused is not read, and a look-up that named something wrong blames nobody", { timeout: 120_000 }, async t => {
+  const asked = (why: string) => ({ name: "read-capability", input: { capability_id: lookNext.capability_id, provider_id: NEIGHBOUR, input: { why } } });
+  const w = await world(t, [() => asked("missing"), () => "Read.", () => asked("missing"), () => asked("forbidden"), () => "Read.", () => asked("forbidden"), () => asked(""), () => "Read."]);
+  const reads = async (request_id: string) => {
+    const work_id = await w.run({ request_id });
+    await w.over(work_id);
+    const { works } = await w.given.client!.invoke(assistantScheduledActions.read, { work_ids: [work_id], with_reads: true });
+    return works[0]!.reads!.map(({ plugin_id, state }) => [plugin_id, state]);
+  };
+  assert.deepEqual([await reads("one"), await reads("two"), await reads("three")], [[], [[NEIGHBOUR, "failed"]], [[NEIGHBOUR, "read"]]]);
 });
 
 test("a plugin stops only the round its own time opened, and hears once how it ended without asking", { timeout: 120_000 }, async t => {

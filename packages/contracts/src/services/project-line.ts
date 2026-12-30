@@ -1,5 +1,5 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionDefinition, type ActionSubject, type OpenTarget } from "../platform/actions.js";
+import { ACTION_SUBJECT_SCHEMA, defineSubjectContextAction, type ActionDefinition, type ActionSubject, type OpenTarget } from "../platform/actions.js";
 import { MAINLINE_READ_PERMISSION } from "./mainline.js";
 import { mergeInOrder, reasonOrder, type WorkPathAhead, type WorkPathReason } from "./work-line.js";
 
@@ -76,6 +76,10 @@ const LINE_SCHEMA = { type: "object", properties: { read_at: text, waiting: { ty
   rows: { type: "array", items: { type: "object", properties: { ...step, way: { type: "object", properties: { code: text }, required: ["code"] } }, required: ["title", "way", "open"] } } },
   required: ["read_at", "past", "now", "rows"] } as const;
 
+/** A project as an object of the personal space: what a brief there names as the source of a sentence. */
+export const PROJECT_KIND = "project";
+export interface JoinedProjectNames { projects: { project_id: string; title: string }[] }
+
 /** The one way a line of matters is read from outside its project (S-mainline-own-line): in the personal space, by the person or their own Assistant, to look at only. */
 export const elsewhereActions = {
   read: { capability_id: "mainline.elsewhere.read", operation: "query", action: { scope: "project", scheduling: "concurrent", kind: "query", effect: "read", subject_kinds: [], plugin: false,
@@ -84,4 +88,11 @@ export const elsewhereActions = {
     result_items: { list: "projects", id: "project_id", title: "title" },
     input_schema: inputSchemaFor<ElsewhereReadRequest>()({ type: "object", properties: { all: { type: "boolean" }, fresh: { type: "boolean" } } } as const),
     output_schema: { type: "object", properties: { everything: { type: "boolean" }, others: { type: "integer" }, projects: { type: "array", items: { type: "object", properties: { project_id: text, title: text, joined: { type: "boolean" }, live: { type: "boolean" }, unread: { const: true }, line: { anyOf: [{ type: "null" }, LINE_SCHEMA] } }, required: ["project_id", "title", "joined", "live", "line"] } } }, required: ["everything", "projects"] } } } as ActionDefinition<ElsewhereReadRequest, ElsewhereReadResult>,
+  /** Only their names: for a plugin there that has the Assistant work for it (`agent:run`), whose rounds read the overviews of these projects. */
+  joined: { capability_id: "mainline.elsewhere.joined", operation: "query", action: { scope: "project", scheduling: "concurrent", kind: "query", effect: "read", subject_kinds: [],
+    title: "List joined projects", description: "Personal space only. List the names of the projects the person joined to it, which the rounds an Agent runs there read overviews of. Nothing else of them.",
+    audiences: ["user", "plugin"], permissions: ["agent:run"], input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} } as const),
+    output_schema: { type: "object", properties: { projects: { type: "array", items: { type: "object", properties: { project_id: text, title: text }, required: ["project_id", "title"] } } }, required: ["projects"] } } } as ActionDefinition<Record<string, never>, JoinedProjectNames>,
+  /** A joined project by its id: its name and nothing in it. */
+  project: defineSubjectContextAction("mainline.elsewhere.project", PROJECT_KIND, "project", []),
 };

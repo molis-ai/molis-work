@@ -407,6 +407,13 @@
     "work-brief.issues.yesterday": "昨日",
     "work-brief.issues.use-pattern": "これを使う",
     "work-brief.presentation.latest-quiet": "{name}：変化なし",
-    "work-brief.presentation.summary-latest": "最新：{title}"
+    "work-brief.presentation.summary-latest": "最新：{title}",
+    "work-brief.request.first": "初回なので、まず今どこまで進んでいるか、次に最近の変化を伝えてください。",
+    "work-brief.issues.reads-personal": "個人スペースの内容",
+    "work-brief.issues.reads-short-personal": "個人スペースと個人の内容 {count} 種類を読みます（読むだけ）。",
+    "work-brief.issues.joined": "{names}の概要も見ます：ToDo、予定、通知、メインのブリーフ、バックグラウンドの作業。",
+    "work-brief.issues.joined-short": "選んだ {count} 件のプロジェクトの概要も見ます。",
+    "work-brief.issues.joined-none": "ほかのプロジェクトは選ばれていないため、個人スペースのことだけを伝えます。",
+    "work-brief.issues.joined-change": "プロジェクトを変更"
   }
 }

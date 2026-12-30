@@ -442,6 +442,25 @@
     "work-brief.issues.yesterday": "Yesterday",
     "work-brief.issues.use-pattern": "Use this",
     "work-brief.presentation.latest-quiet": "{name}: nothing changed",
-    "work-brief.presentation.summary-latest": "Latest: {title}"
+    "work-brief.presentation.summary-latest": "Latest: {title}",
+    "work-brief.request.first": "This is the first issue: say where things stand now, then what changed lately.",
+    "work-brief.issues.reads-personal": "What's in your personal space",
+    "work-brief.issues.reads-short-personal": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Reads your personal space and {count} kind of private content, read-only.",
+        "other": "Reads your personal space and {count} kinds of private content, read-only."
+      }
+    },
+    "work-brief.issues.joined": "Also looks at the overview of {names}: to-dos, events, notifications, main briefs and background tasks.",
+    "work-brief.issues.joined-short": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Also looks at the overview of the {count} project you ticked.",
+        "other": "Also looks at the overview of the {count} projects you ticked."
+      }
+    },
+    "work-brief.issues.joined-none": "No other project is ticked, so it covers only your personal space.",
+    "work-brief.issues.joined-change": "Change projects"
   }
 }

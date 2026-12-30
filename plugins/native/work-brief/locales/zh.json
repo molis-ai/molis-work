@@ -382,6 +382,13 @@
     "work-brief.issues.yesterday": "昨天",
     "work-brief.issues.use-pattern": "用这个",
     "work-brief.presentation.latest-quiet": "{name}：没有变化",
-    "work-brief.presentation.summary-latest": "最新一期：{title}"
+    "work-brief.presentation.summary-latest": "最新一期：{title}",
+    "work-brief.request.first": "这是第一期：先说现在到哪一步了，再说最近的变化。",
+    "work-brief.issues.reads-personal": "个人空间里的内容",
+    "work-brief.issues.reads-short-personal": "会读个人空间和 {count} 样私人内容，只读。",
+    "work-brief.issues.joined": "还会看{names}的概况：待办、日程、通知、主简报和后台任务。",
+    "work-brief.issues.joined-short": "还会看你勾选的 {count} 个项目的概况。",
+    "work-brief.issues.joined-none": "没有勾选别的项目，只讲个人空间里的事。",
+    "work-brief.issues.joined-change": "改项目"
   }
 }

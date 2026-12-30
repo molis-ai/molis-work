@@ -95,7 +95,8 @@ test("a source whose every look-up failed in the round counts as not read, whate
   const b = await briefIssueBench(t);
   await b.rhythm();
   await b.at(morning(17)); await b.handIn();
-  await b.ends("succeeded", { reads: [{ provider_id: "system.connectors", name: { literal: "已连接的账号" }, state: "failed" }, { provider_id: SHOP, plugin_id: SHOP, name: { literal: "待办" }, state: "read" }] });
+  await b.ends("succeeded", { reads: [{ provider_id: "system.connectors", name: { literal: "已连接的账号" }, state: "failed" }, { provider_id: "system.shelf", name: { literal: "Shelf" }, state: "failed" }, { provider_id: SHOP, plugin_id: SHOP, name: { literal: "待办" }, state: "read" }] });
+  // Shelf offers Work Brief nothing, so its refusal is no gap of the issue.
   assert.deepEqual((await b.view()).issues.items[0]!.issue.gaps, [{ source: "system.connectors", name: { literal: "已连接的账号" }, since: morning(16) }]);
 });
 

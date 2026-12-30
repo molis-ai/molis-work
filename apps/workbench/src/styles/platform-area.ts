@@ -280,7 +280,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-read-state { margin: 0; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); min-block-size: 0; }
   .home-read-state:not(:empty) { margin-block-start: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
   .home-read-state p { margin: 0; }
-  .home-read-state[data-waiting] > p { animation: home-read-wait 1ms linear var(--dur-arrive, 420ms) both; }
+  .home-read-state[data-waiting] > p { animation: home-read-wait 1ms var(--ease-quint) var(--dur-arrive, 420ms) both; }
   @keyframes home-read-wait { from { visibility: hidden; } to { visibility: visible; } }
   .home-groups { min-inline-size: 0; }
   /* What was published to the project is something in it, though none of its own. */

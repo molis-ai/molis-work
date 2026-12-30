@@ -393,6 +393,17 @@ export function bindPluginActionRoute<Input, Output>(
   } };
 }
 
+/** Whether the caller is the activation's owner and every dependency is available; asked in the plugin's process, or by the Host itself (`availability_asks`). */
+export function ownerAvailability(context: Pick<PluginStartContext, "actor_id" | "services">, dependencies: readonly ActionReference[], caller: Pick<ActionCallContext, "actor_id">): ActionAvailability {
+  if (!context.actor_id || caller.actor_id !== context.actor_id) return { available: false, code: "actions.owner_mismatch", reason: "Caller does not own the local data", text_key: "common.error.owner-only" };
+  for (const dependency of dependencies) {
+    const state = context.services?.actions?.availability(dependency);
+    if (!state) return { available: false, code: "actions.dependency_unknown", reason: "Host dependency check is unavailable", text_key: "common.error.unavailable" };
+    if (!state.available) return state;
+  }
+  return { available: true };
+}
+
 /** An action over the local owner's personal state and 成果: it runs only for that owner and never impersonates the startup owner. */
 export function bindOwnerPluginAction<Input, Output>(
   context: PluginStartContext,
@@ -401,15 +412,7 @@ export function bindOwnerPluginAction<Input, Output>(
   handle: (input: Input, beforeWrite: () => Promise<void>, caller: ActionExecutionContext) => Output | Promise<Output>,
   dependencies: readonly ActionReference[] = [],
 ): ActionHandlerBinding {
-  const checkDependencies = (caller: ActionCallContext): ActionAvailability => {
-    if (!context.actor_id || caller.actor_id !== context.actor_id) return { available: false, code: "actions.owner_mismatch", reason: "Caller does not own the local data", text_key: "common.error.owner-only" };
-    for (const dependency of dependencies) {
-      const state = context.services?.actions?.availability(dependency);
-      if (!state) return { available: false, code: "actions.dependency_unknown", reason: "Host dependency check is unavailable", text_key: "common.error.unavailable" };
-      if (!state.available) return state;
-    }
-    return { available: true };
-  };
+  const checkDependencies = (caller: ActionCallContext): ActionAvailability => ownerAvailability(context, dependencies, caller);
   return bindActionHandler(definition, async (input, caller) => {
     const owner = checkDependencies(caller);
     if (!owner.available) throw actionErrorFromAvailability(owner);
@@ -433,5 +436,5 @@ export function bindOwnerPluginAction<Input, Output>(
     // every action of the project on each read made plain page refreshes pay for it.
     if (definition.operation !== "query") await beforeWrite();
     return handle(input, beforeWrite, caller);
-  }, dependencies.length ? { availability: checkDependencies } : definition.action.owner_only ? undefined : { availability: checkDependencies, owner_availability: true });
+  }, dependencies.length || !definition.action.owner_only ? { availability: checkDependencies, availability_asks: dependencies.map(({ capability_id, provider_id }) => ({ capability_id, provider_id })) } : undefined);
 }

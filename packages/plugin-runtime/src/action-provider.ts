@@ -52,7 +52,7 @@ export interface PluginRuntimeActions {
 /** Each definition with its handler, as a plugin delivers its own. */
 export interface PluginHostAnswers { readonly definitions: readonly ActionDefinition[]; readonly handlers: NonNullable<PluginContribution["actions"]> }
 
-export const OWNER_MISMATCH: ActionAvailability = {
+const OWNER_MISMATCH: ActionAvailability = {
   available: false,
   code: "actions.owner_mismatch",
   reason: "Caller is not the owner of this plugin's local data",

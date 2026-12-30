@@ -869,8 +869,11 @@ export interface ActionHandlerBinding {
   readonly observation_source?: "trial";
   handle(context: ActionExecutionContext, input: unknown): unknown | Promise<unknown>;
   availability?(context: ActionCallContext): ActionAvailability;
-  /** All `availability` asks is whether the caller is the activation's owner: the Host may answer that without asking the plugin's process. */
-  readonly owner_availability?: true;
+  /**
+   * All `availability` asks is whether the caller is the activation's owner and whether these actions are available, in order: the Host
+   * may answer that itself, without asking the plugin's process.
+   */
+  readonly availability_asks?: readonly ActionReference[];
 }
 
 /**

@@ -1,6 +1,6 @@
 {
-  "revision": "798619f1786609b0919654dae6c65bf2d6e31319",
-  "generatedAt": "2026-12-30T05:37:14Z",
+  "revision": "c48325b8faf0644c68bd346a3d83ce55e86f3946",
+  "generatedAt": "2026-12-30T06:00:26Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9105,7 +9105,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/798619f1786609b0919654dae6c65bf2d6e31319/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c48325b8faf0644c68bd346a3d83ce55e86f3946/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10189,10 +10189,6 @@
     {
       "number": 4695,
       "title": "「自动」任务到点可以派活：交给本人选好的插件（决定 129 ⑨）"
-    },
-    {
-      "number": 4700,
-      "title": "检查与 Hooks 复用 SDK 设置分节，保留项目归属和取消后的焦点"
     }
   ]
 }

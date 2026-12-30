@@ -8,7 +8,7 @@
  *
  * This file is bundled into the ExtensionHost entry and the worker: it imports nothing but Node's built-ins.
  */
-import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
+import { CHECK_PARTS, type CheckPart, isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { receiveMessageOnPort, type MessagePort } from "node:worker_threads";
 
 // ---------------------------------------------------------------------------
@@ -200,6 +200,11 @@ const REF = "molis.extension_host.function";
 const ASYNC = "molis.extension_host.async";
 /** Enumerable own properties on a callable function (e.g. `RetainedActionAuthority.assertCurrent`). */
 const PROPS = "molis.extension_host.props";
+/**
+ * What a plugin's check asks (`checkAll`), when all of it is the Host's own functions and signals: the Host asks those itself, in this
+ * order, as it would when the plugin called them back (`Peer`). Only the worker sends it.
+ */
+const ASKS = "molis.extension_host.asks";
 /** A thrown value, sent as data and rebuilt on the other side with the same code, kind, details and text. */
 const ERROR = "molis.extension_host.error";
 /**
@@ -237,7 +242,14 @@ export function sendHandlesAs(find: typeof handleOf): void { handleOf = find; }
 let lifetimeOf: (value: object) => PromiseLike<unknown> | undefined = () => undefined;
 export function sendLifetimesAs(find: typeof lifetimeOf): void { lifetimeOf = find; }
 
-export interface FunctionRef { readonly [REF]: number; readonly [ASYNC]?: true; readonly [PROPS]?: Record<string, unknown> }
+export interface FunctionRef { readonly [REF]: number; readonly [ASYNC]?: true; readonly [PROPS]?: Record<string, unknown>; readonly [ASKS]?: readonly Ask[] }
+/** One thing such a check asks: a function by the reference the asked side gave it, with its word, or a signal. */
+export type Ask = { readonly ref: number; readonly word?: string } | { readonly signal: unknown };
+const isAsk = (value: unknown): value is Ask => {
+  if (typeof value !== "object" || value === null) return false;
+  const { ref, word, signal } = value as { readonly ref?: unknown; readonly word?: unknown; readonly signal?: unknown };
+  return signal !== undefined ? isSignal(signal) : typeof ref === "number" && (word === undefined || typeof word === "string");
+};
 /** A callback error may make a round trip through the Host while a transaction rolls back. */
 const callbackIds = new WeakMap<Error, number>();
 let nextCallbackId = 0;
@@ -293,6 +305,10 @@ const isRef = (value: unknown): value is FunctionRef => {
     if (typeof record[PROPS] !== "object" || record[PROPS] === null || Array.isArray(record[PROPS])) return false;
     expected++;
   }
+  if (Object.hasOwn(record, ASKS)) {
+    if (!Array.isArray(record[ASKS]) || !record[ASKS].every(isAsk)) return false;
+    expected++;
+  }
   return Object.keys(value).length === expected;
 };
 const isPromise = (value: unknown): value is { readonly [PROMISE]: number } => typeof value === "object" && value !== null
@@ -317,6 +333,8 @@ export class FunctionTable<Binding> {
   sendSignal?: (signal: AbortSignal, binding: Binding) => number;
   /** The binding for a handle sent under `binding` that lives until `until` settles (set by the side that keeps such handles). */
   outlive?: (binding: Binding, until: PromiseLike<unknown>) => Binding;
+  /** The other side's own reference for a stub of one of its functions; set by the side that says what its checks ask (the worker). */
+  ownRef?: (fn: unknown) => number | undefined;
   /** The cancellation signal of the call that owns a reader. */
   signalOf?: (binding: Binding) => AbortSignal | undefined;
   readonly #entries = new Map<number, { fn: (...args: unknown[]) => unknown; self: unknown; binding: Binding }>();
@@ -398,6 +416,16 @@ function iteratorMethods<Binding>(iterator: AsyncIterator<unknown>, table: Funct
   };
 }
 
+/** What a check asks, when the other side can ask all of it itself. */
+function asksOf<Binding>(check: object, table: FunctionTable<Binding>, binding: Binding, seen: Map<object, unknown>): Ask[] | undefined {
+  const parts = table.ownRef && (check as { readonly [CHECK_PARTS]?: readonly CheckPart[] })[CHECK_PARTS];
+  if (!parts) return undefined;
+  const refs = parts.map(part => part instanceof AbortSignal ? undefined : table.ownRef!(typeof part === "function" ? part : part.ask));
+  if (parts.some((part, index) => !(part instanceof AbortSignal) && refs[index] === undefined)) return undefined;
+  return parts.map((part, index) => part instanceof AbortSignal ? { signal: encode(part, table, binding, seen) }
+    : { ref: refs[index]!, ...(typeof part === "function" ? {} : { word: part.word }) });
+}
+
 /**
  * Replace every function in `value` by a reference in `table`. An object's methods on its class count as its own (a service is often a
  * class instance); getters are read once, now, as a value. Data that clones as it is (dates, bytes, bigint) is left alone; a Map or Set
@@ -408,7 +436,8 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
     if (seen.has(value)) return seen.get(value);
     const until = table.outlive && lifetimeOf(value);
     if (until) binding = table.outlive!(binding, until);
-    const ref = table.add(value as (...args: unknown[]) => unknown, undefined, binding);
+    const asks = asksOf(value, table, binding, seen);
+    const ref: FunctionRef = { ...table.add(value as (...args: unknown[]) => unknown, undefined, binding), ...(asks ? { [ASKS]: asks } : {}) };
     const keys = Object.keys(value);
     if (keys.length === 0) return ref;
     const props: Record<string, unknown> = {};
@@ -498,7 +527,7 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
  * Turn every reference in `value` back into a stub made by `stub`, and every sent promise into the one `awaiting` gives for its number;
  * everything else is already data. An object tagged `BRIDGE` is handed, decoded, to `adapt`.
  */
-export function decode(value: unknown, stub: (ref: number, async: boolean) => (...args: unknown[]) => unknown,
+export function decode(value: unknown, stub: (ref: number, async: boolean, asks?: readonly (AbortSignal | { readonly ref: number; readonly word?: string })[]) => (...args: unknown[]) => unknown,
   adapt: (tag: string, bridged: Record<string, unknown>) => unknown = (_tag, bridged) => bridged,
   awaiting: (promise: number) => Promise<unknown> = () => { throw new TypeError("A promise cannot be received here"); },
   aborting: (signal: number) => AbortSignal = () => { throw new TypeError("An AbortSignal cannot be received here"); },
@@ -508,7 +537,8 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
   if (typeof value !== "object" || value === null) return value;
   if (isRef(value)) {
     if (seen.has(value)) return seen.get(value);
-    const fn = stub(value[REF], value[ASYNC] === true);
+    const fn = stub(value[REF], value[ASYNC] === true, value[ASKS]?.map(ask => "ref" in ask ? ask
+      : decode(ask.signal, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen) as AbortSignal));
     if (value[PROPS]) {
       seen.set(value, fn);
       for (const [key, prop] of Object.entries(value[PROPS])) {

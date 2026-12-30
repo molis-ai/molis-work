@@ -12,7 +12,7 @@
  *
  * Bundled into the worker: nothing but this directory.
  */
-import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
+import { isThenable, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { decode, encode, FunctionTable, sendError, type Answer, type CallMessage } from "./marshal.js";
 
 type Call = CallMessage & { readonly t: "call" };
@@ -48,6 +48,8 @@ export interface PeerSide<Binding> {
   servesWhileWaiting(call: Call, waiting: readonly number[]): boolean;
   /** Whether a call to the other side's `async` function blocks until its synchronous part is done (the default) or returns at once. */
   readonly waitsOnAsync?: boolean;
+  /** Says what this side's checks ask of the other side, so it can ask that itself (`checkAll`). */
+  readonly saysWhatChecksAsk?: boolean;
   /** Optional silence timer for a non-blocking call that requires a synchronous answer; returns a disposer to cancel once answered. */
   startSyncWatch?(): () => void;
   /** Error raised when a non-blocking call with `requireSynchronous` receives a `pending` (thenable) answer. */
@@ -84,7 +86,9 @@ export class Peer<Binding> {
   readonly #awaited = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; binding?: Binding }>();
   #signalIds = 0;
   /** The other side's AbortSignals this side received and that have not aborted, by the other side's number. */
-  readonly #signals = new Map<number, { controller: AbortController; binding?: Binding }>();
+  readonly #signals = new Map<number, { controller: AbortController; binding?: WeakRef<Binding & object> }>();
+  /** The other side's reference each stub calls. */
+  readonly #refs = new WeakMap<object, number>();
   /** How many live stubs name each function of the other side: it is released when the last one is collected. */
   readonly #holders = new Map<number, number>();
   readonly #released = new FinalizationRegistry<number>(ref => {
@@ -98,6 +102,7 @@ export class Peer<Binding> {
   });
 
   constructor(private readonly side: PeerSide<Binding>) {
+    if (side.saysWhatChecksAsk) this.table.ownRef = fn => typeof fn === "function" ? this.#refs.get(fn) : undefined;
     this.table.sendPromise = (promise, binding) => {
       const id = ++this.#promises;
       // After the message that carries the number: this runs on a later turn, and that message is sent as soon as the value is encoded.
@@ -132,14 +137,16 @@ export class Peer<Binding> {
 
   /** Read a value the other side sent: references become stubs, sent promises promises of this side, tagged services their form on this side. */
   receive(value: unknown, binding: Binding | undefined = this.side.defaultScope?.()): unknown {
-    return decode(value, (ref, async) => this.stub(ref, undefined, async), (tag, bridged) => this.side.adapt(tag, bridged), id => {
+    return decode(value, (ref, async, asks) => asks && !this.side.saysWhatChecksAsk ? this.#checkStub(ref, asks) : this.stub(ref, undefined, async), (tag, bridged) => this.side.adapt(tag, bridged), id => {
       const promise = new Promise((resolve, reject) => this.#awaited.set(id, { resolve, reject, binding }));
       // Held before anyone takes it: a promise the other side rejects is never an unhandled rejection of this side's.
       void promise.catch(() => undefined);
       return promise;
     }, id => {
       const controller = new AbortController();
-      this.#signals.set(id, { controller, binding });
+      // A signal may outlast the call it came in and never abort; it must not keep that call's context for as long. What a call was
+      // refused with is forgotten with the call, so an abort after it needs nothing of it.
+      this.#signals.set(id, { controller, ...(typeof binding === "object" && binding !== null ? { binding: new WeakRef(binding) } : {}) });
       return controller.signal;
     }, token => this.side.resolveHandle?.(token) ?? {}, binding);
   }
@@ -175,9 +182,32 @@ export class Peer<Binding> {
     if (this.side.waitsOnAsync === false) {
       nonBlockingStubs.set(call, (args, options) => this.#callWithoutWaiting(ref, [...args], scope(), options));
     }
+    return this.#hold(call, ref);
+  }
+
+  #hold(call: Fn, ref: number): Fn {
+    this.#refs.set(call, ref);
     this.#holders.set(ref, (this.#holders.get(ref) ?? 0) + 1);
     this.#released.register(call, ref);
     return call;
+  }
+
+  /**
+   * The other side's check that only asks this side's own functions: asked here, in its order, each accepted exactly as the call the other
+   * side would have made from inside the check (a call of its own, the same table, the same refusals), without waiting for it.
+   */
+  #checkStub(ref: number, asks: readonly (AbortSignal | { readonly ref: number; readonly word?: string })[]): Fn {
+    return this.#hold(() => {
+      const { token, end } = this.side.scope();
+      try {
+        for (const ask of asks) {
+          if (ask instanceof AbortSignal) { ask.throwIfAborted(); continue; }
+          const args = ask.word === undefined ? [] : [ask.word];
+          const accepted = this.side.accept({ t: "call", id: 0, token, ref: ask.ref, args }, this.table.get(ask.ref));
+          requireSynchronous(accepted.run(() => accepted.fn.apply(accepted.self, args)), "Final authority check must be synchronous");
+        }
+      } finally { end?.(); }
+    }, ref);
   }
 
   #callWithoutWaiting(ref: number, args: unknown[], { token, binding, end }: CallScope<Binding>, options?: NonBlockingStubOptions): Promise<unknown> {
@@ -231,7 +261,7 @@ export class Peer<Binding> {
         const entry = this.#signals.get(message.signal);
         if (!entry) return;
         this.#signals.delete(message.signal);
-        entry.controller.abort(this.receive(message.reason, entry.binding));
+        entry.controller.abort(this.receive(message.reason, entry.binding?.deref()));
         return;
       }
       case "answer": {

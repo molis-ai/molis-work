@@ -433,5 +433,5 @@ export function bindOwnerPluginAction<Input, Output>(
     // every action of the project on each read made plain page refreshes pay for it.
     if (definition.operation !== "query") await beforeWrite();
     return handle(input, beforeWrite, caller);
-  }, dependencies.length || !definition.action.owner_only ? { availability: checkDependencies } : undefined);
+  }, dependencies.length ? { availability: checkDependencies } : definition.action.owner_only ? undefined : { availability: checkDependencies, owner_availability: true });
 }

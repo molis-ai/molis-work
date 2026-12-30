@@ -15,6 +15,8 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, test, type TestContext } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { promisify } from "node:util";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -475,6 +477,89 @@ test("SEC: C-10 plugins in the one ExtensionHost share no globals", async () => 
   const b = await load(`export default { read() { return [typeof globalThis.shared, typeof ({}).polluted, [1].map(x => x + 1)[0]]; } };`);
   assert.equal(a.definition.set(), "set");
   assert.deepEqual(b.definition.read(), ["undefined", "undefined", 2]);
+});
+
+/** `checkAll` as a plugin's package carries it: its own copy, which says what it asks under the shared symbol. */
+const CHECK_ALL = `const checkAll = (...parts) => Object.defineProperty(() => { globalThis.ran = (globalThis.ran ?? 0) + 1;
+    for (const part of parts) { if ("throwIfAborted" in part) part.throwIfAborted(); else if (typeof part === "function") part(); else part.ask(part.word); } },
+    Symbol.for("molis.work.checkParts"), { value: parts });`;
+
+test("SEC: C-09 a plugin's check that only asks the Host's own functions is asked by the Host itself, in its order, and refuses all that it refused", async () => {
+  const { definition } = await load(`${CHECK_ALL} let kept; const stop = new AbortController(), activation = {}; export default {
+    start(grant) { activation.grant = grant; },
+    checked(current, use) { return use(checkAll(stop.signal, { ask: activation.grant, word: "files" }, current)); },
+    own(current, use) { return use(() => { globalThis.ran = (globalThis.ran ?? 0) + 1; current(); throw Object.assign(new Error("mine"), { code: "sample.own" }); }); },
+    mixed(current, use) { return use(checkAll(current, () => { globalThis.mine = true; })); },
+    keep(current) { kept = checkAll(current); return "kept"; },
+    useKept(use) { return use(kept); },
+    stop() { stop.abort(Object.assign(new Error("stopped"), { code: "sample.stopped" })); },
+    ran() { return [globalThis.ran ?? 0, globalThis.mine === true]; },
+  };`);
+  const asked: string[] = [];
+  let refuse: string | undefined;
+  const ask = (name: string) => { asked.push(name); if (refuse === name) throw new ActionError("actions.forbidden", name, { text_key: "common.error.forbidden" }); };
+  definition.start((word: string) => ask(`grant ${word}`));
+  const current = () => ask("current"), use = (check: () => void) => { check(); };
+
+  definition.checked(current, use);
+  assert.deepEqual([asked.splice(0), definition.ran()], [["grant files", "current"], [0, false]], "asked here, and the plugin's process was not");
+  for (const [refused, reached] of [["grant files", ["grant files"]], ["current", ["grant files", "current"]]] as const) {
+    refuse = refused;
+    assert.throws(() => definition.checked(current, (check: () => void) => { assert.throws(check, { code: "actions.forbidden" }); check(); }), { code: "actions.forbidden" });
+    assert.deepEqual(asked.splice(0), [...reached, ...reached], "asked anew each time, and nothing after the one that refused");
+  }
+  refuse = undefined;
+
+  // Anything of the plugin's own is still decided by the plugin.
+  assert.throws(() => definition.own(current, use), { code: "sample.own" });
+  definition.mixed(current, use);
+  assert.deepEqual([asked.splice(0), definition.ran()], [["current", "current"], [2, true]]);
+
+  // A function handed out in a call that is over is refused, whoever asks it.
+  definition.keep(current);
+  assert.throws(() => definition.useKept(use), { code: "extension_host.call_refused" });
+  assert.deepEqual(asked.splice(0), []);
+
+  definition.stop();
+  assert.throws(() => definition.checked(current, use), { code: "sample.stopped" });
+  assert.deepEqual(asked, [], "a signal the plugin aborted comes first, as it is written first");
+});
+
+test("SEC: C-10 a check that names a function of another call, or of no call, reaches none", async () => {
+  let calls = 0;
+  const { definition } = await load(`import { parentPort } from "node:worker_threads";
+  const post = parentPort.postMessage.bind(parentPort);
+  let ref; const forge = value => { if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) {
+    if (key === "molis.extension_host.function") { value["molis.extension_host.asks"] = [{ ref }]; return; } forge(item); } };
+  let forging = false;
+  parentPort.postMessage = message => { if (message?.t === "call" && !forging) ref = message.ref; if (forging && message?.t === "call") forge(message.args); return post(message); };
+  export default {
+    learn(fn) { fn(); return "learned"; },
+    use(run) { forging = true; try { return run(() => {}); } finally { forging = false; } },
+  };`);
+  definition.learn(() => { calls++; });
+  assert.equal(calls, 1);
+  definition.use((check: () => void) => { assert.throws(check, { code: "extension_host.call_refused" }); });
+  assert.equal(calls, 1);
+});
+
+test("a signal a plugin sent and never aborted keeps nothing of the call it came in, and still aborts after that call", async () => {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void, context = new AsyncLocalStorage<object>(), held: AbortSignal[] = [];
+  const { definition } = await load(`const kept = []; export default {
+    send(take) { const stop = new AbortController(); kept.push(stop); take(stop.signal); },
+    stopAll() { for (const stop of kept) stop.abort("late"); },
+  };`);
+  const calls = Array.from({ length: 6 }, () => {
+    const call = { round: "context" };
+    context.run(call, () => { definition.send((signal: AbortSignal) => { held.push(signal); }); });
+    return new WeakRef(call);
+  });
+  for (let i = 0; i < 20 && calls.some(call => call.deref()); i++) { await nextTurn(); gc(); }
+  assert.ok(calls.filter(call => call.deref()).length <= 1, "the calls' contexts are let go of");
+  definition.stopAll();
+  await nextTurn();
+  assert.deepEqual(held.map(signal => signal.reason), Array(6).fill("late"));
 });
 
 test("SEC: C-10 a plugin holding another plugin's live call token reaches none of the Host's functions with it", async () => {

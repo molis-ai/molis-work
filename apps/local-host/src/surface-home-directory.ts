@@ -15,11 +15,13 @@ import { PLUGIN_ICON_NAMES, pluginTextOwner, t, type PresentationFormValues } fr
 import type { startSurfaceRead, SurfaceActionDirectory, SurfaceComposePorts, SurfaceFallbackProof, SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
+import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { hasPackage } from "./installed-release.js";
 import { installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, runningInstallationMatches, sameInstalledRelease, takesOwnedId } from "./installed-stage-identity.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions } from "./plugin-install-actions.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
 import { installedPluginEntries } from "./installed-stage-identity.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
@@ -179,12 +181,34 @@ function sample(ports: DirectoryPorts, worded: WordedManifests): HomeDirectoryEn
   });
 }
 
+/**
+ * The versions of all `sample` reads: the change stamps of the catalog, the Home's plugin library and the project's database, and which
+ * of its installations run, by identity. The same versions give the same sample. None while one of the databases is inside a transaction.
+ */
+function versions(ports: DirectoryPorts): readonly unknown[] | undefined {
+  const { store, homeDirectory, reference: { project_id } } = ports, { db } = store;
+  const catalog = ports.readCatalog(open => open.catalogDataStamp());
+  if (!catalog || db.inTransaction) return undefined;
+  const library = withReadOnlyHomePluginStore(homeDirectory, (_, stamp) => stamp);
+  const project = currentProjectPluginState(store, project_id), installed = currentInstalledPluginHost(store, project_id), fixtures = existingPartitionPluginHost(homeDirectory);
+  const running = pluginInstallRecords(db).list().flatMap(({ plugin_id: id }): unknown[] => [
+    ...[project?.partitions?.platform(id), installed?.platformFor(id)].flatMap(platform => {
+      const state = platform?.supervisor.state(id);
+      return [platform, state?.status, state?.install_id, JSON.stringify(platform?.supervisor.activeInstance(id)?.source?.()), platform?.supervisor.contribution(id)];
+    }), installed?.releaseFor(id), installed?.recoveryErrors.has(id), fixtures?.fixtureManifest(id)]);
+  return [catalog, library, JSON.stringify([db.prepare("PRAGMA data_version").get(), db.prepare("SELECT total_changes() AS n").get()]), project, installed, fixtures, ...running];
+}
+const sameVersions = (now: readonly unknown[] | undefined, then: readonly unknown[] | undefined) =>
+  now !== undefined && now.length === then?.length && now.every((value, index) => Object.is(value, then[index]));
+
 const facts = (entries: readonly HomeDirectoryEntry[]) => JSON.stringify(entries.map(({ plugin, route }) =>
   [plugin.plugin_id, plugin.scope, plugin.install_id, plugin.revision, plugin.state, plugin.home, route?.shell, route?.surface, route?.owner.producer]));
 
 export function surfaceHomeDirectory(ports: DirectoryPorts) {
   // Each check while the page is read samples everything that may have changed, and words are none of it.
-  const worded: WordedManifests = new Map(), entries = sample(ports, worded), original = facts(entries);
+  const worded: WordedManifests = new Map(), before = versions(ports), entries = sample(ports, worded), original = facts(entries);
+  // Taken around the sample: what changed while it was read is not taken for its version.
+  let sampledAt = sameVersions(versions(ports), before) ? before : undefined;
   let sampledIn: object | undefined, sampledGeneration = -1;
   return {
     partition: ports.reference.project_id, entries, plugins: entries.map(entry => entry.plugin),
@@ -192,8 +216,15 @@ export function surfaceHomeDirectory(ports: DirectoryPorts) {
     isShownMember(member: string) { return homeMembership(ports).shown.has(member); },
     assertCurrent() {
       const turn = currentTurn(), generation = currentReadCheckGeneration();
-      if (!ports.store.db.open || (sampledIn !== turn || sampledGeneration !== generation) && facts(sample(ports, worded)) !== original)
-        throw new ActionError("actions.provider_changed", "Home plugin directory changed", { text_key: "workbench.surfaces.error.home-changed" });
+      const changed = () => new ActionError("actions.provider_changed", "Home plugin directory changed", { text_key: "workbench.surfaces.error.home-changed" });
+      if (!ports.store.db.open) throw changed();
+      if (sampledIn !== turn || sampledGeneration !== generation) {
+        const now = versions(ports);
+        if (!sameVersions(now, sampledAt)) {
+          if (facts(sample(ports, worded)) !== original) throw changed();
+          sampledAt = now;
+        }
+      }
       sampledIn = turn;
       sampledGeneration = generation;
       for (const { route } of entries) route?.owner.assertCurrent();

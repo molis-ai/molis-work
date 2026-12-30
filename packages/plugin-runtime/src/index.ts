@@ -103,7 +103,7 @@ export { assertPluginLocales, inspectPluginLocales, refuseLocaleProblems, plugin
 export { assertContributionMatchesManifest, offeredManifest, viewContributionId, type PluginStartNotice } from "./contribution.js";
 /** What a platform part with a fixed identity (Shelf, `ShelfPart` in local-host) starts from without a Runtime: its activation and its action provider. */
 export { createActivationContext } from "./activation-jobs.js";
-export { pluginActionProvider } from "./action-provider.js";
+export { OWNER_MISMATCH, pluginActionProvider } from "./action-provider.js";
 export { offeredCapabilities, requiredCapabilities, resolvePluginActivation } from "./resolution.js";
 export { PluginEventBus } from "./events.js";
 export { PluginHostEvents } from "./host-events.js";

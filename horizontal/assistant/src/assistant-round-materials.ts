@@ -1,11 +1,11 @@
 import { catalogueRoles, HOST_MATERIALS, isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, namesRole, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { type AssistantServicePorts, conversationOf, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
+import { type AssistantServicePorts, conversationOf, givenWith, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, afterItsPage, afterItsRound, type Stood, isExternalSessionObject, type ReadMaterial, chunked, quoting } from "./assistant-external-sessions.js";
 import { agentPickReadsMaterials, agentTextMaterialContent, planTextMaterial, unreadMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, readsWithout, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -392,7 +392,7 @@ export class AssistantRoundMaterials {
     const scope = await this.scopeDiscovery(work);
     if (!scope) return undefined;
     // Read as the person, and told to the plugin that opened the conversation: only what that plugin may read.
-    const { actions } = scope, offered = scope.views.filter(view => work.opened_by === undefined || this.ports.mayBeGiven?.(work.opened_by, workPartition(work), view) === true);
+    const { actions } = scope, given = givenWith(work), offered = scope.views.filter(view => !readsWithout(given, view.action) && (given.answers_plugins ?? []).every(plugin => this.ports.mayBeGiven?.(plugin, workPartition(work), view) === true));
     const outcomeOf = (kind: string, id: string, name_only?: true) => readWorkSubject(workPartition(work), actions, offered, kind, id, { work_id: work.work_id, ...(name_only ? { name_only } : {}) })
       .catch((error: unknown) => { if (keptFromAi(error)) return "kept" as const; throw error; });
     const contextOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>): ActionSubjectContext | null => typeof outcome === "string" ? null : outcome?.context ?? null;

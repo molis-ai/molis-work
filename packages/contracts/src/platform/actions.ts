@@ -234,6 +234,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * may not read is kept from the round. It only narrows.
    */
   readonly answers_plugins?: readonly string[];
+  /**
+   * Host only: permissions nothing this call causes may read by, whoever holds them: what the plugin its round is for was told to leave alone, or
+   * another plugin that is given what comes of it may not read (`assistant.scheduled.run`). See `readsWithout`. It only narrows.
+   */
+  readonly reads_without?: readonly string[];
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
@@ -779,6 +784,11 @@ export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "p
   return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && !isIrreversible(action.effect);
 }
 
+
+/** Whether an action reads by something its caller goes without (`reads_without`). */
+export function readsWithout(caller: Pick<ActionCallContext, "reads_without">, { permissions, explicit_plugin_permissions = [] }: Pick<ActionMetadata, "permissions" | "explicit_plugin_permissions">): boolean {
+  return caller.reads_without?.some(permission => permissions.includes(permission) || explicit_plugin_permissions.includes(permission)) === true;
+}
 
 /** Whether a plugin is behind a call. How the person's matters bear on each other is not told to one here (S-plugin-context). */
 export const pluginBehind = (caller: ActionCallContext): boolean => caller.principal?.kind === "plugin" || !!caller.host_plugin || caller.delegated_by !== undefined || !!caller.enclosing_plugins?.length || !!caller.answers_plugins?.length;

@@ -123,6 +123,8 @@
     "schedule.when.every-hours": "每 {count} 小时",
     "schedule.when.on-change": "内容变化时",
     "schedule.when.watches": "每当「{title}」变化时运行",
+    "schedule.when.on-open": "打开项目后",
+    "schedule.when.on-open-detail": "当天第一次打开项目后运行，隔 4 小时以上又有变化时再运行一次",
     "schedule.last.missed": "已错过",
     "schedule.hold.until": "暂停至早上 {time}",
     "schedule.hold.release": "立即恢复",

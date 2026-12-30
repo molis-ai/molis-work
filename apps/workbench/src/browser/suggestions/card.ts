@@ -8,7 +8,7 @@ const daysOf = (occasions: ProactiveSuggestion["occasions"]): string[] => [...ne
 export function renderSuggestion({ sources, occasions, inferred, first_step }: ProactiveSuggestion, glyphs: Readonly<Record<string, string>>): string {
   const row = (glyph: PluginIconName, name: string, said: string) => `${icon(glyph)}<b>${escapeHtml(name)}</b><span>${escapeHtml(said)}</span>`;
   const from = sources.map(({ subject, title, quote }, at) => `<button type="button" class="suggestion-source" data-suggestion="open:${at}" title="${escapeHtml(quote ?? title)}">${
-    row((Object.hasOwn(glyphs, subject.kind) ? glyphs[subject.kind] : "file") as PluginIconName, title, quote === undefined ? t.text("workbench.suggestions.source-unread") : t.text("workbench.suggestions.quote", { words: quote }))}</button>`).join("");
+    row((Object.hasOwn(glyphs, subject.kind) ? glyphs[subject.kind] : "note") as PluginIconName, title, quote === undefined ? t.text("workbench.suggestions.source-unread") : t.text("workbench.suggestions.quote", { words: quote }))}</button>`).join("");
   const done = occasions.length ? `<p class="suggestion-source">${row("clock", t.text("workbench.suggestions.records"), t.text("workbench.suggestions.did", { n: occasions.length, days: listArg(daysOf(occasions)) }))}</p>` : "";
   return `<div class="suggestion-sources">${from}${done}</div>`
     + (inferred ? `<p class="suggestion-note"><i>${t("workbench.suggestions.inferred")}</i>${escapeHtml(inferred)}</p>` : "")

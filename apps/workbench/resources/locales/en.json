@@ -984,6 +984,8 @@
     "workbench.capability-library.system-assistant-rules--assistant-followups-running.description": "Lists scheduled follow-ups agreed in this project’s conversations, along with their next run time.",
     "workbench.capability-library.system-assistant-rules--assistant-followups-stop.title": "Cancel a scheduled follow-up",
     "workbench.capability-library.system-assistant-rules--assistant-followups-stop.description": "Cancels one scheduled follow-up in a conversation. The conversation itself stays intact.",
+    "workbench.capability-library.system-assistant-rules--assistant-proactive-leave-out.title": "Leave a project out of proactive help",
+    "workbench.capability-library.system-assistant-rules--assistant-proactive-leave-out.description": "The Assistant no longer looks over this project after you open it. Other projects go on, and Settings can bring it back.",
     "workbench.capability-library.system-mainline--background-tasks-command.title": "Control a background task",
     "workbench.capability-library.system-mainline--background-tasks-command.description": "Check that the plugin still supports the selected action, then stop, pause or resume the task on your behalf.",
     "workbench.capability-library.system-mainline--background-tasks-decide.title": "Respond to a background task request",
@@ -3733,6 +3735,7 @@
     "workbench.settings-assistant.proactive-invalid": "These proactive help settings aren’t valid. Check them and try again.",
     "workbench.assistant-proactive.look-title": "Looking for what matters",
     "workbench.assistant-proactive.started": "Started from a suggestion\n{words}",
+    "workbench.assistant-proactive.runs": "Look over the work here",
     "workbench.suggestions.relation": "Related work items",
     "workbench.suggestions.project": "For this project",
     "workbench.suggestions.project-n": {

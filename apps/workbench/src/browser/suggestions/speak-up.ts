@@ -44,9 +44,10 @@ export function createSpeaker(speak: (lines: readonly SpokenLine[]) => Promise<r
     node.innerHTML = `<button type="button" class="suggestion-up-line" data-suggestion-see>${icon("sparkles")}<span data-suggestion-words><small>${t("workbench.suggestions.noticed")}</small>${escapeHtml(first!.words)}</span>${
       more ? `<small data-suggestion-words>${t("workbench.suggestions.more", { n: more })}</small>` : ""}</button><button type="button" class="suggestion-up-away" data-suggestion-words data-suggestion-away aria-label="${t("workbench.suggestions.away")}" title="${t("workbench.suggestions.away")}">${icon("x")}</button>`;
     stage.input.append(node);
-    // The way back to a place the person came from stands above the input too, and keeps its place.
-    const back = stage.input.closest("[data-work-line-slot]")?.querySelector<HTMLElement>("[data-return-bar]:not([inert])");
-    if (back && back.getBoundingClientRect().bottom <= stage.input.getBoundingClientRect().top + 1) node.style.setProperty("--suggestion-above", `${back.offsetHeight + 8}px`);
+    // What stands above the input keeps its place: the way back to where the person came from and, in a narrow window, the circles and the tools.
+    const top = stage.input.getBoundingClientRect().top, over = [...stage.input.closest("[data-work-bar]")?.querySelectorAll<HTMLElement>("[data-return-bar]:not([inert]), .mw-bar-circles, .mw-bar-tools") ?? []]
+      .map(one => one.getBoundingClientRect()).filter(one => one.height > 0 && one.bottom <= top + 1);
+    if (over.length) node.style.setProperty("--suggestion-above", `${top - Math.min(...over.map(one => one.top))}px`);
     shown = { node, stage, life };
     if (isCraftStill()) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
     else {

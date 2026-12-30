@@ -43,7 +43,7 @@ export function timingLabel(item: Pick<ScheduleItem, "run_at" | "repeat">): stri
 const every = (minutes: number): string => minutes % 60 ? uiText.text("schedule.when.every-minutes", { count: minutes }) : uiText.text("schedule.when.every-hours", { count: minutes / 60 });
 export function whenOf({ when }: AutomaticRow): string {
   return "at" in when ? timingLabel({ run_at: when.at, repeat: null }) : "rule" in when ? timingLabel({ run_at: null, repeat: when.rule }) : "every_minutes" in when ? every(when.every_minutes)
-    : uiText.text("schedule.when.watches", { title: when.watches });
+    : "on_open" in when ? uiText.text("schedule.when.on-open-detail") : uiText.text("schedule.when.watches", { title: when.watches });
 }
 
 export const RUN: Record<ScheduleRunView["state"], { ring: StateRingState | null; key: `schedule.run.${"running" | "waiting" | "succeeded" | "failed" | "missed" | "gone"}` }> = {
@@ -73,9 +73,9 @@ function ownLine(item: ScheduleItem, state: ScheduleState): Line {
 }
 export const HOW = { running: "schedule.run.running", waiting: "schedule.run.waiting", done: "schedule.run.succeeded", failed: "schedule.run.failed" } as const;
 function otherLine(row: AutomaticRow): Line {
-  const { last, when } = row, always = "watches" in when || "every_minutes" in when, asks = row.state === "waiting", off = row.state === "off";
+  const { last, when } = row, always = "watches" in when || "every_minutes" in when || "on_open" in when, asks = row.state === "waiting", off = row.state === "off";
   return { key: rowKey(row), title: row.title, other: true, paused: off, sort: row.next_at ?? last?.at ?? "", group: asks ? "ask" : off ? "off" : always ? "always" : "scheduled",
-    when: off ? "" : "watches" in when ? uiText.text("schedule.when.on-change") : "every_minutes" in when ? every(when.every_minutes) : row.next_at ? whenLabel(row.next_at) : whenOf(row),
+    when: off ? "" : "watches" in when ? uiText.text("schedule.when.on-change") : "on_open" in when ? uiText.text("schedule.when.on-open") : "every_minutes" in when ? every(when.every_minutes) : row.next_at ? whenLabel(row.next_at) : whenOf(row),
     note: row.origin.title, status: asks ? uiText.text("schedule.run.waiting") : off ? uiText.text("schedule.state.paused") : last ? uiText.text(HOW[last.state]) : uiText.text("schedule.state.active"),
     warn: asks, symbol: off ? icon("pause") : asks ? renderStateRing({ state: "answer" }) : "" };
 }

@@ -194,8 +194,9 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     async read(project, reads) {
       const kept = gate.suggestions<KeptSuggestion>(project.project_id);
       if (!kept.length || !preference().enabled || gate.leftOut(project.project_id)) return [];
-      const on = new Set((await ports.skills(project)).filter(proactive).map(({ ref }) => kindKey(ref))), views = await reads.discover();
-      return (await Promise.all(kept.filter(({ body }) => on.has(kindKey(body.kind.skill))).map(one => shown(one, reads, views)))).flat();
+      // A kind goes by its Skill's name in the language the page is read in now.
+      const on = new Map((await ports.skills(project)).filter(proactive).map(({ ref, name }) => [kindKey(ref), name])), views = await reads.discover(), nameOf = (one: { readonly kind: KeptSuggestion["kind"] }) => on.get(kindKey(one.kind.skill));
+      return (await Promise.all(kept.filter(({ body }) => nameOf(body)).map(one => shown(one, reads, views)))).flat().map(one => ({ ...one, kind: { ...one.kind, name: nameOf(one)! } }));
     },
     async holds(one, reads) { return (await shown(one, reads, await reads.discover())).length > 0; },
 

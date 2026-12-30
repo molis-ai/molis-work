@@ -358,7 +358,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const workLineActions = assistantWorkLineRegistration(() => ({ store, actorId: WEB_ACTOR, now: () => new Date(), person: async (work, signal) => personClient(work.project_ref, undefined, work.work_id, signal), putOffs,
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
-    runningActions = assistantRunningRegistration(() => service.followUps);
+    runningActions = assistantRunningRegistration(() => service.followUps, () => ({ gate: service.gate, looks: service.looks, enabled: () => store.preferences.proactive(WEB_ACTOR).enabled }));
   // The per-round computer operation records are a home file source for the 文件 tab (specs/computer-use §5), folded into
   // the Assistant's own provider rather than hand-registering a new one (a new built-in provider goes through the Plugin Runtime).
   const records = computerRecordFileSource(ports.homeDirectory);

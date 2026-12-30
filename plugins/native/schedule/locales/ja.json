@@ -123,6 +123,8 @@
     "schedule.when.every-hours": "{count} 時間ごと",
     "schedule.when.on-change": "変更時",
     "schedule.when.watches": "「{title}」が変更されるたびに実行",
+    "schedule.when.on-open": "プロジェクトを開いたあと",
+    "schedule.when.on-open-detail": "その日に初めてプロジェクトを開いたあとに実行し、4 時間以上たって変化があればもう一度実行",
     "schedule.last.missed": "未実行",
     "schedule.hold.until": "朝 {time} まで一時停止",
     "schedule.hold.release": "再開",

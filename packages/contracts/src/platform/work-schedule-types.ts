@@ -241,8 +241,8 @@ export interface SelfRunning {
   /** The owner's own id for it, stable while it is kept. */
   id: string;
   title: string;
-  /** When it runs: once at a time, by a rule, every so many minutes, or whenever the object called `watches` changes. */
-  when: { at: string } | { rule: RecurrenceTiming } | { every_minutes: number } | { watches: string };
+  /** When it runs: once at a time, by a rule, every so many minutes, whenever the object called `watches` changes, or after the person opens the project. */
+  when: { at: string } | { rule: RecurrenceTiming } | { every_minutes: number } | { watches: string } | { on_open: true };
   /** Its next time; null when it is off, over or waits for a change. */
   next_at: string | null;
   /** `off`: it does not run by itself now, whether the person stopped it or it could not go on. `waiting`: it stands still until the person does something. */
@@ -258,7 +258,8 @@ export interface SelfRunningCollection { items: SelfRunning[] }
 const minutes = { type: "integer", minimum: 1 } as const;
 export const SELF_RUNNING_SCHEMA = { type: "object", properties: { id: { ...bgId, maxLength: 400 }, title: nonemptyText,
   when: { anyOf: [{ type: "object", properties: { at: bgInstant }, required: ["at"] }, { type: "object", properties: { rule: recurrenceTimingSchema }, required: ["rule"] },
-    { type: "object", properties: { every_minutes: minutes }, required: ["every_minutes"] }, { type: "object", properties: { watches: nonemptyText }, required: ["watches"] }] },
+    { type: "object", properties: { every_minutes: minutes }, required: ["every_minutes"] }, { type: "object", properties: { watches: nonemptyText }, required: ["watches"] },
+    { type: "object", properties: { on_open: { const: true } }, required: ["on_open"] }] },
   next_at: { anyOf: [{ type: "null" }, bgInstant] }, state: { enum: SELF_RUNNING_STATES },
   last: { type: "object", properties: { at: bgInstant, state: { enum: ["running", "waiting", "done", "failed"] } }, required: ["at", "state"] }, open: OPEN_TARGET_SCHEMA,
   stop: { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA, input: { type: "object" } }, required: ["action", "input"] } }, required: ["id", "title", "when", "next_at", "state", "open"] };

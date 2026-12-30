@@ -79,6 +79,13 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   await prefer(false); assert.deepEqual(await stands(), []);
   await prefer(true); assert.equal((await stands()).length, 1, "switched back on, what stood is there again");
 
+  const runs = async () => (await client.invoke(person, { capability_id: "assistant.followups.running" } as never, {} as never) as { items: { when: object; state: string; last?: { state: string }; stop?: unknown }[] }).items.map(({ when, state, last, stop }) => [when, state, last?.state, Boolean(stop)]);
+  assert.deepEqual(await runs(), [[{ on_open: true }, "on", "done", true]], "it is listed with everything else that runs by itself here");
+  await client.invoke(person, { capability_id: "assistant.proactive.leave-out" } as never, {} as never);
+  assert.deepEqual([await runs(), await stands()], [[[{ on_open: true }, "off", "done", false]], []]);
+  await change({ do: "leave-out", project_id: project.project_id, out: false });
+  assert.equal((await stands()).length, 1);
+
   const before = asked.length, started = await ask<ProactiveStart>("/proactive/start", { suggestion_id: id });
   assert.ok(started.state === "started");
   assert.deepEqual(await ask("/proactive/start", { suggestion_id: id }), started, "pressed twice, it is the same conversation");

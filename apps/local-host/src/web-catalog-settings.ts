@@ -207,7 +207,7 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
 
 // Only these page bodies need neither the project list nor the project they were opened from.
 const PROJECT_INDEPENDENT_EMBEDS: ReadonlySet<PlatformSettingsPage> = new Set([
-  "models", "subscription", "appearance", "sync", "notifications", "proactive", "prompts", "kit",
+  "models", "subscription", "appearance", "sync", "notifications", "prompts", "kit",
 ]);
 
 /** The settings and capability pages: one GET route, the page the address names, with the facts of the project it was opened from. */

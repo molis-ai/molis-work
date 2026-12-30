@@ -147,6 +147,8 @@
     },
     "schedule.when.on-change": "On change",
     "schedule.when.watches": "Runs whenever “{title}” changes",
+    "schedule.when.on-open": "After you open the project",
+    "schedule.when.on-open-detail": "Runs after you first open the project each day, and once more if something changed 4 hours later",
     "schedule.last.missed": "Missed",
     "schedule.hold.until": "Pause until {time}",
     "schedule.hold.release": "Resume",

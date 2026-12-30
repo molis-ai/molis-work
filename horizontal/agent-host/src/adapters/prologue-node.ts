@@ -597,7 +597,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     } });
 
   const adapter = new PrologueAgentAdapter({
-    runtime: { ...port, startAgentRun: input => effects.start(input, async () => {
+    runtime: { ...port, startAgentRun: input => effects.start(input, () => checks.starting(input.session_id, async () => {
       const started = await port.startAgentRun(input);
       // What the waits this round registers are checked against, look after look.
       const client = input.actions?.client ?? input.action_gateway?.client;
@@ -607,7 +607,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
           return actionToolRefs(attempt?.frozen.action_tools ?? []);
         }) }, started.run);
       return started;
-    }) },
+    })) },
     modelConfiguration: options.modelConfiguration,
     ...(options.memoryUsage ? { memoryUsage: options.memoryUsage } : {}),
     ...(options.observeRun ? { observeRun: options.observeRun } : {}),

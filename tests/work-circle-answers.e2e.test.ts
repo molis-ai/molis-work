@@ -48,7 +48,7 @@ test("121-2 a digit answers the question that has the focus, once; a refused ans
         return Response.json({ role, output: {} });
       }
       const answer = await real(input, init);
-      return /\\/api\\/attention\\?/.test(url) ? answer.json().then(body => Response.json({ ...body, line: { ...body.line, events: [...body.line?.events ?? [], ...events], issues: body.line?.issues ?? [] }, tasks: { tasks, issues } })) : answer;
+      return /\\/api\\/attention(\\?|$)/.test(url) ? answer.json().then(body => Response.json({ ...body, line: { ...body.line, events: [...body.line?.events ?? [], ...events], issues: body.line?.issues ?? [] }, tasks: { tasks, issues } })) : answer;
     };
   })()`);
   await refresh();

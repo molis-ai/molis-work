@@ -378,7 +378,9 @@ function memoryActionBindings(input: {
     bindActionHandler(memoryActions.remove, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), { ...params, action: "remove" }); }),
     bindActionHandler(memoryActions.erase, async (params, context) => { const call = forCall(context); await context.beforeEffect();
-      return call.change(caller(context), { ...params, action: "erase" }); }),
+      const erased = await call.change(caller(context), { ...params, action: "erase" });
+      if (erased.also_forgotten) removeAfter(erased.also_forgotten.until);
+      return erased; }),
     bindActionHandler(memoryActions.forget, async (params, context) => { const call = forCall(context); await context.beforeEffect();
       const forgetting = await call.forget(caller(context), params.memory_ids);
       removeAfter(forgetting.until);

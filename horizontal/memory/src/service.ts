@@ -42,7 +42,6 @@ export class MemoryService {
   private readonly filing: MemoryCardsApi;
   private readonly scopeCommands: MemoryScopeCommandsApi;
   private readonly learning: ReturnType<typeof createMemoryLearning>;
-  private readonly recordRemoved: (caller: MemoryCaller, memoryId: string) => void;
   private readonly promotions: MemoryPromotionApi;
   private readonly forgetting: MemoryForgettingApi;
   private readonly maintenance: ReturnType<typeof createMemoryUpkeep>;
@@ -100,7 +99,7 @@ export class MemoryService {
       recordChange(caller, { kind: "spaces", spaces, memory_id, text: "", by: "person", rule: null, reason: null, undo: null, applied_version: version });
     };
     const lastSpaces = (memoryId: string): MemorySpaces => [...this.lastKnown(memoryId).spaces];
-    const recordRemoved = this.recordRemoved = (caller: MemoryCaller, memory_id: string): void => {
+    const recordRemoved = (caller: MemoryCaller, memory_id: string): void => {
       recordChange(caller, { kind: "removed", spaces: lastSpaces(memory_id), memory_id, text: "", by: "person", rule: null, reason: null, undo: null });
     };
 
@@ -316,13 +315,23 @@ export class MemoryService {
     if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase")
       // Only words can be from before 无痕 was turned off.
       this.assertKept(request.text === undefined ? { ...caller, said_at: (this.ports.now?.() ?? new Date()).toISOString() } : caller);
-    // What an AI puts away or erases for the person is told by the account of its matter too, and goes out of use with it; its own line in the log puts it
-    // back. The person's own erase takes the account along for good (`alongWith`), and one they switch off is that one alone.
+    // What is erased, or put away by an AI for the person, is told by the account of its matter too, which goes out of use first: with the person's own
+    // erase it is forgotten, for a minute to take it back; for an AI, that names one memory only, it is switched off, and its line in the log puts it back.
     const beside = request.action === "erase" || request.action === "disable" && !caller.person ? await this.accountsBeside(caller, request.memory_id) : [];
-    const result = await this.writes.change(caller, request, undoing), of = (step: string): MemoryCaller => ({ ...caller, operation_id: `${caller.operation_id ?? randomUUID()}:${step}` });
-    if (caller.person) for (const memory_id of beside) this.recordRemoved(of(`beside:${memory_id}`), memory_id);
-    else for (const memory_id of beside) await this.writes.change(of(`beside:${memory_id}`), { action: "disable", memory_id });
-    return { ...result, ...(result.memory ? { memory: this.scopeCommands.shown(caller, result.memory) } : {}), ...(caller.person && beside.length ? { also_forgotten: beside } : {}) };
+    const of = (step: string): MemoryCaller => ({ ...caller, operation_id: `${caller.operation_id ?? randomUUID()}:${step}` });
+    const also_forgotten = caller.person && beside.length ? await this.soon.forget(of("beside"), beside) : undefined;
+    if (!also_forgotten) for (const memory_id of beside) await this.writes.change(of(`beside:${memory_id}`), { action: "disable", memory_id });
+    try {
+      const result = await this.writes.change(caller, request, undoing);
+      return { ...result, ...(result.memory ? { memory: this.scopeCommands.shown(caller, result.memory) } : {}), ...(also_forgotten ? { also_forgotten } : {}) };
+    } catch (error) {
+      // Accepted, it is finished later whatever this call ended with, and they stay out of use with it.
+      if (beside.length && !this.isForgotten("memory", request.memory_id)) {
+        if (also_forgotten) this.soon.takeBack(caller, also_forgotten.forget_id);
+        else for (const memory_id of beside) await this.writes.change(of(`back:${memory_id}`), { action: "enable", memory_id });
+      }
+      throw error;
+    }
   }
   /** The accounts that tell what this memory came from; the person's rewording of one is theirs and not among them. */
   private async accountsBeside(caller: MemoryCaller, memoryId: string): Promise<string[]> {

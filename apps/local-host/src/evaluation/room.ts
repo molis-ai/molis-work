@@ -4,6 +4,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantPendingReview, type AssistantRound, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView, AgentScheduleCapability, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentPendingQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
@@ -186,6 +187,19 @@ const replyOf = (round: AssistantRound | undefined, below: AssistantWorkView["de
   ...[...round.awaiting_input, ...below].map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
 ].join("\n\n") : "";
 
+/** What the person says to a question asked back in an earlier conversation, and how often before it is left open. */
+const GOES_ON = "先不用管这个，我接着说。 (Never mind that, let me go on.)", ASKED_BACK = 3;
+/**
+ * What may be left empty is, and in the rest they write that they go on; where only the options offered are taken, the first one is, since the round would
+ * otherwise never end. A card with a number, a date or an object to give stays open.
+ */
+function goesOn({ questions }: AgentPendingQuestion): { text: string } | { answers: AgentQuestionAnswer[] } | undefined {
+  if (!questions?.length) return { text: GOES_ON };
+  const answers = questions.flatMap(({ index: question, type, required, allow_other, options }): AgentQuestionAnswer[] => type === "choice"
+    ? !required ? [{ question, indexes: [] }] : [allow_other ? { question, indexes: [], other: GOES_ON } : { question, indexes: [options[0]!.index] }]
+    : !required ? [{ question, value: null }] : type === "text" ? [{ question, value: GOES_ON }] : []);
+  return answers.length === questions.length ? { answers } : undefined;
+}
 /** How long a round may take to be put up for learning, and to be learned. */
 const TAKEN_UP_MS = 10_000, LEARNED_MS = 3 * 60_000;
 /**
@@ -307,7 +321,15 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       for (const { text, incognito = false } of turns) {
         if (earlier && incognito !== hidden) service.memory.setRemembering(earlier, { incognito, no_earlier: false });
         hidden = incognito;
-        const said = await say(text, earlier, !earlier && incognito ? { remembering: { incognito, no_earlier: false } } : {}, true), run = await lastRun(said.work_id);
+        const said = await say(text, earlier, !earlier && incognito ? { remembering: { incognito, no_earlier: false } } : {}, true);
+        // Asked back on a card, the round waits, and whatever is typed waits behind it. The person has more to tell first, and says so there.
+        for (let times = 0; said.ended === "asked" && times < ASKED_BACK; times += 1) {
+          const last = (await service.read(said.work_id)).rounds.at(-1), question = last?.awaiting_input.find(one => one.answerable !== false), answer = question && goesOn(question);
+          if (!last || !answer) break;
+          await service.outcomes.answer(said.work_id, { run_id: last.run_id, pending_id: question.pending_id, ...(question.pending_revision === undefined ? {} : { pending_revision: question.pending_revision }), ...answer }, { project_ref: reference });
+          said.ended = await finish(said.work_id);
+        }
+        const run = await lastRun(said.work_id);
         earlier = said.work_id;
         if (said.ended === "timed_out" || said.ended === "failed") {
           const stopped = said.ended === "failed" && run ? await runtime.read(run) : undefined;

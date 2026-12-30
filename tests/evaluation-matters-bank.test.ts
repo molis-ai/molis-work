@@ -31,11 +31,13 @@ test("116-4: every question has its conversation, and is asked in words that do 
 });
 
 test("116-4: the earlier conversation is really had and learned from, what was said in incognito is not, and the question starts a conversation of its own", { timeout: 180_000 }, async t => {
+  // Asked back on a card first, as real models often do: what the person types next must not wait behind it unread.
+  const card = { name: "ask-user", input: { why: "先弄清楚", questions: [{ id: "where", type: "choice", prompt: "在哪儿？", options: [{ label: "室内" }, { label: "露天" }] }, { id: "when", type: "text", prompt: "什么时候？" }] } };
   const HISS = "以后音箱都放在话筒前面", SECRET = "是冰箱插在同一个插座上", QUESTION = "明天露天场，音箱怎么摆？一句话。", asked: string[] = [], learned: string[][] = [];
   const { base } = await scriptedModelServer(t, body => {
     const last = (body.messages as { content: unknown }[]).at(-1)!.content, prompt = typeof last === "string" ? last : (last as { text?: string }[]).map(block => block.text ?? "").join("\n");
     const material = extractFencedMaterials(prompt)?.data as { sources?: { id: string; text: string }[]; destinations?: { replacement?: string; slots: Record<string, string> }[] } | undefined;
-    if (!material?.sources || !material.destinations) { asked.push(JSON.stringify(body.messages)); return "好的。"; }
+    if (!material?.sources || !material.destinations) { asked.push(JSON.stringify(body.messages)); return asked.length === 1 ? card : "好的。"; }
     learned.push(material.sources.map(source => source.text));
     const source = material.sources.find(one => one.text === HISS), slot = material.destinations.find(one => !one.replacement)!.slots.convention;
     return JSON.stringify({ drafts: source ? [{ slot_id: slot, text: "音箱放在话筒前面", suggested_basis: "explicit", evidence: [{ source_id: source.id, quote: HISS }] }] : [] });

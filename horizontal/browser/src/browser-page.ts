@@ -9,12 +9,8 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { BrowserHost } from "./browser-host.js";
 import { CdpError, type CdpParams } from "./cdp.js";
 import { browserErrors } from "./errors.js";
-import {
-  adoptPopup, applyViewport, callOffDrag, clampViewport, DEFAULT_VIEWPORT, dispatchPageInput, emitPageState,
-  handleTargetGone, originOf, OUTSIDE, pageSnapshot, refreshScreencast, removeGivenFiles, startPage, topLayer,
-  type BrowserListener, type Layer, type LoadProblem, type PageControl, type PageState,
-} from "./page-cdp.js";
-import { pictureOf, webAddress, WHAT_IS_IN_HAND } from "./page-drag.js";
+import { adoptPopup, applyViewport, callOffDrag, clampViewport, DEFAULT_VIEWPORT, dispatchPageInput, dragAcross, emitPageState, handleTargetGone, originOf, OUTSIDE, pageSnapshot, refreshScreencast, removeGivenFiles, startPage, topLayer, type BrowserListener, type Layer, type LoadProblem, type PageControl, type PageState,  } from "./page-cdp.js";
+import { pictureOf, webAddress, WHAT_IS_IN_HAND, type Point } from "./page-drag.js";
 
 export { shortcutCommands, type BrowserListener } from "./page-cdp.js";
 
@@ -33,6 +29,7 @@ export interface BrowserPage {
   readonly sourceKnown: boolean;
   readonly pixelRatio: number;
   readonly takeoverCount: number;
+  readonly scrollCount: number;
   owns(targetId: string): boolean;
   adopting(targetId: string): boolean;
   snapshot(): BrowserPageState;
@@ -68,6 +65,10 @@ export interface BrowserPage {
   capture(assertCurrent?: () => void): Promise<BrowserPageCapture>;
   evaluate(expression: string, assertCurrent?: () => void): Promise<unknown>;
   session(assertCurrent?: () => void): Promise<BrowserPageSession>;
+  /** A round's drag over this page. `send` and `assertCurrent` are the round's own. */
+  drag(from: Point, to: Point, send: (method: string, params: CdpParams) => Promise<unknown>, assertCurrent: () => void): Promise<void>;
+  /** A round scrolled it. The person's own scrolling is counted as it comes in. */
+  scrolled(): void;
   setControl(control: PageControl): void;
   emit(): void;
 }
@@ -240,7 +241,7 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     projectId, host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT, appliedViewport: DEFAULT_VIEWPORT,
     url: "", title: "", loading: false, canGoBack: false, canGoForward: false, status: "stopped",
     problem: null, dialog: null, fileChooser: null, downloads: new Map(),
-    control: { mode: "person", work_id: null, activity: null }, takeovers: 0,
+    control: { mode: "person", work_id: null, activity: null }, takeovers: 0, scrolls: 0,
     screencasting: null, screencastTurn: Promise.resolve(), emitQueued: false, unsubscribe: [],
     connection: null, resumeUrl: "", navigation: 0, knownSource: true,
     pendingSessions: new Set(), pendingTargets: new Set(), given: new Map(), pressed: OUTSIDE, press: null, drag: null, picture: null,
@@ -257,6 +258,7 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     get sourceKnown() { return state.knownSource; },
     get pixelRatio() { return state.appliedViewport.dpr; },
     get takeoverCount() { return state.takeovers; },
+    get scrollCount() { return state.scrolls; },
     owns: targetId => state.stack.some(layer => layer.targetId === targetId),
     adopting: targetId => state.pendingTargets.has(targetId),
     snapshot: () => pageSnapshot(state),
@@ -345,6 +347,8 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     capture: assertCurrent => capturePage(state, assertCurrent),
     evaluate: (expression, assertCurrent) => evaluatePage(state, expression, assertCurrent),
     session: assertCurrent => createPageSession(state, assertCurrent),
+    drag: (from, to, send, assertCurrent) => dragAcross(state, from, to, send, assertCurrent),
+    scrolled() { state.scrolls += 1; },
     setControl(control) {
       if (control.mode === "taken-over" && state.control.mode !== "taken-over") state.takeovers += 1;
       state.control = control; emitPageState(state);

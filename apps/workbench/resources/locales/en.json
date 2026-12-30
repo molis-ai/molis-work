@@ -16559,6 +16559,11 @@
     "workbench.browser.step.blank-page": "blank page",
     "workbench.browser.step.click-label": "Click “{label}” on {origin}",
     "workbench.browser.step.click-point": "Click ({x}, {y}) on {origin}",
+    "workbench.browser.step.hover-label": "Move the pointer to “{label}” on {origin}",
+    "workbench.browser.step.hover-point": "Move the pointer to ({x}, {y}) on {origin}",
+    "workbench.browser.step.drag-label": "Drag “{label}” on {origin}",
+    "workbench.browser.step.drag-point": "Drag from ({x}, {y}) on {origin}",
+    "workbench.browser.step.scroll": "Scroll the page on {origin}",
     "workbench.browser.step.press": "Press {label} on {origin}",
     "workbench.browser.step.type-field": {
       "plural_arg": "count",

@@ -44,6 +44,8 @@ export interface PageState {
   readonly downloads: Map<string, BrowserDownload>;
   control: PageControl;
   takeovers: number;
+  /** How often the page was scrolled, by the person or by a round: a place read off it before is another place now. */
+  scrolls: number;
   screencasting: string | null;
   screencastTurn: Promise<void>;
   emitQueued: boolean;
@@ -57,8 +59,8 @@ export interface PageState {
   readonly pendingTargets: Set<string>;
   /** Where the person last pressed. */
   pressed: Point;
-  /** The person's button is down on this session's page: a drag it begins is given to the Host. */
-  press: (Point & { readonly sessionId: string }) | null;
+  /** The button is down on this session's page: a drag it begins is given to the Host. `round`: an AI's round holds it, and nobody is told what was lifted. */
+  press: (Point & { readonly sessionId: string; readonly round?: true }) | null;
   drag: PageDrag | null;
   picture: { readonly key: string; readonly places: readonly string[]; readonly sessionId: string } | null;
   /** Files handed to a page through its chooser, by the session that took them: it may read them for as long as it is open. */
@@ -410,13 +412,14 @@ function dragBegan(page: PageState, data: CdpParams, sessionId: string): void {
   // The button is up already, or another page has come over this one: nobody carries it.
   if (!held) { void dragStep(page, drag, "dragCancel", drag.from).catch(() => undefined); return; }
   page.drag = drag;
+  if (press.round) return;
   const { pictures, ...what } = liftedFrom(data, { url: page.url, title: page.title });
   page.picture = pictures ? { key: randomUUID(), places: pictures, sessionId } : null;
   if (what.text || what.link) for (const listener of page.listeners.keys()) listener.lifted?.({ ...what, ...(page.picture ? { picture: page.picture.key } : {}) });
 }
 
 /** A step of the pointer while the page's own drag is held. True when it was that drag's, and the page is to hear nothing else of it. */
-async function dragInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" }>): Promise<boolean> {
+async function dragInput(page: PageState, message: Point & { readonly event: Extract<BrowserClientMessage, { type: "mouse" }>["event"] }): Promise<boolean> {
   const { drag } = page;
   if (!drag || message.event === "down" || message.event === "wheel") return false;
   const within = await drag.within;
@@ -431,6 +434,33 @@ async function dragInput(page: PageState, message: Extract<BrowserClientMessage,
   }
   if (inside && drag.over) { await dragStep(page, drag, "dragOver", message); await dragStep(page, drag, "drop", message); }
   return false;
+}
+
+const DRAG_STEPS = 12;
+/**
+ * A drag a round makes, from the press to letting go, on the same way as the person's: what the page lifts is carried over it and dropped at
+ * the end, and a slider or a card that only follows the pointer hears the pointer. `send` carries the round's own fences and `assertCurrent`
+ * is asked before the steps that go around it. Nothing stays held when it ends early, and a press the person made meanwhile is left alone.
+ */
+export async function dragAcross(page: PageState, from: Point, to: Point, send: (method: string, params: CdpParams) => Promise<unknown>, assertCurrent: () => void): Promise<void> {
+  await callOffDrag(page); assertCurrent();
+  const held = { ...from, sessionId: topLayer(page)!.sessionId, round: true as const };
+  const mouse = (type: "mouseMoved" | "mousePressed" | "mouseReleased", at: Point, buttons: 0 | 1) =>
+    send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: type === "mouseMoved" && !buttons ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 });
+  page.pressed = from; page.press = held;
+  try {
+    await send("Input.setInterceptDrags", { enabled: true });
+    await mouse("mouseMoved", from, 0);
+    await mouse("mousePressed", from, 1);
+    for (let step = 1; step <= DRAG_STEPS; step++) {
+      const at = { x: from.x + (to.x - from.x) * step / DRAG_STEPS, y: from.y + (to.y - from.y) * step / DRAG_STEPS };
+      if (!await dragInput(page, { ...at, event: "move" })) await mouse("mouseMoved", at, 1);
+      // Chrome says that a drag has begun after the step that began it, and a page may answer a step on its next frame.
+      await new Promise(resolve => setTimeout(resolve, 20)); assertCurrent();
+    }
+    await dragInput(page, { ...to, event: "up" });
+  } finally { if (page.press === held) await callOffDrag(page); }
+  await mouse("mouseReleased", to, 0);
 }
 
 export async function dispatchPageInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void> {
@@ -448,6 +478,7 @@ export async function dispatchPageInput(page: PageState, message: Extract<Browse
     try { if (await dragInput(page, message)) return; }
     catch (error) { inputFailure(error, "Input.dispatchDragEvent"); }
     finally { if (message.event === "up") await callOffDrag(page); }
+    if (message.event === "wheel") page.scrolls += 1;
     const type = { down: "mousePressed", up: "mouseReleased", move: "mouseMoved", wheel: "mouseWheel" }[message.event];
     await send("Input.dispatchMouseEvent", {
       type, x: message.x, y: message.y, button: message.button, buttons: message.buttons, clickCount: message.click_count,

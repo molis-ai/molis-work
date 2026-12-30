@@ -28,6 +28,8 @@ export class BrowserSurfaceRound {
   private idle: ReturnType<typeof setTimeout> | undefined;
   private readonly screens: string[] = [];
   private readonly inputs = new Set<Promise<void>>();
+  /** How often the page had been scrolled when this round last looked (`BrowserPage.scrollCount`). */
+  private seenScrolls = 0;
   private observation?: { id: string; text?: string; assertCurrent(): void };
 
   constructor(readonly page: BrowserPage, readonly context: HostSurfaceContext,
@@ -88,6 +90,13 @@ export class BrowserSurfaceRound {
     if (this.page.controlMode === "assistant") this.page.setControl({ mode: "person", work_id: null, activity: null });
   }
 
+  /** Called as a look begins, so that scrolling during it counts as after it. */
+  looking(): void { this.seenScrolls = this.page.scrollCount; }
+  /** A place given as coordinates is the one that was seen only while nothing has scrolled since. */
+  assertPlace(): void {
+    if (this.page.scrollCount !== this.seenScrolls) throw browserErrors.load_failed("Page scrolled since the last look", { key: "workbench.prologue.error.surface-changed" });
+  }
+
   beginObservation(assertCurrent: () => void) {
     assertCurrent();
     const observation: NonNullable<BrowserSurfaceRound["observation"]> = { id: OBSERVATION_ID_PREFIX + randomUUID(), assertCurrent };
@@ -122,11 +131,14 @@ export class BrowserSurfaceRound {
   }
   async drainInputs(): Promise<void> { await Promise.allSettled(this.inputs); }
 
+  /**
+   * Lets the page come to rest after a step it has already taken in full. A person who takes the page meanwhile, or a round that ends, only
+   * ends the wait: what was done stays done, and the next step asks again.
+   */
   async settle(): Promise<void> {
-    await new Promise(resolve => setTimeout(resolve, 250)); this.assertCurrent();
-    for (let waited = 0; this.page.snapshot().loading && waited < 10_000; waited += 200) {
-      await new Promise(resolve => setTimeout(resolve, 200)); this.assertCurrent();
-    }
+    const still = () => { try { this.assertCurrent(); return true; } catch { return false; } };
+    await new Promise(resolve => setTimeout(resolve, 250));
+    for (let waited = 0; still() && this.page.snapshot().loading && waited < 10_000; waited += 200) await new Promise(resolve => setTimeout(resolve, 200));
   }
 
   async release(): Promise<void> {

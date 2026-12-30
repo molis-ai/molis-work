@@ -1,0 +1,141 @@
+import "./fixtures/host-provisions.js";
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import test, { type TestContext } from "node:test";
+import type { HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { BrowserHost, createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
+import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
+import { browserTransport } from "./fixtures/surface-transport.js";
+
+// 115-4: a round scrolls, hovers and drags as well as it clicks, a place it read off the page is only good until the page scrolls, and a
+// step the page has taken in full stays done when the person takes over while the page is still settling.
+
+const CLICK = { what: "pointer", x: 12, y: 24, button: "left", clicks: 1 } as const;
+
+async function stand(t: TestContext) {
+  const f = await browserTransport(t);
+  f.respondWith(({ method, params }) => {
+    if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "frame" } } };
+    if (method === "Page.createIsolatedWorld") return { executionContextId: 12 };
+    if (method === "Page.getNavigationHistory") return { currentIndex: -1, entries: [] };
+    if (method === "Runtime.evaluate") return { result: { value: String(params.expression).includes("const selected")
+      ? JSON.stringify({ title: "Page", selection: false, text: "words" }) : "场次卡片" } };
+    if (method === "Runtime.callFunctionOn") return { result: { value: { path: "/", title: "Page", vw: 1024, vh: 720, sy: 0, max: 0, elements: [], text: ["words"] } } };
+    return undefined;
+  });
+  await f.page.ensure();
+  f.page.targetInfo({ targetId: (await f.page.session()).targetId, title: "Page", url: "https://site.example/" });
+  const lifted: unknown[] = [];
+  t.after(f.page.watch({ state: () => undefined, frame: () => undefined, lifted: what => { lifted.push(what); } }));
+  const surface = createBrowserSurfaceDriver(f.page); t.after(() => surface.close());
+  let current = true;
+  const round: HostSurfaceContext = { session_id: "round", beforeEffect() { round.assertCurrent(); }, assertCurrent() { if (!current) throw new Error("round ended"); } };
+  await observeSurface(surface, "dom", round);
+  const told = () => f.frames.filter(({ method }) => method.startsWith("Input.")).map(({ method, params }) =>
+    method === "Input.setInterceptDrags" ? `intercept:${params.enabled}` : `${params.type}@${Math.round(Number(params.x))},${Math.round(Number(params.y))}`);
+  return { ...f, surface, round, told, lifted, end() { current = false; } };
+}
+
+const scrolled = { code: "browser.load_failed", text_key: "workbench.prologue.error.surface-changed" };
+const wheel = { type: "mouse", event: "wheel", x: 5, y: 5, button: "none", buttons: 0, click_count: 0, modifiers: 0, delta_x: 0, delta_y: 80 } as const;
+
+test("a round scrolls and hovers where it says, and the page says what it is doing", { timeout: 20_000 }, async t => {
+  const f = await stand(t);
+  await performSurface(f.surface, { what: "scroll", x: 40, y: 50, dx: 0, dy: 300 }, f.round);
+  await performSurface(f.surface, { what: "scroll", x: 40, y: 50, dx: 0, dy: 300 }, f.round);
+  assert.deepEqual(f.told(), ["mouseWheel@40,50", "mouseWheel@40,50"], "a page is read on from one look");
+  assert.equal(f.frames.find(({ params }) => params.type === "mouseWheel")!.params.deltaY, 300);
+  await observeSurface(f.surface, "dom", f.round);
+  await performSurface(f.surface, { what: "hover", x: 60, y: 70 }, f.round);
+  assert.equal(f.told().at(-1), "mouseMoved@60,70");
+  assert.match(f.page.snapshot().control.activity!.summary, /场次卡片/u);
+});
+
+for (const who of ["the person", "the round"] as const) test(`after ${who} scrolls, a place read off the page before is refused until the round looks again`, { timeout: 20_000 }, async t => {
+  const f = await stand(t);
+  if (who === "the person") await f.page.input(wheel);
+  else await performSurface(f.surface, { what: "scroll", x: 5, y: 5, dx: 0, dy: 80 }, f.round);
+  const before = f.told().length;
+  await assert.rejects(performSurface(f.surface, CLICK, f.round), scrolled);
+  await assert.rejects(performSurface(f.surface, { what: "hover", x: 1, y: 1 }, f.round), scrolled);
+  await assert.rejects(performSurface(f.surface, { what: "drag", x: 1, y: 1, to_x: 9, to_y: 9 }, f.round), scrolled);
+  assert.equal(f.told().length, before, "nothing reached the page");
+  await observeSurface(f.surface, "dom", f.round);
+  await performSurface(f.surface, CLICK, f.round);
+  assert.deepEqual(f.told().slice(before), ["mouseMoved@12,24", "mousePressed@12,24", "mouseReleased@12,24"]);
+});
+
+test("a round's drag goes from press to letting go, carries what the page lifts, and tells nobody that the person lifted it", { timeout: 20_000 }, async t => {
+  const f = await stand(t);
+  const press = f.holdNext("Input.dispatchMouseEvent", frame => frame.params.type === "mousePressed");
+  const dragging = performSurface(f.surface, { what: "drag", x: 10, y: 10, to_x: 130, to_y: 10 }, f.round);
+  await press.reached;
+  await f.event("Input.dragIntercepted", { data: { items: [{ mimeType: "text/plain", data: "一张卡片" }], dragOperationsMask: 1 } });
+  press.release(); await dragging;
+  const told = f.told();
+  assert.deepEqual(told.slice(0, 5), ["intercept:true", "mouseMoved@10,10", "mousePressed@10,10", "dragEnter@20,10", "dragOver@20,10"]);
+  assert.deepEqual(told.slice(-5), ["dragOver@130,10", "drop@130,10", "dragCancel@10,10", "intercept:false", "mouseReleased@130,10"]);
+  assert.deepEqual(f.lifted, []);
+});
+
+test("a drag cut short lets go of the button and leaves the page nothing to carry", { timeout: 20_000 }, async t => {
+  const f = await stand(t);
+  const press = f.holdNext("Input.dispatchMouseEvent", frame => frame.params.type === "mousePressed");
+  const rejected = assert.rejects(performSurface(f.surface, { what: "drag", x: 10, y: 10, to_x: 130, to_y: 10 }, f.round), { text_key: "workbench.browser.error.check-result" });
+  await press.reached; f.end(); press.release(); await rejected;
+  assert.deepEqual(f.told(), ["intercept:true", "mouseMoved@10,10", "mousePressed@10,10", "intercept:false", "mouseReleased@-1,-1"]);
+});
+
+test("the person takes the page after a click has landed, while it is still loading: the click stays done and the next step is refused", { timeout: 20_000 }, async t => {
+  const f = await stand(t);
+  const release = f.holdNext("Input.dispatchMouseEvent", frame => frame.params.type === "mouseReleased");
+  const clicking = performSurface(f.surface, CLICK, f.round);
+  await release.reached;
+  await f.event("Page.frameStartedLoading", { frameId: (await f.page.session()).targetId });
+  release.release();
+  await new Promise(resolve => setImmediate(resolve));
+  f.page.setControl({ mode: "taken-over", work_id: "round", activity: null });
+  await clicking;
+  const before = f.told().length;
+  await assert.rejects(performSurface(f.surface, CLICK, f.round), { text_key: "workbench.side-panel-browser.while-hold-page-step-wont-run-after-hand" });
+  assert.equal(f.told().length, before);
+});
+
+const SITE = `<!doctype html><title>Gestures</title><style>body{margin:0;height:3000px}#card{position:absolute;left:40px;top:40px;width:100px;height:40px;background:#ccc}
+#zone{position:absolute;left:300px;top:20px;width:160px;height:90px;background:#eee}#track{position:absolute;left:40px;top:160px;width:300px;height:20px;background:#ddd}
+#knob{position:absolute;left:0;top:0;width:20px;height:20px;background:#333}#menu{position:absolute;left:40px;top:240px;width:120px;height:30px}#more{display:none}#menu:hover #more{display:block}</style>
+<div id="card" draggable="true">card</div><div id="zone">zone</div><div id="track"><div id="knob"></div></div><div id="menu">menu<span id="more">more</span></div>
+<script>window.log=[];const $=id=>document.getElementById(id);$("card").ondragstart=e=>e.dataTransfer.setData("text/plain","card");$("zone").ondragover=e=>e.preventDefault();
+$("zone").ondrop=e=>{e.preventDefault();log.push("drop:"+e.dataTransfer.getData("text/plain"))};$("card").ondragend=()=>log.push("end");
+$("knob").onpointerdown=e=>{e.preventDefault();$("knob").setPointerCapture(e.pointerId);$("knob").onpointermove=m=>$("knob").style.left=Math.round(m.clientX-50)+"px";$("knob").onpointerup=()=>{$("knob").onpointermove=null;log.push("knob:"+$("knob").style.left)}};</script>`;
+
+test("in a real Chrome a round drops a card, pulls a slider, opens a hover menu and scrolls, and the page takes input afterwards", { timeout: 90_000 }, async t => {
+  const chrome = locateTestChrome(); assert.ok(chrome, "a dedicated test browser is required");
+  const home = await mkdtemp(join(tmpdir(), "browser-gestures-"));
+  const site = createServer((_request, response) => { response.setHeader("content-type", "text/html"); response.end(SITE); });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  const browsers = new BrowserHost({ homeDirectory: home, locate: () => ({ path: chrome, name: basename(chrome) }) });
+  t.after(async () => { await browsers.close(); site.close(); await rm(home, { recursive: true, force: true, maxRetries: 3 }); });
+  const page = browsers.page("gestures");
+  t.after(page.attach({ state: () => undefined, frame: () => undefined }, { width: 800, height: 600, dpr: 1 }));
+  await page.navigate(`http://127.0.0.1:${(site.address() as AddressInfo).port}/`);
+  const driver = createBrowserSurfaceDriver(page), round = surfaceContext("round"); t.after(() => driver.close());
+  const read = (expression: string) => page.evaluate(expression);
+  for (let waited = 0; await read("!!window.log && document.readyState") !== "complete" && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 50));
+
+  await observeSurface(driver, "dom", round);
+  await performSurface(driver, { what: "drag", x: 80, y: 60, to_x: 380, to_y: 60 }, round);
+  assert.equal(await read("log.join()"), "drop:card,end");
+  await performSurface(driver, { what: "drag", x: 50, y: 170, to_x: 250, to_y: 170 }, round);
+  assert.equal(await read("log.at(-1)"), "knob:200px");
+  await performSurface(driver, { what: "hover", x: 80, y: 250 }, round);
+  assert.equal(await read("getComputedStyle(document.getElementById('more')).display"), "block");
+  await performSurface(driver, { what: "scroll", x: 400, y: 300, dx: 0, dy: 500 }, round);
+  assert.equal(await read("scrollY"), 500);
+  await assert.rejects(performSurface(driver, { what: "hover", x: 80, y: 250 }, round), scrolled);
+});

@@ -65,7 +65,7 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       return page.snapshot().origin || "about:blank";
     },
     async observe(kind, context, expected) {
-      const round = await forExpected(context, expected), bytes = await observeBrowserSurface(round, kind, expected); requireSynchronous(expected.assertCurrent()); round.assertCurrent(); return bytes;
+      const round = await forExpected(context, expected); round.looking(); const bytes = await observeBrowserSurface(round, kind, expected); requireSynchronous(expected.assertCurrent()); round.assertCurrent(); return bytes;
     },
     holdsObservationText: id => id.startsWith(OBSERVATION_ID_PREFIX),
     async readObservationText(id, offset, length, context) {

@@ -5,6 +5,8 @@ import type { EffectClass } from "../platform/permissions.js";
 import type { MemorySpaces } from "./memory.js";
 import type { ReviewReference } from "../platform/placement-review-types.js";
 import type { AgentReviewDocument, AgentReviewDecisions, AgentReviewRemember, AgentCommandReviewDocument, AgentToolOperationReviewDocument } from "./agent-host-reviews.js";
+import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentView } from "./agent-host-ports.js";
+import type { AgentPendingQuestion } from "./agent-interaction.js";
 import type { AgentConversationBoardFrame, AgentRunListTail, AgentTurnView, AgentRunRef } from "./agent-host.js";
 import type { AssistantRound, AssistantWorkView, AssistantExecutorChoice, AssistantSendResult, AssistantWork } from "./assistant.js";
 
@@ -310,36 +312,75 @@ export interface AssistantSubtaskBinding {
   run: AgentRunRef;
 }
 
-export type AssistantSubtaskAnswer = Omit<import("./agent-interaction.js").AgentAnswerControl, "kind"> & {
-  request_id: string; subtask: AssistantSubtaskBinding; pending_revision: number;
-};
-export interface AssistantSubtaskResumeAnswer {
-  request_id: string; subtask: AssistantSubtaskBinding; pending_id: string; queued_input_id: string;
+/**
+ * A sub-task of a conversation, as the page names it: a part it handed out, by the work the part is, or, with `helper`, one that a round of it sent
+ * off and that lives with that round. Everything the person does to either goes one way (`works/:work_id/subtasks/:task`).
+ */
+export interface AssistantSubtaskRef { readonly work_id: string; readonly helper?: { readonly parent_run_id: string; readonly child_id: string } }
+
+/** The path segment that names which one it is under its `work_id`. */
+export const subtaskSegment = ({ helper }: AssistantSubtaskRef): string => helper ? JSON.stringify([helper.parent_run_id, helper.child_id]) : "part";
+export function subtaskOfSegment(work_id: string, segment: string): AssistantSubtaskRef | undefined {
+  if (segment === "part") return { work_id };
+  try {
+    const [parent_run_id, child_id, ...more] = JSON.parse(segment) as unknown[];
+    return typeof parent_run_id === "string" && parent_run_id && typeof child_id === "string" && child_id && !more.length ? { work_id, helper: { parent_run_id, child_id } } : undefined;
+  } catch { return undefined; }
 }
 
+/** What the person does to a sub-task: what the platform knows of any, and taking a part back. `child_run` is the round they had in front of them. */
+export interface AssistantSubtaskCommand {
+  command: AgentSubagentCommand | { kind: "take-back"; request_id: string; child_run: AgentRunRef };
+  /** For a part: the assignment they had in front of them. It is checked again before anything is done. */
+  part?: AssistantSubtaskBinding;
+  /** The draft kept with a part that these words were. */
+  draft_revision?: number;
+}
+
+/** A decision on what a sub-task asks, for exactly that round of it. */
+export interface AssistantSubtaskReview {
+  child_run: AgentRunRef;
+  part?: AssistantSubtaskBinding;
+  review_id: string;
+  version: string;
+  decision: "approve" | "reject";
+  note?: string;
+  remember?: AgentReviewRemember;
+  folder?: string;
+}
+
+/** A sub-task as the person opens it. */
+export interface AssistantSubtaskView {
+  work_id: string;
+  project_id: string;
+  /** What was said and asked in it, and how it stands, as the platform shows any sub-task (`createAgentSubtaskSource`). What it was given comes first among the messages; `task` is what counts as done. */
+  conversation: Pick<AgentSubagentConversation, "messages" | "phase"> & { questions: Array<AgentPendingQuestion & { /** What the person fills in is kept with the conversation (`works/:work_id/question-draft`). */ shared_draft?: true }> } & Partial<Pick<AgentSubagentConversation, "queued_answer" | "input_unavailable" | "extend_budget_available">>
+    & { child: Pick<AgentSubagentView, "role_id" | "role_name"> & Partial<Pick<AgentSubagentView, "child_run" | "task" | "queued" | "queue_unconfirmed" | "budget">> };
+  /** Why it did not finish, or what it waits for before it begins. */
+  note?: string;
+  /** Whose it is; `work_id`: that is a part itself, and can be opened as one. */
+  parent: { title: string; work_id?: string };
+  children?: { work_id: string; title: string }[];
+  /** What it did, step by step. */
+  process: AssistantActivity[];
+  /** What it waits for the person's yes to. */
+  reviews: AssistantPendingReview[];
+  /** Only of a part. */
+  part?: {
+    /** The assignment as it stands, sent back with whatever the person does; absent before its first round. */
+    binding?: AssistantSubtaskBinding;
+    /** The conversation it is, for its permissions. */
+    work: AssistantWork;
+    /** It ended for the person: put away, or taken back. */
+    closed?: true;
+    /** What was read of it and what it is at now did not agree, or its assignment could not be confirmed: nothing typed for it is offered until they do. */
+    unconfirmed?: true;
+    /** It can be stopped or taken back now, though nothing more can be said to it. */
+    stoppable?: true; returnable?: true;
+    /** Where that plugin shows it. */
+    opens?: { open: { surface: string; id: string }; title: string; plugin: string };
+  };
+}
 
 /** Stored in the existing request owner; the original Send result remains its current branch. */
 export type AssistantRequestResult = AssistantSendResult | { outcome: "stopped" | "taken-back"; work: AssistantWork; run_id: string };
-export interface AssistantTakeBack { request_id: string; subtask: AssistantSubtaskBinding }
-
-
-/** A decision on the original Work review, bound to its exact child execution. */
-export interface AssistantSubtaskReview {
-  subtask: AssistantSubtaskBinding;
-  review_id: string;
-  version: string;
-  decision: "approve" | "reject";
-  note?: string;
-  remember?: AgentReviewRemember;
-}
-
-/** A decision on one SDK child's original review; no Session-wide approval. */
-export interface AssistantSdkSubtaskReview {
-  child_run: AgentRunRef;
-  review_id: string;
-  version: string;
-  decision: "approve" | "reject";
-  note?: string;
-  remember?: AgentReviewRemember;
-  lifespan?: "permanent" | "once";
-}

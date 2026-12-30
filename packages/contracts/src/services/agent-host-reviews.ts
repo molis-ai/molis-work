@@ -109,6 +109,8 @@ export type AgentToolReviewField = {
   subject?: true;
   /** `value` is a text of this title that can be long: shown by the title and how it begins, and opened in full. */
   opens?: string;
+  /** `value` is only the title of a text this card does not keep: its owner is asked what it says as the person opens it here. Which one, for the conversation that asks. */
+  reads?: string;
 } & ({ value: string; value_text?: AgentReviewWords } | { value?: never; value_text: AgentReviewWords });
 
 export interface AgentToolOperationReviewDocument {

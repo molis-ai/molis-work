@@ -1,3 +1,4 @@
+import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -63,7 +64,6 @@ interface LanguageAsset { readonly href: string; readonly body: string; readonly
 const built = new Map<UiLanguageTag, LanguageAsset>();
 let client: string | undefined;
 
-const languageScriptJson = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
 const KEY_FRAGMENT = /[a-z0-9]{3,}/gu;
 // These are outside stable keys, exclude the separator, and need no JSON escaping.
 const KEY_FRAGMENT_MARKERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!#$%&()*+,/:;=>?@^{}~";
@@ -76,7 +76,7 @@ function sharedStringIndices(messages: UiLocalePack["messages"]): Map<string, nu
   const indices = new Map<string, number>();
   for (const [value, count] of counts) {
     if (count < 2) continue;
-    const bytes = Buffer.byteLength(languageScriptJson(value), "utf8");
+    const bytes = Buffer.byteLength(jsonForScriptText(value), "utf8");
     const index = indices.size;
     // Charge a separator even for the first table entry.
     if ((count - 1) * bytes > 1 + count * String(index).length) indices.set(value, index);
@@ -112,7 +112,7 @@ function languagePackScript(pack: UiLocalePack): string {
   const rows = Array.from(groups, ([prefix, { suffixes, values }]) => [prefix, suffixes.join("|"), values] as const);
   const markers = keyFragmentMarkers(rows.map(([, suffixes]) => suffixes));
   const fragments = Object.fromEntries(Array.from(markers, ([fragment, marker]) => [marker, fragment]));
-  const payload = languageScriptJson({
+  const payload = jsonForScriptText({
     catalog: WORKBENCH_LANGUAGES, pack: metadata, strings: [...shared.keys()], fragments,
     groups: rows.map(([prefix, suffixes, values]) => [prefix, suffixes.replace(KEY_FRAGMENT, fragment => markers.get(fragment) ?? fragment), values]),
   });
@@ -143,7 +143,7 @@ export function renderLanguageHead(htmlLang: string): string {
 export interface InlinePageText { readonly slot: string; readonly producer: string; readonly packs: readonly UiLocalePack[] }
 
 export function renderInlinePageText(pages: readonly InlinePageText[]): string {
-  return pages.length ? '<script type="application/json" data-ui-page-text>' + JSON.stringify(pages).replaceAll("<", "\\u003c") + '</script>' : "";
+  return pages.length ? '<script type="application/json" data-ui-page-text>' + jsonForScriptText(pages) + '</script>' : "";
 }
 
 /** Only the exact version named by the document can be served; there is no route for an arbitrary owner, language or disk path. */

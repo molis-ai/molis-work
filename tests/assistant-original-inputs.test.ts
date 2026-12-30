@@ -310,7 +310,7 @@ test("a sub-task with no file tools is not said to share the folder, and goes on
   const first = JSON.stringify(model.requests[0]), says = (id: string) => first.includes(JSON.stringify(RUN_PROMPTS.find(prompt => prompt.prompt_id === id)!.body).slice(1, -1));
   assert.deepEqual([says("children.shared"), says("children.no-folder")], [false, true]);
   await home.web.post(folders, { change: "set_default", input: { workspace_path: root, expected_revision: before.revision } });
-  const went = await home.web.post<{ state: string }>(`${path}/sdk-subtasks/${child.parent_run.run_id}/${child.subagent_id}`, { kind: "continue", child_run: child.child_run, request_id: randomUUID(), text: "Shorter" });
+  const went = await home.web.post<{ state: string }>(`${path}/subtasks/${encodeURIComponent(JSON.stringify([child.parent_run.run_id, child.subagent_id]))}`, { command: { kind: "continue", child_run: child.child_run, request_id: randomUUID(), text: "Shorter" } });
   assert.notEqual(went.state, "not-applied", JSON.stringify(went));
 });
 

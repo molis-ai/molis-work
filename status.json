@@ -1,11 +1,11 @@
 {
   "revision": "f51524b80bbb6280d7b4273f971e0fc853235375",
-  "generatedAt": "2026-12-30T19:58:21Z",
+  "generatedAt": "2026-12-30T20:16:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 4,
-    "ready": 4,
+    "active": 7,
+    "next": 5,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -16,20 +16,21 @@
       "115-12",
       "116-4",
       "117-5",
+      "118-6",
       "122-4",
       "115-5"
     ],
     "next": [
       "116-5",
       "117-6",
+      "118-7",
       "120-4",
       "115-7"
     ],
     "ready": [
       "57",
       "114-3",
-      "114-4",
-      "118-6"
+      "114-4"
     ],
     "design": [],
     "check": [],
@@ -6886,8 +6887,8 @@
       "batch": "116",
       "title": "空闲整理、按需查原话与反馈",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -7143,15 +7144,19 @@
       "batch": "118",
       "title": "连续两期场景实操和新一期接续",
       "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4757"
+      ],
+      "openPrs": [
+        "4757"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4757 lane/118-6-two-issues",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8840,7 +8845,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 118-6",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -10170,10 +10175,6 @@
       "title": "修复个人云同步无法读取 Billing 字符串额度的问题（P0-02A）"
     },
     {
-      "number": 4745,
-      "title": "清理无用测试、死代码、过期脚本与冗余依赖"
-    },
-    {
       "number": 4746,
       "title": "工作流：没存上的改动留在页面上并说清，没存上之前不运行"
     },
@@ -10200,6 +10201,14 @@
     {
       "number": 4753,
       "title": "修好 main 上必红的 K-1：测试登记处带上平台自己的说明"
+    },
+    {
+      "number": 4755,
+      "title": "fix: 2026-12-29 日评全量修复（安全边界、团队权限、记忆/事项/首页/插件与文档规范收口）"
+    },
+    {
+      "number": 4756,
+      "title": "Coding 干活时少停顿，长对话不再越跑越占内存"
     }
   ]
 }

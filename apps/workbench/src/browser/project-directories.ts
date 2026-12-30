@@ -1,8 +1,5 @@
 import type { ProjectDirectories, ProjectDirectory, ProjectDirectoryPage } from "@molis-ai/molis-work-contracts/modules/projects";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import type { WriteCheckersHost } from "./write-checkers.js";
-
-declare const molisWorkWriteCheckers: ((host: WriteCheckersHost) => void) | undefined;
 
 /** `page` is the route's drawing half, one shape with the Host (`ProjectDirectoryPage`). */
 type Answer = ProjectDirectories & { page: ProjectDirectoryPage & { tool_brought_ids?: readonly string[] } };
@@ -167,8 +164,6 @@ export function bindProjectDirectories(root: HTMLElement): void {
   const reading = part<HTMLInputElement>("[data-directories-read-instructions]"), readingNote = part("[data-instructions-note]");
   const clone = (name: string) => (part<HTMLTemplateElement>(`template[data-pd=${name}]`).content.firstElementChild as HTMLElement).cloneNode(true) as HTMLElement;
   const route = prefix + "/api/project-settings/directories";
-  const checkers: WriteCheckersHost = { section: root.querySelector<HTMLElement>("[data-write-checkers]"), prefix, load: null };
-  if (typeof molisWorkWriteCheckers === "function") molisWorkWriteCheckers(checkers);
   let state: Answer | null = null, busy = false;
   const names = directoryNames(say, () => state);
   const tell = (text: string, tone: "done" | "error" | "" = "") => { status.textContent = text; status.dataset.tone = tone; };
@@ -184,7 +179,6 @@ export function bindProjectDirectories(root: HTMLElement): void {
     if (again) root.querySelector<HTMLElement>(again)?.focus({ preventScroll: true });
     drawDefaultDirectory(defaultRow, names, state);
     drawInstructions(reading, readingNote, say, state.instructions);
-    void checkers.load?.(state.directories.filter(item => item.state !== "missing"));
   }
 
   async function read(): Promise<void> {
@@ -216,7 +210,7 @@ export function bindProjectDirectories(root: HTMLElement): void {
 
   root.addEventListener("click", async event => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-act]");
-    if (!button || !root.contains(button) || button.closest("[data-write-checkers]")) return;
+    if (!button || !root.contains(button)) return;
     await handleDirectoryAction(button.dataset.act ?? "", button.dataset.workspace ?? "", button.dataset.source ?? "", state, names, say, pathField, form, pick, change);
   });
   root.addEventListener("change", async event => {

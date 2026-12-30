@@ -391,14 +391,16 @@ function browserSiteAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyM
 
 function commandAuthorization(grant: PermissionGrantRecord, uses?: ReadonlyMap<string, string>): AuthorizationEntry {
   const projectId = grant.scope.kind === "partition" ? grant.scope.partitionId : null;
-  const actorId = grant.subjectKey.startsWith("plugin:") ? grant.subjectKey.slice("plugin:".length) : grant.subjectKey;
+  // A check belongs to a folder and to nobody who works there (115-3): it goes by the platform's word for them, and by its own name.
+  const check = grant.subjectKey.startsWith("folder_checks:") && typeof grant.coverage?.check === "string" ? grant.coverage.check : undefined;
+  const actorId = check !== undefined ? t.text("workbench.checks.title") : grant.subjectKey.startsWith("plugin:") ? grant.subjectKey.slice("plugin:".length) : grant.subjectKey;
   const cmd = typeof grant.coverage?.command === "string" ? grant.coverage.command : undefined;
   const args = Array.isArray(grant.coverage?.args) ? grant.coverage.args.map(String) : [];
   const cwd = typeof grant.coverage?.cwd === "string" ? grant.coverage.cwd : ".";
   // A rule that lets its file change is named by what it covers (`node --test tests/*.test.js`), not by the file it was made from.
-  const title = cmd && !grant.coverage?.file ? [cmd, ...args].join(" ")
+  const title = check ?? (cmd && !grant.coverage?.file ? [cmd, ...args].join(" ")
     : grant.subjectLabel && "literal" in grant.subjectLabel && typeof grant.subjectLabel.literal === "string" ? grant.subjectLabel.literal
-      : grant.capability;
+      : grant.capability);
   return {
     owner: "command", id: grant.grantId, expected: grant.grantId, project_id: projectId, title, actor: actorId,
     scope: [cmd ?? title, cwd], mode: "automatic", lifetime: "ongoing", expires_at: null,

@@ -146,9 +146,11 @@ test("S-mainline-own-line the check reads the open projects joined to the person
   // Whoever reads there can only read, and nobody but the person gets that far.
   const reaches = joinedProjects({ permissions: () => f.host.permissions?.service, partitions: () => f.host.partitions(), host: () => f.host }), running = (caller: object) => ({ ...me, beforeEffect: async () => {}, ...caller }) as never;
   await reaches(running({}), {}, async ({ open }) => {
-    assert.deepEqual(open.map(({ project }) => project.project_id), [day]);
+    assert.deepEqual(open.map(({ project, caller }) => [project.project_id, caller.person_only]), [[day, undefined]]);
     await assert.rejects(open[0]!.client.invoke(open[0]!.caller, mainlineItemActions.create, { name: "from outside" }), { code: "actions.forbidden" });
   });
+  // What is read there to answer the person alone leaves nothing in the work records there either (S-observation-records ⑮).
+  await reaches(running({ person_only: true }), {}, async ({ open }) => { assert.equal(open[0]!.caller.person_only, true); });
   for (const [who, caller] of [["their Assistant", assistant], ["for a model", { for_model: true }], ["from a project", { project_id: day }], ["through a plugin", { host_plugin: { plugin_uuid: "p" } }]] as const) await reaches(running(caller), {}, async ({ open, asleep }) => { assert.deepEqual([open, asleep], [[], []], who); });
   assert.equal(JSON.stringify(await f.at(day, "items/read")), before);
 

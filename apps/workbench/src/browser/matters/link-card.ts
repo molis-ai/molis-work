@@ -1,6 +1,7 @@
 import type { Relation } from "@molis-ai/molis-work-contracts/services/relations";
 import { renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type MatterCardView, renderMatterCard, renderSceneChoice } from "../../matters-parts.js";
+import { dayWords } from "../../matters-words.js";
 import { type createRelationReader, linkWords, markOf, wantsOf as wants } from "./relations.js";
 
 /** Where a card stands: in what the circle opens, or under the reply that told of it. */
@@ -30,6 +31,8 @@ export function createLinkCards(ports: LinkCardPorts) {
   const source = (relation: Relation, id: string, place: CardPlace): { mark: string; source: string } => {
     const part = relation.read?.parts.find(one => one.item_id === id);
     if (part) return { mark: part.mark, source: t.text("workbench.matters.read-in", { thing: part.subject.title }) };
+    const used = relation.habit?.things.find(thing => thing.item_id === id);
+    if (used) return { mark: used.subject.title, source: t.text("workbench.matters.card-opened", { when: dayWords(used.times.at(-1)!, new Date(), true) }) };
     const one = relation.evidence.find(({ item_id }) => item_id === id);
     return { mark: one ? markOf(one) : "", source: one?.did === "wants" && place === "reply" ? t.text("workbench.matters.card-this-talk") : one?.by ? t.text("workbench.matters.card-talk", { talk: one.by.title }) : one?.who === "person" ? t.text("workbench.matters.card-you") : "" };
   };
@@ -38,8 +41,8 @@ export function createLinkCards(ports: LinkCardPorts) {
     const pair = [first, then].map(({ item_id }) => ({ name: nameOf(item_id), ...source(relation, item_id, card.place) })), order = kind === "order" || state === "linked";
     const undo = { label: t.text("workbench.mainline.undo"), do: "undo" };
     if (state === "linked") return { pair, order, settled: { words: t.text(about ? "workbench.matters.card-ordered-talk" : "workbench.matters.card-ordered", { first: nameOf(relation.a.item_id), then: nameOf(relation.b.item_id) }), undo } };
-    if (card.passed) return { pair, order, settled: about ? { words: t.text("workbench.matters.card-goes-on") } : { words: kind === "affected" ? relation.read ? t.text("workbench.matters.card-checked") : t.text("workbench.matters.link-checked") : t.text("workbench.matters.link-none"), undo } };
-    const pass = renderSceneChoice("pass", t.text(kind === "affected" ? "workbench.matters.link-mark-checked" : about ? "workbench.matters.card-go-on" : "workbench.matters.link-no-order"));
+    if (card.passed) return { pair, order, settled: about ? { words: t.text("workbench.matters.card-goes-on") } : { words: kind === "together" ? t.text("workbench.matters.across-dismissed") : kind === "affected" ? relation.read ? t.text("workbench.matters.card-checked") : t.text("workbench.matters.link-checked") : t.text("workbench.matters.link-none"), undo } };
+    const pass = renderSceneChoice("pass", t.text(kind === "together" ? "workbench.matters.across-dismiss" : kind === "affected" ? "workbench.matters.link-mark-checked" : about ? "workbench.matters.card-go-on" : "workbench.matters.link-no-order"));
     if (card.place === "circle") return { pair, order, actions: renderSceneChoice("page", t.text("workbench.matters.card-page")) + pass };
     const things = kind !== "affected" ? [] : relation.read ? relation.read.parts.map(({ subject }) => subject) : reason.subject ? [reason.subject] : [];
     return { pair, order, actions: things.map(({ title }, at) => renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.matters.link-open", { thing: title }), attrs: { "data-mt-scene": `open:${at}` } })).join("")

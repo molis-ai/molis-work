@@ -215,8 +215,8 @@ export interface RunView {
   readonly retry_wait?: AgentRunView["retry_wait"];
   readonly command_preview?: AgentRunView["command_preview"];
   readonly tool_previews?: AgentRunView["tool_previews"];
-  /** The after-write checks whose receipts the round holds (write-checks.ts). */
-  readonly write_checks?: readonly import("../../write-checks.js").CodingWriteCheck[];
+  /** What the person's checks and hooks did in the round. */
+  readonly checks?: AgentRunView["checks"];
   /** Set on the summary of a round the page has not opened. */
   readonly light?: boolean;
   readonly fingerprint?: string;

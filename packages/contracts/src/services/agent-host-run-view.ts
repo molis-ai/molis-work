@@ -495,16 +495,6 @@ export interface AgentCommandOutputRef {
   run_id: string;
 }
 
-/** A verified after-write receipt, identified by the write it checked. */
-export interface AgentWriteCheckResult {
-  call_id: string;
-  checker: string | null;
-  version: number | null;
-  exit_code: number | null;
-  timed_out: boolean;
-  cancelled: boolean;
-}
-
 export interface AgentCommandOutput {
   ref: AgentCommandOutputRef;
   command: string;
@@ -515,11 +505,6 @@ export interface AgentCommandOutput {
   timed_out?: boolean;
   cancelled?: boolean;
   stop_reason?: "cancelled" | "timed-out";
-  /**
-   * On the receipt of a person's after-write check only: which checker ran, from which version of its workspace's list,
-   * as its executor noted when it answered the write. The command's receipt itself carries neither.
-   */
-  after_write_check?: { checker_id: string; display_name: string; version: number };
 }
 
 /** Which commands of one round the caller asks about (`agent.evidence.check`); the session is the caller's own, never an input. */
@@ -621,6 +606,8 @@ export interface AgentRunView {
   command_preview?: { call_id: string; command_id: string; bytes: number; tail: readonly string[] };
   /** The pictures the round took for the person, oldest first. Absent while there are none. */
   pictures?: readonly AgentRunPicture[];
+  /** What the person's checks came to in this round. Absent while none ran and none waits to be looked at. */
+  checks?: import("./agent-host-checks.js").AgentRoundChecks;
   /** References to durable command facts, not inferred from assistant text. */
   command_outputs?: AgentCommandOutputRef[];
   usage: AgentRunUsage;

@@ -83,6 +83,7 @@
 | 114-2 创作台（**用户 2026-12-26 已确认**；[怎么做](#studio-114)，[源码](b-studio.js)、[清单和自绘](b-studio-uses.js)） | 把你总在手工做的一件事，变成工作台里一直在的工具，例子是报销。先摆出你现在的六步、以后剩哪两步；挑一个看法，工具就用你自己的数在右边长出来，旁边只有一行话；试用的就是真插件，满意了转正式；以后在来信、对话、提醒和交单四处碰到它。方案、试过什么、代码收在「细节」里 | `studio` `studio-now` `studio-pick` `studio-draw` `studio-seen` `studio-lack` `studio-make` `studio-self` `studio-consent` `studio-try` `studio-match` `studio-sheet` `studio-change` `studio-wall` `studio-mark` `studio-detail` `studio-code` `studio-install` `studio-in` `studio-mail` `studio-ask` `studio-due` `studio-hand` `studio-uses` `studio-edit` `studio-nofile` `studio-box` `studio-bad` `studio-resume` `studio-browser` `studio-sample` `studio-nomodel` `studio-set` |
 | 114-2B 创作台 · 做一个应用（**用户 2026-12-26 已确认**；[怎么做](#studio-114-app)，[源码](b-studio-app.js)） | 同一个入口做一整套：自己的客户系统，客户、报价、回款、今天四页连着动。先看全貌、定规矩，做好一页先用一页；改大的先说会动到哪。几个人共用的两屏标着「以后」 | `app-map` `app-draw` `app-grow` `app-early` `app-board` `app-move` `app-one` `app-quote` `app-money` `app-today` `app-run` `app-change` `app-margin` `app-ship` `app-in` `app-day` `app-ask` `app-edit` `app-team` `app-as` |
 | 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
+| 115-3 检查与 Hooks（**已确认**，2026-12-26，[决定 135](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-135)） | 设置 › Coding 里一张清单，自己加的和仓库 `.molis/hooks.json` 带来的放在一起，点一行就地展开，能试跑。只写命令就能加一条，其余都有默认。仓库的第一次用、或命令变了，先看再开。细节见 [115-3 怎么做](#hooks-115-3) | `hooks-why` `hooks-list` `hooks-open` `hooks-new` `hooks-edit` `hooks-repo` `hooks-first` `hooks-changed` `hooks-block` `hooks-import` `hooks-none` `hooks-readonly` `hooks-nobox` `hooks-bad` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；2026-12-24 按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改过一版；2026-12-27 按用户「不分栏、不喧宾夺主」[整组重画](#memory-116-4)） | 一栏：先分类，再卡，卡里是一条条，点哪条就在哪条下面展开。一条只有一份，适用范围三选一，项目可多选，不复制；新记的默认只在当时的项目用；有期限的写到哪天，会变的写「用前先查」，AI 推断的标明并附原话，只给某个角色用的标「仅限…」；忘掉后原地留一行，1 分钟内能撤销；擦除部分内容先看结果再确认，没有撤销；不常动的（保留期限、适用角色、所属卡片、擦除）收在「更多」；卡和分类的设置也在原处展开；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、Delete 忘掉；日文写全 | `knows` `mem-one` `mem-long` `mem-short` `mem-guess` `mem-role` `mem-undo` `mem-erase` `mem-cat` `mem-find` `mem-many` `mem-said` `mem-inc` `mem-inc-ask` `mem-inc-old` `mem-none` `mem-load` `mem-bad` |
@@ -824,3 +825,21 @@
 - 评测、用量、同步、更新和备份的数字都是编的，只看摆法。
 - 91-0c 的开发示例和评审指引是文档，不在原型里。
 - 128-1 选了六种有代表性的去处，没有把 31 个场景逐个画出。
+
+<a id="hooks-115-3"></a>
+
+## 115-3 怎么做（已确认，2026-12-26）
+
+用户 2026-12-26 看过后「定这版」，记为[决定 135](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-135)。底层怎么做、分几步见 [115-3 定稿与范围](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-3-scope)。
+
+AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。第一屏 `hooks-why` 用同一件事比三种结果：没有检查、有检查、换成工作流。
+
+- **归 Coding，平台来画。** 清单在 设置 › Coding，按项目文件夹看。只有本人能存，插件自己存不了（S-42），所以由平台画在 Coding 的设置页里。空间配置 › 目录里现有的「写后检查」搬过来，原来那处删掉。
+- **一张清单。** 分「我自己的」和「仓库带来的」。一行写名称、时机、上次结果和开关；点开看命令、管哪些、在哪跑、报错和脚本。改和删都就地做，不弹窗，删和关能撤销。
+- **加一条只要一条命令。** 默认「改完后 · 整批一次 · 只我自己」。选「动手前」多一项「拦什么」。还没有检查时，列出项目里现成的命令，点一下就加上。
+- **五类时机**：动手前、改完后、某一步没做成、对话开始或结束、出错停下。只有前两类影响 AI。
+- **要本人定的只有三种**：仓库第一次带来、命令变了、从 Claude Code 带过来。命令全文列出，脚本当场能看；没点之前一条都不跑。对话里问的时候 AI 不停下来等，那一轮写明「没跑」。
+- **说清楚没跑的原因**：动手前的脚本没跑成，先停在那一步，能当场关掉这一条；`hooks.json` 写错，写明第几行，只停仓库那几条；没有沙箱，每次都问；用不了的写法照样列出来并写原因。
+- **只读文件夹**只能存给自己，不能写进仓库。
+
+`放行规则` 里原来那段「你写的检查脚本」改成一行，指到 Coding 的设置。虚线框里的切换只为演示，做进产品时不带过去。

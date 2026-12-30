@@ -64,17 +64,19 @@ test("122-3 what an assistant read in two matters is told with both sentences, u
   await assert.rejects(f.withdraw(shorter.relation_id), { code: "mainline.relation_changed" });
 });
 
-test("122-3 what an assistant read is told, and counted by the check, also between two matters that share a thing", { timeout: 90_000 }, async t => {
-  const f = await twoMatters(t), form = f.note("form", "报名表");
-  await f.put(form, f.entry); await f.put(form, f.signup);
+const share = async (f: Awaited<ReturnType<typeof twoMatters>>) => { const form = f.note("form", "报名表"); await f.put(form, f.entry); await f.put(form, f.signup); };
+const openBoth = async (f: Awaited<ReturnType<typeof twoMatters>>) => { f.notes.state.opens = true; for (const id of ["guide", "page"]) await f.looked(id, [9, 6, 3].map(ago => new Date(Date.now() - ago * 86_400_000).toISOString())); };
+for (const [what, stands, before] of [["share a thing", ["related", "both_use"], share], ["hold things they open together", ["together", "opened_together"], openBoth]] as const) test(`122-3 what an assistant read is told, and counted by the check, also between two matters that ${what}`, { timeout: 90_000 }, async t => {
+  const f = await twoMatters(t);
+  await before(f);
   const told = async () => (await f.find()).relations.map(({ kind, reason }) => [kind, reason.code]);
-  assert.deepEqual(await told(), [["related", "both_use"]]);
+  assert.deepEqual(await told(), [stands]);
   const refOf = (prompt: string, title: string) => new RegExp(`"thing":"([^"]+)","title":"${title}`, "u").exec(prompt)![1]!;
   const { found } = await f.check(prompt => ({ relations: [{ kind: "affected", words: "开放时间不一致", a: side(refOf(prompt, OPENS), OPENS, "18:30"), b: side(refOf(prompt, ENTERS), ENTERS, "18:00") }] }));
-  assert.equal(found, 1, "that both use a form is no news, and does not stand for what was found");
-  assert.deepEqual(await told(), [["affected", "read"]], "that both use a form asks nothing of the person, so it hides nothing that does");
+  assert.equal(found, 1, "it is news: what was told until then does not stand for what was found");
+  assert.deepEqual(await told(), [["affected", "read"]]);
   await f.decide({ relation_id: (await f.find()).relations[0]!.relation_id, choice: "dismiss" });
-  assert.deepEqual(await told(), [["related", "both_use"]]);
+  assert.deepEqual(await told(), [stands]);
 });
 
 test("122-3 what does not stand in the two things is not kept", { timeout: 90_000 }, async t => {

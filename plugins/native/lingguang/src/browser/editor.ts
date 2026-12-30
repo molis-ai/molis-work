@@ -42,6 +42,8 @@ function updateClosingBlank({ host, el, s }: LingguangPage): void {
   const blank = record !== undefined && given !== undefined
     && isBlank(el.titleInput.value, el.bodyInput.value, given)
     && isBlank(record.title, record.body || "", given) && s.saveState === "saved";
+  const otherPane = el.workspace.querySelector<HTMLButtonElement>("[data-lingguang-other-pane]");
+  if (otherPane) otherPane.disabled = blank;
   host.view.onClosing(blank ? { reference: { capability_id: "lingguang.revert" }, input: { id: record.id, expected_updated_at: record.updated_at } } : null);
 }
 

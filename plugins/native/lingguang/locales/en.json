@@ -22,6 +22,8 @@
     "lingguang.action.brainstorm": "Brainstorm",
     "lingguang.action.capture": "New idea",
     "lingguang.action.clear": "Clear selection",
+    "lingguang.action.expand": "Open in main view",
+    "lingguang.action.beside": "Open side by side",
     "lingguang.action.copy": "Copy content",
     "lingguang.action.discard": "Remove from list",
     "lingguang.action.import": "Import file",

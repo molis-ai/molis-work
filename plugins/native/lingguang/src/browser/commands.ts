@@ -1,3 +1,4 @@
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LingguangPage, Spark } from "./page.js";
 
 const uiText = globalThis.t;
@@ -83,6 +84,16 @@ export function installCommands(page: LingguangPage): void {
     el.titleInput.select();
     page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
   };
+  const openInOtherPane = async () => {
+    const base = s.editorBase;
+    if (!base || s.composing || s.wantedId) return;
+    await page.save();
+    if (!page.life.alive || s.editorBase !== base || s.saveState !== "saved" || s.composing || s.wantedId) return;
+    const { host } = page, { id, title } = base.record;
+    const label = title.length <= UI_ITEM_TITLE_LIMIT ? title : undefined;
+    if (host.side) host.openItem(host.pluginId, id, label);
+    else host.openBeside(host.pluginId, id, label);
+  };
   const readLink = async () => {
     await page.save();
     const url = await (page.host.pickMaterialText ? page.host.pickMaterialText() : page.askLink());
@@ -115,6 +126,7 @@ export function installCommands(page: LingguangPage): void {
     ["[data-lingguang-text]", () => page.closeBrainstorm()],
     ["[data-lingguang-brainstorm-current]", () => s.selected && !s.conversation && page.openBrainstorm([s.selected.id])],
     ["[data-lingguang-brainstorm]", () => page.openBrainstorm([...s.picks])],
+    ["[data-lingguang-other-pane]", openInOtherPane],
     ["[data-lingguang-dispatch-current]", async button => { await page.save(); if (s.selected) await page.copySparks(button, [s.selected.id]); }],
     ["[data-lingguang-dispatch]", button => page.copySparks(button, [...s.picks])],
     ["[data-lingguang-back]", back],

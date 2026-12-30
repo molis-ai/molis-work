@@ -18,6 +18,7 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
     ${side ? back : ""}
     <textarea class="mw-textarea lingguang-title" data-fit rows="1" data-lingguang-title autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}"></textarea>
     <h1 data-lingguang-editor-title></h1>
+    ${side ? renderButton({ label: uiText.text("lingguang.action.expand"), icon: "maximize", iconOnly: true, variant: "ghost", attrs: { "data-lingguang-other-pane": "", title: uiText.text("lingguang.action.expand") } }) : ""}
     <div class="lingguang-meta">
       <span class="lingguang-place"><span data-placement-slot data-placement-saved="off"></span>${icon("folder")}</span>
       <time data-lingguang-created></time>
@@ -74,6 +75,7 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
           <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("lingguang.more.aria")}" title="${uiText("lingguang.more.aria")}">${icon("more")}</summary>
           <div class="plugin-stage-more-actions">
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-dispatch-current>${icon("copy")}${uiText("lingguang.action.copy")}</button>
+            ${side ? "" : renderButton({ label: uiText.text("lingguang.action.beside"), icon: "columns", variant: "ghost", attrs: { "data-lingguang-other-pane": "" } })}
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-discard-current data-stage-danger>${icon("trash")}${uiText("lingguang.action.discard")}</button>
           </div>
         </details>

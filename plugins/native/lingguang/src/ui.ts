@@ -229,8 +229,10 @@ export const LINGGUANG_STYLES = `${PLACEMENT_LINE_STYLES}
   [data-lingguang-side] [data-lingguang-empty] [data-lingguang-capture] { display: none; }
   [data-lingguang-side] [data-lingguang-stage-workspace] {
     --lg-edge: 15px;
-    .lingguang-heading { display: grid; grid-template-columns: 22px minmax(0,1fr); gap: 3px 6px; align-items: center; padding-top: 12px; }
+    .lingguang-heading { display: grid; grid-template-columns: 22px minmax(0,1fr) auto; gap: 3px 6px; align-items: start; padding-top: 12px; }
     .lingguang-heading :is(.lingguang-title, h1) { font-size: 19px; }
+    [data-lingguang-other-pane] { width: var(--compact-h); min-height: var(--compact-h); margin-inline-end: -6px; color: var(--muted); }
+    &[data-several] [data-lingguang-other-pane] { display: none; }
     .lingguang-meta { grid-column: 1/-1; margin: 2px 0 16px; time { display: none; } }
     .lingguang-editor { padding-bottom: 16px; }
     .lingguang-editor .lingguang-body { font-size: 15px; line-height: 1.83; }

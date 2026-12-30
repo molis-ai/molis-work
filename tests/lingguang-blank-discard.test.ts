@@ -155,11 +155,13 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   const onRefresh = (handler: Parameters<typeof delivery.onRefresh>[0]) =>
     delivery.onRefresh(event => { handled = Promise.resolve(handler(event)); return handled; });
   const toasts: Array<{ message: string; undo?: () => void }> = [];
-  factory(lingguangHost(lifetime, { root: workbench, onRefresh, showToast: (message: string, shown?: { undo?: () => void }) => { toasts.push({ message, undo: shown?.undo }); } }));
+  const openedBeside: (string | undefined)[][] = [];
+  const openBeside = (surface: string, id: string, title?: string) => { openedBeside.push([surface, id, title, store.get(id)?.body]); };
+  factory(lingguangHost(lifetime, { root: workbench, onRefresh, openBeside, showToast: (message: string, shown?: { undo?: () => void }) => { toasts.push({ message, undo: shown?.undo }); } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
-    store, calls, fire, parts, part, lifetime, offers, toasts,
+    store, calls, fire, parts, part, lifetime, offers, toasts, openedBeside,
     async refresh() { delivery.receive({ trigger: "invalidated" }); await handled; },
     editorOpen: () => part("[data-lingguang-stage-workspace]").hidden === false,
     expanded: () => attributes.get("data-expanded"),
@@ -657,6 +659,17 @@ test("when the page goes away, the discard is asked at the updated_at the page's
     page.lifetime.unload(); await page.elapse();
     assert.deepEqual(page.discards().map(call => [call.body.expected_updated_at, call.keepalive]), [[{ S1: saved }, true]]);
     assert.equal(page.store.get("S1")?.status, "discarded", "still blank, so it goes");
+  } finally { page.restore(); }
+});
+
+test("opening an idea side by side passes the saved wording to the workbench and leaves the editor open", async () => {
+  const page = await mounted([spark("S1", "想法", "第一行")]);
+  try {
+    await page.openRow("S1");
+    await page.write({ title: "装箱照", body: "先拍下隔板的位置" });
+    await page.fire(click("[data-lingguang-other-pane]"));
+    assert.deepEqual(page.openedBeside, [[LINGGUANG_PLUGIN_ID, "S1", "装箱照", "先拍下隔板的位置"]]);
+    assert.equal(page.editorOpen(), true);
   } finally { page.restore(); }
 });
 

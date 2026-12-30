@@ -22,6 +22,8 @@
     "lingguang.action.brainstorm": "头脑风暴",
     "lingguang.action.capture": "新建想法",
     "lingguang.action.clear": "取消选择",
+    "lingguang.action.expand": "在主区展开",
+    "lingguang.action.beside": "并排打开",
     "lingguang.action.copy": "复制内容",
     "lingguang.action.discard": "移出列表",
     "lingguang.action.import": "导入文件",

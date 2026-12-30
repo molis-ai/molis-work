@@ -22,6 +22,8 @@
     "lingguang.action.brainstorm": "ブレスト",
     "lingguang.action.capture": "新しいアイデア",
     "lingguang.action.clear": "選択を解除",
+    "lingguang.action.expand": "メインで開く",
+    "lingguang.action.beside": "並べて開く",
     "lingguang.action.copy": "内容をコピー",
     "lingguang.action.discard": "一覧から外す",
     "lingguang.action.import": "ファイルを取り込む",

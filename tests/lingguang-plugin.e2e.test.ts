@@ -89,6 +89,15 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   await menuFits();
   await side.click("[data-lingguang-back]");
   await side.waitFor("document.querySelector('[data-lingguang-id]').checkVisibility()");
+  await side.click("[data-lingguang-id]");
+  await side.waitFor(`document.querySelector('[data-lingguang-body]').value === ${JSON.stringify(text)}`);
+  const edited = "A new line written in the side panel.";
+  await side.click("[data-lingguang-body]");
+  await side.frameCommand("Input.insertText", { text: edited });
+  const latest = await side.evaluate<string>("document.querySelector('[data-lingguang-body]').value");
+  assert.ok(latest.includes(edited));
+  await side.click("[data-lingguang-other-pane]");
+  await stage.waitFor(`document.querySelector('[data-lingguang-body]').checkVisibility() && document.querySelector('[data-lingguang-body]').value === ${JSON.stringify(latest)}`);
 });
 
 test("91B-3 Lingguang: several sparks are picked in the list, a failed save is retried in place, and text and brainstorm are two views of one spark with nothing over what is being written", { timeout: 100_000 }, async t => {

@@ -491,6 +491,7 @@ What the AI remembers about the person is filed on cards, and cards sit in categ
 - **`reads`** names a category of another plugin, or of a platform part (`system.assistant`), that your own AI wants to read, each with the reason. Your own categories need no entry. The person can close each one at any time, and opened again it gives your AI what it gave before, so your AI must work without it. A plugin without code has no AI of its own and may only bring categories.
 - **What the person agrees to when they install you**: the categories you bring and each `reads` with its reason are on the install sheet. Accepting it opens those categories to your AI in full, and nothing else does: enabling your plugin in one more project opens nothing new. Where a card is not open to it in full, your AI gets what any plugin's AI gets, preferences, conventions and this project's facts; where the person closed a card, nothing on it.
 - **Your AI finds its way by the directory.** Each turn opens with the cards that hold something it may read here (name and `open_when`), and `list-memories` gives the memories of the one it opens. No memory is chosen for it: it goes by `open_when`, so say there when the card matters. What is on no card is counted as unfiled and opened the same way. What it opens stays with that conversation: its later turns are given it again for as long as your AI may read it, so it need not look twice.
+- **A name your plugin has written** can go by how the person likes things named, whether or not you have an AI of your own: declare the card on the prompt (`memory_cards`, [below](#a-prompt-that-goes-by-a-card-of-the-persons-memory)), not under `reads`.
 - **When your plugin is uninstalled** its categories that hold something stay, as the person's own, with the memories on them. Installed again, it finds them where they were.
 
 Your own conversation page keeps an empty place right under its latest answer, and the platform says there, in one folded line, what it kept from that conversation (`UiPageMemory`). Ask each time you draw that answer, once it is over:
@@ -502,6 +503,7 @@ host.memory.show(place, { session_id, scene: "coding", since }); // `scene`: you
 - The platform reads, draws and answers its buttons in its own page, over your place. You are told how high it is and when the person has just opened it, and nothing else: not what was kept, nor what they did with it. It takes no height while nothing was kept.
 - Give the place back with `null` when a round goes on or another conversation is shown.
 - `since` leaves out rounds that went on by themselves (`frozen.continued_from`): the person said nothing new in those, and their words are the earlier round's.
+- Learning ends after the answer does. In your `memory.learning.run` action, tell your page to read again once `memory.learning.form` answers `completed`.
 
 Your page knows how many memories an answer was given, and their ids (`AgentRunView.memory_recalled`), not what they say. Behind the line that counts them, keep an empty place, and give it while that line is open:
 
@@ -510,7 +512,6 @@ host.memory.show(place, { session_id, scene: "coding", memory_ids }); // `null` 
 ```
 
 The platform names them there. The person rewords or forgets one, has it given every time, or keeps it out of this conversation, all without your page being told. A page may have up to 8 such places at once.
-- Learning ends after the answer does. In your `memory.learning.run` action, tell your page to read again once `memory.learning.form` answers `completed`.
 
 ### What runs next
 
@@ -999,6 +1000,27 @@ The Host registers a plugin’s instruction prompts and Agent role prompts. Peop
 - `services.model.choices()` returns only the names and capabilities of the models usable now, without decrypting anything or going online. Image input uses `images: [{ bytes, label? }]`, copied before the first await; the plugin service sets no limit on count or size (whether the chosen model and model provider accept them is up to them, as before) and takes no paths or URLs; the Host's temporary copies and the SDK intake each clean up after themselves. A successful result carries a real `execution` receipt and a synchronous `validateResult()`; failures and JSON decoding failures also keep the receipt when an inference fact exists; unknown usage stays unknown. When writing business data, call `result.validateResult()` first thing inside the transaction body and commit synchronously; failure accounting uses the same check, and must not commit an old result through another action or a new model binding. Details and examples: Prologue AI handbook, section 4.
 - For an operation whose paid answer has already been generated and that can be retried from the original card after a temporary save failure, the generating call may set `retain_for_retry: true`. The answer, the original input and `result.retry` are kept only in memory, for this run of the plugin. When the same person retries without changes, first `await retry.recheck()`, then write and check the business object in that transaction. If the recheck fails, nothing may be written and nothing regenerated automatically. Call `retry.release()` after success, after a different answer is chosen, or when the original card is no longer valid. The original `validateResult()` still applies only to the original call.
 - Settings › Diagnostics › Prompt and character registry shows what each source registered and why an entry did not take effect.
+
+#### A prompt that goes by a card of the person's memory
+
+An `instruction` that finds a name can go by how the person likes things named. Declare the card on the prompt, up to three, each with your reason:
+
+```json
+{ "prompt_id": "sheet-name", "kind": "instruction", "reply_language": "follow",
+  "memory_cards": [{ "provider_id": "system.assistant", "category_id": "conversation", "card_id": "naming",
+                     "reason": "Names sheets the way you like", "reason_text": { "key": "sheets.prompt.sheet-name.naming-reason" } }] }
+```
+
+and say in the call what is being named, also one that is not saved yet, under the id it will have:
+
+```ts
+await services.model.complete({ prompt_id: "sheet-name", data: "", materials, names: { kind: "sheet", id } });
+```
+
+- The platform puts the person's preferences and conventions on that card into the call, as fenced data after yours with a fixed clause on how to use them. They are not handed to your code, but they are in a request whose answer you get: ask for a name and nothing about them. The name has to be good without them.
+- Without `names` nothing is given: the thing may be a conversation the person wants nothing from before in. When the `kind` is one your session-binding action covers, the platform asks that action which conversation it is, and gives nothing when it cannot tell. So give the kind your action declares. When another AI has you name something, what the person chose for that conversation holds too.
+- Nothing is given either in a team's space, to a call an outside tool made, where the person closed the card or memories to your plugin, or when the memories cannot be read within a moment. The call goes on. Should they take one back before the request leaves, it is made without any.
+- The install sheet and the card's own list of readers show your reason. A plugin without an AI is on the list of the cards it declares and of no other.
 
 ## Skills for Agents (`methods`)
 

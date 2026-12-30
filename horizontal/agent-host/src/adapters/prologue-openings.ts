@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -36,8 +36,6 @@ export const toldBefore = ({ attempts, forked_from }: Rounds, runs?: readonly st
 
 /** Where the runtime keeps what a round was told: the text, and the whole it points to. */
 const keptIn = ({ ref, whole }: ToldOpening): ExactRef<"resource">[] => whole ? [ref, whole.ref] : [ref];
-
-const digestOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** A source whichever revision of it was read; a fixed version or a snapshot is its own. */
 const sourceKey = ({ subject, pin }: MaterialRef) => JSON.stringify([subject.kind, subject.id, pin.mode === "current" ? null : pin]);
@@ -134,7 +132,7 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     try {
       for (const { text } of texts) bytes = addMaterialBytes(bytes, text);
       for (const { text, name, once, stands, during_round, whole, label, quotes } of texts) {
-        const digest = digestOf(whole ? text + "\n" + whole.text : text), before = name === undefined ? undefined : last.get(name);
+        const digest = sha256Hex(whole ? text + "\n" + whole.text : text), before = name === undefined ? undefined : last.get(name);
         let told = before?.digest === digest && (!whole || before.whole) ? before : undefined;
         if (!told) {
           into.push(told = { ...(name === undefined ? {} : { name }), ...(once ? { once } : {}), ...(stands ? { stands } : {}), ...(during_round ? { during_round } : {}), digest, ref: await stageTextResource(runtime, text, label), ...(quotes?.length ? { quotes: structuredClone(quotes) } : {}) });
@@ -213,7 +211,7 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
      */
     async end(none: string): Promise<MountedOpening[]> {
       await takeBack(endings);
-      const over = [...last.values()].filter(({ name, once, digest }) => !once && !mounted.has(name!) && digest !== digestOf(none) && !unread.some(id => goesUnder(id, name!)));
+      const over = [...last.values()].filter(({ name, once, digest }) => !once && !mounted.has(name!) && digest !== sha256Hex(none) && !unread.some(id => goesUnder(id, name!)));
       return put(over.map(({ name }) => ({ text: none, name: name!, label: "agent-opening-none" })), endings);
     },
     /**

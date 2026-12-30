@@ -91,7 +91,8 @@ const page = object({ url: { type: ["string", "null"], maxLength: 500 }, title: 
 const draftId = { type: "string", pattern: UUID_PATTERN } as const;
 export const draftInput = object({ draft_id: draftId, description, images, page }, ["draft_id", "description"]);
 export type IssueDraft = InferActionInput<typeof draftInput>;
-export const namingInput = object({ description, images, page }, ["description"]);
+/** `id`: the saved record being edited. */
+export const namingInput = object({ id, description, images, page }, ["description"]);
 export type IssueNamingInput = InferActionInput<typeof namingInput>;
 export const captureInput = object({ draft_id: { ...draftId, title: "问题草稿" }, title: { ...title, title: "标题" }, type: { ...type, title: "问题类型" } });
 export type IssueCapture = InferActionInput<typeof captureInput>;

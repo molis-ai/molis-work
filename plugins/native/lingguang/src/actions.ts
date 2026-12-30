@@ -7,7 +7,7 @@ import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, bindWorkflowContentHandlers, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, FRAGMENT_ANY_OBJECT, searchText, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type FragmentActionOffer, type FragmentOffersInput, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
+import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkDetail, type LingguangSparkSummary } from "./contract.js";
 import { lingguangErrors, type LingguangConversationState, type LingguangStores } from "./store.js";
 
 const text = { type: "string" } as const;
@@ -89,7 +89,8 @@ const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", t
 
 export const lingguangActions = {
   list: withResultItems(define<Page<LingguangSparkSummary>>()("list", "灵光列表", "List active sparks in this space by cursor. Each summary previews the first line. Use lingguang.get for the full text.", "query", listInput, object({ items: { type: "array", items: sparkSummary }, next_cursor: { type: ["string", "null"] } }), read), { list: "items", id: "id", title: "title" }),
-  get: define<{ spark: LingguangSpark }>()("get", "读取灵光", "Read one spark in the current space, including a discarded spark.", "query", object({ id }), object({ spark }), read),
+  get: define<LingguangSparkDetail>()("get", "读取灵光", "Read one spark in the current space, including a discarded spark, and the message count of its own brainstorm if present.", "query",
+    object({ id }), object({ spark, discussion: object({ id, count: { type: "integer", minimum: 0 } }) }, ["spark"]), read),
   // Noting a spark is taken back by discarding it (kept as a discarded record, not erased), only while it is as it was noted:
   // A replay keeps created_at even after edits, so it cannot bless a later revision for undo.
   create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "Save an idea in this space. Retry with the same content and request_id to get the original spark. Different content under the same request_id is rejected.", "local_write",
@@ -183,7 +184,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
     }),
     bindActionHandler(lingguangActions.placementRemove, (input) => ports.write(store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     bindActionHandler(lingguangActions.list, input => ports.read(store => store.listPage(input))),
-    bindActionHandler(lingguangActions.get, input => ports.read(store => ({ spark: store.get(input.id) }))),
+    bindActionHandler(lingguangActions.get, input => ports.read(store => store.detail(input.id))),
     bindActionHandler(lingguangActions.fragmentOffers, input => ({ offers: prepareLingguangFragmentOffers(input) })),
     bindReading(lingguangActions.readFile, ports.readFile),
     bindReading(lingguangActions.readSource, ports.readSource),

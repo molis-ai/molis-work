@@ -78,7 +78,7 @@ export interface MemoryCardReader {
 
 /**
  * How far a card opens to a reader: `full` hands over everything on it; `usual` what this reader is given without any card (a plugin's AI:
- * preferences, conventions and this project's facts); `none` nothing.
+ * preferences, conventions and this project's facts and experiences); `none` nothing.
  */
 export type MemoryCardAccess = "full" | "usual" | "none";
 

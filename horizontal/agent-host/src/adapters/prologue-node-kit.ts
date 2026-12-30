@@ -58,8 +58,6 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   executionReminders?(): import("@molis-ai/molis-work-contracts/services/agent-execution-reminders").AgentExecutionReminders | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
   memory?: import("./prologue-memory-authority.js").PrologueMemoryOptions;
-  /** Optional cross-task source selection before a full snapshot, subject to the SDK's session and memory policy. */
-  beforeCompaction?: import("@prologue/sdk").BeforeCompaction;
   /** Host-owned surface; absence keeps all writes unavailable. */
   reviewQueue?: AgentReviewQueue;
   questionTypes?: readonly import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionType[]; // typed types every interface showing questions renders; absent or empty: the plain question

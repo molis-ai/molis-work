@@ -148,7 +148,7 @@ async function allowCodingFacts(f: Awaited<ReturnType<typeof ownerFixture>>) {
   assert.equal(readers.plugin["4195638c-0ef3-4d89-9f95-e97baad5e8c8"], undefined, "the person set nothing for Coding");
   const project = f.project.project_id;
   assert.ok(pluginReadsKind("fact", [project], project), "a plugin's AI reads the project's approved facts");
-  assert.equal(pluginReadsKind("fact", ["*"], project), false, "personal facts stay out of every plugin's reading");
+  for (const kind of ["fact", "experience"]) assert.equal(pluginReadsKind(kind, ["*"], project), false, "personal facts and experiences stay out of every plugin's reading");
 }
 
 /** A change of the project guidance as a Coding round makes it: through the gateway, which finds the action in the round's own grants. */

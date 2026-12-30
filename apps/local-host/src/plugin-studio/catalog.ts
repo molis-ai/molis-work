@@ -6,6 +6,8 @@ import type { StudioCapability, StudioCatalogPort, StudioOffer } from "@molis-ai
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
+import { isAvailableInstallState } from "../installed-release.js";
+import { declarationText } from "../ui-text-provider.js";
 import type { HostActionDirectory, HostHomeParts } from "../project-host-ports.js";
 import { closedPluginPermissions } from "../permission-host.js";
 import { packageWords } from "./package-words.js";
@@ -58,6 +60,18 @@ export function pluginStudioCatalog(ports: {
           description: view.action.description ?? "", effect: view.action.effect, available: view.availability.available, input_schema: view.action.input_schema,
           ...(recovery && Object.hasOwn(ACTION_RECOVERY_SETTINGS, recovery) ? { settings: ACTION_RECOVERY_SETTINGS[recovery as keyof typeof ACTION_RECOVERY_SETTINGS] } : {}),
         };
+      });
+    },
+    elsewhere(capabilityIds, { locale }) {
+      const wanted = new Set(capabilityIds);
+      return !wanted.size ? [] : [...homeInstallationDirectory(ports.home).values()].flatMap((entry): StudioCapability[] => {
+        const { manifest, record } = entry;
+        if (!manifest || !record || !isAvailableInstallState(record)) return [];
+        const mine = (manifest.actions ?? []).filter(({ capability_id }) => wanted.has(capability_id));
+        if (!mine.length) return [];
+        const words = packageWords(manifest, declarationText(entry, ports.home), locale), provider = words(manifest.name, manifest.name_text);
+        return mine.map(({ capability_id, action }) => ({ capability_id, provider_id: manifest.plugin_uuid, provider, title: words(action?.title ?? capability_id, action?.title_text),
+          description: action?.description ?? "", effect: action?.effect ?? "read", available: false, input_schema: action?.input_schema, elsewhere: true }));
       });
     },
     async offers(pluginUuid, call) {

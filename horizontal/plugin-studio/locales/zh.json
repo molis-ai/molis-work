@@ -81,6 +81,7 @@
     "plugin-builder.page.uses.connected": "接上 {done} / {all}",
     "plugin-builder.page.uses.asks": "开始前问你",
     "plugin-builder.page.uses.missing": "现在用不了，少了它也能做",
+    "plugin-builder.page.uses.joins": "还没加到「我的工作台」，开始用时一起加上",
     "plugin-builder.page.uses.off": "你关掉了",
     "plugin-builder.page.steps.left": "原来 {all} 步，以后你只剩 {yours} 步",
     "plugin-builder.page.now.meanwhile": "边做边能点，也可以先去忙别的。",

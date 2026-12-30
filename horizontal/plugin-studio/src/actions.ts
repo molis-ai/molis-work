@@ -308,7 +308,7 @@ export const pluginStudioActions = {
     "List what the plugin uses of the platform and of other plugins, with why, whether the person is asked for it on installing and whether it is offered now. It comes from the plan until there is a build, then from the package, and from the installed copy once there is one. With a build, made says what it is: its pages and what it does, by the names the person sees, and offers where it can be used.", buildUuid,
     { type: "object", required: ["from", "uses"], properties: { from: { enum: ["plan", "package", "installed"] }, uses: { type: "array", items: { type: "object", required: ["kind", "id", "asked", "state", "available"], properties: {
       kind: { enum: ["permission", "action"] }, id: { type: "string" }, title: { type: "string" }, provider: { type: "string" }, reason: { type: "string" }, without: { type: "string" },
-      asked: { type: "boolean" }, state: { enum: ["planned", "written", "added", "on", "off"] }, available: { type: "boolean" }, settings: { type: "string" } } } },
+      asked: { type: "boolean" }, state: { enum: ["planned", "written", "added", "on", "off"] }, available: { type: "boolean" }, settings: { type: "string" }, joins: { const: true } } } },
       made: { type: "object", required: ["pages", "does"], properties: { pages: { type: "array", items: { type: "string" } }, does: { type: "array", items: { type: "string" } } } },
       offers: { type: "array", items: { type: "object", required: ["at", "names"], properties: { at: { enum: ["assistant", "file", "words", "workflow", "reminder", "search", "plugin"] }, names: { type: "array", items: { type: "string" } } } } } } }),
   buildsList: define<{ builds: StudioKeptBuild[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.builds.list", "query", "List a draft's builds",
@@ -680,7 +680,9 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.usesRead, async (caller, input) => {
       const item = drafts.get(input.build_uuid), port = catalog(), installed = port.installed(item.plugin_uuid), call = { locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) };
       const built = drafts.manifest(item.build_uuid), made = built && port.made(built, path => drafts.builtText(item.build_uuid, path), call);
-      const uses = studioUses(plans.state(item.build_uuid).plan, built, installed, { permission: name => port.permission(name), actions: await port.actions(call), ...(made ? { reasons: made.reasons } : {}) });
+      const { plan } = plans.state(item.build_uuid), here = await port.actions(call), named = [...(plan?.uses ?? []).flatMap(use => "permission" in use ? [] : [use.capability_id]), ...((installed?.manifest ?? built)?.requires ?? []).map(({ capability_id }) => capability_id)];
+      const actions = [...here, ...port.elsewhere(named.filter(id => !here.some(({ capability_id }) => capability_id === id)), call)];
+      const uses = studioUses(plan, built, installed, { permission: name => port.permission(name), actions, ...(made ? { reasons: made.reasons } : {}) });
       const offers = installed ? await port.offers(item.plugin_uuid, call) : made?.offers;
       return { ...uses, ...(made ? { made: { pages: made.pages, does: made.does } } : {}), ...(offers ? { offers } : {}) };
     }),

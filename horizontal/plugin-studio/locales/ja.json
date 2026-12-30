@@ -81,6 +81,7 @@
     "plugin-builder.page.uses.connected": "{all} 件中 {done} 件を接続",
     "plugin-builder.page.uses.asks": "始める前に確認",
     "plugin-builder.page.uses.missing": "いまは使えません。なくても作れます",
+    "plugin-builder.page.uses.joins": "「マイワークベンチ」にまだありません。使い始めるときに一緒に追加します",
     "plugin-builder.page.uses.off": "オフにしています",
     "plugin-builder.page.steps.left": "これまで {all} ステップ、これからは {yours} ステップだけ",
     "plugin-builder.page.now.meanwhile": "作っている間も触れます。ほかの作業をしていても大丈夫です。",

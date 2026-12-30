@@ -93,6 +93,7 @@
     "plugin-builder.page.uses.connected": "{done} of {all} connected",
     "plugin-builder.page.uses.asks": "Asks you first",
     "plugin-builder.page.uses.missing": "Not available now. It works without it",
+    "plugin-builder.page.uses.joins": "Not in My Workbench yet. It’s added when you start using this.",
     "plugin-builder.page.uses.off": "You turned it off",
     "plugin-builder.page.steps.left": "{all} steps before. From now on, {yours} are yours",
     "plugin-builder.page.now.meanwhile": "You can try it as it grows, or get on with something else.",

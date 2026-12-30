@@ -21,6 +21,8 @@ test("114-2 the Studio looks things up as the person: what they may use is there
   assert.equal(at.get("assistant")![0], "新建待办", "what it makes comes first, by the name the person sees");
   assert.ok(!at.get("assistant")!.includes("撤销待办修改"), "taking something back is no use of its own");
   assert.deepEqual(await catalog.offers(crypto.randomUUID(), { locale: "zh" }), [], "nothing is said of a plugin that is not here");
+  // One this computer has and this space has not is named all the same, as something that cannot be called here.
+  assert.partialDeepStrictEqual(catalog.elsewhere(["schedule.tasks.list", "nobody.offers"], { locale: "zh" }), [{ capability_id: "schedule.tasks.list", provider: "自动", title: "查看定时任务列表", available: false, elsewhere: true }]);
 });
 
 test("114-2 what a build is comes from its package: its pages and what it does by the names in its own language files, and where it could be used", { timeout: 90_000 }, async t => {

@@ -18,6 +18,8 @@ export interface StudioCapability {
   /** Where in the settings the person gets it back, while it cannot be called. */
   readonly settings?: string;
   readonly input_schema: unknown;
+  /** Offered by a plugin this computer has and the personal space has not. */
+  readonly elsewhere?: true;
 }
 
 /** Somewhere in the workbench that has a use for an installed plugin; for the assistant, workflows and other plugins, what they can have it do, by the names the person sees. */
@@ -34,6 +36,8 @@ export interface StudioMade { readonly pages: readonly string[]; readonly does: 
 /** What the Studio asks of the Host about the rest of Molis Work: it reads, and nothing here calls anything. */
 export interface StudioCatalogPort {
   actions(call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<readonly StudioCapability[]>;
+  /** These, where a plugin this computer has offers them without being in the personal space. */
+  elsewhere(capabilityIds: readonly string[], call: { readonly locale: string | null }): readonly StudioCapability[];
   /** A service of the platform's a plugin can declare, and whether the person is asked for it when they install; none for a name the platform does not have. */
   permission(permission: string): { readonly asked: boolean } | undefined;
   /** Where the installed plugin can be used, by what its actions declare. */
@@ -61,6 +65,8 @@ export interface StudioUse {
   readonly available: boolean;
   /** Where in the settings it is got back, while it is not offered. */
   readonly settings?: string;
+  /** Its plugin is not in the personal space, and is put there with this one. */
+  readonly joins?: true;
 }
 
 export interface StudioUses {
@@ -92,12 +98,14 @@ function declaredBy(manifest: PluginManifest): Declared[] {
 export function studioUses(plan: StudioPlan | null, built: PluginManifest | null, installed: ReturnType<StudioCatalogPort["installed"]>,
   catalog: Pick<StudioCatalogPort, "permission"> & { readonly actions: readonly StudioCapability[]; readonly reasons?: StudioMade["reasons"] }): StudioUses {
   const wanted = new Map((plan?.uses ?? []).map(use => [keyOf(planned(use)), planned(use)]));
+  const brings = new Set((built?.dependencies ?? []).flatMap(({ plugin_uuid, enable_with }) => enable_with ? [plugin_uuid] : []));
   const about = (one: Declared, state: StudioUse["state"]): StudioUse => {
     const said = wanted.get(keyOf(one)), action = one.kind === "action" ? catalog.actions.find(({ capability_id }) => capability_id === one.id) : undefined;
     const service = one.kind === "permission" ? catalog.permission(one.id) : undefined, reason = said?.reason ?? catalog.reasons?.[one.id] ?? one.reason;
+    const joins = !installed && action?.elsewhere === true && brings.has(action.provider_id);
     return { kind: one.kind, id: one.id, ...(action ? { title: action.title, provider: action.provider } : {}), ...(reason === undefined ? {} : { reason }),
       ...(said?.without === undefined ? {} : { without: said.without }), asked: one.kind === "permission" && (one.id.startsWith("local:") || service?.asked === true), state,
-      available: one.kind === "action" ? action?.available === true : service !== undefined || one.id.startsWith("local:"), ...(action?.settings === undefined ? {} : { settings: action.settings }) };
+      available: one.kind === "action" ? joins || action?.available === true : service !== undefined || one.id.startsWith("local:"), ...(action?.settings === undefined ? {} : { settings: action.settings }), ...(joins ? { joins } : {}) };
   };
   const ofOthers = (manifest: PluginManifest) => declaredBy(manifest).filter(({ kind, id }) => kind === "action" || id.startsWith("local:") || catalog.permission(id) !== undefined);
   if (installed) return { from: "installed", uses: ofOthers(installed.manifest).map(one => about(one, installed.off.includes(one.id) ? "off" : "on")) };

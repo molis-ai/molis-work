@@ -34,6 +34,18 @@ test("after a build it is the package's, and says what was planned and is not th
   ]);
 });
 
+test("another plugin's action that is not in the person's space goes by its name, and counts as there when the package brings that plugin along", () => {
+  const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", away = { ...catalog, actions: [{ ...action("todo.items.list", false), provider_id: todo, elsewhere: true as const }] };
+  const of = (enable_with: boolean, installed = false) => {
+    const built = manifest({ requires: [{ capability_id: "todo.items.list", optional: true, reason: "Reads them" }], dependencies: [{ plugin_uuid: todo, enable_with, optional: true, reason: "Reads them" }] } as Partial<PluginManifest>);
+    const use = studioUses(null, built, installed ? { manifest: built, trial: true, content: "", off: [] } : undefined, away).uses.find(({ kind }) => kind === "action");
+    return [use!.title, use!.provider, use!.available, use!.joins];
+  };
+  assert.deepEqual(of(true), ["Title of todo.items.list", "Todos", true, true]);
+  assert.deepEqual(of(false), ["Title of todo.items.list", "Todos", false, undefined]);
+  assert.deepEqual(of(true, true), ["Title of todo.items.list", "Todos", false, undefined], "installed without it, it is missing");
+});
+
 test("once installed it is the installed copy's, with what the person turned off", () => {
   const installed = { manifest: manifest({ permissions: [{ permission: "model:invoke", reason: "Read" }, { permission: "storage:private", reason: "Keep" }] }), trial: false, content: "", off: ["model:invoke"] };
   const { from, uses } = studioUses(plan, manifest({ permissions: [] }), installed, catalog);

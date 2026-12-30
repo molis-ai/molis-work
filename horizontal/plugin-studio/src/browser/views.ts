@@ -83,7 +83,7 @@ function useLine(use: StudioUse, from: StudioUses["from"], asking: boolean): str
   const lacks = missing(use), on = from !== "plan" && use.state !== "planned" && use.state !== "off" && !lacks;
   const whose = use.reason === undefined ? use.provider : use.provider ?? use.title;
   const mark = lacks ? glyph("circle-alert") : on ? `<span class="as-pop">${glyph("check")}</span>` : glyph(USE_ICONS[use.id] ?? (use.kind === "action" ? "workflow" : "shield"));
-  return line(`use:${use.kind}:${use.id}`, mark, `${esc(use.reason ?? use.title ?? use.id)}${whose ? `<span class="as-whose">${esc(whose)}</span>` : ""}${lacks || use.state === "off" ? `<span class="as-why">${esc(use.without ?? t(lacks ? "plugin-builder.page.uses.missing" : "plugin-builder.page.uses.off"))}</span>` : ""}`,
+  return line(`use:${use.kind}:${use.id}`, mark, `${esc(use.reason ?? use.title ?? use.id)}${whose ? `<span class="as-whose">${esc(whose)}</span>` : ""}${lacks || use.state === "off" ? `<span class="as-why">${esc(use.without ?? t(lacks ? "plugin-builder.page.uses.missing" : "plugin-builder.page.uses.off"))}</span>` : use.joins ? `<span class="as-why">${esc(t("plugin-builder.page.uses.joins"))}</span>` : ""}`,
     lacks && use.settings ? linkTo(use.settings, t("plugin-builder.page.uses.connect")) : asking && use.asked && from !== "installed" ? `<span data-asks>${esc(t("plugin-builder.page.uses.asks"))}</span>` : "", on);
 }
 /** What each service of the platform's looks like in the list; another plugin's action has one of its own. */

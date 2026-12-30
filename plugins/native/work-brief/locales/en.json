@@ -274,7 +274,7 @@
     "work-brief.kind.quarterly": "Quarterly",
     "work-brief.kind.yearly": "Yearly",
     "work-brief.request.period": "Write this issue of the brief ({name}). Cover what changed from {from} to {to}.",
-    "work-brief.request.three": "Keep it to three sentences.",
+    "work-brief.request.three": "Three sentences at most.",
     "work-brief.request.page": "Make it one page, in parts.",
     "work-brief.request.behind": "{source} was last read at {since}. Catch up from then.",
     "work-brief.request.focus": "Watch for: {focus}",
@@ -465,6 +465,7 @@
     "work-brief.actions.times-tell.description": "Notifies you when a scheduled brief could not begin or its time was missed.",
     "work-brief.request.joined": "Look at the overview of these projects too: {names}.",
     "work-brief.issues.unsaved": "Not saved",
-    "work-brief.error.issue-source": "One source of this brief could not be recognized, so it was not taken."
+    "work-brief.error.issue-source": "One source of this brief could not be recognized, so it was not taken.",
+    "work-brief.request.later": "If nothing changed since the issue before, just say so."
   }
 }

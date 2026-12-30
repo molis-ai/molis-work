@@ -136,7 +136,7 @@ export class IssueWriter {
   /** What the Assistant is asked, as the person would put it: they read it in the conversation. Their own words go in as they are. */
   #request(rhythm: Rhythm, facts: IssueFacts, joined: readonly { title: string }[]): string {
     const at = (iso: string) => dateArg(iso, "datetime");
-    return [t.text("work-brief.request.period", { name: nameOf(facts.kind), from: at(facts.from), to: at(facts.to) }), t.text(LENGTH_ASKED[facts.length]), ...(facts.first ? [t.text("work-brief.request.first")] : []),
+    return [t.text("work-brief.request.period", { name: nameOf(facts.kind), from: at(facts.from), to: at(facts.to) }), t.text(LENGTH_ASKED[facts.length]), t.text(facts.first ? "work-brief.request.first" : "work-brief.request.later"),
       ...(joined.length ? [t.text("work-brief.request.joined", { names: listArg(joined.map(({ title }) => title)) })] : []),
       ...facts.behind.map(gap => t.text("work-brief.request.behind", { source: say.text(gap.name), since: at(gap.since) })),
       ...(rhythm.focus ? [t.text("work-brief.request.focus", { focus: rhythm.focus })] : [])].join("\n");

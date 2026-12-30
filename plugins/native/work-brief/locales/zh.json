@@ -238,7 +238,7 @@
     "work-brief.kind.quarterly": "季报",
     "work-brief.kind.yearly": "年报",
     "work-brief.request.period": "写这一期{name}，讲 {from} 到 {to} 的变化。",
-    "work-brief.request.three": "写成三句话。",
+    "work-brief.request.three": "最多三句话。",
     "work-brief.request.page": "写成一页，分成几段。",
     "work-brief.request.behind": "{source}上次只读到 {since}，从那时补讲。",
     "work-brief.request.focus": "特别想看：{focus}",
@@ -393,6 +393,7 @@
     "work-brief.actions.times-tell.description": "一期没能开始写，或到点时没开着，就通知你。",
     "work-brief.request.joined": "也看看这些项目的概况：{names}。",
     "work-brief.issues.unsaved": "没存上",
-    "work-brief.error.issue-source": "这一期有一处来源认不出来，没有收下。"
+    "work-brief.error.issue-source": "这一期有一处来源认不出来，没有收下。",
+    "work-brief.request.later": "上一期以后没有新变化，就直说没有。"
   }
 }

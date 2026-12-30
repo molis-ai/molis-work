@@ -22,7 +22,7 @@ test("nothing is written until the person turns it on; from then one issue at ea
   const { input } = b.last();
   assert.equal(b.works.size, 1);
   assert.match(input.text, /特别想看：报名先说$/u, "the person's words as they wrote them");
-  assert.match(input.text, /三句话/u);
+  assert.match(input.text, /最多三句话。\n这是第一期/u);
   assert.deepEqual([input.report, input.skills?.[0]?.skill_id], [{ action: issueActions.take.capability_id, input: { run_id: input.request_id } }, "work-report"]);
   await b.handIn();
   await b.ends();
@@ -85,6 +85,7 @@ test("a source that cannot be read leaves its part empty, the issue is kept, and
   b.world.sources.get(MAIL)!.read = () => ({ subjects: [] });
   await b.at(morning(21));
   assert.match(b.last().input.text, /订阅上次只读到/u);
+  assert.match(b.last().input.text, /没有新变化，就直说没有/u, "one that follows another may have nothing to tell");
   await b.handIn({ claims: [{ text: "发电机周六到。", cites: [{ kind: "thing", id: "m" }], catch_up: true }] });
   await b.ends();
   const { version } = await b.get((await b.view()).issues.items[0]!.brief_id);

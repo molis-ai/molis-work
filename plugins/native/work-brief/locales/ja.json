@@ -263,7 +263,7 @@
     "work-brief.kind.quarterly": "四半期報",
     "work-brief.kind.yearly": "年報",
     "work-brief.request.period": "今回の{name}を書いてください。対象は {from} から {to} までの変化です。",
-    "work-brief.request.three": "3 文にまとめてください。",
+    "work-brief.request.three": "3 文以内にまとめてください。",
     "work-brief.request.page": "1 ページにまとめ、いくつかの段落に分けてください。",
     "work-brief.request.behind": "{source}は前回 {since} までしか読めていません。その時点から補ってください。",
     "work-brief.request.focus": "特に知りたいこと：{focus}",
@@ -418,6 +418,7 @@
     "work-brief.actions.times-tell.description": "定時ブリーフを開始できなかったとき、または時刻を逃したときに通知します。",
     "work-brief.request.joined": "次のプロジェクトの概要も見てください：{names}。",
     "work-brief.issues.unsaved": "未保存",
-    "work-brief.error.issue-source": "このブリーフの情報源のひとつを識別できないため、受け取りませんでした。"
+    "work-brief.error.issue-source": "このブリーフの情報源のひとつを識別できないため、受け取りませんでした。",
+    "work-brief.request.later": "前回から新しい変化がなければ、ないと伝えてください。"
   }
 }

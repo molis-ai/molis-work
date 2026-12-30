@@ -240,6 +240,13 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
     };
     try {
       if (req.method === "GET" && url.pathname === prefix) {
+        // The setup a conversation proposed for the project it is in, for that conversation's own panel: the space's one open proposal.
+        if (url.searchParams.get("proposal") === "1") {
+          const projectId = url.searchParams.get("project");
+          const open = projectId ? withContextJourneys(home, store => store.arrangingIn(projectId)) : null;
+          sendJson(res, 200, { open: open?.arrangement?.proposal ? { id: open.id, proposal: open.arrangement.proposal } : null });
+          return true;
+        }
         const model = await sessionReviewModel(home, ports.model);
         if (url.searchParams.get("sessions") === "1") {
           const projectId = url.searchParams.get("project");

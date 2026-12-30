@@ -44,6 +44,7 @@ import { openWindows } from "./windows.js";
 import { boardOf, readingPlaces, workRoute } from "./work-stream.js";
 import { conversationDirectory, createPresentation, createWorkItem, createWorks } from "./works.js";
 import { createHomeStart } from "./home-start.js";
+import { createSetupCard } from "./setup-card.js";
 
 /** One for the document: the assistant may be made again in it. */
 let windows: OpenWindows | undefined;
@@ -410,6 +411,9 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     other: (id) => { const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1]; if (object) conversation.showObject(object); else if (id === "check") stripPanel.jumpTo("[data-unsettled], .assistant-problem"); else if (id.startsWith("work:")) switchTo(id.slice(5)); else if (id === "retry" && last) { if (editorState.sending || composer.checkingReceipt()) { host.showToast?.(readText("workbench.assistant-send.pending-request")); input.focus({ preventScroll: true }); } else void askAgain(last); } } });
   display.presentation = createPresentation({ island, panel, session, starters, input, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText, refresh: () => { void listing.loadWorks(); }, render: () => renderer.render(), placeReferences: materials.sideContext.placeReferences });
   createHomeStart({ island, panel, session, signal: lifetime.signal, say: readText, maximized: () => Boolean(display.presentation?.on) });
+  // The setup a conversation proposed for its project stands at the end of that conversation, drawn again with it.
+  const setup = createSetupCard({ thread, session, readText, signal: lifetime.signal }), drawConversation = renderer.render;
+  renderer.render = () => { drawConversation(); setup.sync(); };
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", () => { if (session.curId) openMemory({ view: "round", work_id: session.curId }); });
   island.querySelectorAll<HTMLButtonElement>("[data-assistant-control]").forEach((btnEl) => btnEl.addEventListener("click", async () => { btnEl.disabled = true; await control(btnEl.dataset.assistantControl!, btnEl.hasAttribute("data-keep-connections") ? { keep_connections: true } : {}); btnEl.disabled = false; }));

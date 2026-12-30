@@ -65,8 +65,10 @@ test("118-2 every conversation of the Assistant's holds the arranging tools besi
   ] as Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "acting_for">[]) {
     const context: ActionCallContext = { ...caller, project_id: all.project.reference.project_id, permissions: [] };
     assert.deepEqual((await client.discover(context)).filter(view => view.availability.available).map(view => view.capability_id).filter(id => ids.includes(id)), [], caller.audience);
+    // A plugin is refused by what it was granted before the tool is asked whose it is: either way nothing runs.
+    const refused = (error: unknown) => ["actions.forbidden", "actions.plugin_permission"].includes((error as { code?: string }).code ?? "");
     for (const tool of [tools.state, tools.undo])
-      await assert.rejects(client.invoke(context, { capability_id: tool.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, tool === tools.undo ? { change_id: randomUUID() } : {}), code("actions.forbidden"), caller.audience);
+      await assert.rejects(client.invoke(context, { capability_id: tool.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, tool === tools.undo ? { change_id: randomUUID() } : {}), refused, caller.audience);
   }
 });
 

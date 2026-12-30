@@ -71,6 +71,24 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   @media(min-width:380.02px) { ${PANEL} [data-assistant-library-item] { display:none } }
   ${PANEL} > .assistant-library { position:fixed; inset:auto; width:min(420px,calc(100vw - 16px)); margin:0; padding:10px; overflow:auto; overscroll-behavior:contain }
   ${PANEL} .assistant-library-card { padding:8px 4px 0 }
+  /* The setup a conversation proposed for its project (118): one card at the end of what it said, with the parts as ticks. */
+  ${PANEL} .assistant-setup {
+    display:grid; gap:10px; min-width:0; margin-block:6px 4px; padding:16px; border-radius:16px; background:var(--paper); box-shadow:0 0 0 1px var(--line),var(--lift-1);
+    &[hidden] { display:none }
+    & > .assistant-setup__title { margin:0; font-size:15px; font-weight:620; line-height:1.4; overflow-wrap:anywhere }
+    & > .assistant-setup__why { margin:-4px 0 0; color:var(--muted); font-size:13px; line-height:1.6; overflow-wrap:anywhere }
+    & > .assistant-setup__parts { display:grid; gap:2px; margin:0 -8px; padding:0; list-style:none }
+    & .assistant-setup__part > label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px; min-height:32px; padding-inline:8px; border-radius:var(--r-row); font-size:13px; cursor:pointer }
+    & .assistant-setup__part:not([data-missing]) > label:hover { background:var(--wash) }
+    & .assistant-setup__part b { min-width:0; font-weight:560; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    & .assistant-setup__part span { color:var(--muted); font-size:12px; white-space:nowrap }
+    & .assistant-setup__part[data-missing] > label { color:var(--muted); cursor:default }
+    & > :is(.assistant-setup__gaps,.assistant-setup__wait,.assistant-setup__done) { margin:0; color:var(--muted); font-size:13px; line-height:1.6; overflow-wrap:anywhere }
+    & > .assistant-setup__problem { margin:0; color:var(--danger); font-size:13px; line-height:1.6 }
+    & > .assistant-setup__acts { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+    &:has(> .assistant-setup__done) { grid-template-columns:minmax(0,1fr) auto; align-items:center; padding-block:10px }
+    @media(pointer:coarse) { & .assistant-setup__part > label { min-height:44px } }
+  }
   ${PANEL} .assistant-library-card[hidden] { display:none }
   ${PANEL} .assistant-library-card > h4 { margin:0 8px 6px; color:var(--muted); font-size:12px; font-weight:600; line-height:16px }
   ${PANEL} > .assistant-made-menu { position:fixed; inset:auto; margin:0; min-width:168px }

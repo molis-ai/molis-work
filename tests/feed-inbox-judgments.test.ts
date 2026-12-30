@@ -107,7 +107,7 @@ test("FI-1 RAC-482 Inbox uses only a rule that fits, and turning it off keeps wh
   await assert.rejects(async () => await runtime.writeJudgment("unknown-rule", caller), { code: "actions.binding_invalid", text_key: "inbox.error.rule-required" });
   await assert.rejects(async () => await inboxJudgments({ slot: null, fits: false }).writeJudgment("rule-a", caller), { code: "actions.judgment_incompatible" });
   assert.deepEqual(runtime.saved, []);
-  assert.deepEqual(await runtime.writeJudgment("rule-a", caller), { function_key: "rule-a" });
+  assert.deepEqual(await runtime.writeJudgment("rule-a", caller), { function_key: "rule-a", change: { before: null, revision: "r2" } }, "and what it was before, to go back to");
   await runtime.writeJudgment(null, caller);
   assert.deepEqual(runtime.saved, [{ rule: RULE, enabled: true }, { rule: RULE, enabled: false }]);
   const none = inboxJudgments({ slot: null });

@@ -578,6 +578,8 @@
     "todo.field.archive": "アーカイブ",
     "todo.field.archived": "アーカイブ済み",
     "todo.field.change-id": "取り消す変更",
+    "todo.field.removal-id": "取り消す削除",
+    "todo.field.closed-revision": "完了時のバージョン",
     "todo.field.batch-id": "取り消す一括変更",
     "todo.field.link-kind": "関連の種類",
     "todo.field.link-subject": "関連付ける対象",

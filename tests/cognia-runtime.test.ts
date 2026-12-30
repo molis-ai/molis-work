@@ -27,7 +27,8 @@ test("RAC-37 RAC-40 RAC-41: a 32 MB batch previews, cancels and commits through 
   assert.equal((await post(second + "/import/commit", { preview_id: preview.id })).status, 404);
   const response = await post(first + "/import/commit", { preview_id: preview.id });
   assert.equal(response.status, 200, await response.clone().text()); const receipt = await response.json(); assert.equal(receipt.receipt.added, 4);
-  assert.deepEqual(await (await post(first + "/import/commit", { preview_id: preview.id })).json(), receipt);
+  // Said again it changes nothing, so there is nothing of it to take back.
+  assert.deepEqual(await (await post(first + "/import/commit", { preview_id: preview.id })).json(), { receipt: receipt.receipt });
   const view = await (await f.request(first)).json();
   assert.equal(view.items.length, 4); assert.deepEqual((await (await f.request(second)).json()).items, []);
   const downloaded = await f.request(first + `/materials/${view.items[0].id}/download`);
@@ -76,7 +77,8 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke", "cancel", "del
       const { draft } = await bound.invoke(actions.synthesize, { material_ids: [material.id] });
       assert.equal(draft.references[0]!.body, "Fixed evidence");
       assert.equal((await bound.invoke(actions.workspace, {})).items.length, 1, "generation leaves a draft until explicit adoption");
-      const saved = await bound.invoke(actions.saveDraft, { id: draft.id });
+      const { undo_id, ...saved } = await bound.invoke(actions.saveDraft, { id: draft.id });
+      assert.ok(undo_id);
       assert.deepEqual(await bound.invoke(actions.saveDraft, { id: draft.id }), saved);
       assert.equal((await bound.invoke(actions.workspace, {})).items.length, 2);
     } finally { release.resolve(); await refused; }

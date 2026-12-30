@@ -631,6 +631,8 @@
     "todo.field.archive": "Archive",
     "todo.field.archived": "Archived",
     "todo.field.change-id": "Change to undo",
+    "todo.field.removal-id": "Deletion to undo",
+    "todo.field.closed-revision": "Version when closed",
     "todo.field.batch-id": "Batch to undo",
     "todo.field.link-kind": "Link type",
     "todo.field.link-subject": "Linked item",

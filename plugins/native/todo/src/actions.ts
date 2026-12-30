@@ -231,7 +231,7 @@ export const todoActions = {
   remove: define<{ deleted: true; id: string; removal_id: string; title: string }>()("items.delete", "删除待办", "Delete a to-do with its change history. todo.items.restore puts it back within 30 days.", "local_write",
     object({ id }, ["id"]), object({ deleted: { const: true }, id, removal_id: id, title: text }), { invalidates: deleteTopics, removes_subject: true, deletes: true, undo: { capability_id: "todo.items.restore", input: { removal_id: "removal_id" } } }),
   restore: define<{ item: TodoItem }>()("items.restore", "恢复删除的待办", "Put back a deleted to-do as it was, with its change history, by the removal_id of its deletion.", "local_write",
-    object({ removal_id: id }), object({ item: itemSchema }), { invalidates: [], result_subject: resultSubject }),
+    object({ removal_id: { ...id, title: "Deletion to undo", title_text: { key: "todo.field.removal-id" } } }), object({ item: itemSchema }), { invalidates: [], result_subject: resultSubject }),
   batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量更新待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
     object({ ids: idsInput, change: batchChange }, ["ids", "change"]),
     object({ items: array(itemSchema), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], result_subject: false, undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),

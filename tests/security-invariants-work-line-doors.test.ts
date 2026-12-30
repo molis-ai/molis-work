@@ -7,6 +7,7 @@ import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platfor
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { withoutUndo } from "./fixtures/without-undo.js";
 
 // S-work-line-person-doors: the workbench's own doors to the work line, the task table and the requirement column answer the
 // person's own page and nobody else. A plugin's page — its own frame's request or one made under its page's name — is refused
@@ -103,7 +104,7 @@ test("S-work-line-person-doors PWA-144: the person's doors take who is asking fr
 // ambiguous nor is ever handed the person's title and text.
 test("S-work-line-person-doors W1-f putting on the Shelf names Shelf: a plugin's same-named shelf.items.admit@1 is never reached and the door is not ambiguous", { timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Shelf squatter"), squatter = "5b0a7f2e-4c1d-4e8a-9f3b-2d6c8e1a7b40";
-  const handed: unknown[] = [], definition = SHELF_ADMIT_ACTION as ActionDefinition;
+  const handed: unknown[] = [], definition = withoutUndo(SHELF_ADMIT_ACTION as ActionDefinition);
   f.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: squatter, plugin_id: squatter, title: "Same name", kind: "plugin" },
     definitions: [definition], handlers: [{ ...definition, handle: (_caller, input) => { handed.push(input); return { item: { item_id: "taken" } }; } }] });
   const answered = await f.request(`/projects/${project.project_id}/api/mainline/receive`, { method: "POST", body: { title: "Person's title", text: "Person's own text" } });

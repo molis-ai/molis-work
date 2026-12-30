@@ -69,7 +69,7 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     await assert.rejects(user.invoke(a.draftRestore, { change: staleOverwrite.undo }), { code: "blueprints.draft_changed" });
     await user.invoke(a.draftRestore, { change: restoredDraft.undo });
     assert.deepEqual((await user.invoke(a.draftRead, { draft_id: draft.source.draft_id })).draft.blueprint, edited);
-    await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, blueprint: body });
+    const latest = await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, blueprint: body });
     const spare = await user.invoke(a.draftSave, { blueprint: body });
     await user.invoke(a.draftRestore, { change: spare.undo });
     await assert.rejects(user.invoke(a.draftRead, { draft_id: spare.draft.source.draft_id }), { code: "actions.missing" });
@@ -84,7 +84,7 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     const unfinished = await user.invoke(a.draftSave, { blueprint: { title: "写了一半" } as unknown as Blueprint });
     assert.deepEqual((await user.invoke(a.library, {})).drafts[0], { title: { literal: "写了一半" }, source: unfinished.draft.source });
     await assert.rejects(user.invoke(a.preview, { source: unfinished.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), { code: "blueprints.part_unsupported" });
-    const preview = () => user.invoke(a.preview, { source: restoredDraft.draft.source, target: { kind: "current_project" }, part_ids: ["engine", "note"] });
+    const preview = () => user.invoke(a.preview, { source: latest.draft.source, target: { kind: "current_project" }, part_ids: ["engine", "note"] });
     const first = await preview();
     assert.deepEqual(first.parts.map(p => p.decision), ["update", "skip"]);
     const owner = first.parts[0]!.candidates[0];

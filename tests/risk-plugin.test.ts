@@ -692,9 +692,10 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
         view: scheduleView(scheduleActions.remove),
         invoke: (raw) => {
           const { id } = raw as { id: string };
+          const { title } = tasks.get(id) ?? {};
           assert.ok(tasks.delete(id), `expected task ${id} to exist when deleted`);
           deletedIds.push(id);
-          return { deleted: true as const };
+          return { deleted: true as const, change_id: `change-${id}`, title: title! };
         },
       },
     ],

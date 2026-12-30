@@ -112,13 +112,13 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   // The real output is the whole Goal; this answers only what Feed reads it for.
   const contract: ActionDefinition = { ...goalPluginActions.contract, action: { ...goalPluginActions.contract.action, output_schema: { type: "object", required: ["goal"] } } };
   // A relation always has its `list` part beside the others.
-  const { attachList: list, attachCreate: create } = goalsActions;
+  const { attachList: list, attachCreate: create, discard } = goalsActions;
   const reader = defineSubjectContextAction("goals.subject.read", "goal", "goal", ["goals:read"]);
   const goals = new Set(known);
   return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [] },
-    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, reader, list, create] },
+    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, reader, list, create, discard] },
   async start() {
     const bind = (definition: ActionDefinition, handle: (input: Record<string, unknown>) => unknown) => ({ capability_id: definition.capability_id, 
       handle: (_caller: ActionExecutionContext, input: unknown) => handle(input as Record<string, unknown>) });
@@ -129,6 +129,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
         return { goal: { goal_id: goalId, project_id: DEMO_PROJECT_ID } };
       }),
       bind(list, () => ({ targets: [] })),
+      bind(discard, input => ({ goal_id: input.goal_id, discarded: true })),
       bind(reader, () => { throw new ActionError("actions.subject_unavailable", "no such goal", { text_key: "" }); }),
       bind(create, input => {
         const goalId = `goal-from-${input.request_id as string}`;

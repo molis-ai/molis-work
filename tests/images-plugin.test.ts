@@ -107,6 +107,6 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   assert.equal((await post(second + imagePath + "/shelf", {})).status, 404);
   assert.equal((await f.request(second + `/jobs/${job.id}`, { method: "DELETE" })).status, 404);
   assert.equal((await f.request(first + `/jobs/${job.id}`, { method: "DELETE" })).status, 200);
-  assert.equal(existsSync(join(partitionRoot(f.home, one.project_id), "plugin-files", imagesManifest.plugin_uuid, "assets", job.images[0]!.filename)), false);
+  assert.equal(existsSync(join(partitionRoot(f.home, one.project_id), "plugin-files", imagesManifest.plugin_uuid, "assets", job.images[0]!.filename)), true, "kept while the deletion can be taken back");
   assert.equal((await f.request(first + `/jobs/${job.id}`)).status, 404);
 });

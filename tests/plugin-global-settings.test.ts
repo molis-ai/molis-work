@@ -459,7 +459,7 @@ test("workbench settings directory and standalone settings list the same grouped
     个人: ["models", "subscription", "notifications", "appearance", "work-records"],
     AI: ["assistant", "characters", "scenes", "kit", "prompts", "tools", "mcp", "memory", "library", "judgment-rules", "evaluation"],
     连接与权限: ["connections", "runtimes", "authorizations"],
-    本机: ["update", "history", "diagnostics"],
+    本机: ["update", "deleted", "history", "diagnostics"],
     插件: [SHELF_PLUGIN_ID],
   };
   const grouped: [string, string[]][] = [];

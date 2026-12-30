@@ -480,7 +480,7 @@ export const todoOrganizeActions = {
     object({ id }), object({ batch: batchSchema, closed: object({ id, revision: { type: "integer", minimum: 1 } }) }, ["batch"]), WRITE, ALL_AUD, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" },
       undo: { capability_id: "todo.organize.reopen", input: { id: "closed.id", revision: "closed.revision" } } }),
   reopen: defineBatch<{ batch: TodoBatch }>()("organize.reopen", "重新打开整理结果", "Open a closed organize result again, while it is as it was when it was closed (revision).", "local_write",
-    object({ id, revision: { type: "integer", minimum: 1 } }), object({ batch: batchSchema }), WRITE, ALL_AUD, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
+    object({ id, revision: { type: "integer", minimum: 1, title: "Version when closed", title_text: { key: "todo.field.closed-revision" } } }), object({ batch: batchSchema }), WRITE, ALL_AUD, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
   subject: { ...batchReader, action: { ...batchReader.action, description: "Reads an organize result’s current content, version, and links for accurate reference.", execution: { cost: "none" as const } } },
 };
 

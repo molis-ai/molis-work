@@ -295,7 +295,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.notEqual(after.revision, before.revision);
   assert.equal(after.data, file.data);
   assert.deepEqual(database.all("SELECT * FROM " + OVERVIEW_TABLE), []);
-  assert.deepEqual(notices.map(n => n.subjects?.[0]?.id), [picture.id, draft.id, draft.id, picture.id]);
+  assert.deepEqual(notices.map(n => n.subjects?.[0]?.id), [picture.id, draft.id, draft.id, draft.id, draft.id, picture.id], "the edit, its undo and the edit again each say so");
 });
 
 // P2-4 (WLN-39): restored from mainline-missed-runs.test.ts — Images background.tasks -> background.tasks.command stop & stale task refusal.

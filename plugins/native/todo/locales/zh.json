@@ -553,6 +553,8 @@
     "todo.field.archive": "归档",
     "todo.field.archived": "已归档",
     "todo.field.change-id": "要撤销的修改",
+    "todo.field.removal-id": "要撤销的删除",
+    "todo.field.closed-revision": "完成时的版本",
     "todo.field.batch-id": "要撤销的批量修改",
     "todo.field.link-kind": "关联类型",
     "todo.field.link-subject": "关联对象",

@@ -45,6 +45,7 @@ import { defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMo
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { withoutUndo } from "./fixtures/without-undo.js";
 
 const placementText = pageTextForPacks("zh", chinesePagePacks());
 const workbenchTitle = placementText("workbench.chooser.personal-space");
@@ -358,7 +359,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
   });
   f.actions.registerProvider({
     provider: { provider_id: datasetManifest.plugin_uuid, title: datasetManifest.name, kind: "plugin", project_id: "q4" },
-    definitions: Object.values(datasetContentActions),
+    definitions: Object.values(datasetContentActions).map(withoutUndo),
     handlers: createDatasetContentHandlers(ownPartitionStores(run => run(datasets))),
   });
   const formBUrl = "molis-source://form/form-B";
@@ -406,7 +407,7 @@ test("a message or a note is never read as a table: only content handed over by 
   t.after(async () => { datasets.close(); await rm(home, { recursive: true, force: true }); });
   f.actions.registerProvider({
     provider: { provider_id: datasetManifest.plugin_uuid, title: datasetManifest.name, kind: "plugin", project_id: "q4" },
-    definitions: Object.values(datasetContentActions), handlers: createDatasetContentHandlers(ownPartitionStores(run => run(datasets))),
+    definitions: Object.values(datasetContentActions).map(withoutUndo), handlers: createDatasetContentHandlers(ownPartitionStores(run => run(datasets))),
   });
   f.notes.set("letter", { id: "letter", project: "q4", title: "放映合作", body: "你好\n手上有折叠椅、幕布，还有音响。", version: 1 });
   const source = { kind: "note", id: "letter", project_id: "q4" };
@@ -447,7 +448,7 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
     const inputs = { list: () => rows, accept: (id: string, by: string) => { const row = rows.find(item => item.binding_id === id); if (row?.state !== "proposed") return false; Object.assign(row, { state: "confirmed", created_by: by }); return true; }, register: (record: typeof rows[number]) => { rows.push(record); },
       deactivate: (id: string) => { const row = rows.find(item => item.binding_id === id); if (!row || row.state === "inactive") return false; (row as { state: string }).state = "inactive"; return true; } };
     f.actions.registerProvider({ provider: { provider_id: builtinPluginUuid("goals"), plugin_id: builtinPluginUuid("goals"), title: "Goals", kind: "plugin", project_id: project },
-      definitions: [...Object.values(goalsInputActions), ...goalsAttachActions, goalReader],
+      definitions: [...[...Object.values(goalsInputActions), ...goalsAttachActions].map(withoutUndo), goalReader],
       handlers: [...goalsAttachHandlers(createGoalsInputActionHandlers(project, inputs, id => id === project + "-goal", windows)),
         { ...goalReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id;
           if (id !== project + "-goal") throw new ActionError("goals.not_found", "目标不存在", { text_key: "" });

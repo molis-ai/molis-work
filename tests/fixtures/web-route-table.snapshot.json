@@ -203,13 +203,6 @@
     "code": "actions.project_required",
     "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
-  "GET /api/search/status": {
-    "status": 200,
-    "type": "application/json",
-    "keys": [
-      "sources"
-    ]
-  },
   "POST /api/composer/sources": {
     "status": 200,
     "type": "application/json",
@@ -428,17 +421,6 @@
       "status"
     ]
   },
-  "GET <project>/api/runtime-availability": {
-    "status": 200,
-    "type": "application/json",
-    "keys": [
-      "claude-code",
-      "codex",
-      "grok-build",
-      "opencode",
-      "pi-agent"
-    ]
-  },
   "GET <project>/desktop/pty-client.js": {
     "status": 200,
     "type": "text/javascript"
@@ -481,13 +463,6 @@
       "shown_plugins",
       "stage_data",
       "unavailable_plugin_stages"
-    ]
-  },
-  "GET <project>/api/search/status": {
-    "status": 200,
-    "type": "application/json",
-    "keys": [
-      "sources"
     ]
   },
   "POST <project>/api/search/query": {
@@ -851,22 +826,6 @@
       "page",
       "producer"
     ]
-  },
-  "GET <project>/api/home/dock-judgment": {
-    "status": 200,
-    "type": "application/json",
-    "keys": [
-      "capabilities",
-      "function_key",
-      "functions",
-      "slot"
-    ]
-  },
-  "GET <project>/api/home/actions/choices": {
-    "status": 404,
-    "type": "application/json",
-    "code": "actions.missing",
-    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/feed": {
     "status": 404,

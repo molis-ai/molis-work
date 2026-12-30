@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { replicaSchemaSql } from '@molis-ai/molis-work-sync-journal';
-import { compileSyncTrackingSql, syncTrackingSeedSql } from '@molis-ai/molis-work-module-sync-replication';
+import { compileSyncTrackingSql } from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncTrackedTable } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 
 test('declarative tracking follows old and new parents atomically and ignores receiver writes', () => {
@@ -18,16 +18,15 @@ test('declarative tracking follows old and new parents atomically and ignores re
     assert.equal(db.prepare('SELECT count(*) AS n FROM owner_replica_changes').get()!.n, 0);
   } finally { db.close(); }
 });
-test('tracker seeds only matching owner rows and keeps the highest edit revision', () => {
+test('tracker tracks only matching owner rows and keeps the highest edit revision', () => {
   const db = new DatabaseSync(':memory:');
   try {
     db.exec(`CREATE TABLE molis_storage_space(singleton INTEGER PRIMARY KEY, descriptor TEXT);INSERT INTO molis_storage_space VALUES(1,'{"ownerUserId":"alice"}');CREATE TABLE items(id TEXT PRIMARY KEY,actor TEXT,revision INTEGER);CREATE TABLE versions(id TEXT PRIMARY KEY,revision INTEGER);${replicaSchemaSql('owner')}`);
     db.exec("INSERT INTO owner_replica_state(id,device,cursor,applying) VALUES(1,'device',0,0);INSERT INTO items VALUES('mine','alice',3),('other','bob',9);");
     const tracking: SyncTrackedTable[] = [{table: 'items', key: [{literal: 'item'}, {column: 'id'}], where: [{column: 'actor', op: 'eq', value: {actorId: true}}], revision: {table: 'versions', key: [{column:'id',rowColumn:'id'}], column:'revision',rowColumn:'revision'}}];
-    db.exec(syncTrackingSeedSql(tracking, 'owner'));
-    assert.deepEqual(db.prepare('SELECT key FROM owner_replica_changes').all().map(row => row.key), ['["item","mine"]']);
     db.exec(compileSyncTrackingSql(tracking, 'owner'));
     db.exec("UPDATE items SET revision=4 WHERE id='mine';UPDATE items SET revision=2 WHERE id='mine';UPDATE items SET revision=12 WHERE id='other';");
+    assert.deepEqual(db.prepare('SELECT DISTINCT key FROM owner_replica_changes').all().map(row => row.key), ['["item","mine"]']);
     assert.equal(db.prepare("SELECT revision FROM versions WHERE id='mine'").get()!.revision, 4);
     assert.equal(db.prepare("SELECT revision FROM versions WHERE id='other'").get(), undefined);
   } finally { db.close(); }

@@ -4,7 +4,6 @@ import type {
   CreateGoalInput,
   GoalEventAcknowledgementsApi,
   GoalEventFactsApi,
-  GoalEventStateApi,
   GoalsCommandApi,
   GoalsLifecycleApi,
   GoalsQueryApi,
@@ -138,19 +137,6 @@ export type {
 } from "../contract/goals.js";
 export type { GoalsJournal, GoalsSqliteDatabase } from "./repository.js";
 export { GoalInputBindings } from "./input-bindings.js";
-
-/** Read-only Module assembly; callers do not construct Goals repositories. */
-export function createGoalReadServices(db: GoalsSqliteDatabase, journal: GoalsJournal, approvalRules: GoalApprovalRules = noApprovalRules): {
-  query: GoalsQueryApi;
-  events: Pick<GoalEventFactsApi, "readConfig" | "listEvents" | "listLatestEvents" | "listLatestTimeline" | "listLatestReports" | "readEvent" | "readRequirementLinks" | "isEventStateOwner"> & { readonly state: Pick<GoalEventStateApi, "readWorkState"> };
-} {
-  const repository = new GoalsRepository(db, journal, approvalRules);
-  const context = new GoalsCommandContext(repository);
-  return {
-    query: new GoalsQueryService(repository),
-    events: new GoalEventFacts(context),
-  };
-}
 
 const noApprovalRules: GoalApprovalRules = () => [];
 

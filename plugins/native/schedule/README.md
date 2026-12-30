@@ -25,7 +25,8 @@ The public entry point is [src/index.ts](src/index.ts). Production calls use the
 | [src/sentence.ts](src/sentence.ts), [prompts/](prompts) | Reading one line into a time and what to do |
 | [src/directory.ts](src/directory.ts) | The directory beside the page: what is still to come |
 | [src/replication.ts](src/replication.ts) | Copying tasks to another device in the personal space |
-| [src/browser/client.ts](src/browser/client.ts), [src/browser/views.ts](src/browser/views.ts) | The page: the table with the open row unfolded in it, the line for a new one and the form |
+| [src/browser/client.ts](src/browser/client.ts), [src/browser/views.ts](src/browser/views.ts) | The task list, its search and filters, and navigation in the order shown |
+| [src/browser/detail.ts](src/browser/detail.ts), [src/browser/editor.ts](src/browser/editor.ts) | Task details, latest result, recent runs, and the dialog for creating or editing a task |
 
 ## Integration and boundaries
 
@@ -52,9 +53,10 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
   - Deleting is permanent (C-08): the page asks through a danger confirmation that names it.
   - There is no limit on how many tasks are kept, nor on how far ahead a time may be.
 - Personal-space sync can carry tasks. On the receiving device they arrive turned off; the registry's entries and the runs are not copied.
-- The page reads its first screen with the frame (`stage_data`) and again on `host.onRefresh`. A refresh keeps the open row, how far the table was read and what is being written.
+- The page reads its first screen with the frame (`stage_data`) and again on `host.onRefresh`. A refresh keeps the selected task, filters, expanded run, loaded pages and unsaved draft. Search and filters cover loaded tasks and the page offers to load more when needed.
+- An open page follows a run by itself (running, waiting for your reply, done or failed). The Host sends `host.assistant.work.changed@1` to the plugin whose time opened a conversation, and the `directory` view names that event in `refresh.triggers`. The page keeps no timer for it.
 - Run after a change: `node scripts/run-tests.mjs tests/schedule.test.ts tests/schedule-host.test.ts tests/schedule-replication.test.ts tests/schedule-resident-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts`
-- Also run for page changes (needs local Chrome): `node scripts/run-tests.mjs tests/schedule-isolated-page.e2e.test.ts`
+- Also run for page changes (needs local Chrome): `node scripts/run-tests.mjs tests/schedule-isolated-page.e2e.test.ts tests/schedule-live-status.e2e.test.ts`
 - Related handbooks: [docs/horizontal/scheduler.md](../../../docs/horizontal/scheduler.md), [skills/molis-plugin-dev/elements.md](../../../skills/molis-plugin-dev/elements.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 ## Local development

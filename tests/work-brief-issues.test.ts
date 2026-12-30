@@ -7,7 +7,7 @@ import type { PresentationLede } from "@molis-ai/molis-work-contracts/platform/p
 import { workBriefActions, workBriefPresentationActions } from "@molis-ai/molis-work-plugin-work-brief";
 import { issueActions, type RunLine } from "../plugins/native/work-brief/dist/issue-actions.js";
 import { timeBefore } from "../plugins/native/work-brief/dist/rhythm.js";
-import { briefIssueBench, fridays, MAIL, morning, SHOP, weekdays } from "./fixtures/brief-issue-bench.js";
+import { briefIssueBench, fridays, MAIL, morning, PROJECT, SHOP, weekdays } from "./fixtures/brief-issue-bench.js";
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 const overview = workBriefPresentationActions.find(one => one.capability_id.endsWith(".overview"))!;
@@ -206,6 +206,18 @@ test("a Host that stopped as the conversation opened finds it again, and what ca
   await b.handIn(); Object.assign(b.last(), { state: "succeeded" });
   await b.start();
   assert.deepEqual([(await b.view()).issues.items.length, b.works.size], [1, 1]);
+});
+
+test("a conversation that is over before Work Brief waits for it is dealt with all the same: nobody tells of it again", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
+  b.world.opened = work => { Object.assign(work, { state: "succeeded", reply: "门票卖了 206 张。" }); };
+  await b.at(morning(17));
+  const { issues, runs } = await b.view();
+  assert.deepEqual([issues.items.map(line => line.issue.raw), runs], [[true], []]);
+  b.world.opened = work => { Object.assign(work, { state: "failed" }); };
+  await b.call(issueActions.write, { rhythm_id });
+  assert.deepEqual((await b.view()).runs.map(({ state }) => state), ["failed"]);
+  assert.deepEqual(b.due.entries({ partition_id: PROJECT }).items.filter(entry => entry.entry_key.startsWith("ended:")), [], "nothing is waited for any more");
 });
 
 test("stopped while its conversation is still being opened, nothing is left of it and that conversation is stopped as well", async t => {

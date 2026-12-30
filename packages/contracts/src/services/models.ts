@@ -1,4 +1,3 @@
-import { isNonBlankText, isRecord } from "../platform/json.js";
 import { defineErrorCodes, type ActionErrorKind, type ActionRecovery } from "../platform/action-errors-and-client.js";
 
 /** The request shapes the product speaks (SLIM-11 unifies text, image, and TypeSafe providers under ModelProviderRecord). */
@@ -45,10 +44,10 @@ export type ModelFallbackSetting = ModelFallbackSelection | { [K in keyof ModelF
 export const MODEL_FALLBACK_SCHEMA = { type: "object", required: [] as string[], properties: {
   provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 }, confirmed_origin: { type: "string", minLength: 1 } } } as const;
 export function isModelFallbackSetting(value: unknown): value is ModelFallbackSetting {
-  if (!isRecord(value)) return false;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const fields = Object.entries(value);
   return fields.length === 0 || (fields.length === 3 && ["provider_id", "model_id", "confirmed_origin"]
-    .every(name => typeof value[name] === "string" && (value[name] as string).trim() !== ""));
+    .every(name => typeof (value as Record<string, unknown>)[name] === "string" && ((value as Record<string, string>)[name] as string).trim() !== ""));
 }
 
 /**
@@ -71,11 +70,11 @@ export type ModelChoiceSetting = ModelChoice | { [K in keyof ModelChoice]?: neve
 export const MODEL_CHOICE_SCHEMA = { type: "object", required: [] as string[], properties: {
   provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } } } as const;
 export function isModelChoice(value: unknown): value is ModelChoiceSetting {
-  if (!isRecord(value)) return false;
-  const { provider_id, model_id, ...rest } = value;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { provider_id, model_id, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length) return false;
   if (provider_id === undefined && model_id === undefined) return true;
-  return isNonBlankText(provider_id) && isNonBlankText(model_id);
+  return typeof provider_id === "string" && provider_id.trim() !== "" && typeof model_id === "string" && model_id.trim() !== "";
 }
 
 /** The window the runtime assumes for a model that states none (`DEFAULT_CONTEXT_WINDOW_TOKENS` of the SDK), said in the settings. */
@@ -112,13 +111,14 @@ export interface ModelPriceChoice {
 
 /** A price the store keeps and the estimator uses: a currency code and amounts that are finite and not negative. */
 export function isModelPrice(value: unknown): value is ModelPrice {
-  if (!isRecord(value)) return false;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const price = value as Record<string, unknown>;
   const amount = (field: unknown) => typeof field === "number" && Number.isFinite(field) && field >= 0;
-  return Object.keys(value).every(key => ["currency", "input", "output", "cache_read", "cache_write"].includes(key))
+  return Object.keys(price).every(key => ["currency", "input", "output", "cache_read", "cache_write"].includes(key))
     // A currency is a code, not a word read for meaning: the format alone keeps two spellings of one currency from being summed apart.
-    && typeof value.currency === "string" && /^[A-Z]{3}$/.test(value.currency)
-    && amount(value.input) && amount(value.output)
-    && (value.cache_read === undefined || amount(value.cache_read)) && (value.cache_write === undefined || amount(value.cache_write));
+    && typeof price.currency === "string" && /^[A-Z]{3}$/.test(price.currency)
+    && amount(price.input) && amount(price.output)
+    && (price.cache_read === undefined || amount(price.cache_read)) && (price.cache_write === undefined || amount(price.cache_write));
 }
 
 export interface ModelRecord {

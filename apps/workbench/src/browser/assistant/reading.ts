@@ -1,5 +1,5 @@
 import { conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
-import { ACTION_RECOVERY_SETTINGS, actionSubjectKey as subjectKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isMiswrittenCall } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { AssistantActivity, AssistantRoundMemory, AssistantRoundResult, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -15,6 +15,8 @@ import type { Round } from "./types.js";
  */
 
 const say = (key: string, values?: Readonly<Record<string, string | number>>) => globalThis.t.text(key, values);
+const subjectKey = ({ kind, id }: { kind: string; id: string }) => JSON.stringify([kind, id]);
+
 /** Steps that change something, or act outside: a failure or a doubt about one outlives the round. */
 const MATTERS = new Set(["change", "file-change", "command", "start-command", "command-stop", "delegate", "delegate-follow-up", "delegate-stop", "deliver", "memory-keep", "memory-forget", "memory-erase", "browser-act", "computer-act", "child", "approval"]);
 /** Where a read goes when it names no one thing: what it was about is said, never how many calls it took. */

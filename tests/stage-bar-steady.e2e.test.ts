@@ -30,7 +30,7 @@ for (const plugin of ["form", "ppt"] as const) test(`the ${plugin} editor's butt
       cancelAnimationFrame(window.__barFrame);
       const bar = document.querySelector('[data-${plugin}-stage-workspace] > .plugin-stage-detail-bar'), seen = window.__bar = [];
       const frame = () => {
-        const at = bar.offsetWidth ? [...bar.children].filter(node => node.offsetWidth && !node.matches('.plugin-stage-about'))
+        const at = bar.offsetWidth ? [...bar.querySelectorAll(':scope > *, [data-form-tab]')].filter(node => node.offsetWidth && !node.matches('.plugin-stage-about'))
           .map(node => (node.dataset.${plugin}Back !== undefined ? 'back' : node.textContent.trim().split(/\\s+/).slice(0, 2).join(' ')) + '@' + node.offsetLeft + ',' + node.offsetTop).join(' | ') : '';
         if (at && seen.at(-1) !== at) seen.push(at);
         window.__barFrame = requestAnimationFrame(frame);

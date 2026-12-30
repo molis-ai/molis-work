@@ -89,7 +89,8 @@ test('packaged switch labels and repeated values keep exact keys, including the 
 test('a packaged page preserves markup, interpolation order, escapes and tagged template boundaries', async () => {
   const opening = '<button type="button" class="mw-btn mw-btn--ghost" data-group="技能">';
   const row = '`' + opening + '${next()}\n  <span class="hint">${next()}</span></button>`';
-  const source = 'export default (next, tag) => [' + Array(12).fill(row).join(',') + ',tag' + row + ',`\\`' + opening + '${next()}`]';
+  const list = '[' + Array(12).fill(row).join(',') + ',tag' + row + ',`\\`' + opening + '${next()}`]';
+  const source = 'export default (next, tag) => ' + list;
   const code = compactPluginModule(source);
   assert.ok(Buffer.byteLength(code) < Buffer.byteLength(source));
   const client = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
@@ -99,7 +100,7 @@ test('a packaged page preserves markup, interpolation order, escapes and tagged 
   assert.deepEqual(rows.pop(), [[opening, '\n  <span class="hint">', '</span></button>'], [25, 26]]);
   assert.deepEqual(rows, Array.from({ length: 12 }, (_, i) =>
     opening + (2 * i + 1) + '\n  <span class="hint">' + (2 * i + 2) + '</span></button>'));
-  const page = 'globalThis.draw = (next, tag) => { return ' + source.slice(source.indexOf('[')) + ' }';
+  const page = 'globalThis.draw = function(next, tag) { return ' + list + ' }';
   const compact = compactClientScript(page);
   const render = script => vm.runInNewContext(script + ';let i=0;JSON.stringify(draw(()=>++i,(s,...v)=>[s.raw,v]))');
   assert.equal(render(compact), render(page));

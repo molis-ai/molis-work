@@ -2,6 +2,7 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "paths": {
+      "#ring-drawing": ["./ui/ring-drawing.ts"],
       "#ui-text": ["./ui/text.ts"]
     }
   }

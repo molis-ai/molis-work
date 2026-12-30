@@ -66,6 +66,7 @@
     "coding.agent-prompt.coding-commit-draft.used-by-1": "Coding のコミットメッセージ",
     "coding.agent-prompt.coding-compaction.purpose": "長いタスクがコンテキスト上限に近づいたとき、これまでの内容を整理します",
     "coding.agent-prompt.coding-compaction.title": "コンテキスト整理",
+    "coding.agent-prompt.coding-session-title.naming-reason": "会話の名前を、あなたの好みに合わせて付けます",
     "coding.agent-prompt.coding-session-title.used-by-1": "Coding の会話タイトル",
     "coding.agent-prompt.coding-planner.title": "プランナー",
     "coding.agent-prompt.coding-reader.title": "コード読解",

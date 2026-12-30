@@ -141,6 +141,7 @@
     "issues.skill.issues-naming.when-to-use": "An issue is being recorded, or the user’s description or screenshots need a title or type.",
     "issues.skill.issues-naming.when-not-to-use": "Viewing, editing, or deleting saved issues without regenerating their title.",
     "issues.agent-prompt.issues-name.title": "Name and classify an issue",
+    "issues.agent-prompt.issues-name.naming-reason": "Names issues the way you like",
     "issues.agent-prompt.issues-name.used-by-1": "Capturing an issue on the page",
     "issues.agent-prompt.issues-name.used-by-2": "Reorganizing an issue",
     "issues.agent-prompt.issues-name.purpose": "Create a title and classify an issue from the user’s description and screenshots; ask one follow-up question if details are insufficient",

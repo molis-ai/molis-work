@@ -123,6 +123,7 @@
     "issues.skill.issues-naming.when-to-use": "正在记录新问题，或需要根据用户原话和截图生成标题或判断类型时。",
     "issues.skill.issues-naming.when-not-to-use": "仅查看、编辑或删除已保存的问题，不需要重新生成标题时。",
     "issues.agent-prompt.issues-name.title": "生成问题标题与分类",
+    "issues.agent-prompt.issues-name.naming-reason": "给问题起名时，照你的命名习惯来",
     "issues.agent-prompt.issues-name.used-by-1": "问题记录页面录入",
     "issues.agent-prompt.issues-name.used-by-2": "问题记录重新整理",
     "issues.agent-prompt.issues-name.purpose": "根据用户输入的问题描述和截图生成标题并判断类型；信息不足时仅提出一个追问",

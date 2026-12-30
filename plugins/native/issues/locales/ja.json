@@ -133,6 +133,7 @@
     "issues.skill.issues-naming.when-to-use": "新しい Issue を記録するとき、または本人の説明やスクリーンショットからタイトルや種類を決める必要があるとき。",
     "issues.skill.issues-naming.when-not-to-use": "記録済みの Issue を閲覧・編集・削除するだけで、タイトルを作り直さないとき。",
     "issues.agent-prompt.issues-name.title": "Issue のタイトル作成と分類",
+    "issues.agent-prompt.issues-name.naming-reason": "課題の名前を、あなたの好みに合わせて付けます",
     "issues.agent-prompt.issues-name.used-by-1": "ページでの Issue 入力",
     "issues.agent-prompt.issues-name.used-by-2": "Issue の再整理",
     "issues.agent-prompt.issues-name.purpose": "入力された説明とスクリーンショットからタイトルを作成し、種類を分類します。情報が足りない場合のみ 1 つ質問します",

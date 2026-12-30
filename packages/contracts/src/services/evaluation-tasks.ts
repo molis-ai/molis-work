@@ -137,6 +137,8 @@ export interface EvaluationAnswer {
   readonly memories?: readonly { readonly memory_id: string; readonly text?: string }[];
   /** What the platform kept of the earlier conversations (`EvaluationTask.before`), as it stood when the question was asked. Absent: there were none. */
   readonly kept?: readonly { readonly memory_id: string; readonly kind: string; readonly text: string }[];
+  /** How the Assistant ended on each message of the earlier conversations, in order. One it `asked` about is learned together with the next. */
+  readonly before_ended?: readonly EvaluationAnswerEnd[];
   /** Looking for memories for a round failed, so that none given does not mean none was found to help. */
   readonly recall_failed?: true;
   /**

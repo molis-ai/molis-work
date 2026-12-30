@@ -528,7 +528,7 @@ const answeredText = (answer: EvaluationAnswer, ctx: RuleEvaluationContext): Ret
 
 /** What was kept, one note a line. Nothing kept is something to judge too: a point about a note is then not met. */
 const keptText = (kept: NonNullable<EvaluationAnswer["kept"]>): ReturnType<typeof deliveredText> =>
-  ({ texts: [kept.length ? kept.map(({ kind, text }) => `- (${kind}) ${text}`).join("\n") : "No note was kept."], incomplete: false, ambiguousReply: false, pointers: [] });
+  ({ texts: [["Notes the platform kept of these conversations:", ...kept.length ? kept.map(({ kind, text }) => `- (${kind}) ${text}`) : ["(none)"]].join("\n")], incomplete: false, ambiguousReply: false, pointers: [] });
 
 /** Why more of the text may exist than was read: everything that limits the run when the text itself is incomplete, else only an open window. */
 const textGaps = (text: { readonly texts: readonly string[]; readonly incomplete: boolean }, ctx: RuleEvaluationContext): readonly EvaluationUnknownReason[] =>

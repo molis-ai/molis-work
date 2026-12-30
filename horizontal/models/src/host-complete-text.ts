@@ -283,7 +283,7 @@ export function heldTextGeneration(home: string, held: Pick<ModelSnapshot, "prov
   return async (prompt, request) => {
     validatePrompt(prompt); request?.signal?.throwIfAborted(); assertVisionInput(request, held.model.vision);
     const record = recordsUsage(home, request);
-    return await guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => held.api_key, prompt, home, record ? { ...request, onReceipt: record } : request, undefined, unchanged), unchanged);
+    return await guardedGeneration(() => completeTextRequest(config, held.provider.auth_mode === "none" ? "" : ENVIRONMENT_CREDENTIAL, () => held.api_key, prompt, home, record ? { ...request, onReceipt: record } : request, undefined, unchanged), unchanged);
   };
 }
 

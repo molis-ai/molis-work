@@ -1909,6 +1909,7 @@
     "workbench.memory-page.did-look": "詳細を見る",
     "workbench.memory-page.put-away": "無効です（{why}）。AI はこのメモリを使いません。",
     "workbench.memory-page.to-guidance": "プロジェクトガイドの下書きを作成",
+    "workbench.memory-page.to-skill": "スキルにする",
     "workbench.memory-page.round-forget-sure": "この会話で記録したメモリ {count} 件と関連する確認待ちの提案を削除します。元に戻せません。会話は残ります。",
     "workbench.memory-page.round-forget-do": "完全に忘れる",
     "workbench.memory-page.round-forgotten": "メモリを忘れました",

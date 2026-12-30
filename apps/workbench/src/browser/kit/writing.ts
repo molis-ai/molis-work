@@ -344,7 +344,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
   }
 
   async function start(name: string, value: string | undefined, origin: HTMLElement): Promise<boolean> {
-    if (name === "skill-new") { view.asking = { scope: c.pageScope, intent: "" }; view.workshop = undefined; draw("au"); return true; }
+    if (name === "skill-new") { view.asking = { scope: c.pageScope, intent: value ?? "" }; view.workshop = undefined; draw("au"); return true; }
     if (name === "au-undelete") {
       const button = origin as HTMLButtonElement;
       button.disabled = true;

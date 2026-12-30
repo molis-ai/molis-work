@@ -261,8 +261,8 @@ export const SETTINGS_ADDRESS_DEFAULTS = /* @__PURE__ */ Object.freeze({ global:
 /** Project settings pages that read more than the defaults, by the section the workbench opens. */
 export const PROJECT_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = /* @__PURE__ */ Object.freeze({
   guidance: "draft_ref",
-  // kit: install skill owner role name a linked catalog item.
-  kit: "install skill owner role",
+  // kit: install skill owner role name a linked catalog item; draft_ref what a new skill starts from.
+  kit: "install skill owner role draft_ref",
 });
 
 /** The projects page reads the picked project's id from the fragment (`#<project_id>`); it is a field, not one more fragment name. */

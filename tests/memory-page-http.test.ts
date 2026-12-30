@@ -63,7 +63,7 @@ test("the most model calls a night is one choice, on the person's own page alone
   const save = (revision: string, change: object) => f.web.post<Nightly>("/api/memory/prefs", { key: first.key, layer: "personal", expected_revision: revision, request_id: crypto.randomUUID(), change });
   const { nightly } = await save(first.revision, { set: 20 });
   assert.deepEqual([nightly!.value, (await read()).nightly!.value], [20, 20]);
-  await assert.rejects(save(nightly!.revision, { set: 0 }));
+  await assert.rejects(save(nightly!.revision, { set: 0 }), { status: 400 });
   assert.equal((await save(nightly!.revision, { inherit: true })).nightly!.value, null);
   assert.equal((await f.web.get<Nightly>(`/projects/${project.project_id}/api/memory/choices?scope=project`)).nightly, undefined);
 });

@@ -91,7 +91,7 @@ async function readWork(id: string): Promise<{ round: NonNullable<Shown["round"]
   return { round, session };
 }
 
-/** Used in one project and nowhere else, it may be a rule of that project: its guidance is the person's to write, and starts from these words. */
+/** Used in one project and nowhere else, it may be a rule of that project, or a way of working worth a Skill there: either is the person's to write, and starts from these words. */
 const ownProject = ({ spaces }: MemoryBoardRow) => spaces.length === 1 && store.board!.projects.some(one => one.project_id === spaces[0]) ? "/projects/" + encodeURIComponent(spaces[0]) : undefined;
 const unreadHtml = (failure: unknown): string => `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(failure))}</p><div class="memory-actions">${act(say("workbench.memory-page.read-again"), "read-one")}</div>`;
 
@@ -237,6 +237,12 @@ interface SideContext {
 
 function createMemoryActions(ctx: SideContext): Record<string, (arg: string, button: HTMLElement) => void> {
   const { root, unsaved, getShown, target, writtenAt, kept, load, paint, editCard, guideInFront, after, save } = ctx;
+  /** Starts something else from this memory, on its project's page for that. The words travel under a one-time reference, never in the address; they are the memory's as it is now, whatever was just changed here. */
+  const handOn = (purpose: string, words: (item: MemoryItem) => string, page: string): void => {
+    const one = target(), row = one?.view === "one" ? store.row(one.id) : undefined, project = row && ownProject(row);
+    if (project) void read<{ item: MemoryItem }>("/items/" + encodeURIComponent(row.memory_id)).then(({ item }) => molisWorkRequest<{ reference: string }>(project + "/api/contextual/draft-reference/issue", { body: { purpose, text: words(item) } }))
+      .then(({ reference }) => { location.assign(`${project}/settings/${page}?draft_ref=${encodeURIComponent(reference)}`); }, error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
+  };
   return {
     open: id => openSide({ view: "one", id }), "take-back": id => void takeBack(id), reload: () => void store.load(), "read-one": () => void load(),
     "go-back": version => { const one = target(); if (one?.view === "one") void change({ memory_id: one.id, action: "restore", version: Number(version) }, say("workbench.memory-page.went-back")).then(() => load()); },
@@ -260,10 +266,8 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
     "keep-for": mode => { const one = target(), shown = getShown(), row = one?.view === "one" ? store.row(one.id) : undefined; if (!row || !shown) return;
       if (mode === "until") { shown.dating = true; paint(); root.querySelector<HTMLElement>("[data-memory-date]")?.focus(); return; }
       shown.dating = false; if (row.expires_at) void keepMemoryUntil(row, null); else paint(); },
-    "to-guidance": () => { const one = target(), row = one?.view === "one" ? store.row(one.id) : undefined, project = row && ownProject(row);
-      // The words travel under a one-time reference, never in the address; it names the memory as it is now, whatever was just changed here.
-      if (project) void read<{ item: MemoryItem }>("/items/" + encodeURIComponent(row.memory_id)).then(({ item }) => molisWorkRequest<{ reference: string }>(project + "/api/contextual/draft-reference/issue", { body: { purpose: "project-guidance", text: JSON.stringify([row.memory_id, item.version]) } }))
-        .then(({ reference }) => { location.assign(project + "/settings/guidance?draft_ref=" + encodeURIComponent(reference)); }, error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }); },
+    "to-guidance": () => handOn("project-guidance", item => JSON.stringify([item.memory_id, item.version]), "guidance"),
+    "to-skill": () => handOn("skill", item => item.text, "kit"),
     "go-on": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
     "save-again": name => { const mine = kept(name), field = root.querySelector<HTMLElement>(`[data-memory-edit="${name}"]`); if (mine && field) void save(name, (field.textContent ?? "").trim() || mine.text, field.dataset.was ?? ""); },
@@ -387,7 +391,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     const same = shown.target.view === "one" && root.querySelector<HTMLElement>("[data-memory-one]")?.dataset.memoryOne === shown.target.id;
     const one = shown.target, row = one.view === "one" ? store.row(one.id) : undefined;
     const guide = row && !shown.erasing && !store.leaving(row.memory_id) && !isOver(row) && ownProject(row)
-      ? act(say("workbench.memory-page.to-guidance"), "to-guidance", "", { variant: "ghost", icon: "edit" }) : "";
+      ? act(say("workbench.memory-page.to-guidance"), "to-guidance", "", { variant: "ghost", icon: "edit" }) + (row.kind === "experience" || row.pattern ? act(say("workbench.memory-page.to-skill"), "to-skill", "", { variant: "ghost", icon: "sparkles" }) : "") : "";
     root.innerHTML = `<div class="memory-side__body">${renderSideBody(shown, kept)}<div class="memory-actions memory-all">${act(say("workbench.memory-page.all"), "all", "", { variant: "ghost", icon: "note", attrs: { "data-work-surface-open": "memory" } })}${guide}</div></div>`;
     const places = root.querySelector<HTMLElement>("[data-memory-places]");
     if (places && row) places.replaceWith(spacesPicker({ value: row.spaces, projects: store.board!.projects, choose: spaces => {

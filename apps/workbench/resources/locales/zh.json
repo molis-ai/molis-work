@@ -1904,6 +1904,7 @@
     "workbench.memory-page.did-look": "查看详情",
     "workbench.memory-page.put-away": "已停用（{why}）。AI 不会使用这条记忆。",
     "workbench.memory-page.to-guidance": "起草项目说明",
+    "workbench.memory-page.to-skill": "做成技能",
     "workbench.memory-page.round-forget-sure": "将永久删除本次对话记下的 {count} 条记忆，并清除相关的待确认建议。此操作无法撤销，原对话会保留。",
     "workbench.memory-page.round-forget-do": "确认永久忘掉",
     "workbench.memory-page.round-forgotten": "已忘掉相关记忆",

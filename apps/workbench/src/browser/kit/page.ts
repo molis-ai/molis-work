@@ -367,6 +367,8 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
     view.item = view.library.selected;
   }
   let followLink = Boolean(link.get("install") && link.get("skill") || link.get("owner") && link.get("role"));
+  // Only a one-time reference crosses the address, never the words a skill is to start from.
+  let draft = link.get("draft_ref");
   let turn = 0;
   setSkillScenes([]);
 
@@ -401,6 +403,14 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
           const selected = linkedKitEntry(catalog, link);
           if (selected) rt.open(selected.pack, selected.key);
           else say(readText("workbench.automation.item-changed"), "danger");
+        }
+        if (draft && project) {
+          const reference = draft, address = new URL(location.href);
+          draft = null;
+          if (address.searchParams.has("draft_ref")) { address.searchParams.delete("draft_ref"); history.replaceState(null, "", address); }
+          else delete root.closest<HTMLElement>("[data-settings-search]")?.dataset.settingsSearch;
+          const { text } = await molisWorkRequest<{ text: string }>(`/projects/${encodeURIComponent(project)}/api/contextual/draft-reference/take`, { body: { purpose: "skill", reference } });
+          if (!rt.disposed) { rt.draw(); await rt.writing.run("skill-new", text, root); return; }
         }
       } catch (cause) {
         if (mine !== turn || rt.disposed) return;

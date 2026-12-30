@@ -2060,6 +2060,7 @@
     "workbench.memory-page.did-look": "View",
     "workbench.memory-page.put-away": "Disabled ({why}). AI won’t use this memory.",
     "workbench.memory-page.to-guidance": "Draft project guidance",
+    "workbench.memory-page.to-skill": "Turn into a Skill",
     "workbench.memory-page.round-forget-sure": {
       "plural_arg": "count",
       "forms": {

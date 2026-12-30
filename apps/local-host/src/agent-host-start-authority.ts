@@ -39,6 +39,7 @@ import {
   nobodyThere,
   resolveTurnContextStarter,
   revokedUnlessHostClosing,
+  mayReadFiles,
   runPlaces,
   startedBy,
 } from "./agent-host-composition-helpers.js";
@@ -254,7 +255,7 @@ export async function startAuthority(
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The round's tools read the project's files, and what they read comes back to the plugin: without that permission it is given no folder (decision 127).
   const permissions = localHost.permissions?.service;
-  const without = outer?.caller.reads_without, readsFiles = !caller || !without?.includes(WORKSPACE_READ_PERMISSION) && permissions !== undefined && declaredAndHeld(permissions, pluginId, runtime.project_id, [WORKSPACE_READ_PERMISSION]);
+  const without = outer?.caller.reads_without, readsFiles = mayReadFiles(permissions, caller && pluginId, runtime.project_id, without);
   const places = readsFiles ? await runPlaces(options, runtime.project_id) : { writable: [], directories: undefined, worktrees: async () => [] };
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
   const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,

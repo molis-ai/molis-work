@@ -5,6 +5,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type Act
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { capability, isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentConversationAskResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -31,6 +32,7 @@ import {
   type HostTextOptions,
   type HostTextRequestOptions,
 } from "@molis-ai/molis-work-service-models";
+import { declaredAndHeld } from "@molis-ai/molis-work-service-permissions";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { agentContinuationStarts, workAuthorityCheck } from "./agent-continuation-starts.js";
 import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
@@ -49,6 +51,14 @@ import { installationCredentialFolders, resolveConfiguredHome } from "./product-
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 
+/**
+ * Whether what is read of the project's files may come back to this plugin now (decision 127): it holds the permission, and the call was not
+ * told to go `without` it. The Host's own call names no plugin.
+ */
+export function mayReadFiles(permissions: Pick<UnifiedPermissionService, "check"> | undefined, plugin: string | undefined, projectId: string, without: readonly string[] | undefined): boolean {
+  return !without?.includes(WORKSPACE_READ_PERMISSION) && (plugin === undefined || permissions !== undefined && declaredAndHeld(permissions, plugin, projectId, [WORKSPACE_READ_PERMISSION]));
+}
+
 /** Whether the project lets its AI look in this folder now: one of its folders, whatever may be done in it, or another place a round may run. */
 async function mayLookIn(options: Places, projectId: string, folder: string): Promise<boolean> {
   const listed = options.directoriesFor && await options.directoriesFor(projectId);
@@ -58,19 +68,22 @@ async function mayLookIn(options: Places, projectId: string, folder: string): Pr
 
 /** Single-shot text call answering an aside about the current conversation, with the conversation's model and a look through its folder. */
 export async function answerAside(
-  options: AgentHostCompositionOptions, text: Pick<HostTextOptions, "resolveInference">, projectId: string,
+  options: AgentHostCompositionOptions, text: Pick<HostTextOptions, "resolveInference">, projectId: string, plugin: HostPluginCaller | undefined,
   { conversation, ...aside }: AsideMaterial, { model, folder }: AsideMeans,
   execution: Pick<HostTextRequestOptions, "signal" | "origin"> & { beforeDispatch(): Promise<void> },
 ): Promise<AgentConversationAskResult> {
   const homeDirectory = options.homeDirectory ?? resolveConfiguredHome();
   const generate = hostTextGeneration({ ...text, homeDirectory, ...(model ? { selection: model } : {}) });
   if (!generate) throw textModelRequired();
-  // A folder the project no longer lets the AI look in is not opened, and the question is answered from the conversation. One taken away
-  // while it is being looked through ends the answer before anything more of it is sent (C-09).
-  const look = folder !== undefined && await mayLookIn(options, projectId, folder) ? folder : undefined;
+  // What it reads comes back to the plugin that asks, as a round's does: held to the same permission, and to what the call it is asked in goes without.
+  const outer = currentPluginInvocation(), without = outer && outer.install_id === plugin?.install_id ? outer.caller.reads_without : undefined;
+  const mayLook = async (at: string) => mayReadFiles(options.localHost.permissions?.service, plugin?.plugin_id, projectId, without) && await mayLookIn(options, projectId, at);
+  // A folder the plugin or the project's AI may no longer look in is not opened, and the question is answered from the conversation. One taken
+  // away while it is being looked through ends the answer before anything more of it is sent (C-09).
+  const look = folder !== undefined && await mayLook(folder) ? folder : undefined;
   const beforeDispatch = async () => {
     await execution.beforeDispatch();
-    if (look !== undefined && !await mayLookIn(options, projectId, look)) throw new ActionError("actions.forbidden", "The folder may not be read any more", { text_key: "common.error.forbidden" });
+    if (look !== undefined && !await mayLook(look)) throw new ActionError("actions.forbidden", "The folder may not be read any more", { text_key: "common.error.forbidden" });
   };
   const { materials, deliver } = draftMaterials();
   const prompt = materialPrompt(

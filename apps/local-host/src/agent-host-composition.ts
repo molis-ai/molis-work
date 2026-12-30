@@ -380,7 +380,7 @@ function registerAgentCompositionActions(
         return takeBack(home, runtime.project_id, run, undoId, asPresser(options.localHost, reference, press), () => { press.assertAuthorityCurrent(); }, names);
       },
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
-      answerAside: (runtime, aside, means, invocation) => answerAside(options, { resolveInference: ownInference }, runtime.project_id, aside, means,
+      answerAside: (runtime, aside, means, invocation) => answerAside(options, { resolveInference: ownInference }, runtime.project_id, invocation.plugin, aside, means,
         {
           signal: invocation.signal,
           beforeDispatch: () => invocation.beforeEffect(),

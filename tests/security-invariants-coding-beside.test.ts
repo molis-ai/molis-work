@@ -2,11 +2,19 @@ import assert from "node:assert/strict";
 import { access, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import type { AgentConversationExport } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { agentConversationActions as conversation, type AgentConversationExport } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { codingPage } from "./fixtures/coding-page.js";
-import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
+import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
+import { until } from "./fixtures/prologue-reviewed-tool.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 const aside = (request: CodingProviderRequest) => JSON.stringify(request).includes("asks a question beside a conversation");
 const toolsOf = (request: CodingProviderRequest) => (request.tools ?? []).map(tool => tool.name).sort();
@@ -69,6 +77,39 @@ test("S-side-question a folder taken back while a side question looks through it
   assert.ok(!JSON.stringify(c.f.requests.filter(aside)).includes("night = 100"));
   assert.equal((await c.ok<{ answer: string }>(`/${id}/ask`, { question: "名额是写死的吗？" })).answer, "好的。", "asked again, it is answered from the conversation alone");
   assert.deepEqual(toolsOf(c.f.requests.filter(aside).at(-1)!), []);
+});
+
+test("S-side-question a plugin that may not read the project's files now, or whose call goes without them, is answered from the conversation alone", { timeout: 120_000 }, async t => {
+  let takeBack: (() => Promise<void>) | undefined;
+  const f = await codingProductHost(t, async request => {
+    if (!aside(request) || !takeBack) return cogniaModelResponse("好的。");
+    await takeBack(); takeBack = undefined;
+    return codingToolResponse("read", { path: "screenings.ts" });
+  }, { memoryExtractAside: true });
+  await writeFile(join(f.directory, "screenings.ts"), "export const night = 100;\n");
+  const store = new LocalProjectDatabase(join(f.home, "beside-plugins.db")), reference = { project_id: f.project.project_id, storage_key: f.project.database_path };
+  t.after(() => store.close());
+  const plugin = withReaderRole(callerPlugin("beside", { "agent:run": true, "model:invoke": true }));
+  await startPlugin(f.host, reference, store, plugin);
+  const actions = plugin.actions(reference.project_id), session = await actions.invoke(agent.createSession, ["prologue", { title: "场次", role_id: "reader" }]);
+  const { ref } = await actions.invoke(agent.startRun, ["prologue", { session, role_id: "reader", task: "看看场次", directory: { canonical_path: f.directory, realpath_verified: true } }]);
+  await until(async () => (await actions.invoke(agent.readRun, [session, ref])).phase === "completed" || undefined);
+  const ask = () => actions.invoke(conversation.ask, { session, question: "名额是写死的吗？" }), given = () => toolsOf(f.requests.filter(aside).at(-1)!);
+  const files = (on: boolean) => setServiceSwitch(f.host.permissions!.service, plugin.id, reference.project_id, WORKSPACE_READ_PERMISSION, on);
+  await ask();
+  assert.deepEqual(given(), ["list", "read", "search"]);
+  // Asked inside a call that was told to leave the project's files alone.
+  const { install_id, installation_generation } = plugin.context(reference.project_id), definition = { ...conversation.ask, capability_id: "fixture.beside.ask", operation: "command" as const };
+  const inside = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin.id }, reads_without: [WORKSPACE_READ_PERMISSION], permissions: [], beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  await runInPluginAction({ install_id, installation_generation, definition, caller: inside }, ask);
+  assert.deepEqual(given(), [], "the call goes without the files");
+  await files(false);
+  await ask();
+  assert.deepEqual(given(), [], "the plugin no longer holds them, though its round once worked in the folder");
+  await files(true);
+  takeBack = () => files(false);
+  await assert.rejects(ask(), { code: "actions.forbidden" });
+  assert.ok(!JSON.stringify(f.requests.filter(aside)).includes("night = 100"), "taken back while it looked, nothing it read is sent");
 });
 
 test("S-conversation-export a conversation is exported whole, with every key taken out and nothing in it that runs", { timeout: 120_000 }, async t => {

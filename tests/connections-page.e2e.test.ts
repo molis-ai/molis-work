@@ -937,6 +937,9 @@ test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings 
   await reopen();
   await fillAddress("https://gitlab.example.test/team");
   assert.equal(await page.evaluate(draft), null, "no choice left after replacing the only old field");
+  await page.evaluate(`{ const input = document.querySelector('${address}'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); }`);
+  await open("gitlab");
+  assert.equal(await page.evaluate(draft), null, "the cleared address stays discarded on reopening");
   assert.deepEqual(exceptions, []);
 });
 

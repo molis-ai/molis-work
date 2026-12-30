@@ -422,6 +422,13 @@ test("IM-10 IM-11 identical words in namesake topics keep their place, topic num
       assert.deepEqual([main.topic, main.topic_number, main.sources, main.body], ["移动端", rank(id), source_ids.length, body]);
       assert.deepEqual([main.message_id, main.thread_id], [share.id, null], "the link still goes to the share in main");
     }
+    // All that is said there, for the person's own search: the newest first, each in its topic, theirs told from the others'.
+    const record = f.domain.record("release")!, said = [...record.said];
+    assert.deepEqual([record.topics.get(thread), record.topics.get(other)], [{ title: "移动端", number: null }, { title: "移动端", number: 2 }]);
+    assert.deepEqual(said.find(one => one.message_id === b.id), { message_id: b.id, thread_id: other, author: b.author.display_name, mine: false, at: b.created_at, text: "已复测" });
+    assert.ok(said.filter(one => one.text === body).length >= 4 && said.every((one, at) => !at || said[at - 1]!.at >= one.at));
+    assert.ok(said.some(one => one.mine), "the owner's own");
+    assert.equal(f.domain.record("not-release"), undefined);
   } finally { await f.close(); }
 });
 
@@ -746,6 +753,7 @@ test("IM-14 only its author changes a message or takes it back; back it comes wh
     assert.equal((await change(alice, mine.id, "delete")).status, 200);
     assert.equal(await read(mine.id), undefined);
     assert.equal(f.domain.messageIn(project, mine.id), undefined);
+    assert.ok(![...f.domain.record(project)!.said].some(one => one.message_id === mine.id), "what was taken back is not found again");
     assert.partialDeepStrictEqual(await read(answer.id), { quoted_message: { id: mine.id, body: "", deleted: true } });
     assert.deepEqual((await f.call(bob.session, "GET", `${path}/search?q=Friday`)).body.items, []);
     assert.equal((await f.post(bob.session, `${path}/messages`, { body: "about that", quote_id: mine.id })).status, 404);

@@ -3884,7 +3884,7 @@
     "workbench.suggestions.did": {
       "plural_arg": "n",
       "forms": {
-        "one": "You did this yourself once: {days}",
+        "one": "You did this yourself {n} time: {days}",
         "other": "You did this yourself {n} times: {days}"
       }
     },
@@ -14809,6 +14809,9 @@
     "workbench.capability-library.system-assistant-panel--assistant-panel-attachments.title": "Read attached documents",
     "workbench.capability-library.system-assistant-panel--assistant-panel-cards.title": "Add action cards from a page",
     "workbench.capability-library.system-assistant-panel--assistant-panel-followups-remove.title": "Cancel a scheduled follow-up",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-proactive-arrive.title": "Look over a project just opened",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-proactive-change.title": "Answer or arrange proactive help",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-proactive-start.title": "Start on a suggestion",
     "workbench.capability-library.system-assistant-panel--assistant-panel-send.title": "Send a message to the assistant",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-answer.title": "Answer the assistant’s question",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-archive.title": "Archive or restore work",

@@ -272,8 +272,9 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
       if (own) return own.run(call);
       if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.textSession, selectPrompt));
       signal?.throwIfAborted();
-      const { id, offset = 0, length } = args;
-      if (typeof id !== "string" || typeof offset !== "number" || length !== undefined && typeof length !== "number") throw new Error(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
+      // A size asked for under another name is said, not passed over: the whole of a long text would come back for it.
+      const { id, offset = 0, length, ...unknown } = args;
+      if (Object.keys(unknown).length || typeof id !== "string" || typeof offset !== "number" || length !== undefined && typeof length !== "number") throw new Error(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
       let result: TextRange | undefined;
       try {
         result = await read(id, offset, length, origin?.run);

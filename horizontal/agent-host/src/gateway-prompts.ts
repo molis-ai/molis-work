@@ -321,7 +321,7 @@ export const TOOL_PROMPTS = {
   textMissing: internalPrompt("system:agent-host", "tool.read-text.unavailable",
     "No range is available for this id. Check the supplied range reference or use the text already included with the material."),
   textRange: internalPrompt("system:agent-host", "tool.read-text.invalid",
-    "Invalid text range. Use an offset on a UTF-16 character boundary and a length within the declared limit."),
+    "Invalid text range. Pass id, offset and length and nothing else, with the offset on a UTF-16 character boundary and the length within the declared limit."),
   progress: internalPrompt("system:agent-host", "tool.progress",
     "Record intermediate progress on the confirmed plan step you hold."),
   progressStep: internalPrompt("system:agent-host", "tool.progress.step",

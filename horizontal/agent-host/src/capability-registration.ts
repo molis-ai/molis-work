@@ -2,7 +2,7 @@ import { requireSynchronous, setOffByItself, type ActionDefinition, ActionError 
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { conversationText, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { standing } from "./dispatch/hand-over.js";
@@ -12,8 +12,7 @@ import { goOnNow, withDefaults } from "./rounds/going-on.js";
 import { placeOf, sessionSubagentExecution } from "./run-start.js";
 import { waitForSubagentChange, waitForRunChange } from "./run-wait.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { registerMessageActions, registerRecoveryActions, registerSessionActions, registerWriteCheckerActions } from "./agent-actions.js";
-import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { registerMessageActions, registerRecoveryActions, registerSessionActions } from "./agent-actions.js";
 import { checkPickedMaterials } from "./start-materials.js";
 
 /** The actual runtime's Host storage keeps this invocation across its own waits; no authority is inferred from input. */
@@ -390,8 +389,6 @@ interface AgentCapabilityPorts<Context> {
   takeBack?(context: Context, run: AgentRunView, undoId: string, invocation: HostCapabilityInvocation): Promise<AgentStepUndo>;
   /** Answers a question beside a conversation with one call of the configured model; the call's own checks run before it is sent. */
   answerAside?(context: Context, aside: AsideMaterial, invocation: HostCapabilityInvocation): Promise<AgentConversationAskResult>;
-  /** The project's workspaces as the catalog reads them now, and where the runtime keeps their after-write checkers. */
-  writeCheckers?(context: Context): Promise<{ workspaces: readonly ProjectWorkspaceRef[]; store: AgentWriteCheckerStore }>;
 }
 
 export function registerAgentHostCapabilities<Context>(
@@ -609,7 +606,7 @@ export function registerAgentHostCapabilities<Context>(
     ...registerLibraryActions(register, calls),
     ...registerRunActions(register, calls),
     ...registerMessageActions(register, calls),
-    // What this project's sessions wait for and how they go on, and what a plugin tells one of their rounds (session-actions), and the person's after-write checkers (write-checker-actions).
+    // What this project's sessions wait for and how they go on, and what a plugin tells one of their rounds (session-actions).
     ...registerSessionActions(register, { pluginFor, byPerson: async call => personAsks(call) || personAsks(call, await ports.authority(call)), seen: async (call, view) => await ports.agentHost(call).dispatches(ownerOf(call).owner)?.seen(view) ?? view, originalInput: call => owners.originalInput?.(call.source, pluginFor(call)), relayedInput: call => owners.relayedInput?.(call.source, pluginFor(call)), adapter: (call, runtimeId) => ports.agentHost(call).adapter(runtimeId), projectId: ports.projectId, requireRun,
       goOnNow: async (call, session, from) => {
         const host = ports.agentHost(call), { owner } = ownerOf(call), authority = working(await ports.authority(call));
@@ -617,7 +614,6 @@ export function registerAgentHostCapabilities<Context>(
         return await host.dispatches(owner)?.carries(session.session_id) ? undefined : goOnNow(host, session, from, owner, authority);
       },
       ownsSession: (call, session) => readScopedSession(call, session).then(() => true, () => false), actions: async (call, runtimeId, session) => { const authority = await ports.authority(call); return authority.actions ? authority.actions(runtimeId, { session }) : undefined; } }),
-    ...registerWriteCheckerActions(register, { pluginFor, projectId: ports.projectId, writeCheckers: call => owners.writeCheckers?.(call.source) ?? Promise.reject(agentErrors.capability_unavailable("Write checker service is not connected", { key: "common.error.invalid" })) }),
     ...registerRecoveryActions(register, calls),
   ];
   return () => {

@@ -35,6 +35,7 @@ import type { RecommendationEntry } from "./automation-recommendations.js";
 import type { AutomationRecommender } from "./automation-recommender/index.js";
 import { hostBlueprints, scenePacks } from "./blueprint-http.js";
 import { commandTierProvider } from "./board-permission.js";
+import { agentChecksProvider } from "./agent-checks.js";
 import { agentNetworkProvider } from "./agent-network.js";
 import { installedPagesPort, notificationsProvider } from "./notifications/http.js";
 import { browserSettingsProvider } from "./browser/browser-http.js";
@@ -202,7 +203,7 @@ export function buildHostPlatformProviders(parts: {
     contextOnboardingProvider(),
     ...(home && recommendations ? [adoptionProvider(localHost, home, callerClient)] : []),
     ...(home ? [notificationsProvider(home, async () => { const catalog = catalogRunner(); return catalog ? await installedPagesPort(catalog, home)() : []; })] : []),
-    agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(), voiceInputProvider(localHost),
+    agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(), agentChecksProvider(), voiceInputProvider(localHost),
     browserSettingsProvider(), computerSettingsProvider(), voiceSettingsProvider(), promptsActionProvider(), connectorWebDoorProvider(), modelWebSettingsProvider(),
     pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins, { ...(localHost.observation ? { observation: localHost.observation } : {}), ...(assistantStore ? { works: assistantStore } : {}), agents: () => readyAgentHost(plugins),

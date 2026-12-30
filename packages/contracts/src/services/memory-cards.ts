@@ -102,15 +102,15 @@ export interface MemoryPackedCategory { category_id: string; name: string; keeps
 /** One memory in a list of the person's own, as a row says it. */
 export interface MemoryBoardRow {
   memory_id: string; version: number; text: string; cards: string[]; spaces: string[];
-  kind: string; source: string; basis: string | null; state: "active" | "disabled"; state_reason: string | null; expires_at: string | null; check_first?: true;
+  kind: string; source: string; basis: string | null; state: "active" | "disabled"; state_reason: string | null; expires_at: string | null; check_first?: true; always?: true; looked_at: string | null;
   character: { id: string; title: string } | null;
   /** The person's own sentence it rests on, for finding it by what they said. */
   said: string | null;
 }
 /** A list read and an individual reply show the same fields of the same revision. */
 export function memoryBoardRow(item: import("./memory.js").MemoryItem): MemoryBoardRow {
-  const { memory_id, version, text, cards, spaces, kind, source, basis, state, state_reason, expires_at, check_first } = item;
-  return { memory_id, version, text, cards, spaces, kind, source, basis, state, state_reason, expires_at, check_first,
+  const { memory_id, version, text, cards, spaces, kind, source, basis, state, state_reason, expires_at, check_first, always, looked_at } = item;
+  return { memory_id, version, text, cards, spaces, kind, source, basis, state, state_reason, expires_at, check_first, always, looked_at,
     character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null,
     said: item.evidence.find(one => one.kind === "said")?.text ?? null };
 }

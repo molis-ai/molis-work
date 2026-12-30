@@ -324,6 +324,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-reading .mw-made__changes { border:1px solid var(--line); border-radius:12px; }
 .coding-reading[hidden] { display:none; }
 .coding-kept { max-width:var(--coding-reading); margin:0 auto; }
+.coding-looked { width:100%; }
 /* What the round came to belongs to the answer right above it. */
 .coding-reading--after { margin:-12px auto 24px; }
 .coding-reading--after > :first-child { margin-top:0; }

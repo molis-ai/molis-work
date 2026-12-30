@@ -7,7 +7,7 @@ import {
   type MemoryFormalKind, type MemoryPair, type MemorySource, type MemorySpaces, type MemoryUpkeepReport,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isExpired, mergedInto, pairKey } from "./facts.js";
+import { isExpired, pairKey } from "./facts.js";
 import { viewedSpaces, type Located } from "./scope-commands.js";
 import { placeKey, stillMeet, usedIn } from "./spaces.js";
 import { isErrorCode, memoryErrors, personOnly, type MemoryCaller } from "./support.js";
@@ -18,8 +18,6 @@ import {
   type MemoryUpkeepPorts, type UpkeepStepContext,
 } from "./upkeep-steps.js";
 
-// R8 product preset (memory-system §6.4, inventory A2 #42): only unused automatic memories are disabled.
-const UNUSED_AFTER_DAYS = 90;
 
 export interface MemoryUpkeepOptions {
   /** `spaces`: where all of these are used. */
@@ -40,7 +38,6 @@ interface UpkeepRunContext {
   readonly options: MemoryUpkeepOptions;
   readonly now: Date;
   readonly at: string;
-  readonly since: string;
   readonly report: MemoryUpkeepReport;
   readonly failures: unknown[];
   readonly aside: Set<string>;
@@ -49,7 +46,7 @@ interface UpkeepRunContext {
   waiting(one: Located): boolean;
 }
 
-async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean): Promise<Map<string, Located>> {
+async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean): Promise<void> {
   const { ports } = run.step, { caller, options, at, report, failures, aside } = run;
   const mergedAway = new Map<string, Located>();
   const raised = (a: Located, b: Located, kind: MemoryPair["kind"]) => {
@@ -88,12 +85,12 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
   };
   const active = located.filter(one => one.meta.state === "active");
   const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
-  if (!options.tidy || !on() || active.length < 2 || readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint === fingerprint) return mergedAway;
+  if (!options.tidy || !on() || active.length < 2 || readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint === fingerprint) return;
   const byId = new Map(active.map(one => [one.entry.memory_id, one]));
   const found = await options.tidy(active.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces)
     .catch(error => { if (caller.signal?.aborted) throw error; return null; });
   caller.signal?.throwIfAborted();
-  if (!found || !on()) return mergedAway;
+  if (!found || !on()) return;
   report.tidied = true;
   const before = failures.length;
   for (const [x, y] of found.duplicates) {
@@ -110,11 +107,10 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
       fingerprint: located.filter(one => !mergedAway.has(one.entry.memory_id)).map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|"),
     }, at);
   }
-  return mergedAway;
 }
 
 async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[]): Promise<void> {
-  const { ports } = run.step, { caller, options, now, since, report, aside } = run, day = 86_400_000;
+  const { ports } = run.step, { caller, options, now, report, aside } = run;
   /** The person may switch memory off here while the run waits for a reader or the model: nothing more is asked or written then (C-09). */
   const on = () => isUpkeepEnabledIn(ports.preferences, caller, spaces);
   if (!on()) return;
@@ -142,18 +138,7 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
       }
     });
   }
-  const mergedAway = await tidyPlaceEntries(run, tidyId, spaces, located, on);
-  for (const one of located.filter(item => !mergedAway.has(item.entry.memory_id) && item.meta.state === "active" && item.meta.source === "auto" && !run.waiting(item))) {
-    await run.attempt(async () => {
-      // A use of a duplicate merged into it was a use of what it says, and switching it back on says it is wanted.
-      const uses = [...[one.entry.memory_id, ...mergedInto(ports.ledger, caller.actor_id, [one.entry.memory_id])].flatMap(id => ports.ledger.lastUse(id)?.at ?? []),
-        ...ports.ledger.changesOf(one.entry.memory_id).filter(change => change.kind === "enabled").map(change => change.at)];
-      const used = uses.length ? uses.sort().at(-1)! : one.meta.created_at && one.meta.created_at < since ? since : one.meta.created_at;
-      if (used !== null && now.getTime() - Date.parse(used) > UNUSED_AFTER_DAYS * day
-        && await setUpkeepMemoryState(run.step, caller, aside, one, "unused", "disable", tryUiText("workbench.memory.upkeep.unused", { days: UNUSED_AFTER_DAYS }) ?? `Unused for ${UNUSED_AFTER_DAYS} days`,
-          "auto_disabled", { action: "enable" }, used)) report.unused += 1;
-    });
-  }
+  await tidyPlaceEntries(run, tidyId, spaces, located, on);
 }
 
 async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCaller, options: MemoryUpkeepOptions): Promise<MemoryUpkeepReport> {
@@ -162,9 +147,7 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   const caller: MemoryCaller = { ...ports.operations.caller(rawCaller), project_id: null, person: true, purpose: "management" };
   caller.signal?.throwIfAborted();
   const now = ports.now(), at = now.toISOString();
-  // What was used before this Home began its log is not known: nothing counts as unused from before then.
-  const since = readTask(ports.ledger, "upkeep", caller.actor_id, ONLY)?.since ?? ports.ledger.changes(caller.actor_id, -1).reduce((first, change) => change.at < first ? change.at : first, at);
-  const report: MemoryUpkeepReport = { at, expired: 0, unused: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false };
+  const report: MemoryUpkeepReport = { at, expired: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false };
   const failures: unknown[] = [], aside = new Set<string>(), forGood = new Set<string>(), there = new Map<string, boolean>();
   /** One memory or space that cannot be tidied never keeps the others waiting; the run still says that something failed. */
   const attempt = async (work: () => Promise<void>): Promise<void> => {
@@ -211,13 +194,13 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
       places.set(key, { ...place, located: [...places.get(key)?.located ?? [], one] });
     }
   });
-  const run: UpkeepRunContext = { step: stepCtx, caller, options, now, at, since, report, failures, aside, forGood, attempt, waiting };
+  const run: UpkeepRunContext = { step: stepCtx, caller, options, now, at, report, failures, aside, forGood, attempt, waiting };
   for (const [tidyId, { spaces, located }] of places) if (await alive(spaces)) await attempt(() => upkeepPlace(run, tidyId, spaces, located));
   caller.signal?.throwIfAborted();
   clearFinishedUpkeepTasks(ports.ledger, caller, now);
   for (const error of failures.slice(1)) options.onFailed?.(error);
   if (failures.length) throw failures[0];
-  saveTask(ports.ledger, "upkeep", caller.actor_id, ONLY, { ...report, since }, at);
+  saveTask(ports.ledger, "upkeep", caller.actor_id, ONLY, report, at);
   return report;
 }
 
@@ -257,12 +240,7 @@ export function createMemoryUpkeep(ports: MemoryUpkeepPorts) {
   return {
     recordMissed: (caller: MemoryCaller): Promise<void> => recordMissedRevisions(stepCtx, caller),
     upkeep: (caller: MemoryCaller, options: MemoryUpkeepOptions): Promise<MemoryUpkeepReport> => runMemoryUpkeep(stepCtx, caller, options),
-    lastUpkeep: (actorId: string): MemoryUpkeepReport | null => {
-      const last = readTask(ports.ledger, "upkeep", actorId, ONLY);
-      if (!last) return null;
-      const { since: _since, ...report } = last;
-      return report;
-    },
+    lastUpkeep: (actorId: string): MemoryUpkeepReport | null => readTask(ports.ledger, "upkeep", actorId, ONLY) ?? null,
     pairs: (caller: MemoryCaller, filter: { spaces?: MemorySpaces } = {}): Promise<MemoryPair[]> => listPendingPairs(ports, caller, filter),
     resolvePair: (caller: MemoryCaller, pairId: string, keep: "a" | "b" | "both"): Promise<{ resolved: boolean }> => resolveMemoryPair(ports, caller, pairId, keep),
   };

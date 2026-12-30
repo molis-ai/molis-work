@@ -43,7 +43,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
   const prefsIn = () => { const prefs = ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"); assert.ok(isCompleteMemoryPrefs(prefs)); return prefs; };
-  const authority: MemoryRuntimePolicyOwner = { alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsIn,
+  const authority: MemoryRuntimePolicyOwner = { skipped: () => [], alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsIn,
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: prefsIn, access: openAccess, gives: () => true }, automatic),
     projectExists: async project => project === "test", deletingProject: () => undefined };
   adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),

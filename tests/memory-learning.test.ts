@@ -264,7 +264,7 @@ async function queuedLearning(t: test.TestContext) {
   // declared scratch project available for independent persisted-state inspection after that invocation ends.
   const policyOwner = {
     forgettingPhase: () => service.forgettingPhase(),
-    alive: () => memoryAlive,
+    skipped: () => [], alive: () => memoryAlive,
     prefsIn: (space: string) => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     cards: () => ({ access: () => "usual" as const, inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (reader: Parameters<MemoryService["bindableSpaces"]>[0], automatic?: boolean) => service.bindableSpaces(reader, automatic),
     projectExists: async (project: string) => project === "project-q4", deletingProject: () => undefined,
@@ -909,7 +909,7 @@ test("memory source port fails closed for Assistant sessions when assistantSourc
   const sourceRef = { event_id: "molis-input:1:" + JSON.stringify([LOCAL_PERSON_ACTOR_ID, sessionRef, "original", first.task.payload.sources[0]!.original!.input_id]), version: "1" as const };
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" as const, current_scene: "assistant", purpose: "management" as const, source_use: "learning" as const, session_id: sessionRef };
   const policy = {
-    alive: () => true,
+    skipped: () => [], alive: () => true,
     forgettingPhase: () => f.service.forgettingPhase(),
     prefsIn: (space: string) => { const { scope, project_id } = switchesOf(space); return f.service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     bindableSpaces: () => ["*", "project-q4"],

@@ -79,7 +79,7 @@ export function memoryCaller(context: ActionCallContext, work?: { work_id: strin
     ...(session ? { session_id: session.session.session_id, memory_session: structuredClone({ session: session.session, current_scene: session.current_scene, target: session.target }),
       current_scene: session.current_scene, purpose: "management" as const } : {}),
     ...(context.memory_context_selection ? { context_selection: true } : {}),
-    ...(run ? { session_id: context.runtime_session_id, purpose: "task" as const, current_scene: run.current_scene, spaces: [...run.spaces] } : {}),
+    ...(run ? { session_id: context.runtime_session_id, purpose: "task" as const, current_scene: run.current_scene, spaces: [...run.spaces], ...(run.skipped ? { skipped: [...run.skipped] } : {}) } : {}),
     ...(context.memory_operation_id ?? context.call_id ? { operation_id: context.memory_operation_id ?? context.call_id } : {}),
     ...(context.signal ? { signal: context.signal } : {}),
     person };

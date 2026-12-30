@@ -487,7 +487,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
 
   // Verify the Session deletion's authorization refuses a cross-plugin owner even when both share `memory_scene: "coding"`.
   const policyOwner: import("@molis-ai/molis-work-app-local-host/testing").MemoryRuntimePolicyOwner = {
-    alive: () => true,
+    skipped: () => [], alive: () => true,
     projectExists: async () => true,
     deletingProject: () => undefined,
     forgettingPhase: () => { throw new Error("not read by session-only purge authorization"); },

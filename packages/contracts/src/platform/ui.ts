@@ -257,13 +257,18 @@ export interface UiPageNetwork<Element = unknown> {
 
 /** Which conversation of the page's plugin, by its scene (`memory_scene`), and since when: when the round began that the person last spoke in. */
 export interface UiKeptMemoryAbout { readonly session_id: string; readonly scene: string; readonly since: string }
+/** Which of the memories the conversation's AI was given an answer rests on, by the ids its run names. */
+export interface UiLookedMemoryAbout { readonly session_id: string; readonly scene: string; readonly memory_ids: readonly string[] }
 /**
  * What the platform kept in the person's memory from an AI conversation of the page (116-4): `element` is an empty place the page keeps right under
  * its latest answer once that is over. The shell reads what was kept, says it there in one folded line and answers its buttons; the page learns
  * none of it. Called again whenever that answer is drawn; `null` gives the place back.
+ *
+ * With `memory_ids`, `element` is an empty place behind the page's own line 「已查看 n 条记忆」, given while that line is open: the shell names
+ * them there, each to be reworded, forgotten, given every time or kept out of this conversation.
  */
 export interface UiPageMemory<Element = unknown> {
-  show(element: Element, about: UiKeptMemoryAbout | null): void;
+  show(element: Element, about: UiKeptMemoryAbout | UiLookedMemoryAbout | null): void;
 }
 
 /** Structured confirmation dialog options (Decision 60 / UXP-05): separates title, body, and destructive tone. */

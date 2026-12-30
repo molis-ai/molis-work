@@ -30,7 +30,7 @@ export interface PrologueMemoryOptions {
    * decision still holds: the SDK asks it (as `revoked`) right before each return and commit of the operation.
    */
   authorize(caller: AgentMemoryCaller, request: MemoryAuthorizationRequest, session?: { owner: AgentSessionView["owner"] }, target?: PrologueMemoryWriteTarget): Promise<PrologueMemoryDecision>;
-  /** Resolve a current trusted caller from the persistent owner, never from Agent query fields. */
+  /** Resolve a current trusted caller from the persistent owner, never from Agent query fields. `skipped`: as the person has it now. */
   callerForSession(owner: AgentSessionView["owner"], sessionId: string): Promise<AgentMemoryCaller | undefined>;
 }
 
@@ -130,7 +130,8 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor;
 } {
   const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations; changing: AgentMemoryMeta[]; answered?: boolean } & PrologueMemoryCallFrame>();
-  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; clones?: Map<string, RunFrame> };
+  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; clones?: Map<string, RunFrame>;
+    /** What the person keeps out of the conversation, for as long as this frame lives. */ skipped: readonly string[] };
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
   let closed = false;
@@ -152,7 +153,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   const runCaller = (current: AgentMemoryCaller | undefined, frame: RunFrame): AgentMemoryCaller | undefined => {
     const memory = frame.attempt.memory_context;
     if (!current || !memory || memory.consumer !== current.consumer || memory.current_scene !== current.current_scene) return undefined;
-    return { ...current, run_explicit: true, spaces: [...memory.spaces], ...(memory.for_plugin ? { for_plugin: memory.for_plugin } : {}),
+    return { ...current, run_explicit: true, spaces: [...memory.spaces], skipped: [...frame.skipped], ...(memory.for_plugin ? { for_plugin: memory.for_plugin } : {}),
       ...(memory.facts ? { facts: structuredClone(memory.facts) } : {}), ...(memory.character_id ? { character_id: memory.character_id } : {}) };
   };
   /** The SDK hands the context back frozen, its nested parts on its own prototypes: what matters is the same data. */
@@ -196,7 +197,9 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
         const saved = await index.read(sessionId), attempt = saved?.attempts[attemptIndex];
         assertOpen();
         if (!saved || !attempt) throw agentErrors.capability_unavailable("Cannot read the original run’s memory configuration", { key: "common.error.invalid" });
-        const frame: RunFrame = { ref: clone ?? saved.ref, owner: saved.owner, attempt, sources };
+        // A helper gone on with is new work under an old round: what the person kept out since then is kept out of it too.
+        const began = attempt.memory_context?.skipped, now = began && !clone ? [] : (await options?.callerForSession(saved.owner, saved.ref.id))?.skipped ?? [];
+        const frame: RunFrame = { ref: clone ?? saved.ref, owner: saved.owner, attempt, sources, skipped: [...new Set([...began ?? [], ...now])] };
         const caller = options && runCaller(await options.callerForSession(frame.owner, frame.ref.id), frame);
         if (caller) frame.caller = Object.freeze(structuredClone(caller));
         assertOpen();

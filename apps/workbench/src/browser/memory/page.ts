@@ -1,11 +1,11 @@
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { MemoryBoard, MemoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_FOLDED_AFTER_DAYS, type MemoryBoard, type MemoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory";
 import { renderEmpty, renderSelectionBar, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { askHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
 import { openSide } from "./open.js";
-import { change, changeCards, forget, restoreBatch, say, settle, store, takeBack } from "./store.js";
-import { act, awayWords, cardPath, cardsById, e, glyphAct, icon, isOver, onCards, refreshNotice, samePlaces, tagOf, UNFILED } from "./words.js";
+import { change, changeCards, forget, moveBack, restoreBatch, say, settle, store, takeBack } from "./store.js";
+import { act, awayWords, cardPath, cardsById, e, glyphAct, icon, isOver, onCards, refreshNotice, samePlaces, shortDay, tagOf, UNFILED } from "./words.js";
 
 interface CardDraft { category_id: string; id?: string; words: { name: string; keeps: string } }
 
@@ -29,15 +29,26 @@ function rowHtml(row: MemoryBoardRow, state: PageState, front: string | undefine
     <button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${id}"${front === row.memory_id ? ' aria-current="true"' : ""}><span class="memory-row__words">${e(row.text)}</span>${tag ? `<span class="memory-row__tag">${e(tag)}</span>` : ""}</button></li>`;
 }
 
+/** What is open of a card: what was put away by its id, what nobody looked at lately with this before it. */
+const IDLE = "idle:";
 const list = (rows: readonly string[]) => `<ul class="memory-list" role="list">${rows.join("")}</ul>`;
 const heading = (words: string) => `<h3 class="memory-group">${e(words)}</h3>`;
 
+/** 近期未使用: what an AI noted and nobody looked at for long is folded away, still given to an AI. Never the person's own, one given every time, or all a card has. */
+function lately(rows: readonly MemoryBoardRow[]): { live: MemoryBoardRow[]; idle: MemoryBoardRow[] } {
+  const since = new Date(Date.now() - MEMORY_FOLDED_AFTER_DAYS * 86_400_000).toISOString();
+  const idle = rows.filter(row => row.source === "auto" && !row.always && !store.leaving(row.memory_id) && row.looked_at !== null && row.looked_at < since);
+  return idle.length === rows.length ? { live: [...rows], idle: [] } : { live: rows.filter(row => !idle.includes(row)), idle };
+}
+
 function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], state: PageState, front: string | undefined, settings: boolean): string {
-  const live = rows.filter(row => row.state === "active" && !row.expires_at), passing = rows.filter(row => row.state === "active" && row.expires_at), away = rows.filter(row => row.state === "disabled");
-  const draw = (row: MemoryBoardRow) => rowHtml(row, state, front), open = state.opened.has(id);
+  const { live, idle } = lately(rows.filter(row => row.state === "active" && !row.expires_at)), passing = rows.filter(row => row.state === "active" && row.expires_at), away = rows.filter(row => row.state === "disabled");
+  const draw = (row: MemoryBoardRow) => rowHtml(row, state, front), open = state.opened.has(id), idleOpen = state.opened.has(IDLE + id);
   return `<section class="memory-card" data-memory-card="${e(id)}"><header><h2>${e(name)}</h2>${settings ? glyphAct(say("workbench.memory-page.card-settings", { card: name }), "settings", "card-settings", id, { className: "memory-quiet" }) : ""}</header>
     ${live.length || !passing.length && away.length ? "" : passing.length ? "" : `<p class="memory-none">${e(say("workbench.memory-page.card-empty"))}</p>`}${live.length ? list(live.map(draw)) : ""}
     ${passing.length ? heading(say("workbench.memory-page.exceptions")) + list(passing.map(draw)) : ""}
+    ${idle.length ? idleOpen ? `${heading(say("workbench.memory-page.idle-n", { count: idle.length }))}<p class="memory-hint">${e(say("workbench.memory-page.idle-hint"))}</p>${list(idle.map(row => `<li class="memory-row" data-memory-row="${e(row.memory_id)}"><button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${e(row.memory_id)}"><span class="memory-row__words">${e(row.text)}</span><span class="memory-row__tag">${e(say("workbench.memory-page.last-looked", { date: shortDay(row.looked_at!) }))}</span></button>${act(say("workbench.memory-page.move-back"), "move-back", row.memory_id, { variant: "ghost" })}</li>`))}`
+      : act(say("workbench.memory-page.idle-n", { count: idle.length }), "open-away", IDLE + id, { variant: "ghost", className: "memory-fold" }) : ""}
     ${away.length ? open ? heading(say("workbench.memory-page.away")) + list(away.map(row => `<li class="memory-row is-away" data-memory-row="${e(row.memory_id)}"><button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${e(row.memory_id)}"><span class="memory-row__words">${e(row.text)}</span><span class="memory-row__tag">${e(awayWords(row))}</span></button>${isOver(row) ? "" : act(say("workbench.memory-page.put-back"), "put-back", row.memory_id, { variant: "ghost" })}</li>`))
       : act(say("workbench.memory-page.away-n", { count: away.length }), "open-away", id, { variant: "ghost", className: "memory-fold" }) : ""}</section>`;
 }
@@ -159,6 +170,7 @@ export function mountMemoryPage(root: HTMLElement, signal?: AbortSignal): void {
     "restore-batch": id => void restoreBatch(id),
     open: show, select, "take-back": id => void takeBack(id), reload: () => void store.load(), find, "find-done": findDone,
     "open-away": id => { state.opened.add(id); paint(); },
+    "move-back": id => void moveBack(id),
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
     keep: (id, button) => void settle(id, true, button.dataset), decline: (id, button) => void settle(id, false, button.dataset), tidied: () => openSide({ view: "tidied" }),
     "card-settings": id => openSide({ view: "card", id }), "category-settings": id => openSide({ view: "category", id }),

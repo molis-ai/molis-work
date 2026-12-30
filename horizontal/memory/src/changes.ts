@@ -26,7 +26,7 @@ const AUTOMATIC_SOURCES: readonly MemorySource[] = ["auto", "plugin"];
 
 export interface MemoryWritesPorts {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations;
-  scopes: MemoryScopeCommandsApi; cards: MemoryCardsApi; conversations: Pick<MemoryConversationsApi, "keeps">; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
+  scopes: MemoryScopeCommandsApi; cards: MemoryCardsApi; conversations: Pick<MemoryConversationsApi, "keeps" | "replaced">; preferences: MemoryPreferencesApi; promotions: MemoryPromotionApi;
   forgetting: MemoryForgettingApi; candidates: MemoryCandidatesApi;
   now(): Date; date(at?: string): string;
   beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
@@ -191,7 +191,7 @@ async function applyMemoryChange(
   ports.operations.flush();
   const at = stamp.at, by = memoryActor(caller);
   switch (request.action) {
-    case "renew": case "reclassify": case "update": case "restore": case "spaces": return helpers.edits.apply(caller, located, request, at, undoing);
+    case "renew": case "reclassify": case "update": case "restore": case "spaces": case "always": return helpers.edits.apply(caller, located, request, at, undoing);
     case "disable": case "enable": {
       const assistant = by === "assistant";
       const meta: MemoryMetaRecord = { ...located.meta, state: request.action === "disable" ? "disabled" : "active",
@@ -309,7 +309,7 @@ export function createMemoryChanges(ports: MemoryWritesPorts) {
     now: ports.now, date: ports.date, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, record: ports.recordChange });
   const erases = createMemoryErase({ backend: ports.backend, ledger: ports.ledger, operations: ports.operations, scopes: ports.scopes,
     preferences: ports.preferences, bindTarget: ports.bindChangeTarget,
-    purge: (caller, target, version) => purgeMemory(ports, caller, target, version),
+    purge: (caller, target, version) => purgeMemory(ports, caller, target, version), replaced: (actorId, was, now) => ports.conversations.replaced(actorId, was, now),
     record: (caller, target, original) => ports.recordChange(caller, { spaces: target?.meta.spaces ?? lastSpaces(ports, original.entry.memory_id), by: memoryActor(caller), rule: null, undo: null,
       ...(target ? { kind: "edited" as const, memory_kind: target.meta.kind, character_id: target.meta.character_id, expires_at: target.meta.expires_at, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
         reason: tryUiText("workbench.memory.change.erased") ?? "Removed a sensitive part; the original memory and its history were cleared" }

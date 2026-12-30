@@ -160,6 +160,11 @@ export async function restoreBatch(batch: string): Promise<void> {
   window.molisToast?.(message, { tone: unknown || expired ? "warning" : "success" });
 }
 
+/** 移回列表: looked at now. */
+export async function moveBack(id: string): Promise<void> {
+  try { await send("/look", { memory_ids: [id] }); store.patch(id, { looked_at: new Date().toISOString() }); void store.load(); } catch (error) { failed(error); }
+}
+
 interface Change { memory_id: string; action: string; [field: string]: unknown }
 /** One change of one memory; everything is read again behind it. Refused, it throws, for whoever still holds the person's words. */
 export async function applyChange(body: Change, done?: string): Promise<MemoryChangeResult> {

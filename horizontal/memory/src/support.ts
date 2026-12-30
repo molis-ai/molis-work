@@ -90,6 +90,8 @@ export interface MemoryCaller {
   current_scene?: string;
   /** The spaces this call reads: bound by the service for its own reads, or by the Host for a Run's. The person's own calls have none. */
   spaces?: readonly string[];
+  /** What the person kept out of the conversation as this Run began (`AgentRecalledMemory.skipped`). Absent: as they have it now. */
+  skipped?: readonly string[];
   /** What the work it reads for is about: a memory limited to a plugin or an object is read only where that holds. */
   facts?: AgentMemoryCaller["facts"];
   /** Set only here, for a read of the service's own; see `AgentMemoryCaller.screened`. */

@@ -68,8 +68,28 @@ export const memoryConversationSetAction: ActionDefinition<InferActionInput<type
   },
 };
 
+const memoryConversationSkipInputSchema = { type: "object", properties: { memory_id: { type: "string", minLength: 1, maxLength: 200 }, skip: { type: "boolean" } }, required: ["memory_id", "skip"] } as const;
+
+/** 本次对话不用: keeps one memory out of the currently bound conversation from its next message on, or lets it back (person-only). */
+export const memoryConversationSkipAction: ActionDefinition<InferActionInput<typeof memoryConversationSkipInputSchema>, { readonly skipped: string[] }> = {
+  capability_id: "memory.conversation.skip",
+  operation: "command",
+  action: {
+    title: "Keep a memory out of this conversation",
+    description: "Stop or resume giving this conversation one memory, from its next message on. The memory itself and every other conversation are unchanged.",
+    kind: "operation",
+    effect: "local_write",
+    scope: "home",
+    audiences: ["user"],
+    permissions: [MEMORY_CONFIGURE_PERMISSION],
+    subject_kinds: [],
+    input_schema: memoryConversationSkipInputSchema,
+    output_schema: { type: "object", properties: { skipped: { type: "array", items: { type: "string" } } }, required: ["skipped"] },
+  },
+};
+
 export interface MemoryHttpHost {
-  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "sessionClear">;
+  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "skippedInSession" | "sessionClear">;
   bindSession(input: { caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
     mode: "read" | "write" | "delete";
     projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; operation_id?: string }): ReturnType<typeof bindMemorySession>;
@@ -208,6 +228,7 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
     const title = kept.length && project_id ? (await host.projectNames()).find(one => one.project_id === project_id)?.display_name : undefined;
     return { status: 200, body: { kept, place: { project_id, ...(title ? { title } : {}) } } satisfies MemoryKeptHere };
   }
+  if (session && parts.length === 1 && parts[0] === "skipped") return { status: 200, body: { skipped: hostOf()!.service.skippedInSession(LOCAL_PERSON, session.session.session_id) } };
   if (session && parts.length === 1 && parts[0] === "round") {
     const host = hostOf()!, reader = sessionOwner!.plugin_id ?? "assistant", own: MemoryRound["own"] = [];
     for (let cursor: string | undefined, more = true; more;) {
@@ -237,6 +258,8 @@ async function handleMemoryPost(ctx: HttpRouteContext, parts: string[], body: Re
     if (typeof incognito !== "boolean" || no_earlier !== undefined && typeof no_earlier !== "boolean") throw memoryErrors.invalid("Incognito is on or off", { key: "common.error.invalid" });
     return { status: 200, body: await call(memoryConversationSetAction, { incognito, ...(no_earlier !== undefined ? { no_earlier } : {}) }) };
   }
+  if (session && parts.length === 1 && parts[0] === "skip") return { status: 200, body: await call(memoryConversationSkipAction, body) };
+  if (parts.length === 1 && parts[0] === "look") return { status: 200, body: await call(memoryActions.look, body) };
   if (session && parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.sessionClear, body) };
   if (parts.length === 1 && parts[0] === "recall") return { status: 200, body: await call(memoryActions.recall, body) };
   if (parts.length === 1 && parts[0] === "cards") return { status: 200, body: await call(memoryActions.changeCards, body) };

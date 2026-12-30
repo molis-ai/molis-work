@@ -833,12 +833,12 @@ test("P1-19 consecutive drags/resizes while an earlier layout save is still in f
     requestAnimationFrame: win.requestAnimationFrame,
     cancelAnimationFrame: win.cancelAnimationFrame,
     t: textFn,
-    molisWorkRequest: {
+    molisWorkRequest: Object.assign(async () => ({ sessions: [], sources: [], total: 0 }), {
       show: (el: CellEl, _error: unknown, fallback?: string) => {
         el.textContent = fallback ?? "failed";
         shownErrors.push({ el, fallback });
       },
-    },
+    }),
     molisText: {
       locale: () => "en",
       text: (ref: { key?: string } | string) => typeof ref === "string" ? ref : ref.key ?? "",
@@ -1108,7 +1108,7 @@ test("P2-9③ peek retry error renders inside <dialog data-home-peek> rather tha
     CustomEvent, Event, AbortController, AbortSignal, DOMException, URL, URLSearchParams, crypto,
     CSS: { escape: (v: string) => v }, getSelection: () => ({ isCollapsed: true }),
     t: Object.assign((k: string) => k, { text: (k: string) => k }),
-    molisWorkRequest: { show: (el: PeekEl, _e: unknown, fb?: string) => { el.textContent = fb ?? "failed"; } },
+    molisWorkRequest: Object.assign(async () => ({ sessions: [], sources: [], total: 0 }), { show: (el: PeekEl, _e: unknown, fb?: string) => { el.textContent = fb ?? "failed"; } }),
     molisText: { locale: () => "en", text: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", html: (r: { key?: string } | string) => typeof r === "string" ? r : r.key ?? "", date: (s: string) => s, number: String },
     queueMicrotask, setTimeout, clearTimeout, console,
   });

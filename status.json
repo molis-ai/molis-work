@@ -1,6 +1,6 @@
 {
   "revision": "d52e328d3f6a64ec1b5f0713d4010c7bd62ab4c9",
-  "generatedAt": "2026-12-30T04:02:07Z",
+  "generatedAt": "2026-12-30T04:07:36Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10121,6 +10121,10 @@
     {
       "number": 4617,
       "title": "逐包精简 12 · 复用 SDK 摘要和声明判断，共用 Home 撤权订阅"
+    },
+    {
+      "number": 4619,
+      "title": "逐包精简 13 · 共用固定版本来源、目录词条校验和帮助页 DOM 创建"
     },
     {
       "number": 4620,

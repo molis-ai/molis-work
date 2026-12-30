@@ -17386,7 +17386,7 @@
     "workbench.matters.card-go-on": "Change it now",
     "workbench.matters.card-go-on-words": "Change it now. Don’t wait for the other conversation.",
     "workbench.matters.card-goes-on": "The conversation is going on with the change.",
-    "workbench.matters.link-goes-on": "The conversation of “{name}” is going on with the change",
+    "workbench.matters.link-goes-on": "“{name}” continues its change",
     "workbench.matters.card-checked": "Checked. You won’t be told again while both stay as they are.",
     "workbench.matters.card-ordered": "“{first}” goes first. Once it’s marked done, you’re reminded about “{then}”.",
     "workbench.matters.card-ordered-talk": "“{first}” goes first. Once it’s marked done, you’re reminded to go on with “{then}”.",

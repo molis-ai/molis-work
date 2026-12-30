@@ -30,8 +30,8 @@ export function whyWords(reason: WorkPathReason, summary: string | undefined, ma
   if (reason.code === "waited") return other && self ? t.text("workbench.matters.why-waited", { name: other, self }) : "";
   if (reason.code === "turn") return other ? t.text("workbench.matters.why-turn", { name: other }) : reason.of ? whyWords(reason.of, summary, matter) : "";
   const said = reason.code === "asked" ? t.text("workbench.matters.why-asked", { who: reason.who })
-    : reason.code === "stuck" ? t.text("workbench.matters.why-stuck", { who: reason.who }) : reason.code === "overdue" ? t.text("workbench.matters.why-overdue", { day: dayWords(reason.at) })
-    : reason.code === "due" ? reason.planned ? t.text("workbench.matters.why-planned", { day: dayWords(reason.at) }) : t.text("workbench.matters.why-due") : reason.code === "arrived" ? summary || t.text("workbench.matters.why-arrived") : "";
+    : reason.code === "stuck" ? t.text("workbench.matters.why-stuck", { who: reason.who }) : reason.code === "overdue" ? t.text("workbench.matters.why-overdue", { day: dayWithin(reason.at) })
+    : reason.code === "due" ? reason.planned ? t.text("workbench.matters.why-planned", { day: dayWithin(reason.at) }) : t.text("workbench.matters.why-due") : reason.code === "arrived" ? summary || t.text("workbench.matters.why-arrived") : "";
   return matter ? [t.text("workbench.matters.of-matter", { name: matter }), said].filter(Boolean).join(" · ") : said;
 }
 

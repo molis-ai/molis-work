@@ -52,13 +52,13 @@ const SLOT = "\u0000";
 const around = (words: string, name: string): MatterLinkView["words"] => { const [before = "", after = ""] = words.split(SLOT); return [before, name, after]; };
 
 /** What came of two things that go together. */
-const habitSettled = ({ reason }: Relation, joined: string | undefined, nameOf: NameOf): string => reason.code === "goes_along" ? t.text("workbench.matters.habit-skipped") : joined === undefined ? t.text("workbench.matters.across-dismissed") : t.text("workbench.matters.habit-joined", { name: nameOf(joined) });
+const habitSettled = ({ reason }: Relation, joined: string | undefined, nameOf: NameOf): MatterLinkView["words"] => reason.code === "goes_along" ? [t.text("workbench.matters.habit-skipped"), "", ""] : joined === undefined ? [t.text("workbench.matters.across-dismissed"), "", ""] : around(t.text("workbench.matters.habit-joined", { name: SLOT }), nameOf(joined));
 /** What the page says of it in the row of `at`: the one that rests on the other is told that its source changed, the one that changed it who uses it. */
 export function linkView({ relation, a, passed }: Linked, nameOf: NameOf, at = relation.b.item_id): MatterLinkView {
   const { relation_id: id, kind, reason } = relation, thing = reason.subject?.title ?? "";
   // The conversation that stopped for it is on its way again: there is nothing to take back.
   if (passed && wanted(relation)) return { id, words: around(t.text("workbench.matters.link-goes-on", { name: SLOT }), nameOf(wantsOf(relation)!.item_id)), settled: true };
-  if (passed && relation.habit) return { id, undo: true, words: [habitSettled(relation, passed.joined, nameOf), "", ""] };
+  if (passed && relation.habit) return { id, undo: true, words: habitSettled(relation, passed.joined, nameOf) };
   if (relation.habit) return { id, words: around(t.text(reason.code !== "goes_along" ? "workbench.matters.link-together" : at === relation.b.item_id ? "workbench.matters.link-goes-along" : "workbench.matters.link-goes-other", { thing: SLOT }), relation.habit.things.find(one => one.item_id !== at)!.subject.title) };
   if (passed && isAcross(relation)) return { id, undo: true, words: [t.text("workbench.matters.across-dismissed"), "", ""] };
   if (passed) return { id, undo: true, words: [t.text(kind === "affected" ? "workbench.matters.link-checked" : "workbench.matters.link-none"), "", ""] };

@@ -39,14 +39,14 @@ ${MATTERS_STOP_STYLES}.mt-stop:is([data-stop=done],[data-stop=old]){font-size:14
 .mt-link{flex:none;box-sizing:border-box;min-width:0;max-width:min(46%,220px);padding:6px 0;overflow:hidden;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;line-height:1.65;text-align:start;text-overflow:ellipsis;white-space:nowrap;transition:color var(--dur-arrive) var(--ease-quint)}
 button.mt-link{cursor:pointer}.mt-link b{color:var(--ink-soft);font-weight:var(--weight-control,500);transition:color var(--dur-arrive) var(--ease-quint)}[data-aim] .mt-link{color:var(--ink-soft)}[data-aim] .mt-link b{color:var(--ink)}
 /* In one line a long name gives way, and what happened to it stays to be read. */
-.mt-link[data-at=later]>[data-named]{display:flex;white-space:pre}.mt-link[data-at=later]>[data-named]>b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.mt-link[data-at=later]>span{min-width:0;overflow:hidden;text-overflow:ellipsis}.mt-link[data-at=later]>button{flex:none}.mt-link[data-at=later]>[data-named]{display:flex;white-space:pre}.mt-link[data-at=later]>[data-named]>b{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .mt-link>button{min-height:24px;margin-inline-start:10px;padding:0;border:0;background:none;color:var(--ink-soft);font:inherit;cursor:pointer}.mt-link>button:hover{color:var(--ink)}
 .mt-link:focus-visible,.mt-link>button:focus-visible{outline:var(--focus-stroke);outline-offset:-2px;border-radius:6px}
 .mt-link[data-at=first]{display:flex;align-items:center;gap:10px;max-width:100%;margin:12px 0 0;white-space:normal}.mt-link[data-at=first]>svg:first-child{flex:none;width:40px;height:20px;color:var(--ink);fill:none;stroke:currentColor;stroke-width:.6;opacity:.6}.mt-link[data-at=later]{display:none}
 .mt-stop:not([data-stop=now])>div>.mt-link[data-at=first]{margin:0 0 6px}.mt-item>.mt-link[data-at=first]{margin:-6px 0 6px 38px}
 .mt-row>.mt-of{flex:0 1 auto;color:var(--muted);font-size:13px}
 @container matters (min-width:760px){
-  .mt-link[data-at=first]{display:none}.mt-link[data-at=later]{display:block}
+  .mt-link[data-at=first]{display:none}.mt-link[data-at=later]{display:flex;align-items:center}
   .mt-stop>div:has(>.mt-link[data-at=later]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:24px}.mt-stop>div>.mt-row:has(+.mt-link[data-at=later]){width:auto;margin-right:0}.mt-stop>div:has(>.mt-link[data-at=later])>.mt-inside{grid-column:1/-1}.mt-stop>div>.mt-link[data-at=later]{max-width:220px}
   .mt-item-head>.mt-link{margin-inline-start:24px}[data-mt-project] .mt-item-head{padding-right:12px}.mt-item-head:has(>.mt-link[data-at=later]) .mt-item-meta{display:none}
   /* Its paperclip and what can be done with it stay beside the name, so the threads run from there and over neither. */

@@ -88,21 +88,25 @@ export function writeLink(scope: LinkScope, relation_id: string, relation: BareR
       AND NOT EXISTS (SELECT 1 FROM mainline_suggestions said WHERE said.owner_actor_id = mainline_links.owner_actor_id AND said.project_id = mainline_links.project_id AND said.relation_id = mainline_links.relation_id)`)
       .run(actorId, projectId, new Date(Date.parse(now) - DISMISSED_KEPT_MS).toISOString());
     if (first !== null) db.prepare(`UPDATE mainline_links SET first_item = ? WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NOT NULL AND ${OF_TWO}`).run(first, actorId, projectId, ...twice(relation));
-    else if (orderedBy(scope, relation_id)) db.prepare(`UPDATE mainline_links SET first_item = NULL, decided_at = ? WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NOT NULL AND ${OF_TWO}`).run(now, actorId, projectId, ...twice(relation));
+    // Each going its own way is said of the two as well; that something was checked, or need not be told again, is not.
+    else if (ORDERS.has(relation.kind)) db.prepare(`UPDATE mainline_links SET first_item = NULL, decided_at = ? WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NOT NULL AND ${OF_TWO}`).run(now, actorId, projectId, ...twice(relation));
     insert(scope, { relation_id, item_a: relation.a, item_b: relation.b, first_item: first, relation: JSON.stringify(relation), decided_at: now });
     changed();
   });
 }
-/** The two it puts in order, where it does. */
-const orderedBy = ({ db, actorId, projectId }: LinkScope, relationId: string) =>
-  db.prepare("SELECT item_a AS a, item_b AS b FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND relation_id = ? AND first_item IS NOT NULL").get(actorId, projectId, relationId) as { a: string; b: string } | undefined;
+/** What is settled by saying which of the two goes first. */
+const ORDERS: ReadonlySet<string> = new Set(["contention", "order"]);
 
 export function dropLink(scope: LinkScope, relationId: string, changed: () => void): void {
   const { db, actorId, projectId } = scope;
   homeTransaction(db, () => {
-    const order = orderedBy(scope, relationId), { changes } = db.prepare("DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND relation_id = ?").run(actorId, projectId, relationId);
-    if (!changes) throw mainlineErrors.relation_changed("Nothing is settled about this relation", { key: "workbench.mainline.error.relation-changed" });
-    if (order) db.prepare(`DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NOT NULL AND ${OF_TWO}`).run(actorId, projectId, ...twice(order));
+    const row = db.prepare(`SELECT ${COLUMNS} FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND relation_id = ?`).get(actorId, projectId, relationId) as unknown as LinkRow | undefined;
+    if (!row) throw mainlineErrors.relation_changed("Nothing is settled about this relation", { key: "workbench.mainline.error.relation-changed" });
+    db.prepare("DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND relation_id = ?").run(actorId, projectId, relationId);
+    // The order was one of the two matters, and so was putting it away: those that went with this answer come back with it.
+    const its = twice({ a: row.item_a, b: row.item_b });
+    if (row.first_item !== null) db.prepare(`DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NOT NULL AND ${OF_TWO}`).run(actorId, projectId, ...its);
+    else if (ORDERS.has((JSON.parse(row.relation) as BareRelation).kind)) db.prepare(`DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NULL AND decided_at = ? AND ${OF_TWO}`).run(actorId, projectId, row.decided_at, ...its);
     changed();
   });
 }

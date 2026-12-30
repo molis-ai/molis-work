@@ -105,8 +105,9 @@ function bothChange(input: RelationInput, thing: Thing, matterOf: MatterOf, bySe
   const actors = [...last].sort(([one], [other]) => one < other ? -1 : 1), found: FoundRelation[] = [];
   for (const [at, [first, one]] of actors.entries()) for (const [second, other] of actors.slice(at + 1)) {
     if (one.item === other.item || !one.changed && !other.changed) continue;
-    // The person sorts first (""): what they changed before the conversation first had or made anything is what it began from.
-    if (first === "" && one.touch.at < bySession.get(second)!.find(touch => touch.did !== "other")!.at) continue;
+    // The person sorts first (""): what they changed before the conversation first had or made anything is what it began from, or will.
+    const begins = first === "" ? bySession.get(second)?.find(touch => touch.did !== "other")?.at : "";
+    if (begins === undefined || one.touch.at < begins) continue;
     const [a, b] = one.item < other.item ? [one, other] : [other, one];
     found.push({ kind: "contention", code: "both_change", a: a.item, b: b.item, subject: thing.subject, evidence: [a, b].map(({ item, touch }) => said(input, touch, item)).sort(byTime),
       rests_on: [thing.key, first, second], at: one.touch.at > other.touch.at ? one.touch.at : other.touch.at });

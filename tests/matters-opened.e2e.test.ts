@@ -73,6 +73,16 @@ test("122-3 what the person opens together is drawn between the two matters, goe
     const [name, after, end] = await evaluate<number[]>(`(() => { const words = document.querySelector('${LINK} [data-named]'), name = words.querySelector('b'), last = document.createRange(); last.selectNode(words.lastChild); return [name.scrollWidth - name.clientWidth, last.getBoundingClientRect().right, document.querySelector('${LINK}').getBoundingClientRect().right]; })()`);
     assert.ok(name! > 0, "the name is cut"); assert.ok(after! <= end! + 1, "the words after it are seen whole");
     await shot("opened-3b-long-name");
+    // The matter it goes into may have a long name as well: the way back stays where it can be pressed.
+    await f.post("mainline/items/rename", { item_id: hall, name: "准备周六晚上在河岸草坪举行的露天放映活动" });
+    await waitFor(stands); await click(LINK); await waitFor(stands);
+    await click(`${SCENE} [data-mt-scene=join]`);
+    await waitFor(`${away} && !!document.querySelector('${LINK} [data-mt-link-undo]')`);
+    assert.equal(await evaluate(`(() => { const undo = document.querySelector('${LINK} [data-mt-link-undo]').getBoundingClientRect(), row = document.querySelector('${LINK}').getBoundingClientRect(); return undo.width > 20 && undo.right <= row.right + 1; })()`), true);
+    await shot("opened-3c-long-matter");
+    await click(`${LINK} [data-mt-link-undo]`);
+    await waitFor(`!document.querySelector('${LINK} [data-mt-link-undo]')`);
+    await f.post("mainline/items/rename", { item_id: hall, name: "准备周六放映" });
     await f.post("mainline/holds/release", { subject: long, target: { kind: "work_item", id: hall } }); await bind(plan, hall);
     await waitFor(`document.querySelector('${LINK}')?.textContent === '常与「场地平面图」一起打开'`);
   });
@@ -82,6 +92,12 @@ test("122-3 what the person opens together is drawn between the two matters, goe
     const tall = (selector: string) => evaluate<boolean>(`(() => { const all = [...document.querySelectorAll('${FACE} ${selector}')].filter(one => one.checkVisibility()); return all.length > 0 && all.every(one => one.getBoundingClientRect().height >= 44); })()`);
     await waitFor(`matchMedia('(pointer:coarse)').matches && !!document.querySelector('${LINK}')`);
     assert.deepEqual([await tall("button.mt-link"), await tall(".mt-check > button")], [true, true]);
+    await waitFor(stands); await click(LINK); await waitFor(stands);
+    await click(`${SCENE} [data-mt-scene=pass]`);
+    await waitFor(`${away} && !!document.querySelector('${LINK} [data-mt-link-undo]')`);
+    assert.equal(await tall(".mt-link > button"), true);
+    await click(`${LINK} [data-mt-link-undo]`);
+    await waitFor(`!document.querySelector('${LINK} [data-mt-link-undo]')`);
     await f.setViewport(1280, 860);
   });
 

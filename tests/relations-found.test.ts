@@ -30,6 +30,7 @@ test("122-3 a relation is told only from what happened, and what merely looks li
     ["one of the two is over", [touch(2, "x", "changed", guide), touch(20, "over", "changed", guide)], {}, [shares]],
     ["both work for one matter", [touch(2, "x", "changed", guide), touch(20, "x2", "changed", guide)], {}, []],
     ["one belongs to no matter", [touch(2, "x", "changed", guide), touch(20, "nowhere", "changed", guide)], {}, []],
+    ["one that had nothing yet stopped before it would have, and the person changed it since", [touch(2, "x", "changed", guide), touch(9, undefined, "changed", guide)], { ...inX, wants: [{ session: "y", subject: guide, at: touch(5, "y", "changed", guide).at }] }, [clash]],
     ["one belongs to a matter that is done", [touch(2, "x", "changed", guide), touch(20, "closed", "changed", guide)], {}, []],
     ["they change different things", [touch(2, "x", "changed", guide), touch(20, "y", "changed", page)], {}, []],
     ["the thing is a conversation", [touch(2, "x", "changed", { kind: "talk", id: "t" }), touch(20, "y", "changed", { kind: "talk", id: "t" })], {}, []],

@@ -226,8 +226,12 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
     display_name: "Stand-in", base_url: service.baseUrl, api_format: "openai-chat-completions", enabled: true, prompt_cache: "off",
     models: [{ model_id: "primary", enabled: true }, { model_id: "backup", enabled: true }], api_key: good, check_connection: true,
   });
+  await web.post("/api/settings/models/studio", {
+    display_name: "Studio", base_url: service.baseUrl, api_format: "openai-transcriptions", auth_mode: "none", enabled: true,
+    models: [{ model_id: "one", enabled: true }],
+  });
   const saved = async () => {
-    const reply = await web.get<{ values: { key: string; value: unknown }[] }>("/api/settings/model-preferences");
+    const reply = await web.get<{ values: { key: string; value: { model_id?: string } }[] }>("/api/settings/model-preferences");
     return reply.values.find(item => item.key === "model.fallback_selection")?.value;
   };
   await navigate(() => command("Page.navigate", { url: origin + "/settings/models" }, sessionId));
@@ -242,16 +246,27 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   await evaluate(`(() => {
     const request = window.fetch;
     window.fallbackWrites = 0;
-    window.fetch = (url, init) => {
-      if (init?.method === 'POST' && new URL(url, location.href).pathname === '/api/settings/model-preferences'
+    window.fetch = async (url, init) => {
+      const path = new URL(url, location.href).pathname;
+      if (init?.method === 'POST' && path === '/api/settings/model-preferences'
         && JSON.parse(init.body).key === 'model.fallback_selection') fallbackWrites++;
+      const lost = window.lostChoice;
+      if (path === lost?.path) {
+        if (init?.method === 'POST') {
+          lost.writes++;
+          const result = await request(url, init);
+          if (result.ok) throw new TypeError('receipt lost');
+          return result;
+        }
+        if (lost.writes && ++lost.reads === 2) throw new TypeError('read offline');
+      }
       return request(url, init);
     };
   })()`);
   await refresh();
   await refresh();
-  const choose = (index: number) => evaluate(`(() => {
-    const pick = ${select};
+  const choose = (index: number, field = select) => evaluate(`(() => {
+    const pick = ${field};
     pick.selectedIndex = ${index};
     for (const type of ['input', 'change']) pick.dispatchEvent(new Event(type, { bubbles: true }));
   })()`);
@@ -278,6 +293,31 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   await choose(0);
   await waitFor(enabled);
   assert.deepEqual(await saved(), {});
+
+  // The first lost receipt is settled by a read. The second also loses that read.
+  for (const use of ["fallback", "voice"]) {
+    const backup = use === "fallback";
+    const path = backup ? "/api/settings/model-preferences" : "/api/voice/settings";
+    const field = `document.querySelector('[data-model-${use}-choice]')`;
+    const check = `[data-model-${use}-error] [data-molis-failure-step="check_result"]`;
+    const stored = async () => backup ? await saved() : (await web.get<{ chosen: { model_id: string } | null }>(path)).chosen;
+    await waitFor("!" + field + ".disabled");
+    await evaluate(`window.lostChoice = { path: '${path}', reads: 0, writes: 0 }`);
+    await choose(1, field);
+    await click(`[data-model-${use}-confirm] [value="confirm"]`);
+    await waitFor(`lostChoice.reads === 1 && !${field}.disabled`);
+    assert.equal(await evaluate(field + ".selectedIndex"), 1);
+    assert.equal((await stored())?.model_id, backup ? "backup" : "one");
+
+    await choose(0, field);
+    await waitFor(`document.querySelector('${check}')?.checkVisibility()`);
+    assert.deepEqual(await evaluate(`[${field}.disabled, ${field}.selectedIndex]`), [true, -1]);
+    await click(check);
+    await waitFor("!" + field + ".disabled");
+    assert.deepEqual(await evaluate(`[lostChoice.writes, lostChoice.reads, ${field}.selectedIndex,
+      document.querySelector('[data-model-${use}-error]').hidden]`), [2, 3, 0, true]);
+    assert.deepEqual(await stored(), backup ? {} : null);
+  }
 });
 
 test("Home 插件页打开模型设置，经过账号连接和关闭再打开都保留输入", { timeout: 90_000 }, async t => {

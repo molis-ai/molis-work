@@ -384,207 +384,217 @@ async function readPage(query = ""): Promise<HTMLElement | null> {
   return new DOMParser().parseFromString(text, "text/html").querySelector<HTMLElement>("[data-model-settings]");
 }
 
+function writeUnconfirmed(error: unknown) {
+  const failure = error as Partial<UiRequestFailure>;
+  const status = failure?.status ?? 0;
+  const refused = status >= 400 && (status < 500 || failure.recovery === "retry") && failure.recovery !== "check_result";
+  return !refused || failure.code === "ui_host.outcome_unknown" || failure.code === "ui_host.invalid_response" ||
+    failure.code === "actions.outcome_unknown";
+}
+
+// An old row can invalidate a replacement, never supply its selected value.
+type ChoiceChange = { revision?: string; failure?: unknown };
+const reloadChoice = new WeakMap<HTMLElement, (change?: ChoiceChange) => void>();
+function choiceRequests<T>(
+  root: HTMLElement, row: HTMLElement, use: "fallback" | "voice", path: string,
+  paint: (result: T, choice: HTMLSelectElement, note: HTMLElement, read: boolean) => boolean,
+  revision?: (result: T) => string | undefined,
+) {
+  const choice = row.querySelector<HTMLSelectElement>(`[data-model-${use}-choice]`)!;
+  const note = row.querySelector<HTMLElement>(`[data-model-${use}-note]`)!;
+  const error = row.querySelector<HTMLElement>(`[data-model-${use}-error]`)!;
+  const confirm = row.querySelector<HTMLDialogElement>(`[data-model-${use}-confirm]`)!;
+  const view = bound.get(root)!;
+  const live = () => view.session === molisWorkRequest.token() && root.contains(row);
+  let saved: T;
+  let pending: ChoiceChange | undefined;
+  let busy = false;
+  let version = 0;
+  let refusal: unknown;
+
+  // A read during page refresh updates what unlock() should do, never the page lock.
+  const setAvailable = (available: boolean) => {
+    if (view.busy) {
+      view.locked = view.locked.filter(control => control !== choice);
+      if (available) view.locked.push(choice);
+    }
+    choice.disabled = !available || view.busy;
+  };
+  const display = (result: T, read = false) => {
+    saved = result;
+    setAvailable(paint(result, choice, note, read));
+    choice.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const retry = () => reload();
+  const fail = (failure: unknown) => {
+    if (use === "voice") row.hidden = false;
+    error.hidden = false;
+    molisWorkRequest.show(error, failure, undefined, pending ? { retry, check_result: retry } : undefined);
+  };
+  const reload = (change?: ChoiceChange) => {
+    if (!live()) return;
+    const seen = change?.revision !== undefined && saved && revision?.(saved) === change.revision;
+    if (change && !seen) pending = change;
+    // Leave an open confirmation or a newer write in charge until it settles.
+    if (busy || !pending) return;
+    const request = pending;
+    pending = undefined;
+    const ticket = ++version;
+    setAvailable(false);
+    error.hidden = note.hidden = true;
+    choice.selectedIndex = -1;
+    choice.dispatchEvent(new Event("input", { bubbles: true }));
+    molisWorkRequest<T>(path, { method: "GET" }).then(
+      result => {
+        if (!live() || ticket !== version) return;
+        display(result, true);
+        if (refusal !== undefined) fail(refusal);
+      },
+      failure => {
+        if (!live() || ticket !== version) return;
+        pending = request;
+        fail(request.failure ?? failure);
+      },
+    );
+  };
+  reloadChoice.set(row, reload);
+  reload({});
+  const finish = (result = saved) => {
+    busy = false;
+    if (!live()) return;
+    if (pending) reload();
+    else display(result);
+  };
+  const write = async (body: unknown) => {
+    if (!live() || !row.isConnected) return finish();
+    busy = true;
+    refusal = undefined;
+    error.hidden = true;
+    setAvailable(false);
+    let result: T | undefined;
+    let failure: unknown;
+    try {
+      result = await molisWorkRequest<T>(path, { body });
+    } catch (cause) {
+      failure = cause;
+    }
+    if (view.session !== molisWorkRequest.token()) return;
+    if (failure && !writeUnconfirmed(failure)) {
+      if (!live()) return;
+      refusal = failure;
+      finish();
+      fail(failure);
+      return;
+    }
+    const change = result ? { revision: revision?.(result) } : { failure };
+    if (!result) pending = change;
+    if (!row.isConnected) {
+      // Manual refresh replaces a row. Reopening settings can replace the whole panel.
+      const panels = root.isConnected ? [view] : [view, ...peers(view).filter(current)];
+      for (const panel of panels) {
+        const next = panel.root.querySelector<HTMLElement>(`[data-model-${use}]`);
+        if (next && next !== row) reloadChoice.get(next)?.(change);
+      }
+    }
+    if (row.isConnected || result) finish(result);
+    else busy = false; // A cached panel will read on return.
+  };
+  const ask = () => {
+    busy = true;
+    confirm.returnValue = "";
+    confirm.showModal();
+    // close() queues its event. Hold the choice until the decision is applied.
+    setAvailable(false);
+  };
+  return { choice, confirm, ask, cancel: () => finish(), write, current: () => saved };
+}
+
 // 备用模型 (104-1): read from and written through the model preferences.
 const fallbackPrimary = new WeakMap<HTMLElement, string>();
-const reloadFallback = new WeakMap<HTMLElement, (revision?: string) => void>();
 function bindFallback(root: HTMLElement) {
   const fallback = root.querySelector<HTMLElement>("[data-model-fallback]");
   if (!fallback) return;
   const primary = () => root.querySelector<HTMLSelectElement>("[data-model-default-choice]")?.value;
   fallbackPrimary.set(fallback, primary() ?? "");
   const validPrimary = () => !fallback.hidden && fallbackPrimary.get(fallback) === primary();
-  const path = "/api/settings/model-preferences";
-  const choice = fallback.querySelector<HTMLSelectElement>("[data-model-fallback-choice]")!;
-  const note = fallback.querySelector<HTMLElement>("[data-model-fallback-note]")!;
-  const error = fallback.querySelector<HTMLElement>("[data-model-fallback-error]")!;
-  const confirm = fallback.querySelector<HTMLDialogElement>("[data-model-fallback-confirm]")!;
-  const session = molisWorkRequest.token();
-  let version = 0;
-  let saved: Preference | undefined;
-  let confirming: ModelFallbackSetting | undefined;
-  let writing = false;
-  let deferred = false;
-  let retryRead = false;
-  let refusedWrite: unknown;
-  const fail = (failure: unknown) => {
-    error.hidden = false;
-    molisWorkRequest.show(error, failure);
-  };
-  // Both the page and the preference can lock this field. A response that
-  // arrives during refresh updates what unlock() should do, never the page lock.
-  const setAvailable = (available: boolean) => {
-    const view = bound.get(root);
-    if (view?.busy) {
-      view.locked = view.locked.filter(control => control !== choice);
-      if (available) view.locked.push(choice);
-    }
-    choice.disabled = !available || !!view?.busy;
-  };
-  const paint = (item?: Preference) => {
-    saved = item;
-    const value: ModelFallbackSetting = item?.state === "ok" ? item.value : {};
-    const option = value.provider_id
-      ? [...choice.options].find((o) => o.value === JSON.stringify([value.provider_id, value.model_id]))
-      : undefined;
-    const moved = option && option.dataset.origin !== value.confirmed_origin;
-    choice.value = option && !moved ? option.value : "";
-    note.hidden = !moved;
-    note.textContent = moved ? globalThis.t.text("workbench.settings-models.fallback-reconfirm") : "";
-    setAvailable(item?.state === "ok");
-    choice.dispatchEvent(new Event("input", { bubbles: true }));
-  };
-  const write = async (value: ModelFallbackSetting) => {
-    ++version;
-    writing = true;
-    refusedWrite = undefined;
-    error.hidden = true;
-    setAvailable(false);
-    try {
-      const result = await molisWorkRequest<{ values: Preference[] }>(path, {
-        body: {
-          key: FALLBACK_KEY,
-          layer: "personal",
-          expected_revision: saved!.revision,
-          change: { set: value },
-          request_id: crypto.randomUUID(),
-        },
-      });
-      if (molisWorkRequest.token() !== session) return;
-      if (root.contains(fallback)) {
-        ++version;
-        // Response order does not imply persistence order. A conflicting
-        // receipt requires an authoritative read after this write settles.
-        if (!deferred) paint(result.values[0]);
-      }
-      else {
-        // A rerender may have read the old revision. Reconcile the new options using
-        // a fresh preference read, invalidating any GET still pending on the new row.
-        const live = root.querySelector<HTMLElement>("[data-model-fallback]");
-        if (live) reloadFallback.get(live)?.(result.values[0]!.revision);
-      }
-    } catch (failure) {
-      if (molisWorkRequest.token() !== session || !root.contains(fallback)) return;
-      refusedWrite = failure;
-      paint(saved);
-      fail(failure);
-    } finally {
-      writing = false;
-      if (deferred && root.contains(fallback) && molisWorkRequest.token() === session) reload();
-    }
-  };
-  const reload = () => {
-    deferred = false;
-    retryRead = false;
-    const ticket = ++version;
-    const valid = () => version === ticket && root.contains(fallback) && molisWorkRequest.token() === session;
-    setAvailable(false);
-    molisWorkRequest<{ values: Preference[] }>(path, { method: "GET" }).then(
-      result => {
-        if (!valid()) return;
-        const owner = bound.get(root);
-        if (owner) publishChoices(owner, result.values);
-        // Reading the persisted choice cannot turn a rejected write into a success.
-        if (refusedWrite !== undefined) fail(refusedWrite);
-        else error.hidden = true;
-        paint(result.values.find(item => item.key === FALLBACK_KEY));
-      },
-      failure => {
-        if (!valid()) return;
-        // The selected value is unconfirmed. Only the GET is retried on
-        // reattachment; a full page refresh would discard an inline key.
-        retryRead = true;
-        choice.selectedIndex = -1;
-        choice.dispatchEvent(new Event("input", { bubbles: true }));
-        fail(failure);
-      },
-    );
-  };
-  reloadFallback.set(fallback, revision => {
-    // The new row may already have read this exact receipt. Never interrupt a
-    // newer write or change the recipient shown in a confirmation dialog.
-    if (!root.contains(fallback) || molisWorkRequest.token() !== session) return;
-    if (revision === undefined ? !retryRead : saved?.revision === revision && !retryRead) return;
-    if (writing || confirming) deferred = true;
-    else reload();
+  type Preferences = { values: Preference[] };
+  const backup = (result: Preferences) => result.values.find(item => item.key === FALLBACK_KEY);
+  const { choice, confirm, ask, cancel, write, current } = choiceRequests<Preferences>(
+    root, fallback, "fallback", "/api/settings/model-preferences",
+    (result, select, note, read) => {
+      if (read) publishChoices(bound.get(root)!, result.values);
+      const item = backup(result);
+      const value: ModelFallbackSetting = item?.state === "ok" ? item.value : {};
+      const option = value.provider_id
+        ? [...select.options].find(o => o.value === JSON.stringify([value.provider_id, value.model_id]))
+        : undefined;
+      const moved = option && option.dataset.origin !== value.confirmed_origin;
+      select.value = option && !moved ? option.value : "";
+      note.hidden = !moved;
+      note.textContent = moved ? globalThis.t.text("workbench.settings-models.fallback-reconfirm") : "";
+      return item?.state === "ok";
+    }, result => backup(result)?.revision,
+  );
+  const save = (value: ModelFallbackSetting) => write({
+    key: FALLBACK_KEY, layer: "personal", expected_revision: backup(current())!.revision,
+    change: { set: value }, request_id: crypto.randomUUID(),
   });
-  reload();
+  let confirming: ModelFallbackSetting | undefined;
   choice.addEventListener("change", () => {
     const option = choice.selectedOptions[0];
-    if (writing || confirming || choice.disabled || !option) return;
-    if (!validPrimary() || option.value === primary()) return paint(saved);
-    if (!option.value) return void write({});
+    if (choice.disabled || !option) return;
+    if (!validPrimary() || option.value === primary()) return cancel();
+    if (!option.value) return void save({});
     const [provider_id, model_id] = JSON.parse(option.value) as [string, string];
     confirming = { provider_id, model_id, confirmed_origin: option.dataset.origin! };
     confirm.querySelector<HTMLElement>("[data-model-fallback-backup-name]")!.textContent = option.textContent;
     confirm.querySelector<HTMLElement>("[data-model-fallback-receiver]")!.textContent =
       option.dataset.service + " · " + option.dataset.origin;
-    confirm.returnValue = "";
-    confirm.showModal();
-    // dialog.close() queues its close event. Keep the provisional value locked
-    // until cancel restores it or the confirmed write has actually settled.
-    setAvailable(false);
+    ask();
   });
   confirm.addEventListener("close", () => {
     const selected = confirming;
     confirming = undefined;
-    if (!selected || !root.contains(fallback) || molisWorkRequest.token() !== session) return;
-    if (confirm.returnValue === "confirm" && validPrimary()) return void write(selected);
-    if (deferred) reload();
-    else paint(saved);
+    if (!selected) return;
+    if (confirm.returnValue === "confirm" && validPrimary()) return void save(selected);
+    cancel();
   });
 }
 
-// What turns dictation into text (120-2): the choice is the person's own permission, read and written through `/api/voice/settings`.
+// What turns dictation into text (120-2): the choice is the person's own permission.
 function bindVoiceService(root: HTMLElement) {
   const section = root.querySelector<HTMLElement>("[data-model-voice]");
   if (!section) return;
-  const path = "/api/voice/settings", readText = globalThis.t.text;
-  const choice = section.querySelector<HTMLSelectElement>("[data-model-voice-choice]")!;
-  const note = section.querySelector<HTMLElement>("[data-model-voice-note]")!;
-  const error = section.querySelector<HTMLElement>("[data-model-voice-error]")!;
-  const confirm = section.querySelector<HTMLDialogElement>("[data-model-voice-confirm]")!;
-  let now: VoiceSettings | undefined;
-  const wanted = () => now?.services[Number(choice.value || "-1")];
-  const paint = (settings: VoiceSettings) => {
-    now = settings;
-    const { availability, chosen, services, device } = settings;
-    const gone = !availability.available && availability.problem === "service_unavailable";
-    section.hidden = !services.length && !gone;
-    note.hidden = !gone;
-    // The choice that no longer holds is named by neither row, so that this Mac can be picked in its place.
-    const lost = gone ? [Object.assign(new Option(readText("workbench.settings-models.voice-none"), "lost", true, true), { disabled: true })] : [];
-    choice.replaceChildren(...lost, new Option(readText(device ? "common.voice.this-computer" : "workbench.settings-models.voice-none"), ""),
-      ...services.map((service, index) => new Option(service.title, String(index))));
-    const at = chosen ? services.findIndex((service) => service.provider_id === chosen.provider_id && service.model_id === chosen.model_id) : -1;
-    choice.value = gone ? "lost" : at < 0 ? "" : String(at);
-    choice.disabled = false;
-  };
-  const fail = (failure: unknown) => {
-    section.hidden = error.hidden = false;
-    molisWorkRequest.show(error, failure);
-  };
-  const write = (service: VoiceSettings["chosen"]) => {
-    error.hidden = choice.disabled = true;
-    molisWorkRequest<VoiceSettings>(path, { body: { service } }).then(paint, (failure: unknown) => {
-      if (now) paint(now);
-      fail(failure);
-    });
-  };
-  molisWorkRequest<VoiceSettings>(path, { method: "GET" }).then(paint, fail);
+  const readText = globalThis.t.text;
+  const { choice, confirm, ask, cancel, write, current } = choiceRequests<VoiceSettings>(
+    root, section, "voice", "/api/voice/settings",
+    ({ availability, chosen, services, device }, select, note) => {
+      const gone = !availability.available && availability.problem === "service_unavailable";
+      section.hidden = !services.length && !gone;
+      note.hidden = !gone;
+      const lost = gone ? [Object.assign(new Option(readText("workbench.settings-models.voice-none"), "lost", true, true), { disabled: true })] : [];
+      select.replaceChildren(...lost, new Option(readText(device ? "common.voice.this-computer" : "workbench.settings-models.voice-none"), ""),
+        ...services.map((service, index) => new Option(service.title, String(index))));
+      const at = chosen ? services.findIndex(service => service.provider_id === chosen.provider_id && service.model_id === chosen.model_id) : -1;
+      select.value = gone ? "lost" : at < 0 ? "" : String(at);
+      return true;
+    },
+  );
+  const wanted = () => current().services[Number(choice.value || "-1")];
   choice.addEventListener("change", () => {
+    if (choice.disabled) return;
     const service = wanted();
-    if (!service) return write(null);
+    if (!service) return void write({ service: null });
     confirm.querySelector<HTMLElement>("[data-model-voice-what]")!.textContent = readText("common.voice.service-text", {
       address: new URL(service.origin).host,
       service: service.title,
     });
-    confirm.returnValue = "";
-    confirm.showModal();
+    ask();
   });
   confirm.addEventListener("close", () => {
     const service = wanted();
-    if (confirm.returnValue === "confirm" && service) write(service);
-    else if (now) paint(now);
+    if (confirm.returnValue === "confirm" && service) return void write({ service });
+    cancel();
   });
 }
 
@@ -769,8 +779,8 @@ async function reconcileList(view: ModelView, committed = false) {
 function resumeReads(view: ModelView) {
   if (!current(view)) return;
   // Preference recovery is independent of page HTML and managed writes.
-  const fallback = view.root.querySelector<HTMLElement>("[data-model-fallback]");
-  if (fallback) reloadFallback.get(fallback)?.();
+  for (const row of view.root.querySelectorAll<HTMLElement>("[data-model-fallback], [data-model-voice]"))
+    reloadChoice.get(row)?.();
   for (const binding of Object.values(view.choices)) binding.resume();
   if (view.reading) return;
   const pending = view.pendingWrite;
@@ -936,11 +946,7 @@ async function saveManaged(view: ModelView, change: { active_track?: "managed" |
       for (const option of model.options) option.defaultSelected = option.value === change.model_id;
     }
   } catch (error) {
-    const failure = error as Partial<UiRequestFailure>;
-    const status = failure?.status ?? 0;
-    const refused = status >= 400 && (status < 500 || failure.recovery === "retry") && failure.recovery !== "check_result";
-    if (!refused || failure.code === "ui_host.outcome_unknown" || failure.code === "ui_host.invalid_response" ||
-        failure.code === "actions.outcome_unknown") {
+    if (writeUnconfirmed(error)) {
       await syncWrite(view, { query: "", mode: "managed", applied: () => view.showFailure(error) });
       return;
     }

@@ -31,6 +31,21 @@ test("the draft names the session worktree separately from project files and nev
   assert.match(lost, /原项目目录暂不可用/);
 });
 
+test("selecting a session closes its old reader but leaves one opened during refresh in place", async () => {
+  const { openCodingItem } = runInContext(codingModule("main/select"), page()) as { openCodingItem(page: object, id: string): Promise<void> };
+  const loading = Promise.withResolvers<void>();
+  const s = { current: "s", sessionOnShow: true, itemTicket: 0, reportTicket: 0, selectionTask: loading.promise, state: { sessions: [] } };
+  let reader = "previous";
+  const opening = openCodingItem({ s, host: {}, q: () => node(), root: node(), turns: node(),
+    refs: { changeReview: { close() { reader = ""; } } } }, "s");
+  const before = reader;
+  reader = "chosen while loading";
+  loading.resolve();
+  await opening;
+  assert.equal(reader, "chosen while loading");
+  assert.equal(before, "");
+});
+
 test("a delayed review read keeps checks refreshed while waiting and still reads a new verdict", async () => {
   const context = page(), reply = Promise.withResolvers<unknown>(), rendered = Promise.withResolvers<string>();
   context.molisWorkRequest = () => reply.promise;

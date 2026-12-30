@@ -90,7 +90,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-knob{display:flex;align-items:center;gap:18px;padding:12px 0}
 .sessions-knob+.sessions-knob{border-top:1px solid var(--line)}
 .sessions-knob>div{display:grid;flex:1;min-width:0;gap:2px}
-.sessions-knob strong{font-size:14px;font-weight:var(--weight-control)}
+.sessions-knob strong{font-size:13px;font-weight:var(--weight-control)}
 .sessions-knob small{font-size:12px;line-height:1.6;color:var(--muted);text-wrap:pretty}
 .sessions-detail .mw-transcript__log>[data-left-off]{flex-wrap:wrap}
 .sessions-left-off{display:flex;align-items:center;gap:12px;flex:0 0 100%;margin:0 0 20px;font-size:12px;color:var(--accent)}

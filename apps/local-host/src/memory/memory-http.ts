@@ -7,7 +7,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import {
   isMemorySessionScene, MEMORY_CONFIGURE_PERMISSION, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, memoryActions,
-  type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse,
+  type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, MemoryNamed, MemoryNameGiven,
   type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryKeptHere, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
@@ -89,7 +89,8 @@ export const memoryConversationSkipAction: ActionDefinition<InferActionInput<typ
 };
 
 export interface MemoryHttpHost {
-  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "skippedInSession" | "sessionClear">;
+  namesOf(memoryId: string, projectId?: string, signal?: AbortSignal): Promise<MemoryNameGiven[]>;
+  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "skippedInSession" | "sessionClear" | "nameWentBy">;
   bindSession(input: { caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
     mode: "read" | "write" | "delete";
     projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; operation_id?: string }): ReturnType<typeof bindMemorySession>;
@@ -246,6 +247,16 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
     const item = (await call(memoryActions.list, {}) as MemoryListResponse).items.find(one => one.memory_id === parts[1]);
     if (!item) throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
     return { status: 200, body: { item } };
+  }
+  // Asked for apart: whether a thing still has its name is its plugin's to say, and the memory is not kept waiting for that.
+  if (parts.length === 3 && parts[0] === "items" && parts[2] === "names") {
+    const given = await hostOf()!.namesOf(parts[1]!, projectRef?.project_id, abort.signal), who = given.length ? await readerCards() : [];
+    return { status: 200, body: { names: given.map(({ name, at, by }): MemoryNamed => ({ name, at, by: who.find(one => one.reader === (by ?? "assistant"))?.name ?? "" })) } };
+  }
+  // What a name went by, asked where the person changes it: the Assistant's (`by` absent) or a plugin's.
+  if (parts.length === 1 && parts[0] === "named") {
+    const { by, kind = "", id = "", name = "" } = Object.fromEntries(url.searchParams);
+    return { status: 200, body: { memory_ids: hostOf()!.service.nameWentBy(LOCAL_PERSON, { by: by || null, project_id: projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID, kind, id }, name) } };
   }
   if (parts.length === 1 && parts[0] === "card-readers") return { status: 200, body: await call(memoryActions.cardReaders, { card_id: url.searchParams.get("card") ?? "" }) };
   if (parts.length === 3 && parts[0] === "items" && parts[2] === "history") return { status: 200, body: await call(memoryActions.history, { memory_id: parts[1] }) };

@@ -174,7 +174,11 @@ export interface PromptCall {
   readonly names?: PromptNamed | undefined;
 }
 
-export interface PromptNamed { readonly kind: string; readonly id: string }
+/**
+ * `field`: which one of the structured answer (`output`) is the name; without it the whole answer is, where that is plain words. The person sees
+ * which names went by a habit of theirs; `proposed`: this one is put to them first, and is not among those.
+ */
+export interface PromptNamed { readonly kind: string; readonly id: string; readonly field?: string; readonly proposed?: true }
 
 export function isPromptCall(value: unknown): value is PromptCall {
   return typeof value === "object" && value !== null && typeof (value as PromptCall).prompt_id === "string"

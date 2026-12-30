@@ -114,6 +114,10 @@ export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape:
   });
 }
 
+/** A text the card does not hold: its title and `whole`, the way to it. What it says is asked for as it is opened, and stands in the empty place. */
+export const renderReads = (title: string, at: string, whole: string, escape: (value: string) => string): string =>
+  `<details class="agent-review-text" data-review-reads="${escape(at)}"><summary><span translate="no">${escape(title)}</span> · ${whole}</summary><div class="agent-review-text__body" translate="no" role="status"></div></details>`;
+
 /** A text that can be long, on a card: its title and how it begins, opened in full where it stands. */
 export const renderOpens = (title: string, text: string, escape: (value: string) => string): string => {
   const [begins = ""] = text.trimStart().split("\n", 1), long = text.trim() !== begins || begins.length > 80;

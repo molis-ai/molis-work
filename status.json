@@ -1,6 +1,6 @@
 {
-  "revision": "d52e328d3f6a64ec1b5f0713d4010c7bd62ab4c9",
-  "generatedAt": "2026-12-30T04:07:36Z",
+  "revision": "7ec68afa2f6285a248c6fde468b5151d2556188a",
+  "generatedAt": "2026-12-30T04:13:26Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6863,12 +6863,15 @@
         "4537",
         "4543",
         "4544",
-        "4545"
+        "4545",
+        "4702"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4702"
+      ],
       "parts": [],
       "who": "",
-      "note": "第 9 片：收尾，写死的中文清掉、归档走平台那套、手册改成现状。九片全部合入，本项完成。「两套子任务」没有合并，要做得另开一项。",
+      "note": "第 9 片：收尾，写死的中文清掉、归档走平台那套、手册改成现状。九片全部合入，本项完成。「两套子任务」没有合并，要做得另开一项。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7281,12 +7284,15 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "4661"
+        "4661",
+        "4701"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4701"
+      ],
       "parts": [],
       "who": "",
-      "note": "①～⑦ 都已合入；⑦ 是 #4657「常一起打开」和本 PR「常一起修改」。真实模型、桌面版、触屏、读屏没走，整项验收归 122-4。",
+      "note": "①～⑦ 都已合入；⑦ 是 #4657「常一起打开」和本 PR「常一起修改」。真实模型、桌面版、触屏、读屏没走，整项验收归 122-4。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9097,7 +9103,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d52e328d3f6a64ec1b5f0713d4010c7bd62ab4c9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/7ec68afa2f6285a248c6fde468b5151d2556188a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10171,28 +10177,12 @@
       "title": "Coding：整理起稿和执行信息，支持逐轮审查、退回与验收"
     },
     {
-      "number": 4668,
-      "title": "团队讨论分别验证项目授权、发言权限和只读打开"
-    },
-    {
-      "number": 4670,
-      "title": "表单切到结果时，编辑、试填和结果三个按钮保持原位"
-    },
-    {
-      "number": 4671,
-      "title": "让模板操作指向当前空间的我的工作台，核对发布、重启与首次使用"
-    },
-    {
       "number": 4672,
       "title": "让 Cognia 列表、正文和编辑工具栏对准同一条工作台中线"
     },
     {
       "number": 4673,
       "title": "恢复 SDK 中号按钮的共享高度规则，覆盖六处页面的鼠标和触屏操作"
-    },
-    {
-      "number": 4679,
-      "title": "浏览器和电脑右栏就地显示下一步及授权范围"
     },
     {
       "number": 4682,

@@ -8,7 +8,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createKeyedQueue, isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import {
   EXTERNAL_SESSION_FILE_MAX_BYTES, sessionsErrors,
   type ExternalSessionActivity,
@@ -217,6 +217,8 @@ export function createSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.Proce
 // ---- Codex app-server RPC port ----
 
 const COMMAND_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+/** Every page of the list starts the program again, which costs more than what is on it. */
+const THREADS_PER_PAGE = 100;
 const TURNS_PER_PAGE = 20;
 const UNREAD_ATTACHMENT_NOTE = "[附件未读取]";
 
@@ -247,41 +249,26 @@ function mapCodexStatus(status: unknown): ExternalSessionActivity {
 }
 
 const TOO_LARGE = () => sessionsErrors.material_too_large("Codex thread exceeds the protocol buffer", { key: "workbench.sessions.error.thread-too-large" });
-/** How long an idle `codex app-server` stays for the next read: a pass over the list asks page after page, and starting it costs more than any of them. */
-const READER_IDLE_MS = 2_000;
 
-/** One `codex app-server` for reads that come close together. It answers one at a time, and is ended when a read is given up, fails or none follows. */
+/** One `codex app-server` for the requests of one read. It answers one at a time; `end` takes it away however the read went. */
 class CodexReader {
   private child: ChildProcessByStdio<Writable, Readable, null> | null = null;
-  private ready: Promise<unknown> | null = null;
   private waiting: { id: number; resolve(result: unknown): void; reject(error: unknown): void } | null = null;
   private buffer: Buffer[] = [];
   private held = 0;
   private lastId = 0;
-  private idle: NodeJS.Timeout | undefined;
-  private readonly turn = createKeyedQueue();
 
   constructor(private readonly binary: string, private readonly env: NodeJS.ProcessEnv, private readonly cwd: string, private readonly productVersion: string) {}
 
-  read<T>(method: "thread/list" | "thread/turns/list", params: Record<string, unknown>, signal: AbortSignal): Promise<T> {
-    return this.turn.run("", async () => {
-      signal.throwIfAborted();
-      clearTimeout(this.idle);
-      const giveUp = () => this.end(signal.reason instanceof Error ? signal.reason : new Error("Aborted"));
-      signal.addEventListener("abort", giveUp, { once: true });
-      try {
-        if (!this.child) {
-          this.start();
-          this.ready = this.ask("initialize", { clientInfo: { name: "molis-work", version: this.productVersion } })
-            .then(() => { this.write({ jsonrpc: "2.0", method: "initialized", params: {} }); });
-        }
-        await this.ready;
-        return await this.ask(method, params) as T;
-      } finally {
-        signal.removeEventListener("abort", giveUp);
-        this.idle = setTimeout(() => this.end(new Error("Idle")), READER_IDLE_MS);
-      }
-    });
+  async read(method: "thread/list" | "thread/turns/list", params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (!this.child) {
+      this.lastId = 0;
+      this.start();
+      await this.ask("initialize", { clientInfo: { name: "molis-work", version: this.productVersion } });
+      this.write({ jsonrpc: "2.0", method: "initialized", params: {} });
+    }
+    const result = await this.ask(method, params);
+    return isRecord(result) ? result : {};
   }
 
   private ask(method: string, params: Record<string, unknown>): Promise<unknown> {
@@ -337,10 +324,9 @@ class CodexReader {
     return true;
   }
 
-  private end(reason: unknown): void {
+  end(reason: unknown): void {
     const { child, waiting } = this;
-    clearTimeout(this.idle);
-    this.child = this.ready = this.waiting = null;
+    this.child = this.waiting = null;
     this.buffer = [];
     this.held = 0;
     waiting?.reject(reason);
@@ -394,21 +380,20 @@ export function createCodexProtocolsPort(params: {
 }): SessionsPorts["protocols"] {
   const { homeRoot, sourceEnv, productVersion, resolveBinary } = params;
   const codexTool = EXTERNAL_TOOLS.find(item => item.id === "codex");
-  const readers = new Map<string, CodexReader>();
 
-  const readerFor = async (root: string, signal: AbortSignal): Promise<CodexReader> => {
+  const reading = async <T>(root: string, signal: AbortSignal, work: (reader: CodexReader) => Promise<T>): Promise<T> => {
     if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
     const { binary, env } = await resolveBinary(codexTool, root ? { ...sourceEnv, CODEX_HOME: root } : sourceEnv, signal);
-    const key = `${root}\0${binary}`, known = readers.get(key);
-    if (known) return known;
-    const reader = new CodexReader(binary, env, homeRoot, productVersion);
-    readers.set(key, reader);
-    return reader;
+    signal.throwIfAborted();
+    const reader = new CodexReader(binary, env, homeRoot, productVersion), giveUp = () => reader.end(signal.reason instanceof Error ? signal.reason : new Error("Aborted"));
+    signal.addEventListener("abort", giveUp, { once: true });
+    try { return await work(reader); }
+    finally { signal.removeEventListener("abort", giveUp); reader.end(new Error("Read")); }
   };
 
   return {
     async codexThreadList(root: string, cursor: string | null, signal: AbortSignal): Promise<CodexThreadListResponse> {
-      const raw = await (await readerFor(root, signal)).read<Record<string, unknown>>("thread/list", { limit: 50, ...(cursor ? { cursor } : {}) }, signal);
+      const raw = await reading(root, signal, reader => reader.read("thread/list", { limit: THREADS_PER_PAGE, ...(cursor ? { cursor } : {}) }));
       const list = Array.isArray(raw?.data) ? raw.data : Array.isArray(raw?.threads) ? raw.threads : [];
       const threads: CodexThreadListResponse["threads"] = [];
       for (const item of list) {
@@ -444,29 +429,31 @@ export function createCodexProtocolsPort(params: {
       if (!EXTERNAL_SESSION_NATIVE_ID_PATTERN.test(nativeId) || nativeId.startsWith("-")) {
         throw sessionsErrors.not_allowed("Invalid Codex thread ID", { key: "common.error.forbidden" });
       }
-      const reader = await readerFor(root, signal), isFrom = (turn: Record<string, unknown>) => from !== undefined
+      const isFrom = (turn: Record<string, unknown>) => from !== undefined
         && ("position" in from ? from.position.startsWith(`${String(turn.id)}:`) : (isoOf(turn.startedAt) ?? "") < from.since);
       const turns: Array<Record<string, unknown>> = [];
       let cursor: string | null = null, limit = TURNS_PER_PAGE, bytes = 0, reached: CodexThreadReadResponse["reached"] = "start";
       // Newest first, so what is left out of a thread too long to read whole is its beginning.
-      for (;;) {
-        let page: Record<string, unknown>;
-        try {
-          page = await reader.read("thread/turns/list", { threadId: nativeId, itemsView: "full", sortDirection: "desc", limit, ...(cursor ? { cursor } : {}) }, signal);
-        } catch (error) {
-          // Turns this long are asked for one at a time; one that is too long by itself is refused.
-          if (limit === 1 || !(error instanceof ActionError) || error.code !== "sessions.material_too_large") throw error;
-          limit = 1;
-          continue;
+      await reading(root, signal, async reader => {
+        for (;;) {
+          let page: Record<string, unknown>;
+          try {
+            page = await reader.read("thread/turns/list", { threadId: nativeId, itemsView: "full", sortDirection: "desc", limit, ...(cursor ? { cursor } : {}) });
+          } catch (error) {
+            // Turns this long are asked for one at a time; one that is too long by itself is refused.
+            if (limit === 1 || !(error instanceof ActionError) || error.code !== "sessions.material_too_large") throw error;
+            limit = 1;
+            continue;
+          }
+          const data = Array.isArray(page.data) ? page.data.filter(isRecord) : [];
+          bytes += Buffer.byteLength(JSON.stringify(data));
+          turns.push(...data);
+          cursor = typeof page.nextCursor === "string" && page.nextCursor && data.length ? page.nextCursor : null;
+          if (data.some(isFrom)) { reached = "from"; break; }
+          if (!cursor) break;
+          if (bytes > EXTERNAL_SESSION_FILE_MAX_BYTES) { reached = "limit"; break; }
         }
-        const data = Array.isArray(page.data) ? page.data.filter(isRecord) : [];
-        bytes += Buffer.byteLength(JSON.stringify(data));
-        turns.push(...data);
-        cursor = typeof page.nextCursor === "string" && page.nextCursor && data.length ? page.nextCursor : null;
-        if (data.some(isFrom)) { reached = "from"; break; }
-        if (!cursor) break;
-        if (bytes > EXTERNAL_SESSION_FILE_MAX_BYTES) { reached = "limit"; break; }
-      }
+      });
       const [last] = turns;
       return {
         // A turn under way in another process looks like one that was cut off: neither has an end.

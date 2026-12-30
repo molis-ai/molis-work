@@ -102,7 +102,7 @@ export const buildSearchEntry = (session: StoredExternalSessionRow, tool: Regist
   title: session.title, directory: session.directory_path, last_activity_at: session.last_activity_at,
 });
 
-function requireProjectAiRead(caller: SessionsCaller, store: SessionsStore) {
+export function requireProjectAiRead(caller: SessionsCaller, store: SessionsStore) {
   if (!caller.project_id) throw projectRequired();
   const permit = store.decisions.getProjectAiRead(caller.project_id);
   if (!permit?.allowed) {

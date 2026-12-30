@@ -1,4 +1,7 @@
+import type { SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
+  EXTERNAL_SESSION_SURFACE,
+  sessionsActions,
   sessionsErrors as errors,
   type ExternalSessionFollowReadInput,
   type ExternalSessionFollowSeenInput,
@@ -10,9 +13,9 @@ import { getSessionAdapter } from "./adapters/index.js";
 import type { DiscoveryCoordinator } from "./discovery.js";
 import type { AddedEntry, SessionsPorts } from "./ports.js";
 import {
-  assertPersonalCaller, filedProject, findTopLevelTool, isSourceCurrentlyAllowed, nowDate, nowIso, sourceKey, type SessionsCaller,
+  assertPersonalCaller, filedProject, findTopLevelTool, isPersonalCaller, isSourceCurrentlyAllowed, nowDate, nowIso, sourceKey, type SessionsCaller,
 } from "./runtime-view.js";
-import { filedSessions, sourceContext, type ActiveSessionOperations } from "./session-queries.js";
+import { filedSessions, requireProjectAiRead, sourceContext, type ActiveSessionOperations } from "./session-queries.js";
 import type { SessionsStore, StoredExternalSessionRow, StoredNews } from "./store.js";
 
 /** A source that is a program to start or a service to ask is looked at less often than files on this computer. */
@@ -67,16 +70,36 @@ export class SessionFollows {
 
   async set({ following }: ExternalSessionFollowSetInput, caller: SessionsCaller): Promise<ExternalSessionFollowView> {
     const project_id = this.projectOf(caller);
-    await caller.beforeEffect?.();
-    caller.assert_authority_current?.();
-    this.store.setFollow(project_id, following, nowIso(this.ports));
-    if (following) this.check().catch(() => { /* The next round looks again. */ });
+    if (!following) await this.stop(caller);
     else {
-      // What is being read is let go of at once, and nothing of it is kept.
-      this.stopping.get(project_id)?.abort(new Error("No longer followed"));
-      this.stopping.delete(project_id);
+      await caller.beforeEffect?.();
+      caller.assert_authority_current?.();
+      this.store.setFollow(project_id, true, nowIso(this.ports));
+      this.check().catch(() => { /* The next round looks again. */ });
     }
     return this.view(project_id);
+  }
+
+  /** Less is done after it, so whoever may stop what runs by itself in the project may stop this. */
+  async stop(caller: SessionsCaller): Promise<Record<string, never>> {
+    const { project_id } = caller;
+    if (!project_id) throw errors.project_required("Following needs a current project", { key: "workbench.sessions.error.project-required" });
+    await caller.beforeEffect?.();
+    caller.assert_authority_current?.();
+    if (this.store.follow(project_id)) this.store.setFollow(project_id, false, nowIso(this.ports));
+    // What is being read is let go of at once, and nothing of it is kept.
+    this.stopping.get(project_id)?.abort(new Error("No longer followed"));
+    this.stopping.delete(project_id);
+    return {};
+  }
+
+  /** The project's one row in the table of what runs by itself; none until the person first turned it on. */
+  running(project_id: string | null, words: { title: string; label: string }): SelfRunning[] {
+    const follow = project_id === null ? null : this.store.follow(project_id);
+    return follow ? [{ id: "follow", title: words.title, when: { every_minutes: 1 }, next_at: null, state: follow.following ? "on" : "off",
+      ...(follow.checked_at ? { last: { at: follow.checked_at, state: "done" as const } } : {}),
+      open: { kind: "surface", surface: EXTERNAL_SESSION_SURFACE, id: null, title: words.label, label: words.label },
+      ...(follow.following ? { stop: { action: { capability_id: sessionsActions.followStop.capability_id }, input: {} } } : {}) }] : [];
   }
 
   async skip({ session_key, skipped }: ExternalSessionFollowSkipInput, caller: SessionsCaller): Promise<Record<string, never>> {
@@ -111,6 +134,17 @@ export class SessionFollows {
     const news = this.store.news(session.session_key);
     if (news?.ended) return true;
     return nowDate(this.ports).getTime() - Date.parse(session.last_activity_at) >= QUIET_MS;
+  }
+
+  /** The project's sessions with the newest first, and how much is new in them; nothing while it is not followed. For anyone but the person it needs the AI's permit. */
+  async overview(caller: SessionsCaller): Promise<{ sessions: StoredExternalSessionRow[]; fresh: number; messages: number }> {
+    const { project_id } = caller;
+    if (!project_id) throw errors.project_required("Following needs a current project", { key: "workbench.sessions.error.project-required" });
+    if (!isPersonalCaller(caller)) requireProjectAiRead(caller, this.store);
+    if (!this.store.follow(project_id)?.following) return { sessions: [], fresh: 0, messages: 0 };
+    const sessions = (await filedSessions(project_id, this.store, this.ports)).filter(({ session_key }) => !this.store.news(session_key)?.skipped);
+    const counts = sessions.map(({ session_key }) => this.store.news(session_key)?.new_count ?? 0);
+    return { sessions, fresh: counts.filter(Boolean).length, messages: counts.reduce((sum, count) => sum + count, 0) };
   }
 
   private async round(signal: AbortSignal): Promise<void> {

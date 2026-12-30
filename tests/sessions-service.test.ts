@@ -925,7 +925,7 @@ async function codexStandIn(homeRoot: string, turns: string) {
 import { createInterface } from "node:readline";
 import { appendFileSync, readFileSync } from "node:fs";
 const turns = ${turns};
-appendFileSync("starts", "+");
+appendFileSync("starts", process.pid + "\\n");
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params } = JSON.parse(line);
   if (id === undefined) continue;
@@ -960,17 +960,14 @@ test("a Codex thread is read turn by turn: what the person said stays whole, a t
   });
 });
 
-test("Codex reads that come close together share one app-server, and one given up takes no other with it", async () => {
+test("one Codex read asks page after page of one app-server, and takes it away when it is done", async () => {
   await withTempDir("molis-codex-reader-", async homeRoot => {
-    const rpc = await codexStandIn(homeRoot, `({ threadId }) => { if (threadId === "stuck") for (;;) ; return { result: { data: [], nextCursor: null } }; }`);
-    const starts = async () => (await readFile(path.join(homeRoot, "starts"), "utf8")).length, signal = new AbortController().signal;
-    await Promise.all(["a", "b", "c"].map(id => rpc.codexThreadRead(homeRoot, id, signal)));
-    assert.equal(await starts(), 1);
-    const stop = new AbortController(), stuck = rpc.codexThreadRead(homeRoot, "stuck", stop.signal), next = rpc.codexThreadRead(homeRoot, "d", signal);
-    setTimeout(() => stop.abort(new Error("given up")), 200);
-    await assert.rejects(stuck, /given up/u);
-    assert.deepEqual((await next).entries, []);
-    assert.equal(await starts(), 2);
+    const rpc = await codexStandIn(homeRoot, `({ cursor }) => ({ result: { data: [{ id: "t" + (3 - Number(cursor ?? 0)), items: [] }], nextCursor: Number(cursor ?? 0) < 2 ? String(Number(cursor ?? 0) + 1) : null } })`);
+    await rpc.codexThreadRead(homeRoot, "a", new AbortController().signal);
+    const [pid, ...more] = (await readFile(path.join(homeRoot, "starts"), "utf8")).trim().split("\n").map(Number);
+    assert.deepEqual(more, []);
+    const gone = () => { try { process.kill(pid!, 0); return false; } catch { return true; } };
+    for (const end = Date.now() + 10_000; !gone();) { if (Date.now() > end) throw new Error("the app-server is still there"); await new Promise(resolve => setTimeout(resolve, 20)); }
   });
 });
 

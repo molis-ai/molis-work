@@ -12,6 +12,7 @@ import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-t
 import type { FrameScope } from "../plugin-frame/types.js";
 import { createSessionControl } from "./control.js";
 import { createSessionBoardPin } from "./board-pin.js";
+import { createSessionFollow } from "./follow.js";
 import { createSessionHandoff } from "./handoff.js";
 import {
   bindSourcesEvents,
@@ -29,7 +30,8 @@ import {
   type SessionToolMeta,
 } from "./detail-view.js";
 import { firstRead } from "./first-view.js";
-import { emptyResults, renderSessionRows, sessionMark, sessionName } from "./list-view.js";
+import { emptyResults, renderSessionRows } from "./list-view.js";
+import { sessionMark, sessionName } from "./mark.js";
 import { createSessionOrganizer } from "./organize.js";
 import {
   bindSessionsClientEvents,
@@ -63,6 +65,7 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   nextCursor: string | null;
   detailSeq: number;
   readonly liveSuggestions: Map<string, ExternalSessionSuggestion>;
+  follow?: ReturnType<typeof createSessionFollow>;
 }
 
 const invalidateDirectory = () =>
@@ -75,6 +78,7 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
   const allowed = ctx.sources.some((s) => s.state !== "not_allowed" && s.state !== "unsupported");
   for (const el of ctx.root.querySelectorAll<HTMLElement>("[data-sessions-index]")) el.hidden = !allowed;
   ctx.root.querySelector<HTMLElement>("[data-sessions-intro-help]")!.hidden = allowed;
+  ctx.follow?.paint();
   const organize = ctx.root.querySelector<HTMLButtonElement>(".sessions-head [data-session-organize]");
   if (organize) {
     organize.hidden = ctx.view !== "project";
@@ -211,6 +215,7 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
       paintReader(ctx);
     }
     read.state = "ready";
+    if (page === "reset") void ctx.follow?.refresh();
     // The first empty read often precedes discovery. Reserve stop() for unmount.
     ctx.poller.kick(!ctx.sources.some((s) => s.state === "reading"));
     if (withSuggest && ctx.view === "unfiled") {
@@ -250,7 +255,8 @@ async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "
   try {
     const hist = await readHistory(sessionKey, query, () => seq === ctx.detailSeq);
     if (seq !== ctx.detailSeq) return;
-    ctx.detail = { row: hist.session, entries: hist.entries, olderCursor: hist.older_cursor, loadingEarlier: false, query, history: hist, error: null };
+    void markSeen(ctx, hist, query);
+    ctx.detail = { row: hist.session, entries: hist.entries, olderCursor: hist.older_cursor, loadingEarlier: false, query, history: hist, error: null, leftOff: query ? null : hist.session.news?.new_from ?? null };
     if (query && hist.matches.length) return stepHit(ctx, 0);
   } catch (err) {
     if (seq !== ctx.detailSeq) return;
@@ -289,6 +295,19 @@ async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "
     if (revalidate) ctx.root.removeAttribute("data-session-item");
   }
   paintReader(ctx);
+  // It opens where they left off, with a little of what they had read above it.
+  const line = ctx.detailEl.querySelector<HTMLElement>("[data-left-off]");
+  if (line) ctx.detailEl.scrollTop += line.getBoundingClientRect().top - ctx.detailEl.getBoundingClientRect().top - ctx.detailEl.clientHeight / 3;
+}
+
+/** The newest page was shown, so what is on it is not new any more; the line where they left off stays while the session is open. */
+async function markSeen(ctx: SurfaceCtx, hist: { session: ExternalSessionRow; entries: ReadonlyArray<{ position: string }> }, query: string): Promise<void> {
+  const { session_key, news } = hist.session, last = hist.entries.at(-1);
+  if (query || !last || !news || news.skipped || !news.new_count && !news.new_from) return;
+  try { await sessionsApi.followSeen({ session_key, position: last.position }); }
+  catch { return; } // It stays new, and is marked the next time it is opened.
+  ctx.rows = ctx.rows.map(row => row.session_key === session_key && row.news ? { ...row, news: { ...row.news, new_count: 0, new_from: null } } : row);
+  paintSurfaceList(ctx);
 }
 
 /** What a run added at the end of the record: put after what is already read, with the reader left where the person has it. */
@@ -298,9 +317,10 @@ async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string): Promise<v
   try {
     const hist = await sessionsApi.history({ session_key: sessionKey });
     if (seq !== ctx.detailSeq || ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
+    void markSeen(ctx, hist, "");
     const first = hist.entries[0]?.position, joined = ctx.detail.entries.findIndex(entry => entry.position === first);
     const el = ctx.detailEl, top = el.scrollTop, low = el.scrollHeight - top - el.clientHeight < 80;
-    ctx.detail = { ...ctx.detail, row: hist.session, history: hist, error: null,
+    ctx.detail = { ...ctx.detail, row: hist.session, history: hist, error: null, leftOff: ctx.detail.leftOff ?? hist.session.news?.new_from ?? null,
       ...(joined > 0 ? { entries: [...ctx.detail.entries.slice(0, joined), ...hist.entries] } : { entries: hist.entries, olderCursor: hist.older_cursor }) };
     paintReader(ctx);
     el.scrollTop = low ? el.scrollHeight : top;
@@ -423,8 +443,10 @@ function createScopeLifecycle(
         scopeSaved(next);
         return;
       }
-      if (permit?.revision !== prior?.revision || permit?.allowed !== prior?.allowed) resetOrganizer();
+      const turned = permit?.revision !== prior?.revision || permit?.allowed !== prior?.allowed;
+      if (turned) resetOrganizer();
       ctx.scope = next;
+      if (turned) ctx.follow?.paint();
       if (refresh) await loadSurfaceList(ctx);
     } catch {
       if (seq !== ctx.scopeSeq || before !== ctx.scope) return;
@@ -510,6 +532,29 @@ function mountSessionsSurface(
   });
   ctx.control = createSessionControl({ detailEl: ctx.detailEl, reload: (key) => loadNewestEntries(ctx, key), handoff: ctx.handoff, mount: host.mountPluginClient, signal });
   createSessionBoardPin({ detailEl: ctx.detailEl, row: () => ctx.detail?.row ?? null, toast: message => showToast?.(message), signal });
+  const followEl = root.querySelector<HTMLElement>("[data-sessions-follow]");
+  if (followEl && projectId && projectId !== PERSONAL_SPACE_PROJECT_ID) {
+    ctx.follow = createSessionFollow({
+      el: followEl, projectId, signal, scope: () => ctx.scope,
+      shown: () => ctx.view === "project" && ctx.sources.some(source => source.state !== "not_allowed" && source.state !== "unsupported"),
+      changed: async () => { await loadSurfaceScopeMeta(ctx); await loadSurfaceList(ctx, false, "refresh"); },
+      look: async () => {
+        await loadSurfaceList(ctx, false, "refresh");
+        const row = ctx.detail && ctx.rows.find(one => one.session_key === ctx.detail!.row.session_key);
+        if (row?.news?.new_count) await loadNewestEntries(ctx, row.session_key);
+      },
+      showUnfiled: () => { ctx.view = "unfiled"; void loadSurfaceList(ctx); },
+    });
+  }
+  ctx.detailEl.addEventListener("click", event => {
+    const row = ctx.detail?.row;
+    if (!row?.news || !(event.target as Element).closest("[data-session-skip]")) return;
+    const skipped = !row.news.skipped;
+    void sessionsApi.followSkip({ session_key: row.session_key, skipped }).then(async () => {
+      if (ctx.detail?.row.session_key === row.session_key) { ctx.detail = { ...ctx.detail, row: { ...ctx.detail.row, news: { ...row.news!, skipped } } }; paintReader(ctx); }
+      await Promise.all([loadSurfaceList(ctx, false, "refresh"), ctx.follow?.refresh()]);
+    }).catch(showError);
+  }, { signal });
   const retryingEntries = new Set<string>();
   ctx.sourceButton.onclick = () => ctx.sourcesEl.showModal();
   bindSourcesEvents(root, {

@@ -4,6 +4,7 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import type { FormKind, PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
+import type { EXTERNAL_SESSION_LIST_MAX, EXTERNAL_SESSION_SURFACE, ExternalSessionListOutput } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { HomeBlock, HomeLayoutSave, HomePictureKept, SurfaceBlockOffer, SurfaceBlockResult, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -20,6 +21,8 @@ import { blockSubject, firstLooks, type AddView } from "./home/cells.js";
 import { troubleHtml } from "./home/pieces.js";
 import { attentionStore } from "./attention-store.js";
 import { goingTasks } from "./home/going.js";
+import { sessionNews, type SessionNews } from "./home/sessions.js";
+import { sessionName } from "./sessions/mark.js";
 import { createAsking } from "./home/asking.js";
 import { COVER_WORDS, watchCover } from "./plugin-frame/card-cover.js";
 import { createAskingBox, ideasFor, type AskingTarget } from "./home/asking-box.js";
@@ -38,6 +41,9 @@ import { subscribeShellEvents } from "./shell-event-stream.js";
   escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
 });
 
+const SESSIONS_SURFACE: typeof EXTERNAL_SESSION_SURFACE = "sessions", SESSIONS_READ: typeof EXTERNAL_SESSION_LIST_MAX = 100;
+/** The Host looks at the sessions once a minute. */
+const SESSIONS_EVERY_MS = 60_000;
 /** Its type is the contract's constant, so the two cannot part; importing the value would bring the whole contract module into the page. */
 const SURFACES: typeof SURFACES_PROVIDER_ID = "system.surfaces";
 
@@ -475,7 +481,7 @@ export function mountHome(host: HomeHost) {
   // What the person wrote for the assistant and has not sent, for the page and for each drawn block.
   const requests = new Map<string, string>();
   let standings: ReturnType<typeof renderHome>["standings"] = () => [];
-  let going = goingTasks(attentionStore().read().tasks?.tasks);
+  let going = goingTasks(attentionStore().read().tasks?.tasks), sessions: SessionNews | undefined;
   // Let the first account check reach the Host before the overview starts reading every source.
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root);
@@ -522,7 +528,7 @@ export function mountHome(host: HomeHost) {
     // An answer that came while the page was away is read against the page as it is now.
     if (asking.take()) queueMicrotask(() => { void readFigures(); showProposal(); });
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
-    const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
+    const page = renderHome(result, controls, { since: visit.begin(), going, ...(sessions ? { sessions } : {}), readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.said() }, unsaved: Boolean(unsaved), undone, sourcesOpen,
       cells: { editing, open: openCell, figures, media: (plugin, path) => mediaAddress(host, plugin, path),
         picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing, staysHere: id => result.stays_here?.includes(id) ?? false },
@@ -583,7 +589,7 @@ export function mountHome(host: HomeHost) {
       if (!before) { placement.close(false); paint(result); }
       else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); }
       for (const step of later.splice(0)) step();
-      refreshBlocks({ trigger: "manual" }); void readFigures(() => true); if (before) cards.refresh();
+      refreshBlocks({ trigger: "manual" }); void readFigures(() => true); void readSessions(); if (before) cards.refresh();
       primary.apply(); corrections.afterPaint(); refreshPeekOffers(true);
       caption(receipt ? "workbench.home.open-failed" : undefined, receipt ? "open-result" : undefined);
     } catch (error) {
@@ -666,6 +672,15 @@ export function mountHome(host: HomeHost) {
     going = now; if (visible()) redraw();
   };
 
+  /** Sessions of other tools with something new in them. A home that cannot read them shows none; their own page says why. */
+  async function readSessions(): Promise<void> {
+    if (!visible() || host.projectKey === PERSONAL_SPACE_PROJECT_ID) return;
+    const out = await molisWorkRequest<ExternalSessionListOutput>((host.routePrefix ?? "") + "/api/sessions/list", { method: "POST", body: { view: "project", limit: SESSIONS_READ }, readOnly: true, signal: life.signal }).catch(() => null);
+    const next = out ? sessionNews(out) : undefined;
+    if (JSON.stringify(next) === JSON.stringify(sessions)) return;
+    sessions = next; if (visible()) redraw();
+  }
+
   // Figures are read after the page itself, so a slow one never holds the page up, and again when their plugin says something changed.
   async function readFigures(of?: (plugin: string, id: string) => boolean): Promise<void> {
     const want = (block: Extract<HomeBlock, { kind: "figure" }>) => JSON.stringify([block.plugin_id, block.block_id, block.subject?.id, block.choice]);
@@ -692,6 +707,8 @@ export function mountHome(host: HomeHost) {
     if (editing) redraw();
   }
   const life = new AbortController();
+  const sessionsTimer = window.setInterval(() => { if (document.visibilityState === "visible") void readSessions(); }, SESSIONS_EVERY_MS);
+  life.signal.addEventListener("abort", () => window.clearInterval(sessionsTimer));
   let lastTrustedAt = 0;
   if (typeof navigator === "undefined" || !navigator.userActivation) {
     const noteTrusted = (event: Event) => { if (event.isTrusted) lastTrustedAt = Date.now(); };
@@ -915,6 +932,10 @@ export function mountHome(host: HomeHost) {
     const changed = layoutEditOf(key);
     if (changed) return edit(settled(changed), `[data-home-control="${CSS.escape(key)}"]`);
     if (key.startsWith("more:") || key.startsWith("less:")) { const block = key.slice(5); if (key.startsWith("more:")) opened.add(block); else opened.delete(block); if (!shared[0]) return; repaint(shared[0]); groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape((key.startsWith("more:") ? "less:" : "more:") + block)}"]`)?.focus({ preventScroll: true }); return; }
+    if (key === "sessions" || key.startsWith("session:")) {
+      const row = sessions?.rows.find(({ session_key }) => session_key === decoded(key)[1]), label = globalThis.t.text("workbench.sessions.navigation-name");
+      host.openTask({ kind: row ? "item" : "surface", surface: SESSIONS_SURFACE, id: row?.session_key ?? null, title: row ? sessionName(row) : label, label }); return;
+    }
     if (key.startsWith("going:")) { const open = going.find(task => task.id === decoded(key)[1])?.open; if (open) host.openTask(open); return; }
     if (key === "refresh") { if (shared[0]) caption("workbench.home.refreshing"); await sync(); return; }
     if (key === "market") { host.market(); return; }

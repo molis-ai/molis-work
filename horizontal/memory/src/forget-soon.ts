@@ -4,6 +4,7 @@ import type { MemoryOperations } from "./operations.js";
 import { reachedFrom, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { isErrorCode, memoryErrors, personOnly, type MemoryCaller } from "./support.js";
 import { readTask, saveTask } from "./tasks.js";
+import { isMemoryForgotten } from "./upkeep-steps.js";
 
 /** How long the person can take a forgetting back (decision 122 ④). */
 export const TAKE_BACK_MS = 60_000;
@@ -28,8 +29,6 @@ export function createMemoryForgetSoon(ports: {
   startedAt: string; now(): Date;
 }) {
   const running = new Set<string>();
-  /** Decided for good, by whichever operation; one that can still be taken back is not. */
-  const decided = (id: string) => ports.ledger.removed(id) || ports.ledger.forgetting.read().decisions.some(one => one.memories.some(memory => memory.memory_id === id));
   return {
     /** `erased`: these are the accounts beside a memory something is about to be erased from, found for it already. */
     forget: async (caller: MemoryCaller, memoryIds: readonly string[], erased?: string): Promise<MemoryForgetting> => {
@@ -76,7 +75,7 @@ export function createMemoryForgetSoon(ports: {
       const { ledger } = ports, plan = readTask(ledger, "forget-soon", caller.actor_id, forgetId);
       if (!plan || running.has(forgetId)) return null;
       // The erase it went with never came to be: nothing was forgotten.
-      if (plan.erased && !plan.begun && !decided(plan.erased)) { ledger.dropTask("forget-soon", caller.actor_id, forgetId); return null; }
+      if (plan.erased && !plan.begun && !isMemoryForgotten(ledger, plan.erased)) { ledger.dropTask("forget-soon", caller.actor_id, forgetId); return null; }
       running.add(forgetId);
       try {
         const row = ledger.task("forget-soon", caller.actor_id, forgetId)!;

@@ -27,6 +27,7 @@ import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } fr
 import { bindableSpaces, readableBy, usedIn, spaceOf } from "./spaces.js";
 import { refusedAsNothing, formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
+import { isMemoryForgotten } from "./upkeep-steps.js";
 import { createMemoryWrites } from "./writes.js";
 
 export { applies } from "./facts.js";
@@ -328,7 +329,7 @@ export class MemoryService {
       // Accepted, it is finished later whatever this call ended with, and they stay out of use with it. Stopped before that, what cannot be put back
       // here is dropped when its minute is over (`ForgetSoonPlan.erased`); why it stopped is what the caller is told.
       if (erases) try {
-        const accepted = this.isForgotten("memory", request.memory_id);
+        const accepted = isMemoryForgotten(this.ports.ledger, request.memory_id);
         if (!accepted && also_forgotten) this.soon.takeBack(of("back"), also_forgotten.forget_id); else if (!accepted) await each("back", "enable");
       } catch { /* `error` says why it stopped. */ }
       throw error;

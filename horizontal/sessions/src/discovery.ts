@@ -37,6 +37,8 @@ interface DiscoveryStartState {
   previousCompletedAt: string | null;
   root: string | null;
   rootExists: boolean;
+  /** Its folder is gone, and sessions with it. */
+  emptied?: boolean;
 }
 
 function assertCloudConnectionActive(connectionId: string | null, ports: SessionsPorts): void {
@@ -95,9 +97,10 @@ function prepareDiscoveryStart(
     const skippedCount = startedFromNull ? 0 : (existingSource?.skipped_count ?? 0);
 
     if (!localInfo.exists && tool.sessions.discover.via === "local_record") {
+      let emptied = false;
       store.inTransaction(() => {
         store.beginSourceScan(entryId, locationKey);
-        store.finishSourceScan(entryId, locationKey, 0, now);
+        emptied = store.finishSourceScan(entryId, locationKey, 0, now).gone;
         writeSourceRow(store, entryId, locationKey, now, existingSource, {
           state: "complete", reason: null, progress_cursor: null, progress_read: 0, progress_total: 0,
           session_count: 0, skipped_count: 0, completed_at: now,
@@ -105,7 +108,7 @@ function prepareDiscoveryStart(
       });
       return {
         cursor: null, progressRead: 0, skippedCount: 0, connectionId: scope.connection_id,
-        previousCompletedAt: existingSource?.completed_at ?? null, root: localInfo.root, rootExists: false,
+        previousCompletedAt: existingSource?.completed_at ?? null, root: localInfo.root, rootExists: false, emptied,
       };
     }
 
@@ -160,7 +163,7 @@ function commitDiscoveredBatch(params: {
         if (dirKey && canonicalPath) store.upsertDirectory({ directory_key: dirKey, path: canonicalPath, kind: "session", identity, derived, directory_digest: dirDigest });
         const sessionKey = sessionKeyForIdentity({ entry_id: entryId, location_key: locationKey, native_id: candidate.native_id });
         // One whose record has not changed is already filed as it should be.
-        const passed = candidate.same ? store.passSession(sessionKey, candidate.activity) : null;
+        const passed = candidate.same ? store.passSession(sessionKey, candidate.activity, now) : null;
         if (passed?.there) { batchChanged ||= passed.changed; continue; }
         const forkedFromKey = candidate.forked_from_native_id
           ? sessionKeyForIdentity({ entry_id: entryId, location_key: locationKey, native_id: candidate.forked_from_native_id })
@@ -176,7 +179,7 @@ function commitDiscoveredBatch(params: {
           seen_via: seenVia, title: candidate.title, directory_key: dirKey, directory_path: canonicalPath,
           activity: candidate.activity, return_target: candidate.return_target, reported_project_id: resolved.reported_project_id,
           last_activity_at: candidate.last_activity_at, forked_from: forkedFromKey,
-          ...(candidate.subagent ? { subagent: true as const } : {}), gone_at: null,
+          ...(candidate.subagent ? { subagent: true as const } : {}), gone_at: null, passed_at: now,
         }, candidate.same === undefined ? undefined : !candidate.same);
         batchChanged = true;
       }
@@ -258,7 +261,7 @@ async function executeDiscoveryJob(params: {
     return;
   }
   if (!startState) return;
-  if (!startState.rootExists) { ports.searchChanged(); return; }
+  if (!startState.rootExists) { if (startState.emptied) ports.searchChanged(); return; }
 
   const counters = { progressRead: startState.progressRead, skippedCount: startState.skippedCount };
   let cursor = startState.cursor;
@@ -278,13 +281,18 @@ async function executeDiscoveryJob(params: {
       const outcome = await commitDiscoveredBatch({ tool, entryId, locationKey, startState, batch, identifiedByPath, counters, store, ports, now: nowIso(ports), isCancelled });
       if (!outcome.committed) return;
       if (outcome.changed) ports.searchChanged();
-      if (batch.next_cursor === null) break;
+      if (batch.next_cursor === null) {
+        for (const key of files.whole.keys()) if (!files.met.has(key)) files.whole.delete(key);
+        break;
+      }
       cursor = batch.next_cursor;
     }
   } catch (error) {
     await recordFailureIfStillAllowed(tool, entryId, locationKey, store, ports, isCancelled, error);
   } finally {
     files.walked = null;
+    files.met.clear();
+    delete files.open;
   }
 }
 
@@ -303,11 +311,16 @@ export class DiscoveryCoordinator {
   /** Heard after a source was read, in whole or in part. */
   onRead(listener: (entryId: ExternalToolId, locationKey: string) => void): void { this.read = listener; }
 
-  /** Reads a source now, or lets the pass already under way go on, and settles once it is read. */
-  async pass(entryId: ExternalToolId, locationKey: string): Promise<void> {
+  /** Reads a source now, or lets the pass already under way go on, and settles once it is read or nobody waits for it any more (`signal`). */
+  async pass(entryId: ExternalToolId, locationKey: string, signal: AbortSignal): Promise<void> {
     this.enqueue(entryId, locationKey);
     const key = sourceKey(entryId, locationKey);
-    if (this.isActiveOrQueued(entryId, locationKey)) await new Promise<void>(resolve => { this.passes.set(key, [...this.passes.get(key) ?? [], resolve]); });
+    if (signal.aborted || !this.isActiveOrQueued(entryId, locationKey)) return;
+    await new Promise<void>(resolve => {
+      const done = () => { signal.removeEventListener("abort", done); resolve(); };
+      signal.addEventListener("abort", done);
+      this.passes.set(key, [...this.passes.get(key) ?? [], done]);
+    });
   }
 
   private passed(key: string): void {
@@ -399,7 +412,7 @@ export class DiscoveryCoordinator {
       const controller = new AbortController();
       this.running.set(key, controller);
       this.activeWorkers++;
-      const files = this.files.get(key) ?? { byPath: new Map(), whole: new Map(), walked: null };
+      const files = this.files.get(key) ?? { byPath: new Map(), whole: new Map(), met: new Set(), walked: null };
       this.files.set(key, files);
       void executeDiscoveryJob({
         entryId: next.entry_id, locationKey: next.location_key, fromStart: next.from_start,

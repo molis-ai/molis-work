@@ -155,7 +155,7 @@ export class SessionsService {
     this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller), this.activeOps);
     this.pins = new SessionBoardPins(this.store, ports, this.control);
     this.follows = new SessionFollows(this.store, ports, this.discovery, this.activeOps);
-    this.follows.onNews(({ session }) => { this.pins.news(session); });
+    this.follows.onNews(({ session }) => { this.pins.news(session).catch(() => { /* Told again with the next news. */ }); });
     this.discovery.onRead((entryId, locationKey) => {
       this.control.sourceRead(entryId, locationKey);
       void this.pins.recheck();

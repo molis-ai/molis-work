@@ -48,7 +48,7 @@ interface JsonlAdapterSpec<TCheck extends { candidate: boolean; stem: string }> 
   historyScanBytes?: number;
   /** The id of the message a record is, where Molis can send one and the tool keeps the id it gave. */
   messageIdOf?: (record: Record<string, unknown>) => string | null;
-  parseLines?: (lines: readonly JsonlLineRecord[], stopped: JsonlReadStop | null, subagent: boolean) => ParsedTranscriptResult;
+  parseLines?: (lines: readonly JsonlLineRecord[], stopped: JsonlReadStop | null, subagent: boolean, alone?: boolean) => ParsedTranscriptResult;
 }
 
 function createJsonlAdapter<TCheck extends { candidate: boolean; stem: string }>(spec: JsonlAdapterSpec<TCheck>): ExternalSessionSourceAdapter {
@@ -128,7 +128,7 @@ function createJsonlAdapter<TCheck extends { candidate: boolean; stem: string }>
       if (!matched) throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
       const news = await readLineNews(context.ports.files, context.root!, matched.relative, from, signal, line => {
         // Each line by itself: one that cannot be read keeps none of the others.
-        const { entries } = parse([line], null, false);
+        const { entries } = parse([line], null, false, true);
         if (!entries.length) return [];
         const message_id = spec.messageIdOf?.(JSON.parse(line.line) as Record<string, unknown>) ?? null;
         return entries.map(({ position, role, at }) => ({ position, role, at, message_id }));
@@ -183,7 +183,7 @@ export const claudeCodeAdapter: ExternalSessionSourceAdapter = {
   ...claudeSessions,
   async discoverPage(context, cursor, signal, alreadyRead) {
     const page = await claudeSessions.discoverPage(context, cursor, signal, alreadyRead);
-    const open = page.sessions.length ? await openClaudeSessions(context, signal) : null;
+    const open = page.sessions.length ? await (context.files ? context.files.open ??= openClaudeSessions(context, signal) : openClaudeSessions(context, signal)) : null;
     return open ? { ...page, sessions: page.sessions.map(item => ({ ...item, activity: open.get(item.native_id) ? "running" as const : "idle" as const })) } : page;
   },
   async openElsewhere(context, nativeId, signal) {
@@ -245,8 +245,8 @@ function extractPiForkParent(rawParent: unknown): string | null {
   return isValidNativeId(candidate) ? candidate : null;
 }
 
-function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null): ParsedTranscriptResult {
-  const acc = createTranscriptAccumulator();
+function parsePiJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null, _subagent = false, alone = false): ParsedTranscriptResult {
+  const acc = createTranscriptAccumulator(alone);
   let partialStop: ParsedTranscriptResult["partial_stop"] = null;
   let nonEmptyLines = 0, parseErrors = 0;
   for (const record of lines) {
@@ -377,11 +377,10 @@ export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
             if (wire.meta.hasSessionContent) parsed = wire;
           }
           if (!parsed.meta.hasSessionContent) {
-            if (parsed.meta.unsupportedVersionCount > 0) unsupportedVersionFiles++;
-            return null;
+            return parsed.meta.unsupportedVersionCount > 0 ? "unsupported" : "none";
           }
           const nativeId = metadata.sessionId ?? (parsed.meta.sessionId && isValidNativeId(parsed.meta.sessionId) ? parsed.meta.sessionId : null) ?? (isValidNativeId(stem) ? stem : null);
-          if (!nativeId) return null;
+          if (!nativeId) return "none";
           const lastActivity = metadata.updatedAt && metadata.updatedAt > parsed.meta.lastActivityAt ? metadata.updatedAt : parsed.meta.lastActivityAt;
           return {
             native_id: nativeId, title: metadata.title ?? parsed.meta.title, directory: metadata.directory ?? parsed.meta.cwd,
@@ -389,7 +388,8 @@ export const kimiCodeAdapter: ExternalSessionSourceAdapter = {
             return_target: buildCliResumeTarget(context.tool, nativeId),
           };
         });
-        if (session) sessions.push(session); else skippedCount++;
+        if (typeof session !== "string") sessions.push(session);
+        else { skippedCount++; if (session === "unsupported") unsupportedVersionFiles++; }
       } catch (error) {
         if (signal.aborted) throw error;
         skippedCount++;
@@ -516,10 +516,12 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
       if (item.entry.size > EXTERNAL_SESSION_FILE_MAX_BYTES) { skippedCount++; continue; }
       try {
         const session = await recordSession(context, item.relative, `${item.entry.size}:${item.entry.mtime_ms}`, async () => {
-          const parsed = await readGeminiRecord(context.ports.files, root, item.relative, signal);
-          if (!isRecord(parsed) || !Array.isArray(parsed.messages)) { unsupportedVersionFiles++; return null; }
+          let parsed: unknown;
+          try { parsed = await readGeminiRecord(context.ports.files, root, item.relative, signal); }
+          catch (error) { if (error instanceof SyntaxError) return "unsupported"; throw error; }
+          if (!isRecord(parsed) || !Array.isArray(parsed.messages)) return "unsupported";
           const rawId = typeof parsed.sessionId === "string" ? parsed.sessionId : stem;
-          if (!isValidNativeId(rawId)) return null;
+          if (!isValidNativeId(rawId)) return "none";
           let firstUserTitle: string | null = null;
           for (const m of parsed.messages) {
             if (!isRecord(m)) continue;
@@ -537,11 +539,11 @@ export const geminiCliAdapter: ExternalSessionSourceAdapter = {
             activity: "unknown", return_target: buildCliResumeTarget(context.tool, rawId),
           };
         });
-        if (session) sessions.push(session); else skippedCount++;
+        if (typeof session !== "string") sessions.push(session);
+        else { skippedCount++; if (session === "unsupported") unsupportedVersionFiles++; }
       } catch (error) {
         if (signal.aborted) throw error;
         if (isSizeRefusal(error)) fileGrewPastLimit = true;
-        else if (error instanceof SyntaxError) unsupportedVersionFiles++;
         skippedCount++;
       }
     }

@@ -271,7 +271,7 @@ const waitView = async (runtime: Runtime, sessions: WaitSessions, together: Roun
   for (const [index, condition] of wait.on.entries()) {
     const seen = wait.observations[index]!, named = await conditionLabel(runtime, sessions, condition);
     const note = observationNote(condition, seen);
-    conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(seen.atMs), ...(note ? { note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
+    conditions.push({ kind: condition.kind, ...named, last: { status: seen.status, at: iso(named.session && seen.factAtMs || seen.atMs), ...(note ? { note } : {}), ...(seen.checkerError ? { checker_error: seen.checkerError.code } : {}) } });
   }
   // The Host arms its wait for parts anew as they come back: who was on the step then may be a round that handed out none of them.
   const handed = onParts(wait) ? [...new Set(await Promise.all(wait.on.flatMap(one => one.kind === "node" ? [sessions.handedBy(wait.session.id, one.node)] : [])))].filter(run => run !== undefined) : [];

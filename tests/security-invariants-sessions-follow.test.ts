@@ -88,7 +88,7 @@ test("followed sessions are read for what is new, once: what was there before, s
 });
 
 test("a round in which nothing changed opens no record and asks for no new index", async t => {
-  const s = await setup(t);
+  const s = await setup(t, undefined, ["claude-code", "gemini-cli"]);
   for (let index = 0; index < 60; index++) await s.said(`s${index}`, "Said", "Said too");
   s.later(60_000);
   await s.follow();
@@ -97,6 +97,13 @@ test("a round in which nothing changed opens no record and asks for no new index
   await s.round();
   await s.round();
   assert.deepEqual([s.opened, s.searches() - searches], [[], 0]);
+  // One that holds no session anybody can read is known by its stamp too.
+  await mkdir(path.join(s.user, ".gemini/tmp/a/chats"), { recursive: true });
+  await writeFile(path.join(s.user, ".gemini/tmp/a/chats/session-x.json"), JSON.stringify({ sessionId: "x" }));
+  await s.round();
+  assert.deepEqual(s.opened.splice(0), ["a/chats/session-x.json@0"]);
+  await s.round();
+  assert.deepEqual(s.opened, []);
   await s.said("s7", "More");
   const { size } = await stat(s.file("s7"));
   await s.round();
@@ -158,6 +165,17 @@ test("what the person was shown is no longer new, also when it was not read here
   assert.equal((await page()).entries.find(entry => entry.position === news.new_from)?.text, "Fourth");
   await s.service().follows.seen({ session_key, position: (await page()).entries.at(-1)!.position }, PERSON);
   assert.deepEqual(await s.news("one"), [0, false]);
+  // It ends in a tool's result, read apart from its step and followed by words in the same record: the page has the step, and the words, where the news has them.
+  await s.write("one", `${s.line("one", "assistant", [{ type: "text", text: "Looking" }, { type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }])}\n`);
+  await s.round();
+  await s.write("one", `${s.line("one", "user", [{ type: "tool_result", tool_use_id: "t1", content: "a" }])}\n`);
+  await s.round();
+  assert.deepEqual(await s.news("one"), [1, true]);
+  await s.service().follows.seen({ session_key, position: (await page()).entries.at(-1)!.position }, PERSON);
+  assert.deepEqual(await s.news("one"), [0, false]);
+  await s.write("one", `${s.line("one", "user", [{ type: "tool_result", tool_use_id: "t1", content: "b" }, { type: "text", text: "Go on" }])}\n`);
+  await s.round();
+  assert.equal((await page()).entries.find(entry => entry.position === s.heard.at(-1)!.news.new_from)?.text, "Go on");
 });
 
 test("a record that lost what was read of it says so and counts nothing twice; one only rewritten goes on", async t => {
@@ -268,6 +286,7 @@ test("a round waits for what comes after it read, until the session stops; what 
   await s.service().projectAiReadSet({ allowed: true }, PERSON);
   s.later(60_000);
   await s.said("one", "First");
+  await s.said("two", "First");
   await s.round();
   const { session_key } = await s.row("one");
   // Said after the last round came by, and read by the AI before the next one does.
@@ -275,14 +294,50 @@ test("a round waits for what comes after it read, until the session stops; what 
   const seen = (await s.service().historyRead({ session_key }, AI)).session.news!.total;
   assert.equal(seen, 2);
   await s.round();
-  assert.equal(follows.awaited(session_key, seen), "pending");
+  assert.equal(follows.awaited(session_key, seen).status, "pending");
   await writeFile(path.join(s.user, "open.json"), JSON.stringify([{ sessionId: "one", status: "busy" }]));
   await s.said("one", "Third");
   await s.round();
-  assert.equal(follows.awaited(session_key, seen), "pending", "it is still at work");
+  assert.equal(follows.awaited(session_key, seen).status, "pending", "it is still at work");
   await writeFile(path.join(s.user, "open.json"), JSON.stringify([{ sessionId: "one", status: "idle" }]));
   await s.round();
-  assert.equal(follows.awaited(session_key, seen), "satisfied");
+  const over = follows.awaited(session_key, seen);
+  assert.deepEqual(over, { status: "satisfied", looked_at: (await s.service().follows.read({}, PERSON)).checked_at }, "with when it was looked at");
+  // Read between two rounds: what it said is known, whether it has stopped again is not.
+  await s.said("one", "Fourth");
+  await s.service().historyRead({ session_key }, AI);
+  assert.equal(follows.awaited(session_key, seen + 1).status, "pending", "idle was said of it before this");
+  await s.round();
+  assert.equal(follows.awaited(session_key, seen + 1).status, "satisfied");
+  // Another record of the source that cannot be told of (a session gone, a file skipped) is no reason to give this one up.
+  await rm(s.file("two"));
+  await writeFile(s.file("junk"), "{}\n");
+  await s.said("one", "Fifth");
+  await s.round();
+  assert.equal((await s.service().scopeRead({}, PERSON)).sources.length > 0, true);
+  assert.equal(follows.awaited(session_key, seen + 2).status, "satisfied");
+});
+
+test("a tool that does not answer holds up neither the others nor the Host's stop", async t => {
+  let stuck = false;
+  const s = await setup(t, () => ({ protocols: {
+    codexThreadList: async (_root, _cursor, signal) => stuck ? new Promise((_resolve, reject) => { signal.addEventListener("abort", () => { reject(signal.reason); }); }) : { threads: [], next_cursor: null },
+    codexThreadRead: async () => ({ entries: [], activity: "idle", reached: "start" }),
+  } }), ["claude-code", "codex"]);
+  await s.said("one", "Before");
+  await s.find();
+  await s.follow();
+  stuck = true;
+  s.later(6 * 60_000);
+  await s.said("one", "After");
+  const stop = new AbortController(), { follows } = s.service(), first = follows.check(stop.signal);
+  while ((await s.news("one"))?.[0] !== 1) await new Promise(resolve => setImmediate(resolve));
+  stop.abort();
+  await first;
+  s.later(60_000);
+  await s.said("one", "Later");
+  await follows.check();
+  assert.deepEqual(await s.news("one"), [2, true], "the next round goes on without the one that hangs");
 });
 
 test("a Codex thread is news turn by turn, and stops when its last turn has an end or it has been quiet", async t => {
@@ -304,9 +359,15 @@ test("a Codex thread is news turn by turn, and stops when its last turn has an e
   await s.round();
   assert.deepEqual(await s.news("thread"), [1, true]);
   assert.deepEqual(asked.at(-1), { position: "t1:a" });
-  const session = { ...s.heard.at(-1)!.session };
-  assert.equal(s.service().follows.hasStopped(session), false, "a turn with no end may still be running");
+  const stopped = () => s.service().follows.awaited(session_key, 0).status === "satisfied";
+  assert.equal(stopped(), false, "a turn with no end may still be running");
   s.later(5 * 60_000);
-  assert.equal(s.service().follows.hasStopped(session), true, "quiet for long enough, it is taken to have stopped");
-  assert.equal(s.service().follows.hasStopped({ ...session, activity: "running" }), false, "a tool that says it runs is believed");
+  assert.equal(stopped(), false, "nobody looked meanwhile, so nobody knows it was quiet");
+  await s.round();
+  assert.equal(stopped(), true, "quiet for long enough when it was looked at, it is taken to have stopped");
+  entries = [...entries, entry("t3:a", "2026-12-30T06:12:00.000Z")];
+  [activity, updated] = ["running", "2026-12-30T06:12:00Z"];
+  s.later(9 * 60_000);
+  await s.round();
+  assert.equal(stopped(), false, "a turn its record says goes on has not stopped, however quiet");
 });

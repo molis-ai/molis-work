@@ -39,14 +39,15 @@ export class SessionBoardPins {
   async connect(): Promise<void> {
     if (this.closed) return;
     await this.reach();
-    for (const { project_id } of this.store.followed()) for (const session of await filedSessions(project_id, this.store, this.ports)) this.news(session);
+    for (const { project_id } of this.store.followed()) for (const session of await filedSessions(project_id, this.store, this.ports)) await this.news(session);
     await this.recheck();
   }
 
-  /** How much is new in a session, for wherever a board shows it. */
-  news(session: StoredExternalSessionRow): void {
-    const tool = findTopLevelTool(session.entry_id);
-    if (tool) this.board?.tell(refOf(session), { tool: tool.display_name, new_count: this.store.news(session.session_key)?.new_count ?? 0 });
+  /** How much is new in a session, for wherever a board shows it: nothing once it is left out or its project no longer followed. */
+  async news(session: StoredExternalSessionRow): Promise<void> {
+    const tool = findTopLevelTool(session.entry_id), project = await this.filed(session), news = this.store.news(session.session_key);
+    const followed = project && this.store.follow(project)?.following && !news?.skipped;
+    if (tool) this.board?.tell(refOf(session), { tool: tool.display_name, new_count: followed ? news?.new_count ?? 0 : 0 });
   }
 
   disconnect(): void { this.board = null; this.told.clear(); }
@@ -72,7 +73,7 @@ export class SessionBoardPins {
       const state = STANDS[this.control.glance(session)];
       await board.follow(ref, { session_id: to.session_id, title: redactSecrets(titleLine(session.title) ?? tool.display_name), state });
       this.told.set(session.session_key, state);
-      this.news(session);
+      await this.news(session);
       this.tell(session.session_key);
     }
     return this.view(session, board);

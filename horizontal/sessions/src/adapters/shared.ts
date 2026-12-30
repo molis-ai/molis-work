@@ -509,18 +509,25 @@ export function newsOfWhole(entries: readonly ExternalSessionEntry[], from: { cu
 export interface SeenFiles {
   readonly byPath: Map<string, { size: number; mtime_ms: number; mark: LineMark | null; meta: JsonlMetadata; parent: string | null; stopped: JsonlReadStop | null }>;
   /** For records that can only be read whole: the session found in one, by the stamp the record had. */
-  readonly whole: Map<string, { stamp: string; session: DiscoveredSessionCandidate }>;
+  readonly whole: Map<string, { stamp: string; session: DiscoveredSessionCandidate | NoSession }>;
+  /** Those the pass under way came by; the others are gone. */
+  readonly met: Set<string>;
   /** The files of the pass under way, which goes over them page by page. */
   walked: Awaited<ReturnType<typeof walkFilesUnderRoot>> | null;
+  /** The sessions some process has open, asked once a pass. */
+  open?: Promise<ReadonlyMap<string, boolean> | null>;
 }
 
+/** Why a record holds no session: it says so itself, or its version cannot be read. */
+export type NoSession = "none" | "unsupported";
+
 /** The session a record holds, read again only when its stamp has changed. */
-export async function recordSession(context: AdapterSourceContext, key: string, stamp: string, read: () => Promise<DiscoveredSessionCandidate | null>): Promise<DiscoveredSessionCandidate | null> {
-  const known = context.files?.whole.get(key);
-  if (known?.stamp === stamp) return { ...known.session, same: true };
-  const session = await read();
-  if (session) context.files?.whole.set(key, { stamp, session });
-  return session && { ...session, same: false };
+export async function recordSession(context: AdapterSourceContext, key: string, stamp: string, read: () => Promise<DiscoveredSessionCandidate | NoSession>): Promise<DiscoveredSessionCandidate | NoSession> {
+  const { files } = context, known = files?.whole.get(key), same = known?.stamp === stamp;
+  files?.met.add(key);
+  const session = same ? known.session : await read();
+  if (!same) files?.whole.set(key, { stamp, session });
+  return typeof session === "string" ? session : { ...session, same };
 }
 
 /** The files of a pass: walked once, when it begins. */
@@ -697,7 +704,8 @@ export interface TranscriptAccumulator {
   appendBlocks(content: readonly unknown[], rawRole: string | undefined, at: string | null, push: (entry: Omit<ExternalSessionEntry, "position" | "truncated">) => number, withToolResult: boolean): void;
 }
 
-export function createTranscriptAccumulator(): TranscriptAccumulator {
+/** `alone`: the lines are what came since the last read. A tool's result without its step belongs to one read before: it is no entry of its own, and moves no other's position. */
+export function createTranscriptAccumulator(alone = false): TranscriptAccumulator {
   const entries: ExternalSessionEntry[] = [];
   const sourceBytes: number[] = [];
   const entrySegments: Array<readonly string[] | undefined> = [];
@@ -725,7 +733,7 @@ export function createTranscriptAccumulator(): TranscriptAccumulator {
       const prev = entries[prevIdx]!;
       if (resultParts.length > 0) entrySegments[prevIdx] = [...(entrySegments[prevIdx] ?? [prev.text]), ...resultParts];
       entries[prevIdx] = { ...prev, text: resultText ? `${prev.text}\n${resultText}` : prev.text, step: { name: prev.step?.name ?? toolName, status: isError ? "failed" : "ok" } };
-    } else {
+    } else if (!alone) {
       const idx = push({ role: "tool_step", at, text: resultText || "(tool result)", step: { name: toolName, status: isError ? "failed" : "ok" } });
       if (resultParts.length > 1) entrySegments[idx] = resultParts;
     }
@@ -777,8 +785,8 @@ export function finalizeTranscript(
 }
 
 /** Shared parser for JSONL message-style local session logs (Claude Code, Qoder CN, Kimi Code, MiniMax Code). */
-export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null, subagent = false): ParsedTranscriptResult {
-  const acc = createTranscriptAccumulator();
+export function parseMessageJsonlLines(lines: readonly JsonlLineRecord[], initialStopped: JsonlReadStop | null, subagent = false, alone = false): ParsedTranscriptResult {
+  const acc = createTranscriptAccumulator(alone);
   let partialStop: ParsedTranscriptResult["partial_stop"] = null;
   let nonEmptyLines = 0, parseErrors = 0, unsupportedRecords = 0, lastNonEmptyIdx = -1;
   for (let i = lines.length - 1; i >= 0; i--) {

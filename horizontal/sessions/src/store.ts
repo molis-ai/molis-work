@@ -58,6 +58,7 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     seen_in_scan INTEGER NOT NULL DEFAULT 0,
     subagent INTEGER NOT NULL DEFAULT 0,
     record_revision INTEGER NOT NULL DEFAULT 0,
+    passed_at TEXT,
     UNIQUE (entry_id, location_key, native_id)
   );
   CREATE INDEX IF NOT EXISTS external_sessions_activity_idx
@@ -238,6 +239,8 @@ export interface StoredExternalSessionRow {
   gone_at: string | null;
   /** Grows whenever its record was found changed. */
   record_revision?: number;
+  /** When a pass over its source last came by it; its activity and `last_activity_at` are as of then. */
+  passed_at?: string | null;
 }
 
 export interface StoredDirectoryRow {
@@ -321,6 +324,7 @@ export function parseSessionRow(raw: Record<string, unknown>): StoredExternalSes
     ...(raw.subagent === 1 ? { subagent: true as const } : {}),
     gone_at: typeof raw.gone_at === "string" ? raw.gone_at : null,
     record_revision: Number(raw.record_revision),
+    passed_at: typeof raw.passed_at === "string" ? raw.passed_at : null,
   };
 }
 
@@ -732,28 +736,35 @@ export class SessionsStore {
     this.db.prepare(`
       INSERT INTO external_sessions (
         session_key, entry_id, location_key, native_id, seen_via, title, directory_key, directory_path,
-        activity, return_target_kind, return_target_label, reported_project_id, last_activity_at, forked_from, subagent, gone_at, seen_in_scan, record_revision
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?)
+        activity, return_target_kind, return_target_label, reported_project_id, last_activity_at, forked_from, subagent, gone_at, seen_in_scan, record_revision, passed_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)
       ON CONFLICT(session_key) DO UPDATE SET
         seen_via = excluded.seen_via, title = excluded.title, directory_key = excluded.directory_key,
         directory_path = excluded.directory_path, activity = excluded.activity,
         return_target_kind = excluded.return_target_kind, return_target_label = excluded.return_target_label,
         reported_project_id = excluded.reported_project_id, last_activity_at = excluded.last_activity_at,
         forked_from = COALESCE(excluded.forked_from, external_sessions.forked_from),
-        subagent = excluded.subagent, gone_at = NULL, seen_in_scan = 1, record_revision = excluded.record_revision
+        subagent = excluded.subagent, gone_at = NULL, seen_in_scan = 1, record_revision = excluded.record_revision,
+        passed_at = COALESCE(excluded.passed_at, external_sessions.passed_at)
     `).run(
       row.session_key, row.entry_id, row.location_key, row.native_id, JSON.stringify(mergedSeen),
       row.title, row.directory_key, row.directory_path, row.activity,
       row.return_target?.kind ?? null, row.return_target?.label ?? null,
       row.reported_project_id, row.last_activity_at, row.forked_from, row.subagent ? 1 : 0,
-      (existing?.record_revision ?? 0) + (changed ?? existing?.last_activity_at !== row.last_activity_at ? 1 : 0),
+      (existing?.record_revision ?? 0) + (changed ?? existing?.last_activity_at !== row.last_activity_at ? 1 : 0), row.passed_at ?? null,
     );
   }
 
   /** A session a pass came by whose record has not changed. False when it is not here yet, or no longer. */
-  passSession(sessionKey: string, activity: ExternalSessionActivity): { there: boolean; changed: boolean } {
-    if (!this.db.prepare("UPDATE external_sessions SET seen_in_scan = 1 WHERE session_key = ? AND gone_at IS NULL").run(sessionKey).changes) return { there: false, changed: false };
+  passSession(sessionKey: string, activity: ExternalSessionActivity, now: string): { there: boolean; changed: boolean } {
+    if (!this.db.prepare("UPDATE external_sessions SET seen_in_scan = 1, passed_at = ? WHERE session_key = ? AND gone_at IS NULL").run(now, sessionKey).changes) return { there: false, changed: false };
     return { there: true, changed: this.db.prepare("UPDATE external_sessions SET activity = ? WHERE session_key = ? AND activity <> ?").run(activity, sessionKey, activity).changes > 0 };
+  }
+
+  /** When anything was last written of a session, by it or by a sub-task of its own. */
+  lastActivity(sessionKey: string): string | null {
+    const { at } = this.db.prepare("SELECT MAX(last_activity_at) AS at FROM external_sessions WHERE session_key = ? OR (subagent = 1 AND forked_from = ?)").get(sessionKey, sessionKey) as { at: string | null };
+    return at;
   }
 
   // Persist the coverage of each source in the same transaction as its cursor, including across a restart.

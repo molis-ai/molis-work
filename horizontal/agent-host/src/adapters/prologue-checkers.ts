@@ -28,6 +28,8 @@ export interface OwnedConditionChecker {
   authorize(scope: OwnedCheckScope, params: unknown): Promise<void>;
   read(scope: OwnedCheckScope, params: unknown, signal: AbortSignal): Promise<{
     status: "pending" | "satisfied" | "failed" | "unknown"; note?: string; source?: { ref: string };
+    /** When what it says was so, where that is not now. */
+    factAtMs?: number;
   }>;
 }
 
@@ -60,7 +62,7 @@ function ownedConditionChecks(checkers: readonly OwnedConditionChecker[], owner:
       catch { signal.throwIfAborted(); return denied; }
       signal.throwIfAborted();
       // The SDK repeats its note in the model's next turn. The owner's UI note may contain an account or display name.
-      return { status: result.status, source: result.source };
+      return { status: result.status, source: result.source, ...(result.factAtMs === undefined ? {} : { factAtMs: result.factAtMs }) };
     },
   };
 }
@@ -255,8 +257,8 @@ const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
 export function externalSessionChecker(ports: {
   /** Throws unless this conversation's plugin may read the session here now. */
   authorize(scope: OwnedCheckScope, session_key: string): Promise<void>;
-  /** Whether more than `seen` was said in it and it has stopped. */
-  look(scope: OwnedCheckScope, session_key: string, seen: number, signal: AbortSignal): Promise<"pending" | "satisfied" | "unknown">;
+  /** Whether more than `seen` was said in it and it has stopped, as of when it was last looked at. */
+  look(scope: OwnedCheckScope, session_key: string, seen: number, signal: AbortSignal): Promise<{ status: "pending" | "satisfied" | "unknown"; looked_at: string | null }>;
 }): OwnedConditionChecker {
   type Params = { session_key: string; seen: number };
   return {
@@ -265,8 +267,8 @@ export function externalSessionChecker(ports: {
       : !Number.isSafeInteger(params.seen) || (params.seen as number) < 0 ? "$.seen" : undefined,
     authorize: (scope, params) => ports.authorize(scope, (params as Params).session_key),
     read: async (scope, params, signal) => {
-      const { session_key, seen } = params as Params;
-      return { status: await ports.look(scope, session_key, seen, signal), source: { ref: session_key } };
+      const { session_key, seen } = params as Params, { status, looked_at } = await ports.look(scope, session_key, seen, signal);
+      return { status, source: { ref: session_key }, ...(looked_at ? { factAtMs: Date.parse(looked_at) } : {}) };
     },
   };
 }

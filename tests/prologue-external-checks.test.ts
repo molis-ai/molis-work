@@ -206,7 +206,7 @@ test("115-12: a step waits for a session of another tool: the board says whose t
   const looks: unknown[] = [], key = "xs_" + "a".repeat(32);
   const owned = [externalSessionChecker({
     authorize: async () => { if (!allowed) throw new Error("not followed"); },
-    look: async (scope, session_key, seen) => { looks.push([scope.project_id, session_key, seen]); return state; },
+    look: async (scope, session_key, seen) => { looks.push([scope.project_id, session_key, seen]); return { status: state, looked_at: "2026-12-30T06:32:00.000Z" }; },
   })];
   const f = await externalChecks(t, (turn, messages) => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.external-session", { session_key: key, seen: 4 }) : finishStep(turn, messages) ?? { text: "Waiting for its sample." }, undefined, { owned });
   await f.start("Fix it once Claude Code has a sample.");
@@ -228,7 +228,7 @@ test("115-12: a step waits for a session of another tool: the board says whose t
 
 test("115-12: a wait for a session that may not be read is not registered", { timeout: 40_000 }, async t => {
   const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.external-session", { session_key: "xs_1", seen: 0 }) : { text: "No wait." }, undefined, {
-    owned: [externalSessionChecker({ authorize: async () => { throw new Error("off"); }, look: async () => "satisfied" })] });
+    owned: [externalSessionChecker({ authorize: async () => { throw new Error("off"); }, look: async () => ({ status: "satisfied", looked_at: null }) })] });
   await f.start("Wait for it.");
   assert.equal(await f.wait(), undefined);
 });

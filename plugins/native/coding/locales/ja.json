@@ -1013,7 +1013,7 @@
     },
     "coding.queued.subtasks-result": "バックグラウンドのサブタスクの結果を待っています。結果が出次第、自動で再開します。",
     "coding.queued.subtasks-stopped": "バックグラウンドのサブタスクを停止しました。",
-    "coding.queued.tool": "{title} を待っています。{time} に確認、まだ止まっていません。止まったら自動で続けます。待機中はモデルを使いません。",
+    "coding.queued.tool": "{title} を待っています。{time} に確認、まだ届いていません。新しい発言があり、止まったら自動で続けます。待機中はモデルを使いません。",
     "coding.queued.tool-open": "セッションを見る",
     "coding.quote": "「{title}」",
     "coding.receiver.detail": "Coding セッション",

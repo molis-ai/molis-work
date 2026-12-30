@@ -20,12 +20,14 @@ import type { SessionsStore, StoredExternalSessionRow, StoredNews } from "./stor
 
 /** A source that is a program to start or a service to ask is looked at less often than files on this computer. */
 const ASK_EVERY_MS = 5 * 60_000;
+/** A source that has not answered within this is left to itself: the round ends without it, and the next ones go on with the others. */
+const ANSWER_WITHIN_MS = 60_000;
 /** A tool that does not say when its turn is over is taken to have stopped once it has been quiet this long. */
 const QUIET_MS = 5 * 60_000;
 /** Some tools write the time of an activity in whole seconds: one read this soon after it may not have had all of it. */
 const SAME_MOMENT_MS = 2_000;
 
-/** Heard once news of a session was read, or was seen (`added` 0). Counts and places, never what was said. */
+/** Heard once news of a session was read, or what is new in it changed otherwise: it was seen, left out or is no longer followed (`added` 0). Counts and places, never what was said. */
 export interface SessionNewsRead {
   readonly session: StoredExternalSessionRow;
   readonly project_id: string;
@@ -44,6 +46,8 @@ const FRESH: Omit<StoredNews, "session_key"> = {
  */
 export class SessionFollows {
   private checking: Promise<void> | null = null;
+  /** The sources being looked at, by key. One that does not answer stays here and keeps no other waiting. */
+  private readonly looking = new Map<string, Promise<void>>();
   private readonly stopping = new Map<string, AbortController>();
   private readonly retryAt = new Map<string, number>();
   private readonly listeners = new Set<(read: SessionNewsRead) => void>();
@@ -60,6 +64,10 @@ export class SessionFollows {
   }
 
   private say(read: SessionNewsRead): void { for (const listener of this.listeners) listener(read); }
+  private sayOf(session: StoredExternalSessionRow, project_id: string): void {
+    const news = this.store.news(session.session_key);
+    if (news) this.say({ session, project_id, news, added: 0 });
+  }
 
   close(): void {
     this.closed = true;
@@ -77,7 +85,7 @@ export class SessionFollows {
       await caller.beforeEffect?.();
       caller.assert_authority_current?.();
       this.store.setFollow(project_id, true, nowIso(this.ports));
-      this.check().catch(() => { /* The next round looks again. */ });
+      this.check(undefined, other => other !== project_id).catch(() => { /* The next round looks again. */ });
     }
     return this.view(project_id);
   }
@@ -92,6 +100,7 @@ export class SessionFollows {
     // What is being read is let go of at once, and nothing of it is kept.
     this.stopping.get(project_id)?.abort(new Error("No longer followed"));
     this.stopping.delete(project_id);
+    for (const session of await filedSessions(project_id, this.store, this.ports)) this.sayOf(session, project_id);
     return {};
   }
 
@@ -105,9 +114,10 @@ export class SessionFollows {
   }
 
   async skip({ session_key, skipped }: ExternalSessionFollowSkipInput, caller: SessionsCaller): Promise<Record<string, never>> {
-    const { session } = await this.checked(session_key, caller);
+    const { session, project_id } = await this.checked(session_key, caller);
     await caller.beforeEffect?.();
     this.store.saveNews({ ...FRESH, session_key, ...this.store.news(session.session_key), skipped });
+    this.sayOf(session, project_id);
     return {};
   }
 
@@ -115,14 +125,14 @@ export class SessionFollows {
   async seen({ session_key, position }: ExternalSessionFollowSeenInput, caller: SessionsCaller): Promise<Record<string, never>> {
     const { session, project_id } = await this.checked(session_key, caller);
     if (!this.store.follow(project_id)?.following || this.store.news(session_key)?.skipped) return {};
-    const added = await this.readOne(session, project_id, caller.signal) ?? [];
+    const before = this.store.news(session_key)?.last_position, added = await this.readOne(session, project_id, caller.signal) ?? [];
     await caller.beforeEffect?.();
     const news = this.store.news(session_key), at = added.findIndex(entry => entry.position === position);
     // Shown less than was read before, it keeps what is new until the page has it.
-    if (!news || (at < 0 && position !== news.last_position)) return {};
-    const later = at < 0 ? [] : added.slice(at + 1).filter(isMessage);
+    if (!news || (at < 0 && position !== before && position !== news.last_position)) return {};
+    const later = (at < 0 && position === news.last_position ? [] : added.slice(at + 1)).filter(isMessage);
     this.store.saveNews({ ...news, new_count: later.length, new_from: later[0]?.position ?? null });
-    this.say({ session, project_id, news: this.store.news(session_key)!, added: 0 });
+    this.sayOf(session, project_id);
     return {};
   }
 
@@ -130,7 +140,7 @@ export class SessionFollows {
   async catchUp(session_key: string, project_id: string | null, signal?: AbortSignal): Promise<void> {
     const session = this.store.getSession(session_key);
     if (!session || !project_id || this.store.news(session_key)?.skipped || await filedProject(session, this.store, this.ports) !== project_id) return;
-    await this.readOne(session, project_id, signal, true).catch(() => { /* The session itself is still read, and says what is wrong. */ });
+    await this.readOne(session, project_id, signal, { always: true }).catch(() => { /* The session itself is still read, and says what is wrong. */ });
   }
 
   /** Refuses a wait for a session nobody looks at here, or that the project's AI may not read. */
@@ -141,11 +151,14 @@ export class SessionFollows {
     if (!stands) throw errors.not_found("External session is not followed in this project or its AI may not read it", { key: "workbench.sessions.error.outside-scope" });
   }
 
-  /** `satisfied` once more than `seen` messages were counted and the session came to a stop. What the rounds here found is enough to tell; nothing more is read. */
-  awaited(session_key: string, seen: number): "pending" | "satisfied" | "unknown" {
+  /**
+   * `satisfied` once more than `seen` messages were counted and the session came to a stop, and when it was last looked at. What the rounds here
+   * found is enough to tell; nothing more is read. A source that cannot be read for now is waited for; one the person has to see to is `unknown`.
+   */
+  awaited(session_key: string, seen: number): { status: "pending" | "satisfied" | "unknown"; looked_at: string | null } {
     const session = this.store.getSession(session_key), source = session && this.store.getSource(session.entry_id, session.location_key);
-    if (!session || !source || source.state === "failed" || source.state === "needs_login" || source.state === "version_unreadable") return "unknown";
-    return (this.store.news(session_key)?.total ?? 0) > seen && this.hasStopped(session) ? "satisfied" : "pending";
+    if (!session || !source || source.state === "needs_login" || source.state === "version_unreadable") return { status: "unknown", looked_at: session?.passed_at ?? null };
+    return { status: (this.store.news(session_key)?.total ?? 0) > seen && this.hasStopped(session) ? "satisfied" : "pending", looked_at: session.passed_at ?? null };
   }
 
   /** Looks at every followed project once, but for those where the person holds back what runs by itself. A round still under way is the one waited for. */
@@ -153,12 +166,15 @@ export class SessionFollows {
     return this.checking ??= this.round(signal ?? AbortSignal.any([]), held).finally(() => { this.checking = null; });
   }
 
-  /** Whether the session came to a stop, as far as can be told from here: by its tool, its record, or its silence. */
-  hasStopped(session: StoredExternalSessionRow): boolean {
-    if (session.activity !== "unknown") return session.activity === "idle";
+  /**
+   * Whether the session had come to a stop when it was last looked at: by its tool, its record, or its silence until then. Time that went by
+   * without a look is no silence, and what was read since says nothing of its state.
+   */
+  private hasStopped(session: StoredExternalSessionRow): boolean {
     const news = this.store.news(session.session_key);
-    if (news?.ended) return true;
-    return nowDate(this.ports).getTime() - Date.parse(session.last_activity_at) >= QUIET_MS;
+    if (!news || !session.passed_at || news.read_revision !== session.record_revision) return false;
+    if (session.activity !== "unknown") return session.activity === "idle";
+    return news.ended ?? Date.parse(session.passed_at) - Date.parse(this.store.lastActivity(session.session_key) ?? session.last_activity_at) >= QUIET_MS;
   }
 
   /** The project's sessions with the newest first, and how much is new in them; nothing while it is not followed. For anyone but the person it needs the AI's permit. */
@@ -175,31 +191,50 @@ export class SessionFollows {
   private async round(signal: AbortSignal, held: (project_id: string) => boolean): Promise<void> {
     const followed = this.store.followed().filter(({ project_id }) => !held(project_id));
     if (this.closed || !followed.length) return;
-    await Promise.all(this.due().map(({ entry_id, location_key }) => this.discovery.pass(entry_id, location_key)));
+    const begun: Promise<void>[] = [];
+    for (const source of this.sources()) {
+      const key = sourceKey(source.entry_id, source.location_key);
+      if (this.looking.has(key)) continue;
+      const look = this.lookAt(source, followed, signal).catch(() => { /* The source's own state says it. */ }).finally(() => { this.looking.delete(key); });
+      this.looking.set(key, look);
+      begun.push(look);
+    }
+    const enough = AbortSignal.any([signal, AbortSignal.timeout(ANSWER_WITHIN_MS)]);
+    await Promise.race([Promise.all(begun), new Promise<void>(resolve => { enough.addEventListener("abort", () => resolve(), { once: true }); })]);
     for (const { project_id } of followed) {
-      for (const session of await filedSessions(project_id, this.store, this.ports)) {
-        if (signal.aborted || this.closed) return;
-        await this.look(session, project_id, signal);
-      }
-      if (this.store.follow(project_id)?.following) this.store.followChecked(project_id, nowIso(this.ports));
+      const sessions = await filedSessions(project_id, this.store, this.ports);
+      if (signal.aborted || this.closed) return;
+      if (this.store.follow(project_id)?.following && !sessions.some(one => this.looking.has(sourceKey(one.entry_id, one.location_key)))) this.store.followChecked(project_id, nowIso(this.ports));
     }
   }
 
-  private due() {
+  /** The sources that can be followed, and whether it is time to pass over each again. */
+  private sources() {
     const sources = this.store.sources(), now = nowDate(this.ports).getTime();
-    return this.store.decisions.readScopes().filter(scope => {
-      const tool = findTopLevelTool(scope.entry_id);
-      if (!tool || !getSessionAdapter(scope.entry_id)?.readNews || !isSourceCurrentlyAllowed(scope, tool, this.ports)) return false;
-      const source = sources.get(sourceKey(scope.entry_id, scope.location_key));
-      return tool.sessions.discover.via === "local_record" || !source || now - Date.parse(source.checked_at) >= ASK_EVERY_MS;
+    return this.store.decisions.readScopes().flatMap(({ entry_id, location_key, ...scope }) => {
+      const tool = findTopLevelTool(entry_id);
+      if (!tool || !getSessionAdapter(entry_id)?.readNews || !isSourceCurrentlyAllowed({ entry_id, location_key, ...scope }, tool, this.ports)) return [];
+      const source = sources.get(sourceKey(entry_id, location_key));
+      return [{ entry_id, location_key, due: tool.sessions.discover.via === "local_record" || !source || now - Date.parse(source.checked_at) >= ASK_EVERY_MS }];
     });
   }
 
-  private async look(session: StoredExternalSessionRow, project_id: string, signal: AbortSignal): Promise<void> {
+  private async lookAt({ entry_id, location_key, due }: ReturnType<SessionFollows["sources"]>[number], followed: readonly { project_id: string }[], signal: AbortSignal): Promise<void> {
+    const began = nowIso(this.ports);
+    if (due) await this.discovery.pass(entry_id, location_key, signal);
+    for (const { project_id } of followed) {
+      for (const session of await filedSessions(project_id, this.store, this.ports)) {
+        if (signal.aborted || this.closed) return;
+        if (session.entry_id === entry_id && session.location_key === location_key) await this.look(session, project_id, signal, (session.passed_at ?? "") >= began);
+      }
+    }
+  }
+
+  private async look(session: StoredExternalSessionRow, project_id: string, signal: AbortSignal, passed: boolean): Promise<void> {
     const key = session.session_key, news = this.store.news(key), now = nowDate(this.ports).getTime();
     if (news?.skipped || (this.retryAt.get(key) ?? 0) > now) return;
     try {
-      await this.readOne(session, project_id, signal);
+      await this.readOne(session, project_id, signal, { passed });
       this.retryAt.delete(key);
     } catch {
       // The source's own state says what is wrong with it. This session is tried again a little later, and what it missed comes with that.
@@ -207,8 +242,11 @@ export class SessionFollows {
     }
   }
 
-  /** Reads what is new of one session; nothing when it has not changed (unless `always`: the last pass may not have come by yet) or may no longer be read. */
-  private async readOne(session: StoredExternalSessionRow, project_id: string, outer?: AbortSignal, always = false): Promise<AddedEntry[] | null> {
+  /**
+   * Reads what is new of one session; nothing when it has not changed (unless `always`: the last pass may not have come by yet) or may no longer
+   * be read. `passed`: a pass has just come by. Read at any other time, what is found is ahead of what is known of the session's state.
+   */
+  private async readOne(session: StoredExternalSessionRow, project_id: string, outer?: AbortSignal, { always = false, passed = false } = {}): Promise<AddedEntry[] | null> {
     const adapter = getSessionAdapter(session.entry_id), before = this.store.news(session.session_key), follow = this.store.follow(project_id);
     if (!adapter?.readNews || !follow?.following) return null;
     if (!always && before?.cursor != null && before.read_revision === session.record_revision
@@ -225,7 +263,7 @@ export class SessionFollows {
       const added = this.store.inTransaction(() => {
         const said = found.added.filter(entry => entry.message_id === null || !this.store.takeSentMessage(entry.message_id)), messages = said.filter(isMessage);
         this.store.saveNews({
-          ...FRESH, session_key: session.session_key, ...known, cursor: found.cursor, read_revision: session.record_revision!, read_at,
+          ...FRESH, session_key: session.session_key, ...known, cursor: found.cursor, read_revision: passed ? session.record_revision! : found.added.length ? null : known?.read_revision ?? null, read_at,
           total: (known?.total ?? 0) + messages.length, new_count: (known?.new_count ?? 0) + messages.length,
           new_from: known?.new_from ?? messages[0]?.position ?? null, last_position: found.added.at(-1)?.position ?? known?.last_position ?? null,
           changed_at: messages.at(-1)?.at ?? (messages.length ? read_at : known?.changed_at ?? null), ended: found.over, lost_at: found.lost ? read_at : known?.lost_at ?? null,

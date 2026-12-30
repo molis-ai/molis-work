@@ -100,6 +100,8 @@
 
 在 `5be24d5cf2` 上重测，按需加载的记忆脚本增长 13,756 字节，预装插件组超出 7,652 字节。共享 Markdown 解析脚本沿用插件框架的构建压缩步骤。继续在打开正文时按需加载，在实际页面对照 SDK 原解析结果核对表格、引用、代码和多语言内容。
 
+合入 #4705 后，日历沿用新版导航，不在旧版上追加布局规则。复验时一并检查主线新引入的设置相关问题。历史对话按外部会话的公共入口打开，英文工具数量由字典选择单复数。检查报告的未运行原因按 #4699 的实际行为验证，区分当时未开启与等待确认。保留原权限和运行状态判断。
+
 ## 验证命令
 
 - `pnpm build`，用独立 Home 的 test-kit 实页复拍上述状态并测量标题、控件边界与触控范围。运行 `node scripts/run-tests.mjs tests/skill-directory.e2e.test.ts tests/characters-creation.e2e.test.ts tests/subscription-settings.e2e.test.ts tests/jelly-actions.e2e.test.ts tests/work-brief.e2e.test.ts`。

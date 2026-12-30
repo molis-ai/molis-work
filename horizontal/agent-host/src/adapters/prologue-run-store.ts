@@ -305,6 +305,7 @@ export class PrologueRunStore {
   }
 
   async loadSession(sessionId: string): Promise<SessionRecord> {
+    this.#releaseRested(sessionId);
     const existing = this.#sessions.get(sessionId);
     if (existing) {
       this.#touch(sessionId);
@@ -361,12 +362,14 @@ export class PrologueRunStore {
 
   /**
    * Let go of sessions nobody has read for `IDLE_SESSION_MS` and that hold nothing live: every round ended and saved, no one
-   * following a round, no start or restore under way. Only a runtime that can restore a session from its ledger gets this.
+   * following a round, no start or restore under way. Only a runtime that can restore a session from its ledger gets this;
+   * `keep` is the session being read now.
    */
-  #releaseRested(): void {
+  #releaseRested(keep?: string): void {
+    if (!this.#runtime.sessions.restore) return;
     const cutoff = this.now().getTime() - IDLE_SESSION_MS;
     for (const [sessionId, session] of this.#sessions) {
-      if ((this.#touched.get(sessionId) ?? 0) > cutoff) continue;
+      if (sessionId === keep || (this.#touched.get(sessionId) ?? 0) > cutoff) continue;
       if (this.#startingSessions.has(sessionId) || this.#restoring.has(sessionId)) continue;
       const records = session.runs.map(ref => this.#runs.get(ref.run_id));
       if (!records.every(record => record && isTerminalAgentPhase(record.state.phase) && isTerminalAgentPhase(record.view.phase) && record.listeners.size === 0

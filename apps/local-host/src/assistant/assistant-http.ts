@@ -327,7 +327,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   });
   // A plugin can join after the conversation started. Read the task providers with the person's current grants on each table read.
   const taskTable = personTaskTable(ports.projectReference, freshPersonClient);
-  // Each object a work relates to hears that the work changed, through its owner's declared refresh trigger (`host.assistant.work.changed`),
+  // Each object a work relates to hears that the work changed, and the plugin whose time opened it once it stands otherwise, through the declared refresh trigger (`host.assistant.work.changed`),
   // and open workbench pages hear it on the single `/api/events` SSE stream (`platform` topic `"assistant"`).
   existing?.workChanges(); existing?.terminals.close();
   const stopLearned = onPluginLearned(ports.localHost, sessionId => { const work = store.carriedIn(WEB_ACTOR, sessionId); if (work) store.workChanged(work.work_id); });

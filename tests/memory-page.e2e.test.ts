@@ -634,3 +634,14 @@ test("the settings hold the switches, who may use them, and taking them out or f
   await bring(count("imported-skipped", 3));
   assert.equal((await f.stored()).length, 3);
 });
+
+test("a lesson goes into a new Skill's draft on its project's page, once, with no word of it in the address", { timeout: 120_000 }, async t => {
+  const f = await opened(t), lesson = "导出的表格乱码时，换字体没有用；存成带 BOM 的 UTF-8 就好了", kept = await f.write(lesson, { kind: "experience" }), note = await f.write("通知先写时间");
+  await f.open(); await f.show(note.memory_id);
+  assert.equal(await f.page.evaluate(`!!${f.at(f.beside("to-skill"))}`), false, "only what tells how something is done");
+  await f.show(kept.memory_id);
+  await f.page.evaluate(`${f.at(f.beside("to-skill"))}.click()`);
+  // The page is left meanwhile: nothing can be asked of it for a moment.
+  await assertLater(() => f.page.evaluate(`${f.at('[data-au-field="intent"]')}?.value === ${JSON.stringify(lesson)}`).then(Boolean, () => false));
+  assert.equal(await f.page.evaluate(`location.href.includes("draft_ref") || !!document.querySelector('[data-settings-search*="draft_ref"]')`), false, "opened again, the page does not ask for it twice");
+});

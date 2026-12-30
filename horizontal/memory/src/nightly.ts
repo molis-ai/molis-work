@@ -31,7 +31,7 @@ export function createNightlyCalls(ledger: Notes & Pick<MemoryLedgerPort, "trans
       return true;
     }),
     /** The question just taken was not answered. */
-    failed: (actorId: string, { code, text_key }: { code?: unknown; text_key?: unknown }): void => save(actorId, { ...tonight(actorId), failed: { code: String(code ?? "unknown"), text_key: typeof text_key === "string" ? text_key : "common.error.unavailable" } }),
+    failed: (actorId: string, error: { code?: unknown; text_key?: unknown }): void => save(actorId, { ...tonight(actorId), failed: { code: String(error.code ?? "unknown"), ...(typeof error.text_key === "string" ? { text_key: error.text_key } : {}) } }),
   };
 }
 export type MemoryNightlyApi = ReturnType<typeof createNightlyCalls>;

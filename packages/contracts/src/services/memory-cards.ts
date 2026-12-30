@@ -131,7 +131,7 @@ export interface MemoryReaderCards {
   only?: string[];
 }
 /** What was asked of the model in one night. `put_off`: the person allows no more, and there was something left. `failed`: the last question had no answer. */
-export interface MemoryNightCalls { night: string; calls: number; put_off?: true; failed?: { code: string; text_key: string } }
+export interface MemoryNightCalls { night: string; calls: number; put_off?: true; failed?: { code: string; text_key?: string } }
 /** 「整理过的」: what changed without the person, each with its way back, and the two that say the same or disagree. */
 export interface MemoryTidied {
   changes: import("./memory.js").MemoryChange[];

@@ -95,7 +95,7 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-pieces button{padding:0 2px;border:0;border-radius:4px;background:none;color:inherit;font:inherit;cursor:pointer}
 .memory-pieces button:is(:hover,:focus-visible){background:var(--wash);outline:none;box-shadow:inset 0 -2px 0 var(--focus-stroke)}
 .memory-pieces button[aria-pressed=true]{background:var(--wash);color:var(--muted)}
-.memory-line{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.memory-line{display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;min-height:44px;padding-block:6px}
 .memory-line>span:first-child{min-width:0;overflow-wrap:anywhere}
 .memory-line small{display:block;font-size:12px;line-height:1.5;color:var(--muted)}
 .memory-last{margin-top:22px}
@@ -150,6 +150,8 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-past__in .memory-actions{margin-top:12px}
 .memory-past__left{display:flex;align-items:center;gap:10px;min-height:32px;margin-top:4px;font-size:12px;color:var(--muted)}
 .memory-list+.memory-past__left{margin-top:14px}
+/* A long category name keeps its line: what is done here stands under it. */
+@container plugin-stage (max-width:560px){.memory-head{grid-template-columns:minmax(0,1fr)}.memory-head .memory-tools{grid-area:auto;margin-top:10px}}
 @container plugin-stage (max-width:560px){.memory-past__row>.memory-row__open{flex-wrap:wrap;gap:0 12px}.memory-past__row .memory-row__words{flex-basis:100%}.memory-past__row .memory-row__tag{max-width:100%}.memory-past__left{flex-wrap:wrap}}
 .memory-looked{display:grid;gap:2px}
 .memory-looked__row>summary{display:flex;align-items:baseline;gap:8px;padding:4px 0;cursor:pointer;list-style:none}

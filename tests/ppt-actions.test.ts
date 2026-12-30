@@ -1041,9 +1041,9 @@ async function editableDeck(t: test.TestContext, initial = slides) {
   const submitted = new Set<string>();
   const gates: { answer?: ReturnType<typeof holdPageRequest>; read?: ReturnType<typeof holdPageRequest>; failRead?: boolean } = {};
   const client = await openPptClient(t, deck.id, async ({ pathname }, init) => {
+    if (init.method === "GET" && gates.failRead) throw Object.assign(new Error("Offline"), { recovery: "retry" });
     if (pathname === "/ppt" && init.method === "GET") {
       await gates.read?.wait();
-      if (gates.failRead) throw Object.assign(new Error("Offline"), { recovery: "retry" });
       return { items: store.list(), next_cursor: null, ai_available: true };
     }
     const presentation = init.method === "GET" && store.list().find(item => pathname === "/ppt/" + item.id);
@@ -1149,6 +1149,34 @@ for (const change of ["addition", "rename", "pending edit"]) test(`PPT outline r
   const kept = change === "addition" ? ["开场", "后续计划", "Elsewhere"] : change === "rename" ? ["开场", "后续计划"] : [];
   assert.deepEqual(read().slides.map(slide => slide.title), [...kept, "Plan"]);
   if (change === "rename") assert.equal(read().title, "Renamed");
+});
+
+test("PPT checks the interrupted deck save without submitting the outline", async t => {
+  const { type, click, field, submitOutline, fault, gates, posts, modelInputs, deck, store, read } = await editableDeck(t);
+  type("[data-ppt-title]", "季度总结");
+  await click("[data-ppt-outline-open]");
+  await click('[data-ppt-outline-mode="ai"]');
+  const text = field("[data-ppt-outline-text]"), box = field("[data-ppt-outline-dialog]");
+  text.value = "## Plan";
+  fault.lost = true;
+  await submitOutline();
+  assert.equal(read().title, "季度总结");
+  const latest = store.update(deck.id, { description: "另一窗口补充的说明" });
+  gates.failRead = true;
+  await click('[data-ppt-outline-error] [data-molis-failure-step="check_result"]');
+  assert.ok(box.open && text.value === "## Plan");
+  gates.failRead = false;
+  await click('[data-ppt-outline-error] [data-molis-failure-step="retry"]');
+  assert.equal(field("[data-ppt-description]").value, latest.description);
+  assert.equal(field("[data-ppt-outline-error]").hidden, true);
+  assert.ok(box.open && text.value === "## Plan");
+  assert.equal(posts.length, 1);
+  assert.equal(modelInputs.length, 0);
+  await submitOutline();
+  assert.equal(posts[1]?.read_version, latest.version);
+  assert.deepEqual(modelInputs, [{ source: "text", text: "## Plan" }]);
+  assert.deepEqual(read().slides.map(slide => slide.title), ["开场", "后续计划", "Plan"]);
+  assert.equal(box.open, false);
 });
 
 for (const visit of ["background refresh", "another deck", "a refused edit", "a refused AI edit", "closing the dialog"]) test(`PPT retries an appended outline after ${visit} without duplicating slides`, async t => {

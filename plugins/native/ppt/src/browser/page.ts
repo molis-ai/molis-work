@@ -257,6 +257,16 @@ function updateNote(page: PptPage, owner: PptState["noteOwner"], isError: boolea
   if (isError && !hidden) note.scrollIntoView({ block: "nearest" });
 }
 
+/** The same deck-save recovery in the editor and any dialog waiting for it. */
+export function saveSteps(page: PptPage, error: unknown, failed = page.showSaveFailure, saved?: () => void) {
+  const retry = () => {
+    if (page.s.saveError !== error) return;
+    page.s.saveError = null;
+    void page.save().then(saved, failed);
+  };
+  return { retry, retry_save: retry, check_result: retry };
+}
+
 /** Page modules share the mounted elements, state and requests. */
 export function createPage(host: PptHost, bench: HTMLElement): PptPage {
   const el = elementsOf(bench), s = initialState();
@@ -268,9 +278,7 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
     },
     showSaveFailure(error) {
       if (isAbort(error)) return;
-      // The same retry as on the save line, where the failure names it.
-      const retry = () => { if (s.saveError !== error) return; s.saveError = null; void page.save().catch(page.showSaveFailure); };
-      updateNote(page, "save", true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), { retry, retry_save: retry, check_result: retry }));
+      updateNote(page, "save", true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), saveSteps(page, error)));
     },
     showNote(text, isError, owner) {
       updateNote(page, owner ?? "", Boolean(isError && text), !text, note => { note.textContent = text || ""; });

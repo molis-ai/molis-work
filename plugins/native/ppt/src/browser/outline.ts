@@ -4,7 +4,7 @@ import { codeOf, collectPages, isAbort, statusOf, stepOf } from "@molis-ai/molis
 import { sameDeckContent } from "./editor.js";
 import type { OutlineDocument } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../outline-helpers.js";
-import { deckUrl, pagePath, type Failure, type OutlineAttempt, type Ppt, type PptPage } from "./page.js";
+import { deckUrl, pagePath, saveSteps, type Failure, type OutlineAttempt, type Ppt, type PptPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -195,19 +195,29 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
     page.showNote(uiText.text("ppt.outline.done", { count: payload.slide_count }), false);
   } catch (error) {
     if (s.outline !== attempt || attempt.controller.signal.aborted || isAbort(error)) return;
-    if (fresh && fingerprint && stepOf(error) !== "check_result") ctx.pending.delete(fingerprint);
+    const current = (turn: number) => ctx.session === turn && box.open && !page.host.scope.signal.aborted;
+    const submitted = fingerprint;
+    if (!submitted) {
+      // The deck save failed before an outline was requested. Check only that save and leave the outline ready to submit.
+      const { session } = ctx;
+      const saved = () => { if (current(session)) showOutlineError(ctx, ""); };
+      const failed = (reason: unknown) => {
+        if (current(session)) showOutlineFailure(ctx, reason, saveSteps(page, reason, failed, saved));
+      };
+      return failed(error);
+    }
+    if (fresh && stepOf(error) !== "check_result") ctx.pending.delete(submitted);
     // A completed HTTP key refuses a second POST, including after the dialog was closed. Read the deck, never infer success.
-    const repeated = fingerprint && !fresh && statusOf(error) === 409 && codeOf(error) === "actions.conflict";
+    const repeated = !fresh && statusOf(error) === 409 && codeOf(error) === "actions.conflict";
     const check = () => {
       const turn = ++ctx.session;
       endOutline(page);
-      const current = () => ctx.session === turn && box.open && !page.host.scope.signal.aborted;
       void page.refresh({ trigger: "manual", signal: page.host.scope.signal }).then(() => {
-        if (!current() || !unchanged()) return;
-        if (fingerprint) ctx.pending.delete(fingerprint);
+        if (!current(turn) || !unchanged()) return;
+        ctx.pending.delete(submitted);
         box.close();
         if (repeated) page.showFailure(error);
-      }, (next: unknown) => { if (current()) showOutlineFailure(ctx, next, { retry: check }); });
+      }, (next: unknown) => { if (current(turn)) showOutlineFailure(ctx, next, { retry: check }); });
     };
     if (repeated) check();
     else showOutlineFailure(ctx, error, { check_result: check });

@@ -74,8 +74,9 @@ export const codingAgentManifest: AgentManifest = {
       // session-send: it may ask another session of the project, or answer one (they are neighbours on the project's board), without a review each time (the person's decision).
       // Background commands: started and stopped under review like any command; reading and waiting on them are reads.
       // board-wait: the step waits on something outside (a result file, a read-only query's state) with the round over; a wait is a read.
+      // board-revise: a step it listed that has not started waits for something else once the one before it went another way; a confirmed plan stays the person's (`registerPlanKept`).
       // board-plan: work for another conversation of the project goes onto that conversation's board as a cell for it (a letter does not move steps between boards).
-      host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-open", "board-plan", "board-report", "board-wait", "session-send"],
+      host_tools: ["suggest-action", "context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "write", "edit-file", "run-command", "start-command", "command-output", "command-stop", "await-commands", "dispatch-subagent", "await-subagents", "steer-subagent", "board-read", "board-open", "board-plan", "board-revise", "board-report", "board-wait", "session-send"],
     },
   ],
 };

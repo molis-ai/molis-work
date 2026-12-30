@@ -1,5 +1,5 @@
 export {
-  attachConversationFile, attachmentFilesByOwner, attachmentInfo, conversationAttachmentFile, CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES,
+  attachConversationFile, attachmentFilesByOwner, attachmentInfo, attachmentsOf, conversationAttachmentFile, CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES,
   forgetInstallationAttachments, forgetOwnedAttachments, holdsConversationAttachment, imageTypeOf, keepConversationFile, keepReceivedFile, keepServiceMaterial, receivingAttachment, type ReceivedAttachment,
   readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult, type KeptAttachment,
 } from "./material-attachments.js";
@@ -12,4 +12,5 @@ export {
   registerOriginalFile, releaseOriginalFile, type MaterialRecentCaller, type MaterialRecentUses, type WorkspaceFileCheck,
 } from "./material-origins.js";
 export { readMaterialLocalPage, readMaterialSource, type MaterialSiteReader } from "./material-source-providers.js";
+export { readAttachmentTables, type MaterialTableRow, type MaterialTableSheet } from "./material-tables.js";
 export { isMaterialFailure } from "./material-text-core.js";

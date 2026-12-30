@@ -95,12 +95,15 @@ test("CUI-26: only outstanding execution failures take precedence over the model
   assert.equal(folded(turn([failed, step("other", "done", { same: "b" })])), true);
   assert.equal(folded(turn([checked(false)])), true);
   assert.equal(folded(turn([], { checks: [{ name: "test", mark: "failed" }] })), true);
+  assert.equal(folded(turn([step("save", "failed", { matters: true, held: true }), failed])), true, "what nobody held back still counts");
   for (const given of [
     turn([failed, step("retry", "done", { same: "a" })]), turn([failed], { phase: "live" }),
     turn([step("read", "failed", { action: { label: "retry" } })]),
     turn([step("no", "declined", { matters: true }), step("lost", "unknown", { matters: true }), checked(true)]),
     turn([step("stop", "stopped", { matters: true })], { phase: "stopped" }),
     turn([], { checks: [{ name: "old", mark: "stale", attention: true }, { name: "pending", mark: "verify" }] }),
+    // The person's own checks say what they found or held back; the reply is where the model answers to it.
+    turn([step("save", "failed", { matters: true, held: true })], { checks: [{ name: "rules", mark: "failed", own: true }] }),
   ]) assert.equal(folded(given), false, JSON.stringify(given));
 }));
 

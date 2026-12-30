@@ -358,6 +358,25 @@ for (const tool of ["keep-note", "remember"]) test(`a write nobody was asked abo
   assert.equal((indexes.root!.settled_writes as Record<string, { actor_id: string }>)["e-1"]!.actor_id, "me", "kept with the conversation the write held back");
 });
 
+test("a write that was over before the restart is put on the record, and nobody is told of it as if it had just happened", async () => {
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), owner = { project_id: "p", plugin_id: "writer", install_id: "one" }, told: string[] = [];
+  const write = (id: string, state: string) => ({ ref: { kind: "effect", id, revision: 1 }, state, preparedAtMs: 1, pending: { ref: { id }, origin: { session: "s", run: "r" } },
+    proposal: { kind: "local_write", summary: id, inputFingerprint: "f", subject: { what: "tool", name: "write", input: "{}" }, origin: { session: "s", run: "r", toolCall: id } } });
+  const effects = [write("before", "completed"), write("broke", "failed"), write("still-out", "running")], of = ({ id }: { id: string }) => effects.find(({ ref }) => ref.id === id)!;
+  const reference = (id: string) => ({ owner: { kind: "agent-review", ...owner }, id, version: "1" }), document = { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "a", after_text: "b" };
+  const index = { ref: { id: "s" }, owner, attempts: [{ run_id: "r" }] };
+  queue.observeSettlement(({ review_id }) => { told.push(review_id); });
+  restoreReviewHistory({ state: createRoundState(), options: { reviewQueue: queue }, index: { read: async () => index, peek: () => index },
+    decisions: { read: async ({ id }: { id: string }) => ({ request: { review_id: id, reference: reference(id), run: { session_id: "s", run_id: "r" }, project_id: "p", plugin_id: owner.plugin_id, kind: document.kind, document, requested_at: "2026-12-29T00:00:00Z" }, record: { reference: reference(id), decision: "approve", actor_id: "me", decided_at: "2026-12-29T00:00:00Z", note: null, source: { kind: "direct" } } }) },
+    runtime: { effects: { readRecovery: async () => ({ effects, unavailable: [] }), openEffects: () => [], get: of, inspectDispatch: async () => ({ state: "dispatched", ok: true }) } } } as never,
+  { read: async ({ id }: { id: string }) => ({ ref: { id } }), reference: async ({ ref }: { ref: { id: string } }) => reference(ref.id), document: async () => document } as never);
+  await queue.refresh("p");
+  assert.deepEqual([queue.receipt("before")!.effect_settled, queue.receipt("broke")!.effect_settled, told], [true, false, []]);
+  of({ id: "still-out" }).state = "completed";
+  await queue.refresh("p");
+  assert.deepEqual([queue.receipt("still-out")!.effect_settled, told], [true, ["still-out"]], "what ends now is told");
+});
+
 test("what the person said of a write is told to the next round only where it is what became of it: the write's own outcome may have come first", () => {
   const effect = (id: string, state: string) => [id, { state, proposal: { summary: id, subject: { what: "tool", name: "send-letter", input: `{"to":"${id}"}` } } }] as const;
   const effects = new Map([effect("arrived", "completed"), effect("agreed", "failed"), effect("open", "reconcile-required")]), said = (at: string) => ({ happened: false, actor_id: "me", at });

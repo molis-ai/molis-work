@@ -1,0 +1,230 @@
+import { ActionError, asActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionScopeKey, type PermissionCaller, type PermissionGrantRecord, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginTrial, type PluginTrialSource } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declarationsNeedingConsent } from "@molis-ai/molis-work-plugin-runtime";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import type { InstalledRelease } from "./installed-release.js";
+import { artifactReadViews } from "./installed-stage-identity.js";
+import type { PluginInstallPreviewResult } from "./plugin-install-service.js";
+import type { PluginPackageStore } from "./plugin-package-store.js";
+
+// Trying a plugin before keeping it (batch 114-2, S-plugin-trial). It is an ordinary installation of the personal space whose record says `trial`. Two
+// facts let a better version take its place with nobody pressing: that record, and the person's own `plugin:renew-trial`, stored with the sheet
+// that said so. Either one gone, every replacement waits for the person again.
+
+const HOME_OF_TRIALS: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };
+const SCOPE_KEY = permissionScopeKey(HOME_OF_TRIALS);
+
+export const sameTrialSource = (one: PluginTrialSource | undefined, other: PluginTrialSource | undefined): boolean =>
+  one !== undefined && other !== undefined && one.plugin_id === other.plugin_id && one.ref === other.ref;
+
+type TrialGrants = Pick<LocalPermissionService, "listGrantsSync" | "applySync" | "endUnattended" | "revocationEpoch" | "revokedSince">;
+
+function standingGrant(service: Pick<TrialGrants, "listGrantsSync">, pluginId: string, source?: PluginTrialSource): PermissionGrantRecord | undefined {
+  const rows = service.listGrantsSync({ scopeKey: SCOPE_KEY, subjectKey: pluginSubjectKey(pluginId), capabilityPrefix: capability.renewTrial })
+    .filter(row => row.capability === capability.renewTrial);
+  if (rows.some(row => row.effect === "deny")) return undefined;
+  const found = rows.find(row => row.effect === "allow");
+  return found && (!source || sameTrialSource(found.coverage?.source as PluginTrialSource | undefined, source)) ? found : undefined;
+}
+
+export interface TrialConsent {
+  /** Whether better versions from this source may take its place by themselves now. */
+  stands(pluginId: string, source: PluginTrialSource): boolean;
+  /** Throws once that is no longer so. Taken back and given again meanwhile is still taken back for what was under way (C-09). */
+  watch(pluginId: string, source: PluginTrialSource): () => void;
+  /** The person agreed to it on the install sheet that said so. */
+  record(manifest: Pick<PluginManifest, "plugin_uuid">, name: string, source: PluginTrialSource, caller: PermissionCaller): void;
+  /** The trial is over: kept, uninstalled or replaced by something else. */
+  end(pluginId: string): Promise<void>;
+}
+
+const notAgreed = () => pluginErrors.trial_renewal_denied("The person did not agree to have this trial renewed by itself", { key: "workbench.plugin-trial.error.not-agreed" });
+
+export function trialConsent(service: TrialGrants): TrialConsent {
+  return {
+    stands: (pluginId, source) => standingGrant(service, pluginId, source) !== undefined,
+    watch(pluginId, source) {
+      const epoch = service.revocationEpoch(), subject = pluginSubjectKey(pluginId);
+      return () => {
+        if (!standingGrant(service, pluginId, source) || service.revokedSince(epoch, SCOPE_KEY, subject, capability.renewTrial)) throw notAgreed();
+      };
+    },
+    record(manifest, name, source, caller) {
+      service.applySync(caller, [{ kind: "store", liftsDeny: true, input: {
+        scope: HOME_OF_TRIALS, subjectKey: pluginSubjectKey(manifest.plugin_uuid), capability: capability.renewTrial,
+        source: "install_consent", origin: "explicit_grant", subjectLabel: { literal: name }, coverage: { source: { plugin_id: source.plugin_id, ref: source.ref } } } }]);
+    },
+    async end(pluginId) {
+      const grant = standingGrant(service, pluginId);
+      if (grant) await service.endUnattended(grant.grantId);
+    },
+  };
+}
+
+/** What a package handed over as a trial means here, against what is installed. */
+export type TrialPreview =
+  /** Installing it starts a trial; or it is the next version of the one that stands, and `renews` says whether later ones come by themselves. */
+  | { readonly state: "starts" | "goes_on"; readonly renews: boolean }
+  /** Other content takes the place of what the person was trying: that trial is over. */
+  | { readonly state: "ends" };
+
+export function trialPreview(source: PluginTrialSource | undefined, prior: PluginInstanceRecord | null, where: { project_id: string; runtime_scope: "home" | "project"; digest: string },
+  consent: TrialConsent | undefined): TrialPreview | undefined {
+  if (prior) {
+    if (!prior.trial) return undefined;
+    assertTrialMayJoin(prior.trial, where.project_id);
+    if (prior.package_digest === where.digest) return undefined;
+    return sameTrialSource(prior.trial.source, source) ? { state: "goes_on", renews: consent?.stands(prior.plugin_id, prior.trial.source) === true } : { state: "ends" };
+  }
+  if (!source) return undefined;
+  if (where.project_id !== PERSONAL_SPACE_PROJECT_ID || where.runtime_scope !== "project") {
+    throw pluginErrors.trial_only("A plugin is tried in the personal space only", { key: "workbench.plugin-trial.error.personal-only" });
+  }
+  return { state: "starts", renews: true };
+}
+
+/** One thing a version asks for that the installed one did not. */
+export interface TrialAddition {
+  readonly kind: "permission" | "address" | "this_computer" | "background_job" | "memory" | "saved_content" | "skill_code" | "agreement" | "needs" | "turns_on" | "earlier_data" | "scope";
+  readonly id: string;
+}
+
+const askedBy = (manifest: PluginManifest): TrialAddition[] => [
+  ...manifest.permissions.map(({ permission }) => ({ kind: "permission" as const, id: permission })),
+  ...(["files", "network"] as const).flatMap(item => manifest.local_access?.[item] ? [{ kind: "this_computer" as const, id: item }] : []),
+  // The same job with one more permission is another job to the person; its own words are not.
+  ...(manifest.background?.jobs ?? []).map(job => ({ kind: "background_job" as const, id: [job.job_id, ...[...job.permissions].sort()].join(" ") })),
+  ...(manifest.memory?.reads ?? []).map(read => ({ kind: "memory" as const, id: `${read.provider_id}/${read.category_id}` })),
+  // The person's own ways of doing things that a prompt goes by: the sheet names each card.
+  ...(manifest.prompts ?? []).flatMap(({ memory_cards = [] }) => memory_cards).map(card => ({ kind: "memory" as const, id: `${card.provider_id}/${card.category_id}/${card.card_id}` })),
+  ...artifactReadViews(manifest).map(read => ({ kind: "saved_content" as const, id: `${read.kind}:${read.artifact_type_id}@${read.schema_version}` })),
+  ...declarationsNeedingConsent(manifest).map(({ kind, subject }) => ({ kind: "agreement" as const, id: `${kind}:${subject}` })),
+  ...(manifest.requires ?? []).map(({ capability_id }) => ({ kind: "needs" as const, id: capability_id })),
+  ...(manifest.supersedes ? [{ kind: "earlier_data" as const, id: manifest.supersedes }] : []),
+  ...(manifest.runtime?.scope === "home" ? [{ kind: "scope" as const, id: "home" }] : []),
+];
+
+/** What the next version asks for beyond the installed one, read from the two verified Manifests and the preview the person would see. */
+export function trialAdditions(installed: PluginManifest, next: PluginManifest, view: PluginInstallPreviewResult): TrialAddition[] {
+  const key = (one: TrialAddition) => `${one.kind}\0${one.id}`, had = new Set(askedBy(installed).map(key));
+  return [
+    ...askedBy(next).filter(one => !had.has(key(one))),
+    ...[...view.origins?.flatMap(row => row.added ?? []) ?? [], ...view.auth_pins?.flatMap(row => row.added ?? []) ?? []].map(id => ({ kind: "address" as const, id })),
+    ...(view.skills ?? []).filter(skill => skill.runs_scripts && skill.change !== undefined && skill.change !== "removed").map(skill => ({ kind: "skill_code" as const, id: skill.skill_id })),
+    ...(view.turns_on_ids ?? []).map(id => ({ kind: "turns_on" as const, id })),
+  ];
+}
+
+/** A better version of what the person is trying, handed over by the Host part of the plugin that made it; never an action, so nothing else can reach it. */
+export interface TrialRenewal {
+  readonly plugin_id: string;
+  readonly source: PluginTrialSource;
+  readonly bundle: unknown;
+  /** The installation this version was compared with. */
+  readonly expected: Pick<PluginInstanceRecord, "installation_generation" | "package_digest">;
+  /** Whether the work that made it still stands: its draft is there, and what the person said was not stopped. */
+  assertCurrent(): void;
+}
+
+export type TrialRenewalResult =
+  | { readonly status: "replaced"; readonly package_digest: string }
+  /** It asks for more than the person agreed to: nothing was replaced, and the install sheet is theirs to answer. */
+  | { readonly status: "asks_more"; readonly added: readonly TrialAddition[] }
+  /** It is no package that can be installed, it did not start, or something it needs is missing. What the person was trying is back as it was, with its data. */
+  | { readonly status: "kept"; readonly error: ActionError };
+
+interface Previewed { readonly view: PluginInstallPreviewResult; readonly digest: string; readonly pkg: { readonly manifest: PluginManifest } }
+
+export interface TrialRenewalPorts<Held> {
+  readonly consent: TrialConsent;
+  readonly packages: Pick<PluginPackageStore, "withInstallation" | "record" | "installed" | "discard">;
+  /** Its row as the personal space has it now: one switched off there is not running, whatever other spaces do. */
+  installedHere(pluginId: string): Promise<PluginInstanceRecord | undefined>;
+  preview(bundle: unknown, source: PluginTrialSource): Promise<Held & Previewed>;
+  install(held: Held, assertOpen: () => void): Promise<unknown>;
+  installRelease(release: InstalledRelease): Promise<void>;
+  /** Something of the plugin's is being waited for; `ended` resolves as soon as one such call is over. */
+  underWay(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
+}
+
+const failedVersion = (failure: unknown): ActionError => failure instanceof ActionError ? failure
+  : new ActionError("actions.execution_failed", "The new version did not start", { text_key: "workbench.installed.error.upgrade-failed" });
+
+const WORKING: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["running", "crashed"]);
+
+/**
+ * Replacing a plugin ends whatever runs in it, and this time nobody chose the moment: what the person is in the middle of finishes first. It is
+ * waited for with the installation let go, so that switching it off or uninstalling it meanwhile is never held up by it.
+ */
+export async function renewTrial<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal): Promise<TrialRenewalResult> {
+  const consented = ports.consent.watch(input.plugin_id, input.source);
+  for (;;) {
+    const result = await attempt(ports, input, consented);
+    if (!("ended" in result)) return result;
+    await result.ended;
+  }
+}
+
+async function attempt<Held>(ports: TrialRenewalPorts<Held>, input: TrialRenewal, consented: () => void): Promise<TrialRenewalResult | { readonly ended: Promise<void> }> {
+  const { plugin_id, source, expected } = input, { packages } = ports;
+  return packages.withInstallation(plugin_id, async () => {
+    const changed = () => new ActionError("actions.provider_changed", "The plugin on trial changed", { text_key: "workbench.installed.error.changed" });
+    /** Asked before the change and again at every step of it: the trial, the agreement and the work behind it all still stand. */
+    const stands = () => {
+      input.assertCurrent();
+      const now = packages.record(plugin_id);
+      if (!now || now.state === "uninstalled" || now.installation_generation !== expected.installation_generation || !sameTrialSource(now.trial?.source, source)) throw changed();
+      consented();
+    };
+    stands();
+    const prior = await ports.installedHere(plugin_id);
+    if (!prior?.package_digest || prior.package_digest !== expected.package_digest) throw changed();
+    if (!WORKING.has(prior.state)) throw pluginErrors.state_invalid("A plugin that is switched off is not renewed", { key: "workbench.home-plugin-page.plugin-disabled" });
+    const before = packages.installed(prior);
+    let held: Held & Previewed;
+    try { held = await ports.preview(input.bundle, source); }
+    catch (failure) { return { status: "kept", error: failedVersion(failure) }; }
+    if (held.pkg.manifest.plugin_uuid !== plugin_id) throw pluginErrors.definition_conflict("Another plugin's package cannot renew this trial", { key: "common.error.invalid" });
+    if (held.digest === prior.package_digest) return { status: "replaced", package_digest: held.digest };
+    const added = trialAdditions(before.packaged.manifest, held.pkg.manifest, held.view);
+    if (added.length) return { status: "asks_more", added };
+    const calls = await ports.underWay(plugin_id);
+    if (calls) return calls;
+    stands();
+    try {
+      await ports.install(held, stands);
+      return { status: "replaced", package_digest: held.digest };
+    } catch (failure) {
+      await putBack(ports, plugin_id, prior, before, held.digest, failure);
+      // Taken back or stopped is not a version that failed: the caller hears which.
+      stands();
+      return { status: "kept", error: failedVersion(failure) };
+    }
+  });
+}
+
+/**
+ * The new version is in place and does not run: the one the person was trying is installed again over it, from the package still kept. This is
+ * an explicit replacement on the one path where nobody is there to see the failure and choose (decision 70 stands everywhere else).
+ */
+async function putBack<Held>(ports: TrialRenewalPorts<Held>, pluginId: string, prior: PluginInstanceRecord, before: InstalledRelease, failedDigest: string, failure: unknown): Promise<void> {
+  const { packages } = ports;
+  try {
+    if (packages.record(pluginId)?.package_digest !== prior.package_digest) await ports.installRelease(before);
+    const now = await ports.installedHere(pluginId);
+    if (now?.package_digest !== prior.package_digest || (prior.state === "running" && now?.state !== "running")) throw new Error("The version on trial is not back");
+  } catch (error) {
+    throw asActionError(Object.assign(new AggregateError([failure, error], "Trial renewal failed and the version before it did not come back", { cause: failure }),
+      { code: "actions.execution_failed", text_key: "workbench.plugin-trial.error.not-back", recovery: "check_result" as const }));
+  }
+  if (failedDigest !== prior.package_digest) packages.discard(pluginId, failedDigest);
+}
+
+/** A plugin on trial joins no other space than the one it is tried in (`ProjectPluginRegistry.assertMayJoin`), whoever adds it and however. */
+export function assertTrialMayJoin(trial: PluginTrial | undefined, partitionId: string): void {
+  if (trial && partitionId !== PERSONAL_SPACE_PROJECT_ID) {
+    throw pluginErrors.trial_only("A plugin on trial joins no project", { key: "workbench.plugin-trial.error.keep-first" });
+  }
+}

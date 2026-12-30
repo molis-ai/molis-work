@@ -372,7 +372,7 @@ async function upgradePlugin(
   s: SupervisorState, pluginId: string, revokeFn: (id: string) => void, definition?: PluginDefinition,
   options?: Omit<Parameters<PluginRuntimeApi["upgrade"]>[0], "install_id" | "definition" | "deployment">,
 ): Promise<PluginSupervisorState> {
-  const { grants, assertCurrent } = options ?? {};
+  const { grants, trial, assertCurrent } = options ?? {};
   assertCurrent?.();
   const prior = s.entries.get(pluginId), entry = definition ? { ...prior, definition: platformDefinition(definition) } : prior;
   const refuse = (installId: string | null, failure: Failure): PluginSupervisorState =>
@@ -391,7 +391,7 @@ async function upgradePlugin(
   s.entries.set(pluginId, entry); s.contracts.set(pluginId, candidateContract);
   try {
     assertCurrent?.();
-    const move = () => s.runtime.upgrade({ install_id: current.install_id, definition: entry.definition, deployment: entry.deployment ?? "local", ...(grants ? { grants } : {}), assertCurrent });
+    const move = () => s.runtime.upgrade({ install_id: current.install_id, definition: entry.definition, deployment: entry.deployment ?? "local", ...(grants ? { grants } : {}), ...(trial === undefined ? {} : { trial }), assertCurrent });
     const moved = (async () => {
       const nextGrants = grants ?? declaredPermissions(entry.definition.manifest);
       const receipt = off ? await move() : await startingWith(s, pluginId, nextGrants, move);

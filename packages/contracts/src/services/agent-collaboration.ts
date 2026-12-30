@@ -465,7 +465,7 @@ export interface AgentConversationBoardPort {
   /** The person stopped the work, or put the conversation away: the waits the Host armed for its parts end, and what may go on from them is held for the person. */
   hold(input: { taskboard_id: string; note: string }): Promise<void>;
   /**
-   * Follow a job the work started (§6.0o): a step `job.<key>` under the root that no session holds and no round runs,
+   * Follow a job the conversation started (§6.0o): a step `job.<key>`, under a work's root where there is one, that no session holds and no round runs,
    * ended by the Host's wait on `query` the way the job ended: done → succeeded; failed, or not done within
    * an explicit `deadline_ms` → failed; omitted → wait until settled or stopped; no longer checkable → needs-reconciliation. The query is asked first after `every.first_ms`,
    * then twice as long each time, at most every `every.max_ms` (within the runtime's bounds). Nothing goes on from it,

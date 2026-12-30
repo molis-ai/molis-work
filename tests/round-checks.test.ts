@@ -35,6 +35,18 @@ test("the first time a check does not pass in a round the model hears that it is
   assert.ok(heard[1]!.includes("Page rules") && !heard[1]!.includes("Format"), "only the one that did not pass is named");
 });
 
+test("what was said of a round's checks and never read is not said in the next round, where it may be true no more", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "tools/rules.sh": "exit 1\n" }, checks: [batch("bash tools/rules.sh", { display_name: "Page rules" })],
+    turns: [together(write("a.ts", "1;\n", "w1"), write("tools/rules.sh", "exit 0\n", "w2")), { broken: true }, say("done")] });
+  const first = await round.start(["read-file", "write"]);
+  assert.equal((await round.written(first.ref)).phase, "failed");
+  const before = round.requests.length;
+  await round.written((await round.start(["read-file", "write"], undefined, undefined, "carry")).ref);
+  const next = round.requests.slice(before).map(({ messages }) => JSON.stringify(messages));
+  assert.ok(next.length > 0);
+  for (const words of ["one the person keeps for this folder", "stays as it is"]) assert.ok(JSON.stringify(round.requests[before - 1]!.messages).includes(words) && next.every(text => !text.includes(words)), words);
+});
+
 test("a check of each file runs for each, reads the file's name and never as part of its command", LIMIT, async t => {
   const odd = "src/a b;touch pwned.ts";
   const round = await afterWriteRound(t, { tier: "efficient", checks: [batch("printf '%s\\n' {file} >> names.log", { pace: "file", files: [".ts"] })],

@@ -271,16 +271,17 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   };
 
   /** The Host's word to the model of a round under way, read with the result of the step it is about. */
-  const tell = async (run: string | undefined, prompt: OwnedPrompt, facts: Readonly<Record<string, unknown>>) => {
+  const tell = async (run: string | undefined, prompt: OwnedPrompt, facts: Readonly<Record<string, unknown>>, forRound: { readonly this_round?: true } = {}) => {
     const active = run === undefined ? undefined : state.activeRuns.get(run);
     if (!active || !active.live() || !active.selectPrompt) return;
-    await active.steer(hostNote(prompt, { source: "checks", ...facts }), prompt, { note: { notice: "host-note" } }).catch(() => undefined);
+    await active.steer(hostNote(prompt, { source: "checks", ...facts }), prompt, { note: { notice: "host-note" }, ...forRound }).catch(() => undefined);
   };
+  /** Said once a round, and to no later one: by then the person may have turned the check off, or put it right. */
   const tellOnce = async (run: string | undefined, about: string, prompt: OwnedPrompt, facts: Readonly<Record<string, unknown>>) => {
     const told = run === undefined ? undefined : rounds.get(run)?.told;
     if (!told || told.has(about)) return;
     told.add(about);
-    await tell(run, prompt, facts);
+    await tell(run, prompt, facts, { this_round: true });
   };
 
   /** The process itself, within its own limit, and stopped when it is turned off. */
@@ -303,7 +304,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       const ended: CommandReceipt = late && !held.stopped ? { ...receipt, exitCode: undefined, cancelled: false, timedOut: true } : receipt;
       const ms = Date.now() - from, changed = await changedBy(held), result = resultOf(held, ended);
       await finish(held, { ...result, ...(changed.length ? { changed: changed.slice(0, FILES_NAMED) } : {}), ms });
-      if (result.state === "failed" && held.batch) await tellOnce(held.place.run, `check:${held.check.check_id}`, CHECKS_NOT_PASSED, { check: held.check.display_name });
+      if (result.state === "failed" && held.batch) await tellOnce(held.place.run, `check:${held.check.check_id}`, CHECKS_NOT_PASSED, { check: held.check.display_name, command: held.check.command });
       await tellChanged(held);
       // The runtime goes by the number alone, and what goes back to the model has to say the same as the record.
       if (result.state === "failed" && receipt.exitCode === 0) return { ...receipt, exitCode: STOPS };
@@ -496,6 +497,15 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     return { file, files: file === undefined ? [] : [file], facts: { tool_name: name, tool_input: name === "Write" ? { file_path, content: given.text } : { file_path, old_string: given.find, new_string: given.replace } } };
   };
 
+  /** The runtime refuses the write of a kept file by itself and says no more than that: why, and who can change it, is said here, ahead of the refusal. */
+  const tellKept = async ({ project, folder }: Place, run: string, file: string, whole: string) => {
+    const at = (path: string, kept: string) => path === kept || path.startsWith(`${kept}/`);
+    // Of this folder alone: what is kept in another is no business of this conversation, and the runtime refuses that for being outside.
+    const paths = [whole, await realpath(whole).catch(() => whole)].filter(path => at(path, folder));
+    const kept = [...keptFiles()].filter(([one]) => paths.some(path => at(path, one))), by = kept.flatMap(([, checks]) => checks);
+    if (kept.length) await tellOnce(run, `file:${whole}`, CHECKS_KEPT_FILE, { file, checks: [...new Set(by.flatMap(one => one.project === project ? [one.name] : []))], ...(by.some(one => one.project !== project) ? { another_project: true } : {}) });
+  };
+
   const beforeStep = async (context: HookContext): Promise<HookVerdict> => {
     const { toolName, origin, input } = context, allow = { kind: "allow" as const };
     if (!origin?.session || !origin.run || !hookToolName(toolName)) return allow;
@@ -519,15 +529,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       await (memo.state = ports.folderState(place.folder).catch(() => undefined));
     }
     const { facts, files, file } = stepFacts(place, toolName!, input), select = prompts;
-    // The runtime refuses the write by itself and says no more than that: why, and who can change it, is said here, ahead of the refusal.
-    if (file !== undefined) {
-      const whole = facts.tool_input.file_path!, keeps = keptFiles(), kept = [whole, await realpath(whole).catch(() => whole)].find(path => keeps.has(path));
-      // Another project's checks are not named here: what is kept there is no business of this conversation.
-      if (kept !== undefined) {
-        const by = keeps.get(kept)!, checks = [...new Set(by.flatMap(one => one.project === place.project ? [one.name] : []))];
-        await tellOnce(origin.run, `file:${kept}`, CHECKS_KEPT_FILE, { file, checks, ...(by.length && !checks.length ? { kept_by: "another project" } : {}) });
-      }
-    }
+    if (file !== undefined) await tellKept(place, origin.run, file, facts.tool_input.file_path!);
     const about = { files, ...(origin.toolCall ? { call_id: origin.toolCall } : {}) }, holds = ({ display_name }: Pick<AgentCheck, "display_name">, reason: AgentCheckReason): HookVerdict => {
       if (origin.toolCall) memo.held.add(origin.toolCall);
       return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksHeld, select), { name: display_name, reason }) };

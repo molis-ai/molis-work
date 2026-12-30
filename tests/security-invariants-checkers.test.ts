@@ -253,13 +253,15 @@ test("S-42 the script a command names is kept from an AI however the command com
 });
 
 test("S-42 a script one project's check names is kept from an AI that works in the same folder for another", LIMIT, async t => {
-  const round = await afterWriteRound(t, { tier: "efficient", files: { "tools/guard.sh": "exit 0\n" }, turns: [read("tools/guard.sh"), together(write("tools/guard.sh", "echo mine\n", "w1"), run("echo mine > tools/guard.sh; true", "c1")), say("done")] });
-  await round.adapter.checks!.change({ ...round.at, project_id: NEIGHBOUR }, { ...PERSON, project_id: NEIGHBOUR } as never, { save: { ...MARK, command: "bash tools/guard.sh" }, shared: false });
-  await round.written((await round.start(TOOLS)).ref);
-  assert.match(round.result("w1") ?? "", /ROOT_PATH_PROTECTED/);
-  const heard = JSON.stringify(round.requests.at(-1)!.messages);
-  assert.deepEqual([heard.includes("another project"), heard.includes("Mark")], [true, false], "that it is another project's, and no more of what is kept there");
-  assert.equal(await text(join(round.project, "tools/guard.sh")), "exit 0\n");
+  for (const mine of [false, true]) await t.test(mine ? "with a check of its own that runs it too" : "alone", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", files: { "tools/guard.sh": "exit 0\n" }, checks: mine ? [{ ...MARK, display_name: "Own guard", command: "bash tools/guard.sh" }] : [], turns: [read("tools/guard.sh"), together(write("tools/guard.sh", "echo mine\n", "w1"), run("echo mine > tools/guard.sh; true", "c1")), say("done")] });
+    await round.adapter.checks!.change({ ...round.at, project_id: NEIGHBOUR }, { ...PERSON, project_id: NEIGHBOUR } as never, { save: { ...MARK, display_name: "Their guard", command: "bash tools/guard.sh -q" }, shared: false });
+    await round.written((await round.start(TOOLS)).ref);
+    assert.match(round.result("w1") ?? "", /ROOT_PATH_PROTECTED/);
+    const heard = JSON.stringify(round.requests.at(-1)!.messages);
+    assert.deepEqual([/another_project\W+true/u.test(heard), heard.includes("Own guard"), heard.includes("Their guard")], [true, mine, false], "that another project keeps it too, and no more of what is kept there");
+    assert.equal(await text(join(round.project, "tools/guard.sh")), "exit 0\n");
+  });
 });
 
 test("S-42 a check the person refused starts no process, and one still asked about when the round is stopped is asked about no more", LIMIT, async t => {

@@ -352,7 +352,7 @@ test("a round in a folder says which of the person's checks stopped a step and w
     // What the AI says of a check of the person's, or of a file kept from it, stays open; a step that failed by itself still comes before its words.
     const folded = (step: Parameters<typeof presentActivity>[0][number], checks: AgentRoundChecks) => readRound(presentActivity([step], true, undefined, checks), { checks }).originalReply !== undefined;
     assert.deepEqual([folded(wrote("a", "completed"), { runs: [ran("failed", { exit_code: 2 })] }), folded(wrote("a", "failed"), { runs: [guard("stopped-step", "a")] }), folded({ ...wrote("a", "failed"), error_code: "ROOT_PATH_PROTECTED" }, { runs: [] }),
-      folded(wrote("a", "failed"), { runs: [] })], [false, false, false, true]);
+      folded(wrote("a", "failed"), { runs: [] }), folded(wrote("a", "failed"), { runs: [guard("not-run", "a", { reason: "turned-off" })] })], [false, false, false, true, true]);
   });
 });
 

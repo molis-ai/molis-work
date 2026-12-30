@@ -192,7 +192,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const doubtful = outcome === "unknown" || over && outcome === "running" && !subtask;
     const matters = !aside && (change || CHANGES.has(item.name) || (command || subtask) && outcome !== "done");
     const answer = item.settled?.outcome ?? (context.passive ? undefined : context.answers.get(item.call_id)), settled = answer !== undefined && answer in CHECKED ? { happened: answer === "completed", text: uiText.text(CHECKED[answer as keyof typeof CHECKED], { what: label }) } : undefined;
-    const hook = outcome === "failed" ? run.checks?.runs.find(one => one.when === "before-step" && one.call_id === item.call_id && (one.state === "stopped-step" || one.state === "not-run")) : undefined;
+    const hook = outcome === "failed" ? run.checks?.runs.find(one => one.when === "before-step" && one.call_id === item.call_id && (one.state === "stopped-step" || one.state === "not-run" && one.reason !== "turned-off")) : undefined;
     // What stopped it is said in a line; more of it stands with the step.
     const [first = "", ...rest] = (hook?.state === "stopped-step" ? hook.output ?? "" : "").trim().split("\n"), told = first.length > SAID ? `${first.slice(0, SAID)}…` : first, more = rest.length > 0 || told !== first;
     const reason = hook ? hook.state === "stopped-step" ? told ? uiText.text("coding.checks.stopped-step", { name: hook.display_name, said: told }) : uiText.text("coding.checks.stopped-step-bare", { name: hook.display_name }) : uiText.text("coding.checks.held-step", { name: hook.display_name, reason: checkReasonText(hook.reason) })

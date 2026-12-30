@@ -437,7 +437,7 @@ test("what a check of the person's found or stopped, and a file kept from the AI
   const guard = (state: string, more: object = {}) => ran(state, { check_id: "guard", display_name: "守卫", when: "before-step", call_id: "w", ...more }), kept = (error_code: string) => step("w", "write", "tools/lint.sh", "failed", { error_code });
   const folded = (activity: Parameters<typeof ended>[0], runs: object[] = []) => readRound(ended(activity, { checks: { runs } })).originalReply !== undefined;
   assert.deepEqual([folded([wrote("w")], [ran("failed", { exit_code: 1 })]), folded([kept("HOOK_DENIED")], [guard("stopped-step", { output: "走评审" })]), folded([kept("HOOK_DENIED")], [guard("not-run", { reason: "timed-out" })]), folded([kept("ROOT_PATH_PROTECTED")])], [false, false, false, false]);
-  assert.deepEqual([folded([wrote("w"), command("c", "npm test", 1)]), folded([kept("STORAGE_UNAVAILABLE")]), folded([kept("STORAGE_UNAVAILABLE")], [ran("failed", { exit_code: 1 })])], [true, true, true]);
+  assert.deepEqual([folded([wrote("w"), command("c", "npm test", 1)]), folded([kept("STORAGE_UNAVAILABLE")]), folded([kept("STORAGE_UNAVAILABLE")], [ran("failed", { exit_code: 1 })]), folded([kept("STORAGE_UNAVAILABLE")], [guard("not-run", { reason: "turned-off" })])], [true, true, true, true]);
 });
 
 test("a check that did not pass shows what it wrote and can be handed to the AI, only from the round that can be gone on from", () => {

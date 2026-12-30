@@ -896,6 +896,11 @@ export interface MemoryCandidateRecord extends MemoryCandidate {
   formal_expires_at?: string | null;
   /** Kept as one that may have changed by the time it is used. */
   check_first?: true;
+  /**
+   * The account of a matter that took several rounds: the round each of `source_refs` was said in, which of them each paragraph rests on, and
+   * the one in which the person said how it ended. What keeps it checks these again.
+   */
+  matter?: { readonly rounds: readonly string[]; readonly paragraphs: readonly (readonly number[])[]; readonly ended: number };
   actor_id: string;
 }
 

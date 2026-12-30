@@ -77,6 +77,33 @@ export async function learnFromQueuedWork(task: Pick<AgentScheduledTask, "key" |
   } finally { binding.dispose(); }
 }
 
+/** One conversation at night: what took several rounds of it, each kept as one account. The task names the conversation alone; its words are read now. */
+export async function accountFromQueuedWork(task: Pick<AgentScheduledTask, "key" | "session_id" | "payload">, input: Parameters<typeof learnFromQueuedWork>[1] & {
+  assistantSources?: Pick<AssistantMemorySourcePort, "sourceWork" | "conversationSources">;
+}): Promise<MemoryLearningResult> {
+  const nothing: MemoryLearningResult = { ran: false, reason: "The conversation cannot be learned from now; nothing was kept.", learned: [] }, sources = input.assistantSources, { actor_id, work_id } = task.payload;
+  if (!sources || !isNonEmptyString(actor_id, 200) || !isNonEmptyString(work_id, 200)) return nothing;
+  const read = await sources.conversationSources(input.adapter, { actor_id, work_id, session_id: task.session_id });
+  if (!read) return nothing;
+  const { rounds } = read, usable = () => input.service.matterMessages(read.caller, rounds), first = usable();
+  if (!first.length) return nothing;
+  const caller: MemoryCaller = { ...read.caller, said_at: saidAt(first), operation_id: task.key }, said = first.map(one => one.text), binding = formationSourceBinding(input.adapter, caller, undefined, sources.sourceWork);
+  // A message forgotten, or its conversation made incognito, since this began ends it.
+  const permitted = () => input.alive() && input.service.worthLearning(caller, said) && usable().length === first.length;
+  const refused = () => memoryErrors.forbidden("Source input or learning permission changed before write", { key: "workbench.memory.error.learning-changed" });
+  const stillWanted = async () => permitted() && !(caller.project_id && await input.projectExists?.(caller.project_id).catch(() => null) !== true) && await read.current() && permitted();
+  try {
+    if (!await stillWanted()) return nothing;
+    const controlled = controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, input.backend, {
+      assert_current: () => { binding.assert_current(); if (!permitted() || sources.sourceWork(caller.actor_id, task.session_id)?.project_id !== caller.project_id) throw refused(); },
+      beforeEffect: async () => { if (!await stillWanted()) throw refused(); },
+    });
+    const { learned, formation, recording_error } = await controlled.accountForMatters(caller, rounds);
+    if (recording_error || !["completed", "skipped"].includes(formation.outcome)) throw memoryErrors.conflict("Memory formation was not fully recorded", { key: "workbench.memory.error.learning-incomplete" }, { formation, recording_error });
+    return { ran: formation.extraction.calls > 0, reason: formation.extraction.calls ? "The conversation was looked at for what took several rounds." : "Nothing new to look at in this conversation.", learned, formation };
+  } finally { binding.dispose(); }
+}
+
 /** Bind only the union selected by Memory; this is identity preparation, never an authorization snapshot. */
 export function formationSourceBinding(adapter: AgentRuntimeAdapter, caller: MemoryCaller,
   ownedCheck?: (sources: readonly MemoryLearningOwnedSource[]) => void, assistantSourceWork?: AssistantMemorySourceWork) {

@@ -7,7 +7,7 @@ import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { MEMORY_EVERYWHERE, memoryLine, type MemoryConversation, type MemoryItem, type MemoryCandidate } from "@molis-ai/molis-work-contracts/services/memory";
-import { type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts, lastSaid, memoryInputSnapshots, memoryInputSource, saidAt, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest, type AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
+import { type AssistantConversationRef, type MatterRound, type MemoryCaller, type MemoryService, formationAllowed, memoryDuplicateState, memoryErrors, spaceOf, switchesOf, theirMessage, usedIn, type MemoryServicePorts, lastSaid, memoryInputSnapshots, memoryInputSource, saidAt, type AssistantMemoryLearningRequest, type AssistantMemorySourcePort, type MemoryLearningRequest, type AssistantMemorySourceRef } from "@molis-ai/molis-work-service-memory";
 import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
@@ -587,6 +587,50 @@ async function readSources(home: string, adapter: AgentRuntimeAdapter, task: Lea
   } finally { db.close(); }
 }
 
+/** The person's messages in every round of one work that came to its end, oldest first; undefined where the work is not one to learn from now. */
+async function readConversation(home: string, adapter: AgentRuntimeAdapter, { actor_id, work_id, session_id }: AssistantConversationRef): Promise<{ caller: MemoryCaller; rounds: MatterRound[] } | undefined> {
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const usable = () => {
+      const work = whenThere(() => assistantWorkIn(db, actor_id, work_id));
+      return work && !work.archived && !work.delegated_by && !work.continuation_hold && work.session_id === session_id ? work : undefined;
+    };
+    const work = usable();
+    if (!work) return undefined;
+    const projectId = workPartition(work), runtime_id = adapter.descriptor.runtime_id;
+    const active = () => adapter.sessionLifecycle?.read({ session_id, runtime_id }).then(one => one.view.state === "active", (error: unknown) => { if (sessionGone(error)) return false; throw error; });
+    if (!await active()) return undefined;
+    const session = await adapter.readSession({ session_id, runtime_id });
+    if (session.owner.actor_id !== actor_id || session.owner.plugin_id !== ASSISTANT_PLUGIN_ID || session.owner.project_id !== projectId || session.recovery?.required) return undefined;
+    const rounds: MatterRound[] = [];
+    let last: AgentRunView | undefined;
+    // The executor plugin owns its own session. An Assistant session reference cannot stand in for it.
+    for (const { run_id } of assistantRoundsIn(db, work_id).filter(round => round.executor !== "plugin")) {
+      const run = await adapter.read({ session_id, run_id });
+      if (run.phase !== "completed" || run.memory_scene !== "assistant" || !run.memory_spaces) continue;
+      // The words a round goes on from are the earlier round's.
+      const { original_input: _earlier, ...later } = run, sources = memoryInputSnapshots(actor_id, [run.frozen.continued_from ? later : run]);
+      if (sources.length) rounds.push({ run_id, sources });
+      last = run;
+    }
+    const now = usable();
+    if (!last || !rounds.length || !await active() || !now || workPartition(now) !== projectId) return undefined;
+    return { rounds, caller: { current_scene: "assistant", spaces: [...last.memory_spaces!], actor_id, project_id: projectId, consumer: "assistant", session_id, work: { work_id, title: now.title },
+      ...(now.character ? { character: { id: now.character.character_id, title: now.character.title } } : {}) } };
+  } finally { db.close(); }
+}
+
+/** One conversation for what took several rounds of it: read when its time comes, and again before anything is written. */
+export async function assistantConversationSources(home: string, adapter: AgentRuntimeAdapter, conversation: AssistantConversationRef): Promise<{ caller: MemoryCaller; rounds: MatterRound[]; current(): Promise<boolean> } | null> {
+  const first = await readConversation(home, adapter, conversation).catch(() => undefined);
+  if (!first) return null;
+  return { ...first, current: async () => {
+    const now = await readConversation(home, adapter, conversation).catch(() => undefined);
+    const there = new Map(now?.rounds.flatMap(round => round.sources.map(source => [source.event_id, JSON.stringify(source)] as const)));
+    return now !== undefined && now.caller.project_id === first.caller.project_id && first.rounds.every(round => round.sources.every(source => there.get(source.event_id) === JSON.stringify(source)));
+  } };
+}
+
 /** The queue and its final write guard share this same owner lookup, including after a restart. */
 export async function assistantMemorySources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask, over: () => boolean): Promise<{
   source: AssistantMemoryLearningRequest; request: MemoryLearningRequest; current(): Promise<boolean>;
@@ -612,6 +656,7 @@ export function assistantMemorySourcePort(home: string): AssistantMemorySourcePo
     choiceOf: (actorId, workId) => assistantChoiceOf(home, actorId, workId),
     wordsFor: (actorId, conversationId, latest) => assistantWordsFor(home, actorId, conversationId, latest),
     queuedSources: (adapter, task, over) => assistantMemorySources(home, adapter, task, over),
+    conversationSources: (adapter, conversation) => assistantConversationSources(home, adapter, conversation),
     messageTaken: (actorId, sessionId, over) => messageTaken(home, actorId, sessionId, over),
   };
 }

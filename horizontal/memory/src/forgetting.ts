@@ -14,7 +14,8 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { personOriginals } from "./formation.js";
-import { automaticMemoryHold, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
+import { matterStands } from "./matters.js";
+import { automaticMemoryHold, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { sameSpaces, spaceOf, usedIn } from "./spaces.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
@@ -77,7 +78,7 @@ export function createMemoryPromotion(ports: {
     request.signal?.throwIfAborted();
     const entry = request.proposed, meta = request.desired.change.meta, here = spaceOf(caller), prefs = ports.prefsIn(caller.actor_id, here);
     // What an AI keeps by itself is used only where it was said, or everywhere on a card the person has set so: anything else waits for them (decision 122 ③).
-    const card = ports.ledger.candidates(caller.actor_id).find(note => note.candidate_id === entry.candidate_id)?.card_id;
+    const notes = ports.ledger.candidates(caller.actor_id), note = notes.find(one => one.candidate_id === entry.candidate_id), card = note?.card_id;
     const spaces = !request.desired.target && card && ports.cardEverywhere(caller.actor_id, card) ? [MEMORY_EVERYWHERE] : [here];
     if (caller.source_use !== "learning" || request.policy !== MEMORY_GATE_POLICY || request.version !== MEMORY_GATE_VERSION || !prefs.enabled
       || !formationAllowed(ports.prefsIn(caller.actor_id, MEMORY_EVERYWHERE), prefs) || !prefs.learn_from_work
@@ -86,6 +87,9 @@ export function createMemoryPromotion(ports: {
     const target = request.desired.target?.memory_id;
     if (target && (ports.ledger.removed(target)
       || ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === target)))) return "hold";
+    // The account of a matter rests on more than one round, and each of its messages on no other account that is still kept.
+    if (isMatter(entry.meta) && (!note || !matterStands(note) || !isDeepStrictEqual(note.source_refs!.map(one => one.event_id), request.sources.map(one => one.event_id))
+      || notes.some(one => one.matter && one.memory_id && one.memory_id !== target && !ports.ledger.removed(one.memory_id) && one.source_refs?.some(ref => request.sources.some(source => source.event_id === ref.event_id))))) return "hold";
     const text = request.desired.change.text ?? entry.text;
     if (text !== entry.text || !isDeepStrictEqual(meta.classification?.scenes, entry.meta.classification?.scenes)
       || meta.namespace !== entry.meta.namespace || !isDeepStrictEqual({ ...meta.applies_when, spaces: undefined }, { ...entry.meta.applies_when, spaces: undefined })) return "hold";

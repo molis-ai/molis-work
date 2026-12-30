@@ -308,7 +308,7 @@ export function createMemoryCandidates(ports: {
         const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, candidate?.replacement?.expected_version);
         const entry = await backend.candidates.settleInto({ candidate_id: candidateId,
           candidate_expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal),
-          target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, drawnMeta(target.entry.meta, { expires_at: formalExpiry, check_first: record.check_first })) } }, by: { by: "person" } });
+          target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, drawnMeta(target.entry.meta, { expires_at: formalExpiry, check_first: record.check_first, matter: !!record.matter })) } }, by: { by: "person" } });
         revision = { version: entry.version, change: "replaced", by: "person", at };
         located = { entry, meta: fromEntryMeta(entry)! };
         change = "replaced";

@@ -15,11 +15,13 @@ import { sameSuggestion } from "./candidates.js";
 import type { OperationMark } from "./operations.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords } from "./facts.js";
-import { automaticMemoryHold, CANDIDATE_TTL_MS, newMemoryClassification, quotesOf } from "./policy.js";
+import { automaticMemoryHold, CANDIDATE_TTL_MS, isMatter, newMemoryClassification, quotesOf } from "./policy.js";
+import { matterMaterial, matterMessages, matterSlots, withinOneRequest, worthAccounting, type MatterMaterial, type MatterRound } from "./matters.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, pluginReadsKind, sameSpaces, spaceOf, type MemoryReaderAccess } from "./spaces.js";
 import { DO_NOT_REMEMBER } from "./spoken.js";
 import { memoryErrors, optSignal, refusedAsNothing, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryFormationInput } from "./support.js";
+import { readTask, saveTask } from "./tasks.js";
 import { sameWords } from "./text.js";
 
 export interface LocatedMemory { entry: MemoryBackendEntry; meta: MemoryMetaRecord }
@@ -83,7 +85,7 @@ export const personOriginals = <Source extends Pick<AgentMemorySourceSnapshot, "
 
 /** A product note is only a projection of the SDK-confirmed candidate, never a second proposal. */
 export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: MemoryBackendCandidate, snapshot: FormationSnapshot,
-  originals: readonly AgentMemorySourceSnapshot[], note: AgentMemoryDraftNote = {}): MemoryCandidateRecord {
+  originals: readonly AgentMemorySourceSnapshot[], note: AgentMemoryDraftNote = {}, rounds?: Readonly<Record<string, string>>): MemoryCandidateRecord {
   if (!MEMORY_KINDS.includes(entry.meta.kind as MemoryKind)) throw memoryErrors.invalid("Invalid kind on a generated memory suggestion", { key: "common.error.invalid" });
   const facts = fromEntryMeta({ memory_id: entry.candidate_id, meta: entry.meta,
     created_at_ms: entry.created_at_ms, updated_at_ms: entry.created_at_ms });
@@ -91,8 +93,11 @@ export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: M
   const refs = entry.sources ?? [], theirs = refs.length > 0 && refs.every(ref => originals.some(source => source.event_id === ref.event_id && source.version === ref.version));
   const target = slot.replacement ? snapshot.existing.find(one => one.entry.memory_id === slot.replacement!.memory_id) : undefined;
   const basis = entry.suggested_basis === "explicit" ? "explicit" : "inferred";
+  // The model named its quotes; the note names the messages they are from, as the runtime found them.
+  const source = (quote: number) => Number(entry.meta.evidence?.[quote]?.ref?.slice("source:".length)), round = (id: string) => rounds?.[id] ?? "";
+  const matter = note.matter && { rounds: refs.map(one => round(one.event_id)), paragraphs: note.matter.paragraphs.map(rests => [...new Set(rests.map(source))]), ended: source(note.matter.ended) };
   return { candidate_id: entry.candidate_id, version: entry.version, source_refs: refs.map(({ event_id, version }) => ({ event_id, version })),
-    actor_id: caller.actor_id, spaces: facts.spaces, character_id: facts.character_id, formal_expires_at: note.until ?? target?.meta.expires_at ?? null, ...(note.check_first ? { check_first: true as const } : {}),
+    actor_id: caller.actor_id, spaces: facts.spaces, character_id: facts.character_id, formal_expires_at: note.until ?? target?.meta.expires_at ?? null, ...(note.check_first ? { check_first: true as const } : {}), ...(matter ? { matter } : {}),
     kind: entry.meta.kind as MemoryKind, text: entry.text, applies: facts.applies, basis,
     why: basis === "explicit" ? tryUiText("workbench.memory.formation.why-explicit") ?? "Said by you in this work" : tryUiText("workbench.memory.formation.why-inferred") ?? "Inferred from what you said in this work",
     from: "extraction", work: caller.work ?? null,
@@ -227,8 +232,9 @@ export function createMemoryLearning(ports: LearningPorts) {
     !!(said.at(-1) ?? "").trim() && !said.some(text => DO_NOT_REMEMBER.test(text)) && placeFor(caller) !== undefined;
 
   /** What was said in 无痕, or made a memory the person forgot, is not shown to the model again. */
-  const earlierWords = (caller: MemoryCaller, earlier: readonly AgentMemorySourceSnapshot[]) => personOriginals(caller.actor_id, earlier).filter(source =>
-    ports.conversations.keeps({ ...caller, said_at: new Date(source.occurred_at_ms).toISOString() }) && ports.sourceAllowed(caller.actor_id, [source]) && !DO_NOT_REMEMBER.test(source.text));
+  const mayDrawOn = (caller: MemoryCaller) => (source: AgentMemorySourceSnapshot): boolean =>
+    ports.conversations.keeps({ ...caller, said_at: new Date(source.occurred_at_ms).toISOString() }) && ports.sourceAllowed(caller.actor_id, [source]);
+  const earlierWords = (caller: MemoryCaller, earlier: readonly AgentMemorySourceSnapshot[]) => personOriginals(caller.actor_id, earlier).filter(source => mayDrawOn(caller)(source) && !DO_NOT_REMEMBER.test(source.text));
 
   const skipped = async (caller: MemoryCaller): Promise<MemoryLearningResult> => ({ learned: [], formation: await ports.backend.withCaller(caller).candidates.form({
     operation_id: caller.operation_id!, trigger: "none", ...optSignal(caller.signal) }) });
@@ -237,16 +243,23 @@ export function createMemoryLearning(ports: LearningPorts) {
    * One request to the model. `key` names it within the task, so that a retry finds what it already formed. `oneOf`: one of several, not asked
    * again once it is done. `overtaken`: what the person said after it is learned already, so what comes of it now waits for them.
    */
-  const learnPortion = async (caller: MemoryCaller, portion: LearningPortion, key: string, { oneOf, overtaken }: { oneOf: boolean; overtaken: boolean }): Promise<MemoryLearningResult> => {
+  const learnPortion = async (caller: MemoryCaller, portion: LearningPortion, key: string, { oneOf, overtaken, matters }: { oneOf: boolean; overtaken: boolean; matters?: MatterMaterial }): Promise<MemoryLearningResult> => {
     const known = ports.operations.find(caller, key);
     if (known?.phase === "committed") return { learned: [], formation: { operation_id: known.operation_id, outcome: "completed", items: [], extraction: { calls: 0 } } };
     const backend = ports.backend.withCaller(caller), originals = portion.own, refs = originals.map(({ event_id, version }) => ({ event_id, version }));
-    const snap = await snapshot(caller), mark = ports.operations.begin(caller, key, { kind: "form" });
-    const slots = formationSlots(caller, snap, mark.at);
+    const all = await snapshot(caller), mark = ports.operations.begin(caller, key, { kind: "form" });
+    // What was noted from one of its rounds may turn out to be of the same matter, and is then told with it.
+    const noted = !matters ? [] : all.existing.filter(({ entry, meta }) => meta.kind === "experience" && !isMatter(entry.meta)
+      && ports.ledger.sources(caller.actor_id, entry.memory_id).some(ref => refs.some(one => one.event_id === ref.event_id)));
+    const snap = matters ? { ...all, existing: [...matters.accounts.map(one => one.memory), ...noted] } : all;
+    const slots = matters ? matterSlots(caller, all, matters, noted, mark.at) : formationSlots(caller, snap, mark.at);
     if (!slots.length) return skipped(caller);
+    const rounds = matters && Object.fromEntries([...matters.fresh, ...matters.accounts.flatMap(one => one.messages)].map(one => [one.event_id, one.run_id]));
+    const context: NonNullable<MemoryFormationInput["context"]> = { ...formationContext(caller, snap, places(caller, snap), earlierWords(caller, portion.earlier), !!known),
+      ...(matters && rounds ? { matters: { rounds, accounts: matters.accounts.map(({ memory, messages }) => ({ memory_id: memory.entry.memory_id, event_ids: messages.map(one => one.event_id) })) } } : {}) };
     const changed = { context: overtaken }, notes = new Map<string, AgentMemoryDraftNote>();
-    const formation = await backend.candidates.form({ operation_id: mark.operation_id, trigger: "run-end", sources: refs,
-      slots, context: formationContext(caller, snap, places(caller, snap), earlierWords(caller, portion.earlier), !!known), noted: (slot, note) => { notes.set(slot, note); }, validate_context: answered => validateContext(caller, snap, changed, answered === true),
+    const formation = await backend.candidates.form({ operation_id: mark.operation_id, trigger: matters ? "app-scheduled" : "run-end", sources: refs,
+      slots, context, noted: (slot, note) => { notes.set(slot, note); }, validate_context: answered => validateContext(caller, snap, changed, answered === true),
       ...optSignal(caller.signal) });
     const learned: MemoryLearned[] = [];
     try {
@@ -292,7 +305,7 @@ export function createMemoryLearning(ports: LearningPorts) {
         if (saved && saved.version !== entry.version) { changedMeanwhile(); continue; }
         // Formed before a stop, and what the model said beside its words is gone with it: until when, which card, whether to check first.
         const note = notes.get(slot.id), stale = overtaken || !saved && (changed.context || !note);
-        const planned = saved ? suggestionWithWords(saved, entry) : formedRecord(caller, slot, entry, snap, originals, { ...note, card_id: ports.cards.chosen(caller, note?.card_id)?.card_id });
+        const planned = saved ? suggestionWithWords(saved, entry) : formedRecord(caller, slot, entry, snap, originals, { ...note, card_id: ports.cards.chosen(caller, note?.card_id)?.card_id }, rounds);
         const record = stale ? { ...planned, hold_reason: planned.hold_reason ?? contextChangedText() } : planned;
         const twin = saved ? undefined : ports.ledger.candidates(caller.actor_id).find(one => sameSpaces(one.spaces, record.spaces)
           && one.state === "pending" && one.kind === record.kind && sameSuggestion(one, entry.text, null) && Date.parse(one.created_at) > nowMs() - CANDIDATE_TTL_MS
@@ -343,6 +356,23 @@ export function createMemoryLearning(ports: LearningPorts) {
       }
       return together(results);
     },
+    /** What may be drawn on once more of what the person said in this conversation (`matterMessages`). */
+    matterMessages: (caller: MemoryCaller, rounds: readonly MatterRound[]) => matterMessages(caller, rounds, mayDrawOn(caller)),
+    /** One look at one conversation: at most one request to the model, and none while there is nothing new in it (`matters.ts`). */
+    account: async (caller: MemoryCaller, rounds: readonly MatterRound[]): Promise<MemoryLearningResult> => {
+      caller = ports.operations.caller({ ...caller, source_use: "learning" });
+      const messages = matterMessages(caller, rounds, mayDrawOn(caller));
+      const id = `matter:${caller.session_id}`, looked = readTask(ports.ledger, "tidy", caller.actor_id, id)?.fingerprint, last = messages.at(-1);
+      if (!last || !caller.session_id || !worthLearning(caller, messages.map(one => one.text))) return skipped(caller);
+      const located = [...await refusedAsNothing(ports.scopes.located(caller))].filter(row => !ports.isForgotten("memory", row.entry.memory_id));
+      const material = withinOneRequest(matterMaterial(caller, messages, located, ports.ledger.sources), PORTION_CHARS);
+      if (!worthAccounting(material, looked)) return skipped(caller);
+      const own = [...material.fresh, ...material.accounts.flatMap(one => one.messages)].sort((a, b) => a.occurred_at_ms - b.occurred_at_ms).map(({ run_id: _run, ...source }) => source);
+      await ports.bindFormationSources?.(own.map(({ event_id, version }) => ({ event_id, version })));
+      const result = await learnPortion(caller, { own, earlier: [] }, "form", { oneOf: false, overtaken: false, matters: material });
+      if (result.formation.outcome === "completed" && !result.recording_error) saveTask(ports.ledger, "tidy", caller.actor_id, id, { fingerprint: String(last.occurred_at_ms) }, new Date(nowMs()).toISOString());
+      return result;
+    },
   };
 }
 
@@ -374,7 +404,7 @@ export interface PreparedMemoryExtraction {
 }
 
 /** The day something was said, with its weekday: what "by Thursday" is counted from. */
-const saidOn = (at: number): string => `${formatLocalDate(new Date(at))} ${WEEKDAYS[new Date(at).getDay()]}`;
+export const saidOn = (at: number): string => `${formatLocalDate(new Date(at))} ${WEEKDAYS[new Date(at).getDay()]}`;
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /**

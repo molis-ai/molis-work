@@ -5,7 +5,7 @@ const NS1 = () => L("夜场提醒", "Night show alert");
 
 /* 一个插件能做的事 */
 A.plm = v => { F().plm = v; A.pop("at|plm"); };
-POPS.plm = () => { const k = F().plm || "night", own = k === "night", n = own ? NS1() : PK()[k][1]; return { at: "#plm-" + k, w: 262, right: 1, h: `${gh(n)}${rw({ i: "brush", n: own ? L("改一改", "Change it") : L("参考它做一个", "Make one like it"), a: own ? "rmedit" : "rmlike", v: "", r: own ? "" : L("只读它的做法", "reads its code only") })}${rw({ i: "up", n: L("导出它的数据", "Export its data"), a: "plexp", v: n })}<hr>${rw({ i: "x", n: L("去掉，数据留着", "Remove, keep the data"), a: "toast", v: L(`去掉了「${n}」，装回来数据还在`, `${n} removed. Its data is waiting if you add it back`) })}` }; };
+POPS.plm = () => { const k = F().plm || "night", own = k === "night", n = own ? NS1() : PK()[k][1]; return { at: "#plm-" + k, w: 262, right: 1, h: `${gh(n)}${rw({ i: "brush", n: own ? L("改一改", "Change it") : L("参考它做一个", "Make one like it"), a: own ? "toast" : "rmlike", v: own ? L("怎么改看 114-4 那一组", "See 114-4 for how changing works") : k, r: own ? "" : L("只读它的做法", "reads its code only") })}${rw({ i: "up", n: L("导出它的数据", "Export its data"), a: "plexp", v: n })}<hr>${rw({ i: "x", n: L("去掉，数据留着", "Remove, keep the data"), a: "toast", v: L(`去掉了「${n}」，装回来数据还在`, `${n} removed. Its data is waiting if you add it back`) })}` }; };
 A.plexp = v => { S.pop = null; S.shelf++; pops(); toast(L(`「${v}」的数据导出好了，在置物架`, `${v} data exported to the Shelf`)); };
 
 /* ---- 搭场景 ---- */

@@ -38,18 +38,17 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await frame.waitFor("document.querySelector('.wi-first')?.checkVisibility()");
     assert.deepEqual((await view()).rhythms, [], "nothing is on before the person says so");
 
-    // The words of the sentence open their choices, by key as well, and give the focus back.
-    const time = "menu:+:time";
-    await frame.evaluate(`document.querySelector('[data-wb-focus="${time}"]').focus()`);
-    await key("Enter", "Enter", "\r");
-    await frame.waitFor("document.querySelector('.wi-menu [role^=menuitem]:focus')");
-    await key("ArrowDown"); await key("Enter", "Enter", "\r");
-    await frame.waitFor("document.querySelector('.wi-headline').innerText.includes('12:00')");
-    assert.equal(await held(), time);
+    // The words of the sentence open their choices and take the focus back; a press in the frame first, so that the keys reach it.
+    const time = "menu:+:time", chosen = "document.querySelector('.wi-menu [aria-checked=true]:focus')";
     await frame.click(`[data-wb-focus="${time}"]`);
-    await frame.waitFor("document.querySelector('.wi-menu')");
+    await frame.waitFor(chosen);
     await key("Escape");
     await frame.waitFor("!document.querySelector('.wi-menu')");
+    assert.equal(await held(), time);
+    await key("Enter", "Enter", "\r");
+    await frame.waitFor(chosen);
+    await key("ArrowDown"); await key("Enter", "Enter", "\r");
+    await frame.waitFor("document.querySelector('.wi-headline').innerText.includes('12:00')");
     assert.equal(await held(), time);
 
     // One to see what it is like: said at once, can be stopped while it starts, and leaves its rhythm off.

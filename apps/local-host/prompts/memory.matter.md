@@ -34,3 +34,5 @@ In English only to show the shape.
 messages: s0 (round 1) "The basil on the sill hangs its leaves every noon", s1 (round 2) "Watered it twice a day, no difference", s2 (round 2) "Write a line for Ana's card", s3 (round 3) "I've put it behind the curtain", s4 (round 4) "A week now and it stands up straight"
 → one account, paragraphs: "Basil on the window sill hung its leaves every noon. Watering it twice a day made no difference." with quotes from s0 and s1; "Behind the curtain it has stood up straight for a week." with quotes from s3 and s4. ended: s4. s2 belongs to nothing.
 Without s4 there is no account: nobody said whether the curtain helped.
+
+Write every paragraph in the same language as its quotes: Chinese messages give a Chinese account.

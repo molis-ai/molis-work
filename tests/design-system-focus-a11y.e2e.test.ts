@@ -106,7 +106,8 @@ async function openSurface(surface: SurfaceCase): Promise<ChromePage> {
       <span id="probe-ring" class="probe-ring"></span>
       <span id="probe-highlight" class="probe-highlight"></span>
       <button type="button" id="start-btn">Start</button>
-      ${renderButton({ label: "Go", size: "md", attrs: { id: "medium-action" } })}
+      <!-- A standalone action in a row, not a grid item stretched by the settings page. -->
+      <div>${renderButton({ label: "Go", size: "md", attrs: { id: "medium-action" } })}</div>
       <input id="valid-input" class="mw-input" type="text" value="ok">
       <input id="invalid-input" class="mw-input" type="text" aria-invalid="true" value="bad">
       <textarea id="valid-textarea" class="mw-textarea">ok</textarea>
@@ -178,7 +179,7 @@ for (const surface of SURFACES) {
       if (touch) assert.ok(Math.min(width, height) >= 44, `target is ${width}×${height}`);
       else {
         assert.equal(height, 28);
-        assert.ok(width < 44, "the short label needs extra hit area on a touch screen");
+        assert.ok(width < 44, `the short label starts below the touch floor, measured ${width}×${height}`);
       }
     }
   });

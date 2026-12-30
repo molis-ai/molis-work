@@ -56,7 +56,7 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
       </fieldset>
       ${decisions}
       <label class="check-row" data-concern-new><input type="checkbox" name="blocks_closure" checked><span>${uiText("goals.event-forms-agreement.blocks-completion")}</span></label></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-agreement.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-agreement.save-issue")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-agreement.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-agreement.save-issue")}</button></footer></div>
     </form>`;
   }
 
@@ -69,7 +69,7 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
       <input type="hidden" name="expected_config_version" value="${state.config.version}">
       <input type="hidden" name="expected_agreement_version" value="${state.agreement.version}">
       <p class="form-note">${uiText("goals.event-forms-agreement.if-agreement-has-changed-stops-so-can-compare")}</p></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-agreement.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-agreement.submit-close-out")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-agreement.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-agreement.submit-close-out")}</button></footer></div>
     </form>`;
   }
 
@@ -81,7 +81,7 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
       <input type="hidden" name="expected_config_version" value="${state.config.version}">
       <input type="hidden" name="expected_agreement_version" value="${state.agreement.version}">
       <p class="form-note">${uiText("goals.event-forms-agreement.checks-both-agreement-version-configuration-version-changing-exi")}</p></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-agreement.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-agreement.save-agreement")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-agreement.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-agreement.save-agreement")}</button></footer></div>
     </form>`;
   }
 
@@ -131,10 +131,11 @@ export function createDecisionForm(primitives: GoalsDocumentUiPrimitives) {
       ${options}
       ${pending?.proposed_change ? renderProposedChange(pending, state) : ""}
       ${expired ? `<p class="form-note">${uiText("goals.event-forms-decision.result-requirement-request-was-based-has-changed-so")}</p>` : ""}
-      ${effects}
+      ${pending && !agreementChange && !pendingAction
+        ? `<details class="goal-decision-scope"><summary>${uiText("goals.reading.effects")}</summary>${effects}</details>` : effects}
       ${pending ? `<label><span>${uiText("goals.event-forms-decision.conclusion")}</span><textarea name="conclusion" rows="2" required></textarea></label>` : ""}
       <p class="form-note">${uiText("goals.event-forms-decision.effect-scope-come-choices-here-approval-not-inferred")}</p></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-decision.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-decision.record-decision")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-decision.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-decision.record-decision")}</button></footer></div>
     </form>`;
   }
 
@@ -195,7 +196,7 @@ export function createRecordForms(primitives: GoalsDocumentUiPrimitives, shared:
       <p class="form-note">${uiText("goals.event-forms-record.report-checks-on-platform")}</p>
 
       <p class="event-form-help">${uiText("goals.event-forms-record.failure-what-just-entered-kept-so-can-retry")}</p></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-record.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-record.save-record")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-record.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-record.save-record")}</button></footer></div>
     </form>`;
   }
 
@@ -222,7 +223,7 @@ export function createRecordForms(primitives: GoalsDocumentUiPrimitives, shared:
       <label><span>${uiText("goals.event-forms-record.next-step-optional")}</span><input name="next_step"></label>
       <label><span>${uiText("goals.event-forms-record.who-will-do-optional")}</span><input name="next_actor"></label>
       <input type="hidden" name="based_on_cursor" value="${state.goal_event_cursor}"></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-record.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-record.save-progress")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-record.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-record.save-progress")}</button></footer></div>
     </form>`;
   }
 
@@ -233,7 +234,7 @@ export function createRecordForms(primitives: GoalsDocumentUiPrimitives, shared:
       <header class="event-form-heading"><h2>${completed ? uiText("goals.event-forms-record.continue-goal") : uiText("goals.event-forms-record.continue-cancelled-goal")}</h2>
       <p class="form-lead">${completed ? uiText("goals.event-forms-record.original-completion-facts-sources-stay-after-explicit-continue") : uiText("goals.event-forms-record.ordinary-records-will-not-restore-automatically")}</p></header>
       <div class="event-form-body"><label><span>${uiText("goals.event-forms-record.reason")}</span><textarea name="reason" rows="3"></textarea></label></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-record.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-record.resume-explicitly")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-record.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-record.resume-explicitly")}</button></footer></div>
     </form>`;
   }
 
@@ -245,7 +246,7 @@ export function createRecordForms(primitives: GoalsDocumentUiPrimitives, shared:
       <label for="event-note">${uiText("goals.event-forms-record.note-2")}</label>
       <textarea id="event-note" name="note" rows="3" required placeholder="${uiText("goals.event-forms-record.add-fact-idea-what-want-change")}"></textarea>
       <p class="event-form-help">${uiText("goals.event-forms-record.saves-timeline-does-not-send-message-ai-change")}</p></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-record.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-record.save-record")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-record.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-record.save-record")}</button></footer></div>
     </form>`;
   }
 
@@ -289,7 +290,7 @@ export function createTypeForms(primitives: GoalsDocumentUiPrimitives, shared: E
       <button type="button" class="mw-btn mw-btn--secondary" data-add-type-field>${uiText("goals.event-forms-type.add-field")}</button>
 
       <p class="event-form-help">${uiText("goals.event-forms-type.keep-least-one-field")}</p></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-type.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-type.register-current-goal")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-type.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-type.register-current-goal")}</button></footer></div>
     </form>`;
   }
 
@@ -304,7 +305,7 @@ export function createTypeForms(primitives: GoalsDocumentUiPrimitives, shared: E
       <label><span>${uiText("goals.event-forms-type.purpose")}</span><textarea name="purpose" rows="2" required>${escapeHtml(type.purpose)}</textarea></label>
       <div data-type-fields>${type.fields.map((field) => renderFieldRow(field)).join("")}</div>
       <button type="button" class="mw-btn mw-btn--secondary" data-add-type-field>${uiText("goals.event-forms-type.add-field")}</button></div>
-      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-type.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--lg" type="submit">${uiText("goals.event-forms-type.save-new-revision")}</button></footer></div>
+      <div class="event-form-bottom"><p class="event-form-status" data-form-status role="status" hidden></p><footer class="event-form-actions mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-event-back>${uiText("goals.event-forms-type.cancel")}</button><button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("goals.event-forms-type.save-new-revision")}</button></footer></div>
     </form>`).join("");
   }
 

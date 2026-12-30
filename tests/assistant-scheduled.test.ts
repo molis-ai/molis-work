@@ -17,6 +17,8 @@ function bench() {
   const store = new AssistantStore(new DatabaseSync(":memory:")), started: string[] = [];
   const world = { state: "running" as AssistantWorkState, parts: null as "running" | "waiting" | null, rounds: new Map<string, { phase: string; turns: unknown[] }>() };
   const works = createScheduledWorks({ reviews: async () => { throw new Error("nobody is asked"); }, letAhead: async () => { throw new Error("nobody is asked"); }, partsAsk: async () => false, actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
+    // Skills, a report and a stop are asked for in tests/security-invariants-scheduled-hand-in.test.ts.
+    skills: async () => [], stop: async () => {}, stillReads: () => true, reportTo: () => { throw new Error("No report is asked for here"); },
     round: async (_work, runId) => { const round = world.rounds.get(runId); if (!round) throw new Error("unreadable"); return round as never; },
     start: async (work, text, _materials, _context, intent, caller) => {
       await caller.beforeStart();

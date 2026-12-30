@@ -1,6 +1,6 @@
 import { ActionError, bindActionHandler, searchText, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
+import { assistantScheduledActions, type AssistantScheduledAnswer } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { MAINLINE_PROVIDER_ID, automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { bindSearchEntriesHandler, collectPagesSync, modelAvailabilityOf, pageCaller, pageInOrder, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, recurrenceTimingText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -20,6 +20,7 @@ export function whenText(timing: ScheduleTiming): string {
 }
 
 const RECENT = 20;
+const NOTHING_SAID: AssistantScheduledAnswer = { works: [], arranged: [] };
 
 export function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; modelReady(): boolean }): ActionHandlerBinding[] {
   const { projectId } = runtime;
@@ -40,7 +41,9 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     }
     const opened = [...kept.values()].flat().filter(run => run.state === "opened").map(run => run.work_id!);
     // How each conversation went, and whom the person chose for the changes, are the Assistant's to say.
-    const said = tasks.length ? await runtime.assistant(assistantScheduledActions.read, { work_ids: [...new Set(opened)], lines: tasks.map(task => task.task_id), ...(options.reply ? { with_reply: true } : {}) }, authorityOf(caller)) : { works: [], arranged: [] };
+    const said = tasks.length ? await runtime.assistant(assistantScheduledActions.read, { work_ids: [...new Set(opened)], lines: tasks.map(task => task.task_id), ...(options.reply ? { with_reply: true } : {}) }, authorityOf(caller))
+      // Where the Host runs no Assistant nobody can have chosen anyone, and a task without a run is written and read all the same. How a run went is still to be asked.
+      .catch((error: unknown) => { if (opened.length || !(error instanceof ActionError) || error.code !== "actions.dependency_missing") throw error; return NOTHING_SAID; }) : NOTHING_SAID;
     const works = new Map(said.works.map(work => [work.work_id, work] as const)), hands = new Map(said.arranged.map(one => [one.line, one.hand_to] as const));
     const runView = (run: ScheduleRun): ScheduleRunView => {
       const work = run.work_id === null ? undefined : works.get(run.work_id);

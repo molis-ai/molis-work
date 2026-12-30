@@ -57,7 +57,7 @@ const who = (n, big) => `<span class="who w${n} ${big ? "big" : ""}" title="${WH
 const base = id => id.split(":")[0], reg = id => REG[id] || REG[base(id)];
 /* 主区里的页，左边默认是目录；设置、记忆、演示的页、改动的文件这几种，左边是它们自己的清单 */
 const meta = id => { const m = reg(id).meta, r = { place: "c", i: "doc", ...(typeof m === "function" ? m(id) : m) }; if (r.place === "c" && !r.list && !r.bare && !/^(try|trycode|web|term)\b/.test(id)) r.list = "dir"; return r; };
-const INNER = l => !!l && !["dir", "pages", "tables", "feed", "coding", "flows", "refs"].includes(l), firstPane = () => (S.p.length > 1 && kind() !== "phone" ? 0 : S.fp);
+const INNER = l => !!l && !["dir", "pages", "tables", "feed", "coding", "flows", "briefs", "refs"].includes(l), firstPane = () => (S.p.length > 1 && kind() !== "phone" ? 0 : S.fp);
 const W = () => $(".app").clientWidth, kind = () => (W() < 640 ? "phone" : W() < 1120 ? "mid" : "full");
 const cur = (i = S.fp) => S.p[i]?.cur, talky = id => id === "chat" || id === "term", scope = () => (talky(cur()) ? S.last : cur()), showing = id => S.p.some(p => p.cur === id);
 let CX = { place: "c", p: 0 };

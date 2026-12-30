@@ -6,6 +6,8 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantScheduledHand } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
+import { reportOnlyAuthority } from "@molis-ai/molis-work-service-assistant";
+import { createScheduledWorks } from "../horizontal/assistant/dist/assistant-scheduled.js";
 import { ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { bench, HAND, PROJECT, until, type Call } from "./fixtures/assistant-bench.js";
@@ -35,7 +37,7 @@ test("S-agent-handover with nobody there a time hands the change to the plugin t
   assert.match(back[0]!, /蓝色好了/u);
   assert.deepEqual([b.taker.started.length, b.taker.opened.map(({ place }) => [place.role_id, place.workspace_id]), view.reviews, b.queue.list(PROJECT.project_id, "pending").length], [1, [["maker", "main"]], [], 0]);
   assert.deepEqual(await rolesOf(b, id), ["assistant-scheduled", "assistant-scheduled"], "the round the Host goes on with only reads as well");
-  assert.deepEqual((await b.service.scheduled.read([id], PROJECT.project_id, true, KEEPER, [LINE])), { works: [{ work_id: id, state: "succeeded", reply: "按钮已经是蓝色。" }], arranged: [{ line: LINE, hand_to: { plugin_id: TAKER } }] });
+  assert.deepEqual((await b.service.scheduled.read([id], PROJECT.project_id, KEEPER, { reply: true, lines: [LINE] })), { works: [{ work_id: id, state: "succeeded", reply: "按钮已经是蓝色。" }], arranged: [{ line: LINE, hand_to: { plugin_id: TAKER } }] });
   // From here on it is the person's conversation, with all one of theirs has.
   await b.say("再说说", id);
   await b.ended(id, 3);
@@ -77,7 +79,7 @@ test("S-agent-handover what a time hands out waits for what the time before it d
   await until(question, "the question");
   const second = await come(b, "two");
   await until(async () => (await b.part(second))?.state === "queued", "the second in line");
-  const states = async () => (await b.service.scheduled.read([first, second], PROJECT.project_id, false, KEEPER)).works.map(one => one.state);
+  const states = async () => (await b.service.scheduled.read([first, second], PROJECT.project_id, KEEPER)).works.map(one => one.state);
   assert.deepEqual([b.taker.started.length, await states()], [1, ["waiting", "running"]], "the schedule says which one waits for the person");
   await b.service.outcomes.answer(work_id, { run_id: (await b.read(work_id)).rounds.at(-1)!.run_id, pending_id: (await question())!.pending_id, text: "深一点的" }, { project_ref: PROJECT });
   await b.ended(second, 2);
@@ -99,7 +101,7 @@ test("S-agent-handover C-11 only the person or their Assistant chooses who makes
   assert.equal(await handed("folders"), undefined, "which of several folders was never said");
   // Taking the choice back needs nobody.
   await choose(b, null, { by: null });
-  assert.deepEqual((await b.service.scheduled.read([], PROJECT.project_id, false, KEEPER, [LINE])).arranged, []);
+  assert.deepEqual((await b.service.scheduled.read([], PROJECT.project_id, KEEPER, { lines: [LINE] })).arranged, []);
 });
 
 test("S-agent-handover the card stands on the page of the plugin that keeps the times, offers the lasting yes alone, and gives the Assistant's own permission", { timeout: 60_000 }, async t => {
@@ -151,4 +153,24 @@ test("S-agent-handover C-11 the Host tells from the running call who chooses who
     "a workflow": await choose({ audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } }),
   }, { "the person on the page": may, "their Assistant": may, "the Assistant in no conversation": mayNot, "their Assistant in a conversation another plugin opened": mayNot, "another plugin's Agent": mayNot, "a page of another plugin": mayNot, "an outside tool": mayNot, "a workflow": mayNot });
   assert.deepEqual((await f.client.invoke(f.person, scheduleActions.list, {})).items, [], "nothing is kept as a task that only looks when more was asked for");
+});
+
+test("S-agent-handover a time whose round hands its result in to its keeper hands nothing on, though the person chose and lets it", { timeout: 60_000 }, async t => {
+  const b = await once(t, { assistant: [], maker: [] }), started: unknown[] = [];
+  await choose(b); await letIt(b);
+  const works = createScheduledWorks({ actorId: "web-user", store: b.store, takers: b.takers, reviews: async () => b.queue, partsAsk: async () => false, projectTitle: async () => "项目", state: async () => "running", goesOnFromParts: async () => null, skills: async () => [], stop: async () => {},
+    letAhead: async () => { throw new Error("nobody is asked"); }, round: async () => { throw new Error("nothing is read"); }, stillReads: () => true, reportTo: () => ({ bind: async () => { throw new Error("no round runs"); }, reads_by: { permissions: [], ticks: [] }, takenBack: () => false }),
+    start: async (work, _text, _materials, _context, intent, caller) => {
+      await caller.beforeStart(); intent.handed?.();
+      started.push([work.scheduled_to?.plugin_id, work.hands_in !== undefined, intent.report !== undefined, intent.not_handed]);
+      b.store.addRound(work.work_id, { run_id: `run-${started.length}`, text: "", materials: [], context: null, started_at: "2026-12-14T01:00:00.000Z" } as never);
+      return { work, run_id: `run-${started.length}` } as never;
+    } } as Parameters<typeof createScheduledWorks>[0]);
+  const run = (request_id: string, more: object = {}) => works.run({ request_id, title: "每晚检查", text: WORDS, line: LINE, ...more }, PROJECT as never, call(), () => undefined);
+  await run("hands-on"); await run("hands-in", { report: { action: "keeper.take" } });
+  assert.deepEqual(started, [[TAKER, false, false, undefined], [undefined, true, true, undefined]]);
+  // Were both given to one round all the same, it would have the hand-in alone.
+  const given = reportOnlyAuthority({ actions: async () => ({ discover: async () => [], discoverOne: async () => undefined, delegate: { chosen: () => ({ chose: true }) } }) } as never, { report: (async () => ({})) as never, chosen: { plugin_id: TAKER, line: LINE } });
+  const client = await given.actions!("prologue" as never, { session: { session_id: "s" } } as never);
+  assert.deepEqual([client.delegate, typeof client.bindRoundReport], [undefined, "function"]);
 });

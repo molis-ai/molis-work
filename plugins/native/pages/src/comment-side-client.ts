@@ -58,10 +58,11 @@ interface CommentState {
   beforeScope: number;
 }
 
-function linkButton(label: string, fn: () => void): HTMLButtonElement {
+function linkButton(label: string, fn: () => void, glyph?: Parameters<typeof icon>[0]): HTMLButtonElement {
   const node = make("button", "mw-btn mw-btn--link");
   node.type = "button";
-  node.textContent = label;
+  if (glyph) node.innerHTML = icon(glyph);
+  node.append(label);
   node.addEventListener("click", fn);
   return node;
 }
@@ -157,9 +158,7 @@ function createCommentView(
         : message.author === "annotation" ? "pages.comments.annotation" : "pages.comments.me");
       time.textContent = uiText.text("common.generated.formatted", { value: dateArg(message.created_at, "time") });
       time.dateTime = message.created_at;
-      const reply = linkButton(uiText.text("pages.comments.reply"), () => actions.changeReply(message.message_id));
-      reply.insertAdjacentHTML("afterbegin", icon("undo"));
-      head.append(name, time, reply);
+      head.append(name, time, linkButton(uiText.text("pages.comments.reply"), () => actions.changeReply(message.message_id), "undo"));
       article.append(head);
       const original = message.reply_to && originals.get(message.reply_to);
       if (original) {

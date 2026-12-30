@@ -129,14 +129,15 @@ export function memorySourceIdentity(source: AssistantMemorySourceRef): string {
   return JSON.stringify(source.original ? ["original", source.original.session_id, source.original.input_id, source.original.version] : ["input", source.input_id, source.version]);
 }
 
-/** Only Runtime-owned originals and non-withdrawn personal supplements qualify, never an App display row or a prepared task. */
+/** Only Runtime-owned originals and the personal supplements the model was given qualify, never an App display row or a prepared task. */
 export function typedMemorySources(views: readonly AgentRunView[]): AssistantMemorySource[] {
   const seen = new Set<string>(), sources: AssistantMemorySource[] = [];
   for (const view of views) {
     const original = view.original_input;
     const eligible: AssistantMemorySource[] = [
-      ...(original?.written_by === "person" ? [{ run_id: view.ref.run_id, input_id: null, version: "1" as const, original: original.ref, text: original.text }] : []),
-      ...view.turns.filter(turn => turn.steer && personalInputText(turn.text, turn.steer) !== undefined && turn.steer.state !== "withdrawn")
+      // The words a round goes on from are the earlier round's: learned with that one, or not at all where it never completed.
+      ...(original?.written_by === "person" && !view.frozen.continued_from ? [{ run_id: view.ref.run_id, input_id: null, version: "1" as const, original: original.ref, text: original.text }] : []),
+      ...view.turns.filter(turn => turn.steer && ["applied", "read"].includes(turn.steer.state) && personalInputText(turn.text, turn.steer) !== undefined)
         .map(turn => ({ run_id: view.ref.run_id, input_id: turn.steer!.id, version: "1" as const, text: personalInputText(turn.text, turn.steer!)! })),
     ];
     for (const source of eligible) {
@@ -147,8 +148,13 @@ export function typedMemorySources(views: readonly AgentRunView[]): AssistantMem
   return sources;
 }
 
-export function memoryLearningSources(views: readonly AgentRunView[]): { said: string[]; sources: AssistantMemorySourceRef[] } {
-  const sources = typedMemorySources(views.filter(view => view.phase === "completed")).slice(-6);
+/** How many messages of earlier rounds go beside a round's own, to say what it is about. */
+const EARLIER_MESSAGES = 5;
+
+/** All the person said in this round, however much, after the last of what they said before it; nothing for a round they said nothing in. */
+export function memoryLearningSources(views: readonly AgentRunView[], runId: string): { said: string[]; sources: AssistantMemorySourceRef[] } {
+  const typed = typedMemorySources(views.filter(view => view.phase === "completed")), own = typed.filter(source => source.run_id === runId);
+  const sources = own.length ? [...typed.slice(0, typed.indexOf(own[0]!)).slice(-EARLIER_MESSAGES), ...own] : [];
   return { said: sources.map(source => source.text), sources: sources.map(({ text: _text, ...ref }) => ref) };
 }
 

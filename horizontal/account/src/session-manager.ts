@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import type {
   AccountCallControl,
   AccountCredentialReference,
@@ -96,7 +97,6 @@ const readOnlyControl = <T extends AccountCallControl>(control: T): Omit<T, "bef
 };
 const errorCode = (error: unknown) => (isRecord(error) ? error.code : undefined);
 const isOffline = (error: unknown) => ["account.unavailable", "account.timeout"].includes(String(errorCode(error)));
-const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const signOutKey = (ending: EndingLogin | undefined) =>
   !ending
     ? "workbench.account.error.sign-out-first"
@@ -482,7 +482,7 @@ async function runLogout(
   }
   checkAccountControl(control);
   const saved = ctx.state.load();
-  const keyDigest = digest(idempotencyKey);
+  const keyDigest = sha256Hex(idempotencyKey);
   if (
     !ctx.ending &&
     saved.state === "EMPTY" &&

@@ -17321,7 +17321,13 @@
     "workbench.matters.link-goes-other": "Not changed yet: “{thing}”",
     "workbench.matters.rel-goes-along": "“{theirs}” changed, and “{mine}” usually changes with it",
     "workbench.matters.rel-goes-other": "“{theirs}” hasn’t changed yet, and usually changes with “{mine}” (in “{name}”)",
-    "workbench.matters.habit-counted": "Of the last {of} times “{first}” changed, “{then}” changed within 30 minutes {n} times",
+    "workbench.matters.habit-counted": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "Of the last {of} changes to “{first}”, {n} was followed by a change to “{then}” within 30 minutes",
+        "other": "Of the last {of} changes to “{first}”, {n} were followed by a change to “{then}” within 30 minutes"
+      }
+    },
     "workbench.matters.habit-not": "{day}, not within 30 minutes",
     "workbench.matters.habit-not-yet": "Not changed this time",
     "workbench.matters.habit-check": "Check whether “{thing}” needs a change this time.",

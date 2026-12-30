@@ -39,6 +39,11 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
     assert.equal(read("git.commit.staged", { count: 2 }), "Commit 2 files");
     assert.equal(read("workbench.import.remaining-files", { count: 1 }), "1 file remains. Select Import to continue.");
     assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
+    const history = { first: "Guide", then: "Form", of: 5 };
+    assert.equal(read("workbench.matters.habit-counted", { ...history, n: 1 }),
+      "Of the last 5 changes to “Guide”, 1 was followed by a change to “Form” within 30 minutes");
+    assert.equal(read("workbench.matters.habit-counted", { ...history, n: 4 }),
+      "Of the last 5 changes to “Guide”, 4 were followed by a change to “Form” within 30 minutes");
     for (const count of [0, 1, 2]) {
       assert.equal(read("inbox.client.resume-materials", { count }), count === 1
         ? "Continue editing the draft with 1 source" : `Continue editing the draft with ${count} sources`);

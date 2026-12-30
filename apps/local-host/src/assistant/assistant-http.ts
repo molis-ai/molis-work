@@ -27,9 +27,9 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AGENT_REVIEW_REMEMBER, agentSubagentCommandSchema, type AgentReviewRequest, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_REVIEW_REMEMBER, agentSubagentCommandSchema, type AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantPageCardInput, type AssistantSendInput, assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, subtaskOfSegment, type AssistantControl, type AssistantSubtaskCommand, type AssistantSubtaskRef, type AssistantSubtaskReview, type AssistantPageCardInput, type AssistantSendInput, assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homeBinding, hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -446,13 +446,21 @@ const ofWork = { type: "object", properties: { work_id: pageId, body }, required
 
 const ofItem = { type: "object", properties: { work_id: pageId, item: pageId, body }, required: ["work_id", "item", "body"] } as const;
 
-const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run_id: pageId, child_id: pageId, body: agentSubagentCommandSchema }, required: ["work_id", "parent_run_id", "child_id", "body"] } as const;
+const ofSubtask = { type: "object", properties: { work_id: pageId, task: pageId, body }, required: ["work_id", "task", "body"] } as const;
 
-const ofSdkReview = { ...ofSdkSubtask, properties: { ...ofSdkSubtask.properties, item: pageId, body }, required: [...ofSdkSubtask.required, "item"] } as const;
+const seenSubtask = { part: body } as const;
 
-const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: {
-  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: AGENT_REVIEW_REMEMBER }, folder: { type: "string", minLength: 1, maxLength: 200 }, subtask: body,
-}, required: ["decision", "version"] } } } as const;
+const ofSubtaskCommand = { ...ofSubtask, properties: { ...ofSubtask.properties, body: { type: "object", required: ["command"], additionalProperties: false, properties: { ...seenSubtask, draft_revision: { type: "integer", minimum: 0 },
+  command: { anyOf: [...agentSubagentCommandSchema.anyOf, { type: "object", required: ["kind", "request_id", "child_run"], additionalProperties: false,
+    properties: { kind: { const: "take-back" }, request_id: pageId, child_run: body } }] } } } } } as const;
+
+const ofSubtaskRequest = { ...ofSubtask, properties: { ...ofSubtask.properties, request_id: pageId }, required: [...ofSubtask.required, "request_id"] } as const;
+
+const reviewDecision = { decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: AGENT_REVIEW_REMEMBER }, folder: { type: "string", minLength: 1, maxLength: 200 } } as const;
+
+const ofSubtaskReview = { ...ofSubtask, properties: { ...ofSubtask.properties, item: pageId, body: { type: "object", properties: { ...reviewDecision, ...seenSubtask, child_run: body }, required: ["decision", "version", "child_run"] } }, required: [...ofSubtask.required, "item"] } as const;
+
+const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: reviewDecision, required: ["decision", "version"] } } } as const;
 
 const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
 
@@ -471,6 +479,13 @@ const panel = <const S extends ActionSchema, Output>(name: string, effect: Effec
 
 const of = (entry: AssistantPageEntry) => assistantServiceFor(entry.ports);
 
+/** The sub-task a path names, of either kind. */
+function subtaskNamed({ work_id, task }: { readonly work_id: string; readonly task: string }): AssistantSubtaskRef {
+  const ref = subtaskOfSegment(work_id, task);
+  if (!ref) throw assistantErrors.not_found("No such sub-task", { key: "common.error.not-found" });
+  return ref;
+}
+
 const folderAccess = (entry: AssistantPageEntry) => entry.page ? {} : {
   holdFolder: (project: string, id: string) => holdRoundFolder((partition, selected) => entry.ports.localHost.assistantFolders(partition, selected), project, id),
 };
@@ -481,12 +496,12 @@ export const assistantPanelActions = {
     checkSendRequest(body);
     const control = assistantPermissionCaller(caller, entry.page);
     const session_handoff = body.session_handoff === undefined ? undefined : await handedOver(entry, body, caller);
-    // Only the person's own words in the workbench read their terminal: not a page's, a re-ask's or a sub-task's.
-    const { service, terminals } = of(entry), terminal_reading = !entry.page && !body.written_by && body.reask === undefined && body.subtask === undefined && typeof body.work_id === "string"
+    // Only the person's own words in the workbench read their terminal: not a page's or a re-ask's.
+    const { service, terminals } = of(entry), terminal_reading = !entry.page && !body.written_by && body.reask === undefined && typeof body.work_id === "string"
       ? await terminals.reading(body.work_id) : null;
     const typed = !body.written_by && body.reask === undefined && typeof body.text === "string" && typeof body.request_id === "string";
     if (body.browser_returned !== undefined && (body.browser_returned !== true || entry.page || body.written_by !== "page" ||
-      typeof body.work_id !== "string" || body.board_go_on !== undefined || body.reask !== undefined || body.subtask !== undefined || body.session_handoff !== undefined))
+      typeof body.work_id !== "string" || body.board_go_on !== undefined || body.reask !== undefined || body.session_handoff !== undefined))
       throw assistantErrors.invalid("Invalid browser handback", { key: "common.error.invalid" });
     return service.send(pageBody<AssistantSendInput>(body), { ...folderAccess(entry),
       ...(body.browser_returned ? { page_event: { source: "browser-returned" as const } } : {}), ...(session_handoff ? { session_handoff } : {}), ...(terminal_reading ? { terminal_reading } : {}), ...entry.language(), project_ref: await pagePartition(entry),
@@ -496,31 +511,32 @@ export const assistantPanelActions = {
         input_id: body.request_id as string, text: body.text as string, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID,
       } } : {}) }, undefined, () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
-  subtaskCommand: panel("works.subtask.command", "local_write", "Control one sub-task", ofSdkSubtask, async (entry, input, caller) => {
-    const command = input.body as AgentSubagentCommand;
-    const original = command.kind === "send" || command.kind === "continue" ? {
+  subtaskCommand: panel("works.subtask.command", "local_write", "Control one sub-task", ofSubtaskCommand, async (entry, input, caller) => {
+    const { service, store } = of(entry), ref = subtaskNamed(input), control = assistantPermissionCaller(caller, entry.page), sent = pageBody<AssistantSubtaskCommand>(input.body), { command } = sent;
+    const said = command.kind === "send" || command.kind === "continue" ? {
       input_id: command.request_id, text: command.text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID,
     } : undefined;
-    const { service: { sdkSubtasks: source }, store } = of(entry);
-    const control = assistantPermissionCaller(caller, entry.page);
+    // Captured before any await: a finished answer must not clear another window's later save.
     const draft = command.kind === "answer" ? questionDrafts(store).read(input.work_id)[command.pending_id] : undefined;
-    const result = await source.command(input.work_id, input.parent_run_id, input.child_id, command, {
-      original, ...control, beforeEffect: async () => { await control.beforeEffect(); },
-    });
+    const beforeEffect = async () => { await control.beforeEffect(); };
+    const result = await service.subtasks.command(ref, sent, { control: { ...control, beforeEffect }, stillCurrent: () => { caller.signal?.throwIfAborted(); return true; },
+      send: { ...folderAccess(entry), ...entry.language(), project_ref: await pagePartition(entry), beforeStart: beforeEffect, assertBeforeStart: control.assertCurrent, allowConnectionChoice: !entry.page,
+        ...(said ? { original_input: said, ...(!entry.page && isDirectLocalPerson(caller) ? { own_act: true as const } : {}) } : {}) } });
     if (command.kind === "answer" && result.state === "applied" && draft && matchesDraft(draft, command)) {
       await control.beforeEffect(); control.assertCurrent();
       questionDrafts(store).drop(input.work_id, command.pending_id, draft);
     }
     if (result.state !== "not-applied" || !result.problems || command.kind !== "answer") return result;
-    const asked = await source.read(input.work_id, input.parent_run_id, input.child_id).then(value => value.conversation.questions.find(question => question.pending_id === command.pending_id)?.questions).catch(() => undefined);
+    // A questionnaire answer the Runtime refused: each question's reason goes beside its own field.
+    const asked = await service.subtasks.read(ref).then(view => view.conversation.questions.find(question => question.pending_id === command.pending_id)?.questions).catch(() => undefined);
     return { ...result, details: { errors: questionErrors(result.problems, readText, asked) } };
   }, true),
-  subtaskReview: panel("works.subtask.review", "local_write", "Decide the original approval of one sub-task", ofSdkReview, async (entry, input, caller) => ({
-    receipt: await of(entry).service.sdkSubtasks.review(input.work_id, input.parent_run_id, input.child_id,
-      { ...pageBody<Omit<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSdkSubtaskReview, "review_id">>(input.body), review_id: input.item }, {
-        beforeEffect: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); }, assertCurrent: () => { assistantPermissionCaller(caller, entry.page).assertCurrent(); },
-      }),
-  })),
+  subtaskCheck: panel("works.subtask.check", "local_write", "Check what became of a request to a sub-task", ofSubtaskRequest, (entry, input, caller) =>
+    of(entry).service.subtasks.check(subtaskNamed(input), input.request_id, assistantPermissionCaller(caller, entry.page))),
+  subtaskReview: panel("works.subtask.review", "local_write", "Decide what a sub-task asks", ofSubtaskReview, async (entry, input, caller) => {
+    await of(entry).service.subtasks.review(subtaskNamed(input), { ...pageBody<Omit<AssistantSubtaskReview, "review_id">>(input.body), review_id: input.item }, { control: assistantPermissionCaller(caller, entry.page) });
+    return {};
+  }),
   cards: panel("cards", "local_write", "Place an action card a page prepared", ofPanel, async (entry, { body }, caller) => {
     checkPageScope(body.scope);
     const partition = await pagePartition(entry);
@@ -542,9 +558,7 @@ export const assistantPanelActions = {
   control: panel("works.control", "local_write", "Pause, resume, stop or withdraw", ofWork,
     async (entry, input, caller) => {
       const service = of(entry).service, control = assistantPermissionCaller(caller, entry.page);
-      if (input.body.kind === "check-stop" && typeof input.body.request_id === "string") {
-        return service.subtaskReports.checkStop(input.work_id, input.body.request_id, control);
-      }
+      checkNoSubtask(input.body);
       return service.control(input.work_id, pageBody<AssistantControl>(input.body), control);
     }),
   draft: panel("works.draft", "local_write", "Save the draft", ofWork,
@@ -558,8 +572,6 @@ export const assistantPanelActions = {
     }, false, true),
   rename: panel("works.rename", "local_write", "Rename a conversation", ofWork,
     async (entry, input) => ({ work: await of(entry).service.rename(input.work_id, String(input.body.title ?? "")) })),
-  takeBack: panel("works.take_back", "local_write", "Take back a delegated sub-task", ofWork,
-    (entry, input, caller) => of(entry).service.takeBack(input.work_id, pageBody<AssistantTakeBack>(input.body), assistantPermissionCaller(caller, entry.page))),
   undo: panel("works.undo", "local_write", "Undo a completed action", ofItem,
     async (entry, input, caller) => of(entry).service.outcomes.undo(input.work_id, input.item, cardDecision(entry, caller))),
   terminal: panel("works.terminal", "local_write", "Open or end the person's terminal, or set whether the Assistant may see it", ofWork, async (entry, input, caller) => {
@@ -599,19 +611,9 @@ export const assistantPanelActions = {
     const control = assistantPermissionCaller(caller, entry.page);
     const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision,
       ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}), ...(input.body.folder ? { folder: input.body.folder } : {}) };
-    const assertReview = () => {
-      control.assertCurrent();
-    };
-    return input.body.subtask === undefined ? of(entry).service.outcomes.decide(input.work_id, decision, { beforeEffect: async () => { await control.beforeEffect(); }, assertCurrent: assertReview })
-      : of(entry).service.workSubtasks.review(input.work_id, { ...decision, subtask: pageBody<Pick<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSubtaskReview, "subtask">>(input.body).subtask }, {
-        beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, assertReview,
-      });
+    return of(entry).service.outcomes.decide(input.work_id, decision, { beforeEffect: async () => { await control.beforeEffect(); }, assertCurrent: () => { control.assertCurrent(); } });
   }),
   answer: panel("works.answer", "local_write", "Answer a pending question", ofWork, (entry, input, caller) => answerQuestion(entry, input.work_id, input.body, assistantPermissionCaller(caller, entry.page)), true),
-  resumeAnswer: panel("works.resume_answer", "local_write", "Resume a sub-task whose answer was accepted", ofWork, (entry, input, caller) => of(entry).service.workSubtasks.resume(input.work_id,
-    pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSubtaskResumeAnswer>(input.body), {
-      ...entry.language(), beforeStart: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); }, assertBeforeStart: assistantPermissionCaller(caller, entry.page).assertCurrent,
-    })),
   questionDraft: panel("works.question_draft", "local_write", "Save the draft of an answer", ofWork, async (entry, { work_id, body }, caller) => {
     const { store, service } = of(entry);
     const control = assistantPermissionCaller(caller, entry.page);
@@ -692,12 +694,17 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   const work_id = parts[1];
   if (parts.length === 3 && parts[2] === "steps") return run(a.steps.definition, { work_id, change: body.change as InferActionInput<typeof AGENT_BOARD_CHANGE_SCHEMA> });
   if (parts.length === 3) {
-    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, "take-back": a.takeBack, "ask-each-step": a.askEachStep, "done-when": a.doneWhen, remembering: a.remembering, terminal: a.terminal,
-      results: a.results, handoff: a.handoff, "handoff-check": a.handoffCheck, recovery: a.recovery, archive: a.archive, answer: a.answer, "resume-answer": a.resumeAnswer, "question-draft": a.questionDraft }, parts[2]);
+    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, "ask-each-step": a.askEachStep, "done-when": a.doneWhen, remembering: a.remembering, terminal: a.terminal,
+      results: a.results, handoff: a.handoff, "handoff-check": a.handoffCheck, recovery: a.recovery, archive: a.archive, answer: a.answer, "question-draft": a.questionDraft }, parts[2]);
     return own && run(own.definition, { work_id, body });
   }
-  if (parts.length === 7 && parts[2] === "sdk-subtasks" && parts[5] === "reviews") return run(a.subtaskReview.definition, { work_id, parent_run_id: parts[3]!, child_id: parts[4]!, item: parts[6]!, body });
-  if (parts.length === 5 && parts[2] === "sdk-subtasks") return run(a.subtaskCommand.definition, { work_id, parent_run_id: parts[3]!, child_id: parts[4]!, body });
+  if (parts[2] === "subtasks" && parts.length >= 4) {
+    const named = { work_id, task: parts[3]!, body };
+    if (parts.length === 4) return run(a.subtaskCommand.definition, named as InferActionInput<typeof ofSubtaskCommand>);
+    if (parts.length === 6 && parts[4] === "requests") return run(a.subtaskCheck.definition, { ...named, request_id: parts[5]! });
+    if (parts.length === 6 && parts[4] === "reviews") return run(a.subtaskReview.definition, { ...named, item: parts[5]! } as InferActionInput<typeof ofSubtaskReview>);
+    return undefined;
+  }
   const item = parts[3]!;
   if (parts.length === 4) { const one = named<Panel<typeof ofItem>>({ undo: a.undo, reviews: a.review }, parts[2]); return one && run(one.definition, { work_id, item, body }); }
   if (parts.length === 5 && parts[2] === "cards") {
@@ -734,7 +741,7 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
   const { service, store } = assistantServiceFor(entry.ports);
   const answer = body.values === undefined ? {} : questionAnswer(body.values);
   if (!answer) throw assistantErrors.invalid("Answer required before submission", { key: "workbench.assistant.error.answer-required" });
-  if (body.workspace_id !== undefined && (body.subtask !== undefined || typeof body.workspace_id !== "string")) throw assistantErrors.scope("Invalid folder answer", { key: "common.error.forbidden" });
+  if (body.workspace_id !== undefined && typeof body.workspace_id !== "string") throw assistantErrors.scope("Invalid folder answer", { key: "common.error.forbidden" });
   const input = { ...(body.workspace_id !== undefined ? { workspace_id: body.workspace_id } : {}), run_id: String(body.run_id ?? ""), pending_id: String(body.pending_id ?? ""),
     ...(body.pending_revision !== undefined ? { pending_revision: Number(body.pending_revision) } : {}), ...(typeof body.text === "string" ? { text: body.text } : {}),
     ...(Array.isArray(body.answers) ? { answers: pageBody<Pick<Parameters<typeof service.outcomes.answer>[1], "answers">>(body).answers } : {}), ...answer };
@@ -743,12 +750,9 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
   const authority = { ...entry.language(), project_ref: await service.partitionOf(entry.ports.projectRef),
     beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent, ...folderAccess(entry), allowConnectionChoice: !entry.page };
   const submittedDraft = draft && matchesDraft(draft, input) ? draft : undefined;
-  const native = body.subtask === undefined && body.workspace_id === undefined && isSubagentRun(store, workId, input.run_id);
+  const native = body.workspace_id === undefined && isSubagentRun(store, workId, input.run_id);
   const view = await (native ? service.sdkSubtasks.answerFromChat(workId, input, { beforeEffect: authority.beforeStart, assertCurrent: control.assertCurrent })
-    .then(() => service.read(workId)) : body.subtask === undefined ? service.outcomes.answer(workId, input, authority) : service.workSubtasks.answer(workId, {
-    ...input, pending_revision: Number(body.pending_revision), request_id: String(body.request_id ?? ""),
-    subtask: pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSubtaskAnswer>(body).subtask,
-  }, authority)).catch(async (error: { code?: string; problems?: unknown }) => {
+    .then(() => service.read(workId)) : service.outcomes.answer(workId, input, authority)).catch(async (error: { code?: string; problems?: unknown }) => {
     // A questionnaire answer the Runtime refused: each question's reason goes beside its own field.
     if (error?.code !== "agent.answer_invalid") throw error;
     // Read back with the questions it answered, so each line can name the limit it crossed.
@@ -760,7 +764,7 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
     throw assistantErrors.invalid("Questionnaire answers failed validation", { key: "workbench.assistant.error.answer-invalid" }, Array.isArray(error.problems) ? { errors: questionErrors(error.problems, readText, asked) } : undefined);
   });
   await control.beforeEffect(); control.assertCurrent();
-  const answeredDraft = body.subtask === undefined && !native ? draft : submittedDraft;
+  const answeredDraft = native ? submittedDraft : draft;
   if (answeredDraft) questionDrafts(store).drop(workId, input.pending_id, answeredDraft);
   return view;
 }
@@ -808,11 +812,16 @@ async function handedOver(entry: AssistantPageEntry, body: Record<string, unknow
   return handedMaterials(brief, named.title, { handoff_id: named.handoff_id, request_id, ...(plugin_id ? { plugin_id } : {}) });
 }
 
+/** A sub-task is spoken to and controlled by its own way in (`works/:id/subtasks/:task`) alone, which checks the assignment the person had in front of them. */
+function checkNoSubtask(body: Readonly<Record<string, unknown>>): void {
+  if (body.subtask !== undefined) throw assistantErrors.invalid("A sub-task has its own way in", { key: "common.error.invalid" });
+}
+
 function checkSendRequest(body: Record<string, unknown>): void {
-        checkPageScope(body.scope);
+        checkPageScope(body.scope); checkNoSubtask(body);
         // A page marks the words it wrote itself ("page"); the marks of the Host's and the Assistant's own rounds are set in code and cannot be claimed from outside.
         if (body.written_by !== undefined && body.written_by !== "page") throw assistantErrors.invalid("Only page-authored input may declare written_by", { key: "common.error.invalid" });
-        if (body.board_go_on !== undefined && (body.board_go_on !== true || body.written_by !== "page" || typeof body.work_id !== "string" || body.reask !== undefined || body.subtask !== undefined))
+        if (body.board_go_on !== undefined && (body.board_go_on !== true || body.written_by !== "page" || typeof body.work_id !== "string" || body.reask !== undefined))
           throw assistantErrors.invalid("Going on from the board is a page-authored input of its own work", { key: "common.error.invalid" });
         if (body.auto_skills !== undefined && body.auto_skills !== false) throw assistantErrors.invalid("Only false is allowed for auto_skills", { key: "common.error.invalid" });
         // A correction names the input it corrects, in a work that has one; it is a supplement, never an answer. Only the id's

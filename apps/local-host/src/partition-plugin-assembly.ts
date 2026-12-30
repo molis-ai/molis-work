@@ -305,22 +305,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
           continue;
         }
         existing.handle ??= handle;
-        existing.leases += 1;
-        existing.lastUsed = this.now();
-        let released = false;
-        const held = existing;
-        return {
-          handle,
-          lease: {
-            scope: held.scope,
-            release: () => {
-              if (released) return;
-              released = true;
-              held.leases -= 1;
-              held.lastUsed = this.now();
-            },
-          },
-        };
+        return { handle, lease: this.takeLease(existing) };
       }
       const scope = partitionPluginScope(this.options.home, partitionId, pluginId, installId);
       const began = this.now();
@@ -343,21 +328,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       }
       if (this.running.get(key) !== created) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
       created.handle ??= handle;
-      created.leases += 1;
-      created.lastUsed = this.now();
-      let released = false;
-      return {
-        handle,
-        lease: {
-          scope: created.scope,
-          release: () => {
-            if (released) return;
-            released = true;
-            created.leases -= 1;
-            created.lastUsed = this.now();
-          },
-        },
-      };
+      return { handle, lease: this.takeLease(created) };
     }
   }
 
@@ -393,10 +364,13 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     // Stopped while it was starting (disabled, uninstalled, its partition gone): no lease on an instance that is no longer running.
     if (this.running.get(key) !== entry) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
     entry.handle ??= await entry.ready;
-    entry.leases += 1;
-    entry.lastUsed = this.now();
+    return this.takeLease(entry);
+  }
+
+  private takeLease(held: Running<Handle>): PartitionPluginLease {
+    held.leases += 1;
+    held.lastUsed = this.now();
     let released = false;
-    const held = entry;
     return { scope: held.scope, release: () => {
       if (released) return;
       released = true;

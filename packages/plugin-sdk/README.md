@@ -44,6 +44,8 @@ Inside your own frame, use `renderInteractionQuestion`, `renderInteractionOperat
 
 `renderSubtaskConversation` from `/ui` and `createSubtaskConversation(root, options)` from `/subtask-conversation` provide the unified sub-task float reads, parent-child navigation, named actions and unified input hookup. An unconfirmed command checks the persistent receipt along `source.check(target, requestId, signal)`; it does not guess success from cancellation or the current running state. When a sub-task opens in the conversation's own tab, pass `input: "bar"`: words are sent to it from the workbench's composer, and on leaving, the page mounts its own input again.
 
+`createAgentSubtaskSource(ports)` is the one source for a sub-task of any kind. What yours has beside the platform's own is added through its ports: `read` can answer a `note` (why it did not finish, what it waits for) and `actions` of yours; `own(view, action)` carries one of those out, kept as a request until its outcome is known; `draft(target)` hands over a draft you keep with the conversation instead of in the page.
+
 ### A conversation of the plugin's own, on its page
 
 `createAgentConversationSource({ host, drafts, labels, text })` from `/subtask-conversation` is a source for `createSubtaskConversation` that reads one of the plugin's own conversations. A target is its session id, as `agent.sessions.list` names it. Everything goes through the page's own client: nothing is written in the plugin for it, and it has no parent, so the way back is not drawn.

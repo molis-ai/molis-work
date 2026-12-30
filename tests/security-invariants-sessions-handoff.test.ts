@@ -179,13 +179,25 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
   const SAID = "SESSION_WORDS_7714", brought = (plugin_id?: string) => ({ session_handoff: [{ material_id: "session-one", kind: "text", title: "登录页的会话", text: SAID, explicit: true, source: { surface: "sessions", title: "登录页的会话" }, handed_over: { handoff_id: "h", request_id: "r", ...(plugin_id ? { plugin_id } : {}) } }] });
   await t.test("the one they chose", async t => {
     const asked: unknown[] = [], given: string[] = [];
-    const b = await bench(t, { assistant: [said => { assert.match(said, new RegExp(SAID, "u")); return HAND; }, () => "交出去了。", () => "都好了。"], maker: [said => { given.push(said); return "改好了。"; }] },
+    const b = await bench(t, { assistant: [said => { assert.match(said, new RegExp(SAID, "u")); return HAND; }, () => "另一段。", () => "交出去了。", () => "都好了。"], maker: [said => { given.push(said); return "改好了。"; }] },
       { handedSession: async (work_id, { material_id, handed_over }) => { asked.push([work_id, material_id, handed_over!.plugin_id]); return SAID; } });
     const id = await b.send("接着做", {}, brought(TAKER));
     const card = await b.card(id);
     assert.ok(card.some(([label, value]) => label === "你附上的" && value === "登录页的会话"), JSON.stringify(card));
     assert.doesNotMatch(JSON.stringify(card), new RegExp(SAID, "u"));
+    // The person can read it from the card before they answer, as it would go: from its owner, and no card holds it.
+    const { review_id } = (await b.read(id)).reviews[0]!, { document } = b.queue.get(review_id)!, at = document.kind === "tool-operation" && document.fields.find(field => field.reads)?.reads;
+    assert.ok(at);
+    assert.deepEqual(await b.service.outcomes.cardText(id, review_id, at), { text: SAID });
+    const before = asked.length, [run, key] = JSON.parse(at);
+    for (const other of ["", JSON.stringify([run, key, "another"])]) await assert.rejects(b.service.outcomes.cardText(id, review_id, other), { code: "assistant.stale" });
+    const elsewhere = await b.send("另一段对话");
+    await b.ended(elsewhere, 1);
+    await assert.rejects(b.service.outcomes.cardText(elsewhere, review_id, at), { code: "assistant.scope" });
+    assert.equal(asked.length, before, "the owner is not asked for what the card does not name");
+    assert.doesNotMatch(JSON.stringify(b.queue.get(review_id)), new RegExp(SAID, "u"));
     await b.allow(id);
+    await assert.rejects(b.service.outcomes.cardText(id, review_id, at), { code: "assistant.stale" }, "once it is answered there is nothing to look at any more");
     await b.ended(id, 2);
     assert.match(given[0]!, new RegExp(SAID, "u"));
     assert.match(given[0]!, /external-session/u, "still told as what comes from outside");

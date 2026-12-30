@@ -115,11 +115,8 @@ export function formDrafts(host: FormDraftsHost) {
   };
   /** Said once for a stretch of failures, not for every key pressed in it, and again when the person's own retry fails too. */
   const say = (reason: unknown) => { host.failed(failure(reason), () => { void store.retry(reason).catch(say); }); };
-  /** Keys whose initial read failed in this window, so post-submit cleanup can clear stale server drafts without touching unrelated keys. */
-  const failedReads = new Set<string>();
   let failing = false;
   const store: DraftStore = new DraftStore(host.drafts, { changed: (state, reason) => {
-    if (state === "ready") failedReads.clear();
     if (failing !== (state === "failed")) { failing = !failing; mark(); if (failing) say(reason); }
   } });
   /** How many template fields the page drew in each form. */
@@ -147,15 +144,8 @@ export function formDrafts(host: FormDraftsHost) {
     if (value !== null || store.entry(key).value !== null) store.edit(key, value);
     form.toggleAttribute("data-draft-kept", kept());
   };
-  /** The form was sent: take down its draft, including a stale one whose read failed earlier in this window. */
+  /** On submit or discard, remove only a draft this form read or wrote. The store compares that version before deleting. */
   const clear = (form: HTMLFormElement) => {
-    const key = keyOf(form);
-    const pending = reading.delete(form);
-    if (failedReads.delete(key)) { void store.clear(key, { force: true }).catch(() => {}); return; }
-    if (pending || store.entry(key).value !== null) store.edit(key, null);
-  };
-  /** The person starts the form over: drop only what this window read or wrote, never an unseen draft from another window. */
-  const discard = (form: HTMLFormElement) => {
     const key = keyOf(form);
     reading.delete(form);
     if (store.entry(key).value !== null) store.edit(key, null);
@@ -196,7 +186,7 @@ export function formDrafts(host: FormDraftsHost) {
   for (const type of ["input", "change", "click"]) root.addEventListener(type, changed, { signal });
 
   return {
-    save, clear, discard,
+    save, clear,
     /** Puts the draft of a form now shown back into it and says so. The form takes nothing until its draft was read. */
     async restore(form: HTMLFormElement, cite?: (form: HTMLFormElement, cited: Cited) => void): Promise<void> {
       const key = keyOf(form), written = () => form.dataset.liveDirty === "true";
@@ -207,12 +197,11 @@ export function formDrafts(host: FormDraftsHost) {
       form.inert = true;
       try {
         const { value } = await store.read<KeptForm>(key);
-        failedReads.delete(key);
         // The trash dialog may have been opened for another Goal by now.
         if (reading.get(form) !== token || !value || written() || keyOf(form) !== key || !form.isConnected || signal.aborted) return;
         putBack(form, value, cite);
         sayRestored(form, value.at);
-      } catch { failedReads.add(key); /* Said through `failed`; the form stays as the page drew it. */ }
+      } catch { /* Said through `failed`; the form stays as the page drew it. */ }
       finally {
         if (reading.get(form) === token || !reading.has(form)) {
           reading.delete(form);
@@ -229,10 +218,7 @@ export function formDrafts(host: FormDraftsHost) {
         let value: string | null = null;
         try {
           value = (await store.read<string>(key)).value;
-          failedReads.delete(key);
-        } catch {
-          failedReads.add(key);
-        }
+        } catch { /* Keep the form available and leave the unread draft alone. */ }
         if (reading.get(form) !== token || signal.aborted || key !== planKey(form)) return;
         reading.delete(form);
         if (typeof value === "string" && reason?.isConnected && asDrawn(reason) && !form.dataset.liveDirty && !form.dataset.writeReceipt) reason.value = value;

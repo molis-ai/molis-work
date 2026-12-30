@@ -224,18 +224,30 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
       return box.height >= 44 && active.contains(document.elementFromPoint(box.left + 20, box.top + box.height / 2));
     })()`);
   };
+  type ButtonBox = { top: number; left: number; right: number; width: number; height: number };
   for (const width of [600, 390]) {
     await resize(width);
     await alignedSkillRows();
     assert.equal(await page.evaluate("document.querySelector('.kit-rail').checkVisibility()"), false);
     await capture("reading-" + width);
     await visibleWidth();
-    assert.ok(await page.evaluate(`(() => {
-      const back = document.querySelector(".kit-detail [data-list-up]").getBoundingClientRect();
-      const menu = document.querySelector(".kit-detail .settings-location button").getBoundingClientRect();
-      return !document.querySelector('.settings-navigation').checkVisibility() && back.right <= menu.left
-        && Math.abs(back.top - menu.top) < 2 && document.querySelector('.kit-detail h3').getBoundingClientRect().top < 90;
-    })()`), "back and directory share one row above the title");
+    for (const touch of [true, false]) {
+      await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
+      await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+      const row = await page.evaluate<{ hidden: boolean; title: number; back: ButtonBox; menu: ButtonBox }>(`({
+        hidden: !document.querySelector('.settings-navigation').checkVisibility(),
+        title: document.querySelector('.kit-detail h3').getBoundingClientRect().top,
+        back: document.querySelector('.kit-detail [data-list-up]').getBoundingClientRect().toJSON(),
+        menu: document.querySelector('.kit-detail .settings-location button').getBoundingClientRect().toJSON()
+      })`);
+      const context = `${width}px ${touch ? "touch" : "mouse"}: ${JSON.stringify(row)}`;
+      assert.ok(row.hidden && row.back.right <= row.menu.left && Math.abs(row.back.top - row.menu.top) < 2 && row.title < 90,
+        `back and directory share one row above the title at ${context}`);
+      for (const target of [row.back, row.menu]) {
+        if (touch) assert.ok(target.height >= 44 && target.width >= 44, context);
+        else assert.equal(target.height, 28, context);
+      }
+    }
     if (width === 390) {
       await openDirectory();
       await capture("nav-menu");

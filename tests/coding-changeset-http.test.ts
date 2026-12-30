@@ -39,6 +39,10 @@ test("AC-09: Coding freezes original multi-edit reviews and restores the same ou
   try {
     const preview = await request(); assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.equal(preview.body.reference, null);
     assert.equal(preview.body.change.files.length, 2); assert.equal(preview.body.change.files[0].review.execution, "unknown"); assert.equal(preview.body.change.files[1].review.execution, "applied");
+    const assess = prefix.replace("/changeset", "/file-review");
+    const payload = { revision: 0, reviews: ["review-0", "review-1"], action: "accepted" };
+    assert.equal((await request(assess, "POST", payload)).status, 400, "a write with unknown outcome cannot be accepted");
+    assert.equal((await request(assess.replace("/app/", "/foreign/"), "POST", payload)).status, 400);
     const firstView = changeView(preview.body, 0);
     assert.match(firstView.html, /data-phase="ready"/u);
     assert.match(firstView.html, /data-line-side=/u, "a line takes a remark before anything is fixed");
@@ -128,6 +132,23 @@ test("DEL-03 DEL-05: the fixed change set lists the round's own writes and nothi
     body.change.files.map(file => [file.path, file.kind, file.review.review_id, file.review.execution, file.added_lines, file.removed_lines].join(" "));
   try {
     const expected = ["cart.mjs modified edit applied 1 1", "src/new.ts added add applied 1 0"];
+    const review = async (revision: number, action: string, reviews = ["edit", "add"]) => {
+      const result = await fetch(`http://127.0.0.1:${address.port}${prefix.replace("/changeset", "/file-review")}`, { method: "POST",
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ revision, action, reviews }) });
+      return { status: result.status, body: await result.json() };
+    };
+    assert.equal((await review(0, "accepted", ["edit"])).status, 400, "all reviewed writes must match");
+    assert.equal((await review(0, "unknown")).status, 400);
+    const competing = await Promise.all([review(0, "accepted"), review(0, "needs-work")]);
+    assert.deepEqual(competing.map(one => one.status).sort(), [200, 400], JSON.stringify(competing));
+    const first = competing.find(one => one.status === 200)!.body.review;
+    assert.equal(first.revision, 1);
+    assert.deepEqual((await review(1, first.status)).body.review, first, "a repeated choice does not bump the revision");
+    const next = first.status === "accepted" ? "needs-work" : "accepted";
+    const updated = await review(1, next);
+    assert.equal(updated.body.review.revision, 2);
+    assert.equal(updated.body.review.status, next, "a new decision supersedes the one the reader saw");
+    assert.equal((await review(1, first.status)).status, 400, "a stale reader cannot overwrite a newer verdict");
     const preview = await request(); assert.equal(preview.status, 200, JSON.stringify(preview.body));
     assert.deepEqual(listed(preview.body), expected, "DEL-03: the round's writes, each once, and nothing for the command");
     assert.equal(preview.body.change.applied, true);

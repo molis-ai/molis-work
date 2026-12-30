@@ -65,8 +65,15 @@ export function lastSuccessfulCheck(activity: readonly CheckActivity[]) {
   return undefined;
 }
 
+/** A person's assessment of the recorded text writes alone. Never an approval to execute them. */
+export interface FileReview {
+  readonly revision: number;
+  readonly status: "accepted" | "needs-work";
+  readonly at: string;
+}
+
 /** A run as the Agent Host returned it, with Coding's record of how its text was put together when Coding started it. */
-export type CodingRunView = AgentRunView & { readonly round?: CodingRound };
+export type CodingRunView = AgentRunView & { readonly round?: CodingRound; readonly file_review?: FileReview };
 
 /** What became of a round's steps that ended without a known result, each by its own receipt (`GET …/runs/<run>/outcomes`). */
 export interface RoundOutcomes { readonly steps: readonly AgentStepOutcome[] }
@@ -116,10 +123,19 @@ export function goneOn(storage: Storage | undefined, { frozen, turns }: AgentRun
     ...(directories?.execution.kind === "worktree" ? { in_worktree: true as const } : {}), replay: answered || !opening ? { unavailable: true } : { opening: { text: opening } } };
 }
 
+export const fileReviewKey = (ref: AgentRunView["ref"]) => `file-review:${ref.session_id}:${ref.run_id}`;
+export function fileReviewOf(storage: Storage | undefined, ref: AgentRunView["ref"]): FileReview | undefined {
+  const saved = storage?.get(fileReviewKey(ref));
+  if (!saved) return undefined;
+  const { revision, status, at } = JSON.parse(saved);
+  return { revision, status, at };
+}
+
 /** The run with its Coding records attached. */
 export function withRound(context: Pick<PluginStartContext, "services">, run: AgentRunView): CodingRunView {
   const storage = context.services?.storage, round = readRound(storage, run.ref) ?? goneOn(storage, run);
-  return round ? { ...run, round } : run;
+  const review = run.phase === "completed" ? fileReviewOf(storage, run.ref) : undefined;
+  return round || review ? { ...run, ...(round ? { round } : {}), ...(review ? { file_review: review } : {}) } : run;
 }
 
 /** Host input is a safe fallback when a run was accepted but its Coding receipt was cancelled.

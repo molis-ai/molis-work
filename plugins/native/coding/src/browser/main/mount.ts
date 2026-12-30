@@ -21,6 +21,7 @@ import type { Page } from "./page.js";
 import { createCitations, closeReport } from "./report.js";
 import { createCodingCodePaint } from "./code-paint.js";
 import { cardRenderer } from "../actions.js";
+import { mountFileReview } from "./file-review.js";
 import { changesetClient } from "../changeset.js";
 import { characterChoice } from "../composer-model.js";
 import { plansClient } from "../plans.js";
@@ -175,12 +176,14 @@ function mountReview(page: Page) {
   refs.plans = plansClient({ ...s.ports, execute: (revision, uuid) => executePlan(page, revision, uuid), showRound: run => showRound(page, run).catch(error => status(page, { error })) });
   refs.changeReview = changesetClient({
     lifetime, translate: readText, root, q, api: s.ports.api, current: () => s.current, closeReport: () => closeReport(page), returnToTask: () => returnFromChange(page),
+    reviewFiles: mountFileReview(page),
     onRunOpen: () => { s.changeItem = ""; s.reportItem = ""; },
     // Reading a round's changes also tells how many lines it added and removed: its line in the conversation says so from then on.
     onRead: (runId, files, netGroups) => {
       // The reader reads again on every switch of file or layout: the conversation redraws only when the count changed.
       const run = noteChangeTally(page, s.current, runId, files, netGroups) && s.allRuns.find(item => item.ref.run_id === runId);
-      if (run) renderRuns(page, [run], s.allRuns);
+      // An unopened turn has only a summary. Its first render will pick up the saved line counts.
+      if (run && !run.light) renderRuns(page, [run], s.allRuns);
     },
     send: (text, landed) => sendBeside(page, s.current, text, landed), failed: error => status(page, { error }),
   });

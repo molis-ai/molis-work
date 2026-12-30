@@ -607,7 +607,7 @@ export function bindSideBridge(toolbar: MakeToolbar) {
     }
   }
   const surface = document.querySelector("[data-side-view-root] > [data-work-surface]");
-  let pendingItem: string | null;
+  let pendingItem: { itemId: string; page?: number } | null;
   const pendingShelf: { name: string; detail: unknown }[] = [];
   const dispatchShelf = (name: string, detail: unknown) => {
     const init = detail !== null && detail !== undefined ? { detail } : undefined;
@@ -617,9 +617,9 @@ export function bindSideBridge(toolbar: MakeToolbar) {
   const flush = () => {
     if (!surface || surface.hasAttribute("data-deferred-surface")) return;
     if (pendingItem) {
-      const itemId = pendingItem;
+      const detail = pendingItem;
       pendingItem = null;
-      surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId } }));
+      surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail }));
     }
     while (pendingShelf.length) {
       const next = pendingShelf.shift()!;
@@ -648,7 +648,8 @@ export function bindSideBridge(toolbar: MakeToolbar) {
     if (event.data.type === "molis:side-target") {
       const item = event.data.target && event.data.target.item;
       if (typeof item === "string" && item) {
-        pendingItem = item;
+        const page = event.data.target.page;
+        pendingItem = { itemId: item, ...(Number.isSafeInteger(page) && page > 0 && { page }) };
         flush();
       }
       return;

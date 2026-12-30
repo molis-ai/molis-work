@@ -14,11 +14,11 @@ export interface FilesHost {
   route(path: string): string;
   kit: MaterialsKit;
   /** True only if this target is now in front, so a temporary reader can give the page its space back. */
-  openRecord?(surface: string, id: string, title: string): boolean;
+  openRecord?(surface: string, id: string, title: string, page?: number): boolean;
 }
 
 export type CardStatus = Pick<KnowledgeCardRecord, "state" | "excluded"> & { changed: boolean };
-export type Selection = ActionSubject & { source: string };
+export type Selection = ActionSubject & { source: string; page?: number };
 export type Entry = Partial<FileEntry> & { path?: string };
 export interface Preview {
   id?: string;

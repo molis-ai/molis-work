@@ -70,7 +70,9 @@ test("what is put aside is published from its circle, and the project looks befo
 
   await open(`/projects/${river}/`);
   await waitFor("document.querySelector('[data-directory-reference]')");
-  assert.match(await text("[data-directory-list]"), /来自个人空间 Checklist 有新版/u);
+  const newer = zh("workbench.publishing.newer-short");
+  assert.deepEqual([await text("[data-directory-references]"), await text("[data-directory-reference]")],
+    [zh("workbench.publishing.from-personal"), `Checklist ${newer}`]);
   await click("[data-directory-reference]");
   await waitFor("document.querySelector('[data-reference-text]')");
   assert.match(await text("[data-reference-text]"), /Turn the sound up/u, "it stays on the version it had");
@@ -78,13 +80,13 @@ test("what is put aside is published from its circle, and the project looks befo
   await waitFor("document.querySelector('[data-reference-text] ins')");
   assert.match(await text("[data-reference-text]"), /Bring the canopy/u);
   await click("[data-reference=switch]");
-  await waitFor("!document.querySelector('[data-reference=switch]') && !document.querySelector('[data-directory-list]').innerText.includes('有新版')");
+  await waitFor(`!document.querySelector('[data-reference=switch]') && !document.querySelector('[data-directory-list]').innerText.includes(${JSON.stringify(newer)})`);
   await click("[data-reference=copy]");
   await waitFor(`document.querySelectorAll('[data-directory-plugin="${PAGES}"]').length === 1`, 20_000);
 
   await open(`/projects/${boat}/`);
   await waitFor("document.querySelector('[data-directory-reference]')");
-  assert.ok(!(await text("[data-directory-list]")).includes("有新版"), "the project left out hears nothing of it");
+  assert.ok(!(await text("[data-directory-list]")).includes(newer), "the project left out hears nothing of it");
 
   // Taking it back, from the original on the personal home.
   await open(`${b.personal}/`);

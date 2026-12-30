@@ -1,8 +1,7 @@
-import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionId as isId, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type StateMachineDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { StateRingFamily } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
-import { isId } from "./action-declarations.js";
 import { stateMachineDeclaration, stateMachineErrors, stateMachineLocalId } from "./service-declarations.js";
 
 export { inspectStateMachineDeclarations, stateMachineErrors } from "./service-declarations.js";

@@ -31,7 +31,7 @@ async function readSession(page: Page, id: string, ticket: number, fresh: boolea
 }
 
 type PageOfRuns = Pick<SessionData, "runs" | "round_plans" | "subagents">;
-const readPage = (page: Page, id: string, before: number, limit: number) =>
+export const readPage = (page: Page, id: string, before: number, limit: number) =>
   api<PageOfRuns>(page, sessionPath(id) + "/runs?before=" + before + "&limit=" + limit);
 
 /** An earlier reply can be over while one of its helpers is still changing. Read only those loaded rounds. */
@@ -40,11 +40,17 @@ function changingRounds(page: Page) {
   return s.subagentGroups.filter(group => page.refs.subagents.needsRead(group) || target?.kind === "child" && target.run === group.run_id);
 }
 
+/** Reads started before a review was saved can arrive after it, including a page of older turns. */
+export function keepDecision(run: RunView, previous: RunView | undefined): RunView {
+  const saved = previous?.ref.run_id === run.ref.run_id && previous.file_review;
+  return saved && saved.revision > (run.file_review?.revision ?? 0) ? { ...run, file_review: saved } : run;
+}
+
 /** Takes the read's rounds as the ones shown, and what the session needs from them (recovery, the results panel's label). */
 function adoptRuns(page: Page, id: string, data: SessionData, changed: PageOfRuns[]) {
   const { q, s } = page;
   if (data.earlier) {
-    s.earlierRuns = data.earlier;
+    s.earlierRuns = data.earlier.map((run, index) => keepDecision(run, s.allRuns[index]));
     s.earlierFingerprint = data.earlier_fingerprint || "";
   }
   // A round that leaves the window keeps its full view: it is already drawn and settled.
@@ -250,13 +256,18 @@ async function readOpen(page: Page, fresh: boolean): Promise<ReadEnd> {
     const changing = changingRounds(page);
     const read = await readSession(page, id, ticket, fresh);
     if (!read) return end;
-    const changed = read.unreadable ? [] : await Promise.all(changing.flatMap(group => {
+    const earlier = read.unreadable ? [] : await Promise.all(changing.flatMap(group => {
       if (read.runs.some(run => run.ref.run_id === group.run_id)) return [];
       const index = s.allRuns.findIndex(run => run.ref.run_id === group.run_id);
       return index < 0 ? [] : [readPage(page, id, index + 1, 1)];
     }));
     if (s.current !== id || ticket !== s.generation) return end;
-    const data = { ...read, runs: withLive(page, read.runs) };
+    const keepLoaded = (run: RunView) => {
+      const id = run.ref.run_id;
+      return keepDecision(run, s.olderViews.get(id) ?? s.windowRuns.find(last => last.ref.run_id === id));
+    };
+    const changed = earlier.map(part => ({ ...part, runs: part.runs.map(keepLoaded) }));
+    const data = { ...read, runs: withLive(page, read.runs).map(keepLoaded) };
     adoptRuns(page, id, data, changed);
     adoptHeader(page, id, data);
     adoptChoices(page, id, data, fresh, asOf);
@@ -461,7 +472,10 @@ export async function loadEarlier(page: Page) {
   try {
     const older = await readPage(page, id, start, SESSION_PAGE);
     if (s.current !== id || ticket !== s.generation) return;
-    older.runs.forEach(run => s.olderViews.set(run.ref.run_id, run));
+    older.runs.forEach((run, index) => {
+      const held = s.allRuns[start - older.runs.length + index];
+      s.olderViews.set(run.ref.run_id, keepDecision(run, held));
+    });
     s.olderPlanEntries.push(...(older.round_plans || []));
     s.allRuns = s.allRuns.map(run => run.light && s.olderViews.get(run.ref.run_id) || run);
     s.planEntries = [...s.olderPlanEntries, ...s.planEntries.filter(entry => !s.olderPlanEntries.includes(entry))];
@@ -469,10 +483,10 @@ export async function loadEarlier(page: Page) {
     // The results panel lists every loaded round's subtasks, so an earlier round's "评价并整合成果" finds its row.
     subagents.update(id, s.subagentGroups);
     // Drawn two rounds a frame, nearest first, so scrolling never waits on a whole page; renderRuns keeps the part being read put.
-    const pending = older.runs.map(run => s.olderViews.get(run.ref.run_id)!).reverse();
+    const pending = older.runs.map(run => run.ref.run_id).reverse();
     while (pending.length) {
       if (s.current !== id || ticket !== s.generation) return;
-      page.refs.hooks.renderRuns(page, pending.splice(0, 2).reverse(), s.allRuns);
+      page.refs.hooks.renderRuns(page, pending.splice(0, 2).reverse().map(runId => s.olderViews.get(runId)!), s.allRuns);
       if (pending.length) await lifetime.nextFrame();
     }
   } catch (error) {

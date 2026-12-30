@@ -34,6 +34,54 @@ async function libraryPage(t: TestContext, completion: Parameters<typeof openGoa
   return { browser, library, create, enter };
 }
 
+test("Cognia keeps the material and its toolbar on the window axis when reading, editing and returning", { timeout: 120_000 }, async t => {
+  const { browser, create, enter } = await libraryPage(t);
+  const material = await create("Field notes");
+  const frame = await enter();
+  await browser.setViewport(1800, 990);
+  await frame.waitFor(visible(row(material)));
+  const directory = "[data-directory-toggle]", side = "[data-side-tools] [data-side-tool=files]";
+  const position = async (target: string, width = 1800) => {
+    await browser.evaluate(`new Promise(done => requestAnimationFrame(() => Promise.allSettled(document.getAnimations()
+      .filter(a => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity)
+      .map(a => a.finished)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))))`);
+    const origin = await browser.evaluate<number>(`document.querySelector('iframe[data-plugin-frame="${COGNIA_PLUGIN_ID}"]').getBoundingClientRect().left`);
+    for (const selector of [target, ".cognia-pane .plugin-stage-detail-bar"]) {
+      const box = await frame.evaluate<{ center: number; width: number; overflow: number }>(`(() => {
+        const node = document.querySelector('${selector}'), rect = node.getBoundingClientRect();
+        const pane = node.closest('.cognia-reading') ?? node;
+        return { center: rect.left + rect.width / 2, width: rect.width, overflow: pane.scrollWidth - pane.clientWidth };
+      })()`);
+      const label = `${selector} at ${width}, frame left ${origin}: ${JSON.stringify(box)}`;
+      assert.ok(Math.abs(origin + box.center - width / 2) <= 1, label);
+      if (width === 1800) assert.equal(box.width, 700, label);
+      assert.ok(box.width > 0 && box.overflow <= 1, label);
+    }
+  };
+  await frame.click(row(material));
+  await frame.waitFor(shown(material));
+  const article = "[data-cognia-reading] .cognia-page", editor = "[data-cognia-editor] .cognia-page";
+  await position(article);
+  await browser.click(directory);
+  await position(article);
+  await frame.click(edit);
+  await frame.waitFor(visible(body));
+  await position(editor);
+  await browser.click(side);
+  await position(editor);
+  await browser.click(directory);
+  await position(editor);
+  await frame.click(back);
+  await frame.waitFor(shown(material));
+  await position(article);
+  await browser.click(side);
+  await browser.setViewport(390, 844);
+  await frame.waitFor("innerWidth <= 390");
+  await position(article, 390);
+  await frame.click(back);
+  await frame.waitFor(visible(row(material)));
+});
+
 test("Cognia opens a directory material beyond the loaded page or outside the filter and returns to the same list", { timeout: 120_000 }, async t => {
   const { browser, create, enter } = await libraryPage(t);
   // The library shows its 50 newest materials first. The workbench directory can already see the next one.

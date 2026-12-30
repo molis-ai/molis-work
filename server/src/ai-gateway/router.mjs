@@ -48,6 +48,7 @@ import {
   gatewayEnvName,
   readLedgerRow,
   writeLedger,
+  ZERO_LEDGER_AMOUNTS,
 } from './ledger.mjs';
 import {
   createOutputMeter,
@@ -262,14 +263,7 @@ function baseLedger(context, env) {
     usage_source: 'ZERO',
     attribution: 'ZERO_COST',
     held_credits: '0',
-    settled_credits: '0',
-    released_credits: '0',
-    upstream_cost_micro_cny: '0',
-    recognized_rev_micro_cny: '0',
-    gross_profit_micro_cny: '0',
-    leakage_micro_cny: '0',
-    hold_overrun_micro_cny: '0',
-    abort_risk_micro_cny: '0',
+    ...ZERO_LEDGER_AMOUNTS,
     status: 'succeeded',
     error_code: null,
     fault_reason: null,
@@ -340,15 +334,6 @@ async function handleHoldFailure(env, context, error) {
       status: 'upstream_error',
       errorCode: error.code,
       attribution: 'ZERO_COST',
-      usageSource: 'ZERO',
-    });
-    throw error;
-  }
-  if (error instanceof GatewayError && error.code === 'BILLING_UNAVAILABLE') {
-    await recordRefusalLedger(env, context, {
-      status: 'upstream_error',
-      errorCode: 'BILLING_UNAVAILABLE',
-      attribution: 'PLATFORM_FAULT',
       usageSource: 'ZERO',
     });
     throw error;

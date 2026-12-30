@@ -46,7 +46,7 @@
     "schedule.form.instructions-placeholder": "例如：用三句话总结本周进展，并标明资料不足之处。",
     "schedule.form.instructions-hint": "助理将按你输入的原文执行，不会改写。",
     "schedule.form.name": "任务名称",
-    "schedule.form.name-placeholder": "例如：周一简报",
+    "schedule.form.name-placeholder": "例如：看看场地有没有回信",
     "schedule.form.repeat": "重复",
     "schedule.form.once": "仅一次",
     "schedule.form.date": "日期",

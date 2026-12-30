@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, actionErrorFromAvailability, answersModel, bindActionHandler, PERSONAL_SPACE_PROJECT_ID as ACTION_PERSONAL_SPACE_ID, type ActionCallContext, type ActionProviderRegistration, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, answersModel, bindActionHandler, PERSONAL_SPACE_PROJECT_ID as ACTION_PERSONAL_SPACE_ID, pluginsBehind, type ActionCallContext, type ActionProviderRegistration, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { capability, permissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -255,7 +255,10 @@ const PERSONAL_SUBJECT_KEY = `space:${ACTION_PERSONAL_SPACE_ID}`;
 
 /** Who may read: the person, or the assistant acting for them; a project Agent, MCP client, workflow, plugin or delegated call may not. */
 function overviewAvailability(caller: ActionCallContext) {
-  if (overviewReaderKind(caller) !== null) return { available: true } as const;
+  const reader = overviewReaderKind(caller);
+  // What a plugin of a project had an Agent do is given to that project: other projects are read for one in the personal space alone (C-11).
+  if (reader === "assistant" && caller.project_id !== ACTION_PERSONAL_SPACE_ID && (pluginsBehind(caller).length || caller.answers_plugins?.length)) return privateOverview;
+  if (reader !== null) return { available: true } as const;
   return privateOverview;
 }
 
@@ -284,6 +287,15 @@ function assistantCrossSpaceGrants(
   return grants;
 }
 
+const TIME_FIELDS = ["due_at", "remind_at", "starts_at", "ends_at", "occurred_at", "started_at", "updated_at"] as const;
+/** The same instants on the clock of this computer: a model reads the day off the text, and a to-do due that day is the next one in UTC west of it. */
+const localInstant = (iso: string): string => {
+  const at = new Date(iso), away = -at.getTimezoneOffset(), size = Math.abs(away), two = (value: number) => String(Math.trunc(value)).padStart(2, "0");
+  return Number.isNaN(at.getTime()) ? iso : `${new Date(at.getTime() + away * 60_000).toISOString().slice(0, 19)}${away < 0 ? "-" : "+"}${two(size / 60)}:${two(size % 60)}`;
+};
+const inLocalTime = (row: OverviewReadResult["items"][number]): OverviewReadResult["items"][number] =>
+  ({ ...row, fields: { ...row.fields, ...Object.fromEntries(TIME_FIELDS.flatMap(name => { const value = (row.fields as Record<string, unknown>)[name]; return typeof value === "string" ? [[name, localInstant(value)]] : []; })) } });
+
 /**
  * `overview.read@1` (specs/unified-partition-plugins §6.1, D-13): the person reads every partition's overview; the personal
  * assistant only what the person ticked under Personal Space › Space Settings (`space:cross` + `space:use:<id|all>` in
@@ -296,8 +308,8 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
     definitions: [overviewReadAction],
     handlers: [{
       ...bindActionHandler(overviewReadAction, async (input, caller): Promise<OverviewReadResult> => {
-        const reader = overviewReaderKind(caller);
-        if (reader === null) throw actionErrorFromAvailability(privateOverview);
+        const reader = overviewReaderKind(caller), allowed = overviewAvailability(caller);
+        if (reader === null || !allowed.available) throw actionErrorFromAvailability(privateOverview);
         const source = ports.source();
         if (!source) return { items: [], next_cursor: null };
         const kinds = (input.kinds?.length ? input.kinds : [...OVERVIEW_KINDS]).filter((kind): kind is OverviewKind => (OVERVIEW_KINDS as readonly string[]).includes(kind));
@@ -340,7 +352,9 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
               next_cursor = page.next_cursor;
             }
           }
-          return { items, next_cursor, ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
+          if (reader === "assistant" || answersModel(effectiveCaller)) items = items.map(inLocalTime);
+          const named = new Set(items.map(row => row.partition_id));
+          return { items, next_cursor, spaces: partitions.filter(({ project_id }) => named.has(project_id)).map(({ project_id, display_name }) => ({ partition_id: project_id, title: display_name })), ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
         } finally {
           stopRevoked?.();
         }

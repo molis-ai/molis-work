@@ -126,7 +126,7 @@ export class AssistantNotices {
     if (kind === "confirm") return notices.raise(kind, partition, notice, once);
     const asked = this.store.rounds(work.work_id).length === 1 ? work.told_as : undefined;
     if (!asked) return !notices.told(partition, once) && notices.raise(kind, partition, notice, once);
-    return !notices.all.told(asked.plugin_id, partition, `work:${once}`) && notices.say({ ...asked, partition_id: partition }, asked[kind], notice, `work:${once}`).outcome !== "same";
+    return !notices.all.told(asked.plugin_id, partition, `work:${once}`) && notices.say({ ...asked, partition_id: partition }, asked[kind], asked.open ? { text: notice.text, open: { surface: asked.plugin_id, ...asked.open, project_id: partition } } : notice, `work:${once}`).outcome !== "same";
   }
 
   /** Not knowing whether the delegating work can answer is no reason to keep the question from the person. */

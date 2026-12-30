@@ -1,6 +1,6 @@
 {
-  "revision": "f51524b80bbb6280d7b4273f971e0fc853235375",
-  "generatedAt": "2026-12-30T20:16:48Z",
+  "revision": "d898184b17b14ab000f977aa8be514bd92d17c9a",
+  "generatedAt": "2026-12-30T20:27:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -9100,7 +9100,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f51524b80bbb6280d7b4273f971e0fc853235375/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d898184b17b14ab000f977aa8be514bd92d17c9a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

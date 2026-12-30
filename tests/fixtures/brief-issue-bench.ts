@@ -45,6 +45,8 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
     reads_by: [] as string[],
     /** What happens right after how the conversations stand was answered. */
     answered: (): void => {},
+    /** As soon as the conversation is there, before Work Brief hears of its id. */
+    opened: (_work: AssistantScheduledWork): void => {},
     /** Actions Work Brief may not call now. */
     refused: new Set<string>(),
     /** Others that offer something to look up and no overview of their own. */
@@ -82,6 +84,7 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
       const work_id = `work-${works.size + 1}`;
       const without = [...asked.without ?? [], ...(asked.for_plugins ?? []).length ? world.lacks : []];
       works.set(work_id, { work_id, state: "running", reply: null, input: asked, ...(without.length ? { without } : {}) });
+      world.opened(works.get(work_id)!);
       return { work_id };
     }
     if (definition.capability_id === assistantScheduledActions.behind.capability_id) return { plugins: ((input.plugins as string[] | undefined) ?? world.behind).map(plugin_id => ({ plugin_id, name: `Plugin ${plugin_id}` })) };

@@ -121,8 +121,9 @@ export class IssueWriter {
     const at = entry_key.indexOf(":"), id = entry_key.slice(at + 1);
     if (entry_key.startsWith("ended:")) { const run = this.ports.read(store => store.issues.run(id)); if (run) await this.settle(run, authority); else this.ports.due.cancel(entry_key); return; }
     const rhythm = this.ports.read(store => store.issues.rhythm(id));
-    if (rhythm?.enabled) await this.begin(rhythm, due_at, "due", authority);
+    const run = rhythm?.enabled ? await this.begin(rhythm, due_at, "due", authority) : null;
     this.#keepTimes([id]);
+    if (run) await this.#lookOnce(run, authority);
   }
 
   // ---- Rhythms ---------------------------------------------------------------------------------------------------------------
@@ -210,7 +211,7 @@ export class IssueWriter {
         ...(last ? { about: { kind: BRIEF_KIND, id: last.brief.brief_id, title: t.text("work-brief.request.last", { title: last.brief.title }) } } : {}) };
       try {
         const { work_id } = await this.ports.invokeOwn(assistantScheduledActions.run, input, authority);
-        // Watched before it is written down, so that an end that comes at once is heard of too.
+        // Watched before it is written down, so that an end that comes meanwhile is heard of too.
         this.#watch(run.run_id, work_id);
         if (!await this.ports.write(store => store.issues.opened(run.run_id, work_id), { before: () => authority.beforeEffect() })) {
           this.ports.due.cancel(endKey(run.run_id));
@@ -228,6 +229,11 @@ export class IssueWriter {
   }
 
   #watch(run_id: string, work_id: string): void { this.ports.due.watch(endKey(run_id), { subject: { plugin_uuid: WORK_BRIEF_PLUGIN_ID, kind: ASSISTANT_SCHEDULED_KIND, id: work_id }, quiet_ms: 500 }); }
+  /** One whose conversation was over before that was waited for will not say so again. Where it cannot be told now, its end is still waited for. */
+  async #lookOnce(run: IssueRun, authority: IssueAuthority): Promise<IssueRun> {
+    if (run.work_id) await this.settle(run, authority).catch(() => undefined);
+    return this.ports.read(store => store.issues.run(run.run_id)) ?? run;
+  }
 
   /** Writes one for whoever presses now. Its moment is its own, also right after one that ended at the same instant. */
   async writeNow(rhythm: Rhythm, authority: IssueAuthority): Promise<IssueRun> {
@@ -235,7 +241,7 @@ export class IssueWriter {
     while (this.ports.read(store => store.issues.runAt(rhythm.rhythm_id, new Date(at).toISOString()))) at++;
     const run = await this.begin(rhythm, new Date(at).toISOString(), "now", authority);
     if (!run) throw workBriefErrors.conflict("An issue of this rhythm is being written", { key: "work-brief.error.already-writing" });
-    return run;
+    return this.#lookOnce(run, authority);
   }
 
   /** Not written, and why. The Assistant tells how a conversation ended; one that never opened is for Work Brief to tell, except to who pressed for it. */

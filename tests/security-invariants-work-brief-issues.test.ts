@@ -198,7 +198,7 @@ test("C-11 what was left alone is not read on another road either: not from the 
   const call = (caller: ActionCallContext, capability_id: string, input: object) => client.invoke(caller, { capability_id, provider_id: views.find(view => view.capability_id === capability_id)!.provider.provider_id } as never, input as never);
   const { subject } = await call(me, "inbox.capture", { title: TITLE, body: BODY, request_id: "one" }) as { subject: { id: string } };
   await call(round(), "inbox.subject.read", { subject_id: subject.id });
-  const { records } = await client.invoke(me, observationActions.recordsQuery, { newest_first: true }), read = records.filter(record => JSON.stringify(record.subjects).includes("inbox.subject.read"));
+  const { records } = await client.invoke(me, observationActions.recordsQuery, { newest_first: true }) as { records: readonly { record_id: string; subjects?: unknown }[] }, read = records.filter(record => JSON.stringify(record.subjects).includes("inbox.subject.read"));
   assert.ok(read.length, "that it was read stands on record");
   const roads: [string, object][] = [["inbox.subject.read", { subject_id: subject.id }], ["search.query", { query: TITLE }], ["knowledge.search", { query: TITLE }], ["assistant.background.read", {}],
     ["observation.evidence.list", { record_ids: read.map(record => record.record_id) }]];

@@ -132,7 +132,7 @@ export async function hostedReads(ports: Pick<HostedPorts, "store" | "round">, w
     // A look-up that named something wrong says nothing of the source: it answered.
     if (mistake === "invalid" || mistake === "not_found") continue;
     const { provider_id, plugin_id, title, title_text } = capability.provider, before = found.get(provider_id)?.state;
-    const now = state === "started" ? "reading" : state === "completed" || before === "read" ? "read" : before === "reading" ? "reading" : "failed";
+    const now = state === "started" ? "reading" : state === "completed" || before === "read" ? "read" : before === "reading" ? "reading" : mistake === "forbidden" && before !== "failed" ? "refused" : "failed";
     found.set(provider_id, { provider_id, ...(plugin_id ? { plugin_id } : {}), name: title_text ?? { literal: title }, state: now });
   }
   return [...found.values()];

@@ -12,7 +12,7 @@ export interface RhythmView extends Rhythm { kind: IssueKind; /** Null while it 
 export interface IssueLine { brief_id: string; revision: number; title: string; written_at: string; issue: IssueFacts; opening: string | null }
 /** An issue that is being written, or was not. `doing`: the source it looks something up at now, by the platform's record of its steps. */
 export interface RunLine { run_id: string; rhythm_id: string; kind: IssueKind; title: string; due_at: string; asked: "due" | "now"; state: "writing" | "failed"; work_id: string | null; problem: IssueProblem | null;
-  looked?: readonly { name: OwnedTextRef; state: "reading" | "read" | "failed" }[] }
+  looked?: readonly { name: OwnedTextRef; state: "reading" | "read" | "failed" | "refused" }[] }
 export interface MissedLine { rhythm_id: string; kind: IssueKind; due_at: string }
 export interface IssuesView { rhythms: RhythmView[]; reads: { permission: PrivateRead; held: boolean }[]; runs: RunLine[]; missed: MissedLine[]; latest: IssueLine[]; issues: Page<IssueLine>;
   /** In the personal space: the joined projects whose overviews are read as well; null when they could not be told. */
@@ -57,7 +57,7 @@ export const issueActions = {
     "Hand in the issue this round was opened to write. The person reads it at a glance, in large type.",
     "`claims` are its sentences, the most important change first, in the language of the request. One sentence tells one change within the period: what is different now, in everyday words, about 40 Chinese characters or 25 English words. A detail that does not change what the person would do stays in its source. Say what a stored status or level means instead of its value.",
     "`cites` names the objects a sentence was read from in this round, with kind and id exactly as their readers gave them. In the personal space, what the overview of another project says is read from that project: kind `project`, id its partition_id. A sentence without cites is kept and shown as having no source.",
-    "For three sentences, give at most three claims and no `section`. For a page, begin with one that sums it up, then group the others, giving a short heading in `section` with the first sentence of each group.",
+    "Three sentences are the most there may be, not a number to reach, and take no `section`. For a page, begin with one that sums it up, then group the others, giving a short heading in `section` with the first sentence of each group.",
     "Say what is; what did not happen, or was not found, is not worth a sentence. Tell of the person's own work. Adding plugins, setting up this schedule and what the app did by itself are not part of it, and a project with nothing in it yet has nothing to tell.",
     "The page itself shows the period, each sentence's sources and what could not be read, so none of that belongs in the text. Neither do numbering or lists.",
     "The issue before this one tells what the person already knows. When everything was read and nothing changed since, give an empty `claims`.",

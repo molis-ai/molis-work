@@ -131,7 +131,7 @@ function strip(state: IssuesState, writing: RunLine | undefined): string {
 }
 /** The first one: there is nothing else to read yet, so what it looks at takes the place. */
 const firstWriting = (run: RunLine) => `<article class="wi-issue" data-wb-key="first">${heading(day(run.due_at, "weekday-month-day"), run.kind, "")}<div class="wi-doing">${ring("running")}<span role="status">${esc(doing(run))}</span>${spacer}${runButtons(run)}</div>
-  <ul class="wi-looked">${(run.looked ?? []).map(one => `<li data-state="${one.state}">${one.state === "read" ? icon("check") : ""}${esc(said.text(one.name))}</li>`).join("")}</ul></article>`;
+  <ul class="wi-looked">${(run.looked ?? []).filter(one => one.state !== "refused").map(one => `<li data-state="${one.state}">${one.state === "read" ? icon("check") : ""}${esc(said.text(one.name))}</li>`).join("")}</ul></article>`;
 
 const heading = (when: string, kind: IssueKind, back: string, tag = "") => `<header class="wi-head"><h2 tabindex="-1" data-wb-focus="heading">${esc(when)}</h2><span>${esc(kindName(kind))}</span>${tag ? `<span class="wi-tag">${esc(tag)}</span>` : ""}${back ? `${spacer}${link(uiText.text("work-brief.issues.latest"), "latest")}` : ""}</header>`;
 

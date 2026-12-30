@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginActionClient, PluginDefinition, PluginDueChange, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_PROVIDER_ID, overviewReadAction, type PluginActionClient, PluginDefinition, PluginDueChange, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { stillReadsBy } from "../apps/local-host/dist/agent-host-start-authority.js";
@@ -48,6 +48,7 @@ function keeping(taken: Taken[], woken: PluginDueChange[], given: { client?: Plu
   }), of(NEIGHBOUR, ["storage:private"], [theirs, lookNext], async () => ({ actions: [{ ...theirs, handle: async () => ({}) }, { ...lookNext, handle: async (_caller: ActionExecutionContext, input: unknown) => {
     const { why } = input as { why: string };
     if (why === "missing") throw new ActionError("neighbour.not_found", "No such thing", { kind: "not_found", text_key: "common.error.not-found" });
+    if (why === "down") throw new ActionError("neighbour.down", "Out of reach", { kind: "unavailable", text_key: "common.error.unavailable" });
     if (why) throw new ActionError("actions.forbidden", "Refused by the neighbour", { text_key: "common.error.forbidden" });
     return {};
   } }] }))];
@@ -149,16 +150,27 @@ test("S-skill-delegation a time's round works by the Skills named for it that th
   assert.ok(!JSON.stringify(w.seen.at(-1)!.messages).includes(body));
 });
 
-test("what a time's round looked up is told by its source: one that refused is not read, and a look-up that named something wrong blames nobody", { timeout: 120_000 }, async t => {
+test("what a time's round looked up is told by its source: one that did not answer is told apart from one that may not be read, and a look-up that named something wrong blames nobody", { timeout: 120_000 }, async t => {
   const asked = (why: string) => ({ name: "read-capability", input: { capability_id: lookNext.capability_id, provider_id: NEIGHBOUR, input: { why } } });
-  const w = await world(t, [() => asked("missing"), () => "Read.", () => asked("missing"), () => asked("forbidden"), () => "Read.", () => asked("forbidden"), () => asked(""), () => "Read."]);
+  const w = await world(t, [() => asked("missing"), () => "Read.", () => asked("missing"), () => asked("forbidden"), () => "Read.", () => asked("forbidden"), () => asked(""), () => "Read.", () => asked("forbidden"), () => asked("down"), () => "Read."]);
   const reads = async (request_id: string) => {
     const work_id = await w.run({ request_id });
     await w.over(work_id);
     const { works } = await w.given.client!.invoke(assistantScheduledActions.read, { work_ids: [work_id], with_reads: true });
     return works[0]!.reads!.map(({ plugin_id, state }) => [plugin_id, state]);
   };
-  assert.deepEqual([await reads("one"), await reads("two"), await reads("three")], [[], [[NEIGHBOUR, "failed"]], [[NEIGHBOUR, "read"]]]);
+  assert.deepEqual([await reads("one"), await reads("two"), await reads("three"), await reads("four")], [[], [[NEIGHBOUR, "refused"]], [[NEIGHBOUR, "read"]], [[NEIGHBOUR, "failed"]]]);
+});
+
+test("S-partition-isolation the round a project's plugin had the Assistant do reads nothing of other projects, whatever the person ticked for the personal space", { timeout: 120_000 }, async t => {
+  const look = { name: "read-capability", input: { capability_id: overviewReadAction.capability_id, provider_id: OVERVIEW_PROVIDER_ID, input: {} } };
+  const w = await world(t, [() => look, () => "Read.", () => look, () => "Read."]), other = await w.createProject("Kitchen");
+  await w.web.post("/api/settings/personal/cross-space", { join: other.project_id });
+  await w.over(await w.run());
+  assert.match(lastResult(w.seen[1]!), /forbidden/u);
+  // The person asking there for themselves is as before.
+  await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { text: "How is everything?", request_id: "the-person-asks" });
+  assert.doesNotMatch(lastResult(await until("the person's round", () => w.seen[3])), /forbidden/u);
 });
 
 test("a plugin stops only the round its own time opened, and hears once how it ended without asking", { timeout: 120_000 }, async t => {

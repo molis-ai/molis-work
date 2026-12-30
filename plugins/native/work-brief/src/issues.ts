@@ -1,9 +1,9 @@
-import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, RUN_MISSED_GRACE_MS, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, RUN_MISSED_GRACE_MS, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueDelivery, type PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { actionErrorKind, collectPagesSync, nextRecurrenceTimes } from "@molis-ai/molis-work-plugin-sdk";
-import { PLATFORM_TEXT_OWNER, dateArg, say, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PLATFORM_TEXT_OWNER, dateArg, listArg, say, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkedDraft, readBriefSources, withTurns, type BriefPorts } from "./briefs.js";
 import { issueActions, issueTellAction, issueWakeAction, type IssueDraft, type IssueHandedIn, type IssueLine, type IssuesView, type RhythmView, type RunLine } from "./issue-actions.js";
 import { BRIEF_KIND, PRIVATE_READS, WORK_BRIEF_PLUGIN_ID, emptyBriefBody, type BriefBody, type BriefRecord, type IssueFacts, type IssueGap, type IssueKind, type IssueProblem, type IssueRun, type PrivateRead, type Rhythm } from "./model.js";
@@ -27,6 +27,8 @@ export interface IssuePorts extends BriefPorts {
   readonly due: NonNullable<PluginHostServices["due"]>;
   readonly notifications: Pick<NonNullable<PluginHostServices["notifications"]>, "send" | "settle">;
   invokeOwn<I, O>(action: ActionDefinition<I, O>, input: I, authority: IssueAuthority): Promise<O>;
+  /** The personal space, where the projects the person joined to it are read of as well. */
+  readonly personal: boolean;
   /** Whether Work Brief holds this kind of the person's content now. */
   holds(permission: PrivateRead): boolean;
   changed(topics: readonly ("self" | "home" | "overview" | "search")[], brief?: BriefRecord): void;
@@ -130,9 +132,10 @@ export class IssueWriter {
   }
 
   /** What the Assistant is asked, as the person would put it: they read it in the conversation. Their own words go in as they are. */
-  #request(rhythm: Rhythm, facts: IssueFacts): string {
+  #request(rhythm: Rhythm, facts: IssueFacts, joined: readonly { title: string }[]): string {
     const at = (iso: string) => dateArg(iso, "datetime");
     return [t.text("work-brief.request.period", { name: nameOf(facts.kind), from: at(facts.from), to: at(facts.to) }), t.text(LENGTH_ASKED[facts.length]), ...(facts.first ? [t.text("work-brief.request.first")] : []),
+      ...(joined.length ? [t.text("work-brief.request.joined", { names: listArg(joined.map(({ title }) => title)) })] : []),
       ...facts.behind.map(gap => t.text("work-brief.request.behind", { source: say.text(gap.name), since: at(gap.since) })),
       ...(rhythm.focus ? [t.text("work-brief.request.focus", { focus: rhythm.focus })] : [])].join("\n");
   }
@@ -161,7 +164,7 @@ export class IssueWriter {
     this.ports.changed(["self", "overview"]);
     try {
       const last = this.ports.read(store => store.lastIssue(rhythm.rhythm_id));
-      const input: AssistantScheduledRunInput = { request_id: run.run_id, title: run.title, text: this.#request(rhythm, run.facts), skills: [REPORT_SKILL], report: { action: issueActions.take.capability_id, input: { run_id: run.run_id } },
+      const input: AssistantScheduledRunInput = { request_id: run.run_id, title: run.title, text: this.#request(rhythm, run.facts, this.ports.personal ? await this.joined(authority) ?? [] : []), skills: [REPORT_SKILL], report: { action: issueActions.take.capability_id, input: { run_id: run.run_id } },
         tell: { done: "ready", failed: "failed", open: { id: run.run_id, title: run.title } },
         ...(last ? { about: { kind: BRIEF_KIND, id: last.brief.brief_id, title: t.text("work-brief.request.last", { title: last.brief.title }) } } : {}) };
       try {
@@ -296,6 +299,9 @@ export class IssueWriter {
   }
   #letGo(work_id: string, authority: IssueAuthority): Promise<unknown> { return this.ports.invokeOwn(assistantScheduledActions.stop, { work_id }, authority).catch(() => undefined); }
 
+  /** The projects the person joined to the personal space; null when that could not be told. */
+  joined(authority: IssueAuthority): Promise<{ project_id: string; title: string }[] | null> { return this.ports.invokeOwn(elsewhereActions.joined, {}, authority).then(({ projects }) => projects, () => null); }
+
   // ---- Starting again --------------------------------------------------------------------------------------------------------
 
   /** What a stop left behind, or nobody was there for: issues cut off, conversations that ended meanwhile, and times that were missed. */
@@ -346,7 +352,7 @@ export function createIssueHandlers(writer: IssueWriter, ports: IssuePorts): Act
         runs: mine([...stored.writing.map(run => lineOf(run, works.find(work => work.work_id === run.work_id))), ...stored.failed.map(run => lineOf(run))]),
         missed: mine(stored.rhythms.flatMap(rhythm => writer.missed(rhythm).map(due_at => ({ rhythm_id: rhythm.rhythm_id, kind: kindOf(rhythm.timing), due_at })))), latest: stored.latest, issues: stored.issues,
         // Only their own page names the other projects.
-        ...(caller.project_id === PERSONAL_SPACE_PROJECT_ID && caller.audience === "user" ? { joined: await ports.invokeOwn(elsewhereActions.joined, {}, authorityOf(caller)).then(({ projects }) => projects, () => null) } : {}) };
+        ...(ports.personal && caller.audience === "user" ? { joined: await writer.joined(authorityOf(caller)) } : {}) };
     }),
     bindActionHandler(issueActions.save, async (input, caller) => ({ rhythm: await writer.save(input, authorityOf(caller)) })),
     bindActionHandler(issueActions.setEnabled, async ({ rhythm_id, enabled }, caller) => { mustRhythm(rhythm_id); return { rhythm: await writer.save({ rhythm_id, enabled }, authorityOf(caller)) }; }),

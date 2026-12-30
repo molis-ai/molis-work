@@ -1,5 +1,5 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
@@ -50,7 +50,7 @@ export function createWorkBriefPlugin(): PluginDefinition {
           ...(change === "pin" ? { objects: "same" as const } : {}) });
       } };
     const { actions, background, due, notifications, ui } = context.services ?? {};
-    const issues: IssuePorts = { ...ports, due: due!, notifications: notifications!,
+    const issues: IssuePorts = { ...ports, due: due!, notifications: notifications!, personal: projectId === PERSONAL_SPACE_PROJECT_ID,
       invokeOwn: (action, input, authority) => actions!.invoke(action, input, { signal: authority.signal, beforeEffect: () => authority.beforeEffect(), assert_authority_current: () => authority.assertCurrent() }),
       holds: permission => { try { context.requireGrant(permission); return true; } catch { return false; } },
       changed: (topics, brief) => { ui?.invalidate({ topics: [...topics], subjects: brief ? [{ kind: BRIEF_KIND, id: brief.brief_id }] : [] }); } };

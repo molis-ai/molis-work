@@ -463,6 +463,7 @@
     "work-brief.issues.joined-none": "No other project is ticked, so it covers only your personal space.",
     "work-brief.issues.joined-change": "Change projects",
     "work-brief.actions.times-tell.title": "Tell you of a missed or failed brief",
-    "work-brief.actions.times-tell.description": "Notifies you when a scheduled brief could not begin or its time was missed."
+    "work-brief.actions.times-tell.description": "Notifies you when a scheduled brief could not begin or its time was missed.",
+    "work-brief.request.joined": "Look at the overview of these projects too: {names}."
   }
 }

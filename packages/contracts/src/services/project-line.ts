@@ -76,6 +76,7 @@ const LINE_SCHEMA = { type: "object", properties: { read_at: text, waiting: { ty
   rows: { type: "array", items: { type: "object", properties: { ...step, way: { type: "object", properties: { code: text }, required: ["code"] } }, required: ["title", "way", "open"] } } },
   required: ["read_at", "past", "now", "rows"] } as const;
 
+const forPages = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, audiences: ["user", "plugin", "workflow"] } });
 /** A project as an object of the personal space: what a brief there names as the source of a sentence. */
 export const PROJECT_KIND = "project";
 export interface JoinedProjectNames { projects: { project_id: string; title: string }[] }
@@ -93,6 +94,6 @@ export const elsewhereActions = {
     title: "List joined projects", description: "Personal space only. List the names of the projects the person joined to it, which the rounds an Agent runs there read overviews of. Nothing else of them.",
     audiences: ["user", "plugin"], permissions: ["agent:run"], input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} } as const),
     output_schema: { type: "object", properties: { projects: { type: "array", items: { type: "object", properties: { project_id: text, title: text }, required: ["project_id", "title"] } } }, required: ["projects"] } } } as ActionDefinition<Record<string, never>, JoinedProjectNames>,
-  /** A joined project by its id: its name and nothing in it. */
-  project: defineSubjectContextAction("mainline.elsewhere.project", PROJECT_KIND, "project", []),
+  /** A joined project by its id: its name and nothing in it, so not for a model, which would take it for an empty project. */
+  project: forPages(defineSubjectContextAction("mainline.elsewhere.project", PROJECT_KIND, "project", [])),
 };

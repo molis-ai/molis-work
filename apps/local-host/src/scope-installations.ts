@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, actionErrorFromAvailability, answersModel, bindActionHandler, PERSONAL_SPACE_PROJECT_ID as ACTION_PERSONAL_SPACE_ID, type ActionCallContext, type ActionProviderRegistration, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, answersModel, bindActionHandler, PERSONAL_SPACE_PROJECT_ID as ACTION_PERSONAL_SPACE_ID, pluginsBehind, type ActionCallContext, type ActionProviderRegistration, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { KitSource } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { capability, permissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -255,7 +255,10 @@ const PERSONAL_SUBJECT_KEY = `space:${ACTION_PERSONAL_SPACE_ID}`;
 
 /** Who may read: the person, or the assistant acting for them; a project Agent, MCP client, workflow, plugin or delegated call may not. */
 function overviewAvailability(caller: ActionCallContext) {
-  if (overviewReaderKind(caller) !== null) return { available: true } as const;
+  const reader = overviewReaderKind(caller);
+  // What a plugin of a project had an Agent do is given to that project: other projects are read for one in the personal space alone (C-11).
+  if (reader === "assistant" && caller.project_id !== ACTION_PERSONAL_SPACE_ID && (pluginsBehind(caller).length || caller.answers_plugins?.length)) return privateOverview;
+  if (reader !== null) return { available: true } as const;
   return privateOverview;
 }
 
@@ -296,8 +299,8 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
     definitions: [overviewReadAction],
     handlers: [{
       ...bindActionHandler(overviewReadAction, async (input, caller): Promise<OverviewReadResult> => {
-        const reader = overviewReaderKind(caller);
-        if (reader === null) throw actionErrorFromAvailability(privateOverview);
+        const reader = overviewReaderKind(caller), allowed = overviewAvailability(caller);
+        if (reader === null || !allowed.available) throw actionErrorFromAvailability(privateOverview);
         const source = ports.source();
         if (!source) return { items: [], next_cursor: null };
         const kinds = (input.kinds?.length ? input.kinds : [...OVERVIEW_KINDS]).filter((kind): kind is OverviewKind => (OVERVIEW_KINDS as readonly string[]).includes(kind));

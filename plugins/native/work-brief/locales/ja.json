@@ -416,6 +416,7 @@
     "work-brief.issues.joined-none": "ほかのプロジェクトは選ばれていないため、個人スペースのことだけを伝えます。",
     "work-brief.issues.joined-change": "プロジェクトを変更",
     "work-brief.actions.times-tell.title": "逃した回や失敗を知らせる",
-    "work-brief.actions.times-tell.description": "定時ブリーフを開始できなかったとき、または時刻を逃したときに通知します。"
+    "work-brief.actions.times-tell.description": "定時ブリーフを開始できなかったとき、または時刻を逃したときに通知します。",
+    "work-brief.request.joined": "次のプロジェクトの概要も見てください：{names}。"
   }
 }

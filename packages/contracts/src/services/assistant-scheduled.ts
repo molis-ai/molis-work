@@ -27,8 +27,8 @@ export type AssistantScheduledRunInput = InferActionInput<typeof runInput>;
 
 /** How the round a schedule opened a conversation with went. `waiting`: it stopped for the person. `gone`: deleted, or not one this plugin's times opened in this project. */
 export interface AssistantScheduledWork { work_id: string; state: "running" | "waiting" | "succeeded" | "failed" | "gone"; reply: string | null; /** Something the round read by was taken back from the plugin since it was asked for: it `failed`, its reply is not given, and what it handed in before that is not to be kept either (C-09). */ taken_back?: true; /** With `failed`: why, where the platform has words for it. */ problem?: OwnedTextRef; /** With `with_reads`, in the order they were first asked. */ reads?: readonly AssistantScheduledRead[] }
-/** One source the round looked something up at, by its recorded steps and not by what it says: `failed` where every look-up there was refused or did not come through; one that named something wrong does not count. */
-export interface AssistantScheduledRead { provider_id: string; plugin_id?: string; name: OwnedTextRef; state: "reading" | "read" | "failed" }
+/** One source the round looked something up at, by its recorded steps and not by what it says: `failed` where every look-up there did not come through, `refused` where it may not be read; one that named something wrong does not count. */
+export interface AssistantScheduledRead { provider_id: string; plugin_id?: string; name: OwnedTextRef; state: "reading" | "read" | "failed" | "refused" }
 /** What such a conversation is to `services.due.watch`: an object of the plugin whose time opened it, that changes as `state` does. */
 export const ASSISTANT_SCHEDULED_KIND = "assistant_scheduled_work";
 

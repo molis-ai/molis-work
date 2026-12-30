@@ -38,11 +38,15 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
     declarations.push(name + '=' + value);
     return name;
   };
-  // Prefer the dictionary namespace. Self-contained plugin modules can also
-  // share prefixes of hyphenated names such as data attributes.
+  // Packaged modules are installed locally. Price a prefix reference as a
+  // two-byte identifier and '+', and its declaration as name, quotes and syntax.
+  // Pages keep the larger margin for transfer compression.
+  const packaged = ts.isSourceFile(scope);
+  const referenceCost = packaged ? 3 : 5;
+  const prefixOverhead = packaged ? 7 : 12;
   const prefixOf = value => {
     const dot = value.lastIndexOf('.');
-    const end = dot < 0 && ts.isSourceFile(scope) ? value.lastIndexOf('-') : dot;
+    const end = dot < 0 && packaged ? value.lastIndexOf('-') : dot;
     return value.slice(0, end + 1);
   };
   // Only value expressions can become a concatenation. Property names and directives stay literal.
@@ -50,7 +54,7 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
   if (byBytes && members && sharePrefixes) {
     for (const [value, uses] of groups) {
       const prefix = prefixOf(value);
-      if (prefix.length < 10 || prefix === value || !uses.every(use => use.value)) continue;
+      if (prefix.length < 2 * referenceCost || prefix === value || !uses.every(use => use.value)) continue;
       prefixes.set(prefix, (prefixes.get(prefix) ?? 0) + 1);
     }
   }
@@ -61,9 +65,12 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
     let literal = JSON.stringify(value);
     const prefix = prefixOf(value);
     const count = prefixes.get(prefix) ?? 0;
-    if (count * (prefix.length - 5) > prefix.length + 12 && uses.every(use => use.value)) {
+    let literalCost = Buffer.byteLength(literal);
+    if (count * (prefix.length - referenceCost) > prefix.length + prefixOverhead && uses.every(use => use.value)) {
       if (!shared.has(prefix)) shared.set(prefix, binding(JSON.stringify(prefix)));
-      literal = shared.get(prefix) + '+' + JSON.stringify(value.slice(prefix.length));
+      const suffix = JSON.stringify(value.slice(prefix.length));
+      literal = shared.get(prefix) + '+' + suffix;
+      literalCost = packaged ? referenceCost + Buffer.byteLength(suffix) : Buffer.byteLength(literal);
       if (uses.length === 1) {
         edits.push({ start: uses[0].start, end: uses[0].end, text: '(' + literal + ')' });
         continue;
@@ -71,9 +78,9 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
     }
     if (uses.length < (byBytes ? 2 : 3)) continue;
     // Two bytes for the minified binding, and brackets when used as a property.
-    const saved = uses.reduce((n, use) => n + use.end - use.start - (use.value ? 2 : 4), -Buffer.byteLength(literal) - 5);
+    const saved = uses.reduce((n, use) => n + use.end - use.start - (use.value ? 2 : 4), -literalCost - 5);
     // Marginal wins add names and usually grow the gzip representation.
-    if (byBytes && saved <= 6) continue;
+    if (byBytes && saved <= (packaged ? 2 : 6)) continue;
     const name = binding(literal);
     for (const use of uses) {
       // A quoted string may have touched an adjacent keyword such as return or in.

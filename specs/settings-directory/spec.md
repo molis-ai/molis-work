@@ -102,6 +102,8 @@
 
 合入 #4705 后，日历沿用新版导航，不在旧版上追加布局规则。复验时一并检查主线新引入的设置相关问题。历史对话按外部会话的公共入口打开，英文工具数量由字典选择单复数。检查报告的未运行原因按 #4699 的实际行为验证，区分当时未开启与等待确认。保留原权限和运行状态判断。
 
+同步到 `5b45065c0b` 后，新日历与记忆页使插件组再次超额 11,643 字节。只对独立打包的插件按压缩后的标识符长度估算前缀成本，包含分支匹配中的字符串值。比较各插件的原始和 gzip 大小。页面脚本的复用条件和独立小函数的边界不变，检查字典查找、分支与原值。
+
 ## 验证命令
 
 - `pnpm build`，用独立 Home 的 test-kit 实页复拍上述状态并测量标题、控件边界与触控范围。运行 `node scripts/run-tests.mjs tests/skill-directory.e2e.test.ts tests/characters-creation.e2e.test.ts tests/subscription-settings.e2e.test.ts tests/jelly-actions.e2e.test.ts tests/work-brief.e2e.test.ts`。

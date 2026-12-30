@@ -8,6 +8,7 @@ function valueLiteral(node) {
   return ts.isCallExpression(parent) && parent.expression.kind !== ts.SyntaxKind.ImportKeyword && parent.expression !== node
     || ts.isPropertyAssignment(parent) && parent.initializer === node
     || ts.isVariableDeclaration(parent) && parent.initializer === node
+    || ts.isCaseClause(parent) && parent.expression === node
     || ts.isArrayLiteralExpression(parent) || ts.isReturnStatement(parent)
     || ts.isBinaryExpression(parent) || ts.isConditionalExpression(parent);
 }

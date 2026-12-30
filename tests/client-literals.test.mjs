@@ -75,6 +75,17 @@ test('packaged local initializers keep each data attribute intact', async () => 
   assert.deepEqual(read({ getAttribute: name => values.get(name) }), [...values.values()]);
 });
 
+test('packaged switch labels and repeated values keep exact keys, including the default branch', async () => {
+  const keys = Array.from({ length: 32 }, (_, i) => 'filter-' + i);
+  const cases = keys.map((key, i) => `case "${key}":return [${i},"${key}"];`).join('');
+  const source = `export default key=>{switch(key){${cases}default:return null;}}`;
+  const code = compactPluginModule(source);
+  assert.ok(code.length < transformSync(source, { format: 'esm', minify: true }).code.length);
+  const { default: lookup } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
+  keys.forEach((key, i) => assert.deepEqual(lookup(key), [i, key]));
+  assert.equal(lookup('filter-00'), null);
+});
+
 test('a packaged client keeps local bindings and receiver methods that share builtin names', async () => {
   const calls = Array(16).fill('host.encodeURIComponent(String(value))').join(',');
   const source = `const String = n => "标签 " + n;

@@ -14809,7 +14809,7 @@
     "workbench.sessions.follow.off": "継続追跡はオフです",
     "workbench.sessions.follow.off-at": "継続追跡はオフ。最終確認 {time}",
     "workbench.sessions.follow.ai": "このプロジェクトの AI にも使わせる",
-    "workbench.sessions.follow.ai-note": "ブリーフや Coding の作業で参照します。使った内容は、選んだモデルのサービスに送られます。",
+    "workbench.sessions.follow.ai-note": "ブリーフや作業で参照します。使った内容は、選んだモデルのサービスに送られます。",
     "workbench.sessions.follow.unfiled": "プロジェクト未設定の {count} 件は追跡しません。",
     "workbench.sessions.follow.file-them": "整理する",
     "workbench.sessions.follow.new": "新着 {count}件",

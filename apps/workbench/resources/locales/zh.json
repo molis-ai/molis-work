@@ -14889,7 +14889,7 @@
     "workbench.sessions.follow.off": "持续跟进已关",
     "workbench.sessions.follow.off-at": "持续跟进已关，停在 {time}",
     "workbench.sessions.follow.ai": "让这个项目的 AI 也能用",
-    "workbench.sessions.follow.ai-note": "写简报、做 Coding 任务时能引用。用到的内容会发给你选的模型服务。",
+    "workbench.sessions.follow.ai-note": "写简报、做任务时能引用。用到的内容会发给你选的模型服务。",
     "workbench.sessions.follow.unfiled": "还有 {count} 段没归到项目，不跟。",
     "workbench.sessions.follow.file-them": "去归类",
     "workbench.sessions.follow.new": "新增 {count} 条",

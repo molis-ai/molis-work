@@ -16152,7 +16152,7 @@
     "workbench.sessions.follow.off": "Following is off",
     "workbench.sessions.follow.off-at": "Following is off. Last checked {time}",
     "workbench.sessions.follow.ai": "Let this project’s AI use them",
-    "workbench.sessions.follow.ai-note": "For briefs and Coding tasks. What it uses goes to the model service you chose.",
+    "workbench.sessions.follow.ai-note": "For briefs and tasks. What it uses goes to the model service you chose.",
     "workbench.sessions.follow.unfiled": {
       "plural_arg": "count",
       "forms": {

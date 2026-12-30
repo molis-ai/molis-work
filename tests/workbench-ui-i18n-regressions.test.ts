@@ -701,12 +701,12 @@ test("P2-9 settings-plugins carries data-connect-label so unbinding a stale acco
   assert.ok(html.includes(">Reconnect GitHub</button>"), `initial stale button says Reconnect GitHub: ${html}`);
 });
 
-test("P2-12 announce holds polite announcements after urgent alert until user pointerdown/keydown outside alert, and immersive-shell marks [data-plugin-events] data-empty initially", () => {
+test("P2-7① announce bounds alertHeld with auto-release timeout, releases on click inside alert/toast, and skips hold for non-holding urgent iframe alerts", () => {
   // 1) immersive-shell initial data-empty
   const eventsHtml = runWithLocale("en", () => renderPluginEventRecovery(k => k));
   assert.match(eventsHtml, /^<section data-plugin-events data-empty hidden>/u, "plugin events section starts with data-empty to avoid flash on first market open");
 
-  // 2) announce.ts alertHeld retention window
+  // 2) announce.ts bounded alertHeld window
   const bundled = buildSync({
     stdin: {
       contents: `import { announce, installAnnouncer } from "./packages/design-system/src/browser/announce.ts"; globalThis.__announcer = { announce, installAnnouncer };`,
@@ -717,6 +717,8 @@ test("P2-12 announce holds polite announcements after urgent alert until user po
   }).outputFiles[0]!.text;
   const body = new MiniNode("body");
   const frames: Array<() => void> = [];
+  const timers = new Map<number, { fn: () => void; ms: number }>();
+  let nextTimerId = 1;
   const doc = Object.assign(new EventTarget(), {
     body,
     createElement: (tag: string) => new MiniNode(tag),
@@ -726,12 +728,14 @@ test("P2-12 announce holds polite announcements after urgent alert until user po
   const win: Record<string, unknown> = {
     document: doc,
     requestAnimationFrame: (fn: () => void) => { frames.push(fn); return frames.length; },
+    setTimeout: (fn: () => void, ms = 0) => { const id = nextTimerId++; timers.set(id, { fn, ms }); return id; },
+    clearTimeout: (id: number) => { timers.delete(id); },
   };
   win.window = win;
   win.globalThis = win;
   win.parent = win;
   runInNewContext(bundled, win);
-  const api = win.__announcer as { announce(text: string, options?: { urgent?: boolean }): void; installAnnouncer(): void };
+  const api = win.__announcer as { announce(text: string, options?: { urgent?: boolean; hold?: boolean }): void; installAnnouncer(): void };
   const flushFrames = () => { for (const fn of frames.splice(0)) fn(); };
   api.installAnnouncer();
 
@@ -739,23 +743,17 @@ test("P2-12 announce holds polite announcements after urgent alert until user po
   flushFrames();
   assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "Initial status");
 
-  // Urgent alert sets alertHeld -> subsequent polite announcement is dropped while held.
+  // Urgent alert sets alertHeld with a bounded auto-release timer -> polite announcement dropped briefly while held.
   api.announce("Save refused", { urgent: true });
   flushFrames();
   assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.textContent, "Save refused");
+  assert.equal(timers.size, 1, "urgent alert schedules a bounded auto-release timer");
+  const [holdTimer] = [...timers.values()];
+  assert.ok(holdTimer!.ms > 0 && holdTimer!.ms <= 10_000, `bounded auto-release delay expected, got ${holdTimer!.ms}ms`);
 
   api.announce("Slow page opened");
   assert.equal(frames.length, 0, "polite announcement must be dropped while alert is held");
   assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "Initial status");
-
-  // Clicking inside an alert element does NOT release alertHeld.
-  const alertTarget = new MiniNode("div");
-  alertTarget.setAttribute("data-browser-live", "");
-  const insideClick = new Event("pointerdown");
-  Object.defineProperty(insideClick, "target", { value: alertTarget });
-  doc.dispatchEvent(insideClick);
-  api.announce("Still dropped");
-  assert.equal(frames.length, 0, "clicking inside alert must keep alertHeld");
 
   // Modifier key alone does NOT release alertHeld.
   const shiftKey = Object.assign(new Event("keydown"), { key: "Shift" });
@@ -764,13 +762,142 @@ test("P2-12 announce holds polite announcements after urgent alert until user po
   api.announce("Still dropped after Shift");
   assert.equal(frames.length, 0);
 
-  // Real pointerdown outside alert releases alertHeld -> next polite announcement speaks!
-  const outsideClick = new Event("pointerdown");
-  Object.defineProperty(outsideClick, "target", { value: body });
-  doc.dispatchEvent(outsideClick);
-  api.announce("Again page opened");
+  // Clicking inside an alert/toast (e.g. Retry / Undo / Dismiss) DOES release alertHeld!
+  const alertTarget = new MiniNode("div");
+  alertTarget.setAttribute("role", "alert");
+  const insideClick = new Event("pointerdown");
+  Object.defineProperty(insideClick, "target", { value: alertTarget });
+  doc.dispatchEvent(insideClick);
+  assert.equal(timers.size, 0, "releasing alertHeld clears the pending auto-release timer");
+  api.announce("After alert click");
   flushFrames();
-  assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "Again page opened");
+  assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "After alert click");
+
+  // Bounded auto-release timeout releases alertHeld automatically even with zero user input.
+  api.announce("Another alert", { urgent: true });
+  flushFrames();
+  api.announce("Muted before timeout");
+  assert.equal(frames.length, 0);
+  const autoRelease = [...timers.values()][0]!;
+  timers.clear();
+  autoRelease.fn();
+  api.announce("Spoken after timeout");
+  flushFrames();
+  assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "Spoken after timeout");
+
+  // External plugin iframe urgent announcements ({ urgent: true, hold: false }) speak assertively without muting the polite channel.
+  api.announce("Plugin iframe alert", { urgent: true, hold: false });
+  flushFrames();
+  assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.textContent, "Plugin iframe alert");
+  assert.equal(timers.size, 0, "non-holding iframe urgent alert must not arm alertHeld");
+  api.announce("Workbench polite line survives iframe alert");
+  flushFrames();
+  assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "Workbench polite line survives iframe alert");
+});
+
+test("P2-9 stream-flow responds to molis:frame-visible hide/show inside a plugin iframe and settles ink cleanly", () => {
+  const bundled = buildSync({
+    stdin: {
+      contents: `import { canReveal, startInk, hasInk } from "./packages/design-system/src/browser/stream-flow.ts"; globalThis.__flow = { canReveal, startInk, hasInk };`,
+      resolveDir: ROOT_DIR,
+      loader: "ts",
+    },
+    bundle: true, format: "iife", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+
+  class FlowNode {
+    parentNode: FlowNode | null = null;
+    childNodes: FlowNode[] = [];
+    className = "";
+    style: Record<string, unknown> = { getPropertyValue: () => "" };
+    ownerDocument: unknown;
+    data = "";
+    constructor(readonly isText: boolean, data = "", ownerDocument?: unknown) {
+      this.data = data;
+      this.ownerDocument = ownerDocument;
+    }
+    get isConnected() { return this.parentNode !== null; }
+    get firstChild() { return this.childNodes[0] ?? null; }
+    append(...nodes: FlowNode[]) {
+      for (const n of nodes) {
+        n.parentNode = this;
+        this.childNodes.push(n);
+      }
+    }
+    replaceWith(...nodes: FlowNode[]) {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.childNodes.indexOf(this);
+      if (idx < 0) return;
+      for (const n of nodes) n.parentNode = this.parentNode;
+      this.parentNode.childNodes.splice(idx, 1, ...nodes);
+      this.parentNode = null;
+    }
+    normalize() {}
+    contains(other: unknown): boolean {
+      if (other === this) return true;
+      return this.childNodes.some(c => c.contains(other));
+    }
+  }
+  const doc = Object.assign(new EventTarget(), {
+    hidden: false,
+    getSelection: () => null,
+    createElement: () => new FlowNode(false, "", doc),
+  });
+  const parentWin = {};
+  const winListeners = new EventTarget();
+  let cancelledFrame = 0;
+  const win: Record<string, unknown> = {
+    parent: parentWin,
+    location: { origin: "http://127.0.0.1:4310" },
+    addEventListener: winListeners.addEventListener.bind(winListeners),
+    removeEventListener: winListeners.removeEventListener.bind(winListeners),
+    dispatchEvent: winListeners.dispatchEvent.bind(winListeners),
+  };
+  win.window = win;
+  const ctx: Record<string, unknown> = {
+    window: win,
+    document: doc,
+    location: win.location,
+    Event,
+    EventTarget,
+    Symbol,
+    performance,
+    matchMedia: () => ({ matches: false }),
+    requestAnimationFrame: () => 42,
+    cancelAnimationFrame: (id: number) => { cancelledFrame = id; },
+  };
+  ctx.globalThis = ctx;
+  runInNewContext(bundled, ctx);
+  const flow = ctx.__flow as { canReveal(): boolean; startInk(c: unknown, t: unknown[]): void; hasInk(c: unknown, p: unknown): boolean };
+
+  const container = new FlowNode(false, "", doc);
+  const root = new FlowNode(false, "", doc);
+  root.append(container);
+  const textNode = new FlowNode(true, "Streaming reply", doc);
+  container.append(textNode);
+
+  assert.equal(flow.canReveal(), true);
+  flow.startInk(container, [textNode]);
+  assert.equal(flow.hasInk(container, container), true, "active ink wraps fresh text");
+
+  // Spoofed origin or non-parent source must be ignored.
+  const spoof = Object.assign(new Event("message"), { source: parentWin, origin: "https://evil.example", data: { type: "molis:frame-visible", visible: false } });
+  winListeners.dispatchEvent(spoof);
+  assert.equal(flow.canReveal(), true);
+  assert.equal(flow.hasInk(container, container), true);
+
+  // Genuine same-origin parent hide settles ink immediately and cancels rAF.
+  const hide = Object.assign(new Event("message"), { source: parentWin, origin: "http://127.0.0.1:4310", data: { type: "molis:frame-visible", visible: false } });
+  winListeners.dispatchEvent(hide);
+  assert.equal(flow.canReveal(), false, "hidden iframe reports canReveal=false");
+  assert.equal(Boolean(flow.hasInk(container, container)), false, "hidden iframe settles active ink spans");
+  assert.equal(cancelledFrame, 42, "hidden iframe cancels active rAF loop");
+  assert.equal(container.childNodes[0], textNode, "text node is unwrapped cleanly back into container");
+
+  // Showing the iframe again re-enables reveal.
+  const show = Object.assign(new Event("message"), { source: parentWin, origin: "http://127.0.0.1:4310", data: { type: "molis:frame-visible", visible: true } });
+  winListeners.dispatchEvent(show);
+  assert.equal(flow.canReveal(), true);
 });
 
 test("P2-12 characters/loader does not eagerly load /desktop/pty-client.js", () => {

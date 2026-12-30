@@ -1,10 +1,16 @@
 # Molis Work cloud server
 
-The cloud endpoints for personal and team sync, discussions, team memory and approval votes run in this Rust library. Sync uses D1 and R2. Discussion rooms, memory publications and approval votes use D1. The [Worker entry](../apps/sync-worker/README.md) also routes authenticated realtime rooms and team inference.
+The cloud endpoints for personal and team sync, team project access and lead handover, member-scoped team workbenches and departure archival, discussions, team memory and approval votes run in this Rust library. Sync uses D1 and R2. Team project access, workbenches, discussion rooms, memory publications and approval votes use D1. The [Worker entry](../apps/sync-worker/README.md) also routes authenticated realtime rooms and team inference.
 
 ## Development requirements
 
 Keep D1 migrations in `migrations/`. Run formatting and WASM Clippy against `Cargo.toml`, then build and run the Worker integration tests in `examples/personal-sync-tools`. See the [sync module](src/sync/README.md) for storage invariants. Desktop discussion and continuity belong to [local-collab](../modules/local-collab/README.md).
+
+## Team project access and workbenches
+
+`/v1/team/projects` enforces per-project access roles (`viewer`, `editor`, `manager`, `lead`; deny wins), approved project plugin templates, lead handover and owner departure takeover/nomination, plus private viewer summaries that recheck live scope and lead consent before delivery (`src/sync/projects.rs`, `src/sync/team_assets.rs`, `src/sync/project-sharing.js`; see [S-team-project-access](../docs/system/security-invariants/S-team-project-access.md)). Team membership alone grants no project write authority, and removing a member or revoking a seat invalidates pending invitations and transfers.
+
+`/v1/team/workbench` isolates each member's saved team work products by `(team, user, membership, workbench_epoch)`, counts work product bytes toward team storage quota, requires an atomic fail-closed audit before a current team owner can inspect another member's desk read-only, automatically archives received work products once upon verified member departure (excluding private conversations, unsent inputs, credentials and personal memories), and invalidates pending offers on owner rotation or seat change (`src/sync/workbench.rs`, `src/sync/workbench.js`; see [S-team-workbench-ownership](../docs/system/security-invariants/S-team-workbench-ownership.md)).
 
 ## Team discussions
 

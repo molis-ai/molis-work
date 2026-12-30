@@ -199,7 +199,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-live[hidden]{display:none}
 .side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
 .side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
-.side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
+.side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto;padding-block:4px}
 @container side-panel (width < 380px){
   .side-browser-bar{flex-wrap:wrap;gap:4px 2px}
   .side-browser-address{order:-2;flex-basis:calc(100% - var(--compact-h) - 4px);margin:0}
@@ -303,18 +303,18 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-btn[hidden]{display:none}
 .side-computer-btn[data-computer-action="stop"]{color:var(--red)}
 .side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
-.side-computer:has(.side-computer-status[data-setup]) .side-computer-view{display:none}
+.side-computer:has(.side-computer-status[data-setup]):not(:has(.side-computer-approval:not([hidden]))) .side-computer-view{display:none}
 .side-computer-status[data-setup]{flex:1;padding:16px;border:0;line-height:1.7}
 .side-computer-status[data-setup] h3{font-size:15px;line-height:1.55}
 .side-computer-status .side-computer-policy{margin-top:4px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
-.side-computer:has(.side-computer-approval:not([hidden])) .side-computer-cover-copy{display:none}
+.side-computer:has(.side-computer-approval:not([hidden])) :is(.side-computer-cover-copy,.side-computer-status[data-setup]){display:none}
 .side-computer-status[hidden]{display:none}
 .side-computer-status p{margin:0;color:var(--ink-soft)}
 .side-computer-status h3{font:var(--weight-title,600) 14px/1.3 var(--font);margin:0}
 .side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;max-height:calc(100% - 20px);overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);box-shadow:var(--lift-2);display:flex;flex-direction:column;gap:10px}
 .side-computer-approval[hidden]{display:none}
-.side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto;min-height:var(--compact-h);padding-block:0}
+.side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto;min-height:var(--compact-h);padding-block:4px}
 @media(pointer:coarse){.side-computer .side-computer-btn,.side-computer .mw-btn{min-height:44px;min-width:44px}}
 .side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
 `.replace(/\n\s*/g, "");
@@ -627,13 +627,13 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .mw-side-block__body>iframe{border:0;display:block;flex:1;width:100%;min-height:0}
 .mw-bar-tool{position:relative}
 .side-review-copy{display:contents}
-.side-review-note{color:var(--muted)}
+.side-review-note{color:var(--ink-soft)}
 :is(.side-browser-approval,.side-computer-approval) :is(h2,p,dl,dd){margin:0;overflow-wrap:anywhere}
 :is(.side-browser-approval,.side-computer-approval) h2{font-size:15px;font-weight:600;line-height:1.5}
 :is(.side-browser-approval,.side-computer-approval) dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;font-size:12px;line-height:1.65;border-block:1px solid var(--line);padding-block:10px}
-:is(.side-browser-approval,.side-computer-approval) dt{color:var(--muted)}
+:is(.side-browser-approval,.side-computer-approval) dt{color:var(--ink-soft)}
 .side-review-answers{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px}
-.side-review-answers .mw-btn{min-height:var(--compact-h);padding-block:0}
+.side-review-answers .mw-btn{min-height:var(--compact-h);padding-block:4px}
 .side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}
 [data-side-body=discussion]{min-height:0}
 ${DISCUSSION_STYLES}
@@ -645,7 +645,8 @@ ${DISCUSSION_STYLES}
 [data-side-help] .mw-help-content{gap:0;line-height:1.75}
 [data-side-help] .mw-help-section{padding-block:8px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 [data-side-help] .mw-help-section[data-help-section=what]{color:var(--muted);padding:0 0 12px}
-[data-side-help] details>summary{min-height:var(--compact-h);cursor:pointer;display:flex;align-items:center;gap:8px;justify-content:space-between;color:var(--ink);font-weight:var(--weight-control)}
+[data-side-help] details>summary{min-height:var(--compact-h);cursor:pointer;display:flex;align-items:center;gap:8px;justify-content:space-between;color:var(--ink);font-weight:var(--weight-control);list-style:none}
+[data-side-help] details>summary::-webkit-details-marker{display:none}
 [data-side-help] summary::after{content:"";flex:none;width:5px;height:5px;border:solid var(--muted);border-width:0 1px 1px 0;transform:rotate(45deg);margin-inline-end:4px}
 [data-side-help] details[open]>summary::after{transform:rotate(225deg)}
 [data-side-help] details>div{padding:8px 0}

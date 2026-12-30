@@ -16553,6 +16553,9 @@
     "workbench.kit.no-assignments": "尚未关联角色或场景",
     "workbench.kit.discard-prompt": "离开后，你对这条提示词的修改将丢失。",
     "workbench.kit.all": "全部",
-    "workbench.settings-help.scenes.scope": "本空间可以单独选择技能，也可以恢复使用全局设置。添加技能不会授予工具权限。"
+    "workbench.settings-help.scenes.scope": "本空间可以单独选择技能，也可以恢复使用全局设置。添加技能不会授予工具权限。",
+    "workbench.side-panel-files.page-unavailable": "这页已无法查看",
+    "workbench.memory-page.naming-empty": "还没有命名习惯。可以直接告诉助理，例如「以后对话名写成『事｜要点』」。",
+    "workbench.memory-page.always-usage-notice": "已设置 {count} 条「每次都参考」的记忆，都会随每轮对话发送，可能会增加模型用量。"
   }
 }

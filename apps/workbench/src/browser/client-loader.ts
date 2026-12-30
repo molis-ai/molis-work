@@ -1,15 +1,28 @@
-/** One in-flight or loaded client per caller. A failed fetch leaves the next attempt free to retry. */
-export function createClientLoader<T>(src: string, client: () => T, failure: string): () => Promise<T> {
+/** One in-flight or loaded client per caller. A failed fetch or init leaves the next attempt free to retry. */
+export function createClientLoader<T>(src: string, client: () => T, _failure?: string): () => Promise<T> {
   let loading: Promise<T> | undefined;
+  const loadError = () => new Error(globalThis.t?.text("common.error.unavailable") ?? "");
   return () => loading ??= new Promise<T>((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = src;
-    script.onload = () => resolve(client());
-    script.onerror = () => {
+    const fail = () => {
       script.remove();
       loading = undefined;
-      reject(new Error(failure));
+      reject(loadError());
     };
+    script.src = src;
+    script.onload = () => {
+      try {
+        const loaded = client();
+        if (loaded == null) {
+          fail();
+          return;
+        }
+        resolve(loaded);
+      } catch {
+        fail();
+      }
+    };
+    script.onerror = fail;
     document.head.append(script);
   });
 }

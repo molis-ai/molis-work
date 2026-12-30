@@ -244,6 +244,26 @@ const NAMED = "\0file";
 const EVALUATES: ReadonlySet<string> = new Set(["eval", "trap", "watch", "parallel", "ssh", "su"]);
 /** Variables a shell fills by itself with what it last read or was given. */
 const FILLED: ReadonlySet<string> = new Set(["_", "REPLY", "OPTARG", "MAPFILE", "MOLIS_FILE", "CLAUDE_FILE_PATHS"]);
+/** What fills the variables its words name. */
+const FILLS: ReadonlySet<string> = new Set(["read", "for", "select", "mapfile", "readarray", "getopts", "printf"]);
+/** Programs that start another one inside something else, by its words. */
+const STARTS_INSIDE: ReadonlySet<string> = new Set(["docker", "docker-compose", "podman", "nerdctl", "kubectl", "nsenter", "chroot", "busybox", "wsl", "flatpak", "devcontainer", "distrobox", "nix", "nix-shell", "direnv", "vagrant"]);
+/** Whether what the shell reads of a word has the file's name in it, by itself or by a variable that may hold it; what a script is given counts always. */
+const holdsName = (live: string, names: ReadonlySet<string>) => live.includes(NAMED) || [...live.matchAll(/\$(?:\{[!#]?)?(?:([A-Za-z_]\w*)|([@*0-9]))/gu)].some(([, name, given]) => given !== undefined || names.has(name!));
+/** The variables that may hold the file's name after these commands: given a word that has it, or another such variable, or read from somewhere. */
+function namesHeld(commands: readonly string[]): ReadonlySet<string> {
+  const names = new Set(FILLED), given: (readonly [name: string, value: string])[] = [];
+  for (const { words } of commands.flatMap(shellCommands)) {
+    const fills = FILLS.has(programName(started(words).words[0]?.text ?? ""));
+    for (const { text, live } of words) {
+      const to = /^([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=/u.exec(text);
+      // One given nothing here may be a list, whose words read as a command of their own.
+      if (to && text === to[0] && live === text) names.add(to[1]!); else if (to) given.push([to[1]!, text + live]); else if (fills) names.add(text);
+    }
+  }
+  for (let before = -1; before !== names.size;) { before = names.size; for (const [name, value] of given) if (holdsName(value, names)) names.add(name); }
+  return names;
+}
 /** What stands for each name in the words after `xargs`, where it was told to put them somewhere. */
 function xargsMark(words: readonly Word[]): string | undefined {
   const from = words.findIndex(({ text }) => programName(text) === "xargs");
@@ -261,10 +281,7 @@ export function fileInCode(check: Pick<AgentCheck, "command" | "pace" | "when">)
   if (!namesFile(check)) return false;
   /** `around`: the commands this one is code of, whose variables it may have been given. */
   const inCode = (command: string, around: readonly string[] = []): boolean => {
-    // A variable any of them says anything of may hold the name; one they only read comes from outside.
-    const all = [command, ...around], within = (code: string) => inCode(code, all);
-    const filled = (name: string) => FILLED.has(name) || all.some(one => new RegExp(`(?<![$\\w{])${name}\\b`, "u").test(one));
-    const holds = (live: string) => live.includes(NAMED) || [...live.matchAll(/\$(?:\{[!#]?)?(?:([A-Za-z_]\w*)|([@*0-9]))/gu)].some(([, name, given]) => given !== undefined || filled(name!));
+    const all = [command, ...around], names = namesHeld(all), within = (code: string) => inCode(code, all), holds = (live: string) => holdsName(live, names);
     const named = ({ text, live }: Word) => text.includes(NAMED) || holds(live);
     /** Of one command. `stands`: a word that stands for a name in it. */
     const runs = (words: readonly Word[], piped: boolean, stands: string | undefined): boolean => {
@@ -276,22 +293,25 @@ export function fileInCode(check: Pick<AgentCheck, "command" | "pace" | "when">)
       const name = programName(program.text), known = interpreter(program.text);
       if (EVALUATES.has(name)) return args.some(named) || within(args.map(({ text }) => text).join(" "));
       if (name === "find") { const at = args.findIndex(({ text }) => /^-(?:exec|ok)(?:dir)?$/u.test(text)); return at >= 0 && runs(args.slice(at + 1), false, "{}"); }
-      // Whatever it is, words of it may be another program with code of its own (`docker run node node -e …`).
-      if (!known) return args.some(({ text }, index) => (interpreter(text)?.code ?? undefined) !== undefined && args.slice(index + 1).some(one => interpreter(text)!.code!.test(one.text)) && runs(args.slice(index), false, stands));
+      // Its words may be another program with code of its own (`docker run node node -e …`).
+      if (!known) return STARTS_INSIDE.has(name) && args.some(({ text }, index) => (interpreter(text)?.code ?? undefined) !== undefined && args.slice(index + 1).some(one => interpreter(text)!.code!.test(one.text)) && runs(args.slice(index), false, stands));
       const { inline = [], code, takes = [], loads = [], looks = [], only } = known, shell = isShell(known.name);
-      const at = args.findIndex(({ text }) => code?.test(text) || inline.includes(text) && text !== "-m");
       const valued = (index: number) => { const option = args[index - 1]?.text ?? ""; return takes.includes(option) || loads.includes(option) || option === FROM || HERES.has(option); };
       const file = args.findIndex(({ text }, index) => !/^(?:[-+]|\0<)/u.test(text) && !valued(index)), reads = args.findIndex(({ text }) => text === "-" || shell && /^-[A-Za-z]*s$/u.test(text));
       const script = reads >= 0 && reads < file ? -1 : file;
-      if (at >= 0 && (script < 0 || at <= script)) {
-        const told = args[at + 1];
-        return told === undefined || named(told) || stands !== undefined && told.text.includes(stands) || shell && within(told.text);
+      // All the code its options give it, up to the first word that is none of these; a shell takes one.
+      const told: (Word | undefined)[] = [];
+      for (let at = 0; at < args.length; at += 1) {
+        const { text } = args[at]!;
+        if (code?.test(text) || inline.includes(text) && text !== "-m") { told.push(args[at += 1]); if (shell) break; }
+        else if (text.startsWith("-") && named(args[at]!)) return true;
+        else if (!/^(?:[-+]|\0<)/u.test(text) && !valued(at)) break;
       }
+      if (told.length) return told.some(one => one === undefined || named(one) || stands !== undefined && one.text.includes(stands) || shell && within(one.text));
       if (known.program) return file >= 0 && !args.slice(0, file).some(({ text }) => loads.includes(text)) && (named(args[file]!) || stands !== undefined && args[file]!.text.includes(stands));
       // One that only reads for syntax runs nothing.
       if (args.some(({ text }) => looks.includes(text) || only?.test(text))) return false;
       const options = script < 0 ? args : args.slice(0, script);
-      if (options.some(one => one.text.startsWith("-") && named(one))) return true;
       if (script >= 0 || options.some(({ text }) => text === "-m")) return false;
       // Given no script it runs what it reads: lines kept as they are written hold no name, any other may.
       const here = args.findIndex(({ text }) => HERES.has(text));

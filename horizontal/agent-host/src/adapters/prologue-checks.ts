@@ -525,7 +525,8 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       const held = hold(place, check, about), root = state.runRoots.get(origin.run), run = await (root ? runAlone(held, root, facts, file) : atOwnRoot(place, own => runAlone(held, own, facts, file)));
       if (origin.toolCall && run.state === "stopped-step") memo.held.add(origin.toolCall);
       if (run.state === "stopped-step") return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksStopped, select), { name: check.display_name, said: run.output ?? "" }) };
-      if (run.state === "not-run" && run.reason === "turned-off") continue;
+      // Turned on again by the time the others have looked, it is asked after all.
+      if (run.state === "not-run" && run.reason === "turned-off") { looked.delete(check.check_id); continue; }
       if (run.state === "not-run") return holds(check, run.reason ?? "not-started");
       if (held.asks !== undefined) asks ??= held.asks || check.display_name;
     }

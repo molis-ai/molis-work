@@ -1,6 +1,6 @@
 {
-  "revision": "94967bc2a63084dce0a5727c64002193f164ea6b",
-  "generatedAt": "2026-12-30T00:20:50Z",
+  "revision": "0d242fcef800fa59297c5603ae6411ca28c0cf2a",
+  "generatedAt": "2026-12-30T00:59:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -9078,7 +9078,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/94967bc2a63084dce0a5727c64002193f164ea6b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0d242fcef800fa59297c5603ae6411ca28c0cf2a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10143,10 +10143,6 @@
     {
       "number": 4650,
       "title": "117-2 审查整改：核对过才说「已办到」，排队的说清在等什么"
-    },
-    {
-      "number": 4656,
-      "title": "修复记忆右栏截断与风险复查、读取重试，更新 41 项验收进度"
     },
     {
       "number": 4657,

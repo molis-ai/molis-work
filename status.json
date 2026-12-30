@@ -1,6 +1,6 @@
 {
-  "revision": "566156cf6755e8a86a0e253a51a8fc07fbfa13e9",
-  "generatedAt": "2026-12-30T17:29:21Z",
+  "revision": "f942bc753c21b18f777f11e91184277fbc68936d",
+  "generatedAt": "2026-12-30T17:46:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -9163,7 +9163,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/566156cf6755e8a86a0e253a51a8fc07fbfa13e9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f942bc753c21b18f777f11e91184277fbc68936d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10154,10 +10154,6 @@
     {
       "number": 4722,
       "title": "精简 22 · 复用合同判断，合并 SDK 端口声明的重复校验"
-    },
-    {
-      "number": 4732,
-      "title": "测试：删掉重复的深色触屏走查、旧会话下线清单和没人用的夹具"
     },
     {
       "number": 4733,

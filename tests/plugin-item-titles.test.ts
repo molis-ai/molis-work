@@ -238,8 +238,41 @@ for (const restore of [true, false]) test(`Schedule checks a lost edit before sa
   const item = await bench.item(id);
   assert.deepEqual([item.title, item.instructions, item.state], [final.title, instructions, "paused"]);
   assert.deepEqual(selected.at(-1), [id, final.title]);
-  assert.deepEqual(updates.slice(1), restore ? [{ task_id: id, title }] : []);
+  assert.deepEqual(updates.slice(1), restore ? [{ task_id: id, title, reviewed: { title: changed.title } }] : []);
   assert.equal(bench.entries().length, 0);
+});
+
+for (const retimed of [true, false]) test("Schedule checks before retrying over " + (retimed ? "a restored pause" : "newer instructions"), async ctx => {
+  const bench = await scheduleBench(ctx), prompts: UiConfirmOptions[] = [];
+  const at = new Date(2027, 4, 3, 9).toISOString();
+  const { id } = await bench.create({ at });
+  const pause = () => bench.call(scheduleActions.setEnabled, { id, enabled: false });
+  await pause();
+  const { panel, updates } = await interruptedEdit(ctx, bench, id, { async confirm(options: UiConfirmOptions) {
+    prompts.push(options);
+    if (prompts.length === 1) return false;
+    await bench.call(scheduleActions.update, { task_id: id, instructions: "只列出尚未确认的事项" });
+    return true;
+  } });
+  const mine = retimed ? { date: "2027-05-04", time: "09:15" } : { instructions };
+  await panel.submit(mine);
+  const current = "按项目列出负责人";
+  await bench.call(scheduleActions.update, { task_id: id, at, instructions: current });
+  await pause();
+  await panel.submit(mine); // first read is offline
+  await panel.submit(mine);
+  const saved = await bench.item(id);
+  assert.deepEqual([saved.run_at, saved.state, saved.instructions, updates.length], [at, "paused", current, 1]);
+  assert.equal(bench.entries().length, 0);
+  assert.ok(panel.innerHTML.includes(retimed ? "2027-05-04" : instructions));
+  assert.equal(prompts.length, 1);
+  if (!retimed) {
+    assert.ok(prompts[0]!.body?.includes(current) && prompts[0]!.body.includes(instructions));
+    await panel.submit(mine);
+    assert.equal(prompts.length, 2);
+    assert.equal((await bench.item(id)).instructions, "只列出尚未确认的事项");
+    assert.ok(panel.innerHTML.includes(instructions));
+  }
 });
 
 test("Schedule keeps a newer time and pause until the person reviews and confirms that exact schedule", async ctx => {

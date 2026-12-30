@@ -122,11 +122,13 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     bind(scheduleActions.update, async (input, caller) => {
       const timing = timingOf(input, runtime.clock());
       await runtime.write(caller, (tx, touched) => {
-        const before = mustTask(tx, input.task_id), reviewed = input.reviewed_timing;
-        // Changing a time also turns the task on. Check only that decision, never an unrelated name or instruction.
-        if (timing && reviewed && (before.enabled !== reviewed.enabled || before.run_at !== (reviewed.at ?? null)
-          || canonicalJsonText(before.repeat) !== canonicalJsonText(reviewed.repeat ?? null))) {
-          throw new ActionError("actions.conflict", "The reviewed schedule has changed", { text_key: "schedule.error.timing-changed", recovery: "retry" });
+        const before = mustTask(tx, input.task_id), { reviewed } = input;
+        // Check just the fields being replaced. Rescheduling also turns a paused task back on.
+        if (reviewed && ((reviewed.title !== undefined && reviewed.title !== before.title)
+          || (reviewed.instructions !== undefined && reviewed.instructions !== before.instructions)
+          || (reviewed.enabled !== undefined && (before.enabled !== reviewed.enabled || before.run_at !== (reviewed.at ?? null)
+            || canonicalJsonText(before.repeat) !== canonicalJsonText(reviewed.repeat ?? null))))) {
+          throw new ActionError("actions.conflict", "The reviewed task has changed", { text_key: "schedule.error.task-changed", recovery: "retry" });
         }
         saveTask(tx, { ...before, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
           ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: true } : {}) }, nowIso());

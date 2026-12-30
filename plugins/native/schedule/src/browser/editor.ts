@@ -1,10 +1,9 @@
-import { recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import { mountRecurrenceEditor, type RecurrenceDraft, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { addLocalDays, dateArg, localDate, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CreatedOnPage, ScheduleItem } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
 import { renderForm, timingLabel, type Draft, type ScheduleState } from "./views.js";
@@ -120,16 +119,31 @@ function syncFormToState(
   draft.time = value("time") ?? draft.time;
 }
 
-function confirmTiming(host: ScheduleHost, item: ScheduleItem, draft: Draft) {
-  const running = item.state === "on";
-  const mine = draft.mode === "repeat" ? recurrenceTimingText(draft.repeat)
-    : timingLabel({ run_at: draft.date + "T" + draft.time, repeat: null });
+function confirmChanges(host: ScheduleHost, item: ScheduleItem, draft: Draft, input: Record<string, unknown>) {
+  const messages: string[] = [];
+  for (const field of ["title", "instructions"] as const) {
+    if (field in input) messages.push(uiText.text("schedule.review.field", {
+      field: field === "title" ? uiText.text("schedule.form.name") : uiText.text("schedule.form.instructions"),
+      current: item[field], mine: draft[field],
+    }));
+  }
+  const timed = "repeat" in input || "at" in input, restart = timed && item.state !== "on";
+  if (timed) {
+    // Even a past start can change which weeks a fortnightly task runs.
+    const repeat = ({ start, ...rule }: RecurrenceDraft) => uiText.text("common.recurrence.with-start", {
+      rule: recurrenceTimingText(rule), date: dateArg(start, "date"),
+    });
+    messages.push(uiText.text("schedule.reschedule.body", {
+      current: item.repeat ? repeat(item.repeat) : timingLabel(item),
+      mine: draft.mode === "repeat" ? repeat(draft.repeat) : timingLabel({ run_at: draft.date + "T" + draft.time, repeat: null }),
+    }));
+  }
   return host.confirm({
-    title: running ? uiText.text("schedule.reschedule.title") : uiText.text("schedule.reschedule.restart", {
+    title: restart ? uiText.text("schedule.reschedule.restart", {
       state: item.state === "paused" ? uiText.text("schedule.state.paused") : uiText.text("schedule.state.ended"),
-    }),
-    body: uiText.text("schedule.reschedule.body", { current: timingLabel(item), mine }),
-    confirmLabel: running ? uiText.text("schedule.reschedule.confirm") : uiText.text("schedule.reschedule.enable"),
+    }) : timed ? uiText.text("schedule.reschedule.title") : uiText.text("schedule.review.title"),
+    body: messages.join("\n\n"),
+    confirmLabel: restart ? uiText.text("schedule.reschedule.enable") : timed ? uiText.text("schedule.reschedule.confirm") : uiText.text("schedule.form.save"),
     cancelLabel: uiText.text("schedule.leave.stay"), tone: "danger",
   });
 }
@@ -157,14 +171,11 @@ async function saveScheduleDraft(
     const read = () => call<{ item: ScheduleItem }>("schedule.tasks.get", { id: original?.id });
     let result = sent && await read(), before = opened, review = false;
     if (sent && result) {
-      // Only acknowledge fields actually sent. Others still belong to whoever edited them elsewhere.
+      // Only acknowledge fields actually sent. A different value, even the old one, may be a later edit.
       const saved = draftOf(result.item).opened;
-      before = opened.map((value, i) => saved[i] === sent[i] ? sent[i]! : value);
-      if (sent[2] !== opened[2] || now[2] !== opened[2]) {
-        const otherTime = saved[2] !== sent[2] && saved[2] !== opened[2];
-        review = otherTime || result.item.state !== original?.state;
-        before[2] = saved[2]!;
-      }
+      before = opened.map((value, i) => saved[i] === sent[i] || saved[i] === now[i] ? saved[i]! : value);
+      review = before.some((value, i) => value !== now[i] && saved[i] !== sent[i])
+        || (before[2] !== now[2] && result.item.state !== original?.state);
     }
     const built = validateAndBuildSaveInput(draft, original ? before : null, now);
     if (!built.ok) {
@@ -180,16 +191,19 @@ async function saveScheduleDraft(
     if (!original) { await added(await create(built.input)); return; }
     if (Object.keys(built.input).length) {
       const latest = result?.item ?? original;
-      if ("at" in built.input || "repeat" in built.input) {
-        if (review && !await confirmTiming(host, latest, draft)) {
-          hold(false);
-          draft.error = null;
-          draft.invalid = undefined;
-          paintPanel();
-          return;
-        }
-        built.input.reviewed_timing = { enabled: latest.state !== "paused", ...(latest.repeat ? { repeat: latest.repeat } : { at: latest.run_at }) };
+      const timed = "at" in built.input || "repeat" in built.input;
+      if (review && !await confirmChanges(host, latest, draft, built.input)) {
+        hold(false);
+        draft.error = null;
+        draft.invalid = undefined;
+        paintPanel();
+        return;
       }
+      built.input.reviewed = {
+        ...("title" in built.input ? { title: latest.title } : {}),
+        ...("instructions" in built.input ? { instructions: latest.instructions } : {}),
+        ...(timed ? { enabled: latest.state !== "paused", ...(latest.repeat ? { repeat: latest.repeat } : { at: latest.run_at }) } : {}),
+      };
       result = await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: original.id, ...built.input }).catch(error => {
         if (stepOf(error) === "check_result" || codeOf(error) === "actions.conflict") {
           draft.opened = before;

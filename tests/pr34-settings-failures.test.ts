@@ -2051,8 +2051,8 @@ test("materials reader shows error with retry on first-window failure and return
 });
 
 const { renderAssistantSettings } = await import("../apps/workbench/src/settings-assistant.js");
-function assistantSettings() {
-  doc.body.innerHTML = renderAssistantSettings({ readText: sdkUi.t.text, projectId: null, usageHref: "/settings/usage" });
+function assistantSettings(projectId: string | null = null) {
+  doc.body.innerHTML = renderAssistantSettings({ readText: sdkUi.t.text, projectId, usageHref: "/settings/usage" });
   const root = document.querySelector<HTMLElement>("[data-assistant-settings]")!;
   const summary = doc.querySelector("[data-assistant-memory-summary]")!;
   const read = (project = "") => {
@@ -2066,6 +2066,132 @@ function assistantSettings() {
   };
   return { root, read, summary, settled };
 }
+
+const capability = { capability_id: "review", provider_id: "notes", provider: "Notes", title: "Review notes", effect: "local_write",
+  enabled: true, reversible: true, confirm_always: false, expected: "a".repeat(64) };
+const personalCapabilities = "/api/assistant/capabilities";
+const projectCapabilities = "/projects/a" + personalCapabilities;
+
+async function capabilityPanel(t: TestContext) {
+  const { root } = assistantSettings("a");
+  for (const template of doc.querySelectorAll("template[data-assistant-row]")) {
+    Object.assign(template.firstElementChild!, { cloneNode() {
+      const row = parseSimpleHtml(doc, template.innerHTML).children[0]!;
+      return Object.defineProperty(row, "lastElementChild", { get: () => row.children.at(-1) });
+    } });
+  }
+  const calls: PendingCall[] = [];
+  offlinePage(t);
+  requestHandler = async (path, init) => {
+    if (path.endsWith("/capabilities")) return recordCall(calls, path, init?.body);
+    if (path.includes("/memory/overview")) return { counts: { total: 0 }, candidates: [], readers: { assistant: true } };
+    if (path.endsWith("/usage")) return { today: { rounds: 0 } };
+    return { enabled: false, values: [], forbidden: [], apps: [] };
+  };
+  const { mount } = await import("../apps/workbench/src/browser/settings/assistant/entry.js");
+  mount(root);
+  assert.equal(calls[0]!.path, projectCapabilities);
+  await respond(calls[0]!.pending, { capabilities: [{ ...capability }] });
+  const list = doc.querySelector("[data-assistant-capabilities]")!;
+  const box = (control = "enabled") => list.querySelector('[data-capability-control="' + control + '"]')!;
+  const search = (query: string) => typeIn(doc.querySelector("[data-assistant-capability-search]")!, query);
+  const switchScope = (name: string) => doc.querySelector('[data-assistant-scope="' + name + '"]')!.click();
+  const change = (control: string) => {
+    const toggle = box(control);
+    assert.equal(toggle.disabled, false);
+    toggle.checked = !toggle.checked;
+    toggle.dispatchEvent(new FakeEvent("change"));
+  };
+  assert.ok(box()?.checked, list.textContent);
+  const error = doc.querySelector("[data-assistant-capabilities-error]")!;
+  let updates = 0;
+  windowEvents.addEventListener("molis:authorization-changed", () => updates++);
+  return { list, box, search, switchScope, change, calls, error, notices: () => updates };
+}
+
+test("Assistant capabilities search leaves the new scope's loading and read error in place", async t => {
+  const { list, box, search, switchScope, calls } = await capabilityPanel(t);
+  switchScope("personal");
+  const loading = list.textContent;
+  search("Review");
+  assert.equal(list.textContent, loading);
+  await refuse(calls[1]!.pending, makeError("Offline", { recovery: "retry" }));
+  search("");
+  assert.ok(list.textContent.includes("Offline"));
+  list.querySelector("button")!.click();
+  await respond(calls[2]!.pending, { capabilities: [{ ...capability, enabled: false }] });
+  assert.equal(box().checked, false);
+  assert.deepEqual(calls.slice(1).map(({ path, body }) => [path, body]), [[personalCapabilities, undefined], [personalCapabilities, undefined]]);
+});
+
+test("Assistant capabilities keep both switches locked through search and use the receipt for the next change", async t => {
+  const { box, search, change, calls, error, notices } = await capabilityPanel(t);
+  change("enabled");
+  search("nothing");
+  search("");
+  assert.ok(box().disabled && box("confirm_always").disabled);
+  const expected = "b".repeat(64);
+  await respond(calls[1]!.pending, { enabled: false, expected });
+  assert.equal(box().checked, false);
+  assert.equal(box("confirm_always"), null);
+  assert.equal(doc.activeElement, doc.querySelector("[data-assistant-capability-search]"));
+  change("enabled");
+  assert.deepEqual(calls[2]!.body, { capability_id: "review", provider_id: "notes", enabled: true, expected });
+  search("notes");
+  await refuse(calls[2]!.pending, makeError("Changed elsewhere", {
+    status: 409, body: { details: { current: { enabled: true, confirm_always: true, expected: "c".repeat(64) } } },
+  }));
+  assert.equal(box("confirm_always").checked, true);
+  assert.equal(error.textContent, "Changed elsewhere");
+  assert.equal(notices(), 1);
+});
+
+test("Assistant capabilities reread a lost confirmation receipt without repeating the change", async t => {
+  const { box, change, calls, list, search, error, notices } = await capabilityPanel(t);
+  change("confirm_always");
+  search("notes");
+  await refuse(calls[1]!.pending, makeError("Lost", { recovery: "check_result" }));
+  assert.equal(calls[2]?.path, projectCapabilities);
+  await refuse(calls[2]!.pending, makeError("Offline", { recovery: "retry" }));
+  assert.equal(box(), null);
+  assert.equal(notices(), 0);
+  list.querySelector("button")!.click();
+  const current = { ...capability, confirm_always: true, expected: "d".repeat(64) };
+  await respond(calls[3]!.pending, { capabilities: [current] });
+  assert.equal(box("confirm_always").checked, true);
+  assert.equal(error.hidden, true);
+  assert.equal(notices(), 1);
+  assert.deepEqual(calls.slice(1).map(call => call.body), [
+    { capability_id: "review", provider_id: "notes", confirm_always: true, expected: capability.expected }, undefined, undefined,
+  ]);
+  change("confirm_always");
+  assert.deepEqual(calls[4]!.body, { capability_id: "review", provider_id: "notes", confirm_always: false, expected: current.expected });
+  await refuse(calls[4]!.pending, makeError("Still unknown", { recovery: "check_result" }));
+  await respond(calls[5]!.pending, { capabilities: [current] });
+  assert.equal(box("confirm_always").checked, true);
+  assert.equal(error.textContent, "Still unknown");
+  assert.equal(notices(), 1);
+});
+
+for (const first of ["write", "read"]) test("Assistant capabilities reread a shared action in the new scope when the first reply is the " + first, async t => {
+  const { box, change, calls, switchScope, list } = await capabilityPanel(t);
+  change("enabled");
+  switchScope("personal");
+  const write = () => respond(calls[1]!.pending, { expected: "b".repeat(64), enabled: false });
+  const personal = { ...capability, title: "Personal notes" };
+  if (first === "write") await write();
+  await respond(calls[2]!.pending, { capabilities: [personal, { ...personal, provider_id: "other" }] });
+  if (first === "read") {
+    assert.equal(box().disabled, true);
+    assert.equal(list.querySelector('[data-provider-id="other"] input')!.disabled, false);
+    await write();
+  }
+  assert.deepEqual(calls.map(call => call.path), [projectCapabilities, projectCapabilities, personalCapabilities, personalCapabilities]);
+  assert.equal(calls[3]!.body, undefined);
+  await respond(calls[3]!.pending, { capabilities: [{ ...personal, enabled: false }] });
+  assert.equal(box().ariaLabel, "Personal notes");
+  assert.equal(box().checked, false);
+});
 
 const personalOverview = "/api/memory/overview?scope=personal&counts=1";
 const projectOverview = "/projects/a/api/memory/overview?scope=project&counts=1";

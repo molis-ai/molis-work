@@ -240,7 +240,7 @@ function renderComputerPanel(els: ComputerElements, state: ComputerState, projec
   const show = { stop: Boolean(round), takeover: mode === "assistant", handback: acting && mode !== "assistant", shelf: Boolean(state.record_id) };
   els.controls.forEach((button) => { button.hidden = !show[button.dataset.computerAction as Control]; });
   // What another round, or nobody, was shown is not what this one sees.
-  if (els.view.dataset.round !== round) { els.view.dataset.round = round; delete els.view.dataset.drawn; }
+  if (els.view.dataset.computerRound !== round) { els.view.dataset.computerRound = round; delete els.view.dataset.drawn; }
   placeMarker(els, state);
   if (!acting) return;
   const { title, sub } = controlWords(state);

@@ -17,11 +17,14 @@ const act = (name: string) => `[data-schedule-act="${name}"]`;
 // Decision 129 ⑨: the person chooses who makes a task's changes, is asked once whether work may go there, and a time then hands it on with nobody there.
 test("a task's changes go to the plugin the person chose: they are asked once on the page, and a run hands the work to Coding and checks it", { timeout: 400_000 }, async t => {
   const CHECKED = "按钮已经是蓝色，我核对过。", handing = { name: "delegate-work", input: { title: "登录页按钮", brief: "按钮不是蓝色就改成蓝色", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } };
-  let handed = false, changed = false;
+  let handed = false, asked = false, changed = false;
   const home = await codingProductHost(t, request => {
     const tools = request.tools?.map(tool => tool.name) ?? [];
     if (!tools.length) return cogniaModelResponse("{}");
-    if (!tools.includes("check-delegated-work")) { changed = true; return cogniaModelResponse("改好了。"); }
+    if (!tools.includes("check-delegated-work")) {
+      if (!asked) { asked = true; return cogniaScriptedResponse({ name: "ask-user", input: { purpose: "person", why: "悬停时要不要深一点？" } }); }
+      changed = true; return cogniaModelResponse("改好了。");
+    }
     if (!handed) { handed = true; return cogniaScriptedResponse(handing); }
     return cogniaModelResponse(changed ? CHECKED : "交给 Coding 了。");
   }, { plugins: [CODING_PLUGIN_ID, SCHEDULE_PLUGIN_ID], memoryExtractAside: true });
@@ -76,19 +79,24 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await page.wait(`!document.querySelector('${always}')`, { timeoutMs: 15_000 });
     await shot("let");
 
-    // Nobody presses anything from here on.
+    // Nobody presses anything on the page from here on: it stays open on the task and says by itself how the run goes.
     await frame.click(act("run"));
     await frame.waitFor("document.querySelector('[data-schedule-work]')", 30_000);
     const work_id = await frame.evaluate<string>("document.querySelector('[data-schedule-work]').dataset.scheduleWork");
+    // What Coding asks stops the run as well, though the conversation the time opened is not the one that asks.
+    await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(say("schedule.run.waiting"))})`, 60_000);
+    await shot("waiting");
+    const read = (id: string) => home.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${id}`), part = (await read(work_id)).delegated![0]!.work_id;
+    const round = (await read(part)).rounds.at(-1)!, question = round.awaiting_input[0]!;
+    await home.web.post(`/projects/${project}/api/assistant/works/${part}/answer`, { run_id: round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision, text: "深一点" });
     // The round waits for the part and goes on itself where that is quick, and the Host begins another where it is not: either way what is said last comes after the check.
     let view!: AssistantWorkView;
     const said = () => view.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").at(-1)?.text;
     for (const end = Date.now() + 150_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 200))) {
-      view = await home.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${work_id}`);
+      view = await read(work_id);
       if (view.work.state === "completed" && said() === CHECKED) break;
     }
     assert.deepEqual([view.work.state, said(), view.reviews.length, view.delegated?.map(part => [part.title, part.state])], ["completed", CHECKED, 0, [["登录页按钮", "completed"]]]);
-    // The page stayed open on the task all along, and says by itself how the run went.
     await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(CHECKED)}) && ${hand} === ${JSON.stringify(say("schedule.hand.to", { plugin: "Coding" }))}`, 30_000);
     assert.ok((await frame.evaluate<string>("document.querySelector('.sch-runs').textContent")).includes(say("schedule.run.succeeded")));
     await shot("ran");

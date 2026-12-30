@@ -246,6 +246,9 @@ export function belongsElsewhere(projectId: string, context: ActionSubjectContex
 /** What a conversation is called as an object of the platform. */
 export const ASSISTANT_WORK_KIND = "assistant_work";
 
+/** The work an Assistant round is acting for (its calls are audited as `assistant:<work_id>`, those a plugin makes for one of them too). */
+export const callingWork = (context: { readonly audit_actor_id?: string }): string | null => context.audit_actor_id?.startsWith("assistant:") ? context.audit_actor_id.slice("assistant:".length) : null;
+
 /** The partition chosen at work creation (spec R15). */
 export function workPartition(work: Pick<StoredWork, "scope">): PartitionId {
   return work.scope.project_id;

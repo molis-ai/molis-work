@@ -45,6 +45,9 @@ export function reviewProposalVersion(proposal: unknown): string {
   return createHash("sha256").update(canonical).digest("hex");
 }
 
+/** The plugin on whose page a card that asks alone stands: whoever asks, but for one of the Assistant's that stands with the plugin that keeps the times (`letChosen`). */
+export const cardPage = ({ operation, plugin_id }: Pick<AgentReviewRequest, "operation" | "plugin_id">): string => operation?.kind === "hand-work" && "asked_on" in operation && operation.asked_on || plugin_id;
+
 /** The Host's own question, not a round's and not an operation with a ledger: the decision is all that is left of it once this process ends. */
 export const asksAlone = ({ run, operation }: Pick<AgentReviewRequest, "run" | "operation">): boolean => run === null && (operation?.kind === "hand-work" || operation?.kind === "external-session");
 

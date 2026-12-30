@@ -15,6 +15,7 @@ import type { AssistantDelegations } from "./assistant-delegation.js";
 import { dispatchAssistantRound, dispatchToExecutor } from "./assistant-dispatch-rounds.js";
 import { assistantErrors, assistantFailure, savedFailure } from "./assistant-errors.js";
 import type { MethodHandoff } from "./assistant-external-sessions.js";
+import { chosenAt, onlyRead } from "./assistant-hosted.js";
 import type { SendIntent } from "./assistant-inputs.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
@@ -169,6 +170,11 @@ export class AssistantDispatch {
    */
   private inFolder(work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): SendIntent | undefined {
     if (intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID || !this.ports.defaultFolder) return intent;
+    // What goes on by itself from a time that came is checked in the folder that time looked in, and only read there.
+    if (chosenAt(this.store, work, { host: intent?.byHost === true, goes_on_from: intent?.goes_on_from })) {
+      const held = this.ports.defaultFolder(ownerOf(work), work.opened_by);
+      return { ...intent, ...(held ? { folder: onlyRead(held) } : { no_folder: { default: true } }) };
+    }
     const rounds = this.store.rounds(work.work_id), at = intent?.goes_on_run ? rounds.findIndex(round => round.run_id === intent.goes_on_run) : writtenBy === "host" ? rounds.length - 1 : -1;
     const from = rounds[at];
     let held = intent?.folder;

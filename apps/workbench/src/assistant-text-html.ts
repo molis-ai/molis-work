@@ -338,8 +338,10 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
     if (pages.length > 1) html += renderFullChange(pages, "full-change", escaped);
   }
   html += codeFieldsHtml(fields, parts, pages.length > 0);
-  const choices = (approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say(handing ? "workbench.agent-review.hand-once" : "workbench.assistant-review.allow-run")}</button>` : "")
-    + (approve.available ? keep.map(how => `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember="${how}">${say(keptWord(review, how))}</button>`).join("") : "")
+  // Where a yes for this one time says nothing, the lasting one leads.
+  const lasting = handing?.lasting_only === true;
+  const choices = (approve.available && !lasting ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say(handing ? "workbench.agent-review.hand-once" : "workbench.assistant-review.allow-run")}</button>` : "")
+    + (approve.available ? keep.map(how => `<button class="mw-btn mw-btn--${lasting ? "primary" : "secondary"} mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember="${how}">${say(keptWord(review, how))}</button>`).join("") : "")
     + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.reject")}</button>` : "")
     + (review.permission_available && approve.available ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-permission-open="${escaped(review.review_id)}">${say("workbench.authorization.choose")}</button>` : "");
   return html + `<div class="assistant-card-actions">${choices}</div>${hint(!handing ? "workbench.assistant-review.decision-hint" : keep.length ? "workbench.assistant-review.hand-over-hint" : "workbench.assistant-review.hand-over-folder-hint")}`;

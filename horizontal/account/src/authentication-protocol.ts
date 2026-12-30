@@ -146,6 +146,14 @@ function protocolService(ctx: ProtocolCtx, t: AuthenticationTransaction, timeout
   });
 }
 
+export function authenticationCheck(ctx: Pick<ProtocolCtx, "now">, t: AuthenticationTransaction, control: AccountCallControl, identity?: AuthenticationTransaction) {
+  return () => {
+    control.assertCurrent();
+    assertAuthentication(t, ctx.now);
+    if (identity) assertAuthentication(identity, ctx.now);
+  };
+}
+
 async function protocolCall(
   ctx: ProtocolCtx,
   t: AuthenticationTransaction,
@@ -160,13 +168,7 @@ async function protocolCall(
     params: { transactionId: t.id, ...(challengeId ? { challengeId } : {}) },
     ...(body === undefined ? {} : { body }),
   };
-  const guarded = {
-    ...control,
-    assertCurrent: () => {
-      control.assertCurrent();
-      assertAuthentication(t, ctx.now);
-    },
-  };
+  const guarded = { ...control, assertCurrent: authenticationCheck(ctx, t, control) };
   const reply = t.binding
     ? await t.binding.invoke(operation, input, guarded, { reference: t.handle, value: t.proof })
     : await protocolService(ctx, t).invoke(operation, input, { ...guarded, initiatorProofRef: t.handle });

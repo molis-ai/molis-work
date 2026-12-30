@@ -587,6 +587,7 @@ function mountSessionsSurface(
     },
     searchTool: () => searchSurfaceTool(ctx),
     openSession: (id, s) => openSurfaceSession(ctx, id, s),
+    showEntry: position => showEntry(ctx, position),
     loadEarlier: () => loadEarlierEntries(ctx),
     clearDetail: () => {
       const selected = ctx.selectedKey;

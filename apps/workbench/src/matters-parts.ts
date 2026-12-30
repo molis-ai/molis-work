@@ -25,7 +25,7 @@ const pairOf = ({ pair, matter_id }: Linkable) => (pair ? ` data-mt-pair="${pair
 const THREADS = `<svg viewBox="0 0 40 20" aria-hidden="true">${[0, 1, 2, 3].map(at => `<path d="M1 ${3 + at * .6}C14 ${2 + at * 3} 20 ${14 - at * 2} 39 ${9.4 + at * .5}M1 ${17 - at * .6}C14 ${18 - at * 3} 20 ${6 + at * 2} 39 ${10.6 - at * .5}"/>`).join("")}</svg>`;
 export function renderMatterLink({ pair, link }: Linkable): string {
   if (!pair || !link) return "";
-  const [before, name, after] = link.words, words = `${pair === "first" ? THREADS : ""}${link.suggested ? icon("sparkles") : ""}<span>${e(before)}${name ? `<b>${e(name)}</b>` : ""}${e(after)}</span>`, at = `class="mt-link" data-at="${pair}"`;
+  const [before, name, after] = link.words, words = `${pair === "first" ? THREADS : ""}${link.suggested ? icon("sparkles") : ""}<span title="${e(link.words.join(""))}"${name ? " data-named" : ""}>${e(before)}${name ? `<b>${e(name)}</b>` : ""}${e(after)}</span>`, at = `class="mt-link" data-at="${pair}"`;
   return link.settled ? `<span ${at} role="status">${words}</span>` : link.undo ? `<span ${at} role="status">${words}<button type="button" data-mt-link-undo="${e(link.id)}">${e(t.text("workbench.mainline.undo"))}</button></span>` : `<button type="button" ${at} data-mt-link="${e(link.id)}" aria-expanded="false"${link.suggested ? ` aria-label="${e(t.text("workbench.matters.link-suggested", { words: link.words.join("") }))}"` : ""}>${words}</button>`;
 }
 

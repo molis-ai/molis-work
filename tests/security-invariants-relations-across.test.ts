@@ -96,4 +96,12 @@ test("S-mainline-own-line whoever is not told of a relation between projects lea
   assert.equal((await f.answer(one!.relation_id, {})).state, "dismissed");
   for (const how of [f.undo, f.withdraw]) await assert.rejects(how(one!.relation_id, assistant), { code: "mainline.relation_changed" });
   assert.deepEqual([(await f.told()).relations, f.kept().length], [[], 1], "the person's answer holds");
+  // What it answered says something else now and is not kept any more; the answer still says that it is about another project.
+  f.note("theirs", "周日 14:00–18:00 使用投影仪。"); await f.keep([]);
+  assert.equal(f.kept().length, 0);
+  await assert.rejects(f.undo(one!.relation_id, assistant), { code: "mainline.relation_changed" });
+  const answers = () => withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => writer.prepare("SELECT relation_id FROM mainline_links").all().length);
+  assert.equal(answers(), 1);
+  withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => { MAINLINE_HOME_TABLES.forgetProject!.forget(writer, f.project("B").project_id); });
+  assert.equal(answers(), 0, "deleted with that project");
 });

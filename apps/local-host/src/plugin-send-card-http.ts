@@ -1,4 +1,4 @@
-import { ActionError, actionFieldItemsSchema, actionFieldLabel, actionFieldOptions, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { invalidActionInput as invalid, ActionError, actionFieldItemsSchema, actionFieldLabel, actionFieldOptions, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -17,7 +17,6 @@ import type { WebRequestContext } from "./web-routing.js";
 // plugin come from the page's authority, and what is sent has to be, word for word, what the card had on it.
 
 const FIELDS = { read: ["action", "request_id"], send: ["action", "request_id", "sends", "input", "request_key"] } as const;
-const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 const same = (left: unknown, right: unknown) => canonicalJsonText(left) === canonicalJsonText(right);
 
 /**

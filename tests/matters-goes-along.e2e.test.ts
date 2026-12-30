@@ -39,9 +39,10 @@ test("122-3 what usually changes along and has not this time is told in the two 
     assert.deepEqual([await said(`${SCENE} .mt-scene-says p`), await said(`${SCENE} .mt-scene-acts button`)], [["请核对「报名页」这次是否需要修改。"], ["打开「报名页」", "这次无需修改"]]);
     assert.equal(await evaluate(KEPT_IN), true);
     await shot("along-2-front");
-    // Closed again, nothing of it stays drawn on the page.
+    // Closed again, nothing of it stays drawn on the page, and the keyboard is back on the row it was pressed in.
     await f.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, f.sessionId);
     await waitFor(`${away} && !document.querySelector('${FACE} .mt-link')`);
+    await waitFor(`document.activeElement === document.querySelector('${inside(signup)}')`);
     await click(inside(signup)); await waitFor(stands);
   });
 

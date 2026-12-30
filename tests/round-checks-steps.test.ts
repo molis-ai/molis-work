@@ -92,3 +92,11 @@ test("closing the Host stops the check that runs beside a round and starts none 
   await round.adapter.close();
   assert.deepEqual(await lines(log), ["one"]);
 });
+
+test("a held step is asked about by its own round, whatever the same check came to in another conversation since", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [check("before-step", "[ -f ok ] || no-such-program", { steps: "edit" })], turns: [write("a.ts", "1;\n", "w1"), say("done"), run("touch ok", "c1"), write("b.ts", "1;\n", "w2"), say("done")] });
+  const first = await round.start(TOOLS); await round.written(first.ref);
+  const second = await round.start(TOOLS, undefined, await round.another()); await round.written(second.ref);
+  const asked = async ({ ref }: typeof first) => (await round.adapter.checks!.round(round.at, ref)).held;
+  assert.deepEqual([(await asked(first))?.display_name, (await asked(first))?.reason, await asked(second)], ["Guard", "program-missing", undefined]);
+});

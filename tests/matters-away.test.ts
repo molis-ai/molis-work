@@ -4,10 +4,11 @@ import type { ElsewhereProject, ElsewhereReadResult, ProjectLineRow } from "@mol
 import type { WorkPath } from "@molis-ai/molis-work-contracts/services/work-line";
 import { createAway } from "../apps/workbench/src/browser/matters/away.js";
 import { buildPathView, readPath } from "../apps/workbench/src/browser/matters/model.js";
-import { createRelationReader, markOf } from "../apps/workbench/src/browser/matters/relations.js";
+import type { Relation } from "@molis-ai/molis-work-contracts/services/relations";
+import { createRelationReader, linkedNow, markOf, matterKin, sceneView } from "../apps/workbench/src/browser/matters/relations.js";
 import { projectLineNow } from "../apps/workbench/src/arrival/project-line.js";
-import { dayWords } from "../apps/workbench/src/matters-words.js";
-import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { dayWithin, dayWords, sentences } from "../apps/workbench/src/matters-words.js";
+import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 // The other projects' matters as the personal space's page holds them (122-3 ⑤, specs/work-mainline/contract-design.md §12): what is read when,
 // what is said of a line that did not come, and one row for each matter that waits.
@@ -171,4 +172,26 @@ test("pure YYYY-MM-DD calendar dates do not shift back a day or append a time un
   } finally {
     if (prevTz === undefined) delete process.env.TZ; else process.env.TZ = prevTz;
   }
+});
+
+test("122-3 what is said of two matters is what happened to them: which of the two is done, and who has not changed it yet", () => {
+  const at = "2026-12-20T02:00:00.000Z", sides = { a: { item_id: "a", title: "更新入场指引" }, b: { item_id: "b", title: "补充排队须知" } }, order = (more: object): Relation => ({ relation_id: "r", kind: "order", ...sides, reason: { code: "both_change", subject: { kind: "note", id: "n", title: "入场指引" } }, evidence: [], found_by: "platform", state: "linked", ...more }) as Relation;
+  const inside = (relation: Relation, id: string) => inChinese(() => matterKin({ relations: [relation], since: at, missing: [] }, false, id)).replace(/<[^>]+>/gu, "|");
+  assert.ok(inside(order({ first_done: true }), "a").includes("已完成，轮到「补充排队须知」"), "in the one that is done");
+  assert.ok(inside(order({ first_done: true }), "b").includes("「更新入场指引」已完成"), "in the one whose turn it is");
+  assert.ok(inside(order({}), "a").includes("「更新入场指引」标为完成后，提醒你处理「补充排队须知」。"));
+  assert.ok(inside(order({ kind: "affected", state: "open", reason: { code: "basis_changed", subject: { kind: "note", id: "n", title: "报名表" } } }), "b").includes("引用的「报名表」已在「更新入场指引」中修改"));
+  const says = (did: string) => { const relation = order({ evidence: [{ who: "conversation", item_id: "a", did: "changed", at }, { who: "conversation", item_id: "b", did, at }] }); return inChinese(() => sceneView({ relation, a: "a", b: "b" }, "a", id => id)).caption; };
+  assert.deepEqual([says("changed"), says("wants")], ["两个事项都修改过同一项内容", "两个事项都要修改同一项内容"]);
+  // Done as its own plugin says it, a matter is not on the line: what the page picks to draw has both of its rows.
+  const view = (done: boolean) => ({ mainline: { groups: [{ items: [{ item_id: "a" }, { item_id: "b" }, { item_id: "c" }] }], items: [] }, resolved: { a: { state: "ok", presentation: { done } } } }) as never, open = (relation_id: string, a: string, b: string) => order({ relation_id, kind: "contention", state: "open", a: { item_id: a, title: a }, b: { item_id: b, title: b } });
+  const found = { relations: [open("one", "a", "b"), open("two", "b", "c")], since: at, missing: [] };
+  assert.deepEqual([false, true].map(done => linkedNow(found, view(done), "", undefined)?.relation.relation_id), ["one", "two"]);
+});
+
+test("122-3 in English a day inside a sentence is written small, and two sentences have a space between them", () => {
+  const english = <T>(run: () => T): T => withPagePacks("en", [shippedPagePack("workbench", "en")], run), now = new Date(2026, 11, 20, 12), at = (day: number) => new Date(2026, 11, day, 9, 30).toISOString();
+  assert.deepEqual(english(() => [dayWithin(at(20), now), dayWithin(at(19), now), dayWords(at(20), now)].map(one => one.split(" ")[0])), ["today", "yesterday", "Today"]);
+  assert.equal(english(() => sentences(["One.", "Two.", "Three."])), "One. Two. Three.");
+  assert.equal(inChinese(() => sentences(["一。", "二。"])), "一。二。");
 });

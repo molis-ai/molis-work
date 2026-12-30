@@ -387,6 +387,8 @@ export async function buildPluginSettingsContent(input: {
   platformSettings: ManifestSettingsViewDescriptor | undefined;
   inactive: InactiveSettingsPlugin | null;
   dynamicTarget: DiscoveredDynamicSettingsPlugin | undefined;
+  /** The folder the address opens the platform's checks on. */
+  checksFolder?: string | undefined;
 }): Promise<{ sectionId: string; settings_frame?: MolisWorkSettingsView["settings_frame"]; settings_notice?: MolisWorkSettingsView["settings_notice"]; settings_checks?: MolisWorkSettingsView["settings_checks"] }> {
   const { ctx: { localHost, serverOptions, agentRuntimes }, projects, contextProject, effectiveContextProject, membership, platformPage, platformSettings, inactive, dynamicTarget } = input;
   if (platformSettings && platformPage) {
@@ -448,7 +450,7 @@ export async function buildPluginSettingsContent(input: {
     const installed = owner.packaged ? { owner: target.plugin_id, page: installedStagePath(prefix, target.plugin_id, owner.installation) + "&settings=" + encodeURIComponent(target.view.view_id) } : undefined;
     return {
       sectionId: target.section_id,
-      ...(target.view.settings_checks && effectiveContextProject ? { settings_checks: { prefix } } : {}),
+      ...(target.view.settings_checks && effectiveContextProject ? { settings_checks: { prefix, ...(input.checksFolder ? { folder: input.checksFolder } : {}) } } : {}),
       settings_frame: {
         surface: { id: target.section_id, title: target.label, hidden: false, pluginId: target.plugin_id, mount, producer: owner.producer, installed, help: target.manifest.ui.help, settings: { routePrefix: prefix, styleFeatures: target.manifest.ui.style_features } },
         source: { initial: { settings, data: data as UiPageData["data"] } },

@@ -157,7 +157,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   const checkStep = (one: AgentCheckRun): ReadingStep => {
     const name = ownCheckName({ name: one.display_name, state: one.state === "stopped-step" ? "failed" : one.state }), output = one.state === "passed" ? "" : (one.output ?? "").trim(), all = output.split("\n");
     return { id: `check:${one.run_id}`, icon: "clipboard", outcome: one.state === "running" ? "running" : one.state === "not-run" ? one.reason === "cancelled" || one.reason === "turned-off" ? "stopped" : "failed" : "done",
-      words: { name: one.display_name, doing: name, done: name }, tally: { key: "own-check", thing: one.check_id, ran: true, say: count => uiText.text("coding.checks.tally", { count }) }, shown: true, same: `check:${one.check_id}:${one.files.length === 1 ? one.files[0]! : ""}`,
+      words: { name: one.display_name, doing: name, done: name }, tally: { key: "own-check", thing: one.check_id, ran: true, say: count => uiText.text("coding.checks.tally", { count }) }, shown: true, same: `check:${one.check_id}:${one.pace === "file" ? one.files[0] ?? "" : ""}`,
       ...(one.state === "failed" ? { unpassed: one.exit_code === undefined ? uiText.text("coding.checks.failed-short") : endWords(one.exit_code) } : {}), ...(one.state === "not-run" ? { reason: checkReasonText(one.reason) } : {}),
       ...(output ? { detail: `<pre class="mw-process__tail coding-step-output" translate="no" tabindex="0">${escapeHtml([...all.slice(0, SHOWN_LINES), ...(all.length > SHOWN_LINES ? [uiText.text("coding.timeline.more-lines", { count: all.length - SHOWN_LINES })] : [])].join("\n"))}</pre>` } : {}) };
   };

@@ -1,5 +1,5 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, isDirectHuman, mcpReadTrust, permissionScopeKey, subjectKeyOf, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isDirectHuman, mcpReadTrust, permissionScopeForProject, permissionScopeKey, subjectKeyOf, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mcpToolEffect, type AgentMcpToolFacts } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { connectorErrors, type McpTrustDetails } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
@@ -228,7 +228,7 @@ async function mcpTrustSetting(host: HostPersonEntry, home: string, body: Record
     || revoke !== undefined && (enabled !== undefined || typeof revoke !== "string" || !revoke || body.details !== true)) {
     throw connectorErrors["connector.mcp.configuration"]("Invalid MCP trust setting", { key: "common.error.invalid" });
   }
-  const scope: PermissionScope = projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+  const scope: PermissionScope = permissionScopeForProject(projectId);
   const library = projectId ? await host.projectMcp.library() : undefined;
   const project = (await library?.catalog?.())?.find(
     row => row.owner.project_id === projectId && row.server.id === serverId);

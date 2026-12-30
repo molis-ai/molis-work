@@ -108,17 +108,17 @@ async function candidatesNow(caller: ActionCallContext, client: ActionClient, po
   // What the page draws comes first: what is only told in the matter itself hides nothing that is drawn.
   const habits = [...theirs.length ? openedTogether(theirs, await relations.views(caller, since), ignored) : [],
     ...mayGoAlong(theirs, touches, now, ignored) ? goesAlong(theirs, await relations.touches(caller, new Date(Date.parse(now) - HABIT_BACK_MS).toISOString(), { changed: true }), touches, now, ignored) : []];
-  const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...[...matters.suggestions, ...habits].flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
+  const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...[...found, ...matters.suggestions, ...habits].flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
   const open = (id: string) => matters.open.has(id) && !done.has(id);
   const ordered = matters.links.filter(({ first, relation }) => first !== null && matters.items.has(first) && open(other(relation, first))), pairs = new Set(ordered.map(({ relation }) => pairOf(relation)));
   // They do not want to hear of what these two open together: the next thing in them would only take the place of the one they put away.
   const unwanted = new Set(matters.links.flatMap(({ relation }) => relation.code === "opened_together" && !relation.joined ? [pairOf(relation)] : []));
-  const unsettled = (all: readonly FoundRelation[]): Candidate[] => all.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id }) => !settled.has(relation_id)), seen = unsettled(found);
+  const unsettled = (all: readonly FoundRelation[]): Candidate[] => all.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id, one }) => !settled.has(relation_id) && open(one.a) && open(one.b)), seen = unsettled(found);
   const all: Candidate[] = [...ordered.map(link => ({ relation_id: link.relation_id, link, one: link.relation })),
     ...seen.filter(({ one }) => one.kind !== "related"),
     ...matters.suggestions.filter(said => !settled.has(said.relation_id) && open(said.a) && open(said.b))
       .map((said): Candidate => ({ relation_id: said.relation_id, said, one: { kind: said.kind, code: "read", a: said.a, b: said.b, evidence: [] } })),
-    ...unsettled(habits).filter(({ one }) => open(one.a) && open(one.b) && !(one.code === "opened_together" && unwanted.has(pairOf(one)))), ...seen.filter(({ one }) => one.kind === "related")];
+    ...unsettled(habits).filter(({ one }) => !(one.code === "opened_together" && unwanted.has(pairOf(one)))), ...seen.filter(({ one }) => one.kind === "related")];
   return { matters, open, all, candidates: all.filter(({ link, relation_id, one }) => link || !pairs.has(pairOf(one)) && !(past.has(relation_id) && one.evidence.some(({ did }) => did === "wants"))), asked: asked.filter(one => !settled.has(one.relation_id)), past, since, missing };
 }
 
@@ -129,7 +129,9 @@ export async function findRelations(caller: ActionExecutionContext, client: Acti
     const { a, b, subject } = candidate.one;
     const about = (candidate.said?.parts ?? candidate.one.habit?.things)?.map(part => part.subject) ?? (subject ? [subject] : []);
     if (request.item_id !== undefined && request.item_id !== a && request.item_id !== b || request.subject && !about.some(one => keyOf(one) === keyOf(request.subject!))) continue;
-    pairs.set(pairOf(candidate.one), [...pairs.get(pairOf(candidate.one)) ?? [], candidate]);
+    const pair = pairOf(candidate.one), before = pairs.get(pair) ?? [];
+    // Two matters have one order, whichever of their things it was given for: of those the last one given that may be told stands for it, in its own place.
+    if (candidate.link) { pairs.delete(pair); pairs.set(pair, [candidate, ...before]); } else pairs.set(pair, [...before, candidate]);
   }
   const beyond = request.across ? await findAcross(caller, client, ports, relations, matters, ({ a, b, parts }) => (request.item_id === undefined || request.item_id === a || request.item_id === b) && (!request.subject || parts.some(({ project, subject }) => project === undefined && keyOf(subject) === keyOf(request.subject!)))) : undefined;
   const names = namesFor(caller, client, matters), told = await Promise.all([...pairs.values()].map(async between => {
@@ -207,10 +209,10 @@ export async function decideRelation(caller: ActionExecutionContext, client: Act
   await caller.beforeEffect();
   const { kind, code, a, b, subject, evidence } = candidate.one, joined = into && joins && { item_id: into.item_id, subject: joins.subject };
   withMainlineStore(ports, caller, store => writeLink(store.scope, one.relation_id, { kind, code, a, b, ...(subject ? { subject } : {}), evidence, ...(joined ? { joined } : {}) }, first, ports.now?.() ?? new Date().toISOString(), () => {
-    // Put there by hand meanwhile, it is theirs: taking the answer back must not take it out.
-    if (joined && !store.put(joined.item_id, joined.subject)) throw relationChanged();
+    // Taken out of its own matter meanwhile, there is nothing to add from there. Put here by hand, it is theirs: taking the answer back must not take it out.
+    if (joined && (!store.held(joins!.item_id).some(held => keyOf(held) === keyOf(joined.subject)) || !store.put(joined.item_id, joined.subject))) throw relationChanged();
     store.moved(chosen);
-  }));
+  }, { open }));
   return { relation_id: one.relation_id, state: joined ? "joined" : first === null ? "dismissed" : "linked" };
 }
 
@@ -311,7 +313,9 @@ async function standsInTheWay(caller: ActionExecutionContext, client: ActionClie
   // An order they made about this thing holds until the first one is done, also while its conversation rests.
   const behind = orders.filter(({ first, relation }) => first !== mine.item_id && matters.open.has(first!) && (relation.subject !== undefined && keyOf(relation.subject) === key || clashes.some(one => pairOf(one) === pairOf(relation))));
   const unanswered = clashes.filter(one => matters.links.every(link => link.relation_id !== relationId(one)) && !orders.some(({ relation }) => pairOf(relation) === pairOf(one)));
-  const { done } = await calledDone(caller, client, ports, [...new Set([...behind.map(({ first }) => first!), ...unanswered.map(one => other(one, mine.item_id))])].flatMap(id => matters.items.get(id) ?? []));
+  const { done } = await calledDone(caller, client, ports, [...new Set([...behind.map(({ first }) => first!), ...unanswered.map(one => other(one, mine.item_id)), mine.item_id])].flatMap(id => matters.items.get(id) ?? []));
+  // Its own matter is done as its plugin says it: like one that was ticked off, it is in none that anything can be put before.
+  if (done.has(mine.item_id)) { const one = clashes.find(clash => !done.has(other(clash, mine.item_id))); return one && { matters, mine: { ...mine, item_id: NO_MATTER }, one }; }
   const link = behind.find(({ first }) => !done.has(first!)), one = link ? undefined : unanswered.find(clash => !done.has(other(clash, mine.item_id)));
   return link || one ? { matters, mine, link, one } : undefined;
 }

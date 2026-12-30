@@ -338,7 +338,7 @@ export function renderBody(state: JellyState): string {
       <div class="jelly-main"${listing ? ` role="listbox" aria-multiselectable="true" aria-label="${uiText("jelly.list.title")}" data-jelly-list` : ""}>${slot("main")}</div>
       ${slot("filters")}</div><div class="jelly-side"><aside class="jelly-rail" aria-label="${uiText("jelly.rail.label")}">
       <section>${slot("day")}
-        <div class="jelly-quick">${icon("plus")}<input class="mw-input mw-input--sm" data-jelly-quick placeholder="${uiText("jelly.rail.quick")}" aria-label="${uiText("jelly.rail.quick")}">${button(uiText.text("jelly.rail.apply"), { "data-jelly-act": "quick" }, { icon: "plus", iconOnly: true })}</div></section>
+        <div class="jelly-quick">${icon("plus", "jelly-quick-mark")}<input class="mw-input mw-input--sm" data-jelly-quick placeholder="${uiText("jelly.rail.quick")}" aria-label="${uiText("jelly.rail.quick")}">${button(uiText.text("jelly.rail.apply"), { "data-jelly-act": "quick" }, { icon: "plus", iconOnly: true })}</div></section>
       <section data-jelly-day-note>${slot("day-note")}</section></aside></div></div>`;
   }
   if (!state.notes.length && state.notesCursor === null && !state.noteQuery && !noteOpen(state))

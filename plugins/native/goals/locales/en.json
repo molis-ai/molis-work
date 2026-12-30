@@ -13,7 +13,13 @@
     "goals.reading.impact": "Impact",
     "goals.reading.updated": "Updated {date}",
     "goals.reading.effects": "Permissions, risks and scope",
-    "goals.reading.met": "{done} of {total} requirements met",
+    "goals.reading.met": {
+      "plural_arg": "total",
+      "forms": {
+        "one": "{done} of {total} requirement met",
+        "other": "{done} of {total} requirements met"
+      }
+    },
     "goals.reading.filter": "Filter",
     "goals.reading.handling": "Needs your attention",
     "goals.split.progress-hint": "Record this completed step as progress on its goal.",

@@ -179,7 +179,7 @@ export const JELLY_STYLES = `
   .jelly-quick { display: flex; align-items: center; gap: 6px; min-height: 34px; margin-top: 8px; color: var(--muted);
     .mw-input { flex: 1; min-width: 0; padding-inline: 0; background: transparent; box-shadow: none; border-color: transparent; }
     .mw-input:focus { outline: none; border-bottom-color: var(--muted); border-radius: 0; }
-    &:has(input:placeholder-shown) .mw-btn, &:has(input:not(:placeholder-shown)) > svg { display: none; }
+    &:has(input:placeholder-shown) .mw-btn, &:has(input:not(:placeholder-shown)) > .jelly-quick-mark { display: none; }
   }
   .jelly-side { display: flex; flex: none; min-height: 0; }
 

@@ -156,7 +156,7 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
   let retry: (() => void) | undefined;
   const toasts: { message: string; undo?: () => void; tone: string }[] = [];
   const prompts = { count: 0, accept: true };
-  let waitFor = "", failNext = "";
+  let waitFor = "", failNext = "", loseNext = "";
   let failureStatus = 0;
   const release = Promise.withResolvers<void>();
   const host = {
@@ -178,6 +178,7 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
       assert.ok(definition);
       const result = await boundActions.invoke(definition, input);
       if (ref.capability_id === waitFor) await release.promise;
+      if (ref.capability_id === loseNext) { loseNext = ""; throw Object.assign(new Error("Reply lost"), { recovery: "check_result" }); }
       return result;
     },
     showToast: (message: string, options: { undo?: () => void; tone: string }) => toasts.push({ message, ...options }),
@@ -192,7 +193,7 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
       show(_target: Element, _error: unknown, _words: string, steps: { retry(): void }) { retry = steps.retry; },
       toast(_target: Element, error: unknown) { failures.push(error); },
     },
-    window: { addEventListener() {} }, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
+    window: { addEventListener() {} }, crypto, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
   const packs = [shippedPagePack("workbench", locale), shippedPagePack("risk", locale)];
   const script = pageTextScriptForPacks(locale, packs) + "\n" + pageClientScript("risk");
@@ -201,6 +202,7 @@ async function mount(t: TestContext, locale = "zh", allowToggle = false) {
   return { body, store, create, calls, drafts, failures, toasts, prompts, review: () => review, text: pageTextForPacks(locale, packs),
     async retry() { assert.ok(retry); retry(); await settle(); },
     hold(capability: string) { waitFor = capability; },
+    loseReply(capability: string) { loseNext = capability; },
     fail(capability: string, status = 0) { failNext = capability; failureStatus = status; },
     async release() { release.resolve(); await settle(); assert.deepEqual(failures, []); },
     async select(itemId: string, quiet = false) { root.emit("molis-work:select-item", { detail: { itemId, quiet } }); await settle(); },
@@ -410,6 +412,44 @@ test("RISK-07 a committed close keeps its warning and Undo when refreshing the r
   assert.equal(p.store.get(id).status, "open");
   assert.equal(b.field("note", "note").value, "A draft");
   assert.equal(p.calls.at(-1), "risk.review.get");
+});
+
+for (const kind of ["new", "note"] as const) test(`RISK-06 ${kind} retry recovers the committed entry without swallowing an intentional repeat`, async t => {
+  const p = await mount(t), b = p.body, create = kind === "new";
+  const risk = create ? "" : await p.create("Dispatch");
+  const open = async () => {
+    if (!create) return p.select(risk);
+    await b.click("new");
+    await b.type("new", "title", "Dispatch");
+  };
+  const entries = () => create ? p.store.all().map(item => item.statement)
+    : p.store.events(risk).filter(event => event.kind === "note").map(event => event.detail.text);
+  const submit = async (text: string) => {
+    await b.type(kind, create ? "statement" : "note", text);
+    await b.submit(kind);
+  };
+  const action = create ? "risk.create" : "risk.notes.add", text = "Truck delayed\nCall before 17:00";
+  await open();
+  p.loseReply(action);
+  await submit(text);
+  assert.deepEqual(entries(), [text]);
+  assert.equal((p.failures.pop() as { recovery?: string }).recovery, "check_result");
+  if (!create) {
+    const other = await p.create("Other");
+    await p.select(other);
+    await submit(text);
+    assert.equal(p.store.events(other)[0]!.detail.text, text);
+    await p.select(risk);
+  }
+  p.fail(action);
+  await submit("Different words");
+  assert.ok(p.failures.pop());
+  await submit(text);
+  assert.deepEqual(entries(), [text]);
+  assert.equal(b.field("note", "note").value, "");
+  if (create) { await b.click("back"); await open(); }
+  await submit(text);
+  assert.deepEqual(entries(), [text, text]);
 });
 
 test("RISK-06 creating, editing and adding a note each survive a failed refresh without repeating a write", async t => {

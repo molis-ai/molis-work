@@ -90,6 +90,8 @@ export interface RiskPage {
   /** Which form that is, and the impact and likelihood picked in one that was put away unsaved. */
   formKey: string;
   readonly levels: Map<string, Partial<Pick<RiskDraft, "impact" | "likelihood">>>;
+  /** Unconfirmed submissions, kept with the same draft across risk switches. */
+  readonly attempts: Map<string, Map<string, string>>;
   /** The draft being written in the new/edit form, owned by this mounted page instance. */
   draft: RiskDraft;
   /** Embedded surface slots currently mounted in this page's body. */

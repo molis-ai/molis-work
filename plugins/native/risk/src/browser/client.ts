@@ -72,7 +72,7 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
   };
   const ask = (whole: boolean, refresh = false) => { due.page ||= whole; due.all ||= !refresh; settled(drawDue); };
   const page: RiskPage = {
-    host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null, form: null, formKey: "", levels: new Map(),
+    host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null, form: null, formKey: "", levels: new Map(), attempts: new Map(),
     draft: blankDraft(), linkSlots: null, drawn: "", searchTimer: undefined, searchSeq: 0,
     settled, render: refresh => ask(true, refresh), renderReview: refresh => ask(false, refresh),
     async call<O>(capability: string, input: unknown): Promise<O> {
@@ -322,6 +322,16 @@ async function write<O>(page: RiskPage, capability: string, input: unknown): Pro
   }
 }
 
+async function submitEntry<O>(page: RiskPage, key: string, action: "risk.create" | "risk.notes.add", input: object) {
+  const pending = page.attempts.get(key) ?? new Map<string, string>();
+  const fields = JSON.stringify(input), request_id = pending.get(fields) ?? crypto.randomUUID();
+  pending.set(fields, request_id);
+  page.attempts.set(key, pending);
+  const answer = await write<O>(page, action, { ...input, request_id });
+  if (answer && page.attempts.get(key) === pending) page.attempts.delete(key);
+  return answer;
+}
+
 async function writeOnRecord<O>(page: RiskPage, capability: string, input: unknown): Promise<O | null> {
   const epoch = page.state.recordEpoch;
   const answer = await write<O>(page, capability, input);
@@ -391,7 +401,7 @@ async function saveForm(page: RiskPage, form: HTMLFormElement, kind: "new" | "ed
   if (changed && !Object.keys(changed).length) { void forget(page); closeEdit(page); return; }
   const answer = record
     ? await write<{ risk: RiskRecord }>(page, "risk.update", { risk_id: record.risk.risk_id, ...changed })
-    : await write<{ risk: RiskRecord }>(page, "risk.create", { title: draft.title, statement: draft.statement, impact: draft.impact,
+    : await submitEntry<{ risk: RiskRecord }>(page, formKey, "risk.create", { title: draft.title, statement: draft.statement, impact: draft.impact,
       likelihood: draft.likelihood, ...(draft.treatment.trim() ? { treatment: draft.treatment } : {}), ...(draft.owner_name.trim() ? { owner_name: draft.owner_name } : {}) });
   if (!page.scope.alive) return;
   if (!answer) { page.render(); return; }
@@ -601,6 +611,7 @@ function forget(page: RiskPage): Promise<void> | undefined {
   const { form } = page;
   page.form = null;
   page.levels.delete(page.formKey);
+  page.attempts.delete(page.formKey);
   form?.stop();
   return form?.clear();
 }
@@ -692,7 +703,7 @@ function onSubmit(page: RiskPage, event: SubmitEvent): void {
     page.run(async () => {
       page.state.pendingNote = pending;
       try {
-        const answer = await write<{ event: RiskEvent; revision: number }>(page, "risk.notes.add", { risk_id: risk.risk_id, text: note });
+        const answer = await submitEntry<{ event: RiskEvent; revision: number }>(page, `note:${risk.risk_id}`, "risk.notes.add", { risk_id: risk.risk_id, text: note });
         const clear = answer && pending.value.trim() === note;
         if (clear) void draft?.clear();
         if (!page.scope.alive || page.state.view !== "record" || page.state.record?.risk.risk_id !== risk.risk_id) return;

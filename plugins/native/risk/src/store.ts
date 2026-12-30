@@ -202,12 +202,12 @@ export class RiskStore {
     return this.get(riskId, tx);
   }
 
-  addNote(tx: PluginDatabaseTransaction, riskId: string, note: string, actorId: string, now: string): RiskEvent {
+  addNote(tx: PluginDatabaseTransaction, riskId: string, note: string, actorId: string, now: string): string {
     this.requireOpen(tx, riskId, "a note");
     if (!note.trim()) throw riskErrors.invalid("A note cannot be empty", { key: "risk.error.note-empty" });
     const eventId = this.event(tx, riskId, "note", { text: note }, actorId, now);
     this.touch(tx, riskId, now);
-    return { event_id: eventId, kind: "note", detail: { text: note }, actor_id: actorId, at: now };
+    return eventId;
   }
 
   /** Links an object; linking one already there changes nothing. A closed risk keeps its links as they were. */

@@ -36,11 +36,11 @@ const listInput = object({ status: { enum: ["open", "closed", "all"] }, impact: 
 export type RiskListFilter = Omit<InferActionInput<typeof listInput>, keyof typeof pageFields>;
 
 const editable = { title: text, statement: text, impact: level, likelihood: level, treatment: text, owner_name: nullableSchema(text) } as const;
-const createInput = object({ ...editable, links: array(subject) }, ["title", "statement", "impact", "likelihood"]);
-/** What a person or an Agent writes into a risk; the limits are the same whoever writes. */
-export type RiskFields = Required<Omit<InferActionInput<typeof createInput>, "links">>;
+const createInput = object({ ...editable, links: array(subject), request_id: id }, ["title", "statement", "impact", "likelihood"]);
 const updateInput = object({ risk_id: id, ...editable }, ["risk_id"]);
 export type RiskChanges = Omit<InferActionInput<typeof updateInput>, "risk_id">;
+/** What a person or an Agent writes into a risk; the limits are the same whoever writes. */
+export type RiskFields = Required<RiskChanges>;
 
 const riskFields = { risk_id: id, title: text, statement: text, impact: level, likelihood: level,
   treatment: text, owner_name: nullableSchema(text), status, revision, created_by: id,
@@ -104,7 +104,7 @@ export const riskActions = {
   removeLink: define<{ risk_id: string; revision: number; links: RiskLink[] }>()("risk.links.remove", "取消风险的关联",
     "Removes a linked item from a risk. Succeeds quietly if it wasn’t linked.", "local_write", object({ risk_id: id, subject }), object({ risk_id: id, revision, links: array(link) }), { concurrent: true, result: "changed" }),
   addNote: define<{ risk_id: string; revision: number; event: RiskEvent }>()("risk.notes.add", "记一笔风险进展",
-    "Record the person's exact words on the risk timeline.", "local_write", object({ risk_id: id, text }), object({ risk_id: id, revision, event }), { result: "changed" }),
+    "Record the person's exact words on the risk timeline.", "local_write", object({ risk_id: id, text, request_id: id }, ["risk_id", "text"]), object({ risk_id: id, revision, event }), { result: "changed" }),
   findLinks: define<Page<RiskLinkCandidate>>()("risk.links.find", "查找可关联的内容",
     "Search accessible project items by keyword and optional kinds, with pagination. This is the person's picker for linking or filtering risks. Other callers use project search.",
     "query", object({ query: id, kinds: array(reference), ...pageFields }, ["query"]), object({ items: array(candidate), next_cursor: nullableSchema(text) }),
@@ -302,6 +302,8 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
 
 export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerBinding[] {
   const { read, write } = ports;
+  const once = <T>(tx: PluginDatabaseTransaction, operation: string, actor: string, request: string | undefined, input: unknown, make: () => T) =>
+    request === undefined ? make() : tx.requests.once({ operation, key: JSON.stringify([actor, request]), input }, make).value;
   // Both ways of putting an object on a risk go through its owner's reader, as the caller; a missing or unreadable object is a
   // refusal, not a dead id stored in the link table.
   const checkSubject = async (linked: ActionSubject, caller: ActionCallContext): Promise<void> => {
@@ -332,10 +334,18 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     }])),
     bindActionHandler(riskActions.list, ({ page_size, cursor, ...filter }, caller) => read(store => ({ ...store.list(filter, { page_size, cursor }, pageCaller(caller)), owners: store.owners() }))),
     bindActionHandler(riskActions.get, ({ risk_id }) => read(store => ({ risk: store.get(risk_id), links: store.links(risk_id), events: store.events(risk_id) }))),
-    bindActionHandler(riskActions.create, async ({ links, ...fields }, caller) => {
-      for (const linked of links ?? []) await checkSubject(linked, caller);
-      return write((store, tx) => ({ risk: store.create(tx, { ...fields, treatment: fields.treatment ?? "", owner_name: fields.owner_name ?? null,
-        links: links ?? [] }, caller.actor_id, ports.now()) }));
+    bindActionHandler(riskActions.create, async ({ request_id, links = [], ...fields }, caller) => {
+      for (const linked of links) await checkSubject(linked, caller);
+      const { actor_id } = caller;
+      const input = { ...fields, treatment: fields.treatment ?? "", owner_name: fields.owner_name ?? null, links };
+      return write((store, tx) => {
+        let created: RiskRecord | undefined;
+        const id = once(tx, "risk.create", actor_id, request_id, input, () => {
+          created = store.create(tx, input, actor_id, ports.now());
+          return created.risk_id;
+        });
+        return { risk: created ?? store.get(id, tx) };
+      });
     }),
     bindActionHandler(riskActions.update, ({ risk_id, ...changes }, caller) => write((store, tx) => ({
       risk: store.update(tx, risk_id, changes, caller.actor_id, ports.now()) }))),
@@ -351,9 +361,13 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       store.unlink(tx, risk_id, linked, caller.actor_id, ports.now());
       return linksNow(store, tx, risk_id);
     })),
-    bindActionHandler(riskActions.addNote, ({ risk_id, text: note }, caller) => write((store, tx) => {
-      const event = store.addNote(tx, risk_id, note, caller.actor_id, ports.now());
-      return { risk_id, revision: store.get(risk_id, tx).revision, event };
+    bindActionHandler(riskActions.addNote, ({ request_id, risk_id, text }, { actor_id }) => write((store, tx) => {
+      // The request record needs no second copy of the words. Keep the original revision for a late reply.
+      const { event_id, at, revision } = once(tx, "risk.notes.add", actor_id, request_id, { risk_id, text }, () => {
+        const at = ports.now(), event_id = store.addNote(tx, risk_id, text, actor_id, at);
+        return { event_id, at, revision: store.get(risk_id, tx).revision };
+      });
+      return { risk_id, revision, event: { event_id, at, actor_id, kind: "note" as const, detail: { text } } };
     })),
     // The pickers search as the person: a page's own call of search only sees the sources this plugin may read, the person sees all.
     bindActionHandler(riskActions.findLinks, async ({ query, kinds, cursor, page_size }) => {

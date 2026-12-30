@@ -104,8 +104,8 @@ export type LocalPermissionService = UnifiedPermissionService & {
   onChanged(listener: (changes: readonly PermissionChange[]) => void): () => void;
   /** Monotonic revocation counter bumped on every committed revocation (`C-09`), so in-flight calls reject same-value regrants without leaking listeners. */
   revocationEpoch(): number;
-  /** Whether `(scopeKey, subjectKey, capability)` saw any committed revocation strictly after `epoch`. */
-  revokedSince(epoch: number, scopeKey: PermissionScopeKey, subjectKey: string, capability: string): boolean;
+  /** Whether `(scopeKey, subjectKey, capability)` saw any committed revocation strictly after `epoch`; with `prefix`, whether any capability that begins so did. */
+  revokedSince(epoch: number, scopeKey: PermissionScopeKey, subjectKey: string, capability: string | { readonly prefix: string }): boolean;
 };
 
 /**
@@ -700,7 +700,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     }),
     onChanged: listener => { state.changeListeners.add(listener); return () => { state.changeListeners.delete(listener); }; },
     revocationEpoch: () => state.revocationSeq,
-    revokedSince: (epoch, scopeKey, subjectKey, capability) => (state.lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch,
+    revokedSince: (epoch, scopeKey, subjectKey, capability) => typeof capability === "string" ? (state.lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch
+      : [...state.lastRevokedAt].some(([key, at]) => at > epoch && key.startsWith(keyOf(scopeKey, subjectKey, capability.prefix))),
     patchToggle: (caller, input) => confirmWithdrawal(pending => patchToggleSync(caller, input, pending)),
     revoke: (caller, grantId) => confirmWithdrawal(pending => revokeSync(caller, grantId, pending)),
     onRevoked: (listener) => {

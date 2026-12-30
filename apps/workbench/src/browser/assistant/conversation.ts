@@ -686,7 +686,7 @@ export function createConversation(options: Options) {
   };
   const reset = () => {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
-    releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); clearBubble(); folds.reset(); session.justSent = undefined;
+    releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); relations.dispose(); clearBubble(); folds.reset(); session.justSent = undefined;
   };
-  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); relations.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
+  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }

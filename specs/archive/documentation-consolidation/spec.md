@@ -1,5 +1,7 @@
 # 文档状态、索引与事实来源收口
 
+> 归档（2026-12-30）：判定为**已实现**。P0 状态修正与首批归档、P1/P2 文档收口主体已完成，后续常规文档与索引对账转入日常审查治理（按 2026-12-30 用户决定 8 归档）。
+
 状态：执行中（2026-12-19 状态校准：最初审计于 2026-11-13；P0 已完成，P1/P2 主体完成，后续路线图与索引校准由 `PR-64` 持续收口；工作线仍保留两份 spec）。2026-11-13 对 `origin/main` `b819373250` 做了文档现状审计，本文记录审计结论、收口需求与执行顺序；P0 已做状态修正、已完成 spec 归档和批次记录回填，不改变产品代码、合同或库结构；P1/P2 按用户 2026-11-13 的指示加文档门禁。
 
 ## 背景与审计结论
@@ -68,7 +70,7 @@
 
 - 新增 `scripts/backlog-index.mjs`（`backlog-rows.mjs` 仍只做 `--report`）实现分组、计数、一行一条与筛选；`BACKLOG.md` 头部显示总数。
 - 解决 BL-1071 编号复用；BL-1071～1077 随 #2020 带入 main 或明确「只在 #2020 分支」；1076/1077 写墓碑。
-- 修 `BACKLOG.md` 的 Memory 暂停表述；清 BL-928、BL-376、第 27 批 24 个编号在现行文档里的失效引用；缺失编号已列 [墓碑速查](../../docs/backlog-removed.md)（2026-11-13 为 174 个）；11 条 `src/en.ts` 遗留 BL 已合并为 [BL-b16-server-text-residue](../backlog/BL-b16-server-text-residue.md)。
+- 修 `BACKLOG.md` 的 Memory 暂停表述；清 BL-928、BL-376、第 27 批 24 个编号在现行文档里的失效引用；缺失编号已列 [墓碑速查](../../../docs/backlog-removed.md)（2026-11-13 为 174 个）；11 条 `src/en.ts` 遗留 BL 已合并为 [BL-b16-server-text-residue](../../backlog/BL-b16-server-text-residue.md)。
 - 类型归一（47 种取值/91 条非标准）并考虑加 type 门禁；门禁变更需用户批准。
 - 平台产品服务、Governance 归属、包数/子路径数、`RUNTIME-MIGRATION` 的「现在」表、终端 preferred workspace、typed/hybrid 表述统一。
 - PRODUCT 的 Session 段落、发布说明计数、product-operations 的 11-04 基线。
@@ -96,11 +98,11 @@
 - 2026-11-13：P0 完成。路线书顶部状态与 `specs/README` 摘要已更新；D0002、D0071、D0039、D0244、D0038 五份 spec 归档并更新全部指向链接；Feed 有界读取因 #2045 保留；draft-and-return、work-brief、intelligent-surfaces、shared-sources-and-surfaces、surface-composition 的状态已跟 #1952/#2017；批次 15/22/27 已补合入提交；`specs/README` 的 unified-account、unified-input-voice、sqlite-driver-switch 三处硬错误已修。
 - 2026-11-13：P1 主体完成：
   - 新增 `scripts/backlog-index.mjs`，BACKLOG 头部改为摘要/筛选入口；类型统一回六类（原 91 条非标准已全部映射），分组子标题补齐。
-  - 新增 [BL-memory-p0-closure 的收口记录](../prologue-memory-strategy/spec.md#p0-收尾与验收边界2026-11-13)，把 #2020 分支的 P0 收口接进 main；[BACKLOG.md](../BACKLOG.md) 的 Memory 暂停改为已解除；BL-1071 复用、1076/1077 关闭、BL-928/376/701/915/901 等已记入 [墓碑](../../docs/backlog-removed.md)。
-  - 11 条 `src/en.ts` 遗留 BL 合并为 [BL-b16-server-text-residue](../backlog/BL-b16-server-text-residue.md)。
-  - 新增 [BL-draft-return-acceptance](../backlog/BL-draft-return-acceptance.md)、[BL-daily-a1-residuals](../backlog/BL-daily-a1-residuals.md)、[BL-sqlite-sqld11](../../docs/qa/2026-12-26/fourth-pass.md)、[BL-capability-cpk11](../../docs/qa/2026-12-26/backlog-acceptance.md)；`specs/README` 对应摘要已指向它们。
+  - 新增 [BL-memory-p0-closure 的收口记录](../../prologue-memory-strategy/spec.md#p0-收尾与验收边界2026-11-13)，把 #2020 分支的 P0 收口接进 main；[BACKLOG.md](../../BACKLOG.md) 的 Memory 暂停改为已解除；BL-1071 复用、1076/1077 关闭、BL-928/376/701/915/901 等已记入 [墓碑](../../../docs/backlog-removed.md)。
+  - 11 条 `src/en.ts` 遗留 BL 合并为 [BL-b16-server-text-residue](../../backlog/BL-b16-server-text-residue.md)。
+  - 新增 [BL-draft-return-acceptance](../../backlog/BL-draft-return-acceptance.md)、[BL-daily-a1-residuals](../../backlog/BL-daily-a1-residuals.md)、[BL-sqlite-sqld11](../../../docs/qa/2026-12-26/fourth-pass.md)、[BL-capability-cpk11](../../../docs/qa/2026-12-26/backlog-acceptance.md)；`specs/README` 对应摘要已指向它们。
   - 平台产品服务、Governance、包数/子路径、`RUNTIME-MIGRATION` 的「现在」表、终端输出目录、typed/hybrid、PLUGIN-PLATFORM 装配措辞、PRODUCT 的 Session、发布计数与 product-operations 基线告警已对齐。
-  - 新增 [specs/archive/README.md](../archive/README.md)、[docs/reviews/README.md](../../docs/reviews/README.md)、[docs/qa/README.md](../../docs/qa/README.md)，`docs/design/README.md` 补目录清单。
+  - 新增 [specs/archive/README.md](../README.md)、[docs/reviews/README.md](../../../docs/reviews/README.md)、[docs/qa/README.md](../../../docs/qa/README.md)，`docs/design/README.md` 补目录清单。
   - P2 已做索引与分层说明：`specs/README` 增「相关 spec 族」，`RUNTIME-MIGRATION` 加历史/现行 banner。三族已合并：个人同步五份、Prologue 四份、情境三份；工作线因各有 MLN/WLN 编号暂不合并。
   - 新增生成式门禁：`backlog-rows.mjs` 校验六种类型，`backlog-refs.mjs` 校验活文档里的 BL 编号，`doc-indexes.mjs` 校验评审/设计索引；都接入 `docGates`。
 - 2026-11-13：`doc-links`、`doc-citations`、`spec-index`、`doc-raw-data` 均通过；`check-health-gates.mjs --report` 的 Document references 为 none broken；`check-spec-coverage` 仍为报告模式。P2 的三族合并与三项文档门禁已做；工作线两份 spec 的合并与 `RUNTIME-MIGRATION` 的历史层拆分仍待另定。

@@ -71,7 +71,7 @@ export function readPages(
     try {
       const file = await load(position);
       if (disposed) return;
-      if (!file?.page || file.revision !== first.revision) throw new Error("The page is no longer available");
+      if (!file?.page || file.revision !== first.revision) throw new Error(t.text("workbench.side-panel-files.page-unavailable"));
       paint(file);
     } catch (reason) {
       if (disposed) return;

@@ -1,4 +1,5 @@
 import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -282,7 +283,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   seeWorksAgain = () => { if (worksStale) { worksStale = false; listing.loadWorks(); } };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (!follower.streaming()) void reload(); void listing.loadWorks(); } }, { signal: lifetime.signal });
   // Somewhere else on the page they let it go on.
-  window.addEventListener("molis:assistant-went-on", event => { if (session.curId && (event as CustomEvent<{ work_id: string }>).detail.work_id === session.curId) void reload().then(poll); }, { signal: lifetime.signal });
+  window.addEventListener(ASSISTANT_WENT_ON_EVENT, event => { if (session.curId && (event as CustomEvent<{ work_id: string }>).detail.work_id === session.curId) void reload().then(poll); }, { signal: lifetime.signal });
   window.addEventListener("focus", () => { if (!document.hidden && session.curId && !follower.streaming()) void reload(); }, { signal: lifetime.signal });
   const choices = createChoosers({ adoptView, targeting, getWork, api, paintSum: () => info.paintSum(), paintAim, session });
   // A surface says the person changed something there that this work may show: read the work again.

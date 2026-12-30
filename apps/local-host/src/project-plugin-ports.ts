@@ -86,7 +86,7 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
       // so the 「停用」 kept with it holds after a restart too.
       if (off && !catalog.projectPluginMembershipWithRevision(projectId).plugins.includes(pluginId)) {
         const access = await readCatalogAccess(home);
-        access.require("manageProjectPlugins");
+        access.require("manageProjectPlugins", { projectId });
         const current = catalog.projectPluginMembershipWithRevision(projectId);
         if (!current.plugins.includes(pluginId))
           catalog.setPartitionPlugins(projectId, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: true }], expected_revision: current.revision });
@@ -106,7 +106,7 @@ function enableInPartition(source: ProjectPluginHost, projectId: string, compani
   return async (pluginId, newInstallation) => {
     const access = await readCatalogAccess(home);
     const change = await runner({ homeDirectory: home }, catalog => {
-      access.require("manageProjectPlugins");
+      access.require("manageProjectPlugins", { projectId });
       if (!catalogProject(catalog, projectId)) return null;
       const current = catalog.projectPluginMembershipWithRevision(projectId);
       if (current.plugins.includes(pluginId)) {
@@ -137,11 +137,15 @@ function leaveOtherPartitions(source: ProjectPluginHost, projectId: string): ((p
   return async pluginId => {
     const access = await readCatalogAccess(home);
     await runner({ homeDirectory: home }, catalog => {
-      access.require("manageProjectPlugins");
+      access.require("manageProjectPlugins", { projectId });
       for (const { project_id: other } of catalog.listPartitions()) {
         if (other === projectId) continue;
+        if (!access.allows("manageProjectPlugins", { projectId: other })) continue;
         const current = catalog.projectPluginMembershipWithRevision(other);
-        if (current.plugins.includes(pluginId)) catalog.setPartitionPlugins(other, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: false }], expected_revision: current.revision });
+        if (current.plugins.includes(pluginId)) {
+          access.require("manageProjectPlugins", { projectId: other });
+          catalog.setPartitionPlugins(other, LOCAL_PERSON_ACTOR_ID, { changes: [{ plugin_id: pluginId, enabled: false }], expected_revision: current.revision });
+        }
       }
     });
   };
@@ -248,7 +252,7 @@ export async function installPackageInProject(source: ProjectPluginHost, project
   const access = await readCatalogAccess(source.options.homeDirectory);
   const assertInstallCurrent = () => {
     assertCurrent?.();
-    access.require("manageProjectPlugins");
+    access.require("manageProjectPlugins", { projectId });
   };
   assertInstallCurrent();
   await source.host.withRuntime(reference, async runtime => {
@@ -362,7 +366,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       const membership = await readPartitionMembership(source.options.homeDirectory,
         catalog => catalog.projectPluginMembership(projectId).plugins.includes(pluginId));
       if (membership.state !== "known" || !membership.value)
-        (await readCatalogAccess(source.options.homeDirectory)).require("manageProjectPlugins");
+        (await readCatalogAccess(source.options.homeDirectory)).require("manageProjectPlugins", { projectId });
     }
     input.assertCurrent?.();
     await installed.lifecycle(action, release, {});

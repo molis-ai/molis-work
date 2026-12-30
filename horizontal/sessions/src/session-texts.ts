@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type { ActionSubjectContext, SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
+import { wordsAt } from "@molis-ai/molis-work-contracts/services/conversations";
 import {
   EXTERNAL_SESSION_HISTORY_MAX,
   EXTERNAL_SESSION_LIST_DEFAULT,
@@ -85,7 +86,7 @@ export class SessionTexts {
     const query = input.query.trim(), limit = Math.min(input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT, EXTERNAL_SESSION_LIST_MAX), until = Date.now() + READ_BUDGET_MS;
     const view = input.view ?? (caller.project_id ? "project" : "all"), hits: ExternalSessionTextHit[] = [];
     const late = new Map<string, number>(), broken = new Map<string, number>(), leave = (which: Map<string, number>, { tool }: { tool: { entry_id: string } }) => { unread++; which.set(tool.entry_id, (which.get(tool.entry_id) ?? 0) + 1); };
-    let unread = 0, cursor = input.cursor ?? null, sources: ExternalSessionListOutput["sources"] = [], last: ExternalSessionListOutput["sessions"][number] | undefined;
+    let unread = 0, cursor = input.cursor ?? null, sources: ExternalSessionListOutput["sources"] = [], last: { last_activity_at: string; session_key: string } | undefined;
     const answer = (more: boolean): ExternalSessionTextSearchOutput => ({ hits, unread, next_cursor: more && last ? listCursor(caller, { view }).encode(last.last_activity_at, last.session_key) : null, trust: "untrusted",
       sources: sources.map(({ entry_id, display_name, state, reason, session_count, completed_at, next_step }, at) => {
         // One tool may be several sources; what is left of it is said once.
@@ -113,16 +114,25 @@ export class SessionTexts {
       this.slow.delete(row.session_key);
       return true;
     };
-    const held: ExternalSessionListOutput["sessions"][number][] = [], rest = async () => {
-      for (const row of held) if (await copied(row)) { if (hits.length < limit) search(row); else leave(late, row); }
-      if (held.length) hits.sort((a, b) => a.last_activity_at < b.last_activity_at ? 1 : a.last_activity_at > b.last_activity_at ? -1 : 0);
+    const byOrder = (a: { last_activity_at: string; session_key: string }, b: { last_activity_at: string; session_key: string }) =>
+      a.last_activity_at < b.last_activity_at ? 1 : a.last_activity_at > b.last_activity_at ? -1 : a.session_key < b.session_key ? -1 : a.session_key > b.session_key ? 1 : 0;
+    const held: ExternalSessionListOutput["sessions"][number][] = [], rest = async (more: boolean) => {
+      for (const row of held) if (await copied(row)) search(row);
+      if (held.length) hits.sort(byOrder);
+      if (hits.length > limit) {
+        hits.length = limit;
+        const tail = hits.at(-1)!;
+        last = { last_activity_at: tail.last_activity_at, session_key: tail.session_key };
+        more = true;
+      }
+      return answer(more);
     };
     // The list decides what this caller may see; each session is asked for again when its text is read.
     do {
       const page: ExternalSessionListOutput = await this.list({ view, cursor, limit: EXTERNAL_SESSION_LIST_MAX }, caller);
       sources = page.sources;
       for (const row of page.sessions) {
-        if (hits.length >= limit) { await rest(); return answer(true); }
+        if (hits.length >= limit) return await rest(true);
         caller.signal?.throwIfAborted();
         last = row;
         if (this.slow.has(row.session_key) && !this.isCurrent(row.session_key)) held.push(row);
@@ -130,8 +140,7 @@ export class SessionTexts {
       }
       cursor = page.next_cursor;
     } while (cursor);
-    await rest();
-    return answer(false);
+    return await rest(false);
   }
 
   /** The person no longer lets Molis read this source: its copies go with the permission (C-09). */
@@ -178,6 +187,7 @@ export class SessionTexts {
   private library(): DatabaseSync {
     if (!this.db?.isOpen) {
       this.db = new DatabaseSync("");
+      this.db.function("session_lower", { deterministic: true }, value => (typeof value === "string" ? value.toLowerCase() : null));
       this.db.exec(`CREATE TABLE texts (session_key TEXT PRIMARY KEY, source TEXT NOT NULL, stamp TEXT NOT NULL);
         CREATE TABLE lines (session_key TEXT NOT NULL, ordinal INTEGER NOT NULL, position TEXT NOT NULL, role TEXT NOT NULL, at TEXT, text TEXT NOT NULL, PRIMARY KEY (session_key, ordinal)) WITHOUT ROWID;`);
     }
@@ -211,10 +221,12 @@ export class SessionTexts {
 
   /** The newest line that says it, as written; letters match in either case. */
   private find(sessionKey: string, query: string): Pick<ExternalSessionTextHit, "position" | "role" | "at" | "excerpt"> | null {
-    const line = this.library().prepare("SELECT position, role, at, text FROM lines WHERE session_key = ? AND instr(lower(text), lower(?)) > 0 ORDER BY ordinal DESC LIMIT 1").get(sessionKey, query) as unknown as Line | undefined;
+    const line = this.library().prepare("SELECT position, role, at, text FROM lines WHERE session_key = ? AND instr(session_lower(text), ?) > 0 ORDER BY ordinal DESC LIMIT 1").get(sessionKey, query.toLowerCase()) as unknown as Line | undefined;
     if (!line) return null;
-    const at = Math.max(0, line.text.toLowerCase().indexOf(query.toLowerCase())), start = Math.max(0, at - EXCERPT_CHARS);
-    const rest = cutTail(line.text, line.text.length - start), shown = cutHead(rest, EXCERPT_CHARS * 2 + query.length);
+    const place = wordsAt(line.text, query);
+    if (!place) return null;
+    const start = Math.max(0, place.at - EXCERPT_CHARS);
+    const rest = cutTail(line.text, line.text.length - start), shown = cutHead(rest, EXCERPT_CHARS * 2 + place.end - place.at);
     return { position: line.position, role: line.role, at: line.at, excerpt: `${start ? "…" : ""}${shown}${shown.length < rest.length ? "…" : ""}` };
   }
 }

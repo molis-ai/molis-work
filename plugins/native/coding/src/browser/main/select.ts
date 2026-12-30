@@ -369,9 +369,11 @@ function placeChecks(page: Page, block: HTMLElement, run: RunView, all: readonly
   void page.host.checksCard(spot, { session_id: s.runtimeSessionId, run_id: run.ref.run_id }, { ...(s.viewSignal ? { signal: s.viewSignal } : {}) }).then(async ({ status: decided }) => {
     spot.remove();
     if (s.current !== id) return;
-    s.checksAnswered = run.ref.run_id;
+    // Only a decision that settled the held step (or a round with no held step) closes the card for this round.
+    const answered = !held || decided === "go-on" || decided === "none";
+    if (answered) s.checksAnswered = run.ref.run_id;
     // None: it was settled elsewhere meanwhile, and what came of it is not in what this page last read.
-    if (decided === "on" || decided === "none") await readCurrent(page);
+    if (decided === "on" || decided === "none" || !answered) await readCurrent(page);
     else if (decided === "go-on") await sendBeside(page, id, uiText.text("coding.checks.go-on-prompt"), () => undefined);
   }).catch(error => { spot.remove(); if (s.current === id && (error as Error).name !== "AbortError") status(page, { error }); });
 }

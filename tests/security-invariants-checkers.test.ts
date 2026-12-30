@@ -14,6 +14,8 @@ import { until } from "./fixtures/prologue-reviewed-tool.js";
 const TOOLS = ["read-file", "write", "run-command"];
 const exists = (path: string) => access(path).then(() => true, () => false);
 const text = (path: string) => readFile(path, "utf8").catch(() => undefined);
+/** A shell makes the file first and fills it after, so a file that is there may still be empty: a check is seen running by what it has written. */
+const wrote = async (path: string, said: string) => await text(path) === said;
 const read = (path: string) => ({ tool: "read", input: { path } });
 /** Leaves a mark when it runs, so a check that never ran is seen not to have run. */
 const MARK: AgentCheckInput = { display_name: "Mark", when: "after-changes", pace: "batch", command: "echo ran >> ran.txt" };
@@ -151,7 +153,7 @@ test("S-42 a round whose authorization was taken back is not checked: nothing is
 test("S-42 turning a check off, here or by taking its allow back, stops the one that is running", LIMIT, async t => {
   const round = await afterWriteRound(t, { tier: "efficient", checks: [{ ...MARK, command: "echo on >> ran.txt; sleep 30; echo late >> ran.txt" }], turns: [write("a.js", "1;\n", "w1"), say("done")] });
   const handle = await round.start(TOOLS), ended = round.written(handle.ref);
-  await round.until(() => exists(join(round.project, "ran.txt")), "the check running");
+  await round.until(() => wrote(join(round.project, "ran.txt"), "on\n"), "the check running");
   const service = round.queue.permissions, [grant] = (await service.listGrants(PERSON, { subjectKey: "folder_checks:app", effect: "allow" })).items;
   assert.ok(grant, "its allow stands with every other lasting allow");
   await service.revoke(PERSON, grant.grantId);
@@ -177,7 +179,7 @@ test("S-42 turning a check off while what a round had changed is checked stops t
   const shown = (await round.checks()).checks.map(row => row.check_id);
   await round.change({ decide: shown, shown });
   const caught = round.adapter.checks!.catchUp(ref, shown);
-  await round.until(() => exists(join(round.project, "ran.txt")), "the first one running");
+  await round.until(() => wrote(join(round.project, "ran.txt"), "one\n"), "the first one running");
   assert.equal((await round.adapter.read(ref)).checks?.unseen, 2, "the question stands until what the round had changed is checked");
   for (const turn of [...shown].reverse()) await round.change({ turn, on: false });
   await caught;
@@ -191,7 +193,7 @@ test("S-42 a conversation that asks about each change asks about a check at ever
   const { ref } = await round.start(TOOLS), asked = await round.pending("command");
   assert.equal(await exists(join(round.project, "ran.txt")), false, "it waits for the person");
   await round.approve(asked);
-  await round.until(() => exists(join(round.project, "ran.txt")), "the check they allowed");
+  await round.until(async () => (await text(join(round.project, "ran.txt")))?.endsWith("\n"), "the check they allowed");
   await round.written(ref);
   const before = await text(join(round.project, "ran.txt"));
   await round.adapter.sessionLifecycle!.end(round.session);
@@ -407,7 +409,7 @@ test("S-42 stopping a sub-task, or the conversation it belongs to, stops the che
     assert.deepEqual([await text(log(work)), await exists(join(work.project, "a.txt")), work.queue.list("b", "pending").length], [said, false, 0]);
   };
   for (const [how, stop] of [["the sub-task", stopIt], ["the conversation", endIt]] as const) {
-    await t.test(`${how}, while it runs`, LIMIT, async t => { const work = await handedOut(t, { checks: [guard] }); await until(async () => exists(log(work))); await stop(work); await nothing(work, "start\n"); });
+    await t.test(`${how}, while it runs`, LIMIT, async t => { const work = await handedOut(t, { checks: [guard] }); await until(() => wrote(log(work), "start\n")); await stop(work); await nothing(work, "start\n"); });
     await t.test(`${how}, while the person is asked about it`, LIMIT, async t => { const work = await handedOut(t, { checks: [guard], each: true }); await until(async () => work.queue.list("b", "pending").length === 1); await stop(work); await nothing(work, undefined); });
   }
   await t.test("the sub-task, while the folder is still read for it", LIMIT, async t => {
@@ -422,7 +424,7 @@ test("S-42 stopping a sub-task, or the conversation it belongs to, stops the che
   });
   await t.test("its authority, once the round that sent it is over", LIMIT, async t => {
     const authority = new AbortController(), work = await handedOut(t, { checks: [guard], background: true, authority: authority.signal });
-    await until(async () => exists(log(work))); await until(async () => (await work.adapter.read(work.ref)).phase === "completed");
+    await until(() => wrote(log(work), "start\n")); await until(async () => (await work.adapter.read(work.ref)).phase === "completed");
     authority.abort(); await nothing(work, "start\n");
   });
   await t.test("the round that sent it, by its time running out", LIMIT, async t => { const work = await handedOut(t, { checks: [guard], longest: 1500 }); await until(async () => exists(log(work))); await until(async () => (await work.adapter.read(work.ref)).phase === "failed"); await nothing(work, "start\n"); });
@@ -468,7 +470,7 @@ test("S-42 a check turned off before it has run, or while it runs or is asked ab
   });
   await t.test("a guard that is made another while it runs: the step waits for that one", LIMIT, async t => {
     const old = named("One", "before-step", "echo old >> ran.txt; sleep 30"), round = await afterWriteRound(t, { tier: "efficient", checks: [old], turns: [write("a.js", "1;\n", "w1"), say("done")] }), { ref } = await round.start(TOOLS), over = round.written(ref);
-    await round.until(() => exists(join(round.project, "ran.txt")), "the old one running");
+    await round.until(() => wrote(join(round.project, "ran.txt"), "old\n"), "the old one running");
     await round.change({ save: { ...old, command: "echo new >> ran.txt; exit 2" }, shared: false, replaces: (await round.checks()).checks[0]!.check_id });
     await over;
     assert.deepEqual([await text(join(round.project, "ran.txt")), await exists(join(round.project, "a.js"))], ["old\nnew\n", false]);

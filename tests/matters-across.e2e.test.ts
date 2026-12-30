@@ -54,7 +54,7 @@ test("122-3 matters of two joined projects: checked when the person presses, dra
     await shot("across-2-line");
     await click("[data-work-state]");
     await waitFor("!document.querySelector('[data-work-pop]').hidden");
-    assert.equal(await evaluate("!!document.querySelector('[data-work-pop] [data-work-relation]')"), false, "the circle is of this space's own");
+    assert.equal(await evaluate("!!document.querySelector('[data-work-pop] [data-work-suggestions]')"), false, "the circle is of this space's own");
     await click("[data-work-state]");
   });
 

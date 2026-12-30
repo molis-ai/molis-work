@@ -2,7 +2,7 @@ import type { Relation } from "@molis-ai/molis-work-contracts/services/relations
 import { renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type MatterCardView, renderMatterCard, renderSceneChoice } from "../../matters-parts.js";
 import { dayWithin } from "../../matters-words.js";
-import { type createRelationReader, linkWords, markOf, wantsOf as wants } from "./relations.js";
+import { type createRelationReader, linkTitle, markOf, wantsOf as wants } from "./relations.js";
 
 /** Where a card stands: in what the circle opens, or under the reply that told of it. */
 export type CardPlace = "circle" | "reply";
@@ -95,9 +95,9 @@ export function createLinkCards(ports: LinkCardPorts) {
     any: () => cards.size > 0,
     ids: (): string[] => [...new Set([...cards].map(({ id }) => id))],
     /** The one the page would draw for the person to settle; one just put away under the circle stays there, to be taken back, for as long as that is open. */
-    next: (): { id: string; title: string; from: string } | undefined => {
+    next: (): { id: string; title: string } | undefined => {
       const one = [...cards].find(({ place, passed }) => place === "circle" && passed)?.seen ?? ports.next();
-      return one && { id: one.relation_id, ...linkWords(one, nameIn(one)) };
+      return one && { id: one.relation_id, title: linkTitle(one, nameIn(one)) };
     },
   };
 }

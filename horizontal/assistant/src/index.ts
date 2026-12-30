@@ -22,7 +22,7 @@ export { assistantCandidate, assistantMemorySourcePort } from "./assistant-memor
 export { newsWaits } from "./assistant-notices.js";
 export type { HostCardInput } from "./assistant-offers.js";
 export { createProactiveLooks, type KeptSuggestion, type LookReads, type ProactiveLooks } from "./assistant-proactive-looks.js";
-export { ProactiveGate, forgetProactiveProject, type ProactiveAnswer, type ProactiveAsk, type ProactiveLook, type StoredSuggestion } from "./assistant-proactive.js";
+export { ProactiveGate, forgetProactiveProject, offerSaidKey, type ProactiveAnswer, type ProactiveAsk, type ProactiveLook, type StoredSuggestion } from "./assistant-proactive.js";
 export { assistantReviewDisplay, shownInQueue, stateOf, stopWords, titleIn } from "./assistant-present.js";
 export { purgeAssistantWorks, type AssistantProjectLive } from "./assistant-purge.js";
 export { AssistantRelations, identity, type OpenRelationsLedger } from "./assistant-relations.js";

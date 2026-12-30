@@ -39,7 +39,7 @@ test("117-5 it looks only once the person turned it on, a Skill for it is on and
   assert.equal(await hold({ project_id: "p2" }), "look");
   gate.leaveOut("p1", false);
   assert.equal(await hold(), "looking", "one project at a time");
-  gate.endLeftOpen();
+  gate.endOpen();
   gate.pause("2026-12-30T16:00:00.000Z");
   clock.now = new Date("2026-12-30T16:00:00.000Z");
   assert.equal(await hold(), "look", "a pause that has ended holds nothing");
@@ -93,7 +93,7 @@ test("117-5 what a day says is counted over every project, and handing in more k
   gate.end(other.look_id);
   assert.equal(await hold({ project_id: "p3" }), "said_enough");
   assert.equal(await hold({ project_id: "p3", preference: { ...on, daily_suggestions: 5 } }), "look");
-  gate.endLeftOpen(); later(24);
+  gate.endOpen(); later(24);
   assert.equal(await hold({ project_id: "p3" }), "look");
 });
 
@@ -112,9 +112,10 @@ test("117-5 switched off, paused or left out meanwhile, a look hands in nothing 
 test("117-5 use is counted at full price, only against a limit the person set, and one nobody told stops the day", async () => {
   const { gate, look, hold } = gateAt(), limited = { ...on, daily_tokens: 40_000 };
   gate.end((await look({}, { fresh: 30_000, output: 5_000 })).look_id);
-  assert.deepEqual(gate.used(), { tokens: 35_000, looks: 1 });
+  assert.deepEqual(gate.used(), { tokens: 35_000, looks: 1, projects: 1 });
+  assert.equal(gate.perLook(), 35_000);
   assert.equal(await hold({ project_id: "p2", preference: limited }), "look");
-  gate.endLeftOpen();
+  gate.endOpen();
   const { gate: full, look: looks, hold: holds } = gateAt();
   full.end((await looks({}, { fresh: 38_000, output: 2_000 })).look_id);
   assert.equal(await holds({ project_id: "p2", preference: limited }), "used_enough");
@@ -153,4 +154,17 @@ test("117-5 the preference is off until the person sets it, and a value that is 
   assert.deepEqual(store.preferences.proactive(ACTOR), { ...on, daily_tokens: 100_000 });
   for (const wrong of [{ ...on, daily_suggestions: 0 }, { ...on, daily_tokens: 0 }, { ...on, daily_tokens: 1.5 }, { enabled: true }, { ...on, more: 1 }]) assert.throws(() => write(wrong), { code: "assistant.setting_invalid" });
   assert.deepEqual(store.preferences.proactive(ACTOR), { ...on, daily_tokens: 100_000 });
+});
+
+test("117-5 what nobody answered stands for three days, and an answer can be taken back", async () => {
+  const { gate, look, later } = gateAt();
+  const { look_id } = await look(), [first] = gate.keep(look_id, ["a", "b"], on);
+  gate.answer(first!.suggestion_id, "declined");
+  assert.deepEqual(gate.suggestions("p1").map(one => one.body), ["b"]);
+  assert.equal(gate.reopen(first!.suggestion_id), true);
+  assert.deepEqual(gate.suggestions("p1").map(one => one.body), ["a", "b"]);
+  assert.deepEqual([gate.suggestion("p1", first!.suggestion_id)?.body, gate.suggestion("p2", first!.suggestion_id)], ["a", undefined], "a suggestion is known in its own project only");
+  later(71); assert.equal(gate.suggestions("p1").length, 2);
+  later(2); assert.deepEqual(gate.suggestions("p1"), []);
+  assert.equal(gate.suggestions("p1", false).length, 2, "what was said is still known to the next look");
 });

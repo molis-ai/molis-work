@@ -1,12 +1,13 @@
 import { type ActionExecutionContext, LOCAL_PERSON_ACTOR_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { ProactiveChange, ProactiveStart, ProactiveStatus, ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import type { ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { type AssistantSendCaller, assistantErrors, type HoldFolder, type KeptSuggestion, type LookReads, pageEventText } from "@molis-ai/molis-work-service-assistant";
+import { type AssistantSendCaller, assistantErrors, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookReads, pageEventText } from "@molis-ai/molis-work-service-assistant";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { hostHasTextModel } from "@molis-ai/molis-work-service-models";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { spaceName } from "../personal-space.js";
+import { automationOfferKey } from "../automation-recommendations.js";
 import type { AssistantHttpPorts, assistantServiceFor } from "./assistant-http.js";
 
 type Assistant = Pick<ReturnType<typeof assistantServiceFor>, "service" | "store" | "defaultFolder">;
@@ -24,8 +25,11 @@ function personReads({ localHost }: AssistantHttpPorts, project: LocalHostProjec
 const kindsFor = async (ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined, control: Control): Promise<SkillCatalogEntry[]> =>
   (await bindLocalWebActions(ports.localHost, project, SKILLS_PERMISSIONS, control).invoke(skillActions.list, { applies_to: "assistant" })).skills.filter(skill => skill.proactive === true);
 
-export async function readProactive(ports: AssistantHttpPorts, { service }: Assistant, project: LocalHostProjectReference, control: Control): Promise<{ suggestions: ProactiveSuggestion[] }> {
-  return { suggestions: await service.looks.read(project, personReads(ports, project, control)) };
+export async function readProactive(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, control: Control): Promise<ProactiveStanding> {
+  const suggestions = await service.looks.read(project, personReads(ports, project, control)), offer = service.offers.standingForPerson(automationOfferKey(project.project_id));
+  const ticked = offer?.card.fields.find(({ key }) => key === "adopt");
+  return { suggestions, ...(offer && ticked ? { project: { work_id: offer.work_id, card_id: offer.card.card_id, things: (ticked.options ?? []).map(({ label }) => label),
+    unspoken: store.setting(LOCAL_PERSON_ACTOR_ID, offerSaidKey(project.project_id)) !== offer.card.card_id } } : {}) };
 }
 
 export async function proactiveStatus(ports: AssistantHttpPorts, { service, store }: Assistant, control: Control): Promise<ProactiveStatus> {
@@ -66,14 +70,18 @@ export async function changeProactive(ports: AssistantHttpPorts, { service, stor
     // Asked here and not in the page: of two windows one speaks, and what is quiet now is quiet in both.
     case "speak": {
       if (!Array.isArray(change.suggestion_ids) || !store.preferences.proactive(LOCAL_PERSON_ACTOR_ID).speak_up || store.notices.all.quiet(null, typeof change.surface === "string" ? change.surface : null)) return { speaks: [] };
-      return { speaks: change.suggestion_ids.filter(id => typeof id === "string" && gate.suggestion(project.project_id, id) && gate.speak(id)) };
+      const speaks = change.suggestion_ids.filter(id => typeof id === "string" && gate.suggestion(project.project_id, id) && gate.speak(id)), { card_id } = change, said = offerSaidKey(project.project_id);
+      if (typeof card_id === "string" && store.setting(LOCAL_PERSON_ACTOR_ID, said) !== card_id && service.offers.standingForPerson(automationOfferKey(project.project_id))?.card.card_id === card_id) {
+        store.setSetting(LOCAL_PERSON_ACTOR_ID, said, card_id); speaks.push(card_id);
+      }
+      return { speaks };
     }
     case "kind": await switchKind(ports, undefined, { install_id: String(change.install_id), skill_id: String(change.skill_id) }, change.on === true, caller, control); break;
     case "pause": gate.pause(change.on === true ? endOfToday() : null); if (change.on === true) await looks.halt(); break;
     case "leave-out": {
       const { project_id } = await ports.projectReference(String(change.project_id));
       gate.leaveOut(project_id, change.out === true);
-      if (change.out === true) await looks.withdraw(project_id);
+      if (change.out === true) await looks.halt(project_id);
       break;
     }
     default: throw assistantErrors.invalid("Unknown change to proactive help", { key: "common.error.invalid" });
@@ -91,7 +99,7 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
   const { words, inferred, first_step, sources } = one.body;
   const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, sources: sources.map(({ subject, title }) => ({ kind: subject.kind, id: subject.id, title })) };
   try {
-    const { work } = await service.send({ request_id: `suggestion.${id}`, written_by: "page", text: pageEventText(page_event) }, { ...caller, page_event, project_ref: project }, "page", () => { control.signal?.throwIfAborted(); return true; });
+    const { work } = await service.send({ request_id: `suggestion-${id}`, written_by: "page", text: pageEventText(page_event) }, { ...caller, page_event, project_ref: project }, "page", () => { control.signal?.throwIfAborted(); return true; });
     service.gate.answer(id, "started");
     attentionChanged(project.project_id);
     return { state: "started", work_id: work.work_id };

@@ -71,7 +71,7 @@ test("S-task-report-read-only what a look hands in is kept only when each quote 
   assert.ok(!JSON.stringify(b.gate.suggestions(PROJECT)).includes("入口在南门"), "the words of a source are not kept");
   const [shown] = await b.looks.read(project, b.reads);
   assert.deepEqual(shown!.sources.map(one => one.quote), ["入口在南门。", "从东门进"]);
-  b.gate.answer(shown!.suggestion_id, "declined"); b.gate.endLeftOpen();
+  b.gate.answer(shown!.suggestion_id, "declined"); b.gate.endOpen();
   const again = bench();
   await again.arrive();
   assert.deepEqual(await again.handIn(SOUTH, { ...SOUTH, words: "换一种说法" }), { kept: 1, said_before: 1, no_room: 0 });
@@ -86,7 +86,7 @@ test("S-task-report-read-only a habit needs three times the person did it by han
   assert.deepEqual(await b.handIn({ occasions: ["a", "b", "c"] }), { kept: 1, said_before: 0, no_room: 0 });
 });
 
-test("S-task-report-read-only C-09 switched off, paused or left out meanwhile, a look hands in nothing, and what stood is withdrawn", async () => {
+test("S-task-report-read-only C-09 switched off, paused or left out meanwhile, a look hands in nothing, and what stood is not shown until it is on again", async () => {
   for (const off of [(b: ReturnType<typeof bench>) => b.gate.pause("2099-01-01T00:00:00.000Z"), (b: ReturnType<typeof bench>) => b.gate.leaveOut(PROJECT, true)]) {
     const b = bench();
     await b.arrive(); off(b);
@@ -95,8 +95,12 @@ test("S-task-report-read-only C-09 switched off, paused or left out meanwhile, a
   }
   const b = bench(), work = await b.arrive();
   await b.handIn(SOUTH);
-  await b.looks.withdraw();
-  assert.deepEqual([b.stopped, b.gate.suggestions(PROJECT)], [[work.work_id], []]);
+  await b.looks.halt();
+  assert.deepEqual(b.stopped, [work.work_id]);
+  const prefer = (enabled: boolean) => b.store.preferences.set("person", "proactive", JSON.stringify({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled })), stands = async () => (await b.looks.read(project, b.reads)).length;
+  prefer(false); assert.equal(await stands(), 0);
+  prefer(true); assert.equal(await stands(), 1, "switching it back on is the whole undo");
+  b.gate.leaveOut(PROJECT, true); assert.equal(await stands(), 0);
 });
 
 test("S-task-report-read-only a source that is gone or says something else takes its suggestion along; one that cannot be read just now does not", async () => {

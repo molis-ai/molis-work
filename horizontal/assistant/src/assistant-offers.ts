@@ -314,6 +314,15 @@ export class AssistantOffers {
     return { work_id: work.work_id, card: cardView(this.ports.store.card(work.work_id, offer_id)) };
   }
 
+  /** The card `placeForPerson` keeps for this key, while the person has not answered it. */
+  standingForPerson(key: string): { work_id: string; card: AssistantCard } | undefined {
+    const { store, actorId } = this.ports, kept = store.setting(actorId, `host-card-work:${key}`);
+    let work: StoredWork | undefined;
+    if (kept) try { work = store.get(actorId, kept); } catch { /* Its conversation is gone, and the card with it. */ }
+    const card = work && !work.archived ? store.cards(work.work_id).filter(one => one.runs_as === "person" && (one.status === "ready" || one.status === "needs-input")).at(-1) : undefined;
+    return card && { work_id: work!.work_id, card: cardView(card) };
+  }
+
   /**
    * The person clicked the card: run exactly what it shows, with their adjustments to its editable or missing fields.
    * The card is claimed first, so a second click, another tab or a retry after a restart cannot run it again.

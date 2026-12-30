@@ -34,7 +34,7 @@ The Skills marked for proactive use each describe one kind of finding, what it r
 ## Choose and say it
 
 - Rank by what is lost if nobody speaks, then by how soon. Merge findings that share a cause, and name the cause.
-- One sentence: the fact, then what it affects. Use their language and the names they use. No greeting, praise or alarm.
+- One sentence: the fact, then what it affects. Name the day itself instead of today or tomorrow, since it may be read a day or two later. Use their language and the names they use. No greeting, praise or alarm.
 - Speak about the work, never the person: nothing about character, mood, health or how well they work.
 - Give the first step you would take. For a tool, offer a draft to look at. Turning it on is theirs.
 

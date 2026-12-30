@@ -69,9 +69,8 @@ export function linkView({ relation, a, passed }: Linked, nameOf: NameOf, at = r
 /** One of the two has not changed it yet: it stopped, for the person to say which goes first. */
 export const wantsOf = ({ evidence }: Relation): RelationEvidence | undefined => evidence.find(({ did }) => did === "wants");
 const wanted = (relation: Relation): boolean => wantsOf(relation) !== undefined;
-/** What it is called in a list, and who says so. */
-export const linkWords = (relation: Relation, nameOf: NameOf): { title: string; from: string } => ({ title: relation.habit ? t.text("workbench.matters.rel-pair", { one: relation.habit.things[0].subject.title, other: relation.habit.things[1].subject.title }) : linkView({ relation, a: relation.a.item_id, b: relation.b.item_id }, nameOf).words.join(""),
-  from: t.text(relation.read ? "workbench.matters.rel-suggested" : KIND[relation.kind]) });
+/** What it is called in a list. */
+export const linkTitle = (relation: Relation, nameOf: NameOf): string => relation.habit ? t.text("workbench.matters.rel-pair", { one: relation.habit.things[0].subject.title, other: relation.habit.things[1].subject.title }) : linkView({ relation, a: relation.a.item_id, b: relation.b.item_id }, nameOf).words.join("");
 
 export const markOf = ({ did, at }: RelationEvidence): string => did === "wants" ? t.text("workbench.matters.link-wants-mark") : at === undefined ? "" : did === "used" ? t.text("workbench.matters.link-used", { when: dayWithin(at) }) : did === "changed" ? t.text("workbench.matters.link-changed", { when: dayWithin(at) }) : "";
 /** Who did it. A conversation goes by its name, or where that cannot be read by the matter it is in. */

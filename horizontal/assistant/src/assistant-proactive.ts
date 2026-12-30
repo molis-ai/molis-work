@@ -7,6 +7,8 @@ type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 
 /** Decision 141 ①: a project is looked over when it is first opened in a day, and once more when this much later something changed. */
 const LOOKS_A_DAY = 2, AGAIN_AFTER_MS = 4 * 3_600_000;
+/** How long one waits to be answered. What was worth saying then says less each day, and the next look may say it again. */
+const STANDS_MS = 3 * 86_400_000;
 
 /** One time the Assistant looked a project over by itself. `day`: the person's own, when it began; what it used and said counts there. */
 export interface ProactiveLook { readonly look_id: string; readonly project_id: string; readonly day: string; readonly nth: number; readonly started_at: string; readonly ended_at: string | null; readonly work_id: string | null }
@@ -37,12 +39,14 @@ const COLUMNS = "look_id, project_id, day, nth, started_at, ended_at, work_id";
 const SAID = "suggestion_id, project_id, look_id, said_at, spoken_at, answer, answered_at, body";
 const stored = <Body>(row: Readonly<Record<string, unknown>>): StoredSuggestion<Body> => ({ ...row, body: JSON.parse(String(row.body)) as Body }) as unknown as StoredSuggestion<Body>;
 const pauseKey = "proactive/paused-until", leftOutKey = (project: string) => `proactive/left-out/${project}`;
+/** Which card of the project's own suggestions has spoken up. */
+export const offerSaidKey = (project: string): string => `proactive/offer-said/${project}`;
 type Settings = { get(actor: string, key: string): string | null; set(actor: string, key: string, value: string): void };
 
 /** A deleted project takes along when it was looked over, what was said there and the person's choice about it. */
 export function forgetProactiveProject(db: DatabaseSync, project: string): void {
   for (const table of ["assistant_suggestions", "assistant_looks"] as const) db.prepare(`DELETE FROM ${table} WHERE project_id=?`).run(project);
-  db.prepare("DELETE FROM assistant_settings WHERE key=?").run(leftOutKey(project));
+  db.prepare("DELETE FROM assistant_settings WHERE key IN (?,?)").run(leftOutKey(project), offerSaidKey(project));
 }
 
 /**
@@ -130,17 +134,8 @@ export class ProactiveGate {
   end(lookId: string): void { this.db.prepare("UPDATE assistant_looks SET ended_at=? WHERE actor_id=? AND look_id=? AND ended_at IS NULL").run(this.now().toISOString(), this.actorId, lookId); }
   /** A look that never reached the model did not take place. */
   drop(lookId: string): void { this.db.prepare("DELETE FROM assistant_looks WHERE actor_id=? AND look_id=? AND work_id IS NULL").run(this.actorId, lookId); }
-  /** Looks an earlier Host left open are over: nothing goes on with them, and they are not made up for. */
-  endLeftOpen(): void { this.db.prepare("UPDATE assistant_looks SET ended_at=? WHERE actor_id=? AND ended_at IS NULL").run(this.now().toISOString(), this.actorId); }
-
-  /** Ends the looks under way and withdraws what the person has not answered, of one project or of all. */
-  takeBack(project?: string): void {
-    const at = this.now().toISOString(), only = project ?? null;
-    homeTransaction(this.db, () => {
-      this.db.prepare("UPDATE assistant_looks SET ended_at=? WHERE actor_id=? AND ended_at IS NULL AND (? IS NULL OR project_id=?)").run(at, this.actorId, only, only);
-      this.db.prepare("UPDATE assistant_suggestions SET answer='withdrawn', answered_at=? WHERE actor_id=? AND answer IS NULL AND (? IS NULL OR project_id=?)").run(at, this.actorId, only, only);
-    });
-  }
+  /** The looks under way are over, of one project or of all: the person said so, or an earlier Host left them open. They are not made up for. */
+  endOpen(project: string | null = null): void { this.db.prepare("UPDATE assistant_looks SET ended_at=? WHERE actor_id=? AND ended_at IS NULL AND (? IS NULL OR project_id=?)").run(this.now().toISOString(), this.actorId, project, project); }
 
   /** Keeps what a look hands in, as many as the day still has room for. Nothing from a look that is over, or once the person switched it off. */
   keep<Body>(lookId: string, bodies: readonly Body[], preference: AssistantProactive): StoredSuggestion<Body>[] {
@@ -156,9 +151,10 @@ export class ProactiveGate {
       });
     });
   }
-  /** What was said in a project, the oldest first; `open`: only what the person has not answered. */
+  /** What was said in a project, the oldest first; `open`: only what still stands there for the person to answer. */
   suggestions<Body>(project: string, open = true): StoredSuggestion<Body>[] {
-    return this.db.prepare(`SELECT ${SAID} FROM assistant_suggestions WHERE actor_id=? AND project_id=? ${open ? "AND answer IS NULL" : ""} ORDER BY said_at, rowid`).all(this.actorId, project).map(row => stored<Body>(row));
+    return this.db.prepare(`SELECT ${SAID} FROM assistant_suggestions WHERE actor_id=? AND project_id=? AND (? OR answer IS NULL AND said_at > ?) ORDER BY said_at, rowid`)
+      .all(this.actorId, project, open ? 0 : 1, new Date(this.now().getTime() - STANDS_MS).toISOString()).map(row => stored<Body>(row));
   }
   /** One of them, answered or not; none when it was not said in this project. */
   suggestion<Body>(project: string, id: string): StoredSuggestion<Body> | undefined {

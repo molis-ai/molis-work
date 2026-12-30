@@ -3733,6 +3733,18 @@
     "workbench.settings-assistant.proactive-invalid": "These proactive help settings aren’t valid. Check them and try again.",
     "workbench.assistant-proactive.look-title": "Looking for what matters",
     "workbench.assistant-proactive.started": "Started from a suggestion\n{words}",
+    "workbench.suggestions.relation": "Related work items",
+    "workbench.suggestions.project": "For this project",
+    "workbench.suggestions.project-n": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} thing in this project could take less work",
+        "other": "{n} things in this project could take less work"
+      }
+    },
+    "workbench.suggestions.project-about": "Tick them on the card in its conversation. Nothing is turned on before you confirm, and you can undo it.",
+    "workbench.suggestions.project-open": "Choose",
+    "workbench.suggestions.project-skipped": "OK. It comes back only with something new",
     "workbench.proactive.title": "Proactive help",
     "workbench.proactive.about": "Once or twice a day the Assistant looks over your work. Anything worth saying goes into the circle left of the input.",
     "workbench.proactive.reading": "Reading…",
@@ -13755,7 +13767,6 @@
     "workbench.automation-adoption.card-summary": "Suggestions based on project files ({count}). Uncheck any you don’t want. Changes take effect when you confirm. Finish connections separately. Undo applies only to Skills enabled here whose settings haven’t changed and that no scene pack uses.",
     "workbench.automation-adoption.work-title": "Suggested skills and connections",
     "workbench.automation-adoption.source": "Project suggestions",
-    "workbench.assistant-notice.automation-found": "Project suggestions: {count}",
     "workbench.automation-adoption.connection-why": "Connection · the project has {where}",
     "workbench.automation-adoption.skill-detail": "Skill · {source} · {why}",
     "workbench.automation-adoption.declared-tools": "Declared tools {tools} (subject to this run’s permissions)",

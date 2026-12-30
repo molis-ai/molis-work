@@ -25,10 +25,11 @@ import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 
 export interface AutomationOfferHooks {
   place(input: HostCardInput, assertCurrent: () => void): Promise<{ work_id: string }>;
-  notify(work: { work_id: string; title: string }, count: number, dedupe: string): void;
 }
 
 export const AUTOMATION_OFFER_SURFACE = "automation-recommendations";
+/** The one card of a project's suggestions; it stands under 「建议」 until the person answers it (decision 141 ⑤). */
+export const automationOfferKey = (project: string): string => `automation:${project}`;
 const ADOPTABLE = new Set(["skills", "connections"]);
 
 type Subject = { actor: string; project: string; incarnation: string };
@@ -98,12 +99,11 @@ export async function offerProjectAutomation(home: string, subject: Subject, rep
     choices: { adopt: choices, never: choices },
   };
   const title = uiText.text("workbench.automation-adoption.work-title");
-  const placed = await hooks.place({ key: `automation:${subject.project}`, work_title: title, scope: subject.project,
+  const placed = await hooks.place({ key: automationOfferKey(subject.project), work_title: title, scope: subject.project,
     source: { surface: AUTOMATION_OFFER_SURFACE, title: uiText.text("workbench.automation-adoption.source") }, card }, assertCurrent);
   changeOfferRecord(home, subject, current => ({ result: undefined, next: { ...current, told: [...new Set([...current.told, ...chosen.map(row => row.id)])],
     offered: chosen.map(row => offered(row)!), looked_at: now.toISOString() } }), assertCurrent);
   assertCurrent();
-  hooks.notify({ work_id: placed.work_id, title }, chosen.length, `automation:${subject.project}:${chosen.map(row => row.id).sort().join(",")}`);
   return { offered: true, work_id: placed.work_id, count: chosen.length };
 }
 

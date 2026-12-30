@@ -618,7 +618,6 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
         placedCards += 1;
         return { work_id: "unexpected" };
       },
-      notify: () => {},
     },
     () => {},
   );

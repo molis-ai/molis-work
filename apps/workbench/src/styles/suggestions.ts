@@ -9,6 +9,7 @@ button.suggestion-source:focus-visible{outline:var(--focus-stroke);outline-offse
 .suggestion-source>svg{flex:none;width:15px;height:15px;color:var(--muted)}
 .suggestion-source>b{flex:0 1 auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:530}
 .suggestion-source>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.suggestion-things{display:grid;gap:4px;margin:0;padding-inline-start:18px;color:var(--ink);font-size:13px;line-height:1.55}
 .suggestion-note{margin:0;color:var(--ink-soft);font-size:12.5px;line-height:1.6;overflow-wrap:anywhere}
 .suggestion-note>i{margin-inline-end:8px;padding:1px 7px;border-radius:6px;background:var(--surface-soft);color:var(--muted);font-size:11.5px;font-style:normal}
 .suggestion-slot>footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:2px}

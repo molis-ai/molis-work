@@ -65,7 +65,7 @@ export const proactiveHandInSchema = (kinds: readonly string[], room: number): A
       kind: { ...text, description: "The object's kind, as the capability gave it" }, id: { ...text, description: "The object's id" }, quote: { ...text, description: "One passage of that object, copied word for word" } } } },
     occasions: { type: "array", items: text, description: `For a habit or a repetition: record_id of each time the person did it themselves, from observation.records.query. At least ${PROACTIVE_OCCASIONS}.` },
     inferred: { ...text, maxLength: PROACTIVE_WORDS_CHARS, description: "What of it you concluded and no source says, in the person's language. Leave it out when nothing is." },
-    first_step: { ...text, description: "What you would do first when the person says go, addressed to yourself." },
+    first_step: { ...text, description: "What you will do first when the person presses Start, in their language. They read it before they press." },
   } } } } });
 
 /** A suggestion as the person is shown it. A source that cannot be read now has no words; one that says something else now took the suggestion with it. */
@@ -78,6 +78,11 @@ export interface ProactiveSuggestion {
   /** It has not spoken up above the composer yet. */
   readonly unspoken: boolean;
 }
+
+/** The project's own suggestions (specs/automation-recommender §7), one card the person ticks in its conversation: here it counts as one. */
+export interface ProactiveProjectOffer { readonly work_id: string; readonly card_id: string; readonly things: readonly string[]; readonly unspoken: boolean }
+/** What stands under 「建议」 in one project. */
+export interface ProactiveStanding { readonly suggestions: readonly ProactiveSuggestion[]; readonly project?: ProactiveProjectOffer }
 
 /** One kind it may bring up: a Skill that may be used proactively, with the person's switch for it. */
 export interface ProactiveKind { readonly install_id: string; readonly skill_id: string; readonly name: string; readonly description: string; readonly on: boolean }
@@ -101,7 +106,8 @@ export type ProactiveChange =
   | { readonly do: "decline" | "reopen"; readonly suggestion_id: string }
   /** This suggestion and every later one of its kind; `unmute` is the undo of exactly that. */
   | { readonly do: "mute" | "unmute"; readonly suggestion_id: string }
-  | { readonly do: "speak"; readonly suggestion_ids: readonly string[]; readonly surface: string | null }
+  /** Which of these this window may say; `card_id`: the project's own suggestions. */
+  | { readonly do: "speak"; readonly suggestion_ids: readonly string[]; readonly card_id?: string; readonly surface: string | null }
   | { readonly do: "kind"; readonly install_id: string; readonly skill_id: string; readonly on: boolean }
   | { readonly do: "pause"; readonly on: boolean }
   | { readonly do: "leave-out"; readonly project_id: string; readonly out: boolean };

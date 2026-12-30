@@ -21,7 +21,7 @@ import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http
 import { handleAgentReviewHttp, handleUnscopedAgentReviews, noneHandedOver } from "./agent-review-http.js";
 import { AGENT_CHECKS_PATH, handleAgentChecksHttp } from "./agent-checks.js";
 import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
-import { assistantWords } from "@molis-ai/molis-work-service-assistant";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
 import { handleNotificationsHttp, installedPagesPort } from "./notifications/http.js";
@@ -555,15 +555,17 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
     const assistant = projectAssistant(context);
     return Boolean(assistant) && context.url.pathname.startsWith("/api/assistant/") && await handleAssistantHttp(context.request, context.response, context.url, assistant!, context.serverOptions.assertAccountCurrent);
   } },
-  // The Assistant's own look at the project's automation (specs/automation-recommender §7): its card goes in this project's work for it.
+  // The Assistant's own look at the project's automation (specs/automation-recommender §7): its card goes in this project's work for it, and stands under 「建议」.
   { id: "automation-offer", handle: async context => {
     const assistant = projectAssistant(context);
     if (!assistant || context.url.pathname !== "/api/automation/recommendations/offer") return false;
     const ports = assistant;
     return await handleAutomationRecommendationsHttp(context, {
-      place: (input, assertBeforeStart) => assistantServiceFor(ports).service.offers.placeForPerson(input, { project_ref: context.hostReference, assertBeforeStart }),
-      notify: (work, count, dedupe) => { assistantServiceFor(ports).store.notices.raise("related", context.hostReference.project_id, { work_id: work.work_id,
-        text: assistantWords("workbench.assistant-notice.automation-found", { count }) }, dedupe); },
+      place: async (input, assertBeforeStart) => {
+        const placed = await assistantServiceFor(ports).service.offers.placeForPerson(input, { project_ref: context.hostReference, assertBeforeStart });
+        attentionChanged(context.hostReference.project_id);
+        return placed;
+      },
     });
   } },
   { id: "attention", handle: async context => {

@@ -562,12 +562,12 @@ function wireAssistantCollaborators(
     stop };
   const gate = store.proactiveGate(actorId, () => ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   // One an earlier Host left under way did not go on, and is not made up for.
-  gate.endLeftOpen();
+  gate.endOpen();
   const looks: ProactiveLooks = createProactiveLooks({ ...hosted, store, gate, skills: async project => await ports.methods?.skills(project) ?? [], heldUntil: id => ports.proactive?.heldUntil(id) ?? null,
     changedSince: async (project, at) => await ports.proactive?.changedSince(project, at) ?? null, settleUse: () => usage.today(),
     reads: async work => (await ports.authority(work, { source: "host" })).actions?.(RUNTIME), stop: async work => { await stop(work); } });
-  // Switched off: what is under way ends and what stands is taken back, at once and whoever changed it.
-  store.preferences.onChanged("proactive", actor => { if (actor === actorId && !store.preferences.proactive(actorId).enabled) void looks.withdraw().catch(error => hostLog.warn("assistant", "proactive_withdrawal_failed", error)); });
+  // Switched off, whoever changed it: what is under way ends at once.
+  store.preferences.onChanged("proactive", actor => { if (actor === actorId && !store.preferences.proactive(actorId).enabled) void looks.halt().catch(error => hostLog.warn("assistant", "proactive_halt_failed", error)); });
   const subtasks = new AssistantSubtasks(store, actorId, { helpers: sdkSubtasks, parts: workSubtasks, reports: subtaskReports, read: workId => service.read(workId), reviews: (work, session) => reads.sessionReviews(work, session),
     send: (...args) => service.send(...args), takeBack: (...args) => service.takeBack(...args) });
   return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtasks, subtaskReports, reports, scheduled, looks, gate, hosted: forPlugins };

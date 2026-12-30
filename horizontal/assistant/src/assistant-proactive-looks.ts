@@ -113,16 +113,14 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
 export interface ProactiveLooks {
   /** The person opened the project's page, or came back to it: looks it over when the gate lets it. */
   arrive(project: LocalHostProjectReference, caller: ActionExecutionContext, holdFolder: HoldFolder): Promise<ProactiveAnswer>;
-  /** What stands there for the person now, of the kinds that are on. One whose source says something else since is withdrawn. */
+  /** What stands there for the person now, of the kinds that are on; nothing where they switched it off or left the project out. One whose source says something else since is withdrawn. */
   read(project: LocalHostProjectReference, reads: LookReads): Promise<ProactiveSuggestion[]>;
   /** One the person is about to act on, looked at again: whether it still holds. */
   holds(one: StoredSuggestion<KeptSuggestion>, reads: LookReads): Promise<boolean>;
   /** The round of a look is over, however it ended. */
   over(work: StoredWork): void;
-  /** Stops the looks under way and leaves what stands: the person paused it. */
+  /** Stops the looks under way: the person switched it off or paused it, for all projects or for one. */
   halt(projectId?: string): Promise<void>;
-  /** Ends what is under way and takes back what stands: the person switched it off, for all projects or for one. */
-  withdraw(projectId?: string): Promise<void>;
 }
 
 /**
@@ -133,7 +131,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
   const { gate, store, actorId } = ports, preference = () => store.preferences.proactive(actorId);
   const works = (projectId?: string): StoredWork[] => store.list(actorId, { archived: "any" }).filter(work => work.look && (projectId === undefined || workPartition(work) === projectId));
 
-  const halt = async (projectId?: string) => { for (const work of works(projectId)) if ((await hostedOutcome(ports, work, false)).state === "running") await ports.stop(work); };
+  const halt = async (projectId?: string) => { gate.endOpen(projectId); for (const work of works(projectId)) if ((await hostedOutcome(ports, work, false)).state === "running") await ports.stop(work); };
 
   /** One as the person sees it, its sources read again; nothing, and withdrawn, once one of them is gone or says something else. */
   const shown = async (one: StoredSuggestion<KeptSuggestion>, reads: LookReads, views: readonly ActionView[]): Promise<ProactiveSuggestion[]> => {
@@ -195,7 +193,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
 
     async read(project, reads) {
       const kept = gate.suggestions<KeptSuggestion>(project.project_id);
-      if (!kept.length || !preference().enabled) return [];
+      if (!kept.length || !preference().enabled || gate.leftOut(project.project_id)) return [];
       const on = new Set((await ports.skills(project)).filter(proactive).map(({ ref }) => kindKey(ref))), views = await reads.discover();
       return (await Promise.all(kept.filter(({ body }) => on.has(kindKey(body.kind.skill))).map(one => shown(one, reads, views)))).flat();
     },
@@ -207,10 +205,6 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     },
 
     halt,
-    async withdraw(projectId) {
-      gate.takeBack(projectId);
-      await halt(projectId);
-    },
   };
 }
 /** The latest of what it said there, for the round to know: enough to tell what was declined, and the check above holds whatever it is not told. */

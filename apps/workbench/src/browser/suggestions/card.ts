@@ -1,4 +1,4 @@
-import type { ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import type { ProactiveProjectOffer, ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { escapeHtml, format, icon, type PluginIconName, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The days something was done on, each once: five times in one morning is one day. */
@@ -17,3 +17,8 @@ export function renderSuggestion({ sources, occasions, inferred, first_step }: P
       renderButton({ variant: "ghost", size: "sm", label: t.text("workbench.suggestions.skip"), attrs: { "data-suggestion": "skip" } })}${
       renderButton({ variant: "ghost", size: "sm", label: t.text("workbench.suggestions.mute"), attrs: { "data-suggestion": "mute" } })}</footer>`;
 }
+
+/** The project's own suggestions: what they are, and the way to the card they are ticked on. */
+export const renderProjectOffer = ({ things }: ProactiveProjectOffer): string => `<ul class="suggestion-things">${things.map(thing => `<li>${escapeHtml(thing)}</li>`).join("")}</ul>`
+  + `<p class="suggestion-note">${t("workbench.suggestions.project-about")}</p><footer>${renderButton({ variant: "primary", size: "sm", label: t.text("workbench.suggestions.project-open"), attrs: { "data-suggestion": "choose" } })}${
+    renderButton({ variant: "ghost", size: "sm", label: t.text("workbench.suggestions.skip"), attrs: { "data-suggestion": "skip" } })}</footer>`;

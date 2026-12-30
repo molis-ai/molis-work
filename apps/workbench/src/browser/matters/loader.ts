@@ -23,7 +23,7 @@ export interface MatterLinks {
   /** How two of them bear on each other, for the places that draw it small (122-3 ⑥). Nothing is loaded for it before one of them asks. */
   readonly relations: {
     /** The one for the person to settle now, as last read. */
-    next(): { readonly id: string; readonly title: string; readonly from: string } | undefined;
+    next(): { readonly id: string; readonly title: string } | undefined;
     read(): void;
     changed(run: () => void): () => void;
     /** Draws one, with what the person can do about it. */

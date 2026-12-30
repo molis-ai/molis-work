@@ -438,7 +438,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     suggestions() {
       const one = bears()?.next();
       return [...host.suggestions?.items() ?? [],
-        ...(one ? [{ id: `relation:${one.id}`, title: one.title, subject: { kind: RELATION, id: one.id }, draw: (open: boolean) => renderStackItem({ id: `relation:${one.id}`, title: one.title, owner: { name: "", glyph: "sparkles", hue: "" }, open, from: one.from, stays: true }) }] : [])];
+        ...(one ? [{ id: `relation:${one.id}`, title: one.title, subject: { kind: RELATION, id: one.id }, draw: (open: boolean) => renderStackItem({ id: `relation:${one.id}`, title: one.title, owner: { name: "", glyph: "sparkles", hue: "" }, open, from: uiText.text("workbench.suggestions.relation"), stays: true }) }] : [])];
     },
     closed: () => host.suggestions?.closed(),
     // The same card of the owner's as the event's own page shows, read through the same door.

@@ -1,7 +1,6 @@
-import type { ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { SuggestionStage } from "./loader.js";
+import type { SpokenLine, SuggestionStage } from "./loader.js";
 
 /** How long it stays by itself, and once the person has looked away from it. */
 const STAYS_MS = 7000, LINGERS_MS = 2600;
@@ -13,8 +12,8 @@ const EASE = "cubic-bezier(.2,.8,.2,1)";
  * A new suggestion comes out of the circle, says its one line above the input and goes back where it can be found again: once, without a sound,
  * and never while the person is in the middle of something. Several at once say the first and how many more.
  */
-export function createSpeaker(speak: (ids: readonly string[]) => Promise<readonly string[]>) {
-  let waiting: { list: readonly ProactiveSuggestion[]; stage: SuggestionStage } | undefined, timer: ReturnType<typeof setInterval> | undefined, wasFree = false;
+export function createSpeaker(speak: (lines: readonly SpokenLine[]) => Promise<readonly string[]>) {
+  let waiting: { list: readonly SpokenLine[]; stage: SuggestionStage } | undefined, timer: ReturnType<typeof setInterval> | undefined, wasFree = false;
   let shown: { readonly node: HTMLElement; readonly stage: SuggestionStage; readonly life: AbortController } | undefined, leaves: ReturnType<typeof setTimeout> | undefined;
 
   const free = (stage: SuggestionStage) => !document.hidden && document.hasFocus() && stage.free() && !document.querySelector("dialog[open]");
@@ -27,7 +26,7 @@ export function createSpeaker(speak: (ids: readonly string[]) => Promise<readonl
     if (!steady || shown) return;
     const { list, stage } = waiting;
     waiting = undefined; rest();
-    void speak(list.map(one => one.suggestion_id)).then(ids => { const mine = list.filter(one => ids.includes(one.suggestion_id)); if (mine.length && free(stage)) rise(mine, stage); });
+    void speak(list).then(ids => { const mine = list.filter(one => ids.includes(one.id)); if (mine.length && free(stage)) rise(mine, stage); });
   };
   const remove = () => { clearTimeout(leaves); shown?.life.abort(); shown?.node.remove(); shown = undefined; };
   /** From the circle's middle to where it stands. */
@@ -38,7 +37,7 @@ export function createSpeaker(speak: (ids: readonly string[]) => Promise<readonl
   const touch = (circle: HTMLElement) => circle.animate([{ scale: "1" }, { scale: "1.12" }, { scale: "1" }], { duration: 320, easing: EASE });
   const words = (node: HTMLElement) => node.querySelectorAll<HTMLElement>("[data-suggestion-words]");
 
-  function rise(list: readonly ProactiveSuggestion[], stage: SuggestionStage): void {
+  function rise(list: readonly SpokenLine[], stage: SuggestionStage): void {
     remove();
     const [first] = list, more = list.length - 1, node = document.createElement("div"), life = new AbortController(), { signal } = life;
     node.className = "suggestion-up"; node.setAttribute("role", "status");
@@ -62,7 +61,7 @@ export function createSpeaker(speak: (ids: readonly string[]) => Promise<readonl
     node.addEventListener("pointerleave", () => { if (!node.contains(document.activeElement)) stay(LINGERS_MS); }, { signal });
     node.addEventListener("focusout", event => { if (!node.contains(event.relatedTarget as Node | null)) stay(LINGERS_MS); }, { signal });
     node.addEventListener("click", event => {
-      if ((event.target as Element).closest("[data-suggestion-see]")) sink(() => stage.show(first!.suggestion_id));
+      if ((event.target as Element).closest("[data-suggestion-see]")) sink(() => stage.show(first!.id));
       else if ((event.target as Element).closest("[data-suggestion-away]")) sink(() => stage.circle.focus({ preventScroll: true }));
     }, { signal });
     node.addEventListener("keydown", event => { if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); event.stopPropagation(); sink(() => stage.circle.focus({ preventScroll: true })); } }, { signal });
@@ -87,7 +86,7 @@ export function createSpeaker(speak: (ids: readonly string[]) => Promise<readonl
   }
 
   return {
-    say(list: readonly ProactiveSuggestion[], stage: SuggestionStage): void {
+    say(list: readonly SpokenLine[], stage: SuggestionStage): void {
       if (!list.length) return;
       waiting = { list, stage };
       timer ??= setInterval(look, 700);

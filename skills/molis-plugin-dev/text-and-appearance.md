@@ -4,7 +4,7 @@ For product tone and visual choices, see the design guide (Skill `design-system`
 
 ## Contract: what the Host enforces
 
-- Keep user-facing messages in the plugin's language files, one `locales/<language>.json` for each language declared in `ui.locales`. Words a person reads go through the `*_text` fields; attach action text through `localizeManifestActions(ACTIONS, ACTION_TEXT)`. Keep keys and `{args}` aligned: `molis-work plugin dev` and `plugin pack` refuse missing words in any declared language and mismatched argument names.
+- Keep user-facing messages in the plugin's language files, one `locales/<language>.json` for each language declared in `ui.locales`. They go by the workbench's names, `zh`, `en` and `ja`: with one called `zh-CN` alone, an interface in `zh` does not find the plugin's own errors. Words a person reads go through the `*_text` fields; attach action text through `localizeManifestActions(ACTIONS, ACTION_TEXT)`. Keep keys and `{args}` aligned: `molis-work plugin dev` and `plugin pack` refuse missing words in any declared language and mismatched argument names.
 - Every refusal carries a `text_key`, as [Reporting a failed action](#reporting-a-failed-action) describes.
 
 ## Guidance: how to build it well

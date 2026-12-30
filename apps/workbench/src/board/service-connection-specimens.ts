@@ -251,9 +251,17 @@ export function renderPackageInstallSection(readText: Say): string {
   // Nothing of this UUID installed, but an earlier uninstall kept its data and agreements: other content takes them over.
   const leftBehind = sample({ replacing_author: "Calendar Studio", takes_over_uninstalled: { data_kept: true, agreements_kept: true }, permissions: [row("storage:private", "")] });
   const elsewhere = sample({ installed_elsewhere: true, permissions: [row("storage:private", "")] });
+  // A plugin its maker hands over to be tried first, and its next version while the trial goes on, which asks for one thing more.
+  const tried = sample({ project_id: "personal", trial: { state: "starts", renews: true } });
+  const triedOn = sample({ project_id: "personal", replacing: true, jobs: [], trial: { state: "goes_on", renews: true }, permissions: [row("storage:private", ""),
+    row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), installView("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), installView("review", upgrade), [720, 375]],
+    [s("workbench.package-install-specimens.tried-first"), installView("review", tried), [720, 375]],
+    [s("workbench.package-install-specimens.next-version-of-a-trial"), installView("review", triedOn), [720, 375]],
+    [s("workbench.package-install-specimens.trial-started"), installView("done", tried, { answered: true, openable: true }), [720, 375]],
+    [s("workbench.package-install-specimens.kept-for-good"), installView("keep", null, { kept: { name: tried.name } }), [720, 375]],
     [s("workbench.package-install-specimens.into-the-personal-space"), installView("review", home), [720, 375]],
     [s("workbench.package-install-specimens.takes-over-uninstalled"), installView("review", leftBehind), [720, 375]],
     [s("workbench.package-install-specimens.already-installed-elsewhere"), installView("review", elsewhere), [720, 375]],

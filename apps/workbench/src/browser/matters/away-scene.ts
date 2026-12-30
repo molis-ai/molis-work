@@ -1,6 +1,6 @@
 import { type AwaySceneView, renderAwayMark, renderAwaySays, renderAwayScene } from "../../matters-parts.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { setLetters } from "../letters.js";
+import { setLetters } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { still } from "./fly.js";
 import { written } from "./link-scene.js";
 

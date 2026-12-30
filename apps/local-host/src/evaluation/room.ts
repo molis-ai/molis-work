@@ -1,22 +1,22 @@
 import { randomUUID } from "node:crypto";
 import {
-  LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionView,
+  LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionDefinition, type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantPendingReview, type AssistantRound, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentRunView, AgentScheduleCapability, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationBenchFailure, collectTaskWork, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
 import { learningModel } from "../memory/memory-upkeep.js";
 import { ModelProviderStore, createModelProviderTables, heldTextGeneration, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
 import { molisWorkHostProjectReference } from "../host-project-reference.js";
-import { MolisWorkLocalHost } from "../project-host.js";
 import type { MolisWorkLocalHostOptions } from "../project-host-options.js";
 import { projectActionAvailability } from "../project-plugin-state.js";
+import { capabilityKey, RoomHost } from "../room-host.js";
 import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import { ensureSystemAgentService } from "../system-agent-service.js";
 import { installHostUiText } from "../ui-text-provider.js";
@@ -39,82 +39,6 @@ const PROJECT_NAME = "Project 1";
  * server works on this computer, outside the room, and is refused. An action that would reach outside is stopped where it is called (`RoomHost`).
  */
 const IN_THE_ROOM: ReadonlySet<string> = new Set(["tool-operation", "operation", "step-continuation"]);
-
-const capabilityKey = (providerId: string, capabilityId: string): string => `${providerId}:${capabilityId}`;
-
-const isExternalRoomPermission = (perm: string): boolean =>
-  perm === "web_search:query"
-  || perm === "local:network"
-  || perm.startsWith("network.")
-  || perm.startsWith("network:")
-  || perm.startsWith("connector.")
-  || perm.startsWith("connectors:");
-
-/**
- * Determines whether an action can reach outside the evaluation room (`S-evaluation-isolation`):
- * blocks all external reachability even when `effect === "read"` (declared `external: true`, MCP
- * providers, or network/connector/web-search permissions), plus anything `externalEffectOf` blocks.
- */
-function roomExternalReachOf(view: ActionView | undefined): string | null {
-  const effectBlock = externalEffectOf(view);
-  if (effectBlock) return effectBlock;
-  if (!view) return "isolated_replay_blocks_undeclared_action";
-  if (view.action.external === true) return "evaluation_room_blocks_external_declared_action";
-  if (view.provider.kind === "mcp") return "evaluation_room_blocks_mcp_action";
-  if (view.action.permissions.some(isExternalRoomPermission)) return "evaluation_room_blocks_external_permissioned_action";
-  return null;
-}
-
-/**
- * The room's Host. Any action that can reach outside (an external read or write, a send, an MCP action,
- * a network/connector/web-search capability, or one it cannot read the declaration of) is refused when
- * called through either `actionClient()` or `homeActionClient()`, unless the question answers it from
- * what it holds: whatever the Assistant was allowed, nothing leaves.
- */
-class RoomHost extends MolisWorkLocalHost {
-  /** `answered`: `provider:capability` of each action the question answers itself. Another action of the same provider is checked like any other. */
-  constructor(options: MolisWorkLocalHostOptions, readonly answered: Set<string>) { super(options); }
-
-  private guardClient<Client extends ReturnType<MolisWorkLocalHost["actionClient"]>>(client: Client): Client {
-    const answered = this.answered;
-    const findBlock = async (target: Client, caller: ActionCallContext, action: ActionReference, visited: Set<string>): Promise<string | null> => {
-      if (action.provider_id && answered.has(capabilityKey(action.provider_id, action.capability_id))) return null;
-      const visitKey = capabilityKey(action.provider_id ?? "", action.capability_id);
-      if (visited.has(visitKey)) return null;
-      visited.add(visitKey);
-      const view = await target.discoverOne(caller, action);
-      if (view && answered.has(capabilityKey(view.provider.provider_id, view.capability_id))) return null;
-      const direct = roomExternalReachOf(view);
-      if (direct) return direct;
-      for (const required of view?.action.required_actions ?? []) {
-        const nested = await findBlock(target, caller, required, visited);
-        if (nested) return nested;
-      }
-      return null;
-    };
-    return new Proxy(client, {
-      get: (target, name) => {
-        if (name === "invoke") {
-          return async (caller: ActionCallContext, action: ActionReference, input: unknown) => {
-            const why = await findBlock(target, caller, action, new Set());
-            if (why) throw evaluationHostErrors.outside_room(`Not in the room: ${action.capability_id} (${why})`, { key: "workbench.evaluation.error.replay-blocked" });
-            return target.invoke(caller, action, input);
-          };
-        }
-        const value: unknown = Reflect.get(target, name, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-  }
-
-  override actionClient(...args: Parameters<MolisWorkLocalHost["actionClient"]>): ReturnType<MolisWorkLocalHost["actionClient"]> {
-    return this.guardClient(super.actionClient(...args));
-  }
-
-  override homeActionClient(): ReturnType<MolisWorkLocalHost["homeActionClient"]> {
-    return this.guardClient(super.homeActionClient());
-  }
-}
 
 /** A model list with the one model in it. The key is only in this process's memory. */
 function oneModel({ provider, model, api_key }: RoomModel): Models {
@@ -248,7 +172,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     homeDirectory: home, recordedAnswer,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
-  }, answered);
+  }, answered, (action, why) => evaluationHostErrors.outside_room(`Not in the room: ${action.capability_id} (${why})`, { key: "workbench.evaluation.error.replay-blocked" }));
   // What the earlier conversations leave is drawn out with the person's model too.
   const unbind = learningModel.bind(home, heldTextGeneration(home, model));
   try {

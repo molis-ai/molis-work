@@ -13,7 +13,6 @@ export const VISUAL_AUDIT_TESTS = Object.freeze([
   "tests/english-walkthrough.e2e.test.ts",
   "tests/remaining-forms-viewport.e2e.test.ts",
   "tests/repeat-no-accumulation.e2e.test.ts",
-  "tests/touch-targets-dark.e2e.test.ts",
   "tests/touch-targets.e2e.test.ts",
   "tests/truncation-tip-desktop.e2e.test.ts",
   "tests/truncation-tip-mobile.e2e.test.ts",

@@ -433,6 +433,13 @@ test("a check before a step that broke by itself says that nothing was stopped, 
   assert.equal(long.row.meta, "被「守卫」拦下：走评审"); assert.ok(long.steps.includes("x".repeat(900)), "the rest stands with the step");
 });
 
+test("what a check of the person's found or stopped, and a file kept from the AI, leave its answer open; a command of its own that failed does not", () => {
+  const guard = (state: string, more: object = {}) => ran(state, { check_id: "guard", display_name: "守卫", when: "before-step", call_id: "w", ...more }), kept = (error_code: string) => step("w", "write", "tools/lint.sh", "failed", { error_code });
+  const folded = (activity: Parameters<typeof ended>[0], runs: object[] = []) => readRound(ended(activity, { checks: { runs } })).originalReply !== undefined;
+  assert.deepEqual([folded([wrote("w")], [ran("failed", { exit_code: 1 })]), folded([kept("HOOK_DENIED")], [guard("stopped-step", { output: "走评审" })]), folded([kept("HOOK_DENIED")], [guard("not-run", { reason: "timed-out" })]), folded([kept("ROOT_PATH_PROTECTED")])], [false, false, false, false]);
+  assert.deepEqual([folded([wrote("w"), command("c", "npm test", 1)]), folded([kept("STORAGE_UNAVAILABLE")]), folded([kept("STORAGE_UNAVAILABLE")], [ran("failed", { exit_code: 1 })]), folded([kept("STORAGE_UNAVAILABLE")], [guard("not-run", { reason: "turned-off" })])], [true, true, true, true]);
+});
+
 test("a check that did not pass shows what it wrote and can be handed to the AI, only from the round that can be gone on from", () => {
   const run = ended([wrote("w")], { checks: { runs: [ran("failed", { exit_code: 1, output: "a.ts:3 <wrong>" })] } }), [row] = readRound(run).results;
   assert.ok(row!.changes?.html?.includes("a.ts:3 &lt;wrong&gt;"));

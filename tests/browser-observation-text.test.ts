@@ -28,7 +28,7 @@ async function fixture(t: TestContext) {
   const transport = await browserTransport(t), { page } = transport;
   let blocked = false, selection = "", retained: unknown;
   const node = (tagName: string, top: number, innerText: string, attributes: Record<string, string> = {}) => ({
-    tagName, innerText, getAttribute: (name: string) => attributes[name] ?? null, checkVisibility: () => true,
+    tagName, innerText, matches: (selector: string) => selector.split(",").includes(tagName.toLowerCase()), getAttribute: (name: string) => attributes[name] ?? null, checkVisibility: () => true,
     getBoundingClientRect: () => ({ left: 0, right: 200, top, bottom: top + 20, height: 20 }),
   });
   const buttons = [node("BUTTON", 0, label), { ...node("INPUT", 20, ""), type: "password", value: secret },

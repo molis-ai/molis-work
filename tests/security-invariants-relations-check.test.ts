@@ -7,6 +7,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import type { Relation, RelationsCheckResult, RelationsFindResult } from "@molis-ai/molis-work-contracts/services/relations";
 import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { joinedProjects } from "../apps/local-host/dist/joined-projects.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -164,6 +165,24 @@ test("S-mainline-own-line the check reads the open projects joined to the person
   assert.deepEqual([(await f.find()).relations, (await f.find()).missing], [[], [{ code: "asleep", projects: asleep }]]);
   assert.deepEqual(await f.check(), { checked: 1, compared: false, found: 0, unread: [], asleep });
   assert.equal(awake(), false);
+});
+
+test("S-observation-records 15: what the person's check read and answered is not in the work records, here or in the project it read, where their Assistant may look", { timeout: 240_000 }, async t => {
+  const f = await spaces(t, async () => OVERLAP), day = f.project.project_id;
+  await f.matter(PERSONAL, "Acceptance meeting", NEEDS); await f.matter(day, "Screening area", BUSY); await f.use({ join: day });
+  const records = async (project_id: string) => {
+    const reference = f.host.projects().find(one => one.project_id === project_id)!, client = f.host.actionClient(reference), assistant = { ...await f.host.localPersonContext(reference), audience: "agent" as const, principal: { kind: "assistant" as const }, audit_actor_id: "assistant:work-1" };
+    const { records } = await client.invoke(assistant, observationActions.recordsQuery, { use: "assistant", limit: 200 });
+    return Promise.all(records.map(async record => ({ record, items: (await client.invoke(assistant, observationActions.evidenceGet, { use: "assistant", record_id: record.record_id })).items })));
+  };
+  const seen = new Set((await Promise.all([PERSONAL, day].map(records))).flat().map(({ record }) => record.record_id));
+  assert.equal((await f.check()).found, 1);
+  const left = (await Promise.all([PERSONAL, day].map(records))).flat().filter(({ record }) => !seen.has(record.record_id) && !String(record.detail.action).startsWith("observation."));
+  assert.ok(left.some(({ record }) => record.detail.action === "relations.check"), "that it was asked for is there");
+  for (const { record, items } of left) {
+    for (const item of items) assert.equal(item.status === "missing" ? item.reason : item.status, "by_rule", `${record.fact} ${String(record.detail.action)}`);
+    for (const word of ["Acceptance meeting", "Screening area", "Projector", f.project.display_name]) assert.ok(!JSON.stringify(record).includes(word), `${record.fact}: ${word}`);
+  }
 });
 
 test("S-mainline-own-line C-09 a project taken out of the personal space while the model answers leaves nothing of the check", { timeout: 180_000 }, async t => {

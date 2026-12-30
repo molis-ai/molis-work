@@ -34,7 +34,7 @@ export async function relationsRig(t: TestContext) {
   return {
     ...rig, notes, client, person, agent, underWay, above, memoOf, waits, matter, layer,
     /** A matter that is a note itself, and what its plugin then says of it. */
-    bound: async (name: string) => { const { item } = await client.invoke(person, mainlineItemActions.create, { create_as: { kind: "note", name }, request_id: name }), note = item.source!.id; return { item_id: item.item_id, says: (status: string) => { notes.state.notes.set(note, { ...notes.state.notes.get(note)!, status }); } }; },
+    bound: async (name: string) => { const { item } = await client.invoke(person, mainlineItemActions.create, { create_as: { kind: "note", name }, request_id: name }), note = item.source!.id; return { item_id: item.item_id, says: (status: "open" | "done") => { notes.state.notes.set(note, { ...notes.state.notes.get(note)!, status }); } }; },
     note: (id: string, title: string) => { notes.state.notes.set(id, { id, title, status: "open" }); return { kind: "note", id }; },
     put: (subject: ActionSubject, item_id: string) => client.invoke(person, mainlineItemActions.holdsBind, { subject, target: { kind: WORK_ITEM_KIND, id: item_id } }),
     talk: (title: string, item_id: string) => { const { work_id } = store.create({ actor_id: PERSON, scope: project.project_id, project_ref: project, origin: null, title, work_item_id: item_id } as never), session_id = `s-${work_id}`; store.update(PERSON, work_id, null, { session_id }); underWay.add(session_id); return session_id; },

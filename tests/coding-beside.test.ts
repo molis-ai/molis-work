@@ -128,7 +128,7 @@ test("S-side-question a folder taken back while a side question looks through it
 });
 
 test("S-conversation-export a conversation is exported whole, with every key taken out and nothing in it that runs", { timeout: 120_000 }, async t => {
-  const key = "sk-" + "river".repeat(6), c = await coding(t, (request, turn) => turn === 1 ? codingToolResponse("read", { path: "note.md" })
+  const key = "sk-" + "river".repeat(6), c = await coding(t, (_request, turn) => turn === 1 ? codingToolResponse("read", { path: "note.md" })
     : cogniaModelResponse(`做好了，key 是 ${key}。\n\n<script>alert(1)</script>\n\n[点这里](javascript:alert(2)) ![图](https://example.com/a.png)`));
   await writeFile(join(c.f.directory, "note.md"), "RAWOUTPUT\n");
   const id = await c.make(), said = `满员的场次别让人选。\n\n  短信用这个 key 试：${key}  \n<img src=x onerror=alert(3)> **照原样**`;

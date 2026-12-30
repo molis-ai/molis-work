@@ -33,6 +33,7 @@ export class BrowserSurfaceRound {
   private readonly inputs = new Set<Promise<void>>();
   /** How often the page had been scrolled when this round last looked (`BrowserPage.scrollCount`). */
   private seenScrolls = 0;
+  private seenSize: string | null = null;
   private observation?: { id: string; text?: string; assertCurrent(): void };
 
   constructor(readonly page: BrowserPage, readonly context: HostSurfaceContext,
@@ -97,11 +98,12 @@ export class BrowserSurfaceRound {
     if (this.page.controlMode === "assistant") this.page.setControl({ mode: "person", work_id: null, activity: null });
   }
 
+  private size(): string { const { width, height } = this.page.snapshot().viewport; return `${width}x${height}`; }
   /** Called as a look begins, so that scrolling during it counts as after it. */
-  looking(): void { this.seenScrolls = this.page.scrollCount; }
-  /** A place given as coordinates is the one that was seen only while nothing has scrolled since. */
+  looking(): void { this.seenScrolls = this.page.scrollCount; this.seenSize = this.size(); }
+  /** A place given as coordinates is the one that was seen only while nothing has scrolled since, and the page is laid out as it was. */
   assertPlace(): void {
-    if (this.page.scrollCount !== this.seenScrolls) throw browserErrors.load_failed("Page scrolled since the last look", { key: "workbench.prologue.error.surface-changed" });
+    if (this.page.scrollCount !== this.seenScrolls || this.seenSize !== null && this.size() !== this.seenSize) throw browserErrors.load_failed("Page scrolled or resized since the last look", { key: "workbench.prologue.error.surface-changed" });
   }
 
   beginObservation(assertCurrent: () => void) {

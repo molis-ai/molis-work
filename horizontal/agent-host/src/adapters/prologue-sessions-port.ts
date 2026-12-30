@@ -237,7 +237,8 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       const { index, session } = await openIndexedSession(deps, ref);
       await end(ref);
       if (session.state !== "archived") await session.archive();
-      await overWith(deps, index);
+      // One that went on in a later session has left it the page.
+      if (!index.continued_by) await overWith(deps, index);
       return (await read(ref)).view;
     },
     async unarchive(ref) {

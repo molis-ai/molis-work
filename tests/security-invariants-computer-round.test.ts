@@ -382,6 +382,16 @@ test("S-surface-computer-round those who wait have the computer in the order the
   assert.deepEqual([f.desk.state().queue, f.surface.waitsFor!(late.control)], [[], "turn"]);
 });
 
+test("S-surface-computer-round two that come to a free computer at once: the second waits for the first, whose look has not begun", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), [first, second] = [context(), context()];
+  f.surface.turned!(first.control, false); f.surface.turned!(second.control, false);
+  assert.deepEqual([f.surface.waitsFor!(first.control), f.surface.waitsFor!(second.control)], [null, "turn"]);
+  await f.open(first);
+  assert.equal(f.surface.waitsFor!(second.control), "turn");
+  await f.surface.release!(first.control, "completed");
+  assert.equal(f.surface.waitsFor!(second.control), null);
+});
+
 test("S-surface-computer-round a round at something else for a minute gives the computer to the next that waits; thinking and waiting for an answer do not count, and nobody waiting takes nothing", { timeout: 15_000 }, async t => {
   const f = await fixture(t), holder = context(), next = context(), now = Date.now; let ahead = 0;
   t.mock.method(Date, "now", () => now() + ahead);

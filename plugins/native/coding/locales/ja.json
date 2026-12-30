@@ -1925,7 +1925,7 @@
     "coding.permission.skills-read.reason": "機能カタログで Coding が使えるスキルを一覧表示し、このターンで選んだスキルの本文を読み取ります。",
     "coding.permission.agent-run.reason": "設定したモデルで、AI がプロジェクトのコードを読み書きし、作業を進めます",
     "coding.permission.vcs-run.reason": "Git を使ってプロジェクトのリポジトリ確認、独立ワークツリーの作成、変更の統合を行います。git コマンドは Git プラグインがローカルで実行します",
-    "coding.permission.side-panel.reason": "作業中にサイドパネルのブラウザーでページを確認します。操作の前に承認を求めます（常時許可したサイトやアプリを除く）。「AI によるコンピューター操作を許可」をオンにすると、このコンピューターのアプリの表示と操作もできます。",
+    "coding.permission.side-panel.reason": "作業中にサイドパネルのブラウザーでページを確認します。操作の前に承認を求めます（常時許可したサイトやアプリ、およびプロジェクトが「慎重」でないときのこのコンピューター上のページを除く）。「AI によるコンピューター操作を許可」をオンにすると、このコンピューターのアプリの表示と操作もできます。",
     "coding.permission.storage-private.reason": "コーディングの下書き、セッション設定、ファイルの確認結果を保存します",
     "coding.permission.artifact-write.reason": "変更のスナップショット・実行レポート・図を出典とバージョン付きのプロジェクト成果物として保存します",
     "coding.permission.workspace-read.reason": "タスク内で @ 指定されたファイルやフォルダーを読むため、連携フォルダー内のディレクトリとテキストを読み取ります",

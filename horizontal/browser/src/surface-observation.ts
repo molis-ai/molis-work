@@ -47,7 +47,8 @@ export async function surfaceValue(session: BrowserSurfaceSession, expression: s
 }
 
 export async function surfacePoint(session: BrowserSurfaceSession, x: number, y: number): Promise<string> {
-  const value = await surfaceValue(session, `(() => { const el = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)}); if (!el) return ''; const t = el.closest('a,button,input,select,textarea,label,[role]') || el; return String(t.getAttribute('aria-label') || (t.labels && t.labels[0] && t.labels[0].innerText) || t.innerText || t.getAttribute('placeholder') || t.getAttribute('title') || (t.type === 'password' ? '' : t.value) || t.getAttribute('name') || t.id || '').replace(/\\s+/g, ' ').trim().slice(0, 40); })()`);
+  // The point is one on the screen, which on a phone may be scrolled within a page wider than it (`screenArea` in the page program).
+  const value = await surfaceValue(session, `(() => { const at = globalThis.visualViewport, own = at && at.scale === 1; const el = document.elementFromPoint(${Math.round(x)} + (own ? at.offsetLeft : 0), ${Math.round(y)} + (own ? at.offsetTop : 0)); if (!el) return ''; const t = el.closest('a,button,input,select,textarea,label,[role]') || el; return String(t.getAttribute('aria-label') || (t.labels && t.labels[0] && t.labels[0].innerText) || t.innerText || t.getAttribute('placeholder') || t.getAttribute('title') || (t.type === 'password' ? '' : t.value) || t.getAttribute('name') || t.id || '').replace(/\\s+/g, ' ').trim().slice(0, 40); })()`);
   if (typeof value !== "string") throw browserErrors.load_failed("Browser target label is not a string", { key: "common.error.invalid" });
   return value;
 }

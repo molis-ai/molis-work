@@ -2064,7 +2064,7 @@
     "coding.permission.skills-read.reason": "List Skills available to Coding in the Capability library and read the ones selected for this turn.",
     "coding.permission.agent-run.reason": "Have AI read and change code and carry out tasks in the project, using your models",
     "coding.permission.vcs-run.reason": "Use Git to inspect the project repository, create separate worktrees, and integrate changes; git runs locally through the Git plugin",
-    "coding.permission.side-panel.reason": "View pages in the sidebar browser while working. Actions ask for approval unless you granted ongoing permission for that site or app. Turning on “Let AI use the computer” also allows viewing and controlling apps on this computer.",
+    "coding.permission.side-panel.reason": "View pages in the sidebar browser while working. Actions ask for approval unless you granted ongoing permission for that site or app, or the page is served from this computer and the project is not set to Cautious. Turning on “Let AI use the computer” also allows viewing and controlling apps on this computer.",
     "coding.permission.storage-private.reason": "Save Coding drafts, session settings and file review decisions",
     "coding.permission.artifact-write.reason": "Save change snapshots, run reports, and diagrams as project outputs with source and version",
     "coding.permission.workspace-read.reason": "Read directories and text files in linked project folders referenced with @ in tasks",

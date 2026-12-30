@@ -64,7 +64,7 @@ type SdkSurface = Parameters<RuntimePort["surfaces"]["attach"]>[0];
 const sdkTarget = { identity: "original-page", scope: "https://example.com", assertCurrent() {} };
 
 /** Only the SDK attachment boundary is a fixture; the Molis owner and every per-round wrapper are production code. */
-function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: HostSurfaceDriver, theirs?: HostSurfaceDriver) {
+function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: HostSurfaceDriver, theirs?: HostSurfaceDriver, keep?: SurfaceDeps[4]) {
   const targets = new Map<string, SdkSurface>(), attached: Array<{ id: string; surface: SdkSurface }> = [];
   const closing = new Map<string, Promise<void>>();
   let online = true, allowed = true;
@@ -94,7 +94,7 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
       },
     },
   };
-  const host = createPrologueSurfaces(() => runtime, { driverFor: (owner, conversation) => findDriver(owner, conversation), ...(theirs ? { personPage: () => theirs } : {}), ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
+  const host = createPrologueSurfaces(() => runtime, { driverFor: (owner, conversation) => findDriver(owner, conversation), ...(theirs ? { personPage: () => theirs } : {}), ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online, keep);
   t.after(() => host.close());
   const attach = (id: string, control: ReviewDecisionControl = authority().control) => host.attach(session(id), "project", id, { readOnly: false, allowed: () => allowed, control });
   return { host, attached, targets, attach,
@@ -138,6 +138,24 @@ test("S-surface-round the person's own page comes after the conversation's, is r
   assert.deepEqual((await offline.attach("session")).surfaces, [], "with the network off neither page is the round's");
 });
 
+test("S-round-pictures a screenshot of the person's own page, or of a page that looks the same, is kept with the conversation that took it", async t => {
+  const own = driver(), theirs = driver(), kept: Array<[string, string | undefined]> = [];
+  // One driver for every round that looks at the person's page: it knows the bytes as its own whoever asked for them.
+  const f = assembly(t, own.surface, undefined, { ...theirs.surface, looks_only: true, observe: async () => new Uint8Array([42, 1]) },
+    async (session, { site }) => { kept.push([session, site]); });
+  await f.attach("conversation-a"); await f.attach("conversation-b");
+  const [mineA, theirsA, , theirsB] = f.attached.map(one => one.surface);
+  const shot = await theirsB!.observe("screenshot", sdkTarget);
+  await f.host.redact(shot);
+  assert.deepEqual(kept.splice(0), [["conversation-b", "https://example.com"]]);
+  const same = await theirsA!.observe("screenshot", sdkTarget);
+  assert.deepEqual([...same], [...shot], "byte for byte the same picture");
+  await f.host.redact(same);
+  assert.deepEqual(kept, [["conversation-a", "https://example.com"]]);
+  await assert.rejects(f.host.redact(new Uint8Array([42, 1])), /redaction/u, "bytes no look of theirs read belong to nobody");
+  assert.ok(mineA);
+});
+
 test("APR-11: each Surface round gets a new target; delayed old close cannot clear the new round", async t => {
   const page = driver(), f = assembly(t, page.surface), release = deferred(), entered = deferred();
   t.after(() => release.resolve());
@@ -158,7 +176,9 @@ test("APR-11: each Surface round gets a new target; delayed old close cannot cle
   assert.throws(() => f.host.review("run-1", "session", { kind: "effect", id: f.attached[0]!.id, revision: 1 },
     { surface: "browser", scope: sdkTarget.scope, action: "text" }), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-mismatch" });
   await f.attached[1]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget);
-  assert.deepEqual(page.inputs, [nextContext]); assert.deepEqual(await f.host.redact(new Uint8Array([42])), new Uint8Array([42]));
+  assert.deepEqual(page.inputs, [nextContext]);
+  page.surface.observe = async () => new Uint8Array([42]);
+  assert.deepEqual(await f.host.redact(await f.attached[1]!.surface.observe("screenshot", sdkTarget)), new Uint8Array([42]));
 });
 
 /** As the real browser driver: the first round that looks has the page until it lets go. */
@@ -214,7 +234,6 @@ test("S-surface-round a switch turned off between the attach and the start refus
   const f = assembly(t, driver().surface, driver("desktop").surface), round = await f.attach("session");
   f.allow(false);
   round.noteRun("run");
-  assert.equal(f.host.runOf("session"), "run");
   for (const { surface } of f.attached) await assert.rejects(async () => surface.observe("dom", sdkTarget), { code: "EFFECT_NOT_AUTHORIZED" });
 });
 

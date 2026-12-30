@@ -546,7 +546,7 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
         const looking = input.type === "mouse" && (input.event === "move" || input.event === "wheel");
         // The person's pointer over a page AI is using is not the page's to hear. A page that is scrolled is looked at anew (`scrollCount`).
         if (looking && (input as { event: string }).event === "move" && activePage.controlMode === "assistant") return;
-        if (!looking && activePage.personActs((input.type === "mouse" || input.type === "key") && input.event === "down" ? "down" : "rest")) return;
+        if (!looking && activePage.personActs(input.type === "mouse" || input.type === "key" ? input.event === "down" || input.event === "up" ? input.event : "rest" : "words")) return;
         await activePage.input(input);
       });
       return;

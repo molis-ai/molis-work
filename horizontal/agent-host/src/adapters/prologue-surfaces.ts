@@ -276,8 +276,6 @@ export interface PrologueSurfaces {
   stepping(sessionRefId: string, target: string | undefined): void;
   /** The step whose look begins now. A round's looks come one after another, so a screenshot is of the last one named. */
   looking(sessionRefId: string, step: SurfaceLook): void;
-  /** The live run of this session that was given the panel. */
-  runOf(sessionRefId: string): string | undefined;
   /** Whether this run still holds its original binding. Review decisions additionally require the exact effect. */
   current(runId: string, sessionRefId: string, kind: "browser" | "desktop"): boolean;
   /** A conversation is archived or deleted, once its round has ended. A page that does not close is no reason to keep the conversation. */
@@ -288,6 +286,8 @@ export interface PrologueSurfaces {
 export interface SurfaceReviewTarget extends ReviewDecisionControl {
   describe(action: string, summary: string, typed?: string, uiProposal?: { readonly action: Readonly<Record<string, unknown>>; readonly irreversible?: string }): Promise<SurfaceReviewDetail>;
   appName(bundleId: string): Promise<string>;
+  /** Whether the page shows another site inside it, where a step could land. True when that cannot be told of the page this step is about. */
+  showsOtherSites(): Promise<boolean>;
   retainTextApproval(body: ExactRef<"resource">, focus: string): void;
 }
 
@@ -372,6 +372,11 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
     async appName(bundleId) {
       const app = await checked(async () => driver.currentApp?.(context, expected) ?? null, expected);
       return app?.bundle_id === bundleId ? app.name : bundleId;
+    },
+    async showsOtherSites() {
+      try { return await checked(async () => await driver.framesOtherSites?.(context) ?? false); }
+      // A page that is another by now is refused by the runtime as the step is done, and the model looks again: nobody is asked about it.
+      catch { return checked(() => driver.identity(context)).then(now => now === expected.identity, () => true); }
     },
     retainTextApproval: (body, focus) => binding.retainTextApproval(expected, body, focus),
   };
@@ -459,7 +464,6 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       }
       return surfaceReviewTarget(binding, original.expected);
     },
-    runOf: sessionRefId => sessions.get(sessionRefId)?.run,
     current(runId, sessionRefId, kind) {
       const round = runs.get(runId);
       return !!round && round.session === sessionRefId && round.current()
@@ -488,9 +492,12 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       if (round) round.look = step;
     },
     async redact(bytes) {
-      for (const round of rounds) for (const binding of round.bindings) if (binding.current() && binding.driver.masked(bytes)) {
-        const scope = binding.shotOf(bytes);
-        if (binding.driver.kind === "browser") await keep?.(round.session, { bytes, look: round.look, ...(scope && scope !== BLANK_PAGE ? { site: scope } : {}), view: binding.driver.shotOf?.(bytes) }, binding.context.assertCurrent);
+      for (const round of rounds) for (const binding of round.bindings) {
+        // The person's own page is one driver for every round that looks at it, and two pages can look the same: only the binding that these very
+        // bytes were read through says whose picture it is.
+        const scope = binding.shotOf(bytes), browser = binding.driver.kind === "browser";
+        if (!binding.current() || browser && scope === undefined || !binding.driver.masked(bytes)) continue;
+        if (browser) await keep?.(round.session, { bytes, look: round.look, ...(scope && scope !== BLANK_PAGE ? { site: scope } : {}), view: binding.driver.shotOf?.(bytes) }, binding.context.assertCurrent);
         return bytes;
       }
       throw new Error("Screenshot failed the redaction check");

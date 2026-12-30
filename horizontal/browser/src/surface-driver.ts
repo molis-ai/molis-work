@@ -2,6 +2,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { BrowserPage } from "./browser-page.js";
 import { browserErrors } from "./errors.js";
+import { framesOtherSites } from "./surface-cover.js";
 import { BrowserSurfaceRound, OBSERVATION_ID_PREFIX, PERSON_OBSERVATION_PREFIX, type SurfaceReading } from "./surface-round.js";
 import { observeBrowserSurface, withSurfaceField } from "./surface-observation.js";
 import { performBrowserSurface } from "./surface-input.js";
@@ -90,6 +91,8 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       const field = await withSurfaceField(session, field => field); session.assertCurrent(); return field;
     },
     waitsFor(context) {
+      // Turned off, the look says so itself: there is nothing to wait for.
+      if (!enabled()) return null;
       if (page.controlMode === "taken-over") return "person";
       if (active && active.context !== context && !active.context.withdrawn?.()) return "turn";
       // Under way, it is the round's until the person acts on it, which takes it over.
@@ -103,5 +106,6 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
     async close() { closed = true; if (active) await release(active.context); await Promise.all(releasing); },
     masked: bytes => active?.masked(bytes) ?? false,
     shotOf: bytes => active?.shotOf(bytes),
+    async framesOtherSites(context) { const round = await roundFor(context); return framesOtherSites(await round.session()); },
   };
 }

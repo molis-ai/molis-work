@@ -243,7 +243,18 @@ test("Decision 138: the click or key that takes the page from the AI is not the 
   using();
   key("down"); key("up"); key("down"); key("up");
   await until(() => heard.length === 2, "the second key");
-  assert.deepEqual(heard, ["key:down", "key:up"]);
+  assert.deepEqual(heard.splice(0), ["key:down", "key:up"]);
+  // An input method sends no key: its first word of what it holds takes the page, and all that follows is written.
+  using();
+  for (const message of [{ type: "compose", text: "n" }, { type: "compose", text: "ni" }, { type: "compose", text: "" }, { type: "text", text: "你" }] as const) sendTo(ws, message);
+  await until(() => heard.length === 3, "what was written");
+  assert.deepEqual([heard.splice(0), page.controlMode], [["compose", "compose", "text"], "taken-over"]);
+  // What a key pastes is still that key's.
+  using();
+  key("down"); sendTo(ws, { type: "text", text: "pasted" }); key("up"); sendTo(ws, { type: "text", text: "after" });
+  await until(() => heard.length === 1, "what came after the key");
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(heard, ["text"]);
 });
 
 // BL-side-browser-socket-drops-last-frame: frames that come while two are still being written are not lost wholesale.

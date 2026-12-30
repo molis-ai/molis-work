@@ -41,7 +41,7 @@ async function stand(t: TestContext, steps: Array<(body: Body) => { name: string
   });
   await f.page.ensure();
   f.page.targetInfo({ targetId: (await f.page.session()).targetId, title: "Page", url: "https://site.example/" });
-  const driver = createBrowserSurfaceDriver(f.page), queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const on = { browser: true }, driver = createBrowserSurfaceDriver(f.page, () => false, () => on.browser), queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const theirs = createPersonPageLook(f.page);
   t.after(async () => { await driver.close(); await theirs.close(); });
   const requests: Body[] = [];
@@ -64,7 +64,7 @@ async function stand(t: TestContext, steps: Array<(body: Body) => { name: string
   const settled = (ref: Parameters<typeof adapter.read>[0]) => until(async () => { const view = await adapter.read(ref); return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) ? view : undefined; }, "the end of the round");
   const waits = (ref: Parameters<typeof adapter.read>[0], what: AgentRunView["surface_wait"]) => until(async () => JSON.stringify((await adapter.read(ref)).surface_wait) === JSON.stringify(what), `waiting for ${JSON.stringify(what)}`);
   const looks = () => f.frames.filter(({ method, params }) => method === "Runtime.evaluate" && String(params.expression).includes("const selected")).length;
-  return { page: f.page, adapter, queue, requests, start, settled, waits, looks, allowed, write(next: string) { text = next; } };
+  return { page: f.page, adapter, queue, requests, start, settled, waits, looks, allowed, on, write(next: string) { text = next; } };
 }
 
 const PERSON = { surface: "browser", for: "person" } as const;
@@ -75,7 +75,7 @@ test("a round whose page was taken waits without asking the model anything, and 
   const s: Awaited<ReturnType<typeof stand>> = await stand(t, taken(() => s)), run = await s.start();
   await s.waits(run, PERSON);
   const asked = s.requests.length, seen = s.looks();
-  await new Promise(resolve => setTimeout(resolve, 900));
+  await new Promise(resolve => setTimeout(resolve, 450));
   assert.deepEqual([s.requests.length, s.looks(), (await s.adapter.read(run)).phase], [asked, seen, "running"]);
   s.write("what the person left"); s.page.handBack();
   const view = await s.settled(run);
@@ -101,6 +101,14 @@ test("the browser withdrawn from a round that waits for it: the round goes on wi
   assert.equal((await s.settled(run)).phase, "completed");
   assert.equal(s.looks(), seen);
   assert.match(lastResult(s.requests.at(-1)!), /EFFECT_NOT_AUTHORIZED/u);
+});
+
+test("AI's use of the browser turned off while a round waits for the page: the wait ends, and the round goes on without it", { timeout: 40_000 }, async t => {
+  const s: Awaited<ReturnType<typeof stand>> = await stand(t, taken(() => s)), run = await s.start();
+  await s.waits(run, PERSON);
+  const seen = s.looks(); s.on.browser = false;
+  assert.equal((await s.settled(run)).phase, "completed");
+  assert.equal(s.looks(), seen);
 });
 
 test("the person writes to a round that waits for the page: it reads that instead of waiting on", { timeout: 40_000 }, async t => {

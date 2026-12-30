@@ -261,7 +261,11 @@ export class ComputerDesk implements DeskContext {
   }
 
   private turned(control: HostSurfaceContext, elsewhere: boolean): void {
-    if (this.lease?.control !== control) return;
+    if (this.lease?.control !== control) {
+      // It is about to take a computer nobody has, which it holds only once its look has begun: another that comes meanwhile waits.
+      if (!elsewhere && this.waitsFor(control) === null) this.taking = { control, at: Date.now() };
+      return;
+    }
     this.elsewhereAt = elsewhere ? this.elsewhereAt ?? Date.now() : null;
   }
 

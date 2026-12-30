@@ -216,4 +216,36 @@ test("in a real Chrome a phone's screen is what the round is told of a page wide
   await performSurface(driver, { what: "pointer", x: low.x, y: low.y, button: "left", clicks: 1 }, round);
   await performSurface(driver, { what: "pointer", x: 0, y: 0, button: "left", clicks: 1, node: place(await look(), "Low").node }, round);
   assert.equal(await page.evaluate("log.join()"), "low,low", "by its place and by its name");
+
+  // Left at a phone's width by a round that is thinking, the page has the person's back as they touch it, and that touch does nothing else.
+  page.setControl({ mode: "person", work_id: null, activity: null });
+  assert.equal(page.personActs("down"), true);
+  for (let waited = 0; page.snapshot().viewport.width !== 1000 && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([page.snapshot().viewport.width, page.personActs("up"), page.personActs("down")], [1000, true, false]);
+  // A place read off the page before it was laid out anew is no longer that place.
+  await page.evaluate("scrollTo(0, 0)");
+  const before = place(await look(), "Top");
+  await page.resize({ width: 640, height: 700, dpr: 1 });
+  await assert.rejects(performSurface(driver, { what: "pointer", x: before.x, y: before.y, button: "left", clicks: 1 }, round), scrolled);
+});
+
+test("in a real Chrome a page is known to show another site inside it, wherever the frame stands, and one of this computer's own is not", { timeout: 90_000 }, async t => {
+  const chrome = locateTestChrome(); assert.ok(chrome, "a dedicated test browser is required");
+  const home = await mkdtemp(join(tmpdir(), "browser-frames-")), bodies: Record<string, string> = {
+    "/plain": "<p>Words</p>", "/own": '<iframe src="/plain"></iframe><iframe srcdoc="<p>Written here</p>"></iframe><iframe></iframe>',
+    "/other": '<iframe src="http://other-site.invalid/"></iframe>', "/data": '<iframe src="data:text/html,words"></iframe>',
+    "/hidden": '<div id="host"></div><script>document.getElementById("host").attachShadow({mode:"closed"}).innerHTML=\'<iframe src="http://other-site.invalid/"></iframe>\'</script>' };
+  const site = createServer((request, response) => { response.setHeader("content-type", "text/html"); response.end(`<!doctype html><title>Frames</title>${bodies[request.url!] ?? ""}`); });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  const browsers = new BrowserHost({ homeDirectory: home, locate: () => ({ path: chrome, name: basename(chrome) }) });
+  t.after(async () => { await browsers.close(); site.close(); await rm(home, { recursive: true, force: true, maxRetries: 3 }); });
+  const page = browsers.page("frames"), driver = createBrowserSurfaceDriver(page), round = surfaceContext("round"); t.after(() => driver.close());
+  t.after(page.attach({ state: () => undefined, frame: () => undefined }, { width: 800, height: 600, dpr: 1 }));
+  const found: Record<string, boolean> = {};
+  for (const path of Object.keys(bodies)) {
+    await page.navigate(`http://localhost:${(site.address() as AddressInfo).port}${path}`);
+    for (let waited = 0; (await page.evaluate("location.pathname + document.readyState") !== path + "complete" || page.snapshot().loading) && waited < 100; waited++) await new Promise(resolve => setTimeout(resolve, 50));
+    found[path] = await driver.framesOtherSites!(round);
+  }
+  assert.deepEqual(found, { "/plain": false, "/own": false, "/other": true, "/data": true, "/hidden": true });
 });

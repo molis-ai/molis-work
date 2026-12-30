@@ -2,6 +2,7 @@ import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { createSideKit } from "./side-kit.js";
+import { surfaceWaitWords } from "./process.js";
 import { clip } from "./stage.js";
 import { TERMINAL_WIDTH } from "./terminal.js";
 import type { Display, ReadText, Session } from "./types.js";
@@ -163,10 +164,14 @@ export function createStrip({
   WAITING, workLabel, ringState,
 }: Options) {
   /** The person has what its latest round needs next: it goes on by itself once they give it back. */
-  const heldByPerson = (work: AssistantWork | null) => work && session.view?.work.work_id === work.work_id ? session.view.rounds.at(-1)?.surface_wait?.for === "person" : false;
+  const heldByPerson = (work: AssistantWork | null) => {
+    const wait = work && session.view?.work.work_id === work.work_id ? session.view.rounds.at(-1)?.surface_wait : undefined;
+    return wait?.for === "person" ? wait : undefined;
+  };
   const nowLine = (work: AssistantWork | null) => {
     if (!work) return readText("workbench.assistant-strip.starts-first-message-choose-who-does-where-lives");
-    if (heldByPerson(work)) return readText("workbench.assistant-strip.have-browser-hand-back-side-panel-assistant-will");
+    const held = heldByPerson(work);
+    if (held) return held.surface === "browser" ? readText("workbench.assistant-strip.have-browser-hand-back-side-panel-assistant-will") : surfaceWaitWords(held);
     if (work.pending_control) return "";
     const view = session.view && session.view.work.work_id === work.work_id ? session.view : null;
     const rounds = view?.rounds ?? [];
@@ -205,7 +210,7 @@ export function createStrip({
     const state = work ? work.state : "idle", next = waitsOn(work);
     const liveChildren = work && session.view && session.view.delegated ? session.view.delegated.filter((child) => isLive(child.state)).length : 0;
     strip.hidden = !work || panel.hidden || layout.sideOpen() || !(next || work.pending_control || state === "paused"
-      || heldByPerson(work) || (liveChildren && !isLive(state)));
+      || !!heldByPerson(work) || (liveChildren && !isLive(state)));
     const stateNode = strip.querySelector<HTMLElement>("[data-assistant-strip-state]")!, nowNode = strip.querySelector<HTMLElement>("[data-assistant-strip-now]")!;
     if (strip.hidden) {
       if (nowNode.textContent) { nowNode.textContent = ""; nowNode.removeAttribute("title"); }

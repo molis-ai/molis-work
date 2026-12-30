@@ -234,12 +234,13 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
   const proposalPermissions = new WeakMap<Pending, ReviewPermission>();
   /**
    * What lets a plugin's round act on a page served from this computer without a question (Decision 138): it works in the project's own
-   * read-write folder, and the project is not cautious. Either one taken back is asked about again from the next step on.
+   * read-write folder, and the project is not cautious. Either one taken back is asked about again from the next step on. A page that shows
+   * another site inside it is asked about as that site is: the sign-ins there are the person's.
    */
-  const localPage = async (owner: { project_id: string; plugin_id: string }, directories: RunDirectories, run: ActiveRun): Promise<SurfaceAnswer | undefined> => {
+  const localPage = async (owner: { project_id: string; plugin_id: string }, directories: RunDirectories, run: ActiveRun, action: string, review: SurfaceReview): Promise<SurfaceAnswer | undefined> => {
     if (!directories || directories.review_each_change || owner.plugin_id === ASSISTANT_PLUGIN_ID || !run.stop || !run.usePolicy || run.workSelection) return undefined;
     const folder = directories.execution.kind === "folder" ? directories.execution.workspace_id : directories.default;
-    if (!directories.read_write.includes(folder)) return undefined;
+    if (!directories.read_write.includes(folder) || action !== "navigate" && await review.showsOtherSites()) return undefined;
     const permission = localPagePermission(owner);
     const [tier, writable] = await Promise.all([options.reviewQueue?.matchRule(permission, false), options.reviewQueue?.matchRule(folderWritePermission(owner, folder, true), false)]);
     return tier && writable ? { source: tier.source, permission, assertCurrent: () => { tier.assertCurrent(); writable.assertCurrent(); } } : undefined;
@@ -287,10 +288,11 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const mcp = nativeMcp && effect && typeof subject.input === "string"
         ? run.mcp?.approval(effect.ref, effect.proposal.origin, subject.name, jsonObject(subject.input, "Original MCP arguments unavailable")) : undefined;
       if (nativeMcp && !mcp) throw agentErrors.mcp_refused("Original MCP call or tool binding unavailable", { key: "workbench.prologue.error.tool-changed" });
+      const acting = subject?.what === "surface" ? subject.action : "";
       const places = effect && subject?.what === "surface" && pending.origin?.session && pending.origin.run ? standingPlaces(subject, effect.proposal.kind, runtime.surfaces.reviewTarget(effect.ref)?.expected.scope, Boolean(run.workSelection)) : [];
       const app = places.length ? await attemptOf(deps, pending).then(async ({ index, attempt }) => {
         const matched = await Promise.all(places.map(async (place): Promise<SurfaceAnswer | undefined> => index && (await options.reviewQueue?.matchSurface(index.owner.project_id, index.owner.plugin_id, place)
-          ?? (servedHere(place) ? await localPage(index.owner, attempt?.frozen.directories, run) : undefined))));
+          ?? (servedHere(place) ? await localPage(index.owner, attempt?.frozen.directories, run, acting, surfaceReview!) : undefined))));
         // Where the step ends is what answers it; the page it leaves for another site has to be let as well.
         return matched[0] && matched.every(one => one !== undefined) ? { source: matched[0].source, permission: matched[0].permission, assertCurrent: () => { for (const one of matched) one!.assertCurrent(); } } : undefined;
       }) : undefined;

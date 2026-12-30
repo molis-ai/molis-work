@@ -1770,7 +1770,7 @@
     "coding.permission.skills-read.reason": "列出能力库里供 Coding 使用的技能，并按本轮选择读取正文",
     "coding.permission.agent-run.reason": "让 AI 在项目里读写代码、运行任务，用你设置的模型",
     "coding.permission.vcs-run.reason": "通过 Git 查看项目仓库、创建独立工作树并整合改动；git 命令由 Git 插件在本机执行",
-    "coding.permission.side-panel.reason": "执行任务时查看侧栏浏览器中的网页；操作前会先征求你的同意（已长期允许的网站和应用除外）。开启「允许 AI 使用电脑」后，也可查看和操作本机应用",
+    "coding.permission.side-panel.reason": "执行任务时查看侧栏浏览器中的网页；操作前会先征求你的同意（已长期允许的网站和应用，以及项目未设为「谨慎」时的本机网页除外）。开启「允许 AI 使用电脑」后，也可查看和操作本机应用",
     "coding.permission.storage-private.reason": "保存 Coding 草稿、对话设置与文件验收记录",
     "coding.permission.artifact-write.reason": "将变更快照、执行报告与图表保存为带来源和版本的项目成果",
     "coding.permission.workspace-read.reason": "读取已关联项目目录里的目录与文本，用于任务中 @ 提到的文件与目录",

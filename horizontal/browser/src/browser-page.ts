@@ -110,10 +110,11 @@ export interface BrowserPage {
   readonly personAt: number;
   /**
    * The person acts on it. One that a round is using is theirs from now on, until they hand it back; a round that is thinking or waiting only
-   * finds that what it saw no longer stands. `gesture`: a click or a key, of which the first only takes the page and is not the page's to hear:
-   * then this answers true, as it does for what is left of that click or key.
+   * finds that what it saw no longer stands. `gesture`: what they do with a click or a key (`down`, `rest`, `up`) or an input method, a paste or
+   * another way of writing (`words`). The first of them only takes the page and is not the page's to hear: then this answers true, as it does
+   * for what is left of that click or key. An input method tells the whole of what it holds each time, so nothing written after that is lost.
    */
-  personActs(gesture?: "down" | "rest"): boolean;
+  personActs(gesture?: "down" | "rest" | "up" | "words"): boolean;
   emit(): void;
 }
 
@@ -514,12 +515,18 @@ export function createBrowserPage(projectId: string, conversation: string | null
     personActs(gesture) {
       if (state.control.mode === "assistant") {
         this.setControl({ ...state.control, mode: "taken-over", activity: null });
-        state.personAt = Date.now(); state.takingOver = gesture !== undefined;
-        return state.takingOver;
+        state.personAt = Date.now(); state.takingOver = gesture === "down";
+        return gesture !== undefined;
       }
       if (gesture === "down") state.takingOver = false;
-      if (state.takingOver) return true;
+      if (state.takingOver) { if (gesture === "up") state.takingOver = false; return true; }
       state.personAt = Date.now();
+      // A round that is thinking left it at a width of its own. The person has theirs back first, and this did nothing on the page.
+      if (state.layout) {
+        state.layout = null; state.takeovers += 1; state.takingOver = gesture === "down";
+        void relayPage(state).catch((error: unknown) => hostLog.warn("browser", "layout_not_given_back", error));
+        return gesture !== undefined;
+      }
       if (state.rounds > 0 && state.control.mode === "person") state.takeovers += 1;
       return false;
     },

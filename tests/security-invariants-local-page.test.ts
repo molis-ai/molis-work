@@ -88,3 +88,12 @@ test("S-surface-round the Assistant is asked about a page of this computer as ab
   });
   assert.deepEqual(shown.done, []);
 });
+
+test("S-surface-round a page of this computer that shows another site inside it is asked about, but not leaving it", { timeout: 240_000 }, async t => {
+  const shown = page(), h = await efficient(t, { ...shown.driver, framesOtherSites: async () => true });
+  const running = h.run(steps([open("http://localhost:5173/"), click]));
+  await refuse(h); await running;
+  assert.deepEqual(shown.done.map(action => action.what), ["navigate"]);
+  await h.run(steps([open("http://localhost:5173/other")]));
+  assert.deepEqual(shown.done.map(action => action.what), ["navigate", "navigate"]);
+});

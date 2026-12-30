@@ -250,6 +250,7 @@ function paintBrowserSheet(
       encodeURIComponent(projectId) +
       "/api/browser/downloads/" +
       encodeURIComponent(download.id) +
+      (state.conversation_id ? "?conversation=" + encodeURIComponent(state.conversation_id) : "") +
       '" download="' +
       esc(download.filename) +
       '">' +

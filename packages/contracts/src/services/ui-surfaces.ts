@@ -143,6 +143,8 @@ export interface HostSurfaceDriver {
    * fields. The Agent Host's redactor refuses any other screenshot (spec D10).
    */
   masked(bytes: Uint8Array): boolean;
+  /** Browser: whether the page shows another site inside it (a frame that is no page of this computer), closed shadow roots included. */
+  framesOtherSites?(context: HostSurfaceContext): Promise<boolean>;
   /** How the page was laid out in a screenshot of this driver's; nothing when it had the person's own width, or the bytes are not its. */
   shotOf?(bytes: Uint8Array): HostSurfaceShot | undefined;
   /** What this round waits for before its next look; null when it may look now, or when waiting would not help and the look says why. */

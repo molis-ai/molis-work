@@ -100,7 +100,8 @@ test("one that went on in a fresh session is still one conversation, and a branc
   assert.deepEqual([await c.adapter.conversationOf!(talk.session_id), await c.adapter.conversationOf!(next.session_id)], [same, same]);
   assert.equal((await c.adapter.conversationOf!(branch.session_id))!.conversation, branch.session_id, "a branch is another conversation");
   assert.equal(await c.adapter.conversationOf!("nobody"), undefined);
-  assert.deepEqual(c.closed, []);
+  await c.adapter.sessionLifecycle!.archive(talk);
+  assert.deepEqual(c.closed, [], "one that went on in a later session has left it the page");
   await c.adapter.sessionLifecycle!.archive(next);
   assert.deepEqual(c.closed, [["project-a", talk.session_id]]);
 });

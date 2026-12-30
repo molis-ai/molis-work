@@ -54,7 +54,7 @@ export async function nameIssue(model: PluginModelClient | undefined, source: "i
   const evidence = { source, description: input.description, page: input.page?.title ?? null,
     screenshots: { count: input.images?.length ?? 0, attached: attached.length > 0 } };
   const { materials, text_materials } = planPromptMaterials(evidence, "Issue report", AGENT_TEXT_MATERIAL_CHARS);
-  const result = await model.complete({ prompt_id: "issues.name", data: "", materials, names: id ? { kind: "issue", id } : undefined }, {
+  const result = await model.complete({ prompt_id: "issues.name", data: "", materials, names: id ? { kind: "issue", id, field: "title", ...(source === "issue-edit" ? { proposed: true as const } : {}) } : undefined }, {
     output: { schema: ISSUE_NAMING_REPLY_SCHEMA, name: "issue_naming" }, text_materials,
     ...(attached.length ? { images: attached } : {}), ...(signal ? { signal } : {}),
   });
@@ -398,7 +398,7 @@ export const issuesActions = {
   // Saves a page's draft as a new record named by the person on that page.
   capture: action<CreatedIssue>()("capture", "保存问题草稿", "Save a prepared draft under the title and type chosen by the person. A new record can be undone.", "local_write", captureInput, createdIssueSchema, ["user"], { undo, result_subject: issueResult }),
   // Taking a new record back requires the one-time creation_token returned by issues.create / issues.capture and deletes only while unchanged (Decision 88 / Ruling 28 D1, C-08).
-  discard: action<{ id: string; discarded: true }>()("discard", "撤销新建问题", "Undo a new issue using the one-time creation_token returned when it was saved. Only an unchanged issue can be removed this way.", "local_write", discardInput, object({ id, discarded: { const: true } }), ["user", "agent"]),
+  discard: action<{ id: string; discarded: true }>()("discard", "撤销新建问题", "Undo a new issue using the one-time creation_token returned when it was saved. Only an unchanged issue can be removed this way.", "local_write", discardInput, object({ id, discarded: { const: true } }), ["user", "agent"], { removes_subject: true }),
   list: action<IssueListResult>()("list", "查看问题列表", "List the person's issues in the current space. Filter by type or ID and pass next_cursor as cursor to continue. Each row includes an image count.", "read", listInput, object({ items: { type: "array", items: object(properties) }, next_cursor: cursor })),
   read: action<Issue>()("read", "查看问题详情", "Read the person's issue in this space, including its full description, screenshots and current version.", "read", object({ id }), issueSchema),
   create: action<CreatedIssue>()("create", "记录问题", "Record an issue in the current space with the person's exact words and follow-up answers, a short title and a type. A new record can be undone.", "local_write", createInput, createdIssueSchema, undefined, { undo, result_subject: issueResult, intake: ISSUE_INTAKE }),

@@ -1,3 +1,4 @@
+import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { readFileSync } from "node:fs";
 import { LOOK_FADE_CLIENT_SCRIPT, renderLookCanvas, renderLookGroup } from "@molis-ai/molis-work-design-system";
 import type { UiDefinitionRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -8,8 +9,6 @@ import { WORKBENCH_LANGUAGES } from "./language-resource.js";
 
 export type { WorkbenchAppearance, WorkbenchAppearanceChoices, WorkbenchAppearancePorts };
 
-export const appearanceJson = (value: unknown): string => JSON.stringify(value).replaceAll("<", "\\u003c");
-
 const applyScopes = readFileSync(new URL("../dist/appearance-head-client.js", import.meta.url), "utf8").trim();
 
 /** The stylesheet follows the base sheet in the head and participates in the first paint. */
@@ -18,8 +17,8 @@ export function appearanceHead(current: WorkbenchAppearance | undefined): string
   const ref = ({ id, revision }: UiDefinitionRef) => `${id}@${revision}`;
   const { skin, font } = current.snapshot;
   const scopes = { uiSkin: ref(skin), uiFont: ref(font.scheme), uiMono: ref(font.mono) };
-  return `<script type="application/json" id="ui-environment" data-selection="${escapeHtml(appearanceJson(current.selection))}" data-stylesheet="${escapeHtml(current.stylesheet ?? "")}">${appearanceJson(current.snapshot)}</script>`
-    + `<script>${applyScopes}(${appearanceJson(scopes)})</script>`
+  return `<script type="application/json" id="ui-environment" data-selection="${escapeHtml(jsonForScriptText(current.selection))}" data-stylesheet="${escapeHtml(current.stylesheet ?? "")}">${jsonForScriptText(current.snapshot)}</script>`
+    + `<script>${applyScopes}(${jsonForScriptText(scopes)})</script>`
     + (current.stylesheet ? `<link rel="stylesheet" data-ui-appearance-sheet href="${escapeHtml(current.stylesheet)}">` : "");
 }
 
@@ -90,7 +89,7 @@ function renderAppearanceChoices(readText: AppearanceSettingsPrimitives["readTex
     attrs: { "data-appearance-settings": true },
     title: uiText.text("workbench.settings-appearance.skin"),
     action: `<p>${uiText("workbench.settings-appearance.home-scope")}</p>`,
-    lead: `<script type="application/json" data-appearance-choices>${appearanceJson(choices)}</script>${renderLookGroup(readText, cards)}`,
+    lead: `<script type="application/json" data-appearance-choices>${jsonForScriptText(choices)}</script>${renderLookGroup(readText, cards)}`,
     body: [
       renderSettingRow({
         name: interfaceFont,

@@ -127,24 +127,17 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
         restored_relation_ids: [],
         pending_relation_ids: [],
       });
-      if (input.trashed && goal.trashed_at) {
+      const unchanged = (status: "already_trashed" | "already_active") => {
         const at = context.now().toISOString();
         const outcome = {
-          ...emptyResult("already_trashed"),
+          ...emptyResult(status),
           observed_event_cursor: context.repository.eventCursor(projectId),
         };
         context.remember(projectId, write.actor_id, "set_goal_trashed", write.idempotency_key, hash, outcome, at);
         return { ...outcome, replayed: false };
-      }
-      if (!input.trashed && !goal.trashed_at) {
-        const at = context.now().toISOString();
-        const outcome = {
-          ...emptyResult("already_active"),
-          observed_event_cursor: context.repository.eventCursor(projectId),
-        };
-        context.remember(projectId, write.actor_id, "set_goal_trashed", write.idempotency_key, hash, outcome, at);
-        return { ...outcome, replayed: false };
-      }
+      };
+      if (input.trashed && goal.trashed_at) return unchanged("already_trashed");
+      if (!input.trashed && !goal.trashed_at) return unchanged("already_active");
 
       const now = context.now().toISOString();
       if (input.trashed) {
@@ -255,7 +248,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
   },
     listTrashed(projectId: string): GoalRecord[] {
     context.requireGoalsLibrary(projectId);
-    return context.repository.listGoals(projectId).filter((goal) => goal.trashed_at !== null);
+    return context.repository.listTrashedGoals(projectId);
   },
   };
 }

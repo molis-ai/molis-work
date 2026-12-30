@@ -36,8 +36,9 @@ const TALLY: Readonly<Record<string, string>> = {
 const MATERIALS = "workbench.assistant-reading.tally-materials";
 
 /** What a search through earlier conversations was for and how much came of it, where its record says so. */
-function pastSearch({ capability_id, looked }: AssistantActivity): string | undefined {
-  if (capability_id !== conversationActions.search.capability_id || !looked) return undefined;
+function pastSearch({ capability_id, looked, state }: AssistantActivity): string | undefined {
+  if (capability_id !== conversationActions.search.capability_id) return undefined;
+  if (!looked) return state === "started" ? say("workbench.past.looking") : undefined;
   const { words, count } = looked;
   return say(words ? "workbench.past.looked-for" : "workbench.past.looked-latest", { count, ...(words ? { query: words } : {}) });
 }
@@ -105,7 +106,7 @@ function wordsOf(round: Round, item: AssistantActivity, context: ReadingContext)
   if (!item.title) return { name: stepName(item), doing: activityLine({ ...item, state: "started" }), done: activityLine({ ...item, state: "completed" }), short: stepName(item) };
   const past = pastSearch(item);
   // The folded line has said how much was found; the step inside says what for.
-  if (past) { const name = item.looked?.words ? say("workbench.past.look-for", { query: item.looked.words }) : past; return { name, doing: say("workbench.past.looking"), done: name, short: item.title }; }
+  if (past) { const name = item.looked?.words ? say("workbench.past.look-for", { query: item.looked.words }) : item.looked ? past : say("workbench.past.look-there"); return { name, doing: say("workbench.past.looking"), done: name, short: item.title }; }
   const about = objectOf(round, item, context), values = { action: item.title, ...(about ? { name: about } : {}) };
   const name = say(about ? "workbench.assistant-reading.step-about" : "workbench.assistant-reading.step", values);
   return { name, doing: say(about ? "workbench.assistant-reading.doing-about" : "workbench.assistant-reading.doing", values), done: name, short: item.title };

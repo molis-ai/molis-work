@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { DiscussionRecord, ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
+import type { DiscussionFound, DiscussionStretch, ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { captureWebSessionAuthority, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import {
@@ -10,7 +10,7 @@ import {
   type ContinuityService, type DiscussionMessagePart, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
 } from "@molis-ai/molis-work-module-local-collab";
 import { actionErrorKind, actionHttpStatus, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import type { CloudImClient } from "./cloud-im-client.js";
+import { IM_HISTORY_PAGE_SIZE, type CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
 import type { DiscussionMessageAt } from "./discussion-actions.js";
 import { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
@@ -381,12 +381,24 @@ export function createLocalImServer(
       }
       return teamSpace ? undefined : (resources ??= initialize()).collab.im.messageIn(projectId, messageId);
     },
-    /** All of a project's discussion as this device has it, the same way; undefined where it has none. */
-    record(projectId: string): DiscussionRecord | undefined {
+    /** What was looked for in a project's discussion as this device has it, the same way; undefined where it has none. What is typed is not sent to the room's server. */
+    find(projectId: string, query: string | undefined, lines: number): DiscussionFound | undefined {
       if (stopping) return undefined;
       const link = cloud?.cache(cache => cache.link(projectId));
-      if (cloud && link) return link.revoked ? undefined : cloud.cache(cache => cache.record(link.room, cloud.member.id));
-      return teamSpace ? undefined : (resources ??= initialize()).collab.im.record(projectId);
+      if (cloud && link) return link.revoked ? undefined : cloud.cache(cache => cache.find(link.room, cloud.member.id, query, lines));
+      return teamSpace ? undefined : (resources ??= initialize()).collab.im.find(projectId, query, lines);
+    },
+    /** What was said around one message, or lately, in one topic. Of a cloud room what was said between is asked for first: one found alone is here without its neighbours. */
+    async near(projectId: string, threadId: string | null, messageId: string | undefined, count: number): Promise<DiscussionStretch | undefined> {
+      if (stopping) return undefined;
+      const link = cloud?.cache(cache => cache.link(projectId));
+      if (!cloud || !link) return teamSpace ? undefined : (resources ??= initialize()).collab.im.near(projectId, threadId, messageId, count);
+      if (link.revoked) return undefined;
+      const at = messageId === undefined ? undefined : cloud.cache(cache => cache.message(link.room, messageId))?.sequence;
+      // Without a connection it is read as far as it is here.
+      if (at !== undefined) await cloud.history(link, threadId ?? "", at + IM_HISTORY_PAGE_SIZE).catch(error => { hostLog.warn("host", "discussion_history_unread", error); });
+      const now = cloud.cache(cache => cache.link(projectId));
+      return !now || now.revoked || now.room !== link.room ? undefined : cloud.cache(cache => cache.near(link.room, cloud.member.id, threadId ?? "", messageId, count));
     },
     /** End SSE before http.Server.close waits for its active connections. */
     stop(): void {

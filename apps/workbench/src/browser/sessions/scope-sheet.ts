@@ -221,6 +221,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
       notice.textContent = uiText.text("workbench.sessions.scope-saved");
     }
     for (const fn of st.listeners.keys()) fn(saved);
+    document.dispatchEvent(new CustomEvent("molis-work:sessions-scope-saved"));
     dlg.close();
   } catch (err) {
     if ((err as { code?: string })?.code === "sessions.scope_conflict") {

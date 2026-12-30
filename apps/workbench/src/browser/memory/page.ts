@@ -62,7 +62,7 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
   const surface = root.closest<HTMLElement>("[data-work-surface]") ?? root;
   let front: string | undefined;
   /** 「以前的对话」 stands where the memories stood, until the way back is taken. */
-  let leavePast: (() => void) | undefined;
+  let leavePast: (() => void) | undefined, shown = false;
   /** 「整理过的」 is open beside the page and asks there: a question is on screen once. */
   let askedBeside = false;
 
@@ -253,7 +253,10 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
   }, { signal });
   // The directory on the left opens the page on one of its categories.
   surface.addEventListener("molis-work:select-item", event => {
-    const { view, directory } = (event as CustomEvent<{ view?: string; directory?: { search?: string } }>).detail ?? {};
+    const { view, directory, intent } = (event as CustomEvent<{ view?: string; intent?: string; directory?: { search?: string } }>).detail ?? {}, first = !shown;
+    shown = true;
+    // Coming back to the tab leaves it as it was left, looking through 「以前的对话」 or not: the tab only knows where it was opened.
+    if (intent === "restore" && !first && (view === "past") !== Boolean(leavePast)) return;
     // Asked for by name, from the search of everything: 「以前的对话」, with the words that were typed there.
     if (view === "past") { if (!leavePast || directory) lookInPast(directory?.search ?? ""); return; }
     if (view === undefined || view === state.category && state.query === undefined && !leavePast) return;

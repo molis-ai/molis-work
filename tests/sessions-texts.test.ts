@@ -37,7 +37,9 @@ async function setup(t: TestContext) {
 test("SRB-07: words said in a session are found with where they were said, and a query may begin with a hyphen", async t => {
   const { service, alpha, beta } = await setup(t);
   const found = await service.texts.search({ query: "PADDING" }, PERSON);
-  assert.deepEqual([found.hits.map(hit => hit.session_key), found.unread, found.more], [[beta, alpha], 0, false], "newest first, in either case");
+  assert.deepEqual([found.hits.map(hit => hit.session_key), found.unread, found.next_cursor], [[beta, alpha], 0, null], "newest first, in either case");
+  const first = await service.texts.search({ query: "padding", limit: 1 }, PERSON), rest = await service.texts.search({ query: "padding", limit: 1, cursor: first.next_cursor }, PERSON);
+  assert.deepEqual([first.hits, rest.hits].map(hits => hits.map(hit => hit.session_key)), [[beta], [alpha]], "and on from there");
   const [hit] = (await service.texts.search({ query: "--icon-size" }, PERSON)).hits;
   assert.deepEqual([hit!.session_key, hit!.role, hit!.excerpt], [alpha, "you", "Keep the --icon-size flag"]);
   const read = await service.historyRead({ session_key: alpha, from: { around: hit!.position } }, PERSON);

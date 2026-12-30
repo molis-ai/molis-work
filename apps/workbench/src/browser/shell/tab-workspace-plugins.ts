@@ -530,7 +530,8 @@ function openItemInWorkspace(
   opened?: { from?: string; focus?: boolean; at?: string } | string,
 ) {
   if (plugin === "home") return openPluginInWorkspace(ws, plugin);
-  if (typeof opened === "object" && opened.at) ws.askedAt.set(askedKey(plugin, itemId), opened.at);
+  // A place asked for earlier and not shown is not where this opening goes.
+  if (typeof opened === "object" && opened.at) ws.askedAt.set(askedKey(plugin, itemId), opened.at); else ws.askedAt.delete(askedKey(plugin, itemId));
   const from = opened && typeof opened === "object" && typeof opened.from === "string" ? opened.from : undefined;
   if (ws.openInSide(plugin, itemId, title) || ws.openItemInSide(plugin, itemId, title, from)) return;
   const focus = typeof opened === "object" && opened?.focus;

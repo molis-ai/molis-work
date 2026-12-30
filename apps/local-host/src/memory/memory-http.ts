@@ -303,7 +303,7 @@ async function handleMemoryPost(ctx: HttpRouteContext, parts: string[], body: Re
 async function handleConversationsGet({ searchParams }: URL, parts: readonly string[], ask: (action: { capability_id: string }, input: object) => Promise<unknown>): Promise<{ status: number; body: unknown } | null> {
   const given = (...names: string[]) => Object.fromEntries(names.flatMap(name => { const value = searchParams.get(name); return value ? [[name, value]] : []; })), marks = (...names: string[]) => Object.fromEntries(names.flatMap(name => searchParams.has(name) ? [[name, true]] : []));
   const limit = searchParams.has("limit") ? { limit: Number(searchParams.get("limit")) } : {};
-  if (parts.length === 1) return { status: 200, body: await ask(conversationActions.search, { ...given("query", "cursor", "from"), ...limit, all: true }) };
+  if (parts.length === 1) return { status: 200, body: await ask(conversationActions.search, { ...given("query", "cursor", "from"), ...(searchParams.has("of") ? { of: searchParams.getAll("of") } : {}), ...limit, all: true }) };
   if (parts.length === 2 && parts[1] === "read") return { status: 200, body: await ask(conversationActions.read, { ...given("conversation", "around"), ...marks("outside", "discussion"), ...limit, all: true }) };
   return null;
 }

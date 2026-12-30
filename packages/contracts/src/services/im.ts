@@ -176,12 +176,8 @@ export function readDiscussionPlace(place: string): { thread_id: string; message
 
 /** Something said in a discussion. `mine`: by the person this Home belongs to. */
 export interface DiscussionLine { message_id: string; author: string; mine: boolean; at: string; text: string }
-/** What one project's discussion says, as this device has it: the names of its topics, and every message that still stands, the newest first. */
-export interface DiscussionRecord { topics: ReadonlyMap<string, { title: string; number: number | null }>; said: Iterable<DiscussionLine & { thread_id: string | null }> }
-
 /** A topic, or a project's main discussion (`thread_id` null), by its latest message. */
 export interface DiscussionTalk {
-  project_id: string;
   thread_id: string | null;
   topic: { title: string; number: number | null } | null;
   last_at: string;
@@ -189,9 +185,13 @@ export interface DiscussionTalk {
   lines: DiscussionLine[];
   more: number;
 }
-/** `query` absent: the latest topics. `unread`: the projects whose discussion could not be read. */
+/** What was looked for in one project's discussion, as this device has it, the topic last spoken in first. `kept_here`: the rest of the room is with its server. */
+export interface DiscussionFound { talks: DiscussionTalk[]; kept_here?: true }
+/** Messages of one topic that follow each other, oldest first, with the one asked for among them. */
+export interface DiscussionStretch { topic: DiscussionTalk["topic"]; said: DiscussionLine[] }
+/** `query` absent: the latest topics. `unread`: the projects whose discussion could not be read; `kept_here`: those only looked through as far as this device has them. */
 export interface DiscussionSearchRequest { query?: string; project_ids: string[] }
-export interface DiscussionSearchResult { talks: DiscussionTalk[]; unread: string[] }
+export interface DiscussionSearchResult { talks: (DiscussionTalk & { project_id: string })[]; unread: string[]; kept_here: string[] }
 /** `message_id`: the one to have in the middle; absent, the latest. */
 export interface DiscussionAroundRequest { project_id: string; thread_id: string | null; message_id?: string; limit?: number }
 export interface DiscussionAroundResult { topic: DiscussionTalk["topic"]; lines: DiscussionLine[]; earlier: string | null; later: string | null }

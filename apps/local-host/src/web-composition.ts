@@ -199,7 +199,7 @@ export function createWebStorageResources(options: {
       return project ? { id: project.project_id, title: project.display_name, reference: molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) } : null;
     });
   }, localHost, cloud, Boolean(teamId), options.accountName && { name: options.accountName, own: space?.kind === "personal" });
-  const removeDiscussion = localHost.actionRegistry().registerProvider(discussionProvider(im.message, im.record));
+  const removeDiscussion = localHost.actionRegistry().registerProvider(discussionProvider(im));
   resources.push(["discussion", () => { removeDiscussion(); im.close(); }]);
   const browserHost = lazyBrowserHost(home, options.listening, () => homeBrowser(home));
   resources.push(["browser", () => browserHost.current()?.close()]);

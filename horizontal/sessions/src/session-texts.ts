@@ -18,7 +18,7 @@ import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeTransaction } from "@molis-ai/molis-work-storage";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, isPersonalCaller, type SessionsCaller } from "./runtime-view.js";
-import { buildSearchEntry, precheckHistoryRead, stillReadable, type ActiveSessionOperations } from "./session-queries.js";
+import { buildSearchEntry, listCursor, precheckHistoryRead, stillReadable, type ActiveSessionOperations } from "./session-queries.js";
 import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
 /** How long one search may spend reading sessions it has not read yet. The rest is counted, and the next search goes on from there. */
@@ -74,12 +74,14 @@ export class SessionTexts {
   private async searched(input: ExternalSessionTextSearchInput, caller: SessionsCaller): Promise<ExternalSessionTextSearchOutput> {
     const query = input.query.trim(), limit = Math.min(input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT, EXTERNAL_SESSION_LIST_MAX), until = Date.now() + READ_BUDGET_MS;
     const view = input.view ?? (caller.project_id ? "project" : "all"), hits: ExternalSessionTextHit[] = [];
-    const left = new Map<string, number>(), leave = ({ tool }: { tool: { entry_id: string } }) => { unread++; left.set(tool.entry_id, (left.get(tool.entry_id) ?? 0) + 1); };
-    let unread = 0, cursor: string | null = null, sources: ExternalSessionListOutput["sources"] = [];
-    const answer = (more: boolean): ExternalSessionTextSearchOutput => ({ hits, unread, more, trust: "untrusted",
-      sources: sources.map(({ entry_id, display_name, state, reason, session_count, completed_at, next_step }, at) => ({ entry_id, display_name, state, reason, session_count, completed_at, next_step,
+    const late = new Map<string, number>(), broken = new Map<string, number>(), leave = (which: Map<string, number>, { tool }: { tool: { entry_id: string } }) => { unread++; which.set(tool.entry_id, (which.get(tool.entry_id) ?? 0) + 1); };
+    let unread = 0, cursor = input.cursor ?? null, sources: ExternalSessionListOutput["sources"] = [], last: ExternalSessionListOutput["sessions"][number] | undefined;
+    const answer = (more: boolean): ExternalSessionTextSearchOutput => ({ hits, unread, next_cursor: more && last ? listCursor(caller, { view }).encode(last.last_activity_at, last.session_key) : null, trust: "untrusted",
+      sources: sources.map(({ entry_id, display_name, state, reason, session_count, completed_at, next_step }, at) => {
         // One tool may be several sources; what is left of it is said once.
-        unread: sources.findIndex(one => one.entry_id === entry_id) === at ? left.get(entry_id) ?? 0 : 0 }) as ExternalSessionTextSearchOutput["sources"][number]) });
+        const once = sources.findIndex(one => one.entry_id === entry_id) === at;
+        return { entry_id, display_name, state, reason, session_count, completed_at, next_step, unread: once ? late.get(entry_id) ?? 0 : 0, unreadable: once ? broken.get(entry_id) ?? 0 : 0 } as ExternalSessionTextSearchOutput["sources"][number];
+      }) });
     // The list decides what this caller may see; each session is asked for again when its text is read.
     do {
       const page: ExternalSessionListOutput = await this.list({ view, cursor, limit: EXTERNAL_SESSION_LIST_MAX }, caller);
@@ -88,12 +90,15 @@ export class SessionTexts {
         if (hits.length >= limit) return answer(true);
         caller.signal?.throwIfAborted();
         if (!this.isCurrent(row.session_key)) {
-          if (Date.now() > until || this.isFull()) { leave(row); continue; }
+          // Asked again, a search goes on with those it had no time for; one more copy than there is room for stays out.
+          const full = this.isFull();
+          if (full || Date.now() > until) { leave(full ? broken : late, row); last = row; continue; }
           // One source that cannot be read now leaves its sessions out, not the others.
-          try { await this.read(row.session_key, caller); } catch { caller.signal?.throwIfAborted(); leave(row); continue; }
+          try { await this.read(row.session_key, caller); } catch { caller.signal?.throwIfAborted(); leave(broken, row); last = row; continue; }
         }
         const found = this.find(row.session_key, query);
         if (found) hits.push({ session_key: row.session_key, title: row.title, tool: row.tool, last_activity_at: row.last_activity_at, ...found });
+        last = row;
       }
       cursor = page.next_cursor;
     } while (cursor);

@@ -132,6 +132,8 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-all{margin-top:18px}
 .memory-side .memory-row__check{display:none}
 .memory-noted{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
+.memory-tools.is-words{margin-right:0}
+[data-past-parts]{margin-bottom:12px}
 .memory-past .memory-group{margin-top:22px}
 .memory-past__row{display:block}
 .memory-past__row>.memory-row__open{width:100%}
@@ -140,7 +142,7 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-past__in{padding:2px 10px 14px}
 .memory-past__said{display:grid;gap:10px;margin:0;padding:0;list-style:none;font-size:13.5px;line-height:1.65}
 .memory-past__said span{font-size:12px;color:var(--muted)}
-.memory-past__said p{margin:0;overflow-wrap:anywhere;white-space:pre-line}
+.memory-past__said p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .memory-past__said li:not(.is-hit) p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 .memory-past__said li.is-hit p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:14;overflow:hidden}
 .memory-past__said mark{padding:1px 3px;margin:0 -3px;border-radius:3px;background:var(--accent-soft);color:inherit}

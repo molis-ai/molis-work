@@ -69,7 +69,8 @@ test("earlier conversations are listed, found by what was said, read in place an
 
 test("the Assistant's search is one folded line that says what for and how much; opened, each is read in place; the search of everything leads to the page", { timeout: 180_000 }, async t => {
   const page = await sendBrowser(t, true, ["pages"], { script: [{ text: "东门能用，离地铁 C 口走八分钟。" },
-    { name: "read-capability", input: { provider_id: "system.conversations", capability_id: "conversations.search", input: { query: "东门" } } }, { text: "上次说的是走东门。" }] });
+    { name: "read-capability", input: { provider_id: "system.conversations", capability_id: "conversations.search", input: { query: "东门" } } },
+    { name: "read-capability", input: { provider_id: "system.conversations", capability_id: "conversations.search", input: { query: "地铁" } } }, { text: "上次说的是走东门。" }] });
   if (!page) return;
   const { evaluate, waitFor, click, navigate, command, sessionId } = page as SendBrowser;
   const shot = async (name: string) => { if (!EVIDENCE) return; await mkdir(EVIDENCE, { recursive: true }); await writeFile(join(EVIDENCE, name + ".png"), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64")); };
@@ -90,7 +91,8 @@ test("the Assistant's search is one folded line that says what for and how much;
   assert.equal(await evaluate(`${line}.closest("details").open`), false, "folded");
   await shot("asked");
   await evaluate(`${line}.click()`);
-  await waitFor(`document.querySelector('${round} [data-past-row] b')?.textContent === "东门"`);
+  // Each of its searches has what it found, not the first alone.
+  await waitFor(`[...document.querySelectorAll('${round} [data-past-found-by]')].map(one => one.querySelector("[data-past-row] b")?.textContent).join() === "东门,地铁"`);
   await click(`${round} [data-past-row] > button`);
   await waitFor(`document.querySelector('${round} .memory-past__said mark')?.textContent === "东门"`);
   await shot("asked-open");
@@ -101,6 +103,93 @@ test("the Assistant's search is one folded line that says what for and how much;
   await shot("search-everything");
   await evaluate(`document.querySelector("[data-global-search-past]").click()`);
   await waitFor(`document.querySelector('${PAGE} [data-past-find]')?.value === "东门" && document.querySelector('${PAGE} [data-past-row] b')?.textContent === "东门"`);
+});
+
+test("what was not looked through is said, each with what can be done about it; what is typed, pressed and left stays as it was", { timeout: 180_000 }, async t => {
+  const page = await sendBrowser(t, true, ["pages"], { script: [{ text: "东门能用。" }] });
+  if (!page) return;
+  const { evaluate, waitFor, click, navigate, command, sessionId } = page as SendBrowser, lines = `[...document.querySelectorAll('${PAGE} .memory-past__left')].map(one => one.innerText.replace(/\\s+/g, " ").trim())`;
+  await navigate(() => command("Page.navigate", { url: `${page.origin}/projects/${page.projectId}/?openPlugin=memory` }, sessionId));
+  await waitFor(`document.querySelector('${PAGE} [data-memory-act="past"]')?.checkVisibility()`);
+  const sent = await evaluate<{ work: { work_id: string } }>(`fetch("/projects/${page.projectId}/api/assistant/send", { method: "POST", headers: molisWorkControlHeaders(),
+    body: JSON.stringify({ text: "观众从哪进？", scope: ${JSON.stringify(page.projectId)}, request_id: crypto.randomUUID() }) }).then(answer => answer.json())`);
+  await waitWork(page, sent.work.work_id, view => view.work.state === "completed");
+  // What each place answers is scripted from here on; `hold` keeps the next answers back until they are let go.
+  await evaluate(`(() => {
+    const real = window.fetch.bind(window), one = (n, more) => ({ conversation: "c" + n, title: "对话 " + n, with: "助理", project_id: "p", project_title: "", last_activity_at: new Date(Date.UTC(2026, 10, 28 - n)).toISOString(), passages: [{ who: "person", at: "2026-11-01T00:00:00Z", text: "  幕布挂高\\n\\n    再挂低", round: "r" }], more: 0, ...more });
+    window.past = { asked: [], held: [], hold: false, one, molis: { conversations: [], sources: [] }, outside: { conversations: [], sources: [] } };
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (!url.pathname.endsWith("/api/memory/conversations")) return real(input, init);
+      const asked = Object.fromEntries(url.searchParams), given = window.past[asked.from], answer = asked.cursor ? given.next : given;
+      window.past.asked.push(asked);
+      if (window.past.hold) await new Promise(go => window.past.held.push(go));
+      return answer.refused ? Response.json({ message: "no", call_id: "x" }, { status: 503 }) : Response.json({ next_cursor: null, trust: "untrusted", ...answer });
+    };
+  })()`);
+  const type = (words: string, event = `new Event("input", { bubbles: true })`) => evaluate(`(() => { const box = document.querySelector('${PAGE} [data-past-find]'); box.focus(); box.value = ${JSON.stringify(words)}; box.dispatchEvent(${event}); })()`);
+  const focused = `document.activeElement?.dataset.memoryAct`;
+  await evaluate(`Object.assign(window.past, { molis: { conversations: [past.one(1)], sources: [{ name: "讨论", looked: "partly", reason: "kept_here" }, { name: "Coding", looked: "partly", reason: "unreadable" }], next_cursor: "more", next: { conversations: [past.one(1), past.one(5)], sources: [] } },
+    outside: { conversations: [], sources: [{ name: "Codex", outside: "codex", looked: "partly", reason: "time", left: 3 }, { name: "Cursor", outside: "cursor", looked: "not", reason: "not_allowed" }, { name: "Grok", outside: "grok", looked: "all", empty: true }] } })`);
+  await click(`${PAGE} [data-memory-act="past"]`);
+  await waitFor(`${lines}.length >= 4`);
+  await type("幕布");
+  await waitFor(`past.asked.filter(one => one.query === "幕布").length === 2 && ${lines}.length === 5`);
+  assert.deepEqual(await evaluate(lines), ["更早的对话还没有搜 继续搜索", "暂时无法读取 Coding 重试", "讨论里只搜了已同步到这台电脑的消息", "Codex 还有 3 段未搜索 继续搜索", "你未允许读取 Cursor 去设置"]);
+  await click(`${PAGE} [data-memory-act="past-part"][data-memory-arg="outside"]`);
+  await waitFor(`${lines}.at(-1) === "这台电脑上没有 Grok 的对话"`);
+  assert.match(await evaluate<string>(text(`${PAGE} .memory-none`)), /到这里还没有找到/u, "not said to be nowhere while some was not looked through");
+  await click(`${PAGE} [data-memory-act="past-part"][data-memory-arg=""]`);
+
+  // Going on keeps the keyboard, brings only what is new, and ends on the last of it.
+  await evaluate("past.hold = true");
+  await evaluate(`document.querySelector('${PAGE} [data-memory-act="past-more"]').focus()`);
+  await evaluate(`document.activeElement.click()`);
+  await waitFor("past.held.length === 1");
+  assert.equal(await evaluate(focused), "past-more");
+  await evaluate("past.hold = false, past.held.splice(0).forEach(go => go())");
+  await waitFor(`${rows}.length === 2`);
+  assert.equal(await evaluate(focused), "past-open");
+
+  // Letters still being put together are not looked for; an answer that comes late is not shown under the new word.
+  await type("mu bu", `new InputEvent("input", { bubbles: true, isComposing: true })`);
+  await new Promise(done => setTimeout(done, 500));
+  assert.ok(!await evaluate(`past.asked.some(one => one.query === "mu bu")`));
+  await evaluate("past.hold = true");
+  await type("挂高");
+  await waitFor("past.held.length === 2");
+  await evaluate(`past.hold = false, past.molis = { conversations: [past.one(9)], sources: [] }, past.outside = { refused: true }`);
+  await type("再挂低");
+  await waitFor(`${rows}.length === 1 && ${rows}[0].includes("对话 9")`);
+  await evaluate("past.held.splice(0).forEach(go => go())");
+  await waitFor(`${lines}.join() === "暂时无法读取 外部工具 重试"`);
+  assert.match(await evaluate<string>(`${rows}.join()`), /对话 9/u);
+  assert.match(await evaluate<string>(text(`${PAGE} [data-past-status]`)), /找到 1 段/u);
+  await type("长".repeat(501));
+  await waitFor(`${text(`${PAGE} .memory-none`)}?.includes("最多 500")`);
+
+  // Come back to from another tab, it is as it was left.
+  await type("再挂低");
+  await waitFor(`${rows}.length === 1`);
+  const tab = (name: string) => `[...document.querySelectorAll('[role="tab"]')].find(one => one.checkVisibility() && one.innerText.includes(${JSON.stringify(name)}))`;
+  await evaluate(`${tab("主页")}.click()`);
+  await waitFor(`!document.querySelector('${PAGE}')?.checkVisibility()`);
+  await evaluate(`${tab("记忆")}.click()`);
+  await waitFor(`document.querySelector('${PAGE} [data-past-find]')?.checkVisibility()`);
+  assert.equal(await evaluate(`document.querySelector('${PAGE} [data-past-find]').value`), "再挂低");
+
+  // One that was put away is brought back to be opened.
+  await evaluate(`fetch("/projects/${page.projectId}/api/assistant/works/${sent.work.work_id}/archive", { method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify({ archived: true }) }).then(answer => { if (!answer.ok) throw new Error(String(answer.status)); })`);
+  await evaluate(`past.outside = { conversations: [], sources: [{ name: "Cursor", outside: "cursor", looked: "not", reason: "not_allowed" }] }, past.molis = { conversations: [past.one(2, { archived: true, project_id: ${JSON.stringify(page.projectId)}, conversation: "put-away", subject: { kind: "assistant_work", id: ${JSON.stringify(sent.work.work_id)} } })], sources: [] }`);
+  await type("挂高");
+  await waitFor(`${rows}[0]?.includes("已归档")`);
+  await click(`${PAGE} [data-memory-act="past-go"], ${PAGE} [data-past-row] > button`);
+  await waitFor(`document.querySelector('${PAGE} [data-memory-act="past-go"]')?.innerText === "恢复并打开"`);
+  await click(`${PAGE} [data-memory-act="past-go"]`);
+  await waitFor(`[...document.querySelectorAll("[data-assistant-thread] [data-round]")].some(one => one.checkVisibility() && one.innerText.includes("东门能用"))`);
+  // And what Molis may read of outside tools is changed on its own sheet.
+  await evaluate(`document.querySelector('${PAGE} [data-sessions-open-scope]').click()`);
+  await waitFor(`document.querySelector("dialog[open] [data-sessions-scope-tab]")?.checkVisibility()`);
 });
 
 test("a conversation of Coding's opens on its tab at the round found, and a discussion at the message", { timeout: 300_000 }, async t => {

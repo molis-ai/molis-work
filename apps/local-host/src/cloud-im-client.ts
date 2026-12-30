@@ -2,7 +2,7 @@ import { lstatSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { catalogAuthorities } from "./team-project-scope.js";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
-import type { DiscussionRecord } from "@molis-ai/molis-work-contracts/services/im";
+import type { DiscussionFound, DiscussionLine, DiscussionStretch, DiscussionTalk } from "@molis-ai/molis-work-contracts/services/im";
 import { resolveSyncEndpoint } from "@molis-ai/molis-work-module-sync-replication";
 import { actionErrorFromResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -124,6 +124,9 @@ export function withExistingImCache<T>(home: string, fallback: T, work: (cache: 
   return withImCache(home, work);
 }
 
+const cloudLine = ({ id, authorDisplayName, authorUserId, createdAt, body }: CloudMessage, user: string): DiscussionLine =>
+  ({ message_id: id, author: authorDisplayName, mine: authorUserId === user, at: new Date(createdAt).toISOString(), text: body });
+
 export class CloudImCache {
   constructor(private db: PartitionLibrary["writer"]) {}
   link(project: string) {
@@ -207,13 +210,39 @@ export class CloudImCache {
     const row = this.db.prepare("SELECT data FROM cloud_im_messages WHERE room=? AND id=?").get(room, id);
     return row ? (JSON.parse(String(row.data)) as CloudMessage) : null;
   }
-  /** What is kept of a room, the newest first; `user`: whose own words are told apart. */
-  record(room: string, user: string): DiscussionRecord {
-    const topics = new Map<string, { title: string; number: number | null }>(), seen = new Map<string, number>();
-    // Topics of one name are told apart by a number, from the second one on.
-    for (const { id, title } of this.threads(room).sort((a, b) => a.createdAt - b.createdAt)) { const count = (seen.get(title) ?? 0) + 1; seen.set(title, count); topics.set(id, { title, number: count > 1 ? count : null }); }
-    const rows = this.db.prepare("SELECT data FROM cloud_im_messages WHERE room=? AND json_extract(data,'$.retractedAt') IS NULL ORDER BY seq DESC").all(room).map(row => JSON.parse(String(row.data)) as CloudMessage);
-    return { topics, said: rows.map(one => ({ message_id: one.id, thread_id: one.threadId, author: one.authorDisplayName, mine: one.authorUserId === user, at: new Date(one.createdAt).toISOString(), text: one.body })) };
+  /** Its topics by id. Those of one name are told apart by a number, from the second one on. */
+  private topics(room: string): Map<string, { title: string; number: number | null }> {
+    const seen = new Map<string, number>();
+    return new Map(this.threads(room).sort((a, b) => a.createdAt - b.createdAt).map(({ id, title }) => {
+      const count = (seen.get(title) ?? 0) + 1;
+      seen.set(title, count);
+      return [id, { title, number: count > 1 ? count : null }];
+    }));
+  }
+  /** What was looked for in what this device has of a room, or its latest topics: `lines` messages of each. `user`: whose own words are told apart. */
+  find(room: string, user: string, query: string | undefined, lines: number): DiscussionFound {
+    const rows = this.db.prepare(`SELECT * FROM (SELECT thread, data, seq, ROW_NUMBER() OVER (PARTITION BY thread ORDER BY seq DESC) AS place, COUNT(*) OVER (PARTITION BY thread) - ? AS more,
+        (SELECT data FROM cloud_im_messages newest WHERE newest.room=said.room AND newest.thread=said.thread AND json_extract(newest.data,'$.retractedAt') IS NULL ORDER BY newest.seq DESC LIMIT 1) AS last
+        FROM cloud_im_messages said WHERE room=? AND json_extract(data,'$.retractedAt') IS NULL AND (? IS NULL OR instr(lower(json_extract(data,'$.body')),lower(?))>0)) WHERE place<=? ORDER BY seq DESC`)
+      .all(lines, room, query ?? null, query ?? null, lines), topics = this.topics(room), talks = new Map<string, DiscussionTalk>();
+    for (const row of rows) {
+      const thread = String(row.thread), line = cloudLine(JSON.parse(String(row.data)) as CloudMessage, user), talk = talks.get(thread);
+      if (talk) talk.lines.push(line);
+      else talks.set(thread, { thread_id: thread || null, topic: topics.get(thread) ?? null, last_at: new Date((JSON.parse(String(row.last)) as CloudMessage).createdAt).toISOString(), lines: [line], more: query === undefined ? 0 : Math.max(0, Number(row.more)) });
+    }
+    // Its server numbers a room's messages from 1: with fewer here than the last number, some may never have come.
+    const { kept, last } = this.db.prepare("SELECT (SELECT COUNT(*) FROM cloud_im_messages WHERE room=?) AS kept, (SELECT MAX(cursor) FROM cloud_im_links WHERE room=?) AS last").get(room, room) as { kept: number; last: number | null };
+    return { talks: [...talks.values()].sort((a, b) => a.last_at < b.last_at ? 1 : -1), ...(kept < (last ?? 0) ? { kept_here: true as const } : {}) };
+  }
+  /** Up to `count` messages of one topic on either side of one of them, or its latest. */
+  near(room: string, user: string, thread: string, id: string | undefined, count: number): DiscussionStretch | undefined {
+    const middle = id === undefined ? undefined : this.message(room, id);
+    if (id !== undefined && (!middle || middle.retractedAt || (middle.threadId ?? "") !== thread)) return undefined;
+    const at = middle?.sequence ?? Number.MAX_SAFE_INTEGER, side = (which: "<=" | ">", order: "DESC" | "ASC", limit: number) =>
+      this.db.prepare(`SELECT data FROM cloud_im_messages WHERE room=? AND thread=? AND json_extract(data,'$.retractedAt') IS NULL AND seq${which}? ORDER BY seq ${order} LIMIT ?`).all(room, thread, at, limit)
+        .map(row => cloudLine(JSON.parse(String(row.data)) as CloudMessage, user));
+    const said = [...side("<=", "DESC", count + 1).reverse(), ...side(">", "ASC", count)];
+    return said.length ? { topic: this.topics(room).get(thread) ?? null, said } : undefined;
   }
   byClient(room: string, user: string, client: string) {
     const row = this.db

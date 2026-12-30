@@ -37,6 +37,12 @@ function decide(t: TestContext, { home }: Pick<Conversation, "home">, refuse = "
   t.after(() => clearInterval(answering));
 }
 const back = ({ page }: Pick<Conversation, "page">) => page.evaluate("window.dispatchEvent(new Event('focus'))");
+async function writesOf({ home, id }: Conversation, run: string) {
+  const result = await home.call<{ change: { files: { path: string; review: { review_id: string; execution: string } }[] } }>(
+    home.project.project_id, "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id + "/runs/" + run + "/changeset");
+  assert.equal(result.status, 200);
+  return result.body.change.files;
+}
 /** How far the page around the conversation could be, or has been, scrolled away. */
 const STILL = "(()=>{const page=document.querySelector('[data-coding-workbench]');return [Math.max(document.body.scrollTop,page.scrollTop),Math.max(0,document.body.scrollHeight-document.body.clientHeight-1,page.scrollHeight-page.clientHeight-1)]})()";
 const words = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g,' ').trim() ?? null`;
@@ -360,10 +366,8 @@ export function firstMatch(pages, query) {
   await visible("[data-review-do=revisit]");
   await frame.click("[data-review-do=revisit]");
   const path = "/runs/" + ref.run_id;
-  const shown = await home.call<{ change: { files: { review: { review_id: string } }[] } }>(home.project.project_id,
-    "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id + path + "/changeset");
-  assert.equal(shown.status, 200);
-  await conversation.post(path + "/file-review", { revision: 2, reviews: shown.body.change.files.map(file => file.review.review_id), action: "needs-work" });
+  const shown = await writesOf(conversation, ref.run_id);
+  await conversation.post(path + "/file-review", { revision: 2, reviews: shown.map(file => file.review.review_id), action: "needs-work" });
   await frame.click("[data-review-do=accepted]");
   await visible("[data-review-do=verify]");
   await frame.click("[data-review-do=verify]");
@@ -431,10 +435,8 @@ test("reviewing an older turn from results leaves the conversation paged and ret
 
   // Another reader revises the already loaded older turn. The latest window no longer includes it.
   const path = "/runs/" + first.run_id;
-  const other = await home.call<{ change: { files: { review: { review_id: string } }[] } }>(home.project.project_id,
-    "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id + path + "/changeset");
-  assert.equal(other.status, 200);
-  const accept = (revision: number) => conversation.post(path + "/file-review", { revision, reviews: other.body.change.files.map(file => file.review.review_id), action: "accepted" });
+  const other = await writesOf(conversation, first.run_id);
+  const accept = (revision: number) => conversation.post(path + "/file-review", { revision, reviews: other.map(file => file.review.review_id), action: "accepted" });
   const openFirst = () => frame.click(turn + " [data-coding-after] .mw-made__name[data-coding-change-open]");
   await accept(1);
   await openFirst();
@@ -459,13 +461,16 @@ test("reviewing an older turn from results leaves the conversation paged and ret
 test("an applied file stays readable when another change was declined, without accepting the whole turn", { timeout: 180_000 }, async t => {
   const replies = [
     cogniaScriptedResponse({ name: "write", input: { path: "kept.ts", text: "export const keptValue = 42;\n" } }),
-    cogniaScriptedResponse({ name: "write", input: { path: "declined.ts", text: "export const skipped = 0;\n" } }),
+    // A writable folder authorizes ordinary edits, but project instructions still need a personal decision.
+    cogniaScriptedResponse({ name: "write", input: { path: "AGENTS.md", text: "# Project notes\n" } }),
   ];
   const conversation = await openConversation(t, async () => replies.shift() ?? cogniaModelResponse("仅保存了一个文件。"));
-  decide(t, conversation, "declined.ts");
+  decide(t, conversation, "AGENTS.md");
   const { home, page, frame, start } = conversation;
-  const ref = await start("更新两个示例文件");
+  const ref = await start("更新示例文件和项目说明");
   await home.ended(ref);
+  assert.deepEqual((await writesOf(conversation, ref.run_id)).map(file => [file.path, file.review.execution]),
+    [["kept.ts", "applied"], ["AGENTS.md", "not-applied"]]);
   await back(conversation);
   const visible = (selector: string) => frame.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`, 40_000);
   await frame.click("[data-coding-results-open]", 1, "center", 30_000);

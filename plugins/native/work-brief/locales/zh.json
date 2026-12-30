@@ -392,6 +392,7 @@
     "work-brief.actions.times-tell.title": "告诉你没写成或错过了",
     "work-brief.actions.times-tell.description": "一期没能开始写，或到点时没开着，就通知你。",
     "work-brief.request.joined": "也看看这些项目的概况：{names}。",
-    "work-brief.issues.unsaved": "没存上"
+    "work-brief.issues.unsaved": "没存上",
+    "work-brief.error.issue-source": "这一期有一处来源认不出来，没有收下。"
   }
 }

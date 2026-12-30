@@ -464,6 +464,7 @@
     "work-brief.actions.times-tell.title": "Tell you of a missed or failed brief",
     "work-brief.actions.times-tell.description": "Notifies you when a scheduled brief could not begin or its time was missed.",
     "work-brief.request.joined": "Look at the overview of these projects too: {names}.",
-    "work-brief.issues.unsaved": "Not saved"
+    "work-brief.issues.unsaved": "Not saved",
+    "work-brief.error.issue-source": "One source of this brief could not be recognized, so it was not taken."
   }
 }

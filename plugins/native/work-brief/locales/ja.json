@@ -417,6 +417,7 @@
     "work-brief.actions.times-tell.title": "逃した回や失敗を知らせる",
     "work-brief.actions.times-tell.description": "定時ブリーフを開始できなかったとき、または時刻を逃したときに通知します。",
     "work-brief.request.joined": "次のプロジェクトの概要も見てください：{names}。",
-    "work-brief.issues.unsaved": "未保存"
+    "work-brief.issues.unsaved": "未保存",
+    "work-brief.error.issue-source": "このブリーフの情報源のひとつを識別できないため、受け取りませんでした。"
   }
 }

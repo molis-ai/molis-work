@@ -66,7 +66,7 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
       return { work_id };
     }
     if (world.refused.has(definition.capability_id)) throw new ActionError("actions.forbidden", "Taken back", { text_key: "common.error.forbidden" });
-    if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map(id => works.get(id) ?? { work_id: id, state: "gone", reply: null }).map(({ work_id, state, reply, problem, reads, taken_back }) => ({ work_id, state, ...(taken_back ? { taken_back } : {}), reply, ...(problem ? { problem } : {}), ...(reads ? { reads } : {}) })) };
+    if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map((id): AssistantScheduledWork => works.get(id) ?? { work_id: id, state: "gone", reply: null }).map(({ work_id, state, reply, problem, reads, taken_back }) => ({ work_id, state, ...(taken_back ? { taken_back } : {}), reply, ...(problem ? { problem } : {}), ...(reads ? { reads } : {}) })) };
     if (definition.capability_id === assistantScheduledActions.stop.capability_id) { stopped.push(input.work_id as string); return { stopped: true }; }
     if (definition.capability_id === "work-brief.times.wake" || definition.capability_id === "work-brief.times.tell") return call(definition, input, itself("plugin"));
     throw new ActionError("actions.missing", `No stand-in for ${definition.capability_id}`, { text_key: "common.error.unavailable" });

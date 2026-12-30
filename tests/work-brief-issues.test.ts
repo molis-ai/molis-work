@@ -64,7 +64,7 @@ test("off for three days: nothing is made up, the missed are listed and told onc
   assert.equal(b.works.size, 1);
   assert.deepEqual((await b.view()).missed.map(({ due_at }) => due_at), [16, 17, 18].map(morning));
   const missed = () => b.told.filter(one => one.key.startsWith("missed:"));
-  assert.deepEqual(missed().map(({ channel_id, body }) => [channel_id, (body as { args: { number?: number }[] }).args.find(arg => arg.number !== undefined)?.number]), [["failed", 3]]);
+  assert.deepEqual(missed().map(({ channel_id, body }: { channel_id: string; body?: unknown }) => [channel_id, (body as { args: { number?: number }[] }).args.find(arg => arg.number !== undefined)?.number]), [["failed", 3]]);
   await b.start();
   assert.equal(missed().length, 1);
   await b.at(morning(21));

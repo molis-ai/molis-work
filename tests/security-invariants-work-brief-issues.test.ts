@@ -43,7 +43,9 @@ test("pressed for now, the Assistant reads, hands one issue in and it stands on 
   const subject = { kind: "risk", id: "" };
   const w = await world(t, [
     () => ({ name: "read-capability", input: { capability_id: riskActions.list.capability_id, provider_id: RISK_PLUGIN_ID, input: {} } }),
-    body => { assert.ok(toolNames(body).includes("report-round")); return { name: "report-round", input: { changed: true, claims: [{ text: "The north gate is closed on Friday.", cites: [subject] }, { text: "Doors open at 18:30." }], next: [{ text: "Tell the stalls", why: "They come by the north gate", subject }] } }; },
+    // By the short name knowledge has for it nothing could be opened from the page: refused with what to give, and the round hands in again.
+    () => ({ name: "report-round", input: { changed: true, claims: [{ text: "The north gate is closed on Friday.", cites: [{ kind: "knowledge", id: "k42ee04d" }] }] } }),
+    body => { assert.ok(toolNames(body).includes("report-round")); assert.match(JSON.stringify(body.messages.at(-1)), /give_the_subject_not_its_knowledge_ref/u); return { name: "report-round", input: { changed: true, claims: [{ text: "The north gate is closed on Friday.", cites: [subject] }, { text: "Doors open at 18:30." }], next: [{ text: "Tell the stalls", why: "They come by the north gate", subject }] } }; },
     body => { assert.match(JSON.stringify(body.messages.at(-1)), /kept/u); return "Handed in."; },
   ]);
   const { rhythm_id } = await w.rhythm();

@@ -20,6 +20,8 @@ export const workBriefErrors = defineErrorCodes("work_brief", {
   conflict: "conflict",
   /** The input's shape is wrong: a sentence told by the person that carries cites, an unknown choice. */
   invalid: "invalid",
+  /** A handed-in issue names a source by the short name knowledge has for it. The code is all the round reads of a refusal, so it says what to give. */
+  give_the_subject_not_its_knowledge_ref: "invalid",
   /** The object of a next step moved on, or its action is no longer offered: the old card does not run. */
   option_stale: "conflict",
   /** The service this needs (the Home library, the artifact store, the action directory) is not given here. */

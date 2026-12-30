@@ -1,5 +1,6 @@
 import { ActionError, bindActionHandler, RUN_MISSED_GRACE_MS, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueDelivery, type PluginHostServices } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { KNOWLEDGE_REF_PATTERN } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { actionErrorKind, collectPagesSync, nextRecurrenceTimes } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,6 +16,7 @@ const REPORT_SKILL = { source: { kind: "plugin", plugin_id: "d2e673f9-2677-4066-
 
 /** One minute, so that what is waited for has been dealt with by the time it is looked at. */
 const MARGIN_MS = 60_000;
+const KNOWLEDGE_REF = new RegExp(KNOWLEDGE_REF_PATTERN, "u");
 export const KIND_NAME = { daily: "work-brief.kind.daily", weekly: "work-brief.kind.weekly", monthly: "work-brief.kind.monthly", quarterly: "work-brief.kind.quarterly", yearly: "work-brief.kind.yearly" } as const satisfies Record<IssueKind, string>;
 const LENGTH_ASKED = { three: "work-brief.request.three", page: "work-brief.request.page" } as const;
 
@@ -222,6 +224,9 @@ export class IssueWriter {
    * so what the issue stands on is looked up once it is over (`settle`), as Work Brief.
    */
   async take({ run_id, ...draft }: IssueDraft, caller: ActionExecutionContext): Promise<{ kept: true }> {
+    // Knowledge has a short name of its own for a piece, which nothing outside it can open: said to the round while it can still give the piece's.
+    const short = [...draft.claims.flatMap(claim => claim.cites ?? []), ...(draft.next ?? []).flatMap(option => option.subject ?? [])].find(subject => KNOWLEDGE_REF.test(subject.id));
+    if (short) throw workBriefErrors.give_the_subject_not_its_knowledge_ref(`${short.id} is a knowledge ref; give the kind and id of its subject, as knowledge.read has them`, { key: "work-brief.error.issue-source" });
     await this.ports.write(store => { if (!store.issues.handIn(run_id, draft)) throw workBriefErrors.conflict("The issue is not being written any more", { key: "work-brief.error.issue-over" }); }, { before: () => caller.beforeEffect() });
     return { kept: true };
   }

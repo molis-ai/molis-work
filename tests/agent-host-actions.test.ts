@@ -19,7 +19,7 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { CALLERS_WRITE, callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -873,6 +873,8 @@ async function librarySetup(t: TestContext, home = false) {
   // It has no action of Coding's, so it names none for its rounds' materials.
   const { materials_action: _materials, ...conversation } = codingAgentManifest.conversation!;
   const coder = callerPlugin("library-coding", { "skills:read": true }, { block: { ...codingAgentManifest, conversation }, prompts: codingPrompts });
+  // Its prompts speak in its own words.
+  coder.definition.manifest.ui = { ...coder.definition.manifest.ui, locales: codingManifest.ui.locales };
   consumer.definition.manifest.agent = READER;
   const reader = [agentPrompt("reader", "Answer from the supplied context only.", { layer: "role" })];
   for (const { definition } of [consumer, other]) { Object.assign(definition.manifest, { prompts: declarationsOf(reader) }); definition.prompt_bodies = bodiesOf(reader); }

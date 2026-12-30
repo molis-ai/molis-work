@@ -1,4 +1,3 @@
-import { isNonBlankText, isRecord } from "./json.js";
 import { JUDGMENT_MISMATCHES, judgmentMismatchTextKey, type JudgmentUse, type JudgmentUseReference } from "./judgment-uses.js";
 import type { ActionSchema, ActionExecutionPolicy, ActionDelegationDeclaration, ActionDelegationSource, ActionPersonEntry, ActionResultView, SubjectOfferChoice } from "./action-types-meta.js";
 import type { EffectClass, CallPrincipal } from "./permissions.js";
@@ -33,7 +32,7 @@ export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECT
 export { RUN_MISSED_GRACE_MS, runIsMissed } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
 export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
-export { actionInputRevision, actionInputSubject, actionResultKind, actionResultSubject, actionSubjectKey, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
+export { actionInputRevision, actionInputSubject, actionResultKind, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
 export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js";
 export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQueryRole, receivesText, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowAppendColumn, type WorkflowAppendInput, type WorkflowAppendResult, type WorkflowSummary, type WorkflowSummaryColumn, type WorkflowSummaryInput, type WorkflowPicture, type WorkflowPictures, type WorkflowContentActions, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
 export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
@@ -165,7 +164,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     beforeEffect(): void | Promise<void>; assertCurrent(): void;
   };
   /** The spaces the Host bound this Run's memory reads to; never an Action input or plugin callback field. */
-  readonly runtime_memory?: { readonly plugin_id: string; readonly current_scene: string; readonly spaces: readonly string[] };
+  readonly runtime_memory?: { readonly plugin_id: string; readonly current_scene: string; readonly spaces: readonly string[]; /** `AgentRecalledMemory.skipped`. */ readonly skipped?: readonly string[] };
   /** Host-authenticated delivery of a completed discussion run; never accepted from business input. */
   readonly assistant_reply?: import("../services/assistant.js").AssistantReplyDelivery;
   /**
@@ -228,6 +227,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
    */
   readonly for_model?: true;
+  /** Host only: this call is made inside one the person made of an action that is `person_only`, whoever it is made as. The work records keep no content of it either. */
+  readonly person_only?: true;
   /**
    * Host only: the plugins that are given what this call's round answers: the one that opened the conversation with the Assistant it is in
    * (`assistant.scheduled.run`, `services.agents`; the parts handed out there too), and those a plugin's round was started for. What one of them
@@ -508,6 +509,11 @@ export interface ActionMetadata {
    * saved, never its words: unsent drafts are not collected (observation-collection design §6, OCL-11).
    */
   readonly draft?: true;
+  /**
+   * What the person asks, answers and is told here may be for them alone. Called by them, the work records keep that it was called and when, never what
+   * with or what came back, and the same of every call made inside it: others may read the records (S-observation-records ⑮). For the platform's own actions: a plugin's Manifest with it is refused.
+   */
+  readonly person_only?: true;
   /** `false` keeps an agent-facing action away from generated plugins even when it is reversible. */
   readonly plugin?: false;
   /**
@@ -890,10 +896,6 @@ const INPUT_MISMATCH_KEYS = {
 
 export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT_MISMATCH_KEYS[rule];
 
-export function invalidActionInput(message: string): ActionError {
-  return new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
-}
-
 /**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
  * (`common.error.<kind>`), the judgment-mismatch words and the input-mismatch words. Every other key belongs to its owner; the Host reads a
@@ -994,21 +996,23 @@ export function actionPermissionDeclarations(definitions: readonly ActionDefinit
     .map(permission => ({ permission, reason, ...(reasonText === undefined ? {} : { reason_text: reasonText }) }));
 }
 
-export function isActionId(v: unknown): v is string { return isNonBlankText(v) && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(v); }
+function object(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }
+function text(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0; }
+function id(v: unknown): v is string { return text(v) && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(v); }
 /**
  * A provider id is only ever matched exactly against the directory, and the platform makes ids that follow no one alphabet: an external
  * MCP server's is `system.connectors#mcp:<connection>` or `<plugin_id>#mcp:<server>`, with the server's own id in it. What is refused is
  * what no provider can be named: a blank id, a control character, or one longer than any the platform makes.
  */
 const PROVIDER_ID_LIMIT = 512;
-export function isActionProviderId(v: unknown): v is string { return isNonBlankText(v) && v.length <= PROVIDER_ID_LIMIT && !/\p{Cc}/u.test(v); }
+function providerId(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0 && v.length <= PROVIDER_ID_LIMIT && !/\p{Cc}/u.test(v); }
 
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };
 export function parseExactActionReferences(value: unknown): ExactActionReference[] {
   if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array", { text_key: "common.error.invalid" });
   const refs = value.map(item => {
-    if (!isRecord(item) || !isActionId(item.capability_id) || !isActionProviderId(item.provider_id)) {
+    if (!object(item) || !id(item.capability_id) || !providerId(item.provider_id)) {
       throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity and provider", { text_key: "common.error.invalid" });
     }
     return { capability_id: item.capability_id, provider_id: item.provider_id };

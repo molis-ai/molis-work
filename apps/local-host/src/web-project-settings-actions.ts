@@ -1,3 +1,4 @@
+import { visibleProjects } from "./team-project-scope.js";
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -92,10 +93,12 @@ export async function listRecycledProjectsCore(
   const access = await readCatalogAccess(home);
   check();
   const items = await withCatalog({ homeDirectory: home }, catalog => {
+    const visible = (id: string) => space.kind !== "team" || access.status?.projectAccess.some(p => p.projectId === id);
     const itemFor = (id: string) => {
+      if (!visible(id)) throw new ActionError("actions.missing", "Project unavailable", { text_key: "common.error.not-found" });
       const { database_path: _path, ...item } = catalog.recycle.inspect(id);
       const options = item.recycled && space.kind === "team" ? { plugins: catalog.recycle.hasPortablePlugins(id) } : undefined;
-      return { ...item, canChange: access.allows(item.recycled ? "restoreProject" : "deleteProject", options) };
+      return { ...item, canChange: access.allows(item.recycled ? "restoreProject" : "deleteProject", { ...options, projectId: id }) };
     };
     if (projectId !== undefined) {
       if (unpublished.has(projectId) || catalog.recycle.isStagedCopy(projectId)) {
@@ -106,7 +109,7 @@ export async function listRecycledProjectsCore(
     const ids = [
       ...catalog.listProjects().map(project => project.project_id),
       ...catalog.recycle.list().map(project => project.project_id),
-    ].filter(id => !unpublished.has(id) && !catalog.recycle.isStagedCopy(id));
+    ].filter(id => visible(id) && !unpublished.has(id) && !catalog.recycle.isStagedCopy(id));
     return ids.map(itemFor);
   });
   check();
@@ -195,13 +198,13 @@ export async function renameProjectCore(
     let access: CatalogAccess;
     const project = await catalog.commit(() => {
       check();
-      access.requireWritable();
+      access.requireWritable(projectId);
       return catalog.renameProject(projectId, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
         { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
     }, async () => {
       check();
       access = await readCatalogAccess(catalog.homeDirectory);
-      access.requireWritable();
+      access.requireWritable(projectId);
     });
     return { project: settingsProject(project) };
   });
@@ -229,7 +232,7 @@ export const projectSettingsActions = {
     assertCallerCurrent(caller);
     entry.assertCurrent?.();
     const withCatalog = requireCatalog(entry);
-    return { projects: await withCatalog({ homeDirectory: entry.homeDirectory }, catalog => catalog.listProjects().map(settingsProject)) };
+    return { projects: await withCatalog({ homeDirectory: entry.homeDirectory }, catalog => visibleProjects(catalog.homeDirectory, catalog.listProjects()).map(settingsProject)) };
   }),
   create: projectSettingsDoor.define({
     capability_id: "projects.create",

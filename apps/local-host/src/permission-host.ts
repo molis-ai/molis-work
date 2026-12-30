@@ -1,9 +1,10 @@
+import { projectAccessFor } from "./team-project-scope.js";
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isAskedEachUse, permissionScopeForProject, permissionScopeKey, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isAskedEachUse, permissionScopeKey, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ClosedPluginPermission } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -25,7 +26,7 @@ import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-ca
 import { registerHomePermissionServiceReader } from "./home-plugin-store.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import { invalidateExecutorOffers } from "./executor-offers.js";
-import { homeBinding, homeListeners } from "@molis-ai/molis-work-host-base";
+import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import type { LocalProjectDatabase } from "./project-database-schema.js";
 
 /**
@@ -97,6 +98,7 @@ export function hostEnabledPlugins(sources: HostPluginSources): HostEnabledPlugi
  * there is no fallback to another process's state or to stored records.
  */
 export interface HostPermissionAnswersOptions {
+  readonly projectAllows?: PermissionHost["projectAllows"];
   /** Synchronous lookup of authorized `workspaces.canonical_path` roots for a partition (or specific workspace id). */
   readonly workspaceRoots?: (partitionId: string, workspaceId?: string) => readonly string[];
   /** Synchronous lookup of whether an external MCP server is enabled in the Home/scope. */
@@ -144,6 +146,7 @@ export function hostPermissionAnswers(enabled: HostEnabledPlugins, options?: Hos
     set !== undefined && (set.enabledPluginIds(pluginUuid).includes(pluginUuid) || set.grantsOf(pluginUuid) !== undefined));
   const authorizedRoots = options?.workspaceRoots ?? (() => []);
   return {
+    ...(options?.projectAllows ? { projectAllows: options.projectAllows } : {}),
     ...(options?.publishing ? { publishing: options.publishing } : {}),
     enabled: (subject: PermissionSubject, scope: PermissionScope) => {
       switch (subject.kind) {
@@ -226,11 +229,13 @@ const activeHomePermissions = homeBinding<LocalPermissionService>("permissions")
 const standaloneHomePermissions = homeBinding<{ readonly service: LocalPermissionService; readonly invalidate: () => void }>("standalone-permissions", { lifetime: "process" });
 type RevocationListener = Parameters<UnifiedPermissionService["onRevoked"]>[0];
 // A subscription leaves with its subscriber, never with a Host: one still listening must hear every revocation (C-09).
-const homeRevocationListeners = homeListeners<RevocationListener>("permission-revocation-listeners");
+const homeRevocationListeners = homeSlot("permission-revocation-listeners", () => new Set<RevocationListener>(), { lifetime: "process" });
 
 function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<RevocationListener>): void {
   invalidateExecutorOffers(key);
-  for (const listener of homeRevocationListeners.of(key)) {
+  const listeners = existingHomeTable(key, homeRevocationListeners);
+  if (!listeners || listeners.size === 0) return;
+  for (const listener of [...listeners]) {
     try { listener(...notice); } catch { /* One revocation subscriber failing never blocks others (C-09). */ }
   }
 }
@@ -240,7 +245,12 @@ function dispatchHomePermissionRevoked(key: string, ...notice: Parameters<Revoca
  * `plugin:` subjects — covers `operate:computer`, `desktop_app:*`, `mcp_client:*`, `browser:*`, `space:*`, `plugin:*`, etc., `C-09`).
  */
 export function onHomePermissionRevoked(home: string, listener: RevocationListener): () => void {
-  return homeRevocationListeners.add(home, listener);
+  const set = homeTable(home, homeRevocationListeners);
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0) dropHomeTable(home, homeRevocationListeners, set);
+  };
 }
 
 /**
@@ -281,7 +291,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
     database: work => withHomeDatabase(key, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
     host: hostPermissionAnswers(
       { partition: () => [], home: () => undefined },
-      { workspaceRoots: catalogWorkspaceRoots(directory), mcpEnabled: homeMcpEnabled(directory) },
+      { projectAllows: projectAccessFor(directory), workspaceRoots: catalogWorkspaceRoots(directory), mcpEnabled: homeMcpEnabled(directory) },
     ),
     callEnded: onCallEnded,
     invalidations: (stale: () => void) => {
@@ -307,6 +317,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   let stopCallEnded: (() => void) | undefined;
   const memory = home ? undefined : memoryPermissionDatabase();
   const hostOptions: HostPermissionAnswersOptions = {
+    projectAllows: projectAccessFor(home),
     workspaceRoots: options?.workspaceRoots ?? (home ? catalogWorkspaceRoots(home) : undefined),
     mcpEnabled: options?.mcpEnabled ?? (home ? homeMcpEnabled(home) : undefined),
     publishing: home ? (partitionId, assetUuid) => recordedPublishing(home, partitionId, assetUuid)?.state : undefined,
@@ -402,7 +413,7 @@ export function servicePermission(service: () => UnifiedPermissionService | unde
         capability: capability.service(permission),
         effect: "read",
       });
-      const decision = ask(permissionScopeForProject(space));
+      const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
       if (space === null) return decision.verdict === "allow";
       if (decision.verdict === "allow") return !isExplicitDeny(ask({ kind: "home" }));
       return !isExplicitDeny(decision) && ask({ kind: "home" }).verdict === "allow";
@@ -430,7 +441,7 @@ function refusedTo(permissions: ActionPermissionService, pluginUuid: string, spa
   const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
   const ask = (scope: { kind: "home" } | { kind: "partition"; partitionId: string }) =>
     permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space }, capability: capability.service(permission), effect: serviceEffectClass(effect) });
-  const here = ask(permissionScopeForProject(space));
+  const here = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
   if (isExplicitDeny(here) || (here.verdict === "deny" && here.floorId === "C-09")) return true;
   return space !== null && isExplicitDeny(ask({ kind: "home" }));
 }
@@ -455,7 +466,7 @@ function explicitlyDenied(permissions: ActionPermissionService, pluginUuid: stri
     capability: denied,
     effect,
   });
-  return isExplicitDeny(ask(permissionScopeForProject(space)))
+  return isExplicitDeny(ask(space ? { kind: "partition", partitionId: space } : { kind: "home" }))
     || (space !== null && isExplicitDeny(ask({ kind: "home" })));
 }
 
@@ -571,7 +582,7 @@ export function actionPermission(service: () => ActionPermissionService | undefi
       const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
       return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}\0${asksPerson(caller)}`,
         () => passes(caller, permissions.check({
-          scope: permissionScopeForProject(target),
+          scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
           subject: permissionSubjectOf(asPlugin),
           caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
           capability: capability.action(definition.capability_id),

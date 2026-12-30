@@ -1,7 +1,7 @@
 import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, t as uiText, icon as glyph, renderButton, renderMenuItem, renderPluginIconImg, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries, type PluginMarketCard, type RailEntry } from "./plugin-catalog.js";
+import { extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries, type PluginMarketCard } from "./plugin-catalog.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 import { renderBarCircles, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { renderAssistantDock } from "./assistant-dock.js";
@@ -29,8 +29,8 @@ function renderPluginGlyph(icon: ImmersiveShellPrimitives["icon"], plugin: { gly
   return icon(plugin.glyph);
 }
 
-function shellPlugin(entry: RailEntry) {
-  return {
+function directoryPlugins(directory: PluginDirectory, enabled: readonly string[]) {
+  return railEntries(enabled, directory).map(entry => ({
     id: entry.id,
     surface: entry.surface,
     label: entry.label,
@@ -38,7 +38,7 @@ function shellPlugin(entry: RailEntry) {
     ...(entry.icon_svg_data_uri ? { icon_svg_data_uri: entry.icon_svg_data_uri } : {}),
     group: entry.group,
     rail: entry.rail,
-  };
+  }));
 }
 
 function pluginLink(
@@ -54,6 +54,18 @@ function pluginLink(
   // One line under the name says what the person gets there (the switcher shows it; the Dock does not).
   const hint = plugin.hint ? `<small class="plugin-rail-hint">${escapeHtml(plugin.hint)}</small>` : "";
   return `<button class="plugin-rail-item" type="button" data-plugin-id="${plugin.id}" data-work-surface-open="${plugin.surface}"${aria} title="${plugin.label}">${renderPluginGlyph(icon, plugin)}<span>${plugin.label}</span>${hint}${suffix}</button>`;
+}
+
+function islandPlugins(directory: PluginDirectory, enabled: readonly string[]) {
+  return islandEntries(enabled, directory).map(entry => ({
+    id: entry.id,
+    surface: entry.surface,
+    label: entry.label,
+    glyph: entry.glyph as PluginIconName,
+    ...(entry.icon_svg_data_uri ? { icon_svg_data_uri: entry.icon_svg_data_uri } : {}),
+    group: entry.group,
+    rail: entry.rail,
+  }));
 }
 
 /**
@@ -94,8 +106,8 @@ export function renderPluginRail(
     .map(entry => entry.plugin_id);
   const addable = [...new Set([...cards.map(card => card.id), ...directoryAddable])].filter(id => !have.has(id) && !extendIds.has(id));
   const everyone = [...enabled, ...addable];
-  const entries = railEntries(everyone, directory).map(shellPlugin);
-  const islands = islandEntries(everyone, directory).map(shellPlugin);
+  const entries = directoryPlugins(directory, everyone);
+  const islands = islandPlugins(directory, everyone);
   const summaries = pluginStageSummaries(directory);
   // A summary is the Plugin's own text, so it is English in that Plugin's own words and nobody else's.
   const names = new Map<string, string>([...entries, ...islands].map(plugin => [plugin.id, plugin.label]));
@@ -189,7 +201,7 @@ export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enable
   // The platform's own surfaces with an extend place (the plugin studio, 47-1 C) are in every project, beside the market, read from
   // their declarations like a plugin's; nobody turns them on.
   const hosted = hostSurfaces ? hostSurfaceEntries().filter(entry => entry.rail === "extend") : [];
-  const builder = [...railEntries(enabled, directory).map(shellPlugin).filter(plugin => plugin.rail === "extend"), ...hosted]
+  const builder = [...directoryPlugins(directory, enabled).filter(plugin => plugin.rail === "extend"), ...hosted]
     .map(plugin => row({ ...plugin, glyph: plugin.glyph as PluginIconName })).join("");
   const market = row({ id: "market", surface: "market", label: uiText.text("workbench.plugin-panel.all"), glyph: "grid" },
     `<small data-plugin-panel-left></small><b class="plugin-rail-update-count" data-market-update-count hidden aria-live="polite"></b>`);
@@ -277,7 +289,7 @@ export { renderProjectHome } from "./project-home.js";
 export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitives, "icon">, options: { home?: boolean } = {}): string {
   const label = options.home ? uiText("workbench.immersive-shell.search-everywhere") : uiText("workbench.immersive-shell.search-project");
   // Where to look, as one segmented choice; the palette's script keeps the pressed one (browser/shell/global-search.ts).
-  const scopes = `<div class="global-search-scopes" data-global-search-scopes>${renderToggleGroup({ label: uiText.text("workbench.immersive-shell.search-scope"), items: [
+  const scopes = `<div class="global-search-scopes" data-global-search-scopes>${renderToggleGroup({ viewSwitch: true, label: uiText.text("workbench.immersive-shell.search-scope"), items: [
     { value: "everywhere", label: uiText.text("workbench.immersive-shell.everywhere"), current: true, attrs: { "data-global-search-scope-option": "everywhere" } },
     { value: "project", label: uiText.text("workbench.immersive-shell.project"), attrs: { "data-global-search-scope-option": "project", hidden: Boolean(options.home) } },
     { value: "personal", label: uiText.text("workbench.immersive-shell.personal-2"), attrs: { "data-global-search-scope-option": "personal" } },
@@ -305,7 +317,7 @@ const MARKET_CATEGORY_TITLES = {
 
 /** Runtime management uses the existing Workbench form and dialog components. */
 export function renderPluginEventRecovery(_L: (text: string) => string): string {
-  return `<section data-plugin-events hidden>
+  return `<section data-plugin-events data-empty hidden>
     <div class="plugin-market-section-head"><h2 tabindex="-1" data-plugin-events-heading>${uiText("workbench.plugin-event-recovery.plugin-notifications-review")}</h2><button type="button" class="mw-btn mw-btn--ghost" data-plugin-events-refresh>${uiText("workbench.plugin-event-recovery.reload")}</button></div>
     <p class="plugin-market-status" role="status" data-plugin-events-status></p>
     <div data-plugin-events-list></div>
@@ -354,7 +366,7 @@ export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directo
     <div class="plugin-market-status-row"><p class="plugin-market-status" data-market-status role="status"></p><button class="mw-btn mw-btn--secondary" type="button" data-market-retry hidden>${uiText("common.control.retry")}</button></div>
     ${renderPluginEventRecovery(readText)}
     <details class="plugin-market-installed" data-market-installed hidden><summary>${uiText("workbench.immersive-shell.added")} <span data-market-installed-count></span></summary><div class="plugin-market-installed-row" data-market-installed-row></div></details>
-    <div class="plugin-market-scope mw-toggle-group" role="group" aria-label="${uiText("workbench.immersive-shell.filter-plugins")}"><button class="mw-toggle is-current" type="button" data-market-scope="all" aria-pressed="true">${uiText("workbench.immersive-shell.all")}</button><button class="mw-toggle" type="button" data-market-scope="added" aria-pressed="false">${uiText("workbench.immersive-shell.added")}</button></div>
+    <div class="plugin-market-scope mw-toggle-group" data-view-switch role="group" aria-label="${uiText("workbench.immersive-shell.filter-plugins")}"><button class="mw-toggle is-current" type="button" data-market-scope="all" aria-pressed="true">${uiText("workbench.immersive-shell.all")}</button><button class="mw-toggle" type="button" data-market-scope="added" aria-pressed="false">${uiText("workbench.immersive-shell.added")}</button></div>
     <div class="plugin-market-catalog" data-market-catalog>${groups}</div>
     <p class="plugin-market-empty" data-market-empty hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>
   </div>`;

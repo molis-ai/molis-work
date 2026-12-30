@@ -626,13 +626,35 @@ test("WLN-41/42: one input greets in the middle, keeps its place until the first
   assert.ok(await evaluate("parseFloat(getComputedStyle(one('[data-work-pop]')).maxHeight) <= bounds(capsule).top - bounds('.immersive-titlebar').bottom"), "its list has only the room above the input");
   // A tall draft with files in a small window keeps Send in reach, and the greeting gives way.
   await page.setViewport(320, 400, true);
-  await putInput(page, Array.from({ length: 12 }, (_, at) => "第 " + (at + 1) + " 行").join("\n"), "首轮访谈纪要");
+  const draft = Array.from({ length: 12 }, (_, at) => "第 " + (at + 1) + " 行").join("\n");
+  await putInput(page, draft, "首轮访谈纪要");
   await evaluate(`(() => { const data = new DataTransfer(); for (const name of ["核对.txt", "排期.txt"]) data.items.add(new File(["附件正文"], name, { type: "text/plain" })); editor.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data })); })()`);
   await waitFor("document.querySelectorAll('[data-assistant-composer] .mw-upload:not(.is-reading)').length === 2");
   // Kept in the middle, this one would end below the window.
   assert.ok(await evaluate("(innerHeight - 48) * .41 + 48 + one(capsule).offsetHeight > innerHeight"));
   await waitFor(`bounds("${send}").bottom <= innerHeight && bounds(capsule).top >= bounds(".immersive-titlebar").bottom - 1`);
   assert.equal(await evaluate("shown('.talk-greeting') && bounds('.talk-hello').top < bounds('.immersive-titlebar').bottom"), false);
+  const reachable = (selector: string) => `(() => {
+    const key = one("${selector}"), { x, y, width, height } = key.getBoundingClientRect();
+    return key.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })()`;
+  const file = "[data-assistant-composer] .mw-upload";
+  for (const landscape of [false, true]) {
+    if (landscape) await page.setViewport(400, 320, true);
+    await waitFor(reachable(send));
+    for (const at of ["first", "last"]) {
+      const key = `${file}:${at}-child [data-composer-remove]`;
+      await evaluate(`one("${key}").focus()`);
+      await waitFor(reachable(key));
+    }
+    assert.equal(await evaluate("editor.value"), draft);
+  }
+  await click(`${file}:last-child [data-composer-remove]`);
+  await waitFor(`document.querySelectorAll("${file}").length === 1 && ${reachable(send)}`);
+  await page.setViewport(320, 640, true);
+  await click(`${file} [data-composer-remove]`);
+  await waitFor(`!one("${file}") && ${reachable(send)}`);
+  assert.equal(await evaluate("editor.value"), draft);
 });
 
 test("WLN-41: a suggestion only fills the draft, and leaves once there is one", { timeout: 90_000 }, async t => {

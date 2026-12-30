@@ -76,6 +76,9 @@
     "risk.form.title-hint": "起こりうる問題を簡潔に入力",
     "risk.form.treatment-hint": "低減・移転・受容など、このリスクへの対応方針を記入",
     "risk.grid.label": "影響度 {impact}、発生可能性 {likelihood}",
+    "risk.leave.confirm-action": "切り替える",
+    "risk.leave.confirm-body": "この画面に未送信の編集内容があります。切り替えますか？",
+    "risk.leave.confirm-title": "別のリスクに切り替えますか？",
     "risk.level.high": "高",
     "risk.level.low": "低",
     "risk.level.medium": "中",
@@ -133,7 +136,7 @@
     "risk.review.left": "リスクをクローズしましたが、見直しを一時停止できませんでした。予定どおり実行される可能性があります。スケジュール実行で確認してください。",
     "risk.review.month-next": "次の月",
     "risk.review.month-previous": "前の月",
-    "risk.review.no-result": "前回の実行では結論が出ませんでした",
+    "risk.review.no-result": "前回の見直し結果を表示できません。",
     "risk.review.none": "見直しはまだ予定されていません。設定すると予定時刻にアシスタントが読み取り専用で状況を確認して提案します（リスク自体は自動変更されません）。",
     "risk.review.none-closed": "リスクはクローズ済みです。見直しの予定は見つかりませんでした。",
     "risk.review.pause": "一時停止",
@@ -154,6 +157,8 @@
     "risk.review.unavailable": "見直し機能は現在利用できません",
     "risk.review.unavailable-body": "見直しの予定が残っているか確認できません。スケジュール実行が有効で利用可能か、アクセス権があるかをご確認ください。",
     "risk.review.when": "実施日時",
+    "risk.side.assign": "担当者を指定",
+    "risk.side.plan": "対応策を追加",
     "risk.side.idle": "リスクの詳細",
     "risk.side.idle-body": "他の画面からリスクを開くと、まずここに詳細が表示されます。",
     "risk.status.accepted": "受容済み",
@@ -212,7 +217,7 @@
     "risk.actions.search-entries.description": "現在のスペースのリスクを分けて読み取り、検索インデックスの作成と更新に使います。データは変更しません。",
     "risk.actions.subject-read.title": "リスクの本文と関連を読み取る",
     "risk.actions.subject-read.description": "リスクの現在の本文、バージョン、関連情報を読み取り、他の場所から正確に参照できるようにします。",
-    "risk.review.open": "会話を見る",
+    "risk.review.open": "見直しの会話を開く",
     "risk.review.running": "見直し中"
   }
 }

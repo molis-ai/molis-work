@@ -93,6 +93,7 @@ export function installFormDrafts(page: GitPage): void {
   page.lifetime.listen(retry, "click", tryAgain);
   if (page.drafts.teamRecovery) {
     for (const key of typedTextFields) field(page, textFields[key]).name ||= key;
+    page.conflictText.name ||= "conflictText";
   }
   for (const [key, selector] of Object.entries(textFields)) page.lifetime.listen(field(page, selector), key === "prBase" ? "change" : "input", () => rememberForm(page));
   for (const selector of Object.values(checks)) page.lifetime.listen(field(page, selector), "change", () => rememberForm(page));

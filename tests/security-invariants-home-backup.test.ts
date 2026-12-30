@@ -601,3 +601,42 @@ test("restore removes only a previous stage directory and sets aside other files
   assert.equal(existsSync(join(restored.originals_directory, stage)), false);
   for (const name of files) assert.equal(readFileSync(join(restored.originals_directory, name), "utf8"), name);
 });
+
+test("P1-8 & P2-1② restore stages before inspecting sealed content (refusing symlinked security) and rejects non-personal partitions without catalog.db", { skip: process.platform === "win32" }, async t => {
+  const f = await initializedHome(t);
+  const created = await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog =>
+    catalog.createProject({ display_name: "NonPersonal", actor_id: LOCAL_PERSON_ACTOR_ID }));
+  assert.ok(created.project_id);
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+
+  // 1) P1-8: replacing data/security with a symlink to an external directory holding unreadable/foreign secrets.json
+  // must fail in stageSnapshot (file-mismatch) BEFORE assertSealedContent ever opens through the symlink (sealed).
+  const symlinked = join(f.area, "snapshot-symlink-security");
+  const { cpSync } = await import("node:fs");
+  cpSync(f.snapshot, symlinked, { recursive: true });
+  const outsideSecurity = join(f.area, "outside-security");
+  await mkdir(outsideSecurity, { recursive: true });
+  await writeFile(join(outsideSecurity, "secrets.json"), "{invalid-foreign-vault");
+  const snapSecurity = join(symlinked, "data", "security");
+  if (existsSync(snapSecurity)) await rm(snapSecurity, { recursive: true, force: true });
+  symlinkSync(outsideSecurity, snapSecurity);
+  rewriteManifest(symlinked, manifest => {
+    if (!manifest.entries.some(entry => entry.path === "security")) {
+      manifest.entries.push({ path: "security", kind: "directory", mode: 0o700 });
+    }
+  });
+  await assertRefusedUnchanged(f, { ...refused, text_key: "workbench.home-backup.error.file-mismatch" }, symlinked);
+
+  // 2) P2-1②: removing catalog.db and the personal partition while keeping a non-personal project partition
+  // must still trigger assertPartitions' catalog check and fail as inconsistent.
+  const noCatalog = join(f.area, "snapshot-no-catalog");
+  cpSync(f.snapshot, noCatalog, { recursive: true });
+  rewriteManifest(noCatalog, manifest => {
+    manifest.entries = manifest.entries.filter(entry => {
+      const p = String(entry.path);
+      return p !== "projects/catalog.db" && !p.startsWith("projects/personal");
+    });
+    assert.ok(manifest.entries.some(entry => String(entry.path).includes(`${created.project_id}/molis-work.db`)));
+  });
+  await assertRefusedUnchanged(f, { ...refused, text_key: "workbench.home-backup.error.inconsistent" }, noCatalog);
+});

@@ -73,9 +73,6 @@ export {
   isHostGlobalSettingsSection,
 } from "./platform-settings-registry.js";
 export {
-  writeCheckerFromFields,
-  writeCheckerFieldsOf,
-  writeCheckersAfter,
   connectorSwitchLeft,
   createConnectorAuthorizationMonitor,
 } from "./scripts/settings-helpers.js";

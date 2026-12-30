@@ -1,4 +1,4 @@
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import { characterRoleActions, CHARACTER_PLUGIN_ID, type CharacterRoleContent, type PersonalCharacterRef, type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, type ActionDefinition, type ActionSubject, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -278,7 +278,7 @@ export function roleOwner({ access, personal, unmade, origin }: PartScope): Part
     try { return await access.invoke(roles.content, { role }); }
     catch (error) { if (error instanceof ActionError && error.kind === "not_found") return undefined; throw error; }
   };
-  const revisionOf = (content: CharacterRoleContent) => sha256Hex(content.title + "\n" + roleText(content));
+  const revisionOf = (content: CharacterRoleContent) => createHash("sha256").update(content.title + "\n" + roleText(content)).digest("hex");
   const subject = (role: NonNullable<RolePlan["role"]>): ActionSubject => ({ kind: "character", id: roleId(role) });
   const saysThis = async (role: NonNullable<RolePlan["role"]>, template: RolePlan["template"]) => { const content = await read(role); return content && roleText(content) === roleText(template); };
   return {

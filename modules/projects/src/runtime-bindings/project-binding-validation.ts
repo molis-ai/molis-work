@@ -1,4 +1,4 @@
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import {
   WORK_CONTEXT_PERSON_RELATION_KEPT_CODE,
   type MolisWorkRuntimeContextUnbindResult,
@@ -81,7 +81,7 @@ export function createRuntimeProjectBindingValidation({ normalizeProjectWorkspac
     if (context.stable_work_context_id) return context.stable_work_context_id;
     // Callers hold a context that passed requireRoutableRuntimeWorkContext: without a Session id it has a workspace. The key is the path's
     // hash: a request key only, never a folder id (§3 「路径到行」).
-    return `workspace-request:workspace-${sha256Hex(context.workspace!.canonical_path).slice(0, 24)}`;
+    return `workspace-request:workspace-${createHash("sha256").update(context.workspace!.canonical_path).digest("hex").slice(0, 24)}`;
   }
 
   function requiredName(value: string): string {

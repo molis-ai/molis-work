@@ -1,11 +1,12 @@
-import { isActionId as isId, type ActionAudience, type ActionDefinition, type ActionMetadata, type EffectClass, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ErrorCodeRaisers } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionAudience, type ActionDefinition, type ActionMetadata, type EffectClass, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ErrorCodeRaisers } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_READ_INPUT_SCHEMA, SETTINGS_READ_INPUT_TYPE, SETTINGS_READ_OUTPUT_SCHEMA, SETTINGS_READ_OUTPUT_TYPE, SETTINGS_WRITE_INPUT_SCHEMA, SETTINGS_WRITE_INPUT_TYPE, type SettingsReadInput, type SettingsValues, type SettingsWriteInput, SETTINGS_SOURCES, type SettingLayerChange, type SettingLayerRevisions, type EffectiveSetting, type SettingEntryDeclaration, type SettingLayers, type SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
+import { isId, isText } from "./action-declarations.js";
 import { isBlueprintContentType } from "./blueprints.js";
 import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, CONTENT_OFFER_INPUT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
   contentAdoptionReadOutputSchema, contentOfferOutputSchema } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { quoted } from "./declaration-problems.js";
-import { canonicalJsonText, isNonBlankText as isText } from "./json-value.js";
+import { canonicalJsonText } from "./json-value.js";
 import { assertJson, assertJsonSchema, isJsonObject, type JsonSchemaFailure, assertJsonMatches } from "./json-schema.js";
 import { textRefProblems, tryOwnedTextRef, draftTextOwner, type TextOwner } from "./ui/text-lookup.js";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";

@@ -118,6 +118,7 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
   const headers = new Map<string, KitReportedPack>();
   const scenes = new Map<string, SkillSceneChoice>();
   let reportedScenes = false;
+  let bindings: KitReport["bindings"];
   for (const { reporter, report } of answers) {
     if (report?.packs?.length) {
       if (!reporter.system?.headers) issue(reporter.view, "Only the installer can report pack headers");
@@ -127,6 +128,7 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
       if (!reporter.system?.scenes) issue(reporter.view, "Only the skill service can report scenes");
       else {
         reportedScenes = true;
+        bindings = report.bindings;
         for (const scene of report.scenes) if (!scenes.has(scene.scene)) scenes.set(scene.scene, scene);
       }
     }
@@ -136,7 +138,8 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
     if (typeof stamped === "string") { issue(reporter.view, stamped); return []; }
     return [stamped];
   }));
-  return assemble(systemWords, headers, entries, answers, issues, reportedScenes ? [...scenes.values()] : undefined);
+  const catalog = assemble(systemWords, headers, entries, answers, issues, reportedScenes ? [...scenes.values()] : undefined);
+  return bindings?.length ? { ...catalog, bindings } : catalog;
 }
 
 /** A reporter's standing: a named provider the Host registered, a plugin installation's own, or nobody that may report. */

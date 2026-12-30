@@ -1,4 +1,4 @@
-import { invalidActionInput as invalid, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionProviderRegistration, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -61,6 +61,7 @@ export async function switchPluginContext(
   beforeEffect?: () => void,
 ): Promise<void> {
   const { plugin_uuid, side_panel, enabled } = body;
+  const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
   if (typeof enabled !== "boolean") throw invalid("enabled must be a boolean");
   // A narrower change than there is a switch for is refused, not taken for the wider one.
   if (Object.keys(body).some(key => !["plugin_uuid", "side_panel", "enabled"].includes(key))) throw invalid("Unknown plugin context switch");

@@ -1,6 +1,5 @@
 import { randomUUID, createHash } from "node:crypto";
 import type { SyncEvent, SyncMutation, SyncConflictPosition, SyncConflictQuery, SyncConflictWindow, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { sha256Hex } from "./digest.js";
 import { compareCodeUnits } from "./json-value.js";
 import { ACTION_ERROR_CODE, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { syncError, syncRefusalReason } from "./sync-errors.js";
@@ -98,7 +97,7 @@ export function parseSyncDocumentValue<T>(value: unknown, spaceId: string, valid
     return event.key;
   });
   unique(history, entry => { exact(entry, ['id', 'key', 'choice', 'local', 'remote']); documentKey(entry.key);
-    if (typeof entry.id !== 'string' || !entry.id || !['local', 'remote', 'restore_local', 'restore_remote'].includes(String(entry.choice))) throw syncError('invalid', 'sync.recovery_record_invalid'); return entry.id; });
+    if (typeof entry.id !== 'string' || !entry.id || typeof entry.choice !== 'string' || !['local', 'remote', 'restore_local', 'restore_remote'].includes(entry.choice)) throw syncError('invalid', 'sync.recovery_record_invalid'); return entry.id; });
   const data = validate(structuredClone(row.data));
   return { ...row, data } as DocumentState<T>;
 }
@@ -221,9 +220,9 @@ export function createSyncConflictIndex(revision: () => string | null) {
 /** A comparison CAS token, not an authorization credential. Bind both contents and the local edit generation. */
 export function createSyncConflictState(event: SyncEvent, local: unknown, localRevision: number): string {
   if (!Number.isSafeInteger(localRevision) || localRevision < 0) throw syncError('invalid', 'sync.comparison_revision_invalid');
-  const digest = (value: unknown) => sha256Hex(canonicalDocumentValue(value));
-  return sha256Hex(JSON.stringify([event.operationId, event.key, event.base, event.revision, localRevision,
-    digest(event.value), digest(local)]));
+  const digest = (value: unknown) => createHash('sha256').update(canonicalDocumentValue(value)).digest('hex');
+  return createHash('sha256').update(JSON.stringify([event.operationId, event.key, event.base, event.revision, localRevision,
+    digest(event.value), digest(local)])).digest('hex');
 }
 
 export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplicaAdapter, 'resolve' | 'inspectConflict' | 'recoveries' | 'inspectRecovery' | 'restoreRecovery'> {
@@ -536,7 +535,7 @@ export function openPrivateSyncDocument<Field extends string, Value>(context: Pl
       return data as Data;
     },
     // R8 product rule (S-136): SHA-256 identifies the complete edited value in the private document journal.
-    observe: data => new Map(Object.entries(data[records]).map(([key, value]) => [key, sha256Hex(JSON.stringify(value))])),
+    observe: data => new Map(Object.entries(data[records]).map(([key, value]) => [key, createHash('sha256').update(JSON.stringify(value)).digest('hex')])),
     read: (data, key) => Object.hasOwn(data[records], key) ? data[records][key] : null,
     apply(data, key, value) {
       rules.authorizeKey(key);

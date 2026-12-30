@@ -1,4 +1,5 @@
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import {pluginTextOwner} from '@molis-ai/molis-work-plugin-sdk/ui';
 export const BUILDER_PLUGIN_ID='0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca';
 export const BUILDER_UI_ID="io.molis.work.plugin-builder.ui.v1";
 export const builderManifest:PluginManifest={
@@ -22,3 +23,5 @@ export const builderManifest:PluginManifest={
       }],
     },contributions:[BUILDER_UI_ID],views:[{view_id:'directory',slot:'navigator',title:'插件创作工作台',title_text: { key: "plugin-builder.directory.view-directory" },contribution_id:BUILDER_UI_ID,icon:'wand',order:57,rail:'extend'}]},
 };
+/** The studio's own words: keyed `plugin-builder.*` under its UUID, read from its Manifest like any plugin's. */
+export const BUILDER_TEXT_OWNER = pluginTextOwner(builderManifest);

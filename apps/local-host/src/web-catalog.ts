@@ -35,6 +35,7 @@ import { handleComponentBoardHttp } from "./web-catalog-board.js";
 import { handlePluginSettingsPage, handleSettingsPage, handleWebSearchSettingsHttp } from "./web-catalog-settings.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { handleConnectorConnectionsHttp, handleConnectorMethodsHttp, handleLocalConnectorsSettingsHttp } from "./web-connector-connections.js";
+import { responseAbortSignal } from "./web-entry-actions.js";
 import { sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { handleMcpActionSettingsHttp } from "./web-mcp-action-settings.js";
 import { handleModelPreferencesHttp, handleModelSettingsHttp } from "./web-model-settings.js";
@@ -122,7 +123,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "plugin-settings-page", handle: handlePluginSettingsPage },
   { id: "connector-connections", handle: async ({ request, response, url, serverOptions, localHost, composition }) =>
     await handleConnectorConnectionsHttp(request, response, url, serverOptions.homeDirectory, localHost.connectorMcp?.remember,
-      bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, serverOptions.assertAccountCurrent ? { assertCurrent: serverOptions.assertAccountCurrent } : {}),
+      bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS, { signal: responseAbortSignal(response), ...(serverOptions.assertAccountCurrent ? { assertCurrent: serverOptions.assertAccountCurrent } : {}) }),
       serverOptions.assertAccountCurrent, localHost)
       || await handlePluginSlotsHttp(request, response, url, localHost, settingsProjectReference(composition.projectSettings, serverOptions.homeDirectory)) },
   { id: "web-search-settings", handle: ({ request, response, url, localHost, serverOptions }) => handleWebSearchSettingsHttp(request, response, url, localHost, serverOptions.assertAccountCurrent) },

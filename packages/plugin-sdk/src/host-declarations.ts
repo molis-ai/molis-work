@@ -1,4 +1,4 @@
-import { isNonBlankText, isRecord, canonicalJsonText } from "./json-value.js";
+import { isRecord, canonicalJsonText } from "./json-value.js";
 import { intakeMaterial, isArtifactCompareAction, isArtifactPinAction, isArtifactPreviewAction, type ActionIntake, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_CATEGORIES, isAttentionName } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -325,8 +325,8 @@ export function fileHandlerDeclarationProblems(manifest: PluginManifest): string
   if (handlers === undefined) return [];
   if (!Array.isArray(handlers)) return ["file_handlers must be an array"];
 
-  const declaredViews = new Set((manifest.ui?.views ?? []).filter(isRecord).map(view => view.view_id).filter(isNonBlankText));
-  const declaredActions = new Set((manifest.actions ?? []).filter(isRecord).map(action => action.capability_id).filter(isNonBlankText));
+  const declaredViews = new Set((manifest.ui?.views ?? []).filter(isRecord).map(view => view.view_id).filter((id): id is string => typeof id === "string" && id.trim().length > 0));
+  const declaredActions = new Set((manifest.actions ?? []).filter(isRecord).map(action => action.capability_id).filter((id): id is string => typeof id === "string" && id.trim().length > 0));
   const problems: string[] = [];
 
   for (let index = 0; index < handlers.length; index += 1) {
@@ -630,7 +630,7 @@ function namedAction(value: unknown): value is ActionDefinition {
 }
 
 function words(value: unknown, max: number): value is string {
-  return isNonBlankText(value) && value.length <= max;
+  return typeof value === "string" && value.trim().length > 0 && value.length <= max;
 }
 
 const line = (value: unknown, max: number): boolean => words(value, max) && !/[\u0000-\u001f\u007f]/u.test(value);

@@ -5,7 +5,7 @@ import path from "node:path";
 import { RUN_MATERIAL_BYTES, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   EXTERNAL_SESSION_NATIVE_ID_PATTERN,
-  externalTool,
+  EXTERNAL_TOOLS,
   type ExternalToolEntry,
   type ExternalToolId,
   type ExternalToolPath,
@@ -70,6 +70,10 @@ export interface HostSessionsOptions {
   textGeneration?: () => HostTextGeneration | undefined;
   onGitFileRead?: (filePath: string) => void;
   ports?: Partial<SessionsPorts>;
+}
+
+function findTool(entryId: ExternalToolId): ExternalToolEntry | undefined {
+  return EXTERNAL_TOOLS.find(item => item.id === entryId);
 }
 
 function declaredReadTemplates(tool: ExternalToolEntry): readonly (readonly string[])[] {
@@ -238,7 +242,7 @@ function createHostConnectionsPort(
       throw sourceFailure("read_error", "No direct HTTP session adapter", false);
     },
     async command(connectionId: string, entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult> {
-      const tool = externalTool(entry);
+      const tool = findTool(entry);
       if (!tool) throw sessionsErrors.source_unsupported("Unknown external session tool", { key: "common.error.unavailable" });
       assertReadOnlyToolArgv(tool, argv);
 
@@ -454,7 +458,7 @@ export function createHostSessionsPorts(
     files: createSessionFilesPort(homeRoot, sourceEnv),
     commands: {
       async run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult> {
-        const tool = externalTool(entry);
+        const tool = findTool(entry);
         if (!tool) throw sessionsErrors.source_unsupported("Unknown external session tool", { key: "common.error.unavailable" });
         assertReadOnlyToolArgv(tool, argv);
         const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal);

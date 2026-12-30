@@ -1,4 +1,5 @@
-import { compareCodeUnits, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { createHash } from "node:crypto";
+import { compareCodeUnits, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   type ChoiceCriterion, type JudgmentRuleCriteria,
@@ -67,10 +68,11 @@ export function declarerOf(id: string, functionKey: string): string | null {
 }
 
 export function hashFunctionConfig(input: { readonly primitive: JudgmentRulePrimitive; readonly instructions: string; readonly criteria: JudgmentRuleCriteria }): string {
-  return sha256Json({
+  const payload = JSON.stringify({
     primitive: input.primitive, instructions: input.instructions,
     criteria: canonicalizeCriteria(input.primitive, input.criteria),
   });
+  return createHash("sha256").update(payload).digest("hex");
 }
 
 export function hashChoiceConfig(input: { readonly instructions: string; readonly criteria: readonly ChoiceCriterion[] }): string {

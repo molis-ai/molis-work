@@ -9,7 +9,7 @@ import { bindListboxSelection, dateArg, listArg, localDate, mountPluginStage, re
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND, noteName } from "../ui.js";
 import { bindPageEvents } from "./events.js";
 import { createNotesController, noteSummaryOf } from "./notes.js";
-import { blankNote, call, clockLabel, homeZone, isConflict, isoWeekday, parseClock, shortDate, readPages, repeatPreview, ruleChanged, type Draft, type Failure, type JellyCategory, type JellyHost, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellySeries, type JellyState, type Rows, type Scope } from "./util.js";
+import { blankNote, call, clockLabel, homeZone, isConflict, isoWeekday, parseClock, shortDate, readPages, repeatPreview, ruleChanged, type Draft, type Failure, type JellyCategory, type JellyHost, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellySeries, type JellyState, type NoteEditor, type Rows, type Scope } from "./util.js";
 import { period, renderAsk, renderBody, renderCategories, renderDay, renderDayNote, renderFilters, renderHead, renderMain, renderNoteEditor, renderNoteRows, renderPanel, renderShell } from "./views.js";
 
 const uiText = globalThis.t;
@@ -205,15 +205,17 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     if (field) view.querySelector<HTMLElement>(`[data-jelly-form] [name="${field}"]`)?.focus();
   }
 
-  async function closePanel(ask = true): Promise<void> {
+  async function closePanel(ask = true): Promise<boolean> {
     readDraftForm(state.draft, view);
     const draft = state.draft;
-    if (!draft || draft.busy) return;
+    if (!draft) return true;
+    if (draft.busy) return false;
     const box = view.querySelector<HTMLDialogElement>("[data-jelly-confirm]"), ok = box?.querySelector<HTMLElement>("[data-confirm-ok]");
-    if (ask && written(draft) !== draft.opened && box && ok && !await host.confirmBox(box, ok)) return;
-    if (state.draft !== draft) return;
+    if (ask && written(draft) !== draft.opened && box && ok && !await host.confirmBox(box, ok)) return false;
+    if (state.draft !== draft) return false;
     state.draft = null;
     paint();
+    return true;
   }
 
   return { paint, paintPanel, refuse, closePanel };
@@ -226,6 +228,7 @@ interface EntryCtx {
   work: ReturnType<typeof createPageWork>;
   paint: () => void;
   paintPanel: () => void;
+  closePanel: (ask?: boolean) => Promise<boolean>;
   refuse: (draft: Draft, message: string, field?: string) => void;
   refresh: () => Promise<void>;
   toast: (message: string, undo?: () => void) => void;
@@ -271,6 +274,8 @@ async function loadCalendar(ctx: EntryCtx, signal: AbortSignal): Promise<void> {
 
 async function openEntry(ctx: EntryCtx, id: string): Promise<void> {
   const { state, host } = ctx;
+  if (state.draft?.occurrence?.id === id) return;
+  if (state.draft && !await ctx.closePanel()) return;
   const entry = state.occurrences.find((occurrence) => occurrence.id === id);
   if (!entry) return;
   state.draft = buildDraft(entry, state.selected);
@@ -600,6 +605,8 @@ function bindSelectItem(host: JellyHost, state: JellyState, today: string, deps:
   run: (work: () => Promise<unknown> | unknown) => void;
   show: (change: () => void) => Promise<void>;
   paint: () => void;
+  leaveOverlays: () => Promise<boolean>;
+  saveNote: (editor: NoteEditor) => Promise<void>;
   openNote: (id: string) => Promise<boolean>;
   loadNotes: () => Promise<void>;
   openEntry: (id: string) => Promise<void>;
@@ -610,17 +617,27 @@ function bindSelectItem(host: JellyHost, state: JellyState, today: string, deps:
     if (detail?.directory) {
       event.preventDefault();
       const query = detail.directory.search ?? "";
-      deps.run(() => deps.show(() => {
-        state.tab = "notes";
-        state.note = blankNote();
-        state.noteQuery = query;
-      }));
+      deps.run(async () => {
+        if (!await deps.leaveOverlays()) return;
+        await deps.show(() => {
+          state.tab = "notes";
+          state.note = blankNote();
+          state.noteQuery = query;
+        });
+      });
       return;
     }
     const id = detail?.itemId, quiet = detail?.quiet === true;
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
     deps.run(async () => {
+      if (state.draft?.occurrence && (state.draft.occurrence.id === id || state.draft.occurrence.series_id === id)) return;
+      if (quiet && (state.draft || state.categoriesOpen)) return;
+      if (!await deps.leaveOverlays()) return;
+      if (state.tab === "calendar") {
+        await deps.saveNote(state.dayNote);
+        if (state.dayNote.conflict) return;
+      }
       // A refused read is said as the platform says it, never as gone (VUX-12).
       let refused = false, reason: unknown;
       const settle = (error: unknown): null => {
@@ -721,7 +738,13 @@ export function mountJelly(host: JellyHost): void {
     if (!signal.aborted && state.tab === tab) painter.paint(Boolean(event));
   }
 
-  entries = createEntryOps({ host, view, state, work, paint: painter.paint, paintPanel: painter.paintPanel, refuse: painter.refuse, refresh, toast, fail, failureToast, ask: createAsk(view) });
+  entries = createEntryOps({ host, view, state, work, paint: painter.paint, paintPanel: painter.paintPanel, closePanel: painter.closePanel, refuse: painter.refuse, refresh, toast, fail, failureToast, ask: createAsk(view) });
+
+  const leaveOverlays = async (): Promise<boolean> => {
+    if (state.draft && !await painter.closePanel(true)) return false;
+    if (state.categoriesOpen) { state.categoriesOpen = false; painter.paint(); }
+    return true;
+  };
 
   async function show(change: () => void): Promise<void> {
     const editor = state.tab === "notes" ? state.note : state.dayNote;
@@ -744,7 +767,7 @@ export function mountJelly(host: JellyHost): void {
     closePanel: painter.closePanel, openRepeat: repeat.open, closeRepeat: repeat.close, changePicked: entries.changePicked, deleteEntry: entries.deleteEntry, toggleDone: entries.toggleDone,
     quickAdd: entries.quickAdd, saveCategory: entries.saveCategory, deleteCategory: entries.deleteCategory,
   });
-  bindSelectItem(host, state, today, { run, show, paint: painter.paint, openNote: notes.openNote, loadNotes: notes.loadNotes, openEntry: entries.openEntry });
+  bindSelectItem(host, state, today, { run, show, paint: painter.paint, leaveOverlays, saveNote: notes.saveNote, openNote: notes.openNote, loadNotes: notes.loadNotes, openEntry: entries.openEntry });
 
   scope.own(host.onRefresh(refresh));
   scope.own(() => { clearTimeout(state.dayNote.timer); clearTimeout(state.note.timer); });

@@ -1,4 +1,3 @@
-import { createClientLoader } from "../client-loader.js";
 import type { BlueprintOpening } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { shownPlugin } from "../../tab-workspace-core.js";
 import { openingOf, type WorkspaceLike } from "../../tab-workspace-opening.js";
@@ -18,8 +17,15 @@ declare global {
   var molisWorkSetupSave: SetupSaveClient | undefined;
 }
 
+let loading: Promise<SetupSaveClient> | null = null;
 /** Fetched the first time the person saves a project's setup. */
-const load = createClientLoader<SetupSaveClient>("/assets/molis-work-setup-save.js", () => globalThis.molisWorkSetupSave!, "Setup view did not load");
+const load = () => (loading ??= new Promise((resolve, reject) => {
+  const script = document.createElement("script");
+  script.src = "/assets/molis-work-setup-save.js";
+  script.onload = () => resolve(globalThis.molisWorkSetupSave!);
+  script.onerror = () => { script.remove(); loading = null; reject(new Error("Setup view did not load")); };
+  document.head.append(script);
+}));
 
 interface SetupSaveShell {
   route(path: string): string;

@@ -1,4 +1,4 @@
-import { actionSubjectKey, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelEvent, ModelRequestObserved, PrologueErrorCode } from "@prologue/sdk";
 import { actionOfSource, type AgentRoundSkill, type AgentRunRef, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -271,7 +271,7 @@ function recordRunStartFacts(ctx: RunObservationContext, start: RunObservationSt
   // The bodies in force are kept here because their owners keep only the current one (D1): what the model was told, not what it says now.
   if (start.prompts.length) record("agent.instructions", "succeeded", { conditions: { prompts: conditions.prompts }, evidence: start.prompts.map(prompt => text(`prompt:${prompt.prompt_id}`, prompt.body)) });
   // The materials the Host put into the round: the very text the model could read, and where each came from at the version read.
-  const sources = [...new Map(start.materials.flatMap(sourcesOf).map(source => [actionSubjectKey(source), source])).values()];
+  const sources = [...new Map(start.materials.flatMap(sourcesOf).map(source => [JSON.stringify([source.kind, source.id]), source])).values()];
   const materials = [...start.materials.map(item => text(`material:${item.material_id}`, item.text)),
     ...(frozen.image_materials ?? []).map((item): ObservationEvidenceInput => ({ role: `image:${item.material_id}`, ref: { kind: "missing", reason: "not_obtained" } }))];
   // Too long for the window, a material stays whole and is offered by range: the model saw it only if a tool attempt read it.

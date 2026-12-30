@@ -1,6 +1,6 @@
 import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { ACCOUNT_READ_AUDIENCES, type ActionAccount, SERVICE_SEND_FAILURES, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isNonBlankText as text, isRecord } from "./json-value.js";
+import { isRecord } from "./json-value.js";
 import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   CONNECTION_SERVICE_CATEGORIES,
@@ -48,6 +48,10 @@ const FORBIDDEN_CREDENTIAL_HEADERS = new Set(["host", "cookie", "content-length"
 const HEADER_TOKEN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const CATEGORY = /^[a-z][a-z0-9-]{0,47}$/u;
 const GATEWAY_PATH_SEGMENT = /^(?:\{service\}|\{cloud_id\}|[A-Za-z0-9._-]+)$/u;
+
+export function text(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
 
 export function fixedPath(path: unknown): path is string {
   return typeof path === "string" && /^\/(?!\/)[^?#\\\s\p{Cc}]+$/u.test(path) &&

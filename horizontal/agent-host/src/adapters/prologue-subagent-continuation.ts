@@ -7,7 +7,8 @@ import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
-import { CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
+import { MEMORY_TOOLS } from "../gateway-prompts.js";
+import { CHILD_MEMORY, CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf, pushUniqueReceipt } from "./prologue-common.js";
@@ -235,6 +236,7 @@ async function continueSubagentAttempt(
   prepareToolClauses(child.tools ?? [], dispatch?.select);
   const labels = new Map<string, ActionLabels>();
   if (delivery.materials.length) dispatch?.select(ROLE_POINTER);
+  if (child.tools?.includes(MEMORY_TOOLS.list)) dispatch?.select(CHILD_MEMORY);
   const { opening, directive } = childAttempt(input, dispatch);
   const readOpening = continuationOpening(child, baseTask, parentAttempt.subagent_retry_tasks, dispatch);
   const { compaction } = parentAttempt.frozen, words = compaction && dispatch?.summary(compaction.prompt_id);
@@ -264,8 +266,7 @@ async function continueSubagentAttempt(
     selectPrompt: clause => { dispatch!.select(clause, compaction!.prompt_id); } });
   const compactor: typeof summarize = summarize && aroundSummaries(summarize, (request, write) => deps.dispatchGuards.run({ ...control, bindModelDispatch: () => () => dispatch!.sent(compaction!.prompt_id) }, () => write(request)));
   const parentFolder = parentAttempt.frozen.directory?.canonical_path;
-  const resolveCheck = directory && parentFolder ? await roundChecks(deps, { session_id: parentRun.session_id, root_path: parentFolder,
-    beforeDispatch: authority.prepare, selectPrompt: dispatch?.select }, parentIndex).catch(error => { work?.release(); throw error; }) : undefined;
+  const resolveBatchChecks = directory && parentFolder ? roundChecks(deps, { root_path: parentFolder, beforeDispatch: authority.prepare }) : undefined;
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
   const modelIdleMs = modelIdleMsOf(parentAttempt.frozen.budget?.max_duration_ms === undefined
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined);
@@ -276,7 +277,7 @@ async function continueSubagentAttempt(
     assertBeforeAccept: () => { requireSynchronous(execution?.assertBeforeStart?.()); execution?.assertSubagent?.(role); directoryProof?.assertCurrent(); },
     ...(renewedRoot ? { renewedRoot } : {}),
     ...(compactor ? { compactor } : {}),
-    ...(resolveCheck ? { resolveCheck } : {}),
+    ...(resolveBatchChecks ? { resolveBatchChecks } : {}),
     ...(trusted ? { context: { projectTrusted: true } } : {}),
     ...(input.reservation ? { resumeReservation: input.reservation } : { history: "session" as const, readOpening }),
     ...(queued ? { queued } : {}),
@@ -289,7 +290,7 @@ async function continueSubagentAttempt(
       timeoutMs: parentAttempt.frozen.budget?.max_duration_ms ?? MAX_TIMER_MS,
       messages: [
         ...(directive ? [{ role: "system" as const, zone: "dynamic" as const, text: directive }] : []),
-        ...childTail(role, child.character ? undefined : delivery.instructions), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
+        ...childTail(role, child.character ? undefined : delivery.instructions, child.tools), ...(opening.text ? [{ role: "user" as const, text: opening.text }] : []),
       ],
       ...cache,
     },
@@ -303,7 +304,7 @@ async function continueSubagentAttempt(
     },
   }));
   const continued = await (!child.character && parentAttempt.memory_context
-    ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, authority.prepare, undefined, child.session)
+    ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, undefined, child.session)
     : resume()).catch(error => { childCleanup.abort(); bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
   deps.effects.accept();
   try { work?.accept(continued.run); } catch (error) { childCleanup.abort(); bound.reject(error); continued.control.stop("cancelled"); work?.release(); throw error; }
@@ -326,7 +327,10 @@ async function continueSubagentAttempt(
     watchReplyIds(state, continued.run);
     watchSourceLinks(state, child.session.id, continued.run);
   }
-  if (rootRef) state.runRoots.set(newRunId, rootRef);
+  if (rootRef) {
+    state.runRoots.set(newRunId, rootRef);
+    void deps.folderChecks?.roundStarted(child.session.id, newRunId).catch(() => undefined);
+  }
   const bridgeFailed = async () => {
     const failReason = "Host review or ownership record of the subtask failed; it was stopped";
     const errors = state.subagentBridgeErrors.get(parentRun.run_id) ?? {};
@@ -347,6 +351,7 @@ async function continueSubagentAttempt(
   const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => continued.control.stop("cancelled"));
   unsubContinued = continued.run.subscribe(event => {
     observeSupplement(event);
+    deps.folderChecks?.observe(child.session.id, newRunId, event);
     for (const changed of state.subagentListeners) changed(parentRun.run_id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
     if (isTerminalEventType(event.type)) {
       if (!continuedDone) {
@@ -359,6 +364,7 @@ async function continueSubagentAttempt(
       deps.options.reviewQueue?.releaseRun(newRunId);
       state.runRefs.delete(newRunId);
       state.runRoots.delete(newRunId);
+      void deps.folderChecks?.roundEnded(newRunId).catch(() => undefined);
       childController?.abort(subtaskOver(event.type === "completed" || event.type === "failed", assertCurrent, state.actionControllers.get(parentRun.run_id)?.signal)); state.actionControllers.delete(newRunId);
       childCleanup.abort();
     }

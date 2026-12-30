@@ -1,4 +1,4 @@
-import { capability, permissionScopeForProject, permissionSubjectOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionSubjectOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SESSIONS_HISTORY_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 
@@ -10,6 +10,6 @@ export const handedOver = (permissions: readonly string[]): readonly string[] =>
 export function declaredAndHeld(permissions: Pick<UnifiedPermissionService, "check">, pluginUuid: string, space: string | null, declared: readonly string[],
   asked: string = capability.service(declared[0]!), callId?: string): boolean {
   const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-  return permissions.check({ scope: permissionScopeForProject(space), subject: permissionSubjectOf(principal), caller: { principal, project_id: space, ...(callId ? { call_id: callId } : {}) },
+  return permissions.check({ scope: space ? { kind: "partition", partitionId: space } : { kind: "home" }, subject: permissionSubjectOf(principal), caller: { principal, project_id: space, ...(callId ? { call_id: callId } : {}) },
     capability: asked, effect: "read", requiredPermissions: declared }).verdict === "allow";
 }

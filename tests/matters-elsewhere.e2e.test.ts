@@ -43,7 +43,7 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
   };
   await open();
 
-  const chosen = `!!document.querySelector('${SCENE}:not([hidden]) [aria-pressed=true]')`, shut = `document.querySelector('${SCENE}')?.hidden === true`;
+  const chosen = `!!document.querySelector('${SCENE}:not([hidden]) [aria-pressed=true]')`, calm = `!document.querySelector('${SCENE}[data-calm]')`, shut = `document.querySelector('${SCENE}')?.hidden === true`;
 
   await t.test("nothing of another project is there at first, only a way to choose one at the end", async () => {
     assert.deepEqual(await said(".mt-away"), ["加入其他项目的事项"]);
@@ -65,9 +65,9 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
     await waitFor(`[...document.querySelectorAll('${SCENE} .mt-scene-name small')].every(one => one.textContent === '1 件需要你处理')`);
     assert.equal(await evaluate(inColumn), true, "nothing leaves the column the matters have");
     await evaluate(`[...document.querySelectorAll('${SCENE} .mt-scene-name')].find(one => one.textContent.includes('船库改建')).focus()`);
-    assert.match((await said(`${SCENE} .mt-scene-says [data-on]`)).join(), /确认屋顶报价[\s\S]*加入后，个人空间和个人助理可以读取「船库改建」的内容，该项目也可以使用个人空间的技能、角色、记忆和已连接的服务。/);
+    assert.match((await said(`${SCENE} .mt-scene-says [data-on]`)).join(), /确认屋顶报价[\s\S]*加入后，我的工作台和个人助理可以读取「船库改建」的内容，该项目也可以使用我的工作台的技能、角色、记忆和已连接的服务。/);
     await shot("away-2-choose");
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await waitFor(calm);
     await key("Enter"); assert.equal(await evaluate("document.activeElement.textContent.trim()"), "加入「船库改建」");
     await key("Enter");
     await waitFor(`document.querySelector('${SCENE} [data-joined] .mt-scene-word')?.textContent === '船库改建'`);
@@ -132,7 +132,7 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
     await waitFor(`document.querySelector('${FACE} .mt-away')?.textContent.includes('已加入')`);
     await click("[data-mt-away]");
     await waitFor(`document.querySelectorAll('${SCENE} [data-joined]').length === 2`);
-    await new Promise(resolve => setTimeout(resolve, 500));
+    await waitFor(calm);
     await evaluate(`[...document.querySelectorAll('${SCENE} .mt-scene-name')].find(one => one.textContent.includes('船库改建')).focus()`);
     await click(`${SCENE} [data-mt-scene=leave]`);
     await waitFor(`document.querySelectorAll('${SCENE} [data-joined]').length === 1`);
@@ -144,7 +144,7 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
   await t.test("taken back with the settings' own switch over the page, it is gone from the page behind it; given again, it is back", async () => {
     const seen = `document.querySelector('${FACE}').textContent.includes('更新入场指引')`, tick = `[data-cross-space-project="${projectId}"] input`;
     await waitFor(seen);
-    await click("[data-mt-away]"); await waitFor(chosen); await new Promise(resolve => setTimeout(resolve, 500));
+    await click("[data-mt-away]"); await waitFor(`${chosen} && ${calm}`);
     await click(`${SCENE} [data-mt-scene=settings]`);
     await waitFor(`!!document.querySelector('${tick}')?.checkVisibility() && !document.querySelector('${tick}').disabled`);
     await evaluate(`document.querySelector('${tick}').click()`);

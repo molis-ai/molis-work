@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { invalidActionInput as invalid, type ActionView, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionView, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { connectorAccountActions, listConnectorSettingsCards } from "@molis-ai/molis-work-service-connectors";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -15,6 +15,7 @@ import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-ht
 // letter is kept and decided like every other send (page-letters.ts), and goes out as the person's own call of a registered action: the account
 // rules, scopes and outcomes are that action's.
 
+const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 /** L5: what is left for the rest of an offer beside the letter, whose recipients and subject are in its words as well. */
 const OFFER_ROOM = 4_000;
 const FIELDS = { read: [], send: ["capability_id", "provider_id", "account", "to", "subject", "text"] } as const;

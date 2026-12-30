@@ -123,21 +123,25 @@ function craftFinish(): void {
     body.append(burst);
     setTimeout(() => burst.remove(), 1200);
   };
-  const temporaryMark = (node: Element | null, attribute: string, value: string, duration: number) => {
-    if (!node || reduced()) return;
-    node.setAttribute(attribute, value);
-    setTimeout(() => node.removeAttribute(attribute), duration);
-  };
   /* Something that just arrived: one wash from its leading edge. A field whose content changed passes "field": the wash is
      translucent so its words stay readable, and it reaches a little past the field's edge. */
-  const land = (node: Element | null, variant?: "field") =>
-    temporaryMark(node, "data-craft-new", variant === "field" ? "field" : "", 1700);
+  const land = (node: Element | null, variant?: "field") => {
+    if (!node || reduced()) return;
+    node.setAttribute("data-craft-new", variant === "field" ? "field" : "");
+    setTimeout(() => node.removeAttribute("data-craft-new"), 1700);
+  };
   /* A page reached by going forward or back arrives from that side. */
-  const turn = (node: Element | null, back?: boolean) =>
-    temporaryMark(node, "data-craft-turn", back ? "back" : "forward", 600);
+  const turn = (node: Element | null, back?: boolean) => {
+    if (!node || reduced()) return;
+    node.setAttribute("data-craft-turn", back ? "back" : "forward");
+    setTimeout(() => node.removeAttribute("data-craft-turn"), 600);
+  };
   /* It became the person's turn on this thing: one ring, once. */
-  const ask = (node: Element | null) =>
-    temporaryMark(node, "data-craft-ask", "", 900);
+  const ask = (node: Element | null) => {
+    if (!node || reduced()) return;
+    node.setAttribute("data-craft-ask", "");
+    setTimeout(() => node.removeAttribute("data-craft-ask"), 900);
+  };
   /* The same object in a new place: "from" is the element that leaves, "change" redraws the page (it may return a promise),
      and the element the new page marks data-craft-carried is where the object went. Without the browser's view transitions,
      or with reduced motion, the change simply happens. */

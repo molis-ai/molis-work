@@ -209,7 +209,7 @@ test("PWA-16 PWA-83 B42-F08 a try calls only the text model, in the trial observ
     const db = openSqliteConnection(homeSqlitePath(h.home, "home"), { fileMustExist: true });
     try {
       assert.deepEqual((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'skill_%' ORDER BY name").all() as Array<{ name: string }>).map(row => row.name),
-        ["skill_cases", "skill_lineage", "skill_settings", "skill_uses"], "no table keeps drafts or tries");
+        ["skill_cases", "skill_lineage", "skill_scene_bindings", "skill_settings", "skill_uses"], "no table keeps drafts or tries");
     } finally { db.close(); }
 
     // Saving the change is the Skill itself from now on (decision 70: only the latest is kept): the same installation and id, no

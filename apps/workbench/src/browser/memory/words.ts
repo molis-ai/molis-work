@@ -20,6 +20,7 @@ export const untilText = (iso: string) => say("workbench.memory-page.until", { d
 export const guessed = (row: Pick<MemoryBoardRow, "source" | "basis">) => row.source === "auto" && row.basis === "inferred";
 /** The one thing a row says beside its words, when there is something to say. */
 export function tagOf(row: MemoryBoardRow): string {
+  if (row.always) return say("workbench.memory-page.every-time");
   if (row.expires_at) return untilText(row.expires_at);
   if (row.check_first) return say("workbench.memory-page.check-first");
   if (row.character) return say("workbench.memory-page.only-for", { name: row.character.title });
@@ -41,7 +42,7 @@ export const cardPath = ({ card, category }: { card: MemoryCard; category: Memor
 export const onCards = (row: Pick<MemoryBoardRow, "cards">, cards: ReturnType<typeof cardsById>) => row.cards.flatMap(id => cards.get(id) ?? []);
 
 const STATE_REASONS: Record<string, string> = { person: "workbench.memory-page.away-person", assistant: "workbench.memory-page.away-assistant", expired: "workbench.memory-page.away-expired",
-  unused: "workbench.memory-page.away-unused", "basis-gone": "workbench.memory-page.away-basis" };
+  "basis-gone": "workbench.memory-page.away-basis" };
 /** Why one was put away. */
 export const awayWords = (row: Pick<MemoryBoardRow, "state_reason">) => say(STATE_REASONS[row.state_reason ?? ""] ?? "workbench.memory-page.away-person");
 /** Past its day. It is given another day before anything else is done with it. */

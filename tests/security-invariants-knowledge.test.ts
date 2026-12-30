@@ -253,3 +253,56 @@ test("S-41 C13 long-key recorded materials (>160 chars, hashed material_id witho
     refused("agent.pinned_revision_mismatch"),
   );
 });
+
+test("P2-3① inline short-text knowledge organization verifies piece.assertRevision before dispatch and commit", async t => {
+  const f = await fixture(t);
+  let revisionOk = true, revisionChecks = 0, writerCalls = 0;
+  const shortPiece = {
+    subject: { kind: "page", id: "inline-short-1" },
+    source_key: "pages:a",
+    provider_id: "pages",
+    plugin_id: "pages",
+    plugin_title: "Pages",
+    revision: "rev-1",
+    title: "Short Note",
+    summary: "Short summary",
+    content: "Short inline text body under threshold.",
+    content_policy: "context" as const,
+    updated_at: "2026-12-28T00:00:00.000Z",
+    open: null,
+    assertRevision() {
+      revisionChecks++;
+      if (!revisionOk) throw new ActionError("actions.forbidden", "Knowledge source changed", { text_key: "workbench.knowledge.error.source-changed" });
+    },
+  };
+
+  // 1) Revision/content_policy revoked before dispatch: organizer stops before calling the writer model.
+  revisionOk = false;
+  const blocked = new KnowledgeOrganizer({
+    store: f.cards,
+    catalog: async () => ({ pieces: [shortPiece], unsettled: new Set<string>() }),
+    writer: () => async () => { writerCalls++; return { title: "Should Not Run", brief: "Nope", keywords: [], sections: [] }; },
+  });
+  await blocked.kick("a");
+  assert.ok(revisionChecks > 0, "assertRevision must run on inline short-text path");
+  assert.equal(writerCalls, 0, "writer must not be invoked when inline assertRevision fails");
+  assert.equal(f.cards.get("a", shortPiece.subject)?.state, "failed");
+
+  // 2) Revision/content_policy revoked during writer execution: organizer refuses to commit the card.
+  revisionOk = true;
+  revisionChecks = 0;
+  const racedPiece = { ...shortPiece, subject: { kind: "page", id: "inline-short-2" } };
+  const raced = new KnowledgeOrganizer({
+    store: f.cards,
+    catalog: async () => ({ pieces: [racedPiece], unsettled: new Set<string>() }),
+    writer: () => async () => {
+      writerCalls++;
+      revisionOk = false;
+      return { title: "Stale Draft", brief: "Revoked mid-flight", keywords: [], sections: [] };
+    },
+  });
+  await raced.kick("a");
+  assert.equal(writerCalls, 1);
+  assert.ok(revisionChecks >= 2, "assertRevision must run before dispatch and before commit");
+  assert.equal(f.cards.get("a", racedPiece.subject)?.state, "failed", "stale inline draft must not commit as ready");
+});

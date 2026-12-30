@@ -4,7 +4,7 @@ import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { KIT_ENTRY_SCHEMA, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA, type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource } from "../platform/kit-report.js";
 import type { SkillSelection } from "./agent-definitions.js";
 import type { PromptOverridesFile } from "./prompts.js";
-import { SKILL_SCENE_CHOICE_SCHEMA, type SkillSceneChoice } from "./skills.js";
+import { SKILL_SCENE_CHOICE_SCHEMA, SKILL_SCENE_BINDING_SCHEMA, type SkillSceneBinding, type SkillSceneChoice } from "./skills.js";
 
 /** The system provider of `kit.catalog.list`, registered once for the Home: every project sees the same query. */
 export const KIT_PROVIDER_ID = "system.kit";
@@ -60,6 +60,7 @@ export interface KitCatalog {
   entries: KitEntry[];
   /** Active plugin scenes currently registered for Skill binding in this scope (reported only by `system.skills`). */
   scenes?: SkillSceneChoice[];
+  bindings?: SkillSceneBinding[];
   /** Reporters that were unavailable, refused, timed out or answered out of contract, and entries dropped while stamping. */
   issues: Array<{ provider_id: string; title: string; message: string }>;
 }
@@ -123,5 +124,6 @@ export const kitCatalogActions = {
     input_schema: inputSchemaFor<KitCatalogListRequest>()(object({})),
     output_schema: object({ packs: { type: "array", items: KIT_PACK_SCHEMA }, entries: { type: "array", items: KIT_ENTRY_SCHEMA },
       scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA },
+      bindings: { type: "array", items: SKILL_SCENE_BINDING_SCHEMA },
       issues: { type: "array", items: object({ provider_id: id, title: id, message: text }) } }, ["packs", "entries", "issues"]) } } as ActionDefinition<KitCatalogListRequest, KitCatalog>,
 };

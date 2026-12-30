@@ -6,7 +6,7 @@ import { btn, month, row, t } from "./view.js";
 
 type Tab = "orders" | "ledger";
 type RecordItem = BillingOrder | BillingLedgerEntry;
-export type ResponseData<T> = { data: T; spaceId?: string; ownerId: string; ownerKind: string } | { error: string };
+export type ResponseData<T> = { data: T; spaceId?: string; ownerId: string; ownerKind: string } | { error: string; expired?: true };
 export const PAGE_SIZES = [5, 10, 20, 50] as const;
 const MAX_CURSOR_HOPS = 5;
 const PRIMARY_TYPES: ReadonlyArray<readonly [TaskType, string]> = [

@@ -15,7 +15,7 @@ import { quoted, refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
 import { validateAdoptsDeclaration, validateSettingsDeclaration } from "./settings.js";
 import { isCodedFailure } from "./errors.js";
-import { isNonBlankText as text, isRecord } from "./json-value.js";
+import { isRecord } from "./json-value.js";
 import { artifactDeclarationProblems } from "./host-declarations.js";
 import { backgroundDeclarationProblems } from "./host-declarations.js";
 import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "./host-declarations.js";
@@ -222,9 +222,10 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   const problems: Array<string | PluginDeclarationProblem> = [];
   // The checks below that bind a text reference read the plugin's own prefix, in scope while the Manifest is read (`parsePluginManifest`).
   problems.push(...inspectActionDeclarations(parsed.actions, parsed.judgment_uses), ...inspectActionCrossReferences(parsed.actions));
-  // The conversations with tools of their own are the platform's; a plugin's action is offered in every one of the Assistant's or in none.
-  for (const item of Array.isArray(parsed.actions) ? parsed.actions as { capability_id?: unknown; action?: { agent_session?: unknown } }[] : []) {
-    if (item?.action?.agent_session !== undefined) problems.push(`Action ${String(item.capability_id)} cannot declare agent_session: only the platform does`);
+  // The conversations with tools of their own are the platform's; a plugin's action is offered in every one of the Assistant's or in none. What is called
+  // inside an action for the person alone is left out of the work records as well, which is not for a plugin to ask.
+  for (const item of Array.isArray(parsed.actions) ? parsed.actions as { capability_id?: unknown; action?: { agent_session?: unknown; person_only?: unknown } }[] : []) {
+    for (const field of ["agent_session", "person_only"] as const) if (item?.action?.[field] !== undefined) problems.push(`Action ${String(item.capability_id)} cannot declare ${field}: only the platform does`);
   }
   const declaredPermissions = new Set(parsed.permissions.map(p => p.permission));
   for (const action of Array.isArray(parsed.actions) ? parsed.actions : []) {
@@ -443,6 +444,10 @@ function isWebOrigin(value: unknown): boolean {
 function record(value: unknown, label: string): Record<string, unknown> {
   if (!isRecord(value)) invalid(`${label} must be an object`);
   return value as Record<string, unknown>;
+}
+
+function text(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
 }
 
 function strings(value: unknown, label: string): void {

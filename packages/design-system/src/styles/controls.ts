@@ -21,8 +21,9 @@ export const BUTTON_STYLES = /* @__PURE__ */ (() => `
     /* A diagnostic's inline hit area must not reach into a wrapped action. */
     > [data-molis-call-id] { --reach: 0px; min-height: 28px; }
   }
+  /* The SDK's medium size and unsized controls share the same pointer-dependent height. */
+  .mw-btn--md, .mw-btn { --control-h: var(--compact-h); }
   .mw-btn {
-    --control-h: var(--compact-h);
     position: relative;
     display: inline-flex;
     align-items: center;

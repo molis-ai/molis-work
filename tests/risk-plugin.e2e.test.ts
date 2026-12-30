@@ -37,6 +37,29 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
     browser.waitFor(`${hostToast}?.classList.contains('is-visible') && !${hostToast}.classList.contains('is-error') && ${hostToast}.dataset.mwState === 'done' && ${hostToast}.textContent.includes(${JSON.stringify(recordedText)})`, 10_000),
   ]);
   assert.equal(await stage.evaluate("document.querySelector('.rk-toasts, .mw-toast')"), null);
+  // The level preview follows both axes, and cancelling leaves the stored risk alone.
+  await stage.click("[data-rk-act=edit]");
+  await stage.waitFor("document.querySelector('output [data-level=medium]')");
+  await stage.click("[data-rk-act=draft-impact][data-rk-value=high]");
+  await stage.waitFor("document.querySelector('output [data-level=high]')");
+  await stage.click("[data-rk-act=draft-likelihood][data-rk-value=low]");
+  await stage.waitFor("document.querySelector('output [data-level=medium]')");
+  await stage.click("[data-rk-act=cancel-edit]");
+  await stage.waitFor("document.querySelector('.rk-facts [data-level=medium]')");
+  const note = "Carrier confirmed a second delivery.";
+  await stage.click("[data-rk-value=note]");
+  await stage.waitFor("document.activeElement?.name === 'note'");
+  await stage.frameCommand("Input.insertText", { text: note });
+  await stage.click("[data-rk-form=note] [data-rk-act=dismiss]");
+  await stage.waitFor("!document.querySelector('dialog[open]')");
+  await stage.click("[data-rk-value=note]");
+  await stage.waitFor(`document.activeElement?.value === ${JSON.stringify(note)}`);
+  await stage.click("[data-rk-form=note] button[type=submit]");
+  await stage.waitFor(`document.querySelector('.rk-log')?.innerText.includes(${JSON.stringify(note)})`);
+  await stage.click("[data-rk-value=changes]");
+  await stage.waitFor("document.querySelector('[data-rk-value=changes]')?.getAttribute('aria-pressed') === 'true'");
+  assert.equal(await stage.evaluate("document.querySelector('.rk-log').innerText.includes(globalThis.t.text('risk.event.created'))"), true);
+  assert.equal(await stage.evaluate(`document.querySelector('.rk-log').innerText.includes(${JSON.stringify(note)})`), false);
   // The host transports reads as POST. Losing the list response should offer a retry, never another create.
   const pattern = { patterns: [{ urlPattern: "*/api/host/plugin-page-actions*" }] };
   const off = browser.on("Fetch.requestPaused", (event, session) => {
@@ -65,6 +88,7 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
   await open(url + "&openItem=" + encodeURIComponent(item));
   await side.waitFor("document.querySelector('[data-risk-side] .rk-compact')?.checkVisibility()");
   await side.waitFor("document.querySelector('[data-rk-value=review]')?.checkVisibility()");
+  await side.waitFor(`document.querySelector('.rk-log')?.innerText.includes(${JSON.stringify(note)})`);
   assert.deepEqual(await side.evaluate("[...document.querySelectorAll('.rk-shortcuts .mw-btn')].filter(b => b.checkVisibility()).map(b => b.offsetHeight)"), [28, 28, 28, 28]);
   for (const name of ["owner_name", "treatment", "impact"]) {
     await side.click(`[data-rk-act=edit][data-rk-value=${name}]`);
@@ -124,7 +148,8 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
     for (const [riskId, title, status] of [["r-open", "Supplier may slip", "open"], ["r-mitigating", "Key engineer away", "mitigating"],
       ["r-accepted", "Review moves a day", "accepted"], ["r-closed", "Budget approval late", "closed"]]) {
       db.prepare(`INSERT INTO risk_items (risk_id,title,statement,impact,likelihood,treatment,owner_name,status,revision,created_by,created_at,updated_at,closed_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(riskId, title, "What may happen.", "high", "medium", "", null, status, 1, "local-person", at, at, status === "closed" ? at : null);
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(riskId, title, "What may happen.", "high", "medium",
+        status === "accepted" ? "Ask the Supplier" : "", null, status, 1, "local-person", at, at, status === "closed" ? at : null);
     }
   } finally { db.close(); }
   await open();
@@ -145,9 +170,29 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   assert.equal(await browser.evaluate("document.querySelector('[data-tab-kind=item][data-item-id=r-mitigating]').classList.contains('is-active')"), false);
   assert.ok(await stage.evaluate("document.querySelector('[data-risk-id=r-mitigating]').checkVisibility()"));
 
+  // One match by title, one by treatment. Walk the grouped results and return to the same filter and row.
+  await stage.click("[data-rk-search]");
+  await stage.frameCommand("Input.insertText", { text: "Supplier" });
+  await stage.waitFor("document.querySelectorAll('[data-risk-row]').length === 2");
+  await stage.click("[data-risk-id=r-open]");
+  await stage.waitFor("document.querySelector('.rk-two h1')?.textContent === 'Supplier may slip'");
+  await stage.click(".rk-bar nav > [data-rk-act=jump][data-rk-value=r-accepted]");
+  await stage.waitFor("document.querySelector('.rk-two h1')?.textContent === 'Review moves a day'");
+  await stage.click("[data-rk-act=back]");
+  await stage.waitFor("document.activeElement?.dataset.riskId === 'r-accepted'");
+  assert.equal(await stage.evaluate("document.querySelector('[data-rk-search]').value"), "Supplier");
+  await stage.evaluate("(() => { const input = document.querySelector('[data-rk-search]'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await stage.waitFor("document.querySelectorAll('[data-risk-row]').length === 3");
   // The review picker: presets, then a calendar where days gone by cannot be picked and the arrow keys walk the days.
   await stage.click("[data-risk-id=r-mitigating]");
   await stage.waitFor("document.querySelector('[data-rk-section=review] [data-rk-act=pop]')?.checkVisibility()");
+  await stage.click("[data-rk-section=review] [data-rk-act=pop]");
+  await stage.waitFor("document.querySelector('[data-rk-calendar]')?.checkVisibility()");
+  await stage.click("[data-rk-act=preset][data-rk-value='3']");
+  await stage.waitFor("document.querySelector('[data-rk-calendar] button[aria-pressed=true]') && document.querySelector('#rk-review-time')?.value === '09:00'");
+  await stage.click("[data-rk-form=review] [data-rk-act=dismiss]");
+  await stage.waitFor("!document.querySelector('[data-rk-calendar]')");
+  assert.equal(await stage.evaluate("!!document.querySelector('.rk-review')"), false, "picking a preset does not submit");
   await stage.click("[data-rk-section=review] [data-rk-act=pop]");
   await stage.waitFor("document.querySelector('[data-rk-calendar]')?.checkVisibility()");
   assert.equal(await stage.evaluate("document.querySelectorAll('input[type=date], input[type=time], input[type=datetime-local]').length"), 0);

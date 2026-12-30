@@ -1,12 +1,14 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { UI_HOST_CLIENT_CODES, type UiFailureSteps, type UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterPress, codeOf, createFailureToast, createImeGuard, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { escapeHtml as esc, mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RISK_PAGE_SIZE, RISK_PLUGIN_ID } from "../model.js";
-import { blankDraft, changes, clock, customAt, draftOf, linkedKinds, pastDay, readDraft, renderDraftForm, renderOverview,
-  renderRecord, renderReview, reviewAt, reviewCalendar, reviewPick, settleCalendar, statusLabel, stepDay,
-  type ReviewPick, type RiskDraft, type RiskEvent, type RiskHost, type RiskLevel, type RiskLink, type RiskPage,
+import { failureWords, readFailure } from "./failures.js";
+import { placeLinks, searchLinks } from "./links.js";
+import { clock, customAt, onCalendar, onCalendarKey, pickPreset, reviewPick, settleShownCalendar } from "./calendar.js";
+import { activitySection, blankDraft, changes, draftOf, readDraft, renderDraftForm, renderOverview, renderRecord, renderReview, statusLabel,
+  type RiskDraft, type RiskEvent, type RiskHost, type RiskLevel, type RiskLink, type RiskPage,
   type RiskPageState, type RiskRecord, type RiskReview, type RiskRow, type RiskStatus, type RiskStatusSet } from "./views.js";
 
 /**
@@ -19,13 +21,11 @@ declare const RISK_CSS: string;
 
 type RecordAnswer = { risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] };
 type ReviewAnswer = { state: "ok" | "unavailable"; review: RiskReview | null };
-type Candidate = { kind: string; id: string; label: string; plugin_title: string; snippet: string };
-
 const RISK_CAPABILITIES = new Set([
   "risk.list", "risk.get", "risk.create", "risk.update", "risk.status.set", "risk.status.restore", "risk.links.add", "risk.links.remove",
   "risk.notes.add", "risk.review.get", "risk.review.schedule", "risk.review.enabled", "risk.review.cancel", "risk.links.find",
 ]);
-const POP_FOCUS = { link: "#rk-link-query", linked: "#rk-linked-query", review: "#rk-review-focus" } as const;
+const POP_FOCUS = { note: "[name=note]", link: "#rk-link-query", linked: "#rk-linked-query", review: "[data-rk-form=review] [data-rk-act=preset][aria-pressed=true]" } as const;
 /** Refused for who may do it: an action's forbidden kind (packages/contracts/src/platform/action-errors.ts) answers 403 with an
  * `actions.` code. A 403 of the Host's own or a session that is not signed in or not this Home's is not about this person and this risk. */
 const SESSION_REFUSALS = new Set(["actions.unauthenticated", "actions.home_mismatch"]);
@@ -34,14 +34,12 @@ const isPermission = (error: unknown) => {
   const status = statusOf(error), code = codeOf(error);
   return status === 403 && typeof code === "string" && code.startsWith("actions.") && !SESSION_REFUSALS.has(code);
 };
-const failureWords = (page: RiskPage, error: unknown, fallback: string) => {
-  const status = statusOf(error), code = codeOf(error);
-  return page.host.readRefusal(status ?? 0, code) || (status === 0 ? globalThis.t.text("risk.error.no-answer") : fallback);
-};
 const subjectOf = (value: string) => { const [kind = "", id = ""] = value.split("\n"); return { kind, id }; };
 
 function initialState(): RiskPageState {
-  return { view: "overview", filter: { status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }, rows: [], anyClosed: false, owners: [], next: null, overviewError: null,
+  return { view: "overview", scroll: 0, searchOpen: false, showClosed: false, log: "progress", linkQuery: "",
+    filter: { keyword: "", status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" },
+    rows: [], anyClosed: false, owners: [], next: null, overviewError: null,
     loading: true, record: null, recordError: null, review: null, reviewError: null, recordId: "", editing: false, pop: "", reviewPick: null, busy: false,
     overviewEpoch: 0, recordEpoch: 0, noteDraft: "" };
 }
@@ -73,7 +71,7 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
   const ask = (whole: boolean, refresh = false) => { due.page ||= whole; due.all ||= !refresh; settled(drawDue); };
   const page: RiskPage = {
     host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null, form: null, formKey: "", levels: new Map(),
-    draft: blankDraft(), linkSlots: null, drawn: "", searchTimer: undefined, searchSeq: 0,
+    draft: blankDraft(), linkSlots: null, drawn: "", searchTimer: undefined, searchSeq: 0, listTimer: undefined,
     settled, render: refresh => ask(true, refresh), renderReview: refresh => ask(false, refresh),
     async call<O>(capability: string, input: unknown): Promise<O> {
       if (!RISK_CAPABILITIES.has(capability)) throw new Error(`unknown action ${capability}`);
@@ -110,21 +108,6 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
 
 // --- Rendering & focus --------------------------------------------------------------------------------------------------------
 
-function settleShownCalendar(page: RiskPage): void {
-  const calendar = page.body.querySelector<HTMLElement>("[data-rk-calendar]");
-  if (calendar && page.state.reviewPick) settleCalendar(calendar, page.state.reviewPick);
-}
-
-function focusCalendarDay(calendar: ParentNode, target: HTMLButtonElement): void {
-  for (const day of calendar.querySelectorAll<HTMLButtonElement>(".mw-calendar__day")) day.tabIndex = day === target ? 0 : -1;
-  target.focus();
-}
-
-// invokeAction uses POST even for queries. Only a lost read can be repeated without checking for a write.
-function readFailure(error: unknown): unknown {
-  return statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown ? { recovery: "retry" } : error;
-}
-
 function showReadFailure(page: RiskPage): void {
   const alert = page.body.querySelector<HTMLElement>("[data-rk-failure]");
   if (!alert) return;
@@ -141,17 +124,6 @@ function showReadFailure(page: RiskPage): void {
     else if (part === "record") await openRecord(page, state.recordId);
     else { state.reviewError = null; page.renderReview(); await loadReview(page); }
   }) });
-}
-
-/** Each linked object is drawn by the shell as its owner presents it (or says it is gone); the page holds only kind and id. */
-function placeLinks(page: RiskPage): void {
-  if (!page.scope.alive) return;
-  const slots = [...page.body.querySelectorAll<HTMLElement>("[data-rk-link-slot]")];
-  if (!slots.length) return;
-  const held = slots.map(element => page.host.view.surfaceSlot(element, {
-    slot_id: "risk.links", subjects: [{ kind: element.dataset.kind ?? "", id: element.dataset.id ?? "" }],
-  }));
-  page.linkSlots = { dispose: () => { for (const slot of held) slot.dispose(); } };
 }
 
 const markupOf = (page: RiskPage): string => page.state.view === "overview" ? renderOverview(page) : page.state.view === "new" ? renderDraftForm(page, "new")
@@ -174,9 +146,17 @@ function draw(page: RiskPage, refresh = false): void {
   showReadFailure(page);
   placeLinks(page);
   settleShownCalendar(page);
-  const popFocus = state.pop && state.pop !== "status" ? POP_FOCUS[state.pop] : null;
-  if (popFocus) body.querySelector<HTMLInputElement>(popFocus)?.focus();
-  else if (focused) body.querySelector<HTMLElement>(`[data-rk-focus="${CSS.escape(focused)}"]`)?.focus();
+  const popFocus = state.pop ? body.querySelector<HTMLElement>(POP_FOCUS[state.pop]) : null;
+  if (popFocus) {
+    popFocus.closest("dialog")?.showModal();
+    if (state.linkQuery && (state.pop === "link" || state.pop === "linked")) searchLinks(page, state.linkQuery, state.pop === "linked");
+  }
+  if (active?.hasAttribute("data-rk-search")) {
+    const input = body.querySelector<HTMLInputElement>("[data-rk-search]");
+    input?.focus({ preventScroll: true });
+    if (activeField?.start != null && activeField.end !== null) input?.setSelectionRange(activeField.start, activeField.end);
+  } else if (popFocus && !activeField?.form) popFocus.focus({ preventScroll: true });
+  else if (focused) body.querySelector<HTMLElement>(`[data-rk-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   else if (activeField?.form && activeField.name) {
     const restored = body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
       `form[data-rk-form="${CSS.escape(activeField.form)}"] [name="${CSS.escape(activeField.name)}"]`);
@@ -204,21 +184,23 @@ function updateReviewSection(page: RiskPage, refresh = false): void {
 
 // --- Reads --------------------------------------------------------------------------------------------------------------------
 
-async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal): Promise<void> {
+async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal, restore = false): Promise<void> {
   const { state } = page, epoch = ++state.overviewEpoch;
   const current = () => !refresh?.aborted && page.scope.alive && state.overviewEpoch === epoch && state.view === "overview";
-  const { status, impact, owner_name, linked, linkedSubject } = state.filter;
+  const { status, impact, owner_name, linked, linkedSubject, keyword } = state.filter;
+  clearTimeout(page.listTimer);
+  page.listTimer = undefined;
   state.loading = !more && !refresh;
   if (state.loading) page.render();
   try {
     const answer = await page.call<Page<RiskRow> & { owners: string[] }>("risk.list", {
-      status, page_size: refresh ? Math.max(RISK_PAGE_SIZE, state.rows.length) : RISK_PAGE_SIZE,
-      ...(impact ? { impact } : {}), ...(owner_name ? { owner_name } : {}),
+      status, page_size: refresh || restore ? Math.max(RISK_PAGE_SIZE, state.rows.length) : RISK_PAGE_SIZE,
+      ...(keyword.trim() ? { keyword: keyword.trim() } : {}), ...(impact ? { impact } : {}), ...(owner_name ? { owner_name } : {}),
       ...(linkedSubject ? { linked: linkedSubject } : linked ? { unlinked: linked === "none" } : {}),
       ...(more && state.next ? { cursor: state.next } : {}) });
     if (!current()) return;
     // No open risk under the default view is not no risk: a project whose risks are all closed still reaches them (RISK-04).
-    const anyClosed = !more && !answer.items.length && status === "open" && !impact && !owner_name && !linked && !linkedSubject
+    const anyClosed = !more && !answer.items.length && status === "open" && !keyword && !impact && !owner_name && !linked && !linkedSubject
       ? (await page.call<Page<RiskRow>>("risk.list", { status: "closed", page_size: 1 })).items.length > 0 : false;
     if (!current()) return;
     if (more) {
@@ -234,25 +216,35 @@ async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal)
   } finally {
     if (state.overviewEpoch === epoch) state.loading = false;
   }
-  if (current()) page.render(Boolean(refresh));
+  if (!current()) return;
+  page.render(Boolean(refresh));
+  if (restore) page.settled(() => {
+    if (!current()) return;
+    page.body.scrollTop = state.scroll;
+    const row = state.recordId ? page.body.querySelector<HTMLElement>(`[data-rk-open="${CSS.escape(state.recordId)}"]`) : null;
+    row?.focus({ preventScroll: true });
+    row?.scrollIntoView({ block: "nearest" });
+  });
 }
 
 async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal } = {}): Promise<void> {
   const { state } = page;
   leaveForm(page);
-  const same = state.record?.risk.risk_id === riskId;
-  if (!same) leaveNote(page);
+  if (state.view === "overview") state.scroll = page.body.scrollTop;
+  const same = state.view === "record" && state.record?.risk.risk_id === riskId;
+  if (!same) { page.body.scrollTop = 0; leaveNote(page); }
   state.overviewEpoch += 1;
   const epoch = ++state.recordEpoch;
   const current = () => !options.refresh?.aborted && page.scope.alive && state.recordEpoch === epoch && state.view === "record"
     && (!options.refresh || (!state.editing && !state.pop && !state.busy));
   Object.assign(state, { view: "record", recordError: null, editing: false, pop: "",
-    ...(same ? {} : { record: null, review: null, reviewError: null, noteDraft: "" }), recordId: riskId });
+    ...(same ? {} : { record: null, review: null, reviewError: null, noteDraft: "", log: "progress" }), recordId: riskId });
   page.render(Boolean(options.refresh));
   try {
     const answer = await page.call<RecordAnswer>("risk.get", { risk_id: riskId });
     if (!current()) return;
     state.record = answer;
+    if (!page.side) page.host.recordSelected?.(riskId, answer.risk.title);
   } catch (error) {
     if (!current()) return;
     const status = statusOf(error);
@@ -326,10 +318,16 @@ async function reread(page: RiskPage, message?: string, undo?: () => void): Prom
   const epoch = ++page.state.recordEpoch;
   const answer = await page.call<RecordAnswer>("risk.get", { risk_id: riskId });
   if (!page.scope.alive || page.state.recordEpoch !== epoch || page.state.view !== "record") return;
+  const closed = page.state.record?.risk.status === "closed";
   page.state.record = answer;
+  if (!page.side) page.host.recordSelected?.(riskId, answer.risk.title);
   page.state.pop = "";
+  if (answer.risk.status === "closed") leaveNote(page);
   if (message) page.toast(message, false, undo);
   page.render();
+  if (closed && answer.risk.status !== "closed") keepNote(page, riskId, () => page.state.recordEpoch === epoch, false);
+  // This write superseded the initial record read, which may still have been waiting for its review.
+  if (!page.state.review && !page.state.reviewError) await loadReview(page);
 }
 
 function checkedDraft(page: RiskPage, form: HTMLFormElement): RiskDraft | null {
@@ -406,21 +404,17 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
   await loadReview(page);
 }
 
-async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLElement | null): Promise<void> {
-  const risk = page.state.record?.risk;
-  if (!risk) return;
-  const days = (submitter as HTMLButtonElement | null)?.value ?? "custom";
-  let at: string | null;
-  if (days === "custom") {
-    const typed = form.elements.namedItem("time") as HTMLInputElement | null, time = clock(typed?.value ?? "");
-    if (!page.state.reviewPick?.day) { page.toast(globalThis.t.text("risk.review.pick-day"), true); return; }
-    if (!time) { page.toast(globalThis.t.text("risk.review.time-invalid"), true); typed?.focus(); return; }
-    at = customAt(page.state.reviewPick.day, time);
-    // Today at a time already gone by: said here, as Schedule would refuse it.
-    if (at && Date.parse(at) <= Date.now()) { page.toast(globalThis.t.text("risk.review.time-past"), true); typed?.focus(); return; }
-  } else at = reviewAt(Number(days));
+async function schedule(page: RiskPage, form: HTMLFormElement): Promise<void> {
+  const { record, reviewPick: pick } = page.state;
+  if (!record || !pick) return;
+  const risk = record.risk;
+  const typed = form.elements.namedItem("time") as HTMLInputElement | null, time = clock(typed?.value ?? "");
+  if (!pick.day) { page.toast(globalThis.t.text("risk.review.pick-day"), true); return; }
+  if (!time) { page.toast(globalThis.t.text("risk.review.time-invalid"), true); typed?.focus(); return; }
+  const at = customAt(pick.day, time);
+  if (at && Date.parse(at) <= Date.now()) { page.toast(globalThis.t.text("risk.review.time-past"), true); typed?.focus(); return; }
   if (!at) { page.toast(globalThis.t.text("risk.review.pick-time"), true); return; }
-  const focus = ((form.elements.namedItem("focus") as HTMLInputElement | null)?.value ?? "").trim();
+  const focus = pick.focus.trim();
   const answer = await writeOnRecord<{ review: RiskReview }>(page, "risk.review.schedule", { risk_id: risk.risk_id, at, ...(focus ? { focus } : {}) });
   if (!answer) return;
   page.state.review = { state: "ok", review: answer.review };
@@ -436,50 +430,6 @@ async function reviewCommand(page: RiskPage, capability: "risk.review.enabled" |
   if (!risk || !await writeOnRecord<{ review?: RiskReview; cancelled?: boolean }>(page, capability, { risk_id: risk.risk_id, ...input })) return;
   if (capability === "risk.review.cancel") page.toast(globalThis.t.text("risk.review.cancelled"));
   await loadReview(page, "record");
-}
-
-function searchLinks(page: RiskPage, search: string, filter = false): void {
-  clearTimeout(page.searchTimer);
-  page.searchTimer = undefined;
-  const seq = ++page.searchSeq;
-  const list = page.body.querySelector<HTMLElement>(filter ? '[data-rk-found="linked"]' : "[data-rk-found]");
-  if (!list) return;
-  const query = search.trim();
-  list.replaceChildren();
-  if (!query) return;
-  const kinds = filter ? linkedKinds(page) : undefined;
-  if (kinds && !kinds.length) { list.textContent = globalThis.t.text("risk.filter.no-kind"); return; }
-  const current = () => page.scope.alive && seq === page.searchSeq && list.isConnected;
-  const read = async (cursor: string | null, button?: HTMLButtonElement): Promise<void> => {
-    if (!current()) return;
-    if (button) button.disabled = true;
-    try {
-      const result = await page.call<Page<Candidate>>("risk.links.find", { query, kinds, cursor, page_size: 8 });
-      if (!current()) return;
-      button?.parentElement?.remove();
-      const linked = page.state.record?.links;
-      for (const item of result.items) {
-        if (!filter && item.kind === "risk" && item.id === page.state.record?.risk.risk_id) continue;
-        const disabled = !filter && linked?.some(link => link.subject.kind === item.kind && link.subject.id === item.id);
-        // One already linked stays in the list, stepped back and not chosen again.
-        list.insertAdjacentHTML("beforeend", `<li class="rk-found__item" role="button" tabindex="0" data-rk-act="${filter ? "set-linked" : "link"}"
-          data-rk-value="${esc(item.kind + "\n" + item.id)}" data-rk-label="${esc(item.label)}"${disabled ? ' aria-disabled="true" data-dimmed' : ""}><span><strong>${esc(item.label)}</strong><small>${esc(filter ? item.plugin_title : item.snippet || item.plugin_title)}</small></span></li>`);
-      }
-      if (result.next_cursor !== null) {
-        const row = document.createElement("li"), more = document.createElement("button");
-        more.type = "button"; more.className = "mw-btn mw-btn--ghost"; more.textContent = globalThis.t.text("risk.overview.more");
-        more.addEventListener("click", () => page.run(() => read(result.next_cursor, more)), { signal: page.scope.signal });
-        row.append(more); list.append(row);
-      } else if (!list.childElementCount) list.textContent = globalThis.t.text(filter ? "risk.filter.no-object" : "risk.record.nothing-found");
-    } catch (error) {
-      if (!current() || isAbort(error)) return;
-      if (button) { button.disabled = false; page.failure(error); }
-      else molisWorkRequest.show(list, readFailure(error), failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
-        if (current()) { list.replaceChildren(); page.run(() => read(cursor)); }
-      } });
-    }
-  };
-  page.searchTimer = setTimeout(() => { page.searchTimer = undefined; page.run(() => read(null)); }, 200);
 }
 
 /**
@@ -504,6 +454,7 @@ function openForm(page: RiskPage, kind: "edit" | "new", key: string, field = "ti
   // The two choices are pressed, not typed: the drafts keep words only.
   page.draft = { ...page.draft, ...page.levels.get(key) };
   page.formKey = key;
+  page.body.scrollTop = 0;
   page.render();
   const form = page.form = formDraft(page.drafts, key, page.body, { form: `form[data-rk-form="${kind}"]` });
   const target = field === "impact" ? "[data-rk-act=draft-impact][aria-pressed=true]" : `[name="${CSS.escape(field)}"]`;
@@ -538,23 +489,59 @@ function closeEdit(page: RiskPage): void {
 
 // --- Actions & events ---------------------------------------------------------------------------------------------------------
 
+function dismiss(page: RiskPage): void {
+  const { state, body } = page, was = state.pop;
+  if (state.busy || !was) return;
+  state.pop = "";
+  state.reviewPick = null;
+  page.render();
+  const trigger = was === "linked" ? "#rk-filter-links-button, #rk-filter-all-button"
+    : was === "review" ? "#rk-review-button, [data-rk-value=review]" : `[data-rk-act=pop][data-rk-value="${was}"]`;
+  [...body.querySelectorAll<HTMLElement>(trigger)].find(target => target.getClientRects().length)?.focus({ preventScroll: true });
+}
+
 async function onAct(page: RiskPage, action: string, value: string, element: HTMLElement): Promise<void> {
   const { state } = page, risk = state.record?.risk;
   switch (action) {
     case "back":
-      leaveRecord(page); state.view = "overview"; state.pop = "";
-      await loadOverview(page);
+      leaveRecord(page); state.view = "overview"; state.pop = ""; state.record = null;
+      await loadOverview(page, false, undefined, true);
       return;
+    case "jump":
+      if (value && risk && value !== risk.risk_id) await openRecord(page, value);
+      return;
+    case "log": {
+      const log = element.closest("[data-rk-section=log]");
+      if (log && state.record && state.log !== value) {
+        state.log = value === "changes" ? "changes" : "progress";
+        log.outerHTML = activitySection(page, state.record.events);
+        page.body.querySelector<HTMLElement>("[data-rk-act=log][aria-pressed=true]")?.focus({ preventScroll: true });
+        page.drawn = "";
+      }
+      return;
+    }
     case "new":
-      state.overviewEpoch += 1; leaveRecord(page); page.draft = blankDraft(); state.view = "new"; openForm(page, "new", "new");
+      state.overviewEpoch += 1; state.scroll = page.body.scrollTop; leaveRecord(page); page.draft = blankDraft(); state.view = "new"; openForm(page, "new", "new");
       return;
     case "cancel-new": await forget(page); await onAct(page, "back", "", element); return;
-    case "more": await loadOverview(page, true); return;
-    case "clear-filter": Object.assign(state.filter, { impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }); await loadOverview(page); return;
+    // During search debounce the visible cursor still belongs to the previous query.
+    case "more": await loadOverview(page, page.listTimer === undefined); return;
+    case "search":
+      state.searchOpen = !state.searchOpen;
+      if (!state.searchOpen && state.filter.keyword) { state.filter.keyword = ""; await loadOverview(page); }
+      else page.render();
+      if (state.searchOpen) page.body.querySelector<HTMLElement>("[data-rk-search]")?.focus();
+      return;
+    case "clear-filter":
+      Object.assign(state.filter, { keyword: "", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" });
+      await loadOverview(page); return;
     case "filter-status": state.filter.status = value as typeof state.filter.status; await loadOverview(page); return;
-    case "pick-linked": state.pop = state.pop === "linked" ? "" : "linked"; page.render(); return;
-    case "clear-linked": state.filter.linkedSubject = null; state.filter.linkedLabel = ""; state.pop = ""; await loadOverview(page); return;
-    case "set-linked": state.filter.linkedSubject = subjectOf(value); state.filter.linkedLabel = element.dataset.rkLabel ?? ""; state.filter.linked = "";
+    case "impact": state.filter.impact = value as RiskLevel | ""; await loadOverview(page); return;
+    case "owner": state.filter.owner_name = value; await loadOverview(page); return;
+    case "links": case "set-linked":
+      state.filter.linkedSubject = action === "set-linked" ? subjectOf(value) : null;
+      state.filter.linkedLabel = element.dataset.rkLabel ?? "";
+      state.filter.linked = value === "some" || value === "none" ? value : "";
       state.pop = ""; await loadOverview(page); return;
     case "draft-impact": case "draft-likelihood": {
       const form = element.closest("form");
@@ -566,12 +553,13 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     case "edit": if (risk) { page.draft = draftOf(risk); state.editing = true; openForm(page, "edit", `edit:${risk.risk_id}`, value || "title"); } return;
     case "cancel-edit": void forget(page); closeEdit(page); return;
     case "pop":
-      state.pop = state.pop === value ? "" : value as typeof state.pop;
+      state.pop = value as typeof state.pop;
+      state.linkQuery = "";
       state.reviewPick = state.pop === "review" ? reviewPick(state.review?.state === "ok" ? state.review.review : null) : null;
       page.render();
-      // A popover opened near the foot of the page is scrolled into view rather than left under its edge.
-      if (state.pop) page.body.querySelector(".rk-anchor .rk-pop")?.scrollIntoView({ block: "nearest" });
       return;
+    case "dismiss": dismiss(page); return;
+    case "preset": pickPreset(page, Number(value)); return;
     case "set-status": state.pop = ""; await setStatus(page, value as RiskStatus); return;
     case "unlink": if (risk && await writeOnRecord(page, "risk.links.remove", { risk_id: risk.risk_id, subject: subjectOf(value) })) await reread(page); return;
     case "link": if (risk && element.getAttribute("aria-disabled") !== "true" && await writeOnRecord(page, "risk.links.add", { risk_id: risk.risk_id, subject: subjectOf(value) })) await reread(page, globalThis.t.text("risk.record.linked")); return;
@@ -596,70 +584,21 @@ function onSubmit(page: RiskPage, event: SubmitEvent): void {
   const risk = page.state.record?.risk;
   if (kind === "new") page.run(() => create(page, form));
   else if (kind === "edit") page.run(() => saveEdit(page, form));
-  else if (kind === "review") page.run(() => schedule(page, form, event.submitter));
+  else if (kind === "review") page.run(() => schedule(page, form));
   else if (kind === "link-search" || kind === "linked-search") searchLinks(page, (form.elements.namedItem("query") as HTMLInputElement).value, kind === "linked-search");
   else if (kind === "note" && risk) {
     const note = (form.elements.namedItem("note") as HTMLInputElement).value.trim();
-    if (!note) return;
+    if (!note) { page.toast(globalThis.t.text("risk.error.note-empty"), true); return; }
     const epoch = page.state.recordEpoch, draft = page.note;
     page.run(async () => {
       const answer = await write(page, "risk.notes.add", { risk_id: risk.risk_id, text: note });
       // The note was added to this risk: its draft goes even if the page has moved on, or it would come back as unwritten.
       if (answer) void draft?.clear();
       if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
-      if (answer) { page.state.noteDraft = ""; await reread(page); }
+      if (answer) { page.state.noteDraft = ""; page.state.log = "progress"; page.state.pop = ""; await reread(page, globalThis.t.text("risk.record.added")); }
       else page.render();
     });
   }
-}
-
-/** The review picker's calendar is redrawn in place, so what is typed in the rest of the popover stays as it is. */
-function repaintCalendar(page: RiskPage, pick: ReviewPick, focus?: string): void {
-  const calendar = page.body.querySelector<HTMLElement>("[data-rk-calendar]");
-  if (!calendar) return;
-  calendar.outerHTML = reviewCalendar(pick);
-  const next = page.body.querySelector<HTMLElement>("[data-rk-calendar]");
-  if (!next) return;
-  settleCalendar(next, pick);
-  const day = focus ? next.querySelector<HTMLButtonElement>(`td[data-date="${CSS.escape(focus)}"] .mw-calendar__day`) : null;
-  if (day) focusCalendarDay(next, day);
-}
-
-/** A click in the calendar: a month back or forward, or a day picked (a day of the next or last month shows that month). */
-function onCalendar(page: RiskPage, target: Element): void {
-  const pick = page.state.reviewPick;
-  if (!pick) return;
-  const step = target.closest<HTMLElement>("[data-calendar-step]");
-  if (step) {
-    const to = new Date(pick.year, pick.month + Number(step.dataset.calendarStep), 1);
-    Object.assign(pick, { year: to.getFullYear(), month: to.getMonth() });
-    repaintCalendar(page, pick);
-    page.body.querySelector<HTMLElement>(`[data-rk-calendar] [data-calendar-step="${step.dataset.calendarStep === "1" ? "1" : "-1"}"]`)?.focus();
-    return;
-  }
-  const button = target.closest<HTMLButtonElement>(".mw-calendar__day"), day = button?.closest<HTMLElement>("td[data-date]")?.dataset.date;
-  if (!button || button.disabled || !day) return;
-  Object.assign(pick, stepDay(day, 0));
-  repaintCalendar(page, pick, day);
-}
-
-/**
- * Arrow keys walk the days (a week up or down), into the month before or after as they need to; the day reached takes the Tab stop.
- * A day gone by is not walked onto. With a modifier held the key is not the calendar's.
- */
-function onCalendarKey(page: RiskPage, key: KeyboardEvent): boolean {
-  const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
-  const pick = page.state.reviewPick, from = (key.target as Element).closest<HTMLElement>("[data-rk-calendar] td[data-date]")?.dataset.date;
-  if (!pick || !from || !(key.key in steps) || key.altKey || key.ctrlKey || key.metaKey || key.shiftKey) return false;
-  key.preventDefault();
-  const to = stepDay(from, steps[key.key]!);
-  if (pastDay(to.day)) return true;
-  const calendar = page.body.querySelector<HTMLElement>("[data-rk-calendar]");
-  const shown = calendar?.querySelector<HTMLButtonElement>(`td[data-date="${CSS.escape(to.day)}"]:not(.mw-calendar__outside) .mw-calendar__day`);
-  if (calendar && shown) { focusCalendarDay(calendar, shown); return true; }
-  Object.assign(pick, { year: to.year, month: to.month });
-  repaintCalendar(page, pick, to.day);
-  return true;
 }
 
 function hasUnsavedEdit(page: RiskPage): boolean {
@@ -676,6 +615,10 @@ function hasUnsavedEdit(page: RiskPage): boolean {
     return Object.keys(changes(state.record.risk, page.draft)).length > 0;
   }
   if (state.view === "record") {
+    if (state.pop === "review" && state.reviewPick) {
+      const before = reviewPick(state.review?.state === "ok" ? state.review.review : null);
+      if (before.day !== state.reviewPick.day || before.time !== state.reviewPick.time || before.focus !== state.reviewPick.focus) return true;
+    }
     const note = page.body.querySelector<HTMLInputElement | HTMLTextAreaElement>('form[data-rk-form="note"] [name="note"]');
     if ((note?.value ?? state.noteDraft).trim()) return true;
   }
@@ -698,17 +641,37 @@ function bindEvents(page: RiskPage): void {
       return;
     }
     const row = target.closest<HTMLElement>("[data-rk-open]");
-    if (row) { page.run(() => openRecord(page, row.dataset.rkOpen ?? "")); return; }
-    // A click outside an open popover closes it.
-    if (page.state.pop && !target.closest(".rk-anchor")) { page.state.pop = ""; page.render(); }
+    if (row && !page.state.busy) page.run(() => openRecord(page, row.dataset.rkOpen ?? ""));
   });
+  scope.listen(body, "cancel", event => {
+    if (page.state.pop) { event.preventDefault(); dismiss(page); }
+  }, true);
+  scope.listen(body, "toggle", event => {
+    const details = event.target as HTMLDetailsElement;
+    if (details.matches(".rk-closed") && details.isConnected) page.state.showClosed = details.open;
+  }, true);
+  const find = (input: HTMLInputElement) => {
+    const { state } = page;
+    state.filter.keyword = input.value;
+    state.overviewEpoch += 1;
+    clearTimeout(page.listTimer);
+    page.listTimer = setTimeout(() => {
+      page.listTimer = undefined;
+      if (scope.alive && state.view === "overview") page.run(() => loadOverview(page));
+    }, 180);
+  };
   const ime = createImeGuard();
   ime.bind(body, scope.signal);
   scope.listen(body, "keydown", event => {
     const key = event as KeyboardEvent, target = key.target as HTMLElement;
+    if (ime.isActive(key) || onCalendarKey(page, key)) return;
     if ((key.key === "Enter" || key.key === " ") && target.matches("[data-rk-open], li[data-rk-act]")) { key.preventDefault(); target.click(); return; }
-    if (onCalendarKey(page, key) || ime.isActive(key)) return;
-    // Enter in the picker's fields submits the picked day and time: the form's default button is its first preset, which it is not.
+    if (target.hasAttribute("data-rk-search") && key.key === "Enter") {
+      key.preventDefault(); page.run(() => loadOverview(page)); return;
+    }
+    if ((key.metaKey || key.ctrlKey) && key.key === "Enter" && target instanceof HTMLTextAreaElement) {
+      key.preventDefault(); target.form?.requestSubmit(); return;
+    }
     if (key.key === "Enter" && target.matches("[data-rk-form=review] input")) {
       key.preventDefault();
       const form = target.closest<HTMLFormElement>("form");
@@ -716,35 +679,34 @@ function bindEvents(page: RiskPage): void {
       return;
     }
     if (key.key === "Escape" && page.state.pop) {
-      // The popover closes and the focus goes back to what opened it.
-      key.preventDefault();
-      const was = page.state.pop;
-      Object.assign(page.state, { pop: "", reviewPick: null });
-      page.render();
-      page.body.querySelector<HTMLElement>(was === "linked" ? "[data-rk-act=pick-linked]" : `[data-rk-act=pop][data-rk-value="${was}"]`)?.focus();
-    } else if (key.key === "Escape" && page.state.editing) { key.preventDefault(); closeEdit(page); }
-  });
-  scope.listen(body, "change", event => {
-    const select = (event.target as HTMLElement).closest<HTMLSelectElement>("select[data-rk-filter]");
-    if (!select) return;
-    const filter = page.state.filter;
-    if (select.dataset.rkFilter === "impact") filter.impact = select.value as RiskLevel | "";
-    else if (select.dataset.rkFilter === "owner_name") filter.owner_name = select.value;
-    else if (select.dataset.rkFilter === "linked") {
-      filter.linked = select.value === "some" || select.value === "none" ? select.value : "";
-      filter.linkedSubject = null;
-      filter.linkedLabel = "";
+      key.preventDefault(); dismiss(page);
+    } else if (key.key === "Escape" && !page.state.busy) {
+      if (page.state.editing) { key.preventDefault(); closeEdit(page); }
+      else if (page.state.view === "new") { key.preventDefault(); page.run(() => onAct(page, "back", "", target)); }
     }
-    page.run(() => loadOverview(page));
+  });
+  scope.listen(body, "compositionstart", event => {
+    if ((event.target as Element).hasAttribute("data-rk-search")) {
+      page.state.overviewEpoch += 1;
+      clearTimeout(page.listTimer);
+    }
+  });
+  scope.listen(body, "compositionend", event => {
+    const input = event.target;
+    if (input instanceof HTMLInputElement && input.hasAttribute("data-rk-search")) find(input);
   });
   scope.listen(body, "input", event => {
     const target = event.target;
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
     const kind = target.form?.dataset.rkForm;
-    if (kind === "link-search" || kind === "linked-search") searchLinks(page, target.value, kind === "linked-search");
-    else if ((kind === "new" || kind === "edit") && target.form) readDraft(page, target.form);
+    if (target.dataset.rkSearch !== undefined) {
+      if (!(event as InputEvent).isComposing) find(target as HTMLInputElement);
+    } else if (kind === "link-search" || kind === "linked-search") {
+      page.state.linkQuery = target.value;
+      searchLinks(page, target.value, kind === "linked-search");
+    } else if ((kind === "new" || kind === "edit") && target.form) readDraft(page, target.form);
     else if (kind === "note" && target.name === "note") page.state.noteDraft = target.value;
-    else if (kind === "review" && target.name === "time" && page.state.reviewPick) page.state.reviewPick.time = target.value;
+    else if (kind === "review" && page.state.reviewPick && (target.name === "time" || target.name === "focus")) page.state.reviewPick[target.name] = target.value;
   });
   scope.listen(body, "submit", event => onSubmit(page, event as SubmitEvent));
   scope.listen(root, "molis-work:select-item", event => {
@@ -784,13 +746,13 @@ export function mountRisk(host: RiskHost): void {
     leaveNote(page);
     leaveForm(page);
     clearTimeout(page.searchTimer);
-    page.searchTimer = undefined;
+    clearTimeout(page.listTimer);
   });
   if (page.side) { page.state.view = "idle"; page.render(); }
   else page.run(() => loadOverview(page));
   if (host.onRefresh) page.scope.own(host.onRefresh(async ({ target, signal }) => {
     const { state } = page;
-    if (state.view === "overview") await loadOverview(page, false, signal);
+    if (state.view === "overview" && !state.pop && !page.listTimer && !state.loading) await loadOverview(page, false, signal);
     else if (state.view === "record" && !state.editing && !state.pop && !state.busy && state.recordId
       && (!target?.subjects?.length || target.subjects.some(subject => subject.kind === "risk" && subject.id === state.recordId))) {
       await openRecord(page, state.recordId, { refresh: signal });

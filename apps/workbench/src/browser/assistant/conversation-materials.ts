@@ -1,4 +1,3 @@
-import { actionSubjectKey as keyOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AssistantMaterial, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { madeVerb } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
@@ -8,7 +7,7 @@ import type { createConversation } from "./conversation.js";
 import type { createSideKit } from "./side-kit.js";
 import type { createTurnActs } from "./turn-acts.js";
 import { el } from "./stage.js";
-import type { ReadText, Round, Session } from "./types.js";
+import type { ReadText, Round, Session, Subject } from "./types.js";
 
 interface Options {
   island: HTMLElement; thread: HTMLElement; session: Session; readText: ReadText; when(iso: string): string;
@@ -20,6 +19,8 @@ interface Options {
   loadMore(): Promise<void>;
 }
 type Entry = { row: MwMaterialRow; press?: (trigger: HTMLElement) => void };
+
+const keyOf = ({ kind, id }: Subject) => JSON.stringify([kind, id]);
 
 /**
  * 「资料」: everything this conversation has to do with, by how it is related to it. What was made and what was given each say their turn; one that no

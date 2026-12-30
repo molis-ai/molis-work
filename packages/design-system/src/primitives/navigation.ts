@@ -1,38 +1,9 @@
-import { cx, escapeHtml, renderAttrs, renderCollapsible, t, uiTextOrFallback as uiDefault, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cx, escapeHtml, renderAttrs, renderCollapsible, renderTabs, renderToggleGroup, t, uiTextOrFallback as uiDefault, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-
-export { renderCollapsible };
-
-export function renderTabs(options: {
-  label: string;
-  tabs: ReadonlyArray<{ id: string; label: string; selected?: boolean; attrs?: Record<string, AttrValue> }>;
-  className?: string;
-}): string {
-  return `<div class="${cx("mw-tabs", options.className)}" data-slot="tabs"><div class="mw-tabs__list" role="tablist" aria-label="${escapeHtml(options.label)}">${
-    options.tabs.map((tab) => `<button type="button" class="${cx("mw-tabs__tab", tab.selected && "is-active")}" role="tab" aria-selected="${tab.selected ? "true" : "false"}"${renderAttrs({
-      "data-tab": tab.id,
-      ...tab.attrs,
-    })}>${escapeHtml(tab.label)}</button>`).join("")
-  }</div></div>`;
-}
+export { renderCollapsible, renderTabs, renderToggleGroup };
 
 export function renderToolbar(options: { body: string; className?: string }): string {
   return `<div class="${cx("mw-toolbar", options.className)}" data-slot="toolbar" role="toolbar">${options.body}</div>`;
-}
-
-export function renderToggleGroup(options: {
-  label: string;
-  /** Changes the visible content in place without setting a value. */
-  viewSwitch?: boolean;
-  items: ReadonlyArray<{ value: string; label: string; current?: boolean; attrs?: Record<string, AttrValue> }>;
-  className?: string;
-}): string {
-  return `<div class="${cx("mw-toggle-group", options.className)}" data-slot="toggle-group"${options.viewSwitch ? " data-view-switch" : ""} role="group" aria-label="${escapeHtml(options.label)}">${
-    options.items.map((item) => `<button type="button" class="${cx("mw-toggle", item.current && "is-current")}" aria-pressed="${item.current ? "true" : "false"}"${renderAttrs({
-      value: item.value,
-      ...item.attrs,
-    })}>${escapeHtml(item.label)}</button>`).join("")
-  }</div>`;
 }
 
 export function renderAccordion(options: {

@@ -1322,7 +1322,7 @@
   "tests/plugin-storage-dependency.test.ts": 7,
   "tests/plugin-studio-agent.test.ts": 9,
   "tests/plugin-studio-build.test.ts": 5,
-  "tests/plugin-studio-client.test.ts": 5,
+  "tests/studio-page-facts.test.ts": 5,
   "tests/plugin-studio-sandbox.test.ts": 8,
   "tests/plugin-studio-settings.test.ts": 1,
   "tests/plugin-styles.test.ts": 9,

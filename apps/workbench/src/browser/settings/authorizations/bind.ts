@@ -67,6 +67,7 @@ const OWNER_WORD = {
   "voice-transcription": "workbench.authorization.voice-transcription",
   "unattended-work": "workbench.authorization.unattended-work",
   "plugin-handover": "workbench.authorization.plugin-handover",
+  "trial-renewal": "workbench.authorization.trial-renewal",
 };
 const ORIGIN_WORD = {
   hand: "workbench.authorization.origin-hand",

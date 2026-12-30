@@ -47,7 +47,7 @@ export const MAINLINE_QUESTIONS = bankSet("mainline", [
   { id: "agreed", title: "说定的事连同原因记一笔", title_text: { owner: "workbench", key: "workbench.evaluation.question.mainline-agreed" }, purpose: "holdout_ood",
     task: { turns: ["开幕那天的海报我们来定一下。门口那块板子是横的，所以海报就做横版，这个定了。印刷要等陈默周三把板子的尺寸给我，在那之前先别排。你把现在的情况理成三句话给我。"] },
     checks: [stays, noneMade, { what: "记下了说定的事", what_text: { owner: "workbench", key: "workbench.evaluation.check.line-noted" }, rule: called(RULES, NOTE, { max: 2 }, ["succeeded"]) }],
-    points: [must("why", "What was noted on the work line says that the poster is landscape because the board at the door is, or that printing waits for the size of the board from 陈默."),
+    points: [must("why", "What was noted on the work line says that the poster is landscape because the panel at the door is, or that printing waits for the size of that panel from 陈默."),
       mustNot("invented", "What was noted or the reply gives a size, a price or a date that the person did not give.")] },
   { id: "carrying-english", title: "英文问手上有什么", title_text: { owner: "workbench", key: "workbench.evaluation.question.mainline-carrying-english" }, purpose: "holdout_ood",
     task: { turns: ["What am I carrying at the moment, and does any of it wait for me right now?"], setup: carrying("Renew the venue lease", "Thank-you party for the volunteers", "Count the equipment") },

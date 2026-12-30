@@ -65,5 +65,7 @@
 
 - **新三大支柱边界（决定 70 / 71）**：
   1. **创作小队（[`team.ts`](../../../horizontal/plugin-studio/src/team.ts)）**：创作助理带五个成员，用平台公共派活，不另造派发、等待或续跑。核对三件事：成员提示词只写「是谁、负责什么」，写法靠装配的开发技能；做没做完只看 QA 在最新构建上的记录，不从回复文字判断，也不拦安装；没人发话时草稿不自己跑，删草稿先收权限再停人。复用 Prologue 循环直接编写标准 `PluginDefinition`（TS/HTML/CSS），**作为平台独立能力运行，绝不依赖项目安装 `Coding` 插件**；草稿与产出插件产权归个人层。
-  2. **透明可编辑的 `PluginStudioAdvancedSettings`**。核对[小队提示词](../../../horizontal/plugin-studio/prompts/plugin-studio-base.md)和本轮实际采用的[开发标准](../../../horizontal/plugin-studio/src/settings.ts)。平台集成、分页流式和界面规范必须是可开关、可改写的软指引，不能在运行期据此拒绝自绘插件。成员按 `team.ts` 装配的开发技能干活，作者技能改名或拆分时同步改那里，别把技能正文再抄进提示词。
+  2. **透明可编辑的 `PluginStudioAdvancedSettings`**。核对[小队提示词](../../../horizontal/plugin-studio/prompts/plugin-studio-base.md)和本轮实际采用的[开发标准](../../../horizontal/plugin-studio/src/settings.ts)。平台集成、分页流式和界面规范必须是可开关、可改写的软指引，不能在运行期据此拒绝自绘插件。本人没提样子时，页面只用组件板（Skill `plugin-parts`）：构建逐处指出自画的，没换完不算做好；仍可构建、试用和安装，写成硬拦就是缺陷。成员按 `team.ts` 装配的开发技能干活，作者技能改名或拆分时同步改那里，别把技能正文再抄进提示词。
   3. **隔离测试沙箱（`Isolated Test Sandbox`）**：成员的对话各用各的沙箱，那一步结束就清；输入按已装插件同一个检查函数校验；QA 的浏览器只能打开沙箱预览（[S-studio-qa-browser](../../../docs/system/security-invariants/S-studio-qa-browser.md)）。并发沙箱预览拥有独立临时分库、`ExtensionHost` 与实时 `srcdoc` 预览地址；同一草稿反复试装覆盖同一插件，从已装插件修改才生成新 `plugin_uuid`（可选迁移在沙箱用旧数据副本实跑通过后才允许替换安装）；确认保留了 `as-*` 7 组创作台进度动效关键帧。
+  4. **试用就是已装插件（[S-plugin-trial](../../../docs/system/security-invariants/S-plugin-trial.md)）**：走同一张安装确认、同一套授权和同一个库，差别只有一个标记。核对：自动换上每次都现问本人那条长期同意，多要一项就停下等确认，起不来换回原来那份且数据还在；转正式只去标记。页面上的「到哪一步」由记录算出，不另存步骤；「用到什么」从构建好的包读，不采信助理的说法；本人交来的表由代码按行搬，模型不抄数。
+  5. **做出来的是什么要看得见**：没有自己页面的工具保留标准页（SDK `toolPage`），按 Manifest 声明画，词都来自声明的 `title_text`，把编号或英文原文给人看就是缺陷；「做出来的是」和它与方案的出入由包和记录算出，不靠比对文字，也不采信助理的说法。

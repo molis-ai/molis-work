@@ -45,6 +45,8 @@ export interface PluginRegistration {
 export interface HostSurfaceRegistration {
   readonly manifest: PluginManifest;
   readonly workbench: PluginWorkbenchRegistration & { readonly platformClient?: string };
+  /** Its page belongs to the person and not to a project: opened anywhere else, it opens in their own space. */
+  readonly personal?: true;
   /** The platform's own owner bindings for the collections its Manifest's `sync` declares (Shelf's copies). */
   readonly syncDocuments?: Readonly<Record<string, import('./plugin-data-specs.js').HostSyncDocument>>;
 }

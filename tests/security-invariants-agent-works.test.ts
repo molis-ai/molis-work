@@ -1122,10 +1122,11 @@ for (const lets of ["before", "on the card"] as const) for (const at of ["opened
   assert.deepEqual(w.seen.shop, []);
 });
 
-/** The figures the person has kept something of: the first two are what a plugin's AI gets in this project (S-memory-spaces). */
-const KEPT = { rule: ["convention", "*", "Figures go in a table."], fact: ["fact", "here", "Figures here are in euros."], lesson: ["experience", "here", "Figures were wrong last March."], own: ["fact", "*", "Figures of their own are private."] } as const;
+/** The figures the person has kept something of: the first three are what a plugin's AI gets in this project (S-memory-spaces). */
+const KEPT = { rule: ["convention", "*", "Figures go in a table."], fact: ["fact", "here", "Figures here are in euros."], lesson: ["experience", "here", "Figures were wrong last March."], own: ["fact", "*", "Figures of their own are private."],
+  learned: ["experience", "*", "Figures read better rounded."] } as const;
 type Kept = keyof typeof KEPT;
-const ALL = Object.keys(KEPT) as Kept[], THEIRS: Kept[] = ["rule", "fact"];
+const ALL = Object.keys(KEPT) as Kept[], THEIRS: Kept[] = ["rule", "fact", "lesson"];
 const memoryTools = (body: ModelWire) => (body.tools as { name: string }[]).map(({ name }) => name).filter(name => /memor|remember/u.test(name)).sort();
 const LOOK = { name: "list-memories", input: { query: "Figures" } };
 /** Where a round is told of the cards. */

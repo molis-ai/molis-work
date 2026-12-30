@@ -201,6 +201,45 @@ test("113 A2-c D-18 seven originals of 3,000 characters are all read: a wish in 
   assert.deepEqual((await service.list(person)).items.map(one => one.evidence[0]!.text), [wish], "the oldest of seven originals still counts as the person's own words");
 });
 
+test("however much the person said in one round, all of it is learned: whole messages, in as many requests as it takes, each beside what came before", { timeout: 60_000 }, async t => {
+  const { service, sources, model, setGeneration } = await memoryHome(t), asked: Array<{ own: string[]; earlier: string[] }> = [];
+  const first = "以后周报都用表格", last = "以后标题都写短一点", article = `这篇给你参考。${"材料正文。".repeat(8_000)}`;
+  const many = Array.from({ length: 40 }, (_, index) => `第${index + 1}处按批注改`), said = [first, ...many, article, last];
+  assert.ok(article.length > 32_768);
+  setGeneration(async (prompt, options) => {
+    const data = parseFencedMaterials<{ sources: Array<{ text: string }>; earlier?: Array<{ text: string }> }>(prompt), own = data.sources.map(one => one.text);
+    asked.push({ own, earlier: (data.earlier ?? []).map(one => one.text) });
+    const wish = [first, last].find(text => own.includes(text));
+    model.set(wish ? [{ kind: "convention", text: wish, basis: "explicit", quote: wish }] : []);
+    return model.generate(prompt, options);
+  });
+  const before = sources.add("before", "这周的周报"), outcome = await learnFromWork(service, { caller: { ...inWork("long", "周报"), operation_id: "long" }, said, sources: said.map((text, index) => sources.add(`long:${index}`, text)), earlier: [before] });
+  assert.deepEqual(asked.map(one => one.own), [[first, ...many], [article], [last]], "every message once, whole and in order");
+  assert.deepEqual(asked.map(one => one.earlier), [[before.text], [], []], "what came before goes along while there is room for it, nearest first");
+  assert.deepEqual(outcome.learned.map(item => [item.text, item.outcome]), [[first, "written"], [last, "written"]]);
+  assert.deepEqual([outcome.formation?.outcome, outcome.formation?.extraction.calls], ["completed", 3]);
+});
+
+test("one request of a long round that fails does not cost the others, and the retry asks only for what is missing", { timeout: 60_000 }, async t => {
+  const { service, sources, model, setGeneration } = await memoryHome(t), asked: number[] = [];
+  const wish = "以后周报都用表格", article = "材料正文。".repeat(8_000), said = [article, wish];
+  let refuses = true;
+  setGeneration(async (prompt, options) => {
+    const own = parseFencedMaterials<{ sources: Array<{ text: string }> }>(prompt).sources.map(one => one.text);
+    asked.push(said.indexOf(own[0]!));
+    if (own.includes(article) && refuses) throw new Error("The model does not take this much");
+    model.set(own.includes(wish) ? [{ kind: "convention", text: wish, basis: "explicit", quote: wish }] : []);
+    return model.generate(prompt, options);
+  });
+  const round = { caller: { ...inWork("long", "周报"), operation_id: "long" }, said, sources: said.map((text, index) => sources.add(`long:${index}`, text)) };
+  const outcome = await learnFromWork(service, round);
+  assert.deepEqual([outcome.formation?.outcome, outcome.learned.map(item => item.outcome)], ["failed", ["written"]], "not complete, and what could be learned is");
+  refuses = false;
+  assert.equal((await learnFromWork(service, round)).formation?.outcome, "completed");
+  assert.deepEqual(asked, [0, 1, 0]);
+  assert.deepEqual((await service.list(person)).items.map(item => item.text), [wish]);
+});
+
 test("a wish learned in a project's work and then used everywhere never names that work: not in the memory's provenance or the recent change", { timeout: 60_000 }, async t => {
   const { service, learn } = await memoryHome(t), text = "汇报里的金额统一用万元做单位";
   await learn(inWork("work-1", "差旅费用 机票 18600 元"), { said: [text], proposals: [{ text, kind: "preference", basis: "explicit", quote: text }] });

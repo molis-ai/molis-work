@@ -138,7 +138,7 @@ export class AssistantNotices {
   }
 
   #learn(work: StoredWork, run_id: string): void {
-    void this.link.assistantPart(work).then(part => part.sourceViews, () => []).then(views => this.ports.learnFromRound?.({ work, run_id, ...memoryLearningSources(views) }));
+    void this.link.assistantPart(work).then(part => part.sourceViews, () => []).then(views => this.ports.learnFromRound?.({ work, run_id, ...memoryLearningSources(views, run_id) }));
   }
 
   /**

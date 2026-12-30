@@ -899,9 +899,9 @@ test("a timed round is written by the Host: it is marked, it is not among the pe
     const kept = await tools.remember!({ text: "帮我跟进今天的工作", said: "帮我跟进今天的工作" }, memoryToolControl());
     assert.equal((await memory.list(person)).items.find(item => item.memory_id === kept.memory_id)!.source, "said");
 
-    // What learning from the finished timed round is handed is what the person typed, not the timed round's own text.
+    // Nobody typed anything in the timed round, so there is nothing to learn from it: not its own text, nor again what the person said before it.
     const handed = await until(async () => { await service.list(); return learned.find(item => item.work === workId && item.run === rounds[1]!.run_id); }, "timed learning handed over");
-    assert.deepEqual([handed.run, handed.said], [rounds[1]!.run_id, ["帮我跟进今天的工作"]]);
+    assert.deepEqual([handed.run, handed.said], [rounds[1]!.run_id, []]);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -934,12 +934,15 @@ test("G13: a supplement the person types while a round runs is theirs: remember 
     const workId = sent.work.work_id;
     await asked.promise;
     assert.equal((await sendAsPerson(service, { work_id: workId, text: typed, request_id: "req-steer-2" }, {})).outcome, "steered");
+    // However many they add while it runs, none of the round's own words is left out.
+    const more = Array.from({ length: 7 }, (_, index) => `第${index + 1}处也这样改`);
+    for (const [index, text] of more.entries()) assert.equal((await sendAsPerson(service, { work_id: workId, text, request_id: `req-steer-more-${index}` }, {})).outcome, "steered");
     held.resolve();
     await until(async () => { await service.list(); return (await service.read(workId)).work.state === "completed"; }, "round with a supplement");
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
     assert.deepEqual((await memory.list(person)).items.find(item => item.text === typed)?.source, "said", "the words typed mid-round are the person's");
     const handed = await until(() => learned.at(-1), "learning handed over");
-    assert.deepEqual(handed.said, ["帮我整理这周的周报", typed]);
+    assert.deepEqual(handed.said, ["帮我整理这周的周报", typed, ...more]);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

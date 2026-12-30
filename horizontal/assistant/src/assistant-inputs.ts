@@ -139,8 +139,13 @@ export function typedMemorySources(views: readonly AgentRunView[]): AssistantMem
   return sources;
 }
 
-export function memoryLearningSources(views: readonly AgentRunView[]): { said: string[]; sources: AssistantMemorySourceRef[] } {
-  const sources = typedMemorySources(views.filter(view => view.phase === "completed")).slice(-6);
+/** How many messages of earlier rounds go beside a round's own, to say what it is about. */
+const EARLIER_MESSAGES = 5;
+
+/** All the person said in this round, however much, after the last of what they said before it; nothing for a round they said nothing in. */
+export function memoryLearningSources(views: readonly AgentRunView[], runId: string): { said: string[]; sources: AssistantMemorySourceRef[] } {
+  const typed = typedMemorySources(views.filter(view => view.phase === "completed")), own = typed.filter(source => source.run_id === runId);
+  const sources = own.length ? [...typed.slice(0, typed.indexOf(own[0]!)).slice(-EARLIER_MESSAGES), ...own] : [];
   return { said: sources.map(source => source.text), sources: sources.map(({ text: _text, ...ref }) => ref) };
 }
 

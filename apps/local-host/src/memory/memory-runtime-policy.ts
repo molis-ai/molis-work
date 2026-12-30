@@ -232,7 +232,9 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
   const withSkips = async (caller: AgentMemoryCaller): Promise<AgentMemoryCaller | undefined> => { const state = await current(caller); return state && { ...caller, skipped: [...state.owner.skipped(caller.actor_id, caller.session_id!)] }; };
   // R8: specs/prologue-memory-strategy pins these formation limits for replacement metadata and new slots.
   const initialScenes = scenes();
-  const policy = (currentScenes: readonly string[]): Options["policy"] => ({ ...declaredPolicy(currentScenes, extractor), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS },
+  const policy = (currentScenes: readonly string[]): Options["policy"] => ({ ...declaredPolicy(currentScenes, extractor), ...(extractor ? { formation: { maxSlots: 144, timeoutMs: UNBOUNDED_FORMATION_TIMEOUT_MS,
+    // How much of what the person said goes into one request is the memory service's to say (`learningPortions`): here one message too many would drop the whole round.
+    maxSources: Number.MAX_SAFE_INTEGER, maxSourceChars: Number.MAX_SAFE_INTEGER },
     limits: { maxContentChars: 655360, maxContentNodes: 16384 } } : {}) });
   return {
     policy: policy(initialScenes),

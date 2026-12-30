@@ -49,10 +49,10 @@ import { PRODUCT_VERSION } from "./product-version.js";
 import type { HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 
 /** Whether the project lets its AI look in this folder now: one of its folders, whatever may be done in it, or another place a round may run. */
-async function mayLookIn(options: AgentHostCompositionOptions, projectId: string, folder: string): Promise<boolean> {
+async function mayLookIn(options: Places, projectId: string, folder: string): Promise<boolean> {
   const listed = options.directoriesFor && await options.directoriesFor(projectId);
   return listed?.directories.some(row => row.realpath_verified && row.canonical_path === folder)
-    || await hostConditionChecks(options).directoryAuthorized!(projectId, folder);
+    || await mayRunIn(options, projectId, folder);
 }
 
 /** Single-shot text call answering an aside about the current conversation, with the conversation's model and a look through its folder. */
@@ -133,6 +133,22 @@ export function workspaceRefFor(
   return chosen ? { workspace_id: chosen.workspace_id, canonical_path: chosen.canonical_path, realpath_verified: chosen.realpath_verified, display_name: chosen.display_name } : null;
 }
 
+type Places = Pick<AgentHostCompositionOptions, "workspaceFor" | "directoriesFor" | "localHost">;
+
+/** The workspace whose folder this is, while a round may run there: a read-write folder, or one of the Host's worktrees of the default directory. */
+async function runsIn(options: Places, project: string, directory: string): Promise<string | undefined> {
+  const places = await runPlaces(options, project);
+  const folder = places.writable.find(item => item.canonical_path === directory);
+  if (folder) return folder.workspace_id;
+  return places.default && (await places.worktrees()).some(tree => tree.canonical_path === directory) ? places.default.workspace_id : undefined;
+}
+
+/** A draft of the Studio is no folder of a project: only the Studio says whether its team still works in it. */
+const studioDraft = (options: Places, project: string, directory: string) => project === PERSONAL_SPACE_PROJECT_ID ? pluginStudioRoundsFor(options.localHost)?.holdFolder(directory) : undefined;
+
+const mayRunIn = async (options: Places, project: string, directory: string): Promise<boolean> =>
+  studioDraft(options, project, directory) !== undefined || await runsIn(options, project, directory) !== undefined;
+
 /**
  * A round's directory is still where it may run: a read-write folder, or one of the Host's worktrees of the default directory (SSC-15); a
  * prepared connection proves its own narrow, durable read grant. A worktree's checks are the default directory's: it is a
@@ -140,22 +156,14 @@ export function workspaceRefFor(
  */
 export function hostConditionChecks(options: AgentHostCompositionOptions, agentHost: AgentHost): NonNullable<PrologueNodeAdapterOptions["checks"]> {
   const home = options.homeDirectory ?? resolveConfiguredHome(), assistants = workAuthorityCheck(options.localHost);
-  const runsIn = async (project: string, directory: string) => {
-    const places = await runPlaces(options, project);
-    const folder = places.writable.find(item => item.canonical_path === directory);
-    if (folder) return folder.workspace_id;
-    return places.default && (await places.worktrees()).some(tree => tree.canonical_path === directory) ? places.default.workspace_id : undefined;
-  };
-  // A draft of the Studio is no folder of a project: only the Studio says whether its team still works in it.
-  const draft = (project: string, directory: string) => project === PERSONAL_SPACE_PROJECT_ID ? pluginStudioRoundsFor(options.localHost)?.holdFolder(directory) : undefined;
   return {
-    directoryAuthorized: async (project, directory) => draft(project, directory) !== undefined || await runsIn(project, directory) !== undefined,
-    workspaceAt: runsIn,
+    directoryAuthorized: (project, directory) => mayRunIn(options, project, directory),
+    workspaceAt: (project, directory) => runsIn(options, project, directory),
     foldersOf: async project => (await runPlaces(options, project)).directories?.folders ?? [],
     folderState,
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
     holdWorkspaceDirectory: async (project, directory) => {
-      const held = draft(project, directory);
+      const held = studioDraft(options, project, directory);
       if (held) return held;
       const places = await runPlaces(options, project);
       const folder = places.writable.find(item => item.canonical_path === directory);

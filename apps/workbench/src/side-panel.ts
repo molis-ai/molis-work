@@ -167,7 +167,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-cover-copy,.side-computer-cover-copy{max-width:19em;text-wrap:pretty}
 :is(.side-computer-cover,.side-browser-cover)>div>svg{width:26px;height:26px;margin-bottom:8px;stroke-width:1.5}
 :is(.side-browser-cover-copy,.side-computer-cover-copy) p{margin:0 0 6px}
-.side-browser-cover-title,.side-computer-cover-title{color:var(--ink);font-size:14px;font-weight:600}
+.side-browser-cover-title,.side-computer-cover-title{color:var(--ink);font-size:15px;font-weight:600}
 .side-browser-cover .mw-btn{margin-top:8px}
 .side-browser-sheet{max-height:calc(100% - 24px);overflow:auto;grid-template-columns:minmax(0,1fr);position:absolute;left:12px;right:12px;top:12px;display:grid;gap:10px;padding:16px;border:0;border-radius:12px;background:var(--paper);box-shadow:var(--lift-3);font-size:13px;line-height:1.6}
 .side-browser-sheet[hidden]{display:none}
@@ -563,7 +563,7 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .mw-side-column .mw-side-block{flex:1 1 0;min-height:0}
 .mw-side-column .mw-side-block>header{padding:0 10px;gap:4px;min-height:46px}
 .mw-side-column .mw-side-block:not([data-flush])>.mw-side-block__body{padding:4px 16px 20px;overflow-wrap:anywhere}
-.mw-side-column [data-side-switch]{display:flex;align-items:center;gap:7px;padding:0 6px;font-size:14px}
+.mw-side-column [data-side-switch]{display:flex;align-items:center;gap:7px;padding:0 6px;font-size:13px}
 .mw-side-column [data-side-switch]:is(:hover,[aria-expanded=true]){background:var(--nav-hover)}
 [data-side-switch]>svg{flex:none;width:16px;height:16px;color:var(--ink-soft)}
 [data-side-switch]>svg:last-child{width:12px;height:12px;color:var(--muted);margin-inline-start:-3px}

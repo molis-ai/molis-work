@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
 import {realtimeUpstream} from './fixtures/realtime-auth.mjs';
 import test from 'node:test';
-import {roomCatalog,target} from './fixtures/room-catalog.mjs';
+import {reinstateLead,inviteEditor,roomCatalog,target} from './fixtures/room-catalog.mjs';
 import {openTeamSocket} from './fixtures/team-socket.mjs';
 import {cloudFixture} from './testing.mjs';
 
@@ -18,6 +18,7 @@ test('TCO-RT-02 and TCO-RT-03: room admission, concurrent operations, replay, ac
   state.seats.delete('bob');
   assert.equal((await open(t, cloud, 'bob')).response.status, 403);
   state.seats.add('bob');
+  await reinstateLead(cloud.transport);
   const alice = await open(t, cloud, 'alice'), bob = await open(t, cloud, 'bob');
   assert.equal((await alice.take('ready')).participant.userId, 'alice');
   await bob.take('ready');
@@ -70,6 +71,10 @@ test('a successful authorized team write wakes an online reader with a payload-f
   const write = {namespace,policyRevision:1,attachments:[],mutation:{key:'shared',operationId:'once',base:0,value:{format:1,spaceId,project,plugins:[]}}};
   assert.equal((await cloud.transport(origin + '/v1/changes',{method:'POST',headers,body:JSON.stringify(write)})).status, 200);
   assert.deepEqual(await reader.take('change-hint'), {type:'change-hint'});
+  const hidden = await cloud.transport(origin + '/v1/changes?' + new URLSearchParams({namespace,after:'0'}),
+    {headers:{...headers,Authorization:'Bearer bob'}});
+  assert.deepEqual((await hidden.json()).events,[]);
+  await inviteEditor(cloud.transport,'shared','alice','bob');
   const pull = await cloud.transport(origin + '/v1/changes?' + new URLSearchParams({namespace,after:'0'}),
     {headers:{...headers,Authorization:'Bearer bob'}});
   assert.equal((await pull.json()).events[0].key, 'shared');
@@ -104,6 +109,8 @@ test('room ownership survives rename, isolates peers and rejects stale connectio
   const large = randomBytes(420000).toString('base64');
   other.send({type:'op',id:'multipart',value:large});
   assert.equal((await other.take('op')).seq,2);
+  assert.equal((await open(t,cloud,'alice',{...target,project:'other'})).response.status,403);
+  await inviteEditor(cloud.transport,'other','bob','alice');
   const again=await open(t,cloud,'alice',{...target,project:'other',after:'1'});
   assert.equal((await again.take('op')).value,large);
   assert.ok(await cloud.db.prepare('SELECT MAX(parts) AS n FROM team_room_ops').first('n')>1);

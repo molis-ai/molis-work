@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FileContent, FileEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FilePreviewContent } from "@molis-ai/molis-work-design-system";
 import type {
@@ -31,6 +31,7 @@ interface FileList {
   current: Selection | null;
   found: SearchResult | null;
   fileIcon: string;
+  titles: Record<string, string>;
   status(kind: string, id: string): { text: string; tone: "muted" | "problem" | "attention" } | null;
 }
 
@@ -43,11 +44,20 @@ export const sizeText = (bytes?: number | null) =>
         ? (bytes / 1024).toFixed(bytes < 10240 ? 1 : 0) + " KB"
         : (bytes / 1048576).toFixed(1) + " MB";
 
+export function fileMark(name: string) {
+  const ext = name.split(".").pop()?.toLowerCase() || "";
+  const glyph = ["ppt", "pptx", "odp"].includes(ext) ? "presentation"
+    : ["xls", "xlsx", "ods", "csv"].includes(ext) ? "grid"
+    : ["txt", "md"].includes(ext) ? "text"
+    : ["jpg", "jpeg", "png", "webp"].includes(ext) ? "image" : "file";
+  return `<i class="side-file-mark" data-type="${ext === "pdf" ? "pdf" : glyph}">${icon(glyph)}</i>`;
+}
+
 /** Show content matches above the source folders without rearranging their pages. */
 export function paintFileList(
   list: HTMLElement,
   query: string,
-  { sources, entries, current, found, fileIcon, status }: FileList,
+  { sources, entries, current, found, fileIcon, titles, status }: FileList,
 ) {
   const match = query.toLowerCase();
   const groups = sources
@@ -63,11 +73,13 @@ export function paintFileList(
         if (!byFolder.has(key)) byFolder.set(key, []);
         byFolder.get(key)!.push(item);
       }
+      const sourceName = esc(titles[source.plugin_id] || source.title);
       const rows = [...byFolder.entries()]
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(
           ([folder, folderRows]) =>
-            (folder ? '<p class="side-files-folder">' + esc(folder) + "</p>" : "") +
+            '<div class="side-files-location"><h3>' + sourceName + "</h3>" +
+            (folder ? icon("chevron-right") + "<span>" + esc(folder) + "</span>" : "") + "</div>" +
             folderRows
               .map((item) => {
                 const on =
@@ -86,7 +98,7 @@ export function paintFileList(
                   '" aria-current="' +
                   (on ? "true" : "false") +
                   '">' +
-                  fileIcon +
+                  fileMark(item.title) +
                   '<span title="' +
                   esc(item.title) +
                   '">' +
@@ -104,9 +116,8 @@ export function paintFileList(
         )
         .join("");
       return (
-        '<section class="side-files-group"><h3>' +
-        esc(source.title) +
-        "</h3>" +
+        '<section class="side-files-group">' +
+        (!rows ? "<h3>" + sourceName + "</h3>" : "") +
         (held.error ? '<p class="side-files-note" data-source-error="' + esc(source.id) + '"></p>' : "") +
         rows +
         (held.next && !query

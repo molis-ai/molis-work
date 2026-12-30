@@ -1,12 +1,11 @@
 import { type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInFlightCoalescer, type InFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
-import { codingInFlightCaller, isCancelledOrDenied } from "./errors.js";
+import { isCancelledOrDenied } from "./errors.js";
 import { codingSubtaskFollow } from "./subtask-follow.js";
 import type { PluginKeptJob, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingActionControl, codingRouteEntry, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import { summaryCache } from "./session-window.js";
-import { writeCheckCache } from "./write-checks.js";
 import type { CodingEnvironmentReadiness } from "./git-actions.js";
 import type { WorkspaceEntry } from "./materials.js";
 import { roleForIntent, startRound } from "./start-round.js";
@@ -30,7 +29,6 @@ export interface CodingActivation {
   readonly busy: Set<string>;
   readonly summaries: ReturnType<typeof summaryCache>;
   /** The after-write checks of the rounds the timeline shows, each receipt read once. */
-  readonly writeChecks: ReturnType<typeof writeCheckCache>;
   readonly fileIndexes: InFlightCoalescer<{ entries: WorkspaceEntry[]; truncated: boolean }>;
   readonly environmentChecks: InFlightCoalescer<CodingEnvironmentReadiness | null>;
   /** The save of a round's report under way, by session and round. */
@@ -60,7 +58,7 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
   const waits = codingWaits<CodingExecution>({ context, busy, execution, of: (runtimeId, runtimeSession) => execution.sessions.list(projectId).find(record => record.runtime_id === runtimeId && record.runtime_session_id === runtimeSession),
     carries: (role, body, from, beforeWrite) => from.characters.carries(role, roleForIntent(body.intent), codingActionControl(beforeWrite)),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
-  const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
+  const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(),
     fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(), takingIn: new Map(), goals: goalsGiven(),
     state: { coalescer: createInFlightCoalescer(), gates: { current: null, next: null }, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
   // The subagents' followers are kept while the activation starts, the one place outside a command or a job they may be kept from: a later
@@ -107,7 +105,14 @@ export async function runCoalescedRead<Result, Key extends string = string>(
           led = true;
           return work(sharedReadFence(signal), chosenKey);
         },
-        codingInFlightCaller(beforeWrite),
+        {
+          signal: beforeWrite.signal,
+          assertCurrent: () => {
+            beforeWrite.signal?.throwIfAborted();
+            beforeWrite.assert_current();
+          },
+          beforeReturn: () => beforeWrite(),
+        },
       );
     } catch (error) {
       if (led || beforeWrite.signal?.aborted) throw error;

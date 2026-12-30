@@ -7,7 +7,8 @@ import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/pl
 import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow, type DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { hostsAgentSessions, resolveProjectRuntime } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
@@ -18,6 +19,7 @@ import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
 import { handleAgentReviewHttp, handleUnscopedAgentReviews, noneHandedOver } from "./agent-review-http.js";
+import { AGENT_CHECKS_PATH, handleAgentChecksHttp } from "./agent-checks.js";
 import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
 import { assistantWords } from "@molis-ai/molis-work-service-assistant";
 import { assistantNotifications, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
@@ -377,22 +379,6 @@ function defaultOutputOf(
   try { return { workspace_id: workspaceId, made: catalog.prepareWorkspaceDirectory(projectId, workspaceId, "read").exists, tool_brought_ids: toolBroughtIds }; } catch { return { workspace_id: workspaceId, made: true, tool_brought_ids: toolBroughtIds }; }
 }
 
-/**
- * The after-write checkers of the project's authorized workspaces (specs/prologue-adoption §6.0p.13): the person's own two
- * actions, called as the person. This route only adapts the form: it checks nothing itself and answers a refusal with the
- * action's own code, so an invalid checker is a 400 with the action's words.
- */
-export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: "project-write-checkers", handle: async ({ request, response, url, options, localHost, hostReference }) => {
-  if (url.pathname !== "/api/project-settings/write-checkers" || !options.project || !["GET", "POST"].includes(request.method ?? "")) return false;
-  const actions = bindLocalWebActions(localHost, hostReference, ["projects:settings"]);
-  try {
-    sendJson(response, 200, request.method === "POST"
-      ? await actions.invoke<unknown, AgentWriteCheckerList>(agentWriteCheckerActions.save, await readBody(request))
-      : await actions.invoke(agentWriteCheckerActions.list, {}));
-  } catch (error) { sendLocalWebRefusal(response, error); }
-  return true;
-} };
-
 /** The project's installed packages: their pages and calls, each to the package's own sandboxed process (47-1: the platform's). */
 export const installedPluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "installed-plugins", handle: ({ request, response, url, store, options, serverOptions, pluginServices, pluginPorts, composition, controlToken }) =>
   handleInstalledPluginHttp(request, response, url, { ...pluginServices, store, artifacts: pluginPorts.artifacts, processItems: pluginPorts.processItems, projectId: options.projectId, homeDirectory: serverOptions.homeDirectory,
@@ -437,6 +423,17 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
     return true;
   } },
 ];
+
+/** The person's checks and hooks by project folder (115-3). */
+export const agentChecksRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-checks", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions, homeActions, composition }) => {
+  if (url.pathname !== AGENT_CHECKS_PATH) return false;
+  await agentReady();
+  const folders = async () => (await homeActions.invoke(projectDirectoryActions.get, {})).directories.filter(folder => folder.realpath_verified && folder.state !== "missing")
+    .sort((a, b) => Number(b.default) - Number(a.default)).map(folder => ({ ...folder, read_only: folder.access !== "read_write",
+      // The default location is made the first time something is run or written in it (SSC-24), a check of the person's too.
+      ...(folder.state === "not_created" ? { prepare: () => composition.withCatalog({ homeDirectory: serverOptions.homeDirectory! }, catalog => { catalog.prepareWorkspaceDirectory(options.projectId, folder.workspace_id, "write"); }) } : {}) }));
+  return handleAgentChecksHttp(request, response, url, { host: localHost, projectId: options.projectId, agentHost, folders, assertAccountCurrent: serverOptions.assertAccountCurrent });
+} };
 
 /** The person's network switches beside a conversation (115-2). */
 export const agentNetworkRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-network", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions }) => {

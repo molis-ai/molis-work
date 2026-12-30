@@ -12,3 +12,5 @@
 4. 用浅色、深色、中英文和窄窗各试一轮，键盘进入和返回，并打开减少动态效果。并行流式时检查输入、选区、滚动和焦点。
 
 第 58 批部件已通过委托验收，见 [BL-b58-subtask-acceptance](../../docs/qa/2026-12-28/ninth-pass.md)。第 59 批的样稿选择记录于[决定 50](../post-anticorruption-roadmap/reference/decisions.md#decision-50)。
+
+2026-12-29 [第十轮进度](../../docs/qa/2026-12-29/tenth-pass.md)（第 25 项）。分别看助理和 Coding 的子任务入口、结果回到父任务和输入框。还需真实模型从两个入口实际派发和追问。

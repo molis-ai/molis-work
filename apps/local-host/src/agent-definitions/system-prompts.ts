@@ -52,13 +52,6 @@ export const MEMORY_EXTRACT = definePlatformPrompt({
   body: promptBody("memory.extract"),
 });
 
-export const MEMORY_RECALL = definePlatformPrompt({
-  owner_id: MEMORY_OWNER, prompt_id: "memory.recall", kind: "instruction", class: "editable", reply_language: "none",
-  title: { key: "workbench.agent-memory-prompt.memory-recall.title" }, purpose: { key: "workbench.agent-memory-prompt.memory-recall.purpose" },
-  used_by: [{ key: "workbench.agent-memory.source-title" }],
-  body: promptBody("memory.recall"),
-});
-
 /** Upkeep asks for possible duplicates and contradictions among one scope's memories; the person decides each pair. */
 export const MEMORY_TIDY = definePlatformPrompt({
   owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", kind: "instruction", class: "editable", reply_language: "follow",
@@ -155,6 +148,14 @@ export const RECURRENCE_READ = definePlatformPrompt({
   body: promptBody("calendar.recurrence-read"),
 });
 
+/** The person asks how their open matters bear on each other (`relations.check`, 122-3). */
+export const RELATIONS_CHECK = definePlatformPrompt({
+  owner_id: "system:mainline", prompt_id: "relations.check", kind: "instruction", class: "editable", reply_language: "follow",
+  title: { key: "workbench.agent-mainline-prompt.relations-check.title" }, purpose: { key: "workbench.agent-mainline-prompt.relations-check.purpose" },
+  used_by: [{ key: "workbench.agent-mainline-prompt.relations-check.used-by-1" }],
+  body: promptBody("relations.check"),
+});
+
 /** The person says how the home should be arranged, or what to draw on it (decision 132). */
 const SURFACES_OWNER = "system:surfaces";
 export const HOME_ARRANGE = definePlatformPrompt({
@@ -186,6 +187,7 @@ export const ASSISTANT_WORK_TITLE = definePlatformPrompt({
   owner_id: "system:assistant", prompt_id: "assistant.work-title", kind: "instruction", class: "editable", reply_language: "follow",
   title: { key: "workbench.agent-assistant-prompt.assistant-work-title.title" }, purpose: { key: "workbench.agent-assistant-prompt.assistant-work-title.purpose" },
   used_by: [{ key: "workbench.agent-assistant-prompt.assistant-work-title.used-by-1" }],
+  memory_cards: [{ provider_id: "system.assistant", category_id: "conversation", card_id: "naming", reason: "Names conversations the way you like" }],
   body: promptBody("assistant.work-title"),
 });
 

@@ -1,5 +1,6 @@
 import { lstatSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { catalogAuthorities } from "./team-project-scope.js";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
 import { resolveSyncEndpoint } from "@molis-ai/molis-work-module-sync-replication";
 import { actionErrorFromResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -161,13 +162,16 @@ export class CloudImCache {
         AND json_extract(q.payload,'$.clientId')=q.client AND json_extract(q.payload,'$.body')=q.own_body
       ON CONFLICT(tenant,room,client) DO NOTHING`).run(param);
   }
+  holdProjectWrites(room: string) {
+    this.preserveRecoverable("l.room=?", room);
+    this.db.prepare("UPDATE cloud_im_outbox SET held=1,payload='{}' WHERE room=?").run(room);
+  }
   revoke(room: string) {
     // Save verified own drafts before clearing payload so a subsequent isolateTenant() never loses them (Decision 91 / D6).
-    this.preserveRecoverable("l.room=?", room);
+    this.holdProjectWrites(room);
     this.db.prepare("DELETE FROM cloud_im_messages WHERE room=?").run(room);
     this.db.prepare("DELETE FROM cloud_im_threads WHERE room=?").run(room);
     this.db.prepare("DELETE FROM cloud_im_reads WHERE room=?").run(room);
-    this.db.prepare("UPDATE cloud_im_outbox SET held=1,payload='{}' WHERE room=?").run(room);
     this.db.prepare("UPDATE cloud_im_links SET title='',cursor=0,revoked=1 WHERE room=?").run(room);
   }
   /** Called inside withImCache's transaction. Only unsent text explicitly supplied by this account can leave the room. */
@@ -237,6 +241,10 @@ export class CloudImCache {
         "INSERT INTO cloud_im_outbox(room,client,operation,payload,own_body) VALUES(?,?,?,?,?) ON CONFLICT(room,client) DO NOTHING",
       )
       .run(room, client, op, JSON.stringify(body), ownBody);
+  }
+  isPending(row: Queued) {
+    return !!this.db.prepare("SELECT 1 FROM cloud_im_outbox WHERE room=? AND client=? AND operation=? AND payload=? AND held=0")
+      .get(row.room, row.client, row.operation, row.payload);
   }
   pending(room: string) {
     return this.db
@@ -351,6 +359,7 @@ export class CloudImClient {
       if (this.closed || tenant && epoch !== this.tenantEpochs.get(tenant)) throw cloudImFailure(403);
     };
     check();
+    const uploadEpoch = !auth && this.teamId && link ? catalogAuthorities.get(this.home)?.uploadEpoch?.() : undefined;
     const send = (token: string) => {
       check();
       if (link) this.assertLink(link);
@@ -361,6 +370,7 @@ export class CloudImClient {
         headers: {
           Authorization: "Bearer " + token,
           ...(!auth && this.teamId ? { [TEAM_ID_HEADER]: this.teamId } : {}),
+          ...(uploadEpoch && { "X-Molis-Project-Epoch": uploadEpoch }),
           ...(etag ? { "If-None-Match": etag } : {}),
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
@@ -529,14 +539,18 @@ export class CloudImClient {
   pull(link: Binding): Promise<void> { return this.refresh(link, true); }
   private async sync(link: Binding, incomingOnly: boolean) {
     let refused = false;
+    const current = () => this.teamId ? catalogAuthorities.get(this.home)?.uploadEpoch?.() : undefined;
+    const started = current();
+    const live = (row: Queued) => current() === started && this.cache(c => c.isPending(row));
     for (const row of incomingOnly || this.readOnly() ? [] : this.cache(c => c.pending(link.room))) {
-      if (this.readOnly()) break;
+      if (this.readOnly() || !live(row)) return;
       try {
         const result = await this.request<{ message: CloudMessage }>(
           "/v1/im/rooms/" + link.room + "/" + row.operation,
           JSON.parse(row.payload),
           link,
         );
+        if (!live(row)) return;
         this.assertLink(link);
         if (result?.message?.roomId !== link.room || result.message.authorUserId !== this.lease.userId || result.message.clientId !== row.client)
           throw cloudImFailure(503);
@@ -546,6 +560,7 @@ export class CloudImClient {
         });
         this.notifyChanged();
       } catch (err) {
+        if (!live(row)) throw err;
         const status = cloudImStatus(err);
         if (status !== 400 && status !== 403 || !this.linked(link)) throw err;
         // Refused for good, in a discussion that is still open: its author sees why, and the rest goes on.

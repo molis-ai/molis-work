@@ -4,10 +4,10 @@ import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
-import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
+import type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
 
-export type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
+export type { UiChecksCardOutcome, UiChecksCardTarget, UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
 export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
 export type { UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
 export { UI_RETURN_CARRY_LIMITS, type UiDraftFlushDetail, type UiPageDrafts, type UiPageReturns, type UiReturnCarry, type UiReturnNeed, type UiReturnOutcome } from "./ui-surface-types.js";
@@ -251,6 +251,22 @@ export interface UiPageReviews<Element = unknown> {
  */
 export interface UiPageNetwork<Element = unknown> {
   show(element: Element, session: import("../services/agent-host.js").AgentSessionRef | null): void;
+}
+
+/** Which conversation of the page's plugin, by its scene (`memory_scene`), and since when: when the round began that the person last spoke in. */
+export interface UiKeptMemoryAbout { readonly session_id: string; readonly scene: string; readonly since: string }
+/** Which of the memories the conversation's AI was given an answer rests on, by the ids its run names. */
+export interface UiLookedMemoryAbout { readonly session_id: string; readonly scene: string; readonly memory_ids: readonly string[] }
+/**
+ * What the platform kept in the person's memory from an AI conversation of the page (116-4): `element` is an empty place the page keeps right under
+ * its latest answer once that is over. The shell reads what was kept, says it there in one folded line and answers its buttons; the page learns
+ * none of it. Called again whenever that answer is drawn; `null` gives the place back.
+ *
+ * With `memory_ids`, `element` is an empty place behind the page's own line 「已查看 n 条记忆」, given while that line is open: the shell names
+ * them there, each to be reworded, forgotten, given every time or kept out of this conversation.
+ */
+export interface UiPageMemory<Element = unknown> {
+  show(element: Element, about: UiKeptMemoryAbout | UiLookedMemoryAbout | null): void;
 }
 
 /** Structured confirmation dialog options (Decision 60 / UXP-05): separates title, body, and destructive tone. */
@@ -792,6 +808,12 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    * say what the card shows, or press it. One card at a time on a page, this one or `sendCard`'s. Rejects as `sendCard` does.
    */
   grantCard(place: Element, target: UiGrantCardTarget, options?: { signal?: AbortSignal }): Promise<UiGrantCardOutcome>;
+  /**
+   * The platform's card about the checks and hooks of the folder a round worked in, at `place` (S-42): the repository's checks the person has not
+   * looked at yet, or the one that held a step back because it could not run. The platform reads and draws all of it, and turns on or off only what
+   * the person presses there. With nothing to ask it answers `none` and draws nothing. One card at a time on a page. Rejects as `sendCard` does.
+   */
+  checksCard(place: Element, target: UiChecksCardTarget, options?: { signal?: AbortSignal }): Promise<UiChecksCardOutcome>;
   /**
    * The platform's install sheet at `place`, an empty element the page leaves where a package it holds is to be installed
    * or upgraded. The shell draws the sheet outside the page: what the package may do, the switches for what is optional, the keys

@@ -113,7 +113,11 @@ function tokenHasVisibleLinkContent(type: string, serialized: string): boolean {
   }
 }
 
-const NON_VISIBLE_META = new Set(["resource", "reference", "definition", "gfmFootnoteDefinitionLabel", "codeFencedFence"]);
+const NON_VISIBLE_META = new Set(["resource", "reference", "definition", "gfmFootnoteDefinition", "codeFencedFence"]);
+const isVisibleImageUrl = (url: string): boolean => {
+  const trimmed = decoded(url).trim();
+  return trimmed.length > 0 && isLayoutAttribute("img", "src", trimmed);
+};
 
 /** Reads the HTML of a text piece by piece: an element opened in one piece may be closed in a later one, with Markdown between them. */
 class HtmlReader {
@@ -134,14 +138,14 @@ class HtmlReader {
   /** Something that is not HTML, between two pieces. Kept with what is hidden while an unseen element is open. */
   between(text: string): void { if (this.#inside) this.#inside.text += text; }
 
-  read(html: string): boolean {
+  read(html: string, markLinks = true): boolean {
     let at = 0, emittedVisible = false;
     const say = (text: string) => {
       if (this.#inside) this.#inside.text += text;
       else {
         if (hasVisibleText(text)) {
           emittedVisible = true;
-          this.markVisible();
+          if (markLinks) this.markVisible();
         }
         this.#out.text += text;
       }
@@ -250,8 +254,8 @@ class HtmlReader {
       const src = value("src") ?? "";
       if (isZeroDimension(value("width")) || isZeroDimension(value("height"))) {
         this.#note("picture", src || "<img width=0>");
-      } else {
-        say(`![](${isLayoutAttribute("img", "src", src) ? src : ""})`);
+      } else if (src.trim() && isLayoutAttribute("img", "src", src)) {
+        say(`![](${src})`);
       }
     } else if (name === "a") {
       const href = value("href") ?? "";
@@ -275,19 +279,29 @@ export function visibleText(source: string): VisibleText {
 
   // Pass 1: build the reference reachability graph from visible body only, excluding hidden HTML blocks, extra table cells,
   // empty-text links, and duplicate definitions. Then BFS from visible roots so unreferenced chained definitions stay hidden.
-  const roots = new Set<string>(), defRefs = new Map<string, Set<string>>(), firstDefs = new Set<string>();
-  const defStack: Array<{ readonly label: string; readonly active: boolean }> = [];
+  const roots = new Set<string>(), defRefs = new Map<string, Set<string>>(), firstDefs = new Set<string>(), defHasUrl = new Set<string>();
+  const defStack: Array<{ readonly label: string; readonly active: boolean; readonly isDef: boolean; hasUrl: boolean }> = [];
   const pass1Out = { text: "" }, pass1Html = new HtmlReader([], pass1Out);
-  const links: Array<{ readonly isImage: boolean; label?: string; resolved: boolean; inLabel: boolean; visible: boolean; target?: string }> = [];
+  const links: Array<{ readonly isImage: boolean; label?: string; resolved: boolean; inLabel: boolean; visible: boolean; target?: string; hasUrl: boolean; imageRefs: string[] }> = [];
+  const pendingImageUses: Array<{ readonly imgRef: string; readonly fromDef: string | undefined }> = [];
+  const pendingLinkUses: Array<{ readonly imageRefs: readonly string[]; readonly target: string; readonly fromDef: string | undefined }> = [];
   let p1Columns = 0, p1Cell = 0, p1ExtraCell = false;
-  const noteRef = (target: string) => {
-    if (!target || pass1Html.unseen || p1ExtraCell) return;
-    if (!defStack.length) { roots.add(target); return; }
-    if (!defStack.every(def => def.active)) return;
-    const from = defStack.at(-1)!.label;
-    let edges = defRefs.get(from);
-    if (!edges) { edges = new Set<string>(); defRefs.set(from, edges); }
+  const activeDefOwner = (): string | null | undefined => {
+    if (pass1Html.unseen || p1ExtraCell) return null;
+    if (!defStack.length) return undefined;
+    return defStack.every(def => def.active) ? defStack.at(-1)!.label : null;
+  };
+  const addRefEdge = (fromDef: string | undefined, target: string) => {
+    if (!target) return;
+    if (fromDef === undefined) { roots.add(target); return; }
+    let edges = defRefs.get(fromDef);
+    if (!edges) { edges = new Set<string>(); defRefs.set(fromDef, edges); }
     edges.add(target);
+  };
+  const noteRef = (target: string) => {
+    const owner = activeDefOwner();
+    if (owner === null) return;
+    addRefEdge(owner, target);
   };
   for (const [kind, token, context] of events) {
     const type = token.type as string;
@@ -306,11 +320,16 @@ export function visibleText(source: string): VisibleText {
         const own = labelled(/^\[((?:\\.|[^\]\\])*)\]/u.exec(whole)?.[1] ?? "");
         const active = !pass1Html.unseen && !firstDefs.has(own);
         if (!pass1Html.unseen) firstDefs.add(own);
-        defStack.push({ label: own, active });
-      } else defStack.pop();
+        defStack.push({ label: own, active, isDef: type === "definition", hasUrl: false });
+      } else {
+        const ended = defStack.pop();
+        if (ended?.active && ended.isDef && ended.hasUrl) defHasUrl.add(ended.label);
+      }
       continue;
     }
     if ((type === "htmlFlow" || type === "htmlText") && kind === "enter") {
+      // Pass 2 drops image `labelText` whole without reading its HTML, so Pass 1 must skip it to stay in lockstep.
+      if (links.some(link => link.isImage && link.inLabel)) continue;
       const emittedVisible = pass1Html.read(context.sliceSerialize(token));
       const top = links.at(-1);
       if (emittedVisible && top && !top.isImage && top.inLabel) top.visible = true;
@@ -318,14 +337,30 @@ export function visibleText(source: string): VisibleText {
     }
     if (type === "link" || type === "image") {
       if (kind === "enter") {
-        const parent = links.at(-1);
-        if (type === "image" && parent && !parent.isImage && parent.inLabel && !pass1Html.unseen) parent.visible = true;
-        links.push({ isImage: type === "image", resolved: false, inLabel: false, visible: type === "image" });
+        links.push({ isImage: type === "image", resolved: false, inLabel: false, visible: false, hasUrl: false, imageRefs: [] });
       } else {
         const ended = links.pop();
-        if (ended && ended.visible) {
-          if (ended.target !== undefined) noteRef(ended.target);
-          else if (!ended.resolved && ended.label !== undefined) noteRef(ended.label);
+        if (!ended) continue;
+        if (ended.isImage) {
+          const parent = links.at(-1);
+          const owner = activeDefOwner();
+          if (ended.hasUrl) {
+            if (owner !== null && parent && !parent.isImage && parent.inLabel) parent.visible = true;
+          } else {
+            const imgRef = ended.target ?? (!ended.resolved ? ended.label : undefined);
+            if (imgRef && owner !== null) {
+              pendingImageUses.push({ imgRef, fromDef: owner });
+              if (parent && !parent.isImage && parent.inLabel) parent.imageRefs.push(imgRef);
+            }
+          }
+        } else {
+          const target = ended.target ?? (!ended.resolved ? ended.label : undefined);
+          if (ended.visible) {
+            if (target !== undefined) noteRef(target);
+          } else if (ended.imageRefs.length && target !== undefined) {
+            const owner = activeDefOwner();
+            if (owner !== null) pendingLinkUses.push({ imageRefs: ended.imageRefs, target, fromDef: owner });
+          }
         }
       }
       continue;
@@ -336,12 +371,18 @@ export function visibleText(source: string): VisibleText {
       continue;
     }
     if (kind !== "enter") continue;
-    if (type === "labelText") {
+    if (type === "definitionDestinationString") {
+      const def = defStack.at(-1);
+      if (def?.isDef && isVisibleImageUrl(context.sliceSerialize(token))) def.hasUrl = true;
+    } else if (type === "labelText") {
       const top = links.at(-1);
       if (top && top.label === undefined) top.label = labelled(context.sliceSerialize(token));
     } else if (type === "resource") {
       const top = links.at(-1);
       if (top) top.resolved = true;
+    } else if (type === "resourceDestinationString") {
+      const top = links.at(-1);
+      if (top?.isImage && isVisibleImageUrl(context.sliceSerialize(token))) top.hasUrl = true;
     } else if (type === "referenceString") {
       const top = links.at(-1);
       if (top) {
@@ -354,6 +395,8 @@ export function visibleText(source: string): VisibleText {
       links.at(-1)!.visible = true;
     }
   }
+  for (const { imgRef, fromDef } of pendingImageUses) if (defHasUrl.has(imgRef)) addRefEdge(fromDef, imgRef);
+  for (const { imageRefs, target, fromDef } of pendingLinkUses) if (imageRefs.some(ref => defHasUrl.has(ref))) addRefEdge(fromDef, target);
   const used = new Set<string>(), queue = [...roots];
   for (let i = 0; i < queue.length; i++) {
     const label = queue[i]!;
@@ -387,16 +430,30 @@ export function visibleText(source: string): VisibleText {
     if (!unseen && words.trim()) hidden.push({ kind, text: words.trim() });
   };
   const mdLinks: Array<{ readonly startOffset: number; readonly textStart: number; inLabel: boolean; hasVisible: boolean }> = [];
+  let activeImage: { hasUrl: boolean; resolved: boolean; label?: string; target?: string; readonly inMdLink: boolean; readonly markHtml: boolean } | null = null;
   let columns = 0, cell = 0, nonVisibleMeta = 0;
   for (const [kind, token, context] of events) {
     const type = token.type as string;
     if (NON_VISIBLE_META.has(type)) nonVisibleMeta += kind === "enter" ? 1 : -1;
     if (type === "image") {
-      if (kind === "enter" && !html.unseen && token.start.offset >= at) {
-        if (!picture && mdLinks.at(-1)?.inLabel) mdLinks.at(-1)!.hasVisible = true;
-        if (!picture && nonVisibleMeta === 0) html.markVisible();
+      if (kind === "enter") {
+        picture += 1;
+        if (picture === 1 && !html.unseen && token.start.offset >= at) {
+          activeImage = { hasUrl: false, resolved: false, inMdLink: Boolean(mdLinks.at(-1)?.inLabel), markHtml: nonVisibleMeta === 0 };
+        }
+      } else {
+        picture -= 1;
+        if (picture === 0 && activeImage) {
+          const visibleImage = activeImage.hasUrl
+            || (activeImage.target !== undefined ? defHasUrl.has(activeImage.target)
+              : !activeImage.resolved && activeImage.label !== undefined && defHasUrl.has(activeImage.label));
+          if (visibleImage) {
+            if (activeImage.inMdLink && mdLinks.at(-1)?.inLabel) mdLinks.at(-1)!.hasVisible = true;
+            if (activeImage.markHtml) html.markVisible();
+          }
+          activeImage = null;
+        }
       }
-      picture += kind === "enter" ? 1 : -1;
       continue;
     }
     if (type === "link") {
@@ -450,13 +507,23 @@ export function visibleText(source: string): VisibleText {
       case "codeFencedFenceMeta": take(token, "attribute", decoded(words)); break;
       case "htmlFlow": case "htmlText": {
         upTo(token.start.offset);
-        const emittedVisible = html.read(words);
+        const emittedVisible = html.read(words, nonVisibleMeta === 0);
         if (emittedVisible && !picture && mdLinks.at(-1)?.inLabel) mdLinks.at(-1)!.hasVisible = true;
         at = token.end.offset;
         break;
       }
+      case "resource":
+        if (picture === 1 && activeImage) activeImage.resolved = true;
+        break;
+      case "resourceDestinationString":
+        if (picture === 1 && activeImage && isVisibleImageUrl(words)) activeImage.hasUrl = true;
+        break;
+      case "referenceString":
+        if (picture === 1 && activeImage) { activeImage.resolved = true; activeImage.target = labelled(words); }
+        break;
       case "labelText":
         if (!picture) break;
+        if (picture === 1 && activeImage && activeImage.label === undefined) activeImage.label = labelled(words);
         replace(token, "");
         if (!html.unseen && words.trim()) hidden.push({ kind: "picture", text: decoded(words) });
         break;

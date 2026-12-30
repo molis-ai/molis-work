@@ -18,7 +18,7 @@ import {
   composeAgentHost,
   molisWorkHostProjectReference,
 } from "@molis-ai/molis-work-app-local-host/testing";
-import { agentHostCapabilities, agentWriteCheckerActions, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_SIDE_PANEL_PERMISSION, type PluginAgentStartInput, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -50,6 +50,7 @@ import { hostOwnCall, simulatedPrincipal } from "./fixtures/principals.js";
 import { assertPluginActionCurrent, runInPluginAction } from "../packages/plugin-runtime/dist/action-scope.js";
 import { pluginReadOnlyCallback } from "../packages/plugin-runtime/dist/action-provider.js";
 import { readWorkbenchText } from '@molis-ai/molis-work-host-base';
+import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 /** 产品装配真的构造了 Agent Host，插件经动作够得到它。 */
 
 /** A test-only Runtime that, like any Runtime without a Host approval bridge, can read but not write or run commands. */
@@ -442,22 +443,12 @@ test("装配缺服务时按主人给出带码的错误，调用方分得出缺�
   }
 });
 
-test("BL-221 BL221-REFUSAL-01 BL221-REFUSAL-02 missing Runtime and inference reject through public composition", async () => {
+test("BL-221 BL221-REFUSAL-02 missing inference rejects through public composition", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bl221-missing-services-"));
   const localHost = new MolisWorkLocalHost({ completeText: null });
   const composition = composeAgentHost({ prompts: declaredPrompts, localHost, homeDirectory: directory, workspaceFor: () => null });
-  const reference = molisWorkHostProjectReference({ databasePath: join(directory, "project.db"), projectId: "project-a" });
   let resolved = 0;
   try {
-    await assert.rejects(localHost.actionClient(reference).invoke(
-      { actor_id: "web-user", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"] },
-      agentWriteCheckerActions.list, {}),
-    (error: unknown) => {
-      assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "host.agent_runtime_unavailable");
-      assert.equal(error.kind, "unavailable");
-      return true;
-    });
     await assert.rejects(composition.inference.completeText({
       protocol: "anthropic-compatible", endpoint: "http://127.0.0.1:1", model: "unused", prompt: "unused",
       credential_ref: "unused", resolveCredential: () => { resolved++; return null; },
@@ -820,6 +811,8 @@ test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this pro
       await assert.rejects(gateway!.invoke(roundReference(a.providerId, action), {}), roundRefused("mcp.action_revoked"), name);
     }
     await assert.rejects(gateway!.invoke(roundReference(a.providerId, roundBrief), {}), roundRefused("mcp.action_revoked"), "the round cannot start another round");
+    // The person's memories are Home-wide too: what the round may look up of them is handed to it beside its actions, and is none of them.
+    await assert.rejects(gateway!.invoke(roundReference(MEMORY_PROVIDER_ID, memoryActions.list), {}), roundRefused("mcp.action_revoked"), "nor the person's memories");
     // (a) a plugin the project has not enabled offers the round nothing, and naming its read is refused.
     // The catalog may still name it, as it does for the person, but only as unavailable, and the call is refused before it runs.
     assert.ok(views.filter(view => view.capability_id === jellyActions.calendar.capability_id).every(view => view.availability.available === false && view.availability.code === "actions.plugin_disabled"),

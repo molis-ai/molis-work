@@ -53,7 +53,7 @@ test("a recall asks for the switches at each boundary, however many entries ther
   for (const rows of [persisted.slice(0, 1), persisted]) {
     const backend = observeMemoryBackend(prologueMemoryBackend(async () => f.memory()), bound => ({ ...bound, list: async () => rows }));
     const service = new MemoryService({ backend, ledger: f.ledger(), access }), prefs = t.mock.method(f.ledger(), "prefs");
-    const result = await service.recall(worker, {});
+    const result = await service.recall(worker, { card_id: "unfiled" });
     assert.deepEqual(result.items.map(item => item.memory_id).sort(), rows.map(entry => entry.memory_id).sort());
     counts.push(prefs.mock.callCount()); prefs.mock.restore();
   }
@@ -75,7 +75,7 @@ for (const boundary of ["backend", "beforeEffect"] as const) {
       },
     }));
     const service = new MemoryService({ backend, ledger: f.ledger(), access });
-    const pending = service.recall(worker, {}, { beforeEffect: async () => {
+    const pending = service.recall(worker, { card_id: "unfiled" }, { beforeEffect: async () => {
       if (boundary === "beforeEffect") { reached.resolve(); await release.promise; }
     } });
     await reached.promise; savePrefs(original, person, "personal", closed); release.resolve();
@@ -106,12 +106,12 @@ test(`synchronous ${phase} reentry changing ${mutation} refuses every collected 
   } });
   const backend = observeMemoryBackend(prologueMemoryBackend(async () => f.memory()), bound => ({ ...bound, list: async () => rows }));
   const service = new MemoryService({ backend, ledger: f.ledger(), access });
-  await assert.rejects(service.recall(worker, {}, { beforeEffect: async () => { armed = true; } }), {
+  await assert.rejects(service.recall(worker, { card_id: "unfiled" }, { beforeEffect: async () => { armed = true; } }), {
     code: mutation === "preferences" ? "memory.forbidden" : "memory.conflict",
   });
   assert.equal(changed, true, "the mutation occurred inside the actual synchronous filter or delivery checks");
   assert.deepEqual(memoryUses(f.home), []);
   assert.equal((await f.raw().list()).length, 2, "the refusal did not modify canonical entries");
-  if (mutation === "preferences") assert.deepEqual((await original.recall(worker, {})).items, []);
-  else assert.equal((await original.recall(worker, {})).items.some(item => item.memory_id === persisted[0]!.memory_id), false);
+  if (mutation === "preferences") assert.deepEqual((await original.recall(worker, { card_id: "unfiled" })).items, []);
+  else assert.equal((await original.recall(worker, { card_id: "unfiled" })).items.some(item => item.memory_id === persisted[0]!.memory_id), false);
 });

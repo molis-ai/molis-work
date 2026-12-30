@@ -1,17 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
-import { type ActionCallContext, type ActionExecutionContext, type ActionSubject, LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_PROTOCOL } from "@molis-ai/molis-work-contracts/platform/actions";
-import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { ActionCallContext, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import { type ObjectTouch, relationActions, type RelationsFindRequest } from "@molis-ai/molis-work-contracts/services/relations";
-import { openHomeBlockDatabase, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { decideRelation, findRelations, MAINLINE_HOME_TABLES, readMainline, undoRelation } from "@molis-ai/molis-work-service-mainline";
-import { ASSISTANT_HOME_TABLES } from "../horizontal/assistant/dist/assistant-tables.js";
-import { relationPorts } from "../apps/local-host/dist/relation-ports.js";
+import { type ObjectTouch, relationActions } from "@molis-ai/molis-work-contracts/services/relations";
+import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { MAINLINE_HOME_TABLES, readMainline } from "@molis-ai/molis-work-service-mainline";
+import { writeLink } from "../horizontal/mainline/dist/links.js";
 import { relationsAmong, type RelationInput } from "../horizontal/mainline/dist/relations.js";
-import { mainlineRig, NOTES_PLUGIN_ID, notesPlugin } from "./fixtures/mainline-items-plugin.js";
-import { typedActionClient } from "./fixtures/typed-actions.js";
+import { NOTES_PLUGIN_ID } from "./fixtures/mainline-items-plugin.js";
+import { relationsRig } from "./fixtures/relations-rig.js";
 
 /*
  * How the person's matters bear on each other (122-3, decision 128): found from what was done to which object, whichever plugin's it is, and
@@ -32,6 +30,7 @@ test("122-3 a relation is told only from what happened, and what merely looks li
     ["one of the two is over", [touch(2, "x", "changed", guide), touch(20, "over", "changed", guide)], {}, [shares]],
     ["both work for one matter", [touch(2, "x", "changed", guide), touch(20, "x2", "changed", guide)], {}, []],
     ["one belongs to no matter", [touch(2, "x", "changed", guide), touch(20, "nowhere", "changed", guide)], {}, []],
+    ["one that had nothing yet stopped before it would have, and the person changed it since", [touch(2, "x", "changed", guide), touch(9, undefined, "changed", guide)], { ...inX, wants: [{ session: "y", subject: guide, at: touch(5, "y", "changed", guide).at }] }, [clash]],
     ["one belongs to a matter that is done", [touch(2, "x", "changed", guide), touch(20, "closed", "changed", guide)], {}, []],
     ["they change different things", [touch(2, "x", "changed", guide), touch(20, "y", "changed", page)], {}, []],
     ["the thing is a conversation", [touch(2, "x", "changed", { kind: "talk", id: "t" }), touch(20, "y", "changed", { kind: "talk", id: "t" })], {}, []],
@@ -54,38 +53,8 @@ test("122-3 a relation is told only from what happened, and what merely looks li
   for (const [what, touches, more, expected] of cases) assert.deepEqual(found(touches, more), expected, what);
 });
 
-const PERSON = LOCAL_PERSON_ACTOR_ID;
-async function rigged(t: import("node:test").TestContext) {
-  const notes = notesPlugin(), rig = await mainlineRig(t, { notes }, ["A", "B"]), project = rig.project("A"), store = new AssistantStore(openHomeBlockDatabase(rig.home, ASSISTANT_HOME_TABLES));
-  t.after(() => { store.close(); });
-  const client = typedActionClient(rig.host.actionClient(project)), layer = rig.host.observation!.layer;
-  const person: ActionCallContext = { actor_id: PERSON, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mainline:read", "mainline:arrange", "notes:read", "notes:write"] };
-  const agent = (session?: string): ActionCallContext => ({ ...person, audience: "agent", principal: { kind: "assistant" }, ...(session ? { runtime_session_id: session } : {}) });
-  /** The conversations with something under way: the only thing a Host without an Agent runtime cannot say. */
-  const underWay = new Set<string>(), waits: { session_id: string; waits_for: string[] }[] = [];
-  const above = new Map<string, string[]>();
-  /** Conversations of a plugin that carries work on: its object for each is a memo. */
-  const memoOf = new Map<string, string>(), maker = { plugin_uuid: "maker", actions: [{ action: { ...WORK_EXECUTOR_PROTOCOL["session.open"], subject_kinds: ["memo"] } }] };
-  const agents = { runs: () => true, adapter: () => ({ projectBoard: { inHand: async () => [...underWay], read: async () => ({ items: waits, overlaps: [] }) } }), allAbove: async (session: string) => above.get(session) ?? [], conversation: (session: string) => memoOf.has(session) ? { owner: { plugin_id: "maker" }, item_id: memoOf.get(session) } : undefined };
-  const relations = relationPorts({ observation: rig.host.observation!, works: () => store, agents: async () => agents as never, manifests: async () => [notes.definition.manifest, maker as never] });
-  const items = { homeDirectory: rig.home, declarations: async () => [] }, running = (caller: ActionCallContext) => ({ ...caller, beforeEffect: async () => {} }) as ActionExecutionContext;
-  const matter = async (name: string) => (await client.invoke(person, mainlineItemActions.create, { name })).item.item_id;
-  return {
-    ...rig, notes, client, person, agent, underWay, above, memoOf, waits, matter, layer,
-    note: (id: string, title: string) => { notes.state.notes.set(id, { id, title, status: "open" }); return { kind: "note", id }; },
-    put: (subject: ActionSubject, item_id: string) => client.invoke(person, mainlineItemActions.holdsBind, { subject, target: { kind: WORK_ITEM_KIND, id: item_id } }),
-    talk: (title: string, item_id: string) => { const { work_id } = store.create({ actor_id: PERSON, scope: project.project_id, project_ref: project, origin: null, title, work_item_id: item_id } as never), session_id = `s-${work_id}`; store.update(PERSON, work_id, null, { session_id }); underWay.add(session_id); return session_id; },
-    edit: (caller: ActionCallContext, id: string, title: string) => client.invoke(caller, { capability_id: "notes.edit", provider_id: NOTES_PLUGIN_ID } as never, { id, title } as never),
-    /** What a round was given, as the Agent host keeps it. */
-    gave: (session: string, subject: ActionSubject, version: string) => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: PERSON, project_id: project.project_id }).record({ fact: "agent.materials", outcome: "succeeded", subjects: [{ kind: "agent_session", id: session }, { ...subject, version }] }),
-    find: (request: RelationsFindRequest = {}, caller = person) => findRelations(running(caller), client, items, relations, request),
-    decide: (input: Parameters<typeof decideRelation>[4]) => decideRelation(running(person), client, items, relations, input),
-    undo: (relation_id: string) => undoRelation(running(person), items, { relation_id }),
-  };
-}
-
 test("122-3 two conversations change one note of an unknown plugin; the person says who goes first, it stands, and can be taken back", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), entry = await f.matter("更新入场指引"), signup = await f.matter("报名页加场次");
+  const f = await relationsRig(t), entry = await f.matter("更新入场指引"), signup = await f.matter("报名页加场次");
   f.note("guide", "入场指引");
   const one = f.talk("改指引", entry), two = f.talk("改报名页", signup);
   await f.edit(f.agent(one), "guide", "入场指引二"); await f.edit(f.agent(two), "guide", "入场指引三");
@@ -127,7 +96,7 @@ test("122-3 two conversations change one note of an unknown plugin; the person s
 });
 
 test("122-3 an order holds over what the person had chosen to do first, and the first one's own plugin may say that it is done", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), bound = async (name: string) => (await f.client.invoke(f.person, mainlineItemActions.create, { create_as: { kind: "note", name }, request_id: name })).item;
+  const f = await relationsRig(t), bound = async (name: string) => (await f.client.invoke(f.person, mainlineItemActions.create, { create_as: { kind: "note", name }, request_id: name })).item;
   const entry = await bound("更新入场指引"), signup = await f.matter("报名页加场次"), poster = f.note("poster", "海报");
   f.note("guide", "入场指引"); await f.put(poster, signup);
   await f.edit(f.agent(f.talk("改指引", entry.item_id)), "guide", "入场指引二"); await f.edit(f.agent(f.talk("改报名页", signup)), "guide", "入场指引三");
@@ -151,8 +120,25 @@ test("122-3 an order holds over what the person had chosen to do first, and the 
   assert.ok(Date.now() - began < 10_000);
 });
 
+test("122-3 of a matter whose own plugin says it is done, nothing is asked any more", { timeout: 90_000 }, async t => {
+  const f = await relationsRig(t), entry = await f.bound("更新入场指引"), signup = await f.matter("报名页加场次"), guide = f.note("guide", "入场指引"), page = f.note("page", "报名页");
+  const one = f.talk("改指引", entry.item_id), two = f.talk("改报名页", signup), told = async () => (await f.find()).relations.map(({ reason }) => reason.code);
+  await f.edit(f.agent(one), "guide", "二"); await f.edit(f.agent(two), "guide", "三");
+  const both = async (open: string) => { assert.deepEqual(await told(), [open]); entry.says("done"); assert.deepEqual(await told(), [], open); entry.says("open"); assert.deepEqual(await told(), [open]); };
+  await both("both_change");
+  const { relations: [clash] } = await f.find();
+  await assert.rejects(f.decide({ relation_id: clash!.relation_id, choice: "first", first: signup }, async () => { await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: entry.item_id, completed: true }); }), { code: "mainline.relation_changed" }, "done while it was answered");
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: entry.item_id, completed: false });
+  f.underWay.clear(); f.gave(two, guide, "3"); await f.edit(f.agent(two), page.id, "报名页二"); await f.edit(f.agent(one), "guide", "四");
+  await both("basis_changed");
+  await f.put(page, entry.item_id); await f.put(page, signup); f.goesOn(two);
+  await both("both_use");
+  f.waits.push({ session_id: two, waits_for: [one] });
+  await both("waits");
+});
+
 test("122-3 what a conversation was given changed afterwards; looked at, it is told again only once that changes again", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), plan = await f.matter("改活动方案"), signup = await f.matter("报名页"), subject = f.note("plan", "活动方案");
+  const f = await relationsRig(t), plan = await f.matter("改活动方案"), signup = await f.matter("报名页"), subject = f.note("plan", "活动方案");
   f.note("page", "报名页草稿"); await f.put(subject, plan);
   const talk = f.talk("做报名页", signup);
   f.gave(talk, subject, "1"); await f.edit(f.agent(talk), "page", "报名页一版");
@@ -168,7 +154,7 @@ test("122-3 what a conversation was given changed afterwards; looked at, it is t
 });
 
 test("122-3 a wait on the board is told as it is and not asked about, and an order never makes a matter wait for itself", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), [a, b, c] = [await f.matter("甲"), await f.matter("乙"), await f.matter("丙")] as [string, string, string];
+  const f = await relationsRig(t), [a, b, c] = [await f.matter("甲"), await f.matter("乙"), await f.matter("丙")] as [string, string, string];
   const talks = [f.talk("甲", a), f.talk("乙", b), f.talk("丙", c)] as const;
   f.waits.push({ session_id: talks[1], waits_for: [talks[0]] });
   const [wait] = (await f.find()).relations;
@@ -182,6 +168,12 @@ test("122-3 a wait on the board is told as it is and not asked about, and an ord
   };
   await order(a, b, "n1"); await order(b, c, "n2");
   await assert.rejects(order(c, a, "n3"), { code: "mainline.relation_circular" });
+  // With the one between them done nothing waits for it: what they say now holds, also once that is to be done again.
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: b, completed: true });
+  const { relation_id } = await order(c, a, "n3"), read = async () => (await f.client.invoke(f.person, mainlineItemActions.read, {})).mainline.orders;
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: b, completed: false });
+  assert.deepEqual(await read(), [{ first: c, then: a }]);
+  await f.undo(relation_id); await order(a, b, "n1"); await order(b, c, "n2");
   await f.client.invoke(f.person, mainlineItemActions.remove, { item_id: b });
   await order(c, a, "n3");
   await f.client.invoke(f.person, mainlineItemActions.restore, { item_id: b });
@@ -190,7 +182,7 @@ test("122-3 a wait on the board is told as it is and not asked about, and an ord
 });
 
 test("122-3 putting a thing into a matter, or marking it, changes nothing; what a sub-task does is its conversation's", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), one = await f.matter("更新入场指引"), two = await f.matter("报名页"), guideNote = f.note("guide", "入场指引"); f.note("page", "报名页"); f.note("other", "别的");
+  const f = await relationsRig(t), one = await f.matter("更新入场指引"), two = await f.matter("报名页"), guideNote = f.note("guide", "入场指引"); f.note("page", "报名页"); f.note("other", "别的");
   const talk = f.talk("做报名页", two);
   f.gave(talk, guideNote, "1"); await f.edit(f.agent(talk), "page", "报名页一版");
   await f.put(guideNote, one);
@@ -208,7 +200,7 @@ test("122-3 putting a thing into a matter, or marking it, changes nothing; what 
 });
 
 test("122-3 a part with a matter of its own is that matter's; without one, or in the same one, it is its conversation's", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"), three = await f.matter("丙"); for (const id of ["n1", "n2", "n3", "n4"]) f.note(id, id);
+  const f = await relationsRig(t), one = await f.matter("甲"), two = await f.matter("乙"), three = await f.matter("丙"); for (const id of ["n1", "n2", "n3", "n4"]) f.note(id, id);
   const inOne = f.talk("甲的部分", one), inTwo = f.talk("乙的部分", two), other = f.talk("乙的另一段", two), above = f.talk("丙的对话", three);
   f.above.set(inOne, ["s-loose"]); f.above.set(inTwo, ["s-loose"]); f.underWay.add("s-loose");
   const told = async (id: string) => (await f.find({ subject: { kind: "note", id } })).relations.map(({ kind, a, b }) => [kind, ...[a.title, b.title].sort()].join(" "));
@@ -227,7 +219,7 @@ test("122-3 a part with a matter of its own is that matter's; without one, or in
 });
 
 test("122-3 what a part did stays with its own matter once that is done", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"), three = await f.matter("丙"); f.note("n1", "n1");
+  const f = await relationsRig(t), one = await f.matter("甲"), two = await f.matter("乙"), three = await f.matter("丙"); f.note("n1", "n1");
   const above = f.talk("甲的对话", one), part = "s-part", other = f.talk("丙的对话", three);
   f.notes.state.memos.add("part"); f.memoOf.set(part, "part"); f.underWay.add(part); f.above.set(part, [above]);
   await f.put({ kind: "memo", id: "part" }, two);
@@ -239,7 +231,7 @@ test("122-3 what a part did stays with its own matter once that is done", { time
 });
 
 test("122-3 an order holds when the thing it was made about is gone, and can still be taken back", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"), talks = [f.talk("甲", one), f.talk("乙", two)];
+  const f = await relationsRig(t), one = await f.matter("甲"), two = await f.matter("乙"), talks = [f.talk("甲", one), f.talk("乙", two)];
   for (const id of ["n1", "n2"]) { f.note(id, id); for (const talk of talks) await f.edit(f.agent(talk), id, id); }
   const [about] = (await f.find({ subject: { kind: "note", id: "n2" } })).relations;
   await f.decide({ relation_id: about!.relation_id, choice: "first", first: one });
@@ -249,12 +241,13 @@ test("122-3 an order holds when the thing it was made about is gone, and can sti
   const { relations: [order, ...rest], missing } = await f.find();
   assert.deepEqual([order?.relation_id, order?.kind, order?.reason, rest, missing], [about!.relation_id, "order", { code: "both_change" }, [], []]);
   assert.deepEqual((await f.find({}, { ...f.agent(), kept_from_ai: (subjects: readonly ActionSubject[]) => subjects.filter(({ id }) => id === "n2") } as never)).relations, [], "kept from AI, gone or not, nothing is said");
+  assert.deepEqual((await f.find({}, { ...f.person, for_model: true, kept_from_ai: (subjects: readonly ActionSubject[]) => subjects.filter(({ id }) => id === "n2") } as never)).relations, [], "for_model: true never leaks a kept-from-AI ordered relation even with a human principal");
   await f.undo(order!.relation_id);
   assert.deepEqual((await f.find()).relations.map(({ kind, reason }) => [kind, reason.subject?.id]), [["contention", "n1"]]);
 });
 
 test("122-3 a relation told for one thing can be settled by it, and an order holds whichever thing is asked about", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"), talks = [f.talk("甲", one), f.talk("乙", two)];
+  const f = await relationsRig(t), one = await f.matter("甲"), two = await f.matter("乙"), talks = [f.talk("甲", one), f.talk("乙", two)];
   for (const id of ["n1", "n2"]) { f.note(id, id); for (const talk of talks) await f.edit(f.agent(talk), id, id); }
   const about = async (id: string) => (await f.find({ subject: { kind: "note", id } })).relations[0];
   const [first, second] = [await about("n1"), await about("n2")];
@@ -267,7 +260,7 @@ test("122-3 a relation told for one thing can be settled by it, and an order hol
 });
 
 test("122-3 what could not be read just now is said to be so, and is not settled as if it were gone", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), one = await f.matter("甲"), two = await f.matter("乙"); f.note("guide", "入场指引");
+  const f = await relationsRig(t), one = await f.matter("甲"), two = await f.matter("乙"); f.note("guide", "入场指引");
   for (const [title, item] of [["甲", one], ["乙", two]] as const) await f.edit(f.agent(f.talk(title, item)), "guide", "入场指引");
   const [clash] = (await f.find()).relations;
   f.notes.state.unreadable = true;
@@ -278,7 +271,7 @@ test("122-3 what could not be read just now is said to be so, and is not settled
 });
 
 test("122-3 through the Host's own directory: person and Assistant get one answer, what cannot be read or is kept from AI is not told, a plugin is told nothing, and records that are off are said to be off", { timeout: 90_000 }, async t => {
-  const f = await rigged(t), one = await f.matter("报名"), two = await f.matter("签到"), form = f.note("form", "报名表");
+  const f = await relationsRig(t), one = await f.matter("报名"), two = await f.matter("签到"), form = f.note("form", "报名表");
   await f.put(form, one); await f.put(form, two);
   const ask = (caller: ActionCallContext) => f.client.invoke(caller, relationActions.find, {}), shared = (await ask(f.person)).relations;
   assert.deepEqual(shared.map(({ kind, reason }) => [kind, reason.subject?.title]), [["related", "报名表"]]);
@@ -290,4 +283,17 @@ test("122-3 through the Host's own directory: person and Assistant get one answe
   assert.deepEqual((await ask(f.person)).relations, []);
   await f.client.invoke(f.person, observationActions.settingsSet, { uses: { assistant: false } } as never);
   assert.deepEqual((await ask(f.person)).missing, [{ code: "off" }]);
+});
+
+test("writeLink verifies item_a and item_b exist (and are open when ordered) inside the SQLite transaction, while allowing across dismissals", { timeout: 90_000 }, async t => {
+  const f = await relationsRig(t), one = await f.matter("甲"), two = await f.matter("乙");
+  const base = { kind: "contention" as const, code: "both_change" as const, subject: { kind: "note", id: "n1" }, sessions: ["s1", "s2"], evidence: [] };
+  const write = (id: string, relation: { a: string; b: string }, first: string | null, across = false) =>
+    withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) =>
+      writeLink({ db: writer, actorId: f.person.actor_id, projectId: f.person.project_id! }, id, { ...base, ...relation }, first, "2026-12-28T00:00:00.000Z", () => {}, { across }));
+  assert.throws(() => write("r1", { a: one, b: "missing-item" }, null), { code: "mainline.relation_changed" }, "rejects missing item_b inside tx");
+  assert.throws(() => write("r2", { a: "missing-item", b: two }, two), { code: "mainline.relation_changed" }, "rejects missing item_a inside tx");
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: one, completed: true });
+  assert.throws(() => write("r3", { a: one, b: two }, one), { code: "mainline.relation_changed" }, "rejects ordered link when a matter is already completed");
+  assert.doesNotThrow(() => write("r4", { a: two, b: "foreign-item" }, null, true), "cross-project dismiss allows foreign matter ids");
 });

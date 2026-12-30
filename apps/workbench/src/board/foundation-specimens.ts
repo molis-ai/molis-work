@@ -31,7 +31,7 @@ const VIEW_KEYS = [
 ] as const;
 
 function strip(label: string, items: readonly string[], attrs = ""): string {
-  const group = renderToggleGroup({ label, items: items.map((text, index) => ({ value: String(index), label: text, current: index === 0 })) });
+  const group = renderToggleGroup({ viewSwitch: true, label, items: items.map((text, index) => ({ value: String(index), label: text, current: index === 0 })) });
   return group.replace(/^<(\w+) /, `<$1 data-overflow-fade data-catalog-fade${attrs} `);
 }
 

@@ -1,17 +1,13 @@
 import { savedRefusal } from "./prologue-refusals.js";
-import { GATEWAY_FEEDBACK, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { GATEWAY_FEEDBACK } from "../gateway-prompts.js";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { readFile, realpath } from "node:fs/promises";
 import path, { dirname, isAbsolute, join, resolve } from "node:path";
-import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
-import { type ResolveCheck, type Runtime, type WriteCheckContext, isPrologueError } from "@prologue/sdk";
-import type { AgentWriteCheckNote, AgentWriteCheckerStore, AgentWriteChecks, SavedAgentWriteChecker, AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SelectPrompt } from "../model-dispatch.js";
+import type { Runtime } from "@prologue/sdk";
+import type { AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isProtectedWorkspacePath, stripNtfsPathDecorations } from "./prologue-common.js";
 import type { CodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
-import { agentErrors } from "../errors.js";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
@@ -111,128 +107,6 @@ function proposedText(tool: "write" | "edit", args: { text?: unknown; find?: unk
   const at = before.indexOf(args.find);
   if (at < 0 || before.indexOf(args.find, at + 1) >= 0) return undefined;
   return before.slice(0, at) + args.replace + before.slice(at + args.find.length);
-}
-
-/**
- * The after-write check of a Coding round (specs/prologue-adoption §6.0p): after each write or edit lands, the SDK asks which
- * command checks the file (`resolveCheck`), and this answers with the first of the person's checkers that applies, or why
- * nothing is checked. It runs nothing: the SDK checks the answer and runs the command through the same review, effect chain
- * and receipt as any other command, under the key it gives (`operationKey`).
- *
- * The command comes only from what the person saved in Coding's settings, read at this moment, for the workspace the project
- * authorizes now; the file is the path from the SDK's write receipt, as one whole argument. Nothing the model writes, and
- * nothing in the repository, shapes it.
- */
-
-/** At most this many checks in one round (§6.0p.3); the next round counts from zero. */
-const CHECKS_PER_ROUND = 10;
-
-const FILE = "{file}";
-
-/** One Coding round's after-write checks. */
-interface AfterWriteRound {
-  readonly projectId: string;
-  /** The round's authorized directory. */
-  readonly rootPath: string;
-  /** The project's workspace at this directory, authorized with its real path verified now; none when it is not (any more). */
-  workspaceAt(projectId: string, path: string): Promise<string | undefined>;
-  readonly store: AgentWriteCheckerStore;
-  /** Children inherit the resolver. Charge only the run that wrote. */
-  selectPrompt(runId?: string): SelectPrompt | undefined;
-  /** The round's own check before anything leaves for it (its plugin instance, its Character); absent for a trusted Host start. */
-  readonly beforeDispatch?: () => void | Promise<void>;
-  /**
-   * Keeps which checker answered, under the SDK's key for this check, before the command goes up for review; nothing is kept
-   * for a `signal` that has aborted by the time it is written. `about` names the Session and Run that wrote, so a child's
-   * check is recorded against the child's attempt rather than the parent's (K-1/BL-302).
-   */
-  note(about: WriteCheckContext, note: AgentWriteCheckNote, signal?: AbortSignal): Promise<void>;
-}
-
-/** Whether a checker whose commands run in `cwd` checks this path: a checker checks only files in its own directory. */
-const inside = (cwd: string, file: string) => cwd === "." || file.startsWith(`${cwd}/`);
-
-/** The round's resolver. A reason it gives is written into the write's observation by the SDK as `not checked: <reason>`. */
-export function afterWriteResolver(round: AfterWriteRound): ResolveCheck {
-  let checks = 0;
-  return async (about) => {
-    const select = round.selectPrompt(about.run?.id);
-    const unchecked = (why: string) => ({ unchecked: why });
-    if (checks >= CHECKS_PER_ROUND) return unchecked(fillPrompt(toolReply(TOOL_PROMPTS.checksLimit, select), { limit: CHECKS_PER_ROUND }));
-    try { await round.beforeDispatch?.(); } catch { return unchecked(toolReply(TOOL_PROMPTS.checksRound, select)); }
-    const workspace = await round.workspaceAt(round.projectId, round.rootPath);
-    if (!workspace) return unchecked(toolReply(TOOL_PROMPTS.checksWorkspace, select));
-    const file = path.posix.normalize(about.path).replace(/^\.\//u, ""), extension = path.posix.extname(file);
-    const { version, checkers } = await round.store.read(round.projectId, workspace);
-    const checker = checkers.find(each => each.applies_to.includes(extension) && inside(each.cwd, file));
-    if (!checker) return unchecked(`${toolReply(TOOL_PROMPTS.checksMissing, select)} ${JSON.stringify({ extension: extension || null })}`);
-    // Relative to where the command runs, and never read as an option (`-rf.js` is `./-rf.js`).
-    const relative = checker.cwd === "." ? file : path.posix.relative(checker.cwd, file), argument = relative.startsWith("-") ? `./${relative}` : relative;
-    // Stopped or given up on by now: nothing is kept, and the SDK does not use this answer.
-    about.signal.throwIfAborted();
-    await round.note(about, { checker_id: checker.checker_id, display_name: checker.display_name, version, ...(about.writeCallId ? { write_call_id: about.writeCallId } : {}) }, about.signal);
-    checks += 1;
-    return { executable: checker.executable, argv: checker.args.map(arg => arg === FILE ? argument : arg), cwd: checker.cwd,
-      ...(checker.timeout_ms === undefined ? {} : { timeoutMs: checker.timeout_ms }) };
-  };
-}
-
-const KIND = "molis-write-checkers";
-
-/** One record per project and workspace. */
-const recordId = (projectId: string, workspaceId: string) => sha256Json([projectId, workspaceId]);
-
-const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string");
-
-const KEPT_FIELDS = new Set(["applies_to", "args", "checker_id", "cwd", "display_name", "executable", "timeout_ms"]);
-
-function keptChecker(value: unknown): value is SavedAgentWriteChecker {
-  if (typeof value !== "object" || value === null) return false;
-  const row: Record<string, unknown> = { ...value };
-  return Object.keys(row).every(key => KEPT_FIELDS.has(key)) && ["checker_id", "display_name", "executable", "cwd"].every(key => typeof row[key] === "string")
-    && strings(row.args) && strings(row.applies_to) && (row.timeout_ms === undefined ||
-      (typeof row.timeout_ms === "number" && Number.isSafeInteger(row.timeout_ms) && row.timeout_ms > 0));
-}
-
-/**
- * The person's after-write checkers, kept in an App collection beside the MCP configuration (specs/prologue-adoption §6.0p.2).
- * The collection's version counts saves from 1; single-user local saves apply directly (LWW) without blocking on a stale
- * `expectedVersion` (Decision 88 / P1-06).
- */
-export function createPrologueWriteCheckers(runtime: Pick<Runtime, "collections">): AgentWriteCheckerStore {
-  const collection = () => {
-    if (!runtime.collections.list().some(one => one.id === KIND)) runtime.collections.register({ id: KIND, sensitivity: "header-only" });
-    return runtime.collections.open(KIND);
-  };
-  const read = async (projectId: string, workspaceId: string): Promise<AgentWriteCheckerList> => {
-    const record = await collection().get(recordId(projectId, workspaceId));
-    if (!record) return { workspace_id: workspaceId, version: 0, checkers: [] };
-    const { project_id, workspace_id, checkers } = record.header;
-    if (project_id !== projectId || workspace_id !== workspaceId || !Array.isArray(checkers) || !checkers.every(keptChecker)) {
-      throw agentErrors.write_checker_unreadable("Unsupported stored write-checker record", { key: "common.error.internal" });
-    }
-    return { workspace_id: workspaceId, version: record.version, checkers: structuredClone(checkers) };
-  };
-  return {
-    read,
-    async save(projectId, workspaceId, _expectedVersion, checkers) {
-      const id = recordId(projectId, workspaceId);
-      const snapshot = structuredClone(checkers);
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const current = await read(projectId, workspaceId);
-        try {
-          const header = { project_id: projectId, workspace_id: workspaceId, checkers: structuredClone(snapshot) };
-          const committed = current.version === 0 ? await collection().create({ id, header })
-            : await collection().update({ id, expectedVersion: current.version, header });
-          return { workspace_id: workspaceId, version: committed.version, checkers: structuredClone(snapshot) };
-        } catch (error) {
-          if (isPrologueError(error) && error.code === "APPDATA_COLLECTION_CONFLICT" && attempt < 4) continue;
-          throw error;
-        }
-      }
-      throw new Error("Unreachable write-checker save retry state");
-    },
-  };
 }
 
 /**

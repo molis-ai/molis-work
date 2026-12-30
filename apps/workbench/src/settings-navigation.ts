@@ -1,6 +1,8 @@
-import { t as uiText, type PluginIconName, renderDirectoryPanel, renderDirectoryRow, escapeHtml, renderSettingsSection, renderSettingRow, renderButton, renderMenuItem, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderChecksSection } from "./checks-view.js";
+import { CHECKS_STYLES } from "./styles/checks.js";
+import { t as uiText, type PluginIconName, renderDirectoryPanel, renderDirectoryRow, escapeHtml, renderSettingsSection, renderButton, renderMenuItem, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
-import { listedSettingsSections, settingsGroupLabel, settingsPagesUnder, settingsPageTitle, settingsRowLabel, PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
+import { listedSettingsSections, settingsGroupLabel, settingsRowLabel, PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
 import type { DynamicPluginSettingsNavItem, MolisWorkSettingsView, SettingsNotice } from "./settings-view.js";
 import { renderJotOpener } from "./project-home.js";
 import { WORKBENCH_LANGUAGES } from "./language-resource.js";
@@ -38,25 +40,6 @@ export function hostSettingsSectionLabel(id: string): string | undefined {
   const section = listedSettingsSections().find(entry => entry.id === id);
   return section ? settingsRowLabel(section.id) : undefined;
 }
-
-const PAGE_HINT = {
-  sync: "workbench.settings-pages.sync", storage: "workbench.settings-pages.storage", usage: "workbench.settings-pages.usage",
-  diagnostics: "workbench.settings-pages.diagnostics", history: "workbench.settings-pages.history", "work-records": "workbench.settings-pages.work-records",
-  evaluation: "workbench.settings-pages.evaluation", prompts: "workbench.settings-pages.prompts", library: "workbench.settings-pages.library",
-  "judgment-rules": "workbench.settings-pages.judgment-rules",
-} as const satisfies Record<ReturnType<typeof settingsPagesUnder>[number]["id"], string>;
-
-/** One row for each page that opens under a directory row, with what it is for. */
-export function renderPagesUnder(id: string, href: (path: string) => string): string {
-  return renderSettingsSection({ body: settingsPagesUnder(id).map(section => renderSettingRow({ name: settingsPageTitle(section.id), hint: t.text(PAGE_HINT[section.id]),
-    control: renderButton({ label: t.text("common.control.open"), variant: "secondary", size: "sm", href: href(settingsSectionPath(section.id)), attrs: { "aria-label": `${t.text("common.control.open")} ${settingsPageTitle(section.id)}` } }) })).join("") });
-}
-
-/** 「开发与诊断」: a page that only says what is under it. */
-export const renderDeveloperSettings = (href: (path: string) => string): string => `<section class="settings-document" aria-labelledby="settings-title" data-developer-settings>
-    <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-sections.developer")}</h1><p>${uiText("workbench.settings-pages.developer")}</p></header>
-    ${renderPagesUnder("developer", href)}
-  </section>`;
 
 /** Plugin pages past every host page share one group. */
 const HOST_ORDER_END = 100;
@@ -120,6 +103,7 @@ export function groupedGlobalSettingsSections(
 }
 
 export interface WebProjectNavigation {
+  sharing?: ProjectSettingsFoldProject["sharing"];
   project_id: string;
   display_name: string;
   database_path?: string;
@@ -138,6 +122,12 @@ export interface SettingsNavigationPrimitives {
   escapeHtml(value: unknown): string;
   icon(name: PluginIconName): string;
 }
+
+export function renderSettingsLocation(scope: string, icon: SettingsNavigationPrimitives["icon"]): string {
+  const label = escapeHtml(scope);
+  return `<span class="settings-location"><span>${label}</span><button type="button" popovertarget="settings-sections">${label}${icon("chevron-down")}</button></span>`;
+}
+
 export function createWorkbenchSettingsNavigation(primitives: SettingsNavigationPrimitives) {
   const { escapeHtml, icon } = primitives;
 function settingsContextHref(
@@ -212,11 +202,11 @@ function renderSettingsNavigation(
   const href = (path: string) => settingsContextHref(path, project);
   const current = (section: SettingsNavigationActive) => active === section ? ' aria-current="page"' : "";
   const projectHome = project ? `/projects/${encodeURIComponent(project.project_id)}/` : "/";
-  const projectSettingsHref = project ? `/projects/${encodeURIComponent(project.project_id)}/settings${active === "kit" ? "/kit" : ""}` : "";
+  const projectSettingsHref = project ? `/projects/${encodeURIComponent(project.project_id)}/settings${active === "kit" || active === "scenes" ? "/" + active : ""}` : "";
   const scopeSwitch = project
-    ? `<div class="mw-toggle-group settings-scope-switch" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><a class="mw-toggle is-current" href="${href(active === "kit" ? "/settings/kit" : "/settings/appearance")}" aria-current="true">${uiText("workbench.settings-navigation.scope-global")}</a><a class="mw-toggle" href="${projectSettingsHref}">${uiText("workbench.settings-navigation.scope-project")}</a></div>`
+    ? `<div class="mw-toggle-group settings-scope-switch" data-view-switch role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><a class="mw-toggle is-current" href="${href(active === "kit" || active === "scenes" ? "/settings/" + active : "/settings/appearance")}" aria-current="true">${uiText("workbench.settings-navigation.scope-global")}</a><a class="mw-toggle" href="${projectSettingsHref}">${uiText("workbench.settings-navigation.scope-project")}</a></div>`
     : "";
-  return `<nav class="settings-navigation settings-navigation--codex" aria-label="${uiText("workbench.settings-navigation.system-settings")}">
+  return `<nav class="settings-navigation settings-navigation--codex" id="settings-sections" aria-label="${uiText("workbench.settings-navigation.system-settings")}">
     <a class="settings-nav-back" href="${href(projectHome)}">${icon("arrow")} ${uiText("workbench.settings-navigation.return-project")}</a>
     ${scopeSwitch}
     <div class="settings-nav-filter"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
@@ -235,10 +225,10 @@ function renderProjectSettingsNavigation(
 ): string {
   const routePrefix = `/projects/${encodeURIComponent(project.project_id)}`;
   const current = (section: ProjectSettingsPage) => active === section ? ' aria-current="page"' : "";
-  const globalSettingsHref = settingsContextHref(active === "kit" ? "/settings/kit" : "/settings/appearance", project);
-  return `<nav class="settings-navigation settings-navigation--codex project-settings-navigation" aria-label="${uiText("workbench.settings-navigation.project-settings")}">
+  const globalSettingsHref = settingsContextHref(active === "kit" || active === "scenes" ? "/settings/" + active : "/settings/appearance", project);
+  return `<nav class="settings-navigation settings-navigation--codex project-settings-navigation" id="settings-sections" aria-label="${uiText("workbench.settings-navigation.project-settings")}">
     <a class="settings-nav-back" href="${routePrefix}/">${icon("arrow")} ${uiText("workbench.settings-navigation.back-workbench")}</a>
-    <div class="mw-toggle-group settings-scope-switch" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><a class="mw-toggle" href="${globalSettingsHref}">${uiText("workbench.settings-navigation.scope-global")}</a><a class="mw-toggle is-current" href="${routePrefix}/settings${active === "kit" ? "/kit" : ""}" aria-current="true">${uiText("workbench.settings-navigation.scope-project")}</a></div>
+    <div class="mw-toggle-group settings-scope-switch" data-view-switch role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><a class="mw-toggle" href="${globalSettingsHref}">${uiText("workbench.settings-navigation.scope-global")}</a><a class="mw-toggle is-current" href="${routePrefix}/settings${active === "kit" || active === "scenes" ? "/" + active : ""}" aria-current="true">${uiText("workbench.settings-navigation.scope-project")}</a></div>
     <div class="settings-project-identity"><strong title="${escapeHtml(project.display_name)}">${escapeHtml(project.display_name)}</strong><span>${uiText("workbench.settings-navigation.project-settings")}</span></div>
     <div class="settings-nav-filter"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
     <div class="settings-nav-body">
@@ -318,7 +308,7 @@ export function renderSettingsDirectorySection(
 ): string {
   const formOwners = new Map(dynamicPlugins.filter(item => item.kind === "entries").map(item => [item.section_id, item.plugin_id]));
   return `<section class="settings-directory" data-plugin-section="settings" hidden>
-      <div class="mw-toggle-group settings-scope-switch settings-scope-switch--drawer" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><button class="mw-toggle is-current" type="button" data-directory-open="settings" aria-pressed="true">${uiText("workbench.settings-navigation.scope-global")}</button><button class="mw-toggle" type="button" data-directory-open="project-settings" aria-pressed="false">${uiText("workbench.settings-navigation.scope-project")}</button></div>
+      <div class="mw-toggle-group settings-scope-switch settings-scope-switch--drawer" data-view-switch role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><button class="mw-toggle is-current" type="button" data-directory-open="settings" aria-pressed="true">${uiText("workbench.settings-navigation.scope-global")}</button><button class="mw-toggle" type="button" data-directory-open="project-settings" aria-pressed="false">${uiText("workbench.settings-navigation.scope-project")}</button></div>
       <div class="settings-nav-filter settings-nav-filter--drawer"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
       ${renderSettingsNav(primitives, groupedGlobalSettingsSections(shown, dynamicPlugins), "appearance", "workbench.settings-directory.system-settings", "settings", formOwners)}
       <p class="settings-nav-empty" data-settings-nav-empty hidden>${uiText("workbench.settings-navigation.no-matching-settings")}</p>
@@ -328,7 +318,7 @@ export function renderSettingsDirectorySection(
 /** Project settings directory: all platform project settings sections are always listed, regardless of installed plugins (H3, PEQ-01). */
 export function renderProjectSettingsDirectorySection(primitives: SettingsDirectoryPrimitives): string {
   return `<section class="settings-directory" data-plugin-section="project-settings" hidden>
-      <div class="mw-toggle-group settings-scope-switch settings-scope-switch--drawer" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><button class="mw-toggle" type="button" data-directory-open="settings" aria-pressed="false">${uiText("workbench.settings-navigation.scope-global")}</button><button class="mw-toggle is-current" type="button" data-directory-open="project-settings" aria-pressed="true">${uiText("workbench.settings-navigation.scope-project")}</button></div>
+      <div class="mw-toggle-group settings-scope-switch settings-scope-switch--drawer" data-view-switch role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><button class="mw-toggle" type="button" data-directory-open="settings" aria-pressed="false">${uiText("workbench.settings-navigation.scope-global")}</button><button class="mw-toggle is-current" type="button" data-directory-open="project-settings" aria-pressed="true">${uiText("workbench.settings-navigation.scope-project")}</button></div>
       <div class="settings-nav-filter settings-nav-filter--drawer"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
       ${renderSettingsNav(primitives, [{ group: "", sections: PLATFORM_PROJECT_SETTINGS_REGISTRY.flatMap(section => "row" in section ? [{ id: section.id, icon: section.row.icon, label: projectSettingsLabel(section.id) }] : []) }], "general", "workbench.settings-directory.project-settings", "project-settings")}
       <p class="settings-nav-empty" data-settings-nav-empty hidden>${uiText("workbench.settings-navigation.no-matching-settings")}</p>
@@ -406,9 +396,11 @@ function settingsNotice(notice: SettingsNotice, projectId?: string) {
 export function renderSettingsSurface(view: MolisWorkSettingsView): string {
   const frame = view.settings_frame;
   const notice = view.settings_notice ? settingsNotice(view.settings_notice, view.context_project?.project_id) : "";
-  if (!frame) return notice;
+  // The platform's own part of the page stands outside the plugin's frame: the plugin gives it a place and has no hand in it (S-42).
+  const checks = view.settings_checks ? `<style>${CHECKS_STYLES}</style>${renderChecksSection(view.settings_checks.prefix)}` : "";
+  if (!frame) return checks + notice;
   const { surface } = frame;
-  if ("source" in frame) return renderPluginFrameSurface(surface, frame.source) + notice;
+  if ("source" in frame) return checks + renderPluginFrameSurface(surface, frame.source) + notice;
   const content = renderPlatformSettingsContribution(surface.mount.contribution_id, {
     ...frame.platform, primitives: { escape: escapeHtml, text: t.text },
   });

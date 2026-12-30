@@ -20,7 +20,7 @@ import { codingFirstPaint } from "./coding-page.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { saveManagedPreferences } from "@molis-ai/molis-work-service-models";
+import { bindManagedAccount, saveManagedPreferences } from "@molis-ai/molis-work-service-models";
 import { fakeGoalDirectory, pluginActions } from "./fixtures/plugin-actions.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -108,8 +108,12 @@ test("a new Coding session starts with the first listed model, and with none whi
   const read = async () => { const { models, starting_model } = (await callOf(s.call)("/state")).body; return { listed: models.map(pick), starting: starting_model && pick(starting_model) }; };
   const own = await read();
   assert.deepEqual(own.starting, own.listed[0]);
-  // Nobody is signed in here, so the platform's models cannot be used.
+  // The person turned on platform credits earlier and their session is now gone, so the platform's models cannot be used.
+  const controller = new AbortController();
+  const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: controller.signal, assertCurrent() { controller.signal.throwIfAborted(); }, async accessToken() { controller.signal.throwIfAborted(); return "token"; } };
+  t.after(bindManagedAccount(s.home, { lease, assertCurrent: lease.assertCurrent }));
   saveManagedPreferences(s.home, { active_track: "managed" });
+  controller.abort();
   assert.deepEqual(await read(), { listed: own.listed, starting: null });
 });
 

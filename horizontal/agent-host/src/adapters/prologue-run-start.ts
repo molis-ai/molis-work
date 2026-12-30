@@ -1,7 +1,7 @@
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { agentRoundOver, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, carriedMemories, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { dispatchParts } from "../model-dispatch.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -73,7 +73,7 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   }
   if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("MCP review is not connected to this runtime", { key: "common.error.invalid" });
   if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("Context compaction unavailable", { key: "common.error.invalid" });
-  if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime", { key: "common.error.invalid" });
+  if ((role.actions?.tools.length || role.action_gateway || role.memory_lookup) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime", { key: "common.error.invalid" });
   return { textMaterials, imageMaterials, taskMaterialId, model, role, mode };
 }
 
@@ -131,7 +131,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     mcp_tools: request.mcp_tools ?? [],
     mcp_sources: request.mcp_sources ?? [],
     ...(role.actions ? { actions: role.actions } : {}),
-    ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}),
+    ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}), ...(role.memory_lookup ? { memory_lookup: role.memory_lookup } : {}),
     mode,
     ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}), ...(request.resume_answer ? { answers: request.resume_answer.run_id } : {}),
@@ -205,7 +205,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
     await execution?.beforeStart?.();
     requireSynchronous(execution?.assertBeforeStart?.(), "Final authorization check must be synchronous");
   } catch (error) { images.release(); throw error; }
-  const memoryBinding = createRunMemoryBinding(role.memory, check);
+  const memoryBinding = createRunMemoryBinding(role.memory, check, execution?.assertBeforeDispatch ? () => execution.assertBeforeDispatch!() : undefined);
   // The share of the window a round's own picks have is what those chosen for it may fill.
   const chosen = skillMaterials(role.skills ?? [], skillAutoChars(frozen.model_context?.window_tokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS), (runtime.budgets ?? DEFAULT_ASSISTANT_BUDGETS).untrustedChars);
   if (chosen.length) select?.(CHOSEN_SKILL);
@@ -233,7 +233,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
   const view: AgentRunView = {
     ref,
     ...(original ? { original_input: original } : {}),
-    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene, ...(role.memory.pinned.length ? { memory_carried: role.memory.pinned.map(one => one.memory_id) } : {}) } : {}),
+    ...(role.memory ? { memory_spaces: [...role.memory.spaces], memory_scene: role.memory.current_scene, ...(carriedMemories(role.memory).length ? { memory_carried: carriedMemories(role.memory) } : {}) } : {}),
     phase: "starting",
     frozen,
     turns: [{ turn_id: "user-1", kind: "user", text: request.task, at, sequence: 0 }],
@@ -252,7 +252,7 @@ export async function startPrologueRun(context: RunStartContext, asked: AgentSta
     control: started.control,
     model,
     ...(role.memory ? { memory_context: { consumer: role.memory.consumer, current_scene: role.memory.current_scene, spaces: [...role.memory.spaces],
-      ...(role.memory.pinned.length ? { carried: role.memory.pinned.map(one => one.memory_id) } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
+      ...(carriedMemories(role.memory).length ? { carried: carriedMemories(role.memory) } : {}), ...(role.memory.usage ? { usage: structuredClone(role.memory.usage) } : {}) } } : {}),
     unsubscribe: () => {},
     listeners: new Set(),
   };

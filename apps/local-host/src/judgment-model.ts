@@ -69,6 +69,7 @@ function typeSafeAnswer(question: JudgmentQuestion, value: unknown): JudgmentAns
     return { level, probabilities, ...confidence };
   }
   const choice = value.choice;
+  if (choice === null && question.optional) return { choice: null, probabilities, ...confidence };
   if (typeof choice !== "string" || !options.has(choice)) throw unusable("undeclared option");
   return { choice, probabilities, ...confidence };
 }
@@ -76,15 +77,23 @@ function typeSafeAnswer(question: JudgmentQuestion, value: unknown): JudgmentAns
 type AskInput = Parameters<JudgmentAsk>[0];
 type Asked = Awaited<ReturnType<JudgmentAsk>>;
 
-async function askText(home: string, target: JudgmentTarget, { questions, state, signal, recordUse, assertCurrent }: AskInput, origin?: HostTextObservationOrigin): Promise<Asked> {
-  const generation = () => hostTextGeneration({ homeDirectory: home, ...(target.selection ? { selection: target.selection } : {}) });
+async function askText(home: string, target: JudgmentTarget, { questions, state, signal, recordUse, assertCurrent }: AskInput, resolveInference: typeof resolvePrologueInference, origin?: HostTextObservationOrigin): Promise<Asked> {
+  const generation = () => hostTextGeneration({ homeDirectory: home, ...(target.selection ? { selection: target.selection } : {}), resolveInference });
   let model = target.option.model_id;
-  const result = await hostJudgment(home, generation, origin)({ material: state, ...(signal ? { signal } : {}),
+  let validateResult: (() => void) | undefined;
+  const result = await hostJudgment(home, generation, origin, check => { validateResult = check; })({ material: state, ...(signal ? { signal } : {}),
     questions: Object.fromEntries(Object.entries(questions).map(([name, question]) => [name, textQuestion(question)])),
     beforeDispatch: modelDispatch(() => signal?.throwIfAborted(), () => recordUse?.()), ...(assertCurrent ? { assertDispatchCurrent: assertCurrent } : {}),
     onReceipt: receipt => { model = receipt.configuredModel; } });
   if (!result.answers) throw unusable(result.kept);
-  return { model, answers: Object.fromEntries(Object.entries(result.answers).map(([name, value]) => [name, textAnswer(questions[name]!, value)])) };
+  return {
+    model,
+    assertCurrent() {
+      signal?.throwIfAborted();
+      validateResult?.();
+    },
+    answers: Object.fromEntries(Object.entries(result.answers).map(([name, value]) => [name, textAnswer(questions[name]!, value)])),
+  };
 }
 
 /**
@@ -129,6 +138,6 @@ export const askJudgment = (home: string, resolveInference = resolvePrologueInfe
   input.signal?.throwIfAborted();
   const { target } = readJudgmentTargets(home);
   if (!target) throw textModelRequired();
-  try { return await (target.typesafe ? askTypeSafe(home, target, input, resolveInference) : askText(home, target, input, origin)); }
+  try { return await (target.typesafe ? askTypeSafe(home, target, input, resolveInference) : askText(home, target, input, resolveInference, origin)); }
   catch (error) { throw keychainWords(error); }
 };

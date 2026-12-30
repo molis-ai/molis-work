@@ -190,7 +190,7 @@
     "schedule.sentence.next": "次へ",
     "schedule.form.hand-to": "変更を行うプラグイン",
     "schedule.form.hand-none": "読み取り専用",
-    "schedule.form.hand-gone": "以前に選んだプラグイン（現在は利用不可）",
+    "schedule.form.hand-gone": "選択したプラグインは利用できません",
     "schedule.form.hand-hint": "保存後に、許可するかどうかを確認します。",
     "schedule.form.hand-folder": "変更するフォルダー",
     "schedule.form.hand-folder-choose": "フォルダーを選択",
@@ -198,7 +198,7 @@
     "schedule.hand.to": "変更が必要なときは {plugin} に任せます",
     "schedule.hand.to-folder": "変更が必要なときは {plugin} に任せ、「{folder}」で作業します",
     "schedule.hand.not-let": "{plugin} に作業を任せることがまだ許可されていないため、確認だけを行います。",
-    "schedule.hand.let": "今決める",
+    "schedule.hand.let": "権限を確認",
     "schedule.hand.asking": "ページ上部のカードで、許可するかどうかを選択してください。",
     "schedule.hand.gone": "選択したプラグインはこのプロジェクトにないため、確認だけを行います。",
     "schedule.hand.stuck": "{plugin} は現在作業を受けられないため、確認だけを行います。",
@@ -209,6 +209,8 @@
     "schedule.actions.takers-list.title": "変更を任せられるプラグインを表示",
     "schedule.actions.takers-list.description": "このプロジェクトの定時タスクで変更を任せられるプラグイン、そのフォルダー、アシスタントからの作業を許可済みかどうかを一覧表示します。",
     "schedule.actions.tasks-let.title": "定時の変更を許可するか決める",
-    "schedule.actions.tasks-let.description": "このタスクで選んだプラグインに、アシスタントが作業を任せてよいかを確認します。"
+    "schedule.actions.tasks-let.description": "このタスクで選んだプラグインに、アシスタントが作業を任せてよいかを確認します。",
+    "schedule.run.changed": "タスクが変更されました。内容を確認してから、もう一度実行してください。",
+    "schedule.error.hand-unavailable": "選択したプラグインは利用できません。別のプラグインか「読み取り専用」を選ぶか、あとでもう一度お試しください。"
   }
 }

@@ -168,14 +168,14 @@ export const problemSlot = `<p class="mw-action-status" role="alert" data-schedu
 
 /** Who makes the changes. Left out while nobody can and nobody was chosen: its times only read then, as the page says elsewhere. */
 function renderHandField({ hand }: Draft, state: Pick<ScheduleState, "takers" | "takersUnread">): string {
-  if (!state.takers) return state.takersUnread ? `<p class="sch-muted">${uiText("schedule.hand.unread")}</p>` : "";
-  const able = state.takers.filter(one => !one.problem || one.plugin_id === hand.plugin_id), to = takerOf(state, hand.plugin_id), folders = to?.folders ?? [];
+  if (!state.takers && !hand.plugin_id) return state.takersUnread ? `<p class="sch-muted">${uiText("schedule.hand.unread")}</p>` : "";
+  const able = (state.takers ?? []).filter(one => !one.problem || one.plugin_id === hand.plugin_id), to = takerOf(state, hand.plugin_id), folders = to?.folders ?? [];
   if (!able.length && !hand.plugin_id) return "";
   const option = (value: string, label: string, chosen: string): string => `<option value="${esc(value)}"${value === chosen ? " selected" : ""}>${esc(label)}</option>`;
   const label = uiText("schedule.form.hand-to");
   return `<div class="sch-field"><span>${label}</span><select class="mw-select" name="hand" aria-label="${label}">${option("", uiText.text("schedule.form.hand-none"), hand.plugin_id)}${able.map(one => option(one.plugin_id, one.title, hand.plugin_id)).join("")}${hand.plugin_id && !to ? option(hand.plugin_id, uiText.text("schedule.form.hand-gone"), hand.plugin_id) : ""}</select>${
     folders.length > 1 ? `<select class="mw-select" name="folder" aria-label="${uiText("schedule.form.hand-folder")}">${folders.some(one => one.workspace_id === hand.folder) ? "" : option("", uiText.text("schedule.form.hand-folder-choose"), "")}${folders.map(one => option(one.workspace_id, one.name, hand.folder)).join("")}</select>` : ""}${
-    to && !to.lets ? `<small>${uiText("schedule.form.hand-hint")}</small>` : ""}</div>`;
+    to && !to.lets && !to.problem ? `<small>${uiText("schedule.form.hand-hint")}</small>` : ""}</div>`;
 }
 
 export function renderForm(draft: Draft, state: ScheduleState): string {

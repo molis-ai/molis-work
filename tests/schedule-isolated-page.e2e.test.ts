@@ -72,7 +72,7 @@ test("a schedule refresh keeps the draft words and the chosen recurrence while a
     elements.instructions.value = "整理当月进展。";
     for (const field of [elements.title, elements.instructions]) field.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
-  await child.click(act("back"));
+  await child.click(`.sch-panel ${act("back")}`);
   await page.confirm("cancel");
   await child.evaluate(`(() => {
     const title = document.querySelector('[data-schedule-form]').elements.title;
@@ -148,7 +148,7 @@ test("Schedule centres the empty state below the heading, including after cancel
   await checkEmpty(390);
   await child.click(act("new"));
   await child.waitFor("document.querySelector('[data-schedule-form]') && !document.querySelector('[data-schedule-list] [data-slot=empty]')");
-  await child.click(act("back"));
+  await child.click(`.sch-panel ${act("back")}`);
   await checkEmpty(390);
 });
 
@@ -177,7 +177,7 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   await child.click(act("edit"));
   await child.waitFor("document.querySelector('[data-schedule-form]')");
   await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value='月报'");
-  await child.click(act("back"));
+  await child.click(`.sch-panel ${act("back")}`);
   await page.confirm("cancel");
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value"), "月报");
   await child.click('[data-schedule-mode="once"]');
@@ -301,6 +301,14 @@ test("search, task navigation and the position picker follow one order and keep 
   await child.waitFor(`document.activeElement?.dataset.scheduleRow === '${first.id}'`);
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-search]').value"), "核对");
   assert.deepEqual(await visibleTitles(), [first.title, second.title]);
+  // The confirmation must not start a different task revision saved from another window.
+  await child.click(row(first.id));
+  await child.click(act("run"));
+  await child.waitFor(`document.querySelector('dialog[data-page-dialog="confirm"]')?.open`);
+  await page.client.invoke(page.caller, scheduleActions.update, { task_id: first.id, title: "核对运费和保险" });
+  await page.accept();
+  await child.waitFor("document.querySelector('.sch-open > h1')?.textContent === '核对运费和保险'");
+  assert.equal((await page.list()).find(item => item.id === first.id)?.runs.length, 0);
 });
 
 test("129-2 the page follows the list's cursor, keeps what it shows on a change, and opens a row beyond it", { timeout: 120_000 }, async t => {
@@ -413,7 +421,7 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   await child.waitFor("document.querySelector('[data-schedule-form]')", 20_000);
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-form]').elements.instructions.value"), "  看看报名  ");
   // Leaving asks first; the line still has the words the next time.
-  await child.click(act("back"));
+  await child.click(`.sch-panel ${act("back")}`);
   await page.confirm("danger");
   await child.waitFor("!document.querySelector('[data-schedule-form]')");
   await child.click(act("new"));

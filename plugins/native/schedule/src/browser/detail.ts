@@ -63,11 +63,12 @@ function renderHand({ id, hand_to }: ScheduleItem, state: Pick<ScheduleState, "t
   if (!hand_to || !state.takers && !state.takersUnread) return "";
   if (!state.takers) return `<p class="sch-muted">${uiText("schedule.hand.unread")}</p>`;
   const to = takerOf(state, hand_to.plugin_id), plugin = to?.title ?? "", folder = to?.folders.find(one => one.workspace_id === hand_to.folder);
-  if (!to) return `<p class="sch-hand" data-warn>${uiText("schedule.hand.gone")}</p>`;
-  if (to.problem) return `<p class="sch-hand" data-warn>${uiText("schedule.hand.stuck", { plugin })} ${esc(to.problem)}</p>`;
-  if (hand_to.folder ? !folder : to.folders.length > 1) return `<p class="sch-hand" data-warn>${uiText("schedule.hand.no-folder", { plugin })}</p>`;
+  const warn = (body: string) => `<p class="sch-hand" data-warn>${body}</p>`;
+  if (!to) return warn(uiText("schedule.hand.gone"));
+  if (to.problem) return warn(`${uiText("schedule.hand.stuck", { plugin })} ${esc(to.problem)}`);
+  if (hand_to.folder ? !folder : to.folders.length > 1) return warn(uiText("schedule.hand.no-folder", { plugin }));
   if (state.asking === id) return `<p class="sch-hand" role="status">${uiText("schedule.hand.asking")}</p>`;
-  if (!to.lets) return `<p class="sch-hand" data-warn>${uiText("schedule.hand.not-let", { plugin })} ${act("let", uiText.text("schedule.hand.let"))}</p>`;
+  if (!to.lets) return warn(`${uiText("schedule.hand.not-let", { plugin })} ${act("let", uiText.text("schedule.hand.let"))}`);
   return `<p class="sch-hand">${folder && to.folders.length > 1 ? uiText("schedule.hand.to-folder", { plugin, folder: folder.name }) : uiText("schedule.hand.to", { plugin })}</p>`;
 }
 

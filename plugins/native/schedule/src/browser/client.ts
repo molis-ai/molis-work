@@ -34,6 +34,7 @@ function createScheduleLoader(
   call: <O>(capability: ScheduleAction, input: unknown) => Promise<O>,
   fail: (error: unknown) => void,
   paint: () => void,
+  readTakers: () => Promise<void>,
 ) {
   let reads = 0, asks = 0, otherReads = 0;
   /**
@@ -52,7 +53,11 @@ function createScheduleLoader(
   const otherOf = (id: string | null): AutomaticRow | undefined => id === null ? undefined : state.others.find(row => rowKey(row) === id);
   const read = async (id: string): Promise<ScheduleItem | null> => {
     const asked = ++asks;
-    try { return newest(id, asked, (await call<{ item: ScheduleItem }>("schedule.tasks.get", { id })).item); }
+    try {
+      const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.get", { id });
+      if (item.hand_to && state.open === id && !state.draft) await readTakers();
+      return newest(id, asked, item);
+    }
     catch (error) { if ((error as Failure).code === "schedule.not_found") return newest(id, asked, null); throw error; }
   };
   /** Reads the table again, as far as it is shown, and the open row. A later read's answer is not drawn over by an earlier one's. */
@@ -120,7 +125,7 @@ function bindScheduleEvents(
 ): void {
   const { root, scope } = host;
   const [, clearEditor, readForm, , write, begin, readSentence, agree, save] = editor;
-  const [, , otherOf, , load, loadOthers] = loader;
+  const [, , otherOf, read, load, loadOthers] = loader;
   // A refresh or a switch from history can replace the pressed button before the run is acknowledged.
   const starting = new Set<string>();
   const switchRuns = (history: boolean) => {
@@ -145,7 +150,6 @@ function bindScheduleEvents(
     edit: () => state.detail ? write(state.detail) : undefined,
     close: () => open(null),
     back: () => open(state.open),
-    dismiss: () => open(state.open),
     save: button => work.press(button, save),
     more: button => work.press(button, () => load(true)),
     model: () => chooseModel(),
@@ -167,6 +171,13 @@ function bindScheduleEvents(
         if (!await ask(uiText.text("schedule.run.confirm", { title: item.title }), uiText.text(item.hand_to ? "schedule.detail.after-handed" : "schedule.run.once"), uiText.text("schedule.action.run-now")) || state.open !== item.id) return;
         starting.add(item.id);
         try {
+          // The task or its designated plugin can change in another window during confirmation.
+          const current = await read(item.id);
+          if (state.open !== item.id) return;
+          if (current?.updated_at !== item.updated_at || JSON.stringify(current.hand_to) !== JSON.stringify(item.hand_to)) {
+            host.showToast(uiText.text("schedule.run.changed"));
+            return load();
+          }
           switchRuns(false);
           await change("schedule.tasks.run", { id: item.id }, uiText.text("schedule.run.started"));
         } finally { starting.delete(item.id); }
@@ -237,7 +248,7 @@ export function scheduleClient(host: ScheduleHost): void {
   mountPluginStage(root, { dataset: "schedule", label: uiText.text("schedule.directory.name"), body: `<div class="sch" data-schedule-page>
     <div class="sch-main" data-schedule-main><div data-schedule-head></div><div data-schedule-list></div></div>
     <article class="sch-open" data-schedule-slot hidden></article>
-    <dialog class="mw-dialog sch-box" aria-labelledby="sch-editor-title"><header><h2 id="sch-editor-title"></h2>${renderButton({ label: uiText.text("schedule.sentence.close"), variant: "ghost", iconOnly: true, icon: "x", attrs: { "data-schedule-act": "dismiss" } })}</header><div class="sch-model"></div><div class="sch-panel"></div></dialog>
+    <dialog class="mw-dialog sch-box" aria-labelledby="sch-editor-title"><header><h2 id="sch-editor-title"></h2>${renderButton({ label: uiText.text("schedule.sentence.close"), variant: "ghost", iconOnly: true, icon: "x", attrs: { "data-schedule-act": "back" } })}</header><div class="sch-model"></div><div class="sch-panel"></div></dialog>
   </div>` });
   const page = root.querySelector<HTMLElement>("[data-schedule-page]")!;
   const main = page.querySelector<HTMLElement>("[data-schedule-main]")!, head = page.querySelector<HTMLElement>("[data-schedule-head]")!;
@@ -322,7 +333,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if (item) host.recordSelected?.(item.id, item.title);
   }
 
-  const loader = createScheduleLoader(host, state, call, fail, paint);
+  const loader = createScheduleLoader(host, state, call, fail, paint, readTakers);
   const [recordLatest, latestOf, otherOf, read, load, loadOthers] = loader;
   async function readTakers(): Promise<void> {
     try { Object.assign(state, { takers: (await call<{ takers: ScheduleTaker[] }>("schedule.takers.list", {})).takers, takersUnread: false }); }
@@ -376,7 +387,6 @@ export function scheduleClient(host: ScheduleHost): void {
       if (turn !== navigation || state.open !== id || state.draft) return true;
       Object.assign(state, detail ? { detail } : { open: null, detail: null });
       paint();
-      if (detail?.hand_to) run(async () => { await readTakers(); paintPanel(); });
       if (!detail && !quiet) await load();
       return detail !== null;
     } catch (error) {

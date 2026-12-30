@@ -49,6 +49,7 @@ function validateAndBuildSaveInput(draft: Draft, state: Pick<ScheduleState, "tak
   if (draft.mode === "once" && !(at.getTime() > Date.now())) return { ok: false, field: "date", message: uiText.text("schedule.error.time-past") };
   if (draft.mode === "repeat" && time === null) return { ok: false };
   const { hand } = draft, to = takerOf(state, hand.plugin_id);
+  if (!draft.id && hand.plugin_id && (!to || to.problem)) return { ok: false, field: "hand", message: uiText.text("schedule.error.hand-unavailable") };
   if (to && to.folders.length > 1 && !to.folders.some(one => one.workspace_id === hand.folder)) return { ok: false, field: "folder", message: uiText.text("schedule.error.hand-folder") };
   const before = draft.id ? JSON.parse(draft.opened) as unknown[] : null, now = JSON.parse(written(draft)) as unknown[];
   // An unchanged time is left out: sending it again would also turn a paused one on. So is an unchanged plugin.
@@ -226,7 +227,7 @@ export function createScheduleEditor(
       if (state.sentence !== sentence) return;
       const to = takerOf(state, answer.hand_to?.plugin_id);
       // Which of several folders is the person's to say, so that is said in the form.
-      if (!answer.title || !answer.once && !answer.repeat || answer.hand_to && (!to || to.folders.length > 1)) return await write(null, draftFrom(sentence.text, answer));
+      if (!answer.title || !answer.once && !answer.repeat || answer.hand_to && (!to || to.problem || to.folders.length > 1)) return await write(null, draftFrom(sentence.text, answer));
       Object.assign(sentence, { busy: false, read: answer });
     } catch (error) {
       Object.assign(sentence, { busy: false, error: isAbort(error) ? null : error });

@@ -124,6 +124,21 @@ test("a session begun later is followed from its beginning; one left out is not 
   assert.deepEqual(await s.news("later"), [3, true]);
 });
 
+test("while the person holds back what runs by itself in the project, nothing is read; what came meanwhile is there afterwards", async t => {
+  const s = await setup(t);
+  await s.said("s1", "Said before");
+  await s.find();
+  await s.follow();
+  const looked = (await s.service().follows.read({}, PERSON)).checked_at, opened = s.opened.length;
+  s.later(60_000);
+  await s.said("s1", "While held");
+  s.later(60_000);
+  await s.service().follows.check(undefined, project => project === "web");
+  assert.deepEqual([(await s.service().follows.read({}, PERSON)).checked_at, s.opened.length], [looked, opened]);
+  await s.round();
+  assert.deepEqual(await s.news("s1"), [1, true]);
+});
+
 test("what the person was shown is no longer new, also when it was not read here yet; what they were not shown stays new", async t => {
   const s = await setup(t);
   await s.follow();

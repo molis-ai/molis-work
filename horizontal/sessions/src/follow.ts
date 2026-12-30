@@ -148,9 +148,9 @@ export class SessionFollows {
     return (this.store.news(session_key)?.total ?? 0) > seen && this.hasStopped(session) ? "satisfied" : "pending";
   }
 
-  /** Looks at every followed project once. A round still under way is the one waited for. */
-  check(signal?: AbortSignal): Promise<void> {
-    return this.checking ??= this.round(signal ?? AbortSignal.any([])).finally(() => { this.checking = null; });
+  /** Looks at every followed project once, but for those where the person holds back what runs by itself. A round still under way is the one waited for. */
+  check(signal?: AbortSignal, held: (project_id: string) => boolean = () => false): Promise<void> {
+    return this.checking ??= this.round(signal ?? AbortSignal.any([]), held).finally(() => { this.checking = null; });
   }
 
   /** Whether the session came to a stop, as far as can be told from here: by its tool, its record, or its silence. */
@@ -172,10 +172,11 @@ export class SessionFollows {
     return { sessions, fresh: counts.filter(Boolean).length, messages: counts.reduce((sum, count) => sum + count, 0) };
   }
 
-  private async round(signal: AbortSignal): Promise<void> {
-    if (this.closed || !this.store.followed().length) return;
+  private async round(signal: AbortSignal, held: (project_id: string) => boolean): Promise<void> {
+    const followed = this.store.followed().filter(({ project_id }) => !held(project_id));
+    if (this.closed || !followed.length) return;
     await Promise.all(this.due().map(({ entry_id, location_key }) => this.discovery.pass(entry_id, location_key)));
-    for (const { project_id } of this.store.followed()) {
+    for (const { project_id } of followed) {
       for (const session of await filedSessions(project_id, this.store, this.ports)) {
         if (signal.aborted || this.closed) return;
         await this.look(session, project_id, signal);

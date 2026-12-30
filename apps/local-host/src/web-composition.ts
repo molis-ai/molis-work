@@ -29,6 +29,7 @@ import { createPeriodicTasks, type PeriodicTasks } from "./periodic-tasks.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import { partitionHeldUntil } from "./partition-platform-services.js";
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { keepProjectLines } from "./project-lines.js";
 import { createLocalWebAssets } from "./web-assets.js";
@@ -189,7 +190,7 @@ export function createWebStorageResources(options: {
   resources.unshift(["project-schedules", () => projectSchedulers.stop()]);
   if (!fixture) keepProjectLines(localHost, home, periodic);
   if (!fixture) periodic.every({ id: "sessions.follow", title: { key: "workbench.periodic-tasks.sessions-follow" }, owner: "sessions", intervalMs: SESSIONS_FOLLOW_EVERY_MS,
-    run: signal => localHost.sessions?.service.follows.check(signal) });
+    run: signal => localHost.sessions?.service.follows.check(signal, project => partitionHeldUntil(home, project) !== null) });
   const endpoint = options.cloudImLease && cloudServiceEndpoint()?.endpoint;
   const space = readStorageSpace(home), teamId = space?.teamId ?? undefined;
   const cloud = endpoint && options.cloudImLease

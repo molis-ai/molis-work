@@ -25,7 +25,7 @@ export const run = (command: string, id?: string): Extract<Turn, { tool: string 
 /** Several steps in one reply. */
 export const together = (...all: readonly Extract<Turn, { tool: string }>[]): Turn => ({ all });
 
-const OWNER = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" };
+export const OWNER = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" };
 /** Another project the same folder belongs to. */
 export const NEIGHBOUR = "next-door";
 const until = async <T>(read: () => T | Promise<T>, what: string, limit = 400): Promise<NonNullable<T>> => {

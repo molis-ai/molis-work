@@ -51,19 +51,20 @@ export function checkInput(check: Pick<AgentCheck, "command" | "pace" | "when">,
 
 /**
  * The command lines of programs that run a script, as those programs define them: which options take the next word, and which of these name code
- * that runs too. Only ever makes more read-only.
+ * that runs too. `inline`: the code is in the command itself; `looks`: what follows is only looked at or tested, and has to stay the AI's to put right.
  */
-const INTERPRETERS: Readonly<Record<string, { readonly takes?: readonly string[]; readonly loads?: readonly string[]; readonly inline?: readonly string[] }>> = (() => {
+const INTERPRETERS: Readonly<Record<string, { readonly takes?: readonly string[]; readonly loads?: readonly string[]; readonly inline?: readonly string[]; readonly looks?: readonly string[] }>> = (() => {
   const shell = { takes: ["-o", "+o", "-O", "+O"], loads: ["--rcfile", "--init-file"], inline: ["-c"] };
-  const node = { takes: ["-C", "--conditions", "--env-file", "--test-reporter", "--test-name-pattern", "--tsconfig"], loads: ["--import", "-r", "--require", "--loader", "--experimental-loader"], inline: ["-e", "--eval", "-p", "--print"] };
+  const node = { takes: ["-C", "--conditions", "--env-file", "--test-reporter", "--test-name-pattern", "--tsconfig", "-P", "--project"], loads: ["--import", "-r", "--require", "--loader", "--experimental-loader"], inline: ["-e", "--eval", "-p", "--print"], looks: ["--test"] };
   const python = { takes: ["-W", "-X"], inline: ["-c", "-m"] }, perl = { takes: ["-I", "-M"], inline: ["-e", "-E"] };
-  return { bash: shell, sh: shell, zsh: shell, dash: shell, ksh: shell, fish: { inline: ["-c"] }, node, tsx: node, "ts-node": node, bun: node, deno: { takes: ["-c", "--config"], inline: ["eval"] },
+  return { bash: shell, sh: shell, zsh: shell, dash: shell, ksh: shell, fish: { inline: ["-c"] }, node, tsx: node, "ts-node": node, bun: { ...node, looks: ["test", "build", "install", "add", "pm", "outdated"] },
+    deno: { takes: ["-c", "--config"], inline: ["eval"], looks: ["check", "lint", "fmt", "test", "bench", "doc", "info", "cache", "compile", "bundle", "task"] },
     python, python3: python, ruby: { takes: ["-I"], loads: ["-r"], inline: ["-e"] }, perl, php: { takes: ["-c", "-d"], inline: ["-r"] }, source: {}, ".": {} };
 })();
 /** Words that stand before a command and run it. */
 const KEYWORDS: ReadonlySet<string> = new Set(["then", "do", "else", "elif", "if", "while", "until", "!", "{"]);
-const WRAPPERS: ReadonlySet<string> = new Set(["exec", "command", "env", "time", "nohup", "nice", "sudo", "xargs", "eval", "npx", "bunx"]);
-const RUNNER_WORDS: Readonly<Record<string, readonly string[]>> = { pnpm: ["exec", "dlx"], npm: ["exec"], yarn: ["exec", "dlx"], uv: ["run"], poetry: ["run"], bundle: ["exec"] };
+const WRAPPERS: ReadonlySet<string> = new Set(["exec", "command", "env", "time", "nohup", "nice", "sudo", "xargs", "eval", "timeout", "gtimeout", "stdbuf", "setsid", "caffeinate", "npx", "bunx"]);
+const RUNNER_WORDS: Readonly<Record<string, readonly string[]>> = { pnpm: ["exec", "dlx"], npm: ["exec"], yarn: ["exec", "dlx"], uv: ["run"], poetry: ["run"], bundle: ["exec"], bun: ["x"] };
 const PACKAGE_RUNNERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun", "npx", "bunx"]);
 const ASSIGNS = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 
@@ -71,7 +72,7 @@ const ASSIGNS = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 function simpleCommands(command: string): string[][] {
   const lines: string[][] = [[]], around: (string | undefined)[] = [];
   let word: string | undefined, quote: string | undefined;
-  const source = command.replace(/\$\{?(?:CLAUDE_PROJECT_DIR|PWD)\}?/gu, ".");
+  const source = command.replace(/\$\{?(?:CLAUDE_PROJECT_DIR|PWD)\}?|\$\(\s*git rev-parse --show-toplevel\s*\)/gu, ".");
   const push = () => { if (word !== undefined) lines.at(-1)!.push(word); word = undefined; }, next = () => { push(); lines.push([]); };
   for (let at = 0; at < source.length; at += 1) {
     const char = source[at]!;
@@ -100,8 +101,8 @@ function started(words: readonly string[]): readonly string[] {
     const program = basename(rest[0]!), runs = Object.hasOwn(RUNNER_WORDS, program) && RUNNER_WORDS[program]!.includes(rest[1] ?? "");
     if (KEYWORDS.has(rest[0]!)) { rest = rest.slice(1); continue; }
     if (!runs && !WRAPPERS.has(program)) return rest;
-    // Its own options, and a number one of them takes, are no command.
-    const own = rest.slice(runs ? 2 : 1), first = own.findIndex(word => !word.startsWith("-") && !/^\d+$/u.test(word));
+    // Its own options, and a number or a time one of them takes, are no command.
+    const own = rest.slice(runs ? 2 : 1), first = own.findIndex(word => !word.startsWith("-") && !/^\d+(?:\.\d+)?[smhd]?$/u.test(word));
     if (first < 0) return [];
     rest = own.slice(first);
   }
@@ -121,15 +122,20 @@ function scriptWords(command: string, there: (word: string, from: readonly strin
     const name = basename(program);
     if (name === "cd" || name === "pushd") { const to = args.find(word => !word.startsWith("-")); if (to) from = [...new Set([...from.map(one => isAbsolute(to) ? to : join(one, to)), "."])]; continue; }
     if (!Object.hasOwn(INTERPRETERS, name)) { if (program.includes("/")) found.push({ word: program, from }); continue; }
-    const { takes = [], loads = [], inline = [] } = INTERPRETERS[name]!;
+    const { takes = [], loads = [], inline = [], looks = [] } = INTERPRETERS[name]!, shell = inline.includes("-c") && name.endsWith("sh");
+    let looked = false;
     for (let at = 0; at < args.length; at += 1) {
       const word = args[at]!, cut = word.indexOf("="), option = word.startsWith("--") && cut > 0 ? word.slice(0, cut) : word;
-      if (inline.includes(option)) { if (option === "-c" && name.endsWith("sh") && args[at + 1] !== undefined) found.push(...scriptWords(args[at + 1]!, there)); break; }
+      // A shell takes its short options in one word, so `-lc` and `-ec` give it a command as `-c` does.
+      if (shell && /^-[A-Za-z]*c[A-Za-z]*$/u.test(word)) { if (args[at + 1] !== undefined) found.push(...scriptWords(args[at + 1]!, there)); break; }
+      if (inline.includes(option)) break;
+      if (looks.includes(word)) { looked = true; continue; }
       if (loads.includes(option)) { const code = option === word ? args[at += 1] : word.slice(cut + 1); if (code !== undefined && isPlace(code)) found.push({ word: code, from }); continue; }
       if (takes.includes(option)) { if (option === word) at += 1; continue; }
       if (word.startsWith("-") || word.startsWith("+")) continue;
       // An option nobody here knows may take the word after it: only one that is a file, or reads as one, is the script.
       if (!there(word, from) && !isPlace(word)) continue;
+      if (looked) continue;
       found.push({ word, from });
       break;
     }

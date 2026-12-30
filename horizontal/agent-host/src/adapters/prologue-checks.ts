@@ -139,7 +139,9 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     const [known, repository] = await Promise.all([kept().read(place.project, place.workspace), repositoryChecks(place.folder)]);
     const all = new Map([...known.own, ...repository.hooks.flatMap(({ check, problem }) => problem ? [] : [check])].map(check => [check.check_id, check]));
     const on = (when: AgentCheck["when"]): AgentCheck[] => [...all.values()].filter(check => check.when === when && isOn(place, check.check_id));
-    return { known, repository, on, waits: unseenHooks(repository, known, id => isOn(place, id)).filter(({ check }) => check.when === "before-step" || check.when === "after-changes").length };
+    // Those of the repository that are on while its file cannot be read: what they would do is not known, so each says so where it would have run.
+    const lost = (event: "PreToolUse" | "PostToolUse") => repository.broken ? seenAndOn(known, event, id => isOn(place, id)) : [];
+    return { on, lost, waits: unseenHooks(repository, known, id => isOn(place, id)).filter(({ check }) => check.when === "before-step" || check.when === "after-changes").length };
   };
   /** A check of the repository by what the person saw of it, while its file cannot be read. */
   const seenCheck = ({ place: _place, ...seen }: SeenCheck, when: AgentCheck["when"]): AgentCheck => ({ ...seen, when, origin: "repository" });
@@ -277,17 +279,17 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     try { await given.beforeDispatch?.(); } catch { return { unchecked: toolReply(TOOL_PROMPTS.checksRound, select) }; }
     const place = await placeOf(session, run);
     if (!place) return await hadChecks(session) ? { unchecked: toolReply(TOOL_PROMPTS.checksWorkspace, select) } : [];
-    const { on, waits, repository, known } = await checksOf(place), checks = on("after-changes");
+    const { on, lost, waits } = await checksOf(place), checks = on("after-changes"), unread = lost("PostToolUse");
     // The folder is gone through only where something looks at it, or waits for the person to say it may.
-    const told = !about.commands || !checks.length && !waits ? [] : await changedByCommands(place, memo), byCommands = typeof told === "string" ? [] : told, blind = typeof told === "string" ? told : undefined;
+    const told = !about.commands || !checks.length && !waits && !unread.length ? [] : await changedByCommands(place, memo), byCommands = typeof told === "string" ? [] : told, blind = typeof told === "string" ? told : undefined;
     const files = [...new Set([...about.changes.map(change => posix.normalize(change.path)), ...byCommands])];
     for (const file of files) memo.touched.add(file);
     for (const file of byCommands) memo.by_commands.add(file);
     // Asked for as long as the round has changed anything, or may have, and not only by the reply that did.
     await mark(place, { unseen: memo.touched.size || blind ? waits : 0, blind, by_commands: [...memo.by_commands] });
-    if (repository.broken && !memo.unread && files.length) {
+    if (unread.length && !memo.unread && (files.length || blind)) {
       memo.unread = true;
-      for (const one of seenAndOn(known, "PostToolUse", id => isOn(place, id))) await finish(hold(place, seenCheck(one, "after-changes"), { files }), { state: "not-run", reason: "file-unreadable" });
+      for (const one of unread) await finish(hold(place, seenCheck(one, "after-changes"), { files }), { state: "not-run", reason: "file-unreadable" });
     }
     if (!files.length || !checks.length) return [];
     about.signal.throwIfAborted();
@@ -380,8 +382,8 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     await closeBatch(memo);
     const place = await placeOf(origin.session, origin.run), root = state.runRoots.get(origin.run);
     if (!place || !root) return allow;
-    const { on, waits, repository, known } = await checksOf(place);
-    if (hookToolName(toolName) === "Bash" && ports?.folderState && (memo.stale || !memo.state) && (waits || on("after-changes").length)) {
+    const { on, lost, waits } = await checksOf(place);
+    if (hookToolName(toolName) === "Bash" && ports?.folderState && (memo.stale || !memo.state) && (waits || on("after-changes").length || lost("PostToolUse").length)) {
       // What this command changes is read off the folder as it stands before it.
       memo.stale = false;
       await (memo.state = ports.folderState(place.folder).catch(() => undefined));
@@ -392,7 +394,7 @@ export function createRoundChecks(deps: RoundCheckDeps) {
       return { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.checksHeld, select), { name: display_name, reason }) };
     };
     // A guard the person turned on does not stop guarding because its file cannot be read: whether the step may go on is what nobody can say now (S-42).
-    if (repository.broken) for (const one of seenAndOn(known, "PreToolUse", id => isOn(place, id))) {
+    for (const one of lost("PreToolUse")) {
       if (!looksAtStep(one, toolName!)) continue;
       const guard = seenCheck(one, "before-step");
       await finish(hold(place, guard, about), { state: "not-run", reason: "file-unreadable" });

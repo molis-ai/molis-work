@@ -221,9 +221,11 @@ test("S-42 the script a command names is kept from an AI however the command com
     ["node --import tsx scripts/check.ts src/main.ts", ["scripts/check.ts"]], ["node --import=./scripts/load.mjs scripts/check.ts", ["scripts/check.ts", "scripts/load.mjs"]], ["npx tsx scripts/check.ts", ["scripts/check.ts"]], ["pnpm exec tsx scripts/check.ts", ["scripts/check.ts"]],
     ["bash -eo pipefail x.sh", ["x.sh"]], ["bash -o pipefail x.sh", ["x.sh"]], ["bash -c './hooks/guard.sh && ./x.sh'", ["hooks/guard.sh", "x.sh"]],
     ["exec ./hooks/guard.sh", ["hooks/guard.sh"]], ["env X=1 ./x.sh", ["x.sh"]], ["nice -n 10 ./x.sh", ["x.sh"]], ["if true; then ./x.sh; fi", ["x.sh"]], ["test -n \"$(./x.sh)\" || ! ./hooks/guard.sh", ["hooks/guard.sh", "x.sh"]],
+    ["timeout 60 ./hooks/guard.sh", ["hooks/guard.sh"]], ["bash -lc 'cd tools && ./lint.sh'", ["tools/lint.sh"]], ["ts-node --project tsconfig.json scripts/check.ts", ["scripts/check.ts"]], ["\"$(git rev-parse --show-toplevel)/hooks/guard.sh\"", ["hooks/guard.sh"]],
+    ["deno run -A scripts/check.ts", ["scripts/check.ts"]], ["bun run scripts/check.ts", ["scripts/check.ts"]], ["node --test --import ./scripts/load.mjs src/main.ts", ["scripts/load.mjs"]],
     ["cd tools && ./lint.sh", ["tools/lint.sh"]], ["(cd tools && ./lint.sh); ./x.sh", ["tools/lint.sh", "x.sh"]], ["# ./x.sh\nbash hooks/guard.sh", ["hooks/guard.sh"]],
     // What it only looks at stays the AI's to change, or nothing it checks could ever be put right.
-    ["pnpm exec eslint src/main.ts", []], ["tsc -p tsconfig.json", []], ["npx prettier --write src/main.ts", []], ["cat package.json", []], ["python3 -m pytest src/main.ts", []], ["node -e 'require(\"./src/main.ts\")'", []],
+    ["pnpm exec eslint src/main.ts", []], ["tsc -p tsconfig.json", []], ["npx prettier --write src/main.ts", []], ["cat package.json", []], ["deno check src/main.ts", []], ["deno fmt --check src/main.ts", []], ["bun test ./src/main.ts", []], ["bun build src/main.ts", []], ["python3 -m pytest src/main.ts", []], ["node -e 'require(\"./src/main.ts\")'", []],
     // Not there yet: nobody writes what the check would then run.
     ["bash scripts/new.sh", ["scripts/new.sh"]], ["cd tools && ./new.sh", ["new.sh", "tools/new.sh"]],
   ] as const) assert.deepEqual(locked(command), [...scripts], command);

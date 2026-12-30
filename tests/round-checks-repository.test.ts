@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { LIMIT, afterWriteRound, run, say, together, write } from "./fixtures/after-write-round.ts";
+import { LIMIT, OWNER, afterWriteRound, run, say, together, write } from "./fixtures/after-write-round.ts";
 
 const TOOLS = ["read-file", "write", "run-command"];
 const exists = (path: string) => access(path).then(() => true, () => false);
@@ -107,6 +107,8 @@ test("what commands changed is asked about and made up for like what the tools w
   const first = await round.start(TOOLS); await round.written(first.ref);
   const second = await round.start(TOOLS), only = await round.written(second.ref);
   assert.deepEqual([only.checks?.unseen, only.checks?.by_commands], [1, ["later.ts"]], "a round of commands alone is asked about too");
+  const { project_id, plugin_id, install_id, actor_id } = OWNER, saved = JSON.parse(await round.adapter.savedHistory.read(round.session.session_id, { project_id, plugin_id, install_id, actor_id }, () => {}));
+  assert.deepEqual(saved.runs.map((one: { round: { checks?: unknown } }) => one.round.checks), [{ runs: [], unseen: 1 }, { runs: [], unseen: 1 }], "the copy that leaves the device carries no file names kept for later");
   await round.change({ decide: shown, shown });
   await round.adapter.checks!.catchUp(first.ref, shown); await round.adapter.checks!.catchUp(second.ref, shown);
   assert.deepEqual([await looked(first.ref), await looked(second.ref)], [[["passed", ["made.ts", "typed.ts"]]], [["passed", ["later.ts"]]]]);
@@ -143,4 +145,15 @@ test("a script too long to show whole says how much is left out", LIMIT, async t
   const whole = "# ok\n".repeat(7000) + "last line\n", round = await afterWriteRound(t, { files: { ".molis/hooks.json": hooks("bash long.sh"), "long.sh": whole }, turns: [] });
   const [script] = (await round.checks()).checks[0]!.scripts!;
   assert.deepEqual([script!.text.length + script!.omitted!, whole.startsWith(script!.text)], [whole.length, true]);
+});
+
+test("a check after changes says it did not run while the hooks file cannot be read, also where only commands changed something", LIMIT, async t => {
+  for (const [git, turn] of [[true, write("a.ts", "1;\n", "w1")], [true, run("echo x > a.ts", "c1")], [false, run("echo x > a.ts", "c1")]] as const) {
+    const round = await afterWriteRound(t, { tier: "efficient", ...(git ? { git } : {}), files: { ".molis/hooks.json": hooks("echo ran >> ran.log") }, turns: [turn, run("true", "c2"), say("done")] });
+    const shown = (await round.checks()).checks.map(row => row.check_id);
+    await round.change({ decide: shown, shown });
+    await writeFile(join(round.project, ".molis/hooks.json"), "{ oops");
+    const { ref } = await round.start(TOOLS); await round.written(ref);
+    assert.deepEqual((await round.ran(ref)).map(one => [one.state, one.reason]), [["not-run", "file-unreadable"]], JSON.stringify([git, turn.tool]));
+  }
 });

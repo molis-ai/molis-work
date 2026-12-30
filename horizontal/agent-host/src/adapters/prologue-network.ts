@@ -198,7 +198,7 @@ export function createRoundNetwork(deps: {
   };
   /** Stop what is using the network where it is now off. A command that already ended has nothing to stop. */
   const stopClosed = async () => {
-    await Promise.all(deps.commands.running().filter(command => command.session === undefined || !open(command.session)).map(command => command.stop()));
+    await Promise.all(deps.commands.running().filter(command => !(command.session === undefined ? openAt(command.root) : open(command.session))).map(command => command.stop()));
   };
   const offRevoked = permissions.onRevoked((event, waitUntil) => {
     if (event.capability !== "trust:agent-network") return;

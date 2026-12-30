@@ -104,9 +104,11 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   await network.setConversation("taken", false);
   assert.deepEqual(["talk", "part", "taken", "taken-helper"].map(id => network.open(id)), [true, true, false, false]);
   await network.setConversation("taken", true);
-  const running = [run("talk", "talk-net", true), run("child", "child-net", true), run("part", "part-net", true), run("helper", "helper-net", true), run("other", "other-net", true), run("talk", "talk-local")];
+  const running = [run("talk", "talk-net", true), run("child", "child-net", true), run("part", "part-net", true), run("helper", "helper-net", true), run("other", "other-net", true), run("talk", "talk-local"),
+    // Checks at a root of their own: one made up for in "talk", one the person runs by hand.
+    run("of-talk", "check-net", true), run("by-hand", "hand-net", true)];
   await network.setConversation("talk", false);
-  assert.deepEqual(cancelled.sort(), ["child-net", "helper-net", "part-net", "talk-net"], "its networked commands and those of its sub-tasks and parts stop; local ones and other conversations go on");
+  assert.deepEqual(cancelled.sort(), ["check-net", "child-net", "helper-net", "part-net", "talk-net"], "its networked commands, its checks and those of its sub-tasks and parts stop; local ones, other conversations and what the person runs by hand go on");
   assert.deepEqual(["talk", "child", "part", "helper", "other"].map(id => network.commandHosts(root(`root-${id}`)).length > 0), [false, false, false, false, true]);
   await network.setConversation("taken", true);
   assert.deepEqual(await Promise.all(["talk", "part", "helper", "taken", "taken-helper", "other"].map(id => network.switchedOff(id))), [true, true, true, true, true, false], "what was taken elsewhere cannot open what the conversation it works for closed");
@@ -119,7 +121,7 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
 
   // The project's switch reaches the rest, through the revocation it is.
   await permissions.setAgentNetwork(person(PROJECT), PROJECT, false);
-  assert.deepEqual(cancelled.sort(), ["child-net", "helper-net", "other-net", "part-net", "talk-net"]);
+  assert.deepEqual(cancelled.sort(), ["check-net", "child-net", "hand-net", "helper-net", "other-net", "part-net", "talk-net"]);
   // No sandbox: nothing could keep a command offline, so none starts and any still running stops.
   sandboxed = false;
   assert.equal(tool("other", "run-command", { executable: "node" }), "deny");

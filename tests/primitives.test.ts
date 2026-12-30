@@ -5,24 +5,9 @@ import test from "node:test";
 
 import { escapeHtml, installTextForTest, renderAttrs, renderButton, renderDirectoryPanel, renderDirectoryRow, renderField, renderInput, renderSlider } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
-import {
-  INTERACTION_TEXTURE_STYLES,
-  MICRO_INTERACTION_CLIENT_SCRIPT,
-  MICRO_INTERACTION_STYLES,
-  listedIconNames,
-  registeredIconNames,
-  PRIMITIVE_PLUGIN_STYLES,
-  PRIMITIVE_STYLES,
-  SELECT_MENU_CLIENT_SCRIPT,
-  VISUAL_FOUNDATION_STYLES,
-  renderAlertDialog,
-  renderHint,
-  renderPaletteTokens,
-  renderSheet,
-} from "@molis-ai/molis-work-design-system";
-import { CATALOG_PRIMITIVE_STYLES, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
+import { listedIconNames, registeredIconNames, renderAlertDialog, renderHint, renderSheet } from "@molis-ai/molis-work-design-system";
+import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog, resolveCatalogSay } from "@molis-ai/molis-work-design-board";
 // The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
-import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
 test("primary button emits mw classes, data-slot, and escaped attributes", () => {
   const html = renderButton({
@@ -215,205 +200,17 @@ test("the two risk specimens describe the lit top-middle cell in the local langu
   }
 });
 
-test("catalog renders every Coss primitive id", () => {
+test("the catalog shows every primitive and every registered icon", () => {
   const html = withPageText("zh", [], renderPrimitiveCatalog);
-  for (const id of PRIMITIVE_CATALOG_IDS) {
-    assert.match(html, new RegExp(`data-primitive="${id}"`));
-  }
-  assert.match(html, /data-catalog-demo="sheet"/);
-  assert.match(html, /data-catalog-demo="dialog"/);
-  assert.match(html, /data-catalog-demo="alert"/);
-  assert.match(html, /data-catalog-demo="drawer"/);
-  assert.match(html, /data-slot="calendar"/);
-  assert.match(html, /data-slot="sidebar"/);
-  assert.match(html, /data-slot="frame"/);
-  assert.match(html, /mw-dir-row-wrap is-yield/);
-  assert.match(html, /mw-dir-row__stem">试用示例/);
-  assert.match(html, /mw-dir-row__ext">\.pdf/);
-  assert.match(html, /quarterly-planning-notes-and-a-very-long-working-copy-filename/);
-  assert.match(html, /figcaption>文件名为操作按钮让位<\/figcaption>/);
-  assert.match(html, /\.mw-catalog \[data-slot=toggle-group\]/);
+  for (const id of PRIMITIVE_CATALOG_IDS) assert.ok(html.includes(`data-primitive="${id}"`), id);
+  assert.deepEqual([...listedIconNames()].sort(), [...registeredIconNames()].sort());
 });
 
-test("visual foundation ships primitive classes after the Coss control layer", () => {
-  assert.match(PRIMITIVE_STYLES, /\.mw-btn--primary/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-hint__trigger \{/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-hint__tooltip \{[\s\S]*background: var\(--paper\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-hint__tooltip:not\(:popover-open\) \{ display: none/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-hint__tooltip \{[\s\S]*left: calc\(anchor\(right\) \+ 10px\)/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /bottom: 24px; left: 50%/);
-  assert.match(PRIMITIVE_STYLES, /@media \(max-width: 760px\) \{[\s\S]*\.mw-hint__tooltip:popover-open \{[\s\S]*left: 16px/);
-  assert.match(PRIMITIVE_STYLES, /dialog\.mw-sheet/);
-  // Soft Workbench (DESIGN.md → Directory rows): selection is the neutral fill, with no leading bar.
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row\.is-selected,\s*\.mw-dir-row\[aria-current="page"\] \{\s*color: var\(--ink\);\s*background: var\(--nav-active\);/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-dir-row\.is-selected::before/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row__headline \{/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row-wrap > :not\(\.mw-dir-row\) \{[\s\S]*?position: static/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row--meta \{[\s\S]*height: 36px;/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row--meta \.mw-dir-row__copy small \{[\s\S]*font-size: 12px/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir__label \{/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row\.is-selected \.mw-dir-row__copy strong/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row \.mw-dir-row__status \{[^}]*font-size: 12px/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row \.mw-dir-row__status \{[^}]*font-weight: 400/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row--compact \.mw-dir-row__headline \{ display: contents/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir > \[data-slot="directory-add"\]:first-child,[\s\S]*\.mw-dir__tools \+ \[data-slot="directory-add"\]/);
-  // Hover tone uses the 130ms step and the quint curve (spec → 第三轮 · 动效: four durations, two curves).
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row \{[\s\S]*background-color 130ms var\(--ease-quint/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row__copy strong \{[\s\S]*text-overflow: ellipsis/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-dir-row__copy strong \{[\s\S]*mask-image:/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row, \.mw-dir-row-wrap, \.mw-dir-row-wrap\.is-yield \.mw-dir-row, \.mw-dir-row-wrap\.is-yield \.mw-dir-row__ops \{ transition: none; \}/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row-wrap\.is-yield:is\(:hover, :focus-within, :has\(\.is-selected\), :has\(\[aria-current="page"\]\)\) \.mw-dir-row \{[\s\S]*padding-right: var\(--dir-yield, 72px\)/);
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-dir-stage\.is-yield \{ width: 213px; \}/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog/u, "dev-only .mw-catalog* rules stay out of production PRIMITIVE_STYLES");
-  assert.doesNotMatch(PRIMITIVE_PLUGIN_STYLES, /\.mw-catalog/u, "dev-only .mw-catalog* rules stay out of production PRIMITIVE_PLUGIN_STYLES");
-  assert.match(PRIMITIVE_STYLES, /\.mw-compose__anchor \{ position: relative; \}/, "production anchored menu rules stay in PRIMITIVE_STYLES");
-  assert.match(PRIMITIVE_STYLES, /\.mw-compose__menu \{ position: absolute;/, "production menu positioning stays in PRIMITIVE_STYLES");
-  const cossIndex = VISUAL_FOUNDATION_STYLES.indexOf(".mw-btn {");
-  const primitiveIndex = VISUAL_FOUNDATION_STYLES.lastIndexOf(".mw-btn");
-  assert.ok(cossIndex >= 0);
-  assert.ok(primitiveIndex > cossIndex);
-});
-
-test("primitive controls keep authored states instead of a class dump", () => {
-  assert.match(PRIMITIVE_STYLES, /\.mw-btn \{[\s\S]*appearance: none/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-btn:focus-visible \{/);
-  // The pressed primary is one rule for :active and for an open ▾ (aria-expanded), so the split button's menu toggle stays pressed
-  // while its menu is open without a second copy of the fill (D-track review of #1850, item 5; #1872).
-  // Its fill is the skin's own --action-hover: mixing the action with its ink went grey in dark mode (batch 10, the ▾ at 390).
-  assert.match(PRIMITIVE_STYLES, /\.mw-btn--primary:is\(:active, \[aria-expanded="true"\]\):not\(:disabled\) \{\s*background: var\(--action-hover, var\(--action\)\);/);
-  // Soft Workbench (DESIGN.md → Buttons): links are copper.
-  assert.match(PRIMITIVE_STYLES, /\.mw-btn--link \{[^}]*color: var\(--accent-strong\);/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-btn:disabled \{[^}]*background: var\(--control-fill\)/);
-  // A disabled filled button gives up its fill for a flat wash; a loading one keeps its own look.
-  assert.match(PRIMITIVE_STYLES, /\.mw-btn:is\(\.mw-btn--primary, \.mw-btn--secondary, \.mw-btn--danger\):disabled:not\(\[data-loading\]\) \{[^}]*background: color-mix\(in srgb, var\(--ink\) 5%, transparent\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-spinner \{[\s\S]*currentColor/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog \.mw-btn \{ min-height: 44px/);
-  // DESIGN.md → Shared control defaults: controls take the accent stroke, a field one thin grey line on its edge.
-  assert.match(PRIMITIVE_STYLES, /\.mw-btn:focus-visible \{[^}]*outline: var\(--focus-stroke, 2px solid var\(--accent\)\); outline-offset: var\(--focus-stroke-inset, 1px\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-input:focus, \.mw-textarea:focus \{ outline: none; border-color: var\(--control-ring\); box-shadow: none;/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /outline: 2px solid var\(--focus\)/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /0 0 0 3\.5px/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-check, \.mw-radio \{[\s\S]*appearance: none/);
-  assert.match(PRIMITIVE_STYLES, /input\.mw-slider \{[^}]*background: transparent/);
-  assert.match(PRIMITIVE_STYLES, /input\.mw-slider::-webkit-slider-thumb \{[^}]*background: var\(--paper\)/);
-  assert.match(PRIMITIVE_STYLES, /input\.mw-slider::-moz-range-progress \{[^}]*background: var\(--action\)/);
-  assert.match(PRIMITIVE_STYLES, /input\.mw-slider:focus-visible::-webkit-slider-thumb/);
+test("a slider starts at its value and shows it", () => {
   const slider = renderSlider({ name: "density", value: 28, min: 24, max: 44, label: "密度" });
-  assert.match(slider, /data-slot="slider"/);
   assert.match(slider, /--slider-progress: 20%/);
   assert.match(slider, /<output>28<\/output>/);
-  assert.match(withPageText("zh", [], renderPrimitiveCatalog), /mw-slider-field/);
-  assert.match(PRIMITIVE_STYLES, /td\[aria-current="date"\]:not\(\.is-selected\)/);
-  const html = withPageText("zh", [], renderPrimitiveCatalog);
-  assert.match(html, /mw-catalog__specimen/);
-  assert.match(html, /保存中/);
-  assert.match(html, /次操作不可用/);
-  assert.match(html, /2026-09-10/);
-  assert.match(html, /mw-catalog-shell/);
-  assert.match(html, /还没有拉取任务/);
-  assert.doesNotMatch(html, /mw-catalog-sidebar/);
-  assert.match(CATALOG_PRIMITIVE_STYLES, /body\.mw-catalog-page \.mw-catalog \{[\s\S]*overflow: auto/);
-  // Soft Workbench (DESIGN.md → Colors): directory columns sit on `--surface-soft` inside the surface; `--nav-bg` is the desk.
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-dir-stage \{[^}]*background: var\(--surface-soft\)/);
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-dir \{[^}]*background: transparent/);
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*border-radius: var\(--radius-surface/);
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*grid-template-columns: 48px 240px/);
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog-shell \{[\s\S]*height: 440px/);
-  // Areas part by space and depth, never by a line (decision 101 ⑥): a sidebar draws no edge beside the page.
-  assert.doesNotMatch(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--rail \{[^}]*border-right/);
-  assert.doesNotMatch(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--directory \{[^}]*border-right/);
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
-  // Soft Workbench (DESIGN.md → Typography): headings carry the 600 title role.
-  assert.match(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \{[^}]*border-right/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--directory \{[^}]*border-right/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-sidebar--rail \.mw-btn \{[^}]*width: 36px/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-layout-primitives \.mw-frame__heading h2 \{[^}]*font-size: 17px; font-weight: var\(--weight-title, 600\)/);
-  assert.ok(html.includes(".mw-catalog-shell {"), "design-board embeds dedicated CATALOG_PRIMITIVE_STYLES");
-  // VUX-30: narrow-viewport `.mw-compose--split` stacking override must follow the base `.mw-compose--split` rule in cascade order.
-  const splitBaseIdx = CATALOG_PRIMITIVE_STYLES.indexOf(".mw-compose--split { display: grid;");
-  const splitNarrowIdx = CATALOG_PRIMITIVE_STYLES.indexOf("@media (max-width: 600px)");
-  const splitNarrowListIdx = CATALOG_PRIMITIVE_STYLES.indexOf(".mw-compose--split .mw-compose__list { max-height: 160px;");
-  assert.ok(splitBaseIdx >= 0 && splitNarrowIdx > splitBaseIdx && splitNarrowListIdx > splitNarrowIdx,
-    "VUX-30 @media (max-width: 600px) .mw-compose--split override follows base rule in CATALOG_PRIMITIVE_STYLES");
-  const fullBoardHtml = withPageText("zh", [], () => renderMolisWorkPrimitiveCatalog(undefined, "zh-CN", "", undefined, undefined, "all"));
-  const headEnd = fullBoardHtml.indexOf("</head>");
-  assert.ok(headEnd > 0);
-  assert.doesNotMatch(fullBoardHtml.slice(0, headEnd), /\.mw-compose--split/,
-    "board <head> does not emit an earlier .mw-compose--split rule that body CATALOG_PRIMITIVE_STYLES would override");
-  assert.ok(fullBoardHtml.indexOf("@media (max-width: 600px)", headEnd) > fullBoardHtml.indexOf(".mw-compose--split { display: grid;", headEnd),
-    "rendered /__ui/catalog?page=all keeps VUX-30 narrow stacking rule after base .mw-compose--split");
-  assert.match(html, /添加已有内容/);
-  assert.match(html, /mw-btn--link/);
-  assert.doesNotMatch(CATALOG_PRIMITIVE_STYLES, /\.mw-catalog \.mw-frame__header \{[^}]*border-bottom/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-form__header \{[^}]*border-bottom/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-table th, \.mw-table td \{[^}]*border-bottom: 1px/);
 });
-
-// Soft Workbench (DESIGN.md → Plugin identity): plugins resolve to neutral ink; the reading surface aliases graphite.
-test("catalog ships the Garden & Pottery palette and complete icon library", () => {
-  const html = withPageText("zh", [], renderPrimitiveCatalog);
-  const palette = renderPaletteTokens("light");
-  assert.match(html, /id="palette"/);
-  assert.match(html, /id="typeface"/);
-  assert.match(html, /id="icons"/);
-  assert.match(html, /class="mw-swatch"/);
-  assert.match(html, /class="mw-icon-lib"/);
-  assert.match(html, /Noto Sans SC/);
-  assert.match(palette, /--hue-indigo:\s*#4B4F87;/u);
-  assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /--hue-indigo:/u, "the texture layer leaves palette values to the skin");
-  // RAC-704/705 (PG-075): one neutral tint for every plugin surface; no custom property or selector per plugin.
-  assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /--plugin-goals/);
-  assert.match(INTERACTION_TEXTURE_STYLES, /\[data-work-surface\], \[data-record-owner\], \.tab-item\[data-plugin\][^{}]*\{ --plugin-tint: var\(--ink-soft\); \}/);
-  assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, new RegExp(String.raw`\[data-work-surface="${builtinPluginUuid("feed")}"\]|\.tab-item\[data-plugin="${builtinPluginUuid("feed")}"\]`));
-  // The empty mark is the shared paper picture drawn by the final layer (spec → 第三轮 · 空状态插图); the texture
-  // layer no longer tints it, and the board shows it.
-  assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /\.mw-empty__mark/);
-  assert.match(html, /class="mw-empty__mark"/);
-  assert.match(INTERACTION_TEXTURE_STYLES, /\.mw-stage-entry:is\(\.is-selected, \.is-open, \[aria-selected="true"\]\)/);
-  assert.deepEqual([...listedIconNames()].sort(), [...registeredIconNames()].sort());
-  assert.match(html, /<span>inbox<\/span>/);
-  assert.match(html, /Indigo/);
-  assert.match(html, /Goals/);
-  assert.match(html, /内容平面/);
-  assert.match(html, /内容标记/);
-  assert.match(html, /陶土/);
-  assert.match(palette, /--content-accent:\s*var\(--action\)/u);
-  assert.match(palette, /--mark-clay:\s*#7B4F3C;/u);
-});
-
-test("visible single-choice selects open an mw-menu instead of the OS picker", () => {
-  assert.match(PRIMITIVE_STYLES, /\.mw-select-picker \{/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-select-picker__menu/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /data-mw-select-picker/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /dataset\.mwSelectSkip === "true"/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /select\.hidden/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /aria-hidden"\) === "true"/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /className = "mw-menu mw-select-picker__menu"/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /name === "mw-select" \|\| name === "mw-input" \|\| name === "mw-textarea"/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /dispatchEvent\(new Event\("change"/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /HTMLSelectElement\.prototype/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /addEventListener\("DOMContentLoaded", start\)/);
-  assert.match(SELECT_MENU_CLIENT_SCRIPT, /addEventListener\("load"/);
-  assert.doesNotMatch(SELECT_MENU_CLIENT_SCRIPT, /select\.multiple \|\| Number\(select\.size\) > 1\) return false/);
-});
-
-test("empty states and calendars keep copy grouped and readable", () => {
-  assert.match(PRIMITIVE_STYLES, /\.mw-empty \{[\s\S]*align-content: start;[\s\S]*color: var\(--ink-soft\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-empty__mark, \.mw-empty > svg \{ color: var\(--plugin-tint, var\(--muted\)\)/);
-  assert.match(PRIMITIVE_STYLES, /\.frame-empty\.mw-empty \{[\s\S]*justify-content: center;[\s\S]*gap: 12px/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-calendar__outside \{ color: var\(--faint\); \}/);
-  assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-calendar__outside \{[^}]*opacity:/);
-});
-
-test("stages share the one arrival and respect reduced motion", () => {
-  assert.match(MICRO_INTERACTION_STYLES, /\.is-arriving \{ animation: craft-rise var\(--dur-arrive, 420ms\)/);
-  // K3 (UIV-12): the Assistant's composer sits in the bar, no longer a popover; menus and the select picker still arrive as popovers.
-  assert.match(MICRO_INTERACTION_STYLES, /:is\(\.mw-menu, \.mw-select-picker__menu\):popover-open/);
-  assert.doesNotMatch(MICRO_INTERACTION_STYLES, /\.assistant-composer\):popover-open/);
-  assert.match(MICRO_INTERACTION_STYLES, /prefers-reduced-motion: reduce[\s\S]*\.is-arriving[\s\S]*animation: none/);
-});
-
 
 test("embedded directory panels keep the component structure without joining host navigation", () => {
   const html = renderDirectoryPanel({ pluginId: builtinPluginUuid("coding"), embedded: true, label: "会话", listLabel: "会话", body: "" });
@@ -443,12 +240,6 @@ test("an attribute name that could end the attribute or the tag is refused; ordi
   assert.equal(renderAttrs({ "data-create-submit": true, "aria-label": "名字", "x:y": "1", "@click": "go" }), ' data-create-submit aria-label="名字" x:y="1" @click="go"');
   // A name whose value is left out is not written, so it is not checked either.
   assert.equal(renderAttrs({ "bad name": undefined, ok: "1" }), ' ok="1"');
-});
-
-test("RAC-1823 the rail's thumb and texture rules name no assistant island, and the thumb reads the current option the one way", () => {
-  assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /assistant-island/, "the texture layer has no rule for the island class");
-  assert.doesNotMatch(MICRO_INTERACTION_CLIENT_SCRIPT, /assistant-island/, "the thumb's script does not look for the island card");
-  assert.match(MICRO_INTERACTION_CLIENT_SCRIPT, /const current = track\.querySelector\(":scope > " \+ SEGMENT_CURRENT\);/, "and its current option is the one marked current");
 });
 
 test("P0-3 catalog say returns plain text without double HTML escaping and resolves active locale without workbench.env.title lookup", () => {

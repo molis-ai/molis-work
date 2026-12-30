@@ -547,7 +547,6 @@
   "tests/conversation-reading.e2e.test.ts": 10,
   "tests/conversation-reading.test.ts": 4,
   "tests/conversation-source.test.ts": 1,
-  "tests/coss-control-language.test.ts": 9,
   "tests/creative-artifact-promote.test.ts": 11,
   "tests/creative-promote-authority.test.ts": 17,
   "tests/creative-tools-plugins.test.ts": 9,

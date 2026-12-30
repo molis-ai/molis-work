@@ -1,6 +1,7 @@
 import type { UiEmbedMarkWay } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { StudioSandboxPreview } from "../actions.js";
 import type { StudioFacts, StudioStage } from "./facts.js";
+import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { esc, press, type StudioCalls, type StudioHost, t } from "./page.js";
 import { growingView } from "./views.js";
 
@@ -9,15 +10,17 @@ type Shown = { readonly kind: "growing" } | { readonly kind: "preview"; readonly
 const same = (a: Shown | null, b: Shown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** The tool as it stands. A build that failed changes nothing here: the last one that worked stays until the next does. */
-export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement) {
-  root.innerHTML = `<div class="as-cap"><span data-cap></span><span class="as-buttons" data-show hidden>${press("show-drawing", t("plugin-builder.page.tool.draw"), { icon: "edit" })}${press("show-part", t("plugin-builder.page.tool.point"), { icon: "pin" })}</span></div><div class="as-stage"><div class="as-slot" data-place></div></div>`;
-  const cap = root.querySelector<HTMLElement>("[data-cap]")!, stage = root.querySelector<HTMLElement>(".as-stage")!;
+export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement, head: HTMLElement) {
+  const tool = (act: string, icon: PluginIconName, label: string) => press(act, label, { icon, iconOnly: true, attrs: { title: label } });
+  head.innerHTML = `<div class="as-cap" data-cap></div><span class="as-tools" data-show hidden>${tool("show-part", "pin", t("plugin-builder.page.tool.point"))}${tool("show-drawing", "edit", t("plugin-builder.page.tool.draw"))}${tool("open-plugin", "external", t("plugin-builder.page.open-plugin"))}</span>`;
+  root.innerHTML = `<div class="as-stage"><div class="as-slot" data-place></div></div>`;
+  const cap = head.querySelector<HTMLElement>("[data-cap]")!, tools = head.querySelector<HTMLElement>("[data-show]")!, stage = root.querySelector<HTMLElement>(".as-stage")!;
   let shown: Shown | null = null, held: ReturnType<StudioHost["view"]["embed"]> | null = null, turn = 0, closed = false;
   const slot = () => root.querySelector<HTMLElement>("[data-place]")!;
   /** The tool stands there and can be pointed at or drawn on. */
-  const settled = (can: boolean) => { root.querySelector<HTMLElement>("[data-show]")!.hidden = !can; };
+  const settled = (can: boolean) => { tools.hidden = !can; tools.querySelector<HTMLElement>("[data-act=open-plugin]")!.hidden = shown?.kind !== "plugin"; };
   const fresh = (): HTMLElement => { settled(false); const next = document.createElement("div"); next.className = "as-slot"; next.dataset.place = ""; held?.dispose(); held = null; slot().replaceWith(next); return next; };
-  const say = (words: string) => { cap.textContent = words; };
+  const say = (words: string) => { cap.innerHTML = words ? `<span title="${esc(words)}">${esc(words)}</span>` : ""; };
   const tell = (body: string) => { fresh().innerHTML = `<div class="as-plain">${body}</div>`; };
 
   async function embed(target: Parameters<StudioHost["view"]["embed"]>[1], mine: number): Promise<boolean> {
@@ -73,6 +76,6 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement)
       cap.innerHTML = `${way}<span>${esc(words)}</span>`;
       return place;
     },
-    close() { closed = true; turn += 1; held?.dispose(); held = null; root.replaceChildren(); },
+    close() { closed = true; turn += 1; held?.dispose(); held = null; root.replaceChildren(); head.replaceChildren(); },
   };
 }

@@ -57,26 +57,32 @@ const answersOf = ({ activity }: AgentRunView) => activity.flatMap(({ call_id, s
   const text = answered_by_parent ? "" : (answers ?? []).flatMap(({ values }) => values).join("\n");
   return text.trim() ? [{ call_id, sequence, text }] : [];
 });
-/** What was said, as it reads: the person's words, their answers among them, and of the assistant's what each turn came to. What it wrote to itself on the way is not said. */
-export function threadView(rounds: readonly AgentRunView[]): string {
+/** One thing the person said that began a turn, with all that came of it until they said the next. */
+interface Turn { html: string }
+/**
+ * What was said, as it reads, turn by turn: the person's words, their answers among them, and of the assistant's what each round came to. What
+ * it wrote to itself on the way is not said. A round the team began by itself, and words said while one was on, belong to the turn they are in.
+ */
+export function threadTurns(rounds: readonly AgentRunView[]): string[] {
   // Over all of them at once: a round that goes on with what an earlier one was given does not say it again.
-  const everything = agentRoundMessages(rounds).filter(({ text }) => text.trim());
-  return rounds.map(round => {
+  const everything = agentRoundMessages(rounds).filter(({ text }) => text.trim()), turns: Turn[] = [];
+  for (const round of rounds) {
     const messages = everything.filter(({ run }) => run.run_id === round.ref.run_id), last = messages.filter(({ kind }) => kind === "assistant").at(-1)?.turn_id;
     let files = filesOf(round);
     const said = messages.flatMap(({ kind, turn_id, sequence = 0, text, steer }) => {
-      if (kind !== "user") return turn_id === last ? [{ sequence, html: `<div class="as-ai" translate="no" ${key(turn_id)}>${renderRichText(text)}</div>` }] : [];
+      if (kind !== "user") return turn_id === last ? [{ sequence, begins: false, html: `<div class="as-ai" translate="no" ${key(turn_id)}>${renderRichText(text)}</div>` }] : [];
       const html = saidView(text, turn_id, files);
       // The files came with what opened the turn.
       files = [];
-      return [{ sequence, html: steer ? `${html}<div class="as-receipt" data-receipt="${esc(turn_id)}" ${key(`${turn_id}:receipt`)}></div>` : html }];
+      return [{ sequence, begins: !steer, html: steer ? `${html}<div class="as-receipt" data-receipt="${esc(turn_id)}" ${key(`${turn_id}:receipt`)}></div>` : html }];
     });
     for (const { call_id, sequence, text } of answersOf(round)) {
       const at = said.findIndex(one => one.sequence > sequence);
-      said.splice(at < 0 ? said.length : at, 0, { sequence, html: saidView(text, `answer:${call_id}`) });
+      said.splice(at < 0 ? said.length : at, 0, { sequence, begins: false, html: saidView(text, `answer:${call_id}`) });
     }
-    return said.map(one => one.html).join("");
-  }).join("");
+    for (const { begins, html } of said) { if (begins || !turns.length) turns.push({ html }); else turns.at(-1)!.html += html; }
+  }
+  return turns.map(({ html }) => html);
 }
 /** The workbench's one receipt for words said while a turn is on (`host.receipts`, 120-3), as the Assistant and Coding draw it: whether they were read, by the runtime's own record. */
 interface Receipts {
@@ -84,8 +90,8 @@ interface Receipts {
   release(owner: Element): void;
 }
 export const receiptsOf = (host: StudioHost): Receipts => (host as unknown as { readonly receipts: Receipts }).receipts;
-export function paintThread(root: HTMLElement, rounds: readonly AgentRunView[], receipts: Receipts): void {
-  paintReading(root, threadView(rounds));
+export function paintThread(root: HTMLElement, rounds: readonly AgentRunView[], turn: string, receipts: Receipts): void {
+  paintReading(root, turn);
   for (const place of root.querySelectorAll<HTMLElement>("[data-receipt]")) for (const { ref: { run_id }, turns, awaiting_input } of rounds) {
     const turn = turns.find(one => `${run_id}:${one.turn_id}` === place.dataset.receipt), line = turn && receipts.line(root, turn, { run_id, ...(awaiting_input ? { awaiting_input } : {}) });
     if (line && line.parentElement !== place) place.replaceChildren(line);

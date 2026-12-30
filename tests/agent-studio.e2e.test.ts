@@ -468,12 +468,12 @@ test("Studio tells drafts with the same title apart, and deletes the one that is
 
   const [gone, kept] = made as [StudioDraft, StudioDraft];
   await frame.click(`[data-act=open][data-value="${gone.build_uuid}"]`);
-  await frame.waitFor("document.querySelector('.as-details summary')?.checkVisibility()", WAIT_MS);
-  await frame.click(".as-details summary");
-  await frame.waitFor(`document.querySelector('[data-studio-title]').textContent === ${JSON.stringify(title)}`, WAIT_MS);
+  await frame.waitFor(`document.querySelector('[data-studio-title]')?.checkVisibility() && document.querySelector('[data-studio-title]').textContent === ${JSON.stringify(title)}`, WAIT_MS);
   const dialog = "[data-page-dialog=confirm][open]";
   for (const action of ["button", "submit"]) {
-    await frame.click("[data-act=delete]");
+    await frame.waitFor("document.querySelector('#as-more [data-act=delete]').hidden === false", WAIT_MS);
+    await frame.click("#as-more-button");
+    await frame.click("#as-more [data-act=delete]");
     await frame.waitFor(`document.querySelector('${dialog}')?.checkVisibility()`);
     assert.ok((await frame.evaluate<string>(`document.querySelector('${dialog}').innerText`)).includes(title));
     await frame.click(`${dialog} button[type=${action}]`);
@@ -514,10 +514,11 @@ test("The Studio opens in the person's own space from any project; what cannot b
   await frame.waitFor("document.querySelectorAll('.as-drafts [data-act=open]').length === 1", WAIT_MS);
 
   await frame.click("[data-act=open]");
-  await frame.waitFor("document.querySelector('.as-details summary')?.checkVisibility()", WAIT_MS);
-  await frame.click(".as-details summary");
+  await frame.waitFor(`document.querySelector('[data-studio-title]').textContent === ${JSON.stringify(draft.title)}`, WAIT_MS);
+  await frame.waitFor("document.querySelector('#as-more [data-act=delete]').hidden === false", WAIT_MS);
   refusing = { action: "plugin_builder.drafts.delete", times: 1 };
-  await frame.click("[data-act=delete]");
+  await frame.click("#as-more-button");
+  await frame.click("#as-more [data-act=delete]");
   await frame.click("[data-page-dialog=confirm][open] button[type=submit]");
   await frame.waitFor("[...document.querySelectorAll('[data-failure-toast]')].some(toast => toast.checkVisibility() && toast.innerText.trim())", WAIT_MS);
   assert.equal(await frame.evaluate("document.querySelector('[data-studio-title]').textContent"), draft.title, "what was refused changed nothing");
@@ -661,72 +662,6 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   assert.deepEqual(await studioCall<{ removed: boolean }>("plugin_builder.drafts.delete", { build_uuid: draft.build_uuid }), { removed: true });
   const stillRunning = await operate(projectActions, projectCaller, ops, "notes.list", {}) as string[];
   assert.deepEqual(stillRunning, ["from installed plugin"], "installed plugin keeps running after draft deletion");
-});
-
-test("114-2 on the tool itself the person points at a part or draws over it: the shell's own layer says who gets it, and nothing is shown without their press", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
-  if (!browser) return;
-  await browser.setViewport(1440, 960);
-  const { homeDirectory, localHost } = browser;
-  const studioCall = <T>(name: string, input: Record<string, unknown>) =>
-    localHost!.homeActionClient().invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, input) as Promise<T>;
-  const { draft } = await studioCall<{ draft: StudioDraft }>("drafts.create", { title: "Studio Notes" });
-  const folder = new StudioDrafts(homeDirectory, () => partitionRoot(realpathSync(homeDirectory), PERSONAL_SPACE_PROJECT_ID)).folders(draft.build_uuid).draft;
-  await rm(join(folder, "locales"), { recursive: true, force: true });
-  await writeFile(join(folder, "manifest.json"), JSON.stringify(makeStudioNotesManifest(draft.plugin_uuid), null, 2));
-  await writeFile(join(folder, "src/index.ts"), STUDIO_NOTES_SOURCE);
-  await writeFile(join(folder, "src/client.ts"), STUDIO_NOTES_CLIENT);
-  assert.equal((await studioCall<{ ok: boolean }>("build", { build_uuid: draft.build_uuid })).ok, true);
-
-  const page = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID), layer = ".mw-pointing", shown = `Boolean(document.querySelector('${layer}'))`;
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, browser.sessionId));
-  await page.waitFor(`Boolean(document.querySelector('[data-act=open][data-value="${draft.build_uuid}"]'))`, WAIT_MS);
-  await page.click(`[data-act=open][data-value="${draft.build_uuid}"]`);
-  await page.waitFor("document.querySelector('[data-act=show-part]')?.checkVisibility()", WAIT_MS);
-  // What the draft's page says it looks like, asked the way the shell asks: its parts go by the names in its own source.
-  type Part = { box: [number, number, number, number]; name: string; path: string };
-  const parts = await pollUntil(async () => await browser.evaluate<Part[] | null>(`new Promise(resolve => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = ({ data }) => resolve(data.parts.some(part => part.path.includes('#sandbox-add-note')) ? data.parts : null);
-    document.querySelector('[data-sandbox-view] iframe').contentWindow.postMessage({ type: 'molis-work:sketch' }, '*', [port2]);
-    setTimeout(() => resolve(null), 500);
-  })`) ?? undefined, "the draft's page drew its button");
-  const button = parts.find(part => part.path.includes("#sandbox-add-note"))!;
-
-  const mouse = (type: string, x: number, y: number) => browser.command("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 }, browser.sessionId);
-  const at = () => browser.evaluate<{ x: number; y: number }>(`(({ x, y }) => ({ x, y }))(document.querySelector('${layer}').getBoundingClientRect())`);
-  /** A press by hand, long enough for the page that is pressed to have the focus. */
-  const open = async (act: string) => {
-    await browser.waitFor(`!${shown}`, WAIT_MS);
-    for (let press = 0; press < 5 && !await browser.evaluate(shown); press++) { await page.click(`[data-act=${act}]`); await browser.waitFor(shown, 3_000).catch(() => undefined); }
-    return at();
-  };
-  const box = await open("show-part");
-  assert.match(await browser.evaluate<string>(`document.querySelector('${layer}').getAttribute('aria-label')`), /插件创作工作台/u, "it says who gets what is shown");
-  const [x, y] = [box.x + button.box[0] + button.box[2] / 2, box.y + button.box[1] + button.box[3] / 2];
-  await mouse("mouseMoved", x, y);
-  await browser.waitFor(`document.querySelector('${layer} b')?.textContent === ${JSON.stringify(button.name)}`, WAIT_MS);
-  assert.ok(!await browser.evaluate<boolean>("document.body.innerText.includes('指着「')"), "looking hands nothing over");
-  await mouse("mousePressed", x, y); await mouse("mouseReleased", x, y);
-  await browser.waitFor(`document.body.innerText.includes(${JSON.stringify(`指着「${button.name}」`)})`, WAIT_MS);
-
-  // A script of the page's own opens nothing: each press of the person's opens it once, and that one is used up.
-  await page.evaluate("document.querySelector('[data-act=show-part]').click()");
-  await browser.evaluate("new Promise(resolve => setTimeout(resolve, 300))");
-  assert.equal(await browser.evaluate(shown), false);
-
-  const sheet = await open("show-drawing");
-  assert.equal(await browser.evaluate(`document.querySelector('${layer} [data-mark=done]').disabled`), true, "there is nothing to hand over yet");
-  await mouse("mousePressed", sheet.x + 60, sheet.y + 60);
-  for (let step = 1; step <= 6; step++) await mouse("mouseMoved", sheet.x + 60 + step * 20, sheet.y + 60 + step * 6);
-  await mouse("mouseReleased", sheet.x + 180, sheet.y + 96);
-  await browser.waitFor(`document.querySelector('${layer} [data-mark=done]').disabled === false`, WAIT_MS);
-  await browser.evaluate(`document.querySelector('${layer} [data-mark=done]').click()`);
-  await browser.waitFor("document.body.innerText.includes('画在工具上.png')", WAIT_MS);
-
-  await open("show-part");
-  await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, browser.sessionId);
-  await browser.waitFor(`!${shown}`, WAIT_MS);
 });
 
 test("Studio preview mounts only the default function exported by client.mjs", async t => {

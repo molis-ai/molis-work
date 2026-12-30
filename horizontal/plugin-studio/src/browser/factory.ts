@@ -17,9 +17,9 @@ import { asked, type AskedQuestion, doingNow, latestRound, missing, stageOf, typ
 import { press, studioCalls, type StudioHost, t } from "./page.js";
 import { settingsPage } from "./settings-page.js";
 import { drawSketches } from "./sketches.js";
-import { followConversation, type Following, paintThread, questionCards, receiptsOf, saidView } from "./talk.js";
+import { followConversation, type Following, paintThread, questionCards, receiptsOf, saidView, threadTurns } from "./talk.js";
 import { toolPane } from "./tool.js";
-import { codeView, EXAMPLE_INDEXES, exampleWords, openingView, panelView, type Picking, startView } from "./views.js";
+import { codeView, EXAMPLE_INDEXES, exampleWords, openingView, panelView, type Picking, startView, turnsView } from "./views.js";
 
 /** How often a draft is read again while its team works: what its members build and check is on record, and nothing tells the page of it. */
 const WHILE_WORKING = 3000;
@@ -38,6 +38,8 @@ interface Open {
   drawing: boolean;
   busy: string | null;
   code: { files: readonly StudioDraftFile[]; path: string | null; text: string | null } | null;
+  /** The earlier turn the person went back to; null for the one that is on, which is all that is shown until they do. */
+  turn: number | null;
   /** The screen that was drawn last: another one starts at its beginning. */
   shown: StudioStage | null;
   qa: string | null;
@@ -50,7 +52,7 @@ function studioPage(host: StudioHost): void {
   if (!root) return;
   const call = studioCalls(host), receipts = receiptsOf(host), { signal } = host.scope, failed = createFailureToast(root, host.scope);
   const region = (name: string) => root.querySelector<HTMLElement>(`[data-studio-${name}]`)!;
-  const parts = { start: region("start"), work: region("work"), settings: region("settings"), title: region("title"), thread: region("thread"), panel: region("panel"), questions: region("questions"), tool: region("tool"), talk: region("talk"), composer: region("composer"), files: region("files") as HTMLInputElement };
+  const parts = { start: region("start"), work: region("work"), settings: region("settings"), title: region("title"), thread: region("thread"), panel: region("panel"), questions: region("questions"), tool: region("tool"), talk: region("talk"), composer: region("composer"), turns: region("turns"), cap: region("cap"), more: region("more"), files: region("files") as HTMLInputElement };
   let drafts: readonly StudioDraft[] = [], open: Open | null = null, composer: ComposerHandle | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   /** A draft made for words that did not go through: the next try is for the same one. */
   let begun: string | null = null;
@@ -59,7 +61,15 @@ function studioPage(host: StudioHost): void {
   /** Files the person has put on the box, by the name the box knows them under; they are handed over with the words. */
   const brought = new Map<string, File>();
   const isOpen = (one: Open) => open === one && !signal.aborted;
-  const show = (which: "start" | "work" | "settings") => { for (const name of ["start", "work", "settings"] as const) parts[name].hidden = name !== which; root.dataset.view = which; };
+  const show = (which: "start" | "work" | "settings") => {
+    for (const name of ["start", "work", "settings"] as const) parts[name].hidden = name !== which;
+    root.dataset.view = which;
+    parts.more.hidden = which === "settings";
+    // What acts on a draft is there once the draft has been read (`paint`).
+    for (const act of ["code", "delete"]) offer(act, which === "work" && !!open?.facts);
+  };
+  /** Whether the menu at the end of the page has this for the draft that is open. */
+  const offer = (act: string, is: boolean) => { parts.more.querySelector<HTMLElement>(`[data-act="${act}"]`)!.hidden = !is; };
 
   // ── what is on record ──
   async function read(one: Open): Promise<void> {
@@ -114,11 +124,6 @@ function studioPage(host: StudioHost): void {
     if (!latest || !agentRoundOver(latest) || latest.phase === "completed") return null;
     return latest.phase === "failed" ? latest.stop_reason || t("plugin-builder.page.stopped.failed") : t("plugin-builder.page.stopped.by-you");
   }
-  /** Where what the person said last begins, with the files that came with it. */
-  function saidLast(): number {
-    const said = [...parts.thread.querySelectorAll<HTMLElement>(".as-me")].at(-1), files = said?.previousElementSibling;
-    return (files instanceof HTMLElement && files.matches(".as-files") ? files : said ?? parts.panel).offsetTop;
-  }
   function paint(one: Open): void {
     const facts = one.facts;
     if (!facts || !isOpen(one)) return;
@@ -128,12 +133,20 @@ function studioPage(host: StudioHost): void {
     parts.work.toggleAttribute("data-beside", beside || one.code !== null);
     const following = parts.talk.scrollHeight - parts.talk.scrollTop - parts.talk.clientHeight < 80, turned = one.shown !== stage;
     one.shown = stage;
-    paintThread(parts.thread, roundsOf(one), receipts);
+    const rounds = roundsOf(one), turns = threadTurns(rounds), at = Math.min(one.turn ?? Infinity, turns.length - 1), back = at < turns.length - 1;
+    paintThread(parts.thread, rounds, turns[at] ?? "", receipts);
+    paintReading(parts.turns, turnsView(at, turns.length));
+    parts.turns.hidden = turns.length < 2;
+    parts.panel.hidden = back;
+    offer("code", facts.builds.length > 0); offer("delete", true);
     paintReading(parts.panel, panelView(facts, { stage, working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(one) }));
     drawSketches(parts.panel, facts.plan.plan);
-    one.questions.show(one.id, asked(facts, live).filter(question => !unread(question)));
-    // What the person said last stays in sight over a new screen; the end is followed only while it is all that changes.
-    if (turned || following) parts.talk.scrollTop = Math.min(parts.talk.scrollHeight - parts.talk.clientHeight, Math.max(0, saidLast() - parts.talk.offsetTop - 8));
+    one.questions.show(one.id, back ? [] : asked(facts, live).filter(question => !unread(question)));
+    // A new screen begins with what the person said, and moves on only as far as it takes to see what is there to do.
+    if (turned) {
+      const { talk, panel } = parts, above = panel.offsetTop - talk.offsetTop;
+      talk.scrollTop = panel.offsetHeight < talk.clientHeight ? Math.max(0, above + panel.offsetHeight - talk.clientHeight + 24) : above < talk.clientHeight / 2 ? 0 : above - 96;
+    } else if (following && busy) parts.talk.scrollTop = parts.talk.scrollHeight;
     if (one.code) paintReading(parts.tool.querySelector<HTMLElement>("[data-code]")!, codeView(one.code.files, one.code.path, one.code.text));
     else if (beside) void one.tool.show(facts, stage, one.qa).catch(error => { if (isOpen(one)) failed(error, t("plugin-builder.page.tool.cannot-show")); });
     composer?.setRunning(live !== null && !agentRoundOver(live));
@@ -180,7 +193,7 @@ function studioPage(host: StudioHost): void {
     for (const ref of refs) brought.delete(ref);
     begun = null;
     // The box settles this send first: another draft's box takes its place only after that.
-    if (open?.id === build_uuid) void refresh(); else setTimeout(() => { if (!signal.aborted) void openDraft(build_uuid, said); }, 0);
+    if (open?.id === build_uuid) { open.turn = null; void refresh(); } else setTimeout(() => { if (!signal.aborted) void openDraft(build_uuid, said); }, 0);
   }
   function mountComposer(): void {
     const { labels: words } = agentConversationWords(), one = open;
@@ -208,8 +221,8 @@ function studioPage(host: StudioHost): void {
     const words = exampleWords(index);
     if (written.trim() && !EXAMPLE_INDEXES.some(one => exampleWords(one) === written.trim())) composer?.insert(words);
     else { await keptWords("start").write(words); mountComposer(); }
-    await composer?.ready();
-    composer?.focus();
+    // The words stand there either way; a box that is not up yet only does not get the cursor.
+    await composer?.ready().then(() => composer?.focus(), () => undefined);
   }
   async function stop(one: Open): Promise<void> {
     const facts = one.facts, latest = facts && latestRound(facts, one.following.live);
@@ -249,8 +262,8 @@ function studioPage(host: StudioHost): void {
     parts.work.removeAttribute("data-beside");
     if (said !== undefined) { parts.thread.innerHTML = saidView(said); parts.panel.innerHTML = openingView(); }
     const life = new AbortController();
-    const one: Open = { id, life, facts: null, picking: { later: new Set(), rules: {} }, drawing: false, busy: null, code: null, shown: null, qa: null, usesFor: "",
-      tool: toolPane(host, call, parts.tool), questions: questionCards(host, parts.questions, (question, given) => answer(one, question, given)),
+    const one: Open = { id, life, facts: null, picking: { later: new Set(), rules: {} }, drawing: false, busy: null, code: null, turn: null, shown: null, qa: null, usesFor: "",
+      tool: toolPane(host, call, parts.tool, parts.cap), questions: questionCards(host, parts.questions, (question, given) => answer(one, question, given)),
       following: followConversation(host, call, id, what => { if (!isOpen(one)) return; if (what === "over" || one.facts && asked(one.facts, one.following.live).some(unread)) void refresh(); else host.scope.frame(() => paint(one)); }) };
     open = one;
     void host.drafts.write(OPEN, id).catch(() => { /* Only which draft to open here next time. */ });
@@ -324,7 +337,7 @@ function studioPage(host: StudioHost): void {
   async function readCode(one: Open, path?: string): Promise<void> {
     const found = await call<{ files: readonly StudioDraftFile[]; text?: string }>("files.read", { build_uuid: one.id, ...(path ? { path } : {}) });
     if (!isOpen(one)) return;
-    if (!one.code) one.tool.lend(t("plugin-builder.page.code"), press("tool", t("plugin-builder.page.code.back"), { icon: "back" })).dataset.code = "";
+    if (!one.code) one.tool.lend(t("plugin-builder.page.code"), press("tool", t("plugin-builder.page.code.back"), { icon: "chevron-left", iconOnly: true, attrs: { title: t("plugin-builder.page.code.back") } })).dataset.code = "";
     one.code = { files: found.files, path: path ?? null, text: found.text ?? null };
     if (!path && found.files.length) return readCode(one, found.files.find(file => file.path === "src/index.ts")?.path ?? found.files[0]!.path);
     paint(one);
@@ -365,6 +378,7 @@ function studioPage(host: StudioHost): void {
     }),
     code: (_value, one) => { side("tool"); return readCode(one); },
     file: (path, one) => readCode(one, path),
+    turn: (value, one) => { const to = Number(value); one.turn = to < threadTurns(roundsOf(one)).length - 1 ? to : null; paint(one); parts.talk.scrollTop = 0; },
     tool: (_value, one) => { one.code = null; one.tool.again(); paint(one); },
     "tool-again": (_value, one) => { one.tool.again(); paint(one); },
     "open-plugin": (_value, one) => { host.openPlugin(one.facts!.draft.plugin_uuid); },

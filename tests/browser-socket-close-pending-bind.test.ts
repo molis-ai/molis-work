@@ -276,3 +276,44 @@ test("Decision 138: the panel binds the page of the conversation it names, or th
   await until(() => messages.some(message => message.type === "error"), "the refusal");
   assert.deepEqual(asked, [null, "session_1"]);
 });
+
+test("turning to another page says from where on it is that page's, and the project's pages are told by the names of their conversations", async t => {
+  const home = await mkdtemp(join(tmpdir(), "browser-socket-pages-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const host = new BrowserHost({ homeDirectory: home, locate: () => null });
+  const server: Server = createServer((_request, response) => { response.writeHead(404); response.end(); });
+  const names = new Map([["first", { session_id: "later", title: "报名页", plugin_id: "coding" }]]);
+  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists: () => true, conversations: async (project, conversation) => {
+    assert.equal(project, "p1");
+    if (conversation === "broken") throw new Error("the record cannot be read");
+    return names.get(conversation) ?? null;
+  } });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const origin = `http://127.0.0.1:${address.port}`, ws = new WebSocket(origin.replace(/^http/u, "ws") + BROWSER_SOCKET_PATH, { headers: { Origin: origin } });
+  t.after(() => new Promise<void>(resolve => { ws.terminate(); server.closeAllConnections(); server.close(() => resolve()); }));
+  const messages: BrowserServerMessage[] = [];
+  ws.on("message", raw => { messages.push(JSON.parse(String(raw)) as BrowserServerMessage); });
+  await new Promise<void>((resolve, reject) => { ws.once("open", () => resolve()); ws.once("error", reject); });
+  sendTo(ws, { type: "auth", token: TOKEN });
+  sendTo(ws, { type: "watch", project_id: "p1", view: 1 });
+  sendTo(ws, { type: "watch", project_id: "p1", conversation_id: "first", view: 2 });
+  const listed = () => messages.findLast(message => message.type === "pages")?.pages;
+  await until(() => messages.filter(message => message.type === "state").length === 2 && listed() !== undefined, "both pages and the list");
+  assert.deepEqual(messages.flatMap(message => message.type === "shown" ? [message.view] : message.type === "state" ? [message.state.conversation_id] : []), [1, null, 2, "first"],
+    "nothing of a page comes before the word that it is on");
+  assert.deepEqual(listed(), [], "a page nobody has been anywhere on is not one to choose");
+  const held = ["first", "broken", "unknown"].map(conversation => host.page("p1", conversation).hold());
+  host.page("p2", "elsewhere").hold();
+  host.pagesChanged("p1");
+  await until(() => listed()?.length === 3, "the pages in use");
+  const told = Object.fromEntries(listed()!.map(({ conversation_id, session_id, conversation_title, plugin_id, control }) => [conversation_id, { session_id, conversation_title, plugin_id, control }]));
+  assert.deepEqual(told, {
+    first: { session_id: "later", conversation_title: "报名页", plugin_id: "coding", control: "person" },
+    broken: { session_id: undefined, conversation_title: "", plugin_id: undefined, control: "person" },
+    unknown: { session_id: undefined, conversation_title: "", plugin_id: undefined, control: "person" },
+  });
+  for (const leave of held) leave();
+  host.pagesChanged("p1");
+  await until(() => listed()?.length === 0, "the list without them");
+});

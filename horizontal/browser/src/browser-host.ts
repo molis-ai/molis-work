@@ -101,6 +101,7 @@ export class BrowserHost {
   private problem: BrowserPageProblem | null = null;
   private closed = false;
   private makingRoom: Promise<void> = Promise.resolve();
+  private readonly watchers = new Set<{ readonly projectId: string; readonly told: () => void }>();
 
   constructor(private readonly options: BrowserHostOptions) {
     const root = path.join(options.homeDirectory, "browser");
@@ -125,11 +126,20 @@ export class BrowserHost {
     return [...this.pages.values()].filter(page => page.projectId === projectId && page.opened).sort((a, b) => b.usedAt - a.usedAt);
   }
 
+  /** Hears when one of the project's pages may be another than it was: what `pagesOf` says, or how one of them stands. */
+  onPagesChanged(projectId: string, told: () => void): () => void {
+    const watcher = { projectId, told };
+    this.watchers.add(watcher);
+    return () => { this.watchers.delete(watcher); };
+  }
+  pagesChanged(projectId: string): void { for (const watcher of [...this.watchers]) if (watcher.projectId === projectId) watcher.told(); }
+
   /** Closes a page nobody needs any more. The browser goes on for the others; asked for again, it is a new page. */
   async closePage(projectId: string, conversation: string | null = null): Promise<void> {
     const key = pageKey(projectId, conversation), page = this.pages.get(key);
     this.pages.delete(key);
     await page?.close();
+    this.pagesChanged(projectId);
   }
 
   /**

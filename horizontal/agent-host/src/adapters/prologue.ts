@@ -134,6 +134,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   readonly sessionLifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
   readonly sessionsOf?: AgentRuntimeAdapter["sessionsOf"];
   readonly sessionOf?: AgentRuntimeAdapter["sessionOf"];
+  readonly conversationOf?: AgentRuntimeAdapter["conversationOf"];
   readonly searchSession?: AgentRuntimeAdapter["searchSession"];
   readonly conversation?: AgentRuntimeAdapter["conversation"];
   readonly descriptor: AgentRuntimeDescriptor;
@@ -159,6 +160,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     if (runtime.sessions.lifecycle) this.sessionLifecycle = runtime.sessions.lifecycle;
     if (runtime.sessions.listOf) this.sessionsOf = runtime.sessions.listOf;
     if (runtime.sessions.listed) this.sessionOf = runtime.sessions.listed;
+    if (runtime.sessions.conversationOf) this.conversationOf = runtime.sessions.conversationOf;
     if (runtime.sessions.search) this.searchSession = runtime.sessions.search;
     if (runtime.projectBoard) this.projectBoard = runtime.projectBoard;
     if (runtime.messages) this.messages = runtime.messages;

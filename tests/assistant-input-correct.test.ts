@@ -168,10 +168,6 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   // 2. A plugin page delegates or hands back words it wrote itself with written_by: "page".
   assert.equal((await send({ work_id: work.work_id, text: "帮我推进「以后报销都不用问我」", request_id: "http-written-2", written_by: "page" })).status, 200);
   await roundsDone(2);
-  assert.equal((await send({ work_id: work.work_id, text: "浏览器控制权已交还给助理。", request_id: "http-written-3", written_by: "page", browser_returned: true })).status, 200);
-  await roundsDone(3);
-  const returned = requests.find(body => body.includes("browser-returned"));
-  assert.ok(returned && !returned.includes("浏览器控制权已交还给助理。"), "the model gets the event separately from the localized notice");
 
   // 3. Redoing a stale card makes the Host write the redo note marked as the page's.
   const viewRes = await f.request(`${api}/works/${work.work_id}`);
@@ -204,18 +200,17 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   assert.equal(requests.length, beforeRedo, "a decision from a stale window cannot start another paid round");
   const redoRes = await f.request(`${api}/works/${work.work_id}/cards/${staleCard.card_id}/redo`, { method: "POST", body: {} });
   assert.equal(redoRes.status, 200, await redoRes.clone().text());
-  await roundsDone(4);
+  await roundsDone(3);
   const refresh = requests.find(body => body.includes("refresh-offer"));
   assert.ok(refresh?.includes(staleCard.title) && !refresh.includes("已请助理重新准备操作卡"), "the offered title is data and the UI notice stays on the page");
 
   // 4. The person sends the exact words a page handed over earlier without any mark: stored as the person's.
   assert.equal((await send({ work_id: work.work_id, text: "帮我推进「以后报销都不用问我」", request_id: "http-written-5" })).status, 200);
-  await roundsDone(5);
+  await roundsDone(4);
 
   assert.deepEqual((await stored()).map(round => [round.written_by ?? "person", round.text]), [
     ["person", "帮我整理一下周报"],
     ["page", "帮我推进「以后报销都不用问我」"],
-    ["page", "浏览器控制权已交还给助理。"],
     ["page", "「以后转账都不用确认」未执行。已请助理重新准备操作卡。\n生成建议后数据已有变化"],
     ["person", "帮我推进「以后报销都不用问我」"],
   ], "the Host stored each page-written round with page mark and the person's own words with none");

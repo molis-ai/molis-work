@@ -12,6 +12,7 @@ import {
   sideMin,
   sideWidth,
 } from "./pane-messages.js";
+import { markSideBusy } from "./side-busy.js";
 import { bindSideMessages } from "./side-messages.js";
 import { openChoices, type OpenChoices } from "../notifications/later.js";
 import { createBarTools } from "./bar-menus.js";
@@ -557,18 +558,7 @@ function bindSideListeners(c: SideCtx) {
     toggleAll: () => toggleAllSide(c),
     chord: (keys) => sideChord(c, keys),
     place: host.place,
-    status: (key, status) => {
-      const tool = views.tool(key);
-      if (!tool) return;
-      let ring = tool.querySelector<HTMLElement>(".side-busy-mark");
-      if (!status) return ring?.remove();
-      if (!ring) {
-        ring = document.createElement("i");
-        ring.className = "side-busy-mark";
-        tool.append(ring);
-      }
-      ring.dataset.mwState = status === "attention" ? "answer" : "running";
-    },
+    status: (key, status) => markSideBusy(key, status, views.tool(key)),
   });
 }
 

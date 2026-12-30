@@ -131,17 +131,30 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
         </div>
         <div class="side-browser-sheet" data-browser-sheet hidden role="dialog" aria-modal="false" aria-labelledby="side-browser-sheet-title"></div>
       </div>
-      <div class="side-browser-control" data-browser-control hidden role="status" aria-live="polite"></div>
+      <div class="side-browser-control" data-browser-control hidden>
+        <span class="side-browser-control__mark" aria-hidden="true">${icon("sparkles")}${icon("user")}${icon("globe")}</span>
+        <div class="side-browser-control__said" role="status"><b></b><small></small></div>
+        <div class="side-browser-control__answers" data-browser-control-answers></div>
+      </div>
       <p class="side-browser-live" data-browser-live role="alert" hidden></p>
       <input type="file" data-browser-file hidden tabindex="-1">
+      <div class="side-browser-pages" id="side-browser-pages" data-browser-pages role="group" aria-label="${uiText("workbench.side-panel-browser.open-pages")}" hidden></div>
     </div>`;
 }
+
+/** Whose page the block shows, beside its name: opens the others side by side. Hidden while there is only the person's own. */
+export const renderSideBrowserTools = ({ icon }: SidePanelPrimitives): string =>
+  `<button class="side-browser-pages-key" type="button" data-browser-pages-open aria-expanded="false" aria-controls="side-browser-pages" hidden><span></span>${icon("chevron-down")}</button>`;
 
 export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
 .side-browser-search{padding:8px;border-bottom:1px solid var(--line)}
 .side-browser-search[hidden]{display:none}
-.side-browser-bar{display:flex;align-items:center;gap:2px;flex:none;padding:2px 12px 8px}
+.side-browser[data-choosing]>:not(.side-browser-pages){display:none}
+.side-browser-bar{display:flex;align-items:center;flex:none;height:36px;margin:0 14px;padding:0 3px;border-radius:11px;background:var(--wash,var(--nav-hover))}
+.side-browser-bar .side-browser-tool{width:30px;height:30px}
+.side-browser-bar .side-browser-tool svg{width:14px;height:14px}
+.side-browser-bar .side-browser-tool[data-browser-action=forward]:disabled,.side-browser-bar:not(:focus-within) .side-browser-go{display:none}
 .side-browser-tool{display:inline-grid;place-items:center;flex:none;width:var(--compact-h);height:var(--compact-h);border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 .side-browser-tool svg{width:16px;height:16px}
 .side-browser-more{display:none}
@@ -156,7 +169,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-tool:disabled{opacity:.4;cursor:default}
 .side-browser-tool[hidden]{display:none}
 .side-browser-tool:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
-.side-browser-address{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:var(--compact-h);margin:0 4px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink)}
+.side-browser-address{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:30px;margin:0 2px;padding:0 8px;border-radius:8px;color:var(--ink)}
 .side-browser-address:focus-within{box-shadow:inset 0 0 0 1px var(--control-ring)}
 .side-browser-address svg{width:14px;height:14px;flex:none;color:var(--muted)}
 .side-browser-address [hidden]{display:none}
@@ -166,7 +179,11 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-strip[hidden]{display:none}
 .side-browser-strip p{flex:1;min-width:0;margin:0;line-height:1.5}
 .side-browser-strip[data-tone=problem]{background:color-mix(in srgb,var(--red) 8%,var(--paper))}
-.side-browser-view{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--paper);outline:none;cursor:default}
+.side-browser-view{position:relative;flex:1;min-height:0;margin:14px;overflow:hidden;border-radius:12px;background:var(--paper);box-shadow:0 0 0 1px var(--line),var(--lift-1);outline:none;cursor:default}
+.side-browser-view[data-laid-out]{overflow:visible;border-radius:0;background:none;box-shadow:none}
+.side-browser-view[data-laid-out] canvas{inset:0 0 auto;width:auto;height:auto;max-width:100%;max-height:100%;margin:0 auto;border-radius:12px;box-shadow:0 0 0 1px var(--line),var(--lift-1)}
+.side-browser-view[data-laid-out=phone] canvas{border-radius:18px}
+.side-browser-view[data-turning]>:is(canvas,.side-browser-marker){visibility:hidden}
 .side-browser-view:focus-within{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 40%,transparent)}
 .side-browser-view canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
 .side-browser-keys-textarea{position:absolute;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none;overflow:hidden;font-size:16px;pointer-events:none}
@@ -191,22 +208,52 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-sheet p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;max-height:40vh;overflow:auto}
 .side-browser-sheet input[type=text]{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px}
 .side-browser-sheet .side-browser-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.side-browser-control{display:flex;align-items:center;gap:8px;flex:none;padding:8px 12px;border-top:1px solid var(--line);font-size:12px}
+.side-browser-view:has(~.side-browser-control:not([hidden])){margin-bottom:6px}
+.side-browser-control{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;flex:none;min-height:58px;padding:8px 14px 14px 16px;animation:side-browser-in var(--dur-move) var(--ease-quint)}
 .side-browser-control[hidden]{display:none}
-.side-browser-control p{flex:1;min-width:0;margin:0;line-height:1.5;overflow-wrap:anywhere}
-.side-browser-control[data-mode=assistant]{background:var(--surface-soft)}
+.side-browser-control__mark{display:grid;place-items:center;flex:none;width:24px;height:24px;color:var(--muted)}
+.side-browser-control__mark svg{display:none;width:17px;height:17px}
+.side-browser-control[data-mode=assistant] .side-browser-control__mark{color:var(--accent)}
+.side-browser-control[data-mode=assistant] svg:nth-child(1),.side-browser-control[data-mode=you] svg:nth-child(2),.side-browser-control[data-mode=look] svg:nth-child(3){display:block}
+.side-browser-control__said{display:grid;flex:1 1 130px;min-width:0;line-height:1.45}
+.side-browser-control__said :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-browser-control__said b{font-size:13.5px;font-weight:560}
+.side-browser-control__said small{color:var(--muted);font-size:12.5px}
+.side-browser-control__answers{display:flex;gap:6px;margin-inline-start:auto}
+.side-browser-control__answers:empty{display:none}
+.mw-side-block[data-side-block=browser]>header>.mw-side-block__title{flex:none}
+.mw-side-block[data-side-block=browser]>header>.mw-side-block__tools{flex:1 1 auto;min-width:0;margin-inline-start:0}
+.side-browser-pages-key{display:flex;align-items:center;gap:4px;min-width:0;height:30px;padding:0 7px 0 8px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
+.side-browser-pages-key[hidden]{display:none}
+.side-browser-pages-key:is(:hover,[aria-expanded=true]){background:var(--nav-hover);color:var(--ink)}
+.side-browser-pages-key:focus-visible,.side-browser-page:focus-visible .side-browser-page__look{outline:var(--focus-stroke);outline-offset:2px}
+.side-browser-pages-key>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-browser-pages-key>svg{flex:none;width:12px;height:12px;transition:rotate var(--dur-hover) var(--ease-out)}
+.side-browser-pages-key[aria-expanded=true]>svg{rotate:180deg}
+.side-browser-pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,130px),1fr));align-content:start;gap:16px 14px;flex:1;min-height:0;overflow:auto;padding:8px 14px 22px}
+.side-browser-pages[hidden]{display:none}
+.side-browser-page{display:grid;align-content:start;min-width:0;padding:0;border:0;background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer;outline:none;animation:side-browser-look var(--dur-move) var(--ease-quint) both;animation-delay:calc(var(--n)*22ms)}
+.side-browser-page__look{display:block;aspect-ratio:16/10;margin-bottom:7px;overflow:hidden;border-radius:10px;background:var(--wash,var(--nav-hover));box-shadow:0 0 0 1px var(--line),var(--lift-1);transition:box-shadow var(--dur-hover) var(--ease-quint)}
+.side-browser-page__look img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+.side-browser-page__look img[hidden]{display:none}
+.side-browser-page:hover .side-browser-page__look{box-shadow:0 0 0 1px var(--line-strong,var(--line)),var(--lift-2)}
+.side-browser-page[aria-current=true] .side-browser-page__look{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink)}
+.side-browser-page[data-away] .side-browser-page__look{opacity:.4}
+.side-browser-page>:is(b,small){overflow:hidden;padding:0 2px;line-height:1.45;text-overflow:ellipsis;white-space:nowrap}
+.side-browser-page>b{font-size:13px;font-weight:500}
+.side-browser-page[aria-current=true]>b{font-weight:620}
+.side-browser-page>small{min-height:18px;color:var(--muted);font-size:12px}
+.side-browser-page>small:is([data-mark=ai],[data-mark=you])::before{content:"";display:inline-block;width:6px;height:6px;margin-inline-end:5px;border-radius:50%;background:var(--accent);vertical-align:1px}
+.side-browser-page>small[data-mark=you]::before{background:var(--amber)}
+@keyframes side-browser-in{from{opacity:0;transform:translateY(6px)}}
+@keyframes side-browser-look{from{opacity:0;transform:scale(.96)}}
+@media(prefers-reduced-motion:reduce){.side-browser-control,.side-browser-page{animation:none}}
+@media(pointer:coarse){.side-browser-pages-key{min-height:44px}.side-browser-bar{height:auto}}
 .side-browser-live{flex:none;margin:0;padding:6px 10px;border-top:1px solid var(--line);font:12px/1.4 var(--font);color:var(--red);overflow-wrap:anywhere}
 .side-browser-live[hidden]{display:none}
 .side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
 .side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
-.side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
-@container side-panel (width < 380px){
-  .side-browser-bar{flex-wrap:wrap;gap:4px 2px}
-  .side-browser-address{order:-2;flex-basis:calc(100% - var(--compact-h) - 4px);margin:0}
-  .side-browser-tool{padding-inline:0}
-  .side-browser-go{order:-1}
-  .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
-}
+.side-browser :is(.side-browser-approval,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
 @media(pointer:coarse){
   .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
   .side-browser-address{margin:0;padding-inline:6px}
@@ -250,9 +297,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
     .side-browser-sites{z-index:1;align-self:start;min-height:0;max-height:100%;grid-template-columns:minmax(0,1fr);overflow:auto;background:var(--paper)}
     .side-browser-sites ul{grid-template-columns:minmax(0,1fr)}
     @media(max-height:750px){
-      .side-browser-bar,.side-browser-control{padding-block:4px}
-      .side-browser-control p{line-height:1.35;max-height:3lh;overflow:auto;overflow-wrap:anywhere}
-      .side-browser-control .mw-btn{flex:none;max-width:52%;white-space:normal;line-height:1.25;text-align:center}
+      .side-browser-control{min-height:0;padding-block:4px}
     }
   }
 }
@@ -587,7 +632,7 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
     help: { body: () => renderSideHelp() },
     memory: { body: () => renderSideMemory() },
     discussion: { body: () => renderDiscussionPane(primitives.icon), tools: () => renderDiscussionTools(primitives.icon), flush: true },
-    browser: { body: () => renderSideBrowser(primitives), attrs: { "data-side-browser": "" }, flush: true },
+    browser: { body: () => renderSideBrowser(primitives), tools: () => renderSideBrowserTools(primitives), attrs: { "data-side-browser": "" }, flush: true },
     computer: { body: () => renderSideComputer(primitives), attrs: { "data-side-computer": "" }, flush: true },
     files: { body: () => renderSideFiles(primitives), attrs: { "data-side-files": "" }, flush: true },
     tasks: { body: () => `<div class="side-tasks-list" data-background-tasks-list><p class="side-tasks-empty">${uiText("workbench.attention.loading-background-tasks")}</p></div>` },

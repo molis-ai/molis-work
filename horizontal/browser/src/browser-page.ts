@@ -70,6 +70,14 @@ export interface BrowserPage {
   reopen(fence: (url: string) => void): Promise<void>;
   /** A round holds it from now until the returned function is called. */
   hold(): () => void;
+  /** A round of this plugin's waits for the person to leave it to it, from now until the returned function is called. */
+  waitedFor(plugin_id: string | undefined): () => void;
+  /** It stayed when others were put away, because something in it is half filled in. */
+  readonly halfFilled: boolean;
+  /** It was put away, and opens again at its address. */
+  readonly away: boolean;
+  /** What it looks like now, or did as it was last seen when it cannot say; null when there is nothing to see. */
+  glance(): Promise<Buffer | null>;
   /** A round typed into it. The person's own typing is noted as it comes in. */
   typedInto(): void;
   input(message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void>;
@@ -92,7 +100,7 @@ export interface BrowserPage {
   /** A round scrolled it. The person's own scrolling is counted as it comes in. */
   scrolled(): void;
   setControl(control: PageControl): void;
-  /** The person gives back what they took. What they did last on it is no longer a reason to wait. */
+  /** The person gives back what they took, or lets in a round that waits for them to stop. What they did last on it is no longer a reason to wait. */
   handBack(): void;
   /** When the person last did something on it (`Date.now()`); 0: never. */
   readonly personAt: number;
@@ -207,6 +215,12 @@ async function capturePage(page: PageState, assertCurrent?: () => void): Promise
     selection: parsed.selection, text };
 }
 
+/** Chrome sends a frame when something on the page changes: whoever comes to one it is already sending is given the last. */
+async function showTo(state: PageState, listener: BrowserListener): Promise<void> {
+  await refreshScreencast(state);
+  if (state.frame && state.listeners.get(listener)?.visible) listener.frame(state.frame);
+}
+
 function attachPageListener(state: PageState, listener: BrowserListener, viewport: BrowserViewport): () => void {
   state.listeners.set(listener, { visible: true });
   const next = clampViewport(viewport);
@@ -217,7 +231,7 @@ function attachPageListener(state: PageState, listener: BrowserListener, viewpor
       await applyViewport(state, top.sessionId);
       emitPageState(state);
     }
-    await refreshScreencast(state);
+    await showTo(state, listener);
   }).catch(error => {
     hostLog.warn("browser", "attach_viewport_failed", error);
     emitPageState(state);
@@ -246,7 +260,7 @@ async function closeBrowserPage(state: PageState): Promise<void> {
   const { connection, stack } = state;
   for (const off of state.unsubscribe.splice(0)) off();
   removeGivenFiles(state, state.given.keys());
-  state.stack = [];
+  state.stack = []; state.frame = null; state.glance = null;
   await Promise.all(stack.map(({ targetId }) => connection?.send("Target.closeTarget", { targetId }).catch(() => undefined)));
 }
 
@@ -273,10 +287,22 @@ const inUse = (state: PageState): boolean => !!state.starting || state.rounds > 
   || state.stack.length > 1 || !state.knownSource || [...state.listeners.values()].some(held => held.visible)
   || [...state.downloads.values()].some(download => download.state === "in-progress");
 
+const GLANCE_MS = 3_000;
+/** A page that is busy, or stands behind a question of its own, does not answer: then what was last seen of it stands. */
+async function glanceAt(state: PageState): Promise<Buffer | null> {
+  const top = topLayer(state);
+  if (!top || !state.connection || !state.url || state.url === "about:blank") return state.glance;
+  if (state.frame) return state.glance = state.frame;
+  const shot = await state.connection.send("Page.captureScreenshot", { format: "jpeg", quality: 50 }, top.sessionId, GLANCE_MS).catch(() => null);
+  return typeof shot?.data === "string" ? state.glance = Buffer.from(shot.data, "base64") : state.glance;
+}
+
 async function putPageAway(state: PageState): Promise<boolean> {
   const { connection, usedAt } = state, [only] = state.stack;
   if (!only || !connection || inUse(state)) return false;
+  await glanceAt(state);
   const answer = await connection.send("Runtime.evaluate", { expression: halfFilled(state.typed), returnByValue: true }, only.sessionId).catch(() => null) as { result?: { value?: unknown } } | null;
+  if (state.halfFilled !== (answer?.result?.value === true)) { state.halfFilled = !state.halfFilled; emitPageState(state); }
   // A page that cannot say is kept, as is one that was used while it was asked.
   if (answer?.result?.value !== false || inUse(state) || state.usedAt !== usedAt || state.stack[0] !== only) return false;
   if (state.url && state.url !== "about:blank") { state.resumeUrl = state.url; state.away = true; }
@@ -331,7 +357,7 @@ async function choosePageFiles(state: PageState, id: string, files: readonly str
 
 export function createBrowserPage(projectId: string, conversation: string | null, host: BrowserHost): BrowserPage {
   const state: PageState = {
-    projectId, conversation, usedAt: 0, personAt: 0, takingOver: false, rounds: 0, typed: false, away: false, layout: null, touched: new Set(), host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT, appliedViewport: DEFAULT_VIEWPORT,
+    projectId, conversation, usedAt: 0, personAt: 0, takingOver: false, rounds: 0, waiting: new Set(), typed: false, halfFilled: false, frame: null, glance: null, away: false, layout: null, touched: new Set(), host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT, appliedViewport: DEFAULT_VIEWPORT,
     url: "", title: "", loading: false, canGoBack: false, canGoForward: false, status: "stopped",
     problem: null, dialog: null, fileChooser: null, downloads: new Map(),
     control: { mode: "person", work_id: null, activity: null }, takeovers: 0, scrolls: 0,
@@ -369,7 +395,7 @@ export function createBrowserPage(projectId: string, conversation: string | null
       const held = state.listeners.get(listener);
       if (!held || held.visible === visible) return;
       held.visible = visible;
-      void refreshScreencast(state);
+      void showTo(state, listener);
     },
     ensure: assertCurrent => ensurePage(state, assertCurrent),
     hostChanged() {
@@ -427,6 +453,14 @@ export function createBrowserPage(projectId: string, conversation: string | null
       let held = true;
       return () => { if (held) { held = false; state.rounds -= 1; state.usedAt = Date.now(); } };
     },
+    waitedFor(plugin_id) {
+      const wait = plugin_id === undefined ? {} : { plugin_id };
+      state.waiting.add(wait); emitPageState(state);
+      return () => { if (state.waiting.delete(wait)) emitPageState(state); };
+    },
+    get halfFilled() { return state.halfFilled; },
+    get away() { return state.away; },
+    glance: () => glanceAt(state),
     typedInto() { state.typed = true; },
     input: message => dispatchPageInput(state, message),
     async selectedText() { const value = await evaluatePage(state, "String(getSelection?.() ?? '')"); return typeof value === "string" ? value : ""; },
@@ -464,7 +498,7 @@ export function createBrowserPage(projectId: string, conversation: string | null
     },
     get personAt() { return state.personAt; },
     handBack() {
-      if (state.control.mode !== "taken-over") return;
+      if (state.control.mode === "assistant" || state.control.mode === "person" && !state.waiting.size) return;
       state.personAt = 0; state.takingOver = false;
       this.setControl({ mode: "person", work_id: null, activity: null });
     },

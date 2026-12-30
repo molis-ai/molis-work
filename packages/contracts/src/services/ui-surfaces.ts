@@ -140,8 +140,11 @@ export interface HostSurfaceDriver {
   masked(bytes: Uint8Array): boolean;
   /** What this round waits for before its next look; null when it may look now, or when waiting would not help and the look says why. */
   waitsFor?(context: HostSurfaceContext): HostSurfaceWait | null;
-  /** Hears when the answer to `waitsFor` may be another. A pause that runs out is not told: it is asked again by the clock. */
-  onWaitChanged?(listener: () => void): () => void;
+  /**
+   * This round waits, from now until the returned function is called, and hears when the answer to `waitsFor` may be another. A pause that runs
+   * out is not told: it is asked again by the clock.
+   */
+  onWaitChanged?(listener: () => void, context: HostSurfaceContext): () => void;
   /** Desktop: whether looking and acting may happen at all right now; null when nothing stands in the way. */
   readiness?(context: HostSurfaceContext): Promise<{ readonly refusal: HostSurfaceRefusal; readonly detail: string } | null>;
   /**

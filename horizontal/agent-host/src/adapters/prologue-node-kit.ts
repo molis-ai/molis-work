@@ -609,6 +609,7 @@ export interface PrologueRuntimePort {
     /** The sessions of these owners' (`AgentRuntimeAdapter.sessionsOf`), and one of them. */
     listOf?: AgentRuntimeAdapter["sessionsOf"];
     listed?: AgentRuntimeAdapter["sessionOf"];
+    conversationOf?: AgentRuntimeAdapter["conversationOf"];
     search?: AgentRuntimeAdapter["searchSession"];
     /** Same owner/recovery checks as restore, without restoring historical controls or retaining transcripts. */
     readStatus?(sessionId: string): Promise<{

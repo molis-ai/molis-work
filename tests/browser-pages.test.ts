@@ -105,3 +105,47 @@ test("a page in a round, looked at, or half filled in is never put away: there a
   await typed.evaluate("document.getElementById('name').value = ''; document.getElementById('name').defaultValue = ''");
   assert.equal(await typed.putAway(), true, "sent and empty again, it may go");
 });
+
+test("the project's pages are told as they change, each with a look at it that outlives its being put away", { timeout: 120_000 }, async t => {
+  const { host, visit } = await browser(t);
+  let told = 0;
+  t.after(host.onPagesChanged("p", () => { told += 1; }));
+  host.onPagesChanged("other", () => assert.fail("another project's pages did not change"));
+  assert.equal(await host.page("p", "blank").glance(), null, "nothing has been opened in it");
+  const page = await visit("c1", "/one"), look = await page.glance();
+  assert.ok(told > 0);
+  assert.deepEqual([...look!.subarray(0, 3)], [0xff, 0xd8, 0xff], "a JPEG");
+  assert.equal(await page.putAway(), true);
+  assert.deepEqual([page.away, page.running, (await page.glance())?.length! > 0], [true, false, true]);
+  const kept = await visit("c2", "/two", one => one.evaluate("document.querySelector('#name').value = 'x'"));
+  assert.deepEqual([await kept.putAway(), kept.halfFilled], [false, true]);
+  await kept.evaluate("document.querySelector('#name').value = ''");
+  assert.deepEqual([await kept.putAway(), kept.halfFilled], [true, false]);
+});
+
+test("whoever comes to a page that is already shown somewhere sees it at once, without waiting for it to change", { timeout: 60_000 }, async t => {
+  const { host, visit } = await browser(t);
+  const page = await visit("c1", "/one"), first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+  t.after(page.attach({ state: () => undefined, frame: () => first.resolve() }, VIEW)); await first.promise;
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const leave = page.attach({ state: () => undefined, frame: () => second.resolve() }, VIEW); t.after(leave);
+  await second.promise;
+  assert.equal(host.pagesOf("p").length, 1);
+});
+
+test("a round that waits for the person's page is named on it, and they can let it in at once", { timeout: 60_000 }, async t => {
+  const { visit } = await browser(t);
+  const page = await visit("c1", "/one"), driver = createBrowserSurfaceDriver(page), round = { ...surfaceContext("round"), plugin_id: "coding" };
+  t.after(() => driver.close());
+  page.personActs();
+  assert.equal(driver.waitsFor!(round), "pause");
+  assert.equal(page.snapshot().awaited_by, null, "asking is not waiting");
+  const off = driver.onWaitChanged!(() => undefined, round);
+  assert.deepEqual(page.snapshot().awaited_by, { plugin_id: "coding" });
+  page.handBack();
+  assert.equal(driver.waitsFor!(round), null, "the person let it in before the pause was over");
+  off();
+  assert.equal(page.snapshot().awaited_by, null);
+  page.personActs(); page.handBack();
+  assert.equal(driver.waitsFor!(round), "pause", "with nobody waiting there is nobody to let in");
+});

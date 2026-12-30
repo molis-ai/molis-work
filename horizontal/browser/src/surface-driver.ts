@@ -95,7 +95,10 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       // Under way, it is the round's until the person acts on it, which takes it over.
       return page.controlMode === "person" && Date.now() - page.personAt < PERSON_PAUSE_MS ? "pause" : null;
     },
-    onWaitChanged: listener => page.watch({ state: listener, frame: () => undefined }),
+    onWaitChanged(listener, context) {
+      const over = page.waitedFor(context.plugin_id), off = page.watch({ state: listener, frame: () => undefined });
+      return () => { off(); over(); };
+    },
     release,
     async close() { closed = true; if (active) await release(active.context); await Promise.all(releasing); },
     masked: bytes => active?.masked(bytes) ?? false,

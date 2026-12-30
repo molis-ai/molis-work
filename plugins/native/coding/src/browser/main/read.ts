@@ -83,14 +83,14 @@ function adoptRuns(page: Page, id: string, data: SessionData, changed: PageOfRun
 export function tellAssistant(page: Page) {
   const { host, root, s } = page;
   if (!s.sessionOnShow || s.read?.id !== s.current) { root.removeAttribute("data-assistant-context"); return; }
-  root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: "Coding", object: { kind: "coding_session", id: s.current, title: s.read.title || uiText.text("coding.session.untitled"), version: s.read.version } }));
+  root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: "Coding", ...(s.read.conversation ? { conversation_id: s.read.conversation } : {}), object: { kind: "coding_session", id: s.current, title: s.read.title || uiText.text("coding.session.untitled"), version: s.read.version } }));
 }
 
 /** The title, what the Assistant is told about the screen, and the goal the next round is for. */
 function adoptHeader(page: Page, id: string, data: SessionData) {
   const { q, s } = page;
   q("[data-coding-title]").textContent = sessionTitle(data.session);
-  s.read = { id, title: sessionTitle(data.session), version: String(data.run_count ?? data.runs.length) };
+  s.read = { id, title: sessionTitle(data.session), version: String(data.run_count ?? data.runs.length), ...(data.session.runtime_session_id ? { conversation: data.session.runtime_session_id } : {}) };
   tellAssistant(page);
   drawGoal(page, data.session.goal_id, data.session.goal_title);
   const beforeRecord = s.state.sessions.find(record => record.session_id === id);

@@ -19,6 +19,7 @@ import type { HostActionClients, HostProjects } from "../project-host-ports.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entry-actions.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
+import { type BrowserConversations, isConversationId, sendGlance, tellPages } from "./browser-pages.js";
 import type { WebCoreAttachments } from "../web-routing.js";
 
 // --- Surface registry and per-site permission decisions ---
@@ -244,7 +245,7 @@ export const browserSettingsProvider = (): ActionProviderRegistration =>
 const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
 /** The longest file name a file system holds (NAME_MAX), in UTF-8 bytes. */
 const MAX_NAME_BYTES = 255;
-const PROJECT_BROWSER_ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|picture|downloads\/([A-Za-z0-9-]{8,80}))$/u;
+const PROJECT_BROWSER_ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|picture|glance|downloads\/([A-Za-z0-9-]{8,80}))$/u;
 
 export async function handleBrowserHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: BrowserHttpPorts): Promise<boolean> {
   const fail = (error: unknown) => {
@@ -359,8 +360,18 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
     sendLocalWebRefusal(response, browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
     return true;
   }
-  const page = ports.browsers().existingPage(projectId);
+  // The page of a conversation, named as `BrowserPageState.conversation_id` names it; without one, the person's own.
+  const conversation = url.searchParams.get("conversation");
+  if (conversation !== null && !isConversationId(conversation)) {
+    sendLocalWebRefusal(response, browserErrors.invalid("Expected a conversation id", { key: "common.error.invalid" }));
+    return true;
+  }
+  const page = ports.browsers().existingPage(projectId, conversation);
   try {
+    if (match[2] === "glance" && request.method === "GET") {
+      await sendGlance(ports.browsers(), projectId, conversation, response);
+      return true;
+    }
     if (match[2] === "capture" && request.method === "POST") {
       if (!page) throw browserErrors.page_missing("No browser page to capture", { key: "common.error.browser-no-page" });
       json(200, { capture: await page.capture() });
@@ -437,10 +448,8 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
 
 interface BrowserSocketOptions {
   readonly projectExists: (projectId: string) => boolean | Promise<boolean>;
+  readonly conversations?: BrowserConversations;
 }
-
-/** The shape of a session's id. It only names a page within the project that was checked, so one nobody has is a blank page of the person's. */
-const CONVERSATION_ID = /^[\w:.-]{1,200}$/u;
 
 const sendSocketMessage = (ws: WebSocket, message: BrowserServerMessage) => {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
@@ -476,12 +485,8 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
     case "takeover":
       activePage.setControl({ ...activePage.snapshot().control, mode: "taken-over", activity: null });
       return;
-    case "handback": {
-      if (activePage.controlMode !== "taken-over") return;
-      // The round that waits for it hears of that itself, and looks anew (`waitsFor`).
-      activePage.handBack();
-      return;
-    }
+    // The round that waits for it hears of that itself, and looks anew (`waitsFor`).
+    case "handback": activePage.handBack(); return;
     case "mouse": case "key": case "text": case "compose": case "copy": case "lift":
       // An immediate copy follows the input that created its selection, even across async page calls.
       await enqueueInput(async () => {
@@ -520,7 +525,7 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
   let authed = false, closed = false, inFlight = 0;
   let authority: ReturnType<typeof bindWebSocketAuthority>;
   let page: BrowserPage | null = null;
-  let detach: (() => void) | null = null;
+  let detach: (() => void) | null = null, untell: (() => void) | null = null, toldOf: string | null = null;
   // A slow link must not queue frames without end: at most two are in flight. A frame that comes while two are is held,
   // replacing any held before it, and goes out as soon as one is written.
   let held: Buffer | null = null;
@@ -543,7 +548,7 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
     copied: text => sendSocketMessage(ws, { type: "copied", text }),
     lifted: what => sendSocketMessage(ws, { type: "lifted", ...what }),
   };
-  ws.on("close", () => { closed = true; page = null; detach?.(); detach = null; });
+  ws.on("close", () => { closed = true; page = null; detach?.(); detach = null; untell?.(); untell = null; });
   // Binding the page (watch, attach) waits on the project check, and the panel sends what follows right behind it.
   let bound: Promise<void> = Promise.resolve();
   let inputTail: Promise<void> = Promise.resolve();
@@ -553,21 +558,20 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
       return;
     }
     const conversation = message.conversation_id ?? null;
-    if (conversation !== null && (typeof conversation !== "string" || !CONVERSATION_ID.test(conversation))) {
+    if (conversation !== null && !isConversationId(conversation)) {
       fail(browserErrors.invalid("Expected a conversation id", { key: "common.error.invalid" }));
       return;
     }
     if (closed) return;
     if (!authority?.valid()) { ws.close(); return; }
-    if (message.type === "watch") {
-      if (page) return;
-      page = browsers().page(message.project_id, conversation);
-      detach = page.watch(listener);
-      return;
+    if (toldOf !== message.project_id) {
+      untell?.(); toldOf = message.project_id;
+      untell = tellPages(browsers(), options.conversations, message.project_id, told => { if (authority?.valid()) sendSocketMessage(ws, told); });
     }
-    detach?.();
+    detach?.(); held = null;
     page = browsers().page(message.project_id, conversation);
-    detach = page.attach(listener, message.viewport);
+    sendSocketMessage(ws, { type: "shown", view: message.view ?? 0 });
+    detach = message.type === "watch" ? page.watch(listener) : page.attach(listener, message.viewport);
   };
   const session: BrowserSocketSession = {
     ws, browsers, listener,

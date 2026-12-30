@@ -38,8 +38,16 @@ export interface PageState {
   rounds: number;
   /** The sessions of the windows in it that are told fingers are used on them. */
   readonly touched: Set<string>;
+  /** Rounds that wait for the person to leave it to them, by the plugins whose AI they are. */
+  readonly waiting: Set<{ readonly plugin_id?: string }>;
   /** Something was typed into the document that is open. */
   typed: boolean;
+  /** It was to be put away and was not, because something in it is half filled in. */
+  halfFilled: boolean;
+  /** The last frame Chrome sent for it while it is shown. */
+  frame: Buffer | null;
+  /** What it last looked like when a list asked; kept while it is put away. */
+  glance: Buffer | null;
   stack: Layer[];
   starting: Promise<Layer> | null;
   readonly listeners: Map<BrowserListener, { visible: boolean }>;
@@ -137,6 +145,8 @@ export function pageSnapshot(page: PageState): BrowserPageState {
     can_go_back: page.canGoBack,
     can_go_forward: page.canGoForward,
     viewport: (({ width, height }) => ({ width, height }))(page.stack.length ? page.appliedViewport : laidOut(page)),
+    laid_out: page.layout ? page.layout.mobile ? "phone" : "desktop" : null,
+    awaited_by: (([waits]) => waits ? { ...waits } : null)([...page.waiting]),
     popup_depth: Math.max(0, page.stack.length - 1),
     dialog: page.dialog,
     file_chooser: page.fileChooser ? { id: page.fileChooser.id, multiple: page.fileChooser.multiple } : null,
@@ -154,6 +164,7 @@ export function emitPageState(page: PageState): void {
     page.emitQueued = false;
     const state = pageSnapshot(page);
     for (const listener of page.listeners.keys()) listener.state(state);
+    page.host.pagesChanged(page.projectId);
   });
 }
 
@@ -188,6 +199,7 @@ function screencastStep(page: PageState, step: () => Promise<void>): Promise<voi
 }
 
 async function endScreencast(page: PageState): Promise<void> {
+  page.frame = null;
   if (!page.screencasting || !page.connection) { page.screencasting = null; return; }
   const sessionId = page.screencasting.split(":")[0]!;
   page.screencasting = null;
@@ -282,7 +294,7 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
     cdp.on("Page.screencastFrame", (params, sessionId) => {
       if (!isTop(sessionId)) return;
       void cdp.send("Page.screencastFrameAck", { sessionId: params.sessionId }, sessionId).catch(() => undefined);
-      const jpeg = Buffer.from(String(params.data), "base64");
+      const jpeg = page.frame = Buffer.from(String(params.data), "base64");
       for (const [listener, held] of page.listeners) if (held.visible) listener.frame(jpeg);
     }),
     cdp.on("Input.dragIntercepted", (params, sessionId) => { if (mine(sessionId)) dragBegan(page, params.data as CdpParams, sessionId!); }),
@@ -293,7 +305,7 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
       const frame = params.frame as { id: string; parentId?: string; url: string; urlFragment?: string; unreachableUrl?: string };
       if (!isTop(sessionId) || frame.parentId) return;
       page.navigation++;
-      page.knownSource = true; page.typed = false;
+      page.knownSource = true; page.typed = false; page.halfFilled = false;
       // Chrome commits its own error page for an address that could not load: the address stays what was asked for.
       page.url = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
       page.problem = frame.unreachableUrl

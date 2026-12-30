@@ -14,6 +14,7 @@ import { localEnvironmentName } from "./active-release-profile.js";
 import { workspaceRefFor } from "./agent-host-composition.js";
 import { bindHomeAssistant, assistantServiceFor } from "./assistant/assistant-http.js";
 import { attachMolisWorkBrowserSocket, handleBrowserHttp } from "./browser/browser-http.js";
+import { browserConversations } from "./browser/browser-pages.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { computerRoundStop } from "./computer/computer-http.js";
 import { assertCurrentHomeStorageOwner, closeHostResourceSteps, retainHomeStorageResources, retainInitializationCleanup } from "./home-storage-lifetime.js";
@@ -290,7 +291,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
       closed.abort();
       await cleanup();
     })().catch(error => { disposal = undefined; throw error; });
-    attachMolisWorkBrowserSocket(attachments, controlToken, storageResources.browserHost, { projectExists: storageResources.projectExists });
+    attachMolisWorkBrowserSocket(attachments, controlToken, storageResources.browserHost, { projectExists: storageResources.projectExists, conversations: browserConversations(agents) });
     storageResources.computer.attach(attachments, controlToken);
     storageResources.voice.attach(attachments, controlToken);
     pty.host = attachMolisWorkPtySocket(attachments, controlToken, storageHome);

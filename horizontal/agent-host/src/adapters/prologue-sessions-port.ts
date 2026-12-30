@@ -336,6 +336,18 @@ export function sessionsPort(deps: SessionsPortDeps): PrologueRuntimePort["sessi
       }
       return { ...talk, owner: { ...index.owner }, session_id, sessions: whole ? [...sessions] : null };
     },
+    async conversationOf(session_id) {
+      const index = await deps.index.read(session_id);
+      if (!index) return undefined;
+      let latest = index;
+      for (const seen = new Set([session_id]); latest.continued_by && !seen.has(latest.continued_by);) {
+        seen.add(latest.continued_by);
+        const next = await deps.index.read(latest.continued_by);
+        if (!next) break;
+        latest = next;
+      }
+      return { conversation: index.conversation ?? index.ref.id, session_id: latest.ref.id, title: latest.title, owner: { ...index.owner } };
+    },
     search: sessionSearchPort(deps),
     async readStatus(id) {
       const saved = await deps.recovery.restore(id, true);

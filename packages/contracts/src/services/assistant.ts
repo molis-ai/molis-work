@@ -9,7 +9,7 @@ import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
-import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
+import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentSurfaceWait, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
@@ -99,6 +99,8 @@ export interface AssistantSurfaceContext {
   /** What the person calls this surface, e.g. "Pages". */
   surface_title?: string;
   object?: AssistantObjectRef;
+  /** The AI conversation that stands open, by its Agent Host session: the browser panel shows that conversation's page beside it. */
+  conversation_id?: string;
   /** What stands open, by the id it is opened with, when that is not the object's: one day of a repeating entry, or something that is no object of its own. */
   open_id?: string;
   /** The object has edits not saved yet. */
@@ -393,6 +395,8 @@ export interface AssistantRound {
   /** The relations between the person's matters this round told them of (`relations.find`): the page draws each as it stands now. */
   relations?: readonly string[];
   awaiting_input: readonly AgentPendingQuestion[];
+  /** What of the person's the round waits to use, and for whom (`AgentRunView.surface_wait`). */
+  surface_wait?: AgentSurfaceWait;
   usage?: AgentRunUsage;
   /**
    * The model this round really ran on, as the runtime froze it at its start (`model_id`), the one its calls went to after

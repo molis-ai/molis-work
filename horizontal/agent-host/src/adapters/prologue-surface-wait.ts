@@ -35,15 +35,15 @@ export interface SurfaceWaitPorts {
 
 /** `look`: ask the interface now, whatever it answers. `words`: the person wrote to the round while it waited. */
 export async function waitForSurface(driver: HostSurfaceDriver, context: HostSurfaceContext, { signal, current, words, tell }: SurfaceWaitPorts): Promise<"look" | "words"> {
-  let told: HostSurfaceWait | null = null, again = () => {};
+  let told: HostSurfaceWait | null = null, again = () => {}, off: (() => void) | undefined;
   const wake = () => again();
-  const off = driver.onWaitChanged?.(wake);
   signal?.addEventListener("abort", wake);
   try {
     for (;;) {
       const why = signal?.aborted || !current() ? null : driver.waitsFor?.(context) ?? null;
       if (!why) return "look";
       if (words.any) return "words";
+      off ??= driver.onWaitChanged?.(wake, context);
       if (why !== told) { told = why; tell({ surface: driver.kind, for: why }); }
       await new Promise<void>(resolve => {
         const timer = setTimeout(resolve, ASK_AGAIN_MS);

@@ -315,12 +315,12 @@ test("RC-14: messages to an executor always supplement its waiting turn, includi
   assert.equal(exec.controls().length, before, "a refused choice sends nothing");
 });
 
-test("a browser handback starts the plugin that took the part with event data and no localized caption", async () => {
+test("an event a page sends for the person starts the plugin that took the part with its data and no localized caption", async () => {
   const { exec, service, caller, opened } = fixture(), work = await opened("核对页面");
   await service.send({ work_id: work.work_id, text: "DISPLAY_ONLY", request_id: randomUUID(), written_by: "page" },
-    { ...caller, page_event: { source: "browser-returned" } });
+    { ...caller, page_event: { source: "refresh-offer", title: "改价卡", outcome: { literal: "价格已经变了" } } });
   const start = exec.calls.find(call => call.role === "run.start")!.input as { task: string };
-  assert.ok(start.task.includes("browser-returned"));
+  assert.ok(start.task.includes("refresh-offer") && start.task.includes("改价卡"));
   assert.ok(!start.task.includes("DISPLAY_ONLY"));
 });
 

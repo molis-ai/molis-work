@@ -1,7 +1,8 @@
 /**
  * The side panel's browser (specs/archive/side-panel §3.2). One Chrome-family browser per Home, started by the local Host
- * with its own profile (never the person's own browser and sign-ins); one page per project. The panel shows the
- * page's screencast and sends input back over one socket at `BROWSER_SOCKET_PATH`, authenticated like the terminal.
+ * with its own profile (never the person's own browser and sign-ins); in a project, one page for each conversation that uses it
+ * and one of the person's own (Decision 138). The panel shows one page's screencast at a time and sends input back over one socket
+ * at `BROWSER_SOCKET_PATH`, authenticated like the terminal.
  *
  * Binary socket messages are screencast frames (JPEG) of the page the socket is attached to; everything else is JSON.
  */
@@ -52,6 +53,10 @@ export interface BrowserPageState {
   readonly can_go_back: boolean;
   readonly can_go_forward: boolean;
   readonly viewport: { readonly width: number; readonly height: number };
+  /** A round has it laid out at a width of its own, which the panel shows scaled. Null: it is laid out as the panel is. */
+  readonly laid_out: "desktop" | "phone" | null;
+  /** A round, by the plugin whose AI it is, waits to use it: until the person hands it back, or while they are using it. Null: nobody waits. */
+  readonly awaited_by: { readonly plugin_id?: string } | null;
   /** Pages opened by this one (sign-in windows and the like) stack over it; closing one returns to the page below. */
   readonly popup_depth: number;
   readonly dialog: BrowserDialog | null;
@@ -64,6 +69,27 @@ export interface BrowserPageState {
   readonly problem: BrowserPageProblem | null;
   /** The browser in use, e.g. "Google Chrome"; null when none was found. */
   readonly engine: string | null;
+}
+
+/** One of a project's pages, as the panel offers them side by side. */
+export interface BrowserPageEntry {
+  /** The conversation it is the page of, by the session that began in; null: the person's own. */
+  readonly conversation_id: string | null;
+  /** The session that conversation is in now, by which a page that shows the conversation knows it. */
+  readonly session_id?: string;
+  /** What that conversation is called; empty for the person's own, and for one without a name. */
+  readonly conversation_title: string;
+  /** The plugin whose conversation it is, where that is known. */
+  readonly plugin_id?: string;
+  readonly url: string;
+  readonly title: string;
+  readonly control: BrowserControlMode;
+  /** It left the browser to make room for others, and opens again at its address. */
+  readonly away: boolean;
+  /** It stayed when others were put away, because something in it is half filled in. */
+  readonly half_filled: boolean;
+  /** Its picture is another one once this is. */
+  readonly seen_at: number;
 }
 
 export type BrowserLoadFailureDetail =
@@ -108,10 +134,10 @@ export type BrowserClientMessage =
   | { readonly type: "auth"; readonly token: string }
   /**
    * Hear a page's state without starting the browser (the panel opens itself when AI acts). `conversation_id`: the page of that conversation,
-   * by the session it began in; without it, the person's own page in the project.
+   * as `BrowserPageEntry` names it; without it, the person's own page in the project. `view`: a number of the panel's own, said back in `shown`.
    */
-  | { readonly type: "watch"; readonly project_id: string; readonly conversation_id?: string }
-  | { readonly type: "attach"; readonly project_id: string; readonly conversation_id?: string; readonly viewport: BrowserViewport }
+  | { readonly type: "watch"; readonly project_id: string; readonly conversation_id?: string; readonly view?: number }
+  | { readonly type: "attach"; readonly project_id: string; readonly conversation_id?: string; readonly viewport: BrowserViewport; readonly view?: number }
   | { readonly type: "visible"; readonly visible: boolean }
   | { readonly type: "resize"; readonly viewport: BrowserViewport }
   | { readonly type: "navigate"; readonly input: string; readonly search_engine?: string }
@@ -134,7 +160,7 @@ export type BrowserClientMessage =
   | { readonly type: "dialog"; readonly id: string; readonly accept: boolean; readonly prompt_text?: string }
   | { readonly type: "file-chooser-cancel"; readonly id: string }
   | { readonly type: "popup-close" }
-  /** The person takes the page over from AI, or hands it back. */
+  /** The person takes the page over from AI, or hands it back. Handing back a page a round only waits for lets it in at once. */
   | { readonly type: "takeover" }
   | { readonly type: "handback" };
 
@@ -143,6 +169,10 @@ export interface BrowserViewport { readonly width: number; readonly height: numb
 export type BrowserServerMessage =
   | { readonly type: "choose-search-engine"; readonly input: string; readonly engines: readonly { id: string; name: string }[] }
   | { readonly type: "ready" }
+  /** What follows is of the page this `view` asked for. Before it, states and frames are of the one shown until then. */
+  | { readonly type: "shown"; readonly view: number }
+  /** The project's pages that have been somewhere or are in use, the last used first: once bound, and again as they change. */
+  | { readonly type: "pages"; readonly pages: readonly BrowserPageEntry[] }
   | { readonly type: "state"; readonly state: BrowserPageState }
   /** The page's selected text after the person asked to copy; the panel puts it on the person's clipboard. */
   | { readonly type: "copied"; readonly text: string; readonly request_id?: number }

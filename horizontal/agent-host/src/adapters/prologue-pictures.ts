@@ -18,11 +18,15 @@ interface Deps { readonly runtime: Pick<Runtime, "resources">; readonly state: P
  * Before each look: it waits here while the page or the computer is the person's or another round's, for as long as that lasts, and the round's
  * surfaces are told which step looks next. The runtime makes a round's looks one after another, never two at once.
  */
-export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => Pick<PrologueSurfaces, "looking" | "beforeLook" | "beforeAct"> | undefined): void {
+export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => Pick<PrologueSurfaces, "looking" | "beforeLook" | "beforeAct" | "stepping" | "targetOf"> | undefined): void {
+  runtime.hooks.register({ id: "molis-surface-step", event: "tool-before", blocking: true, handler: ({ origin, toolName, input }) => {
+    const host = surfaces();
+    if (host && origin?.session) host.stepping(origin.session, toolName === "surface-observe" || toolName === "surface-act" ? host.targetOf(input) : undefined);
+    return Promise.resolve({ kind: "allow" as const });
+  } });
   // Refused here, so that nobody is asked to allow what is never done.
   runtime.hooks.register({ id: "molis-surface-act", event: "tool-before", blocking: true, toolFilter: ["surface-act"], handler: ({ origin, input }) => {
-    const target = (input as { target?: unknown } | null)?.target;
-    const why = origin?.session && typeof target === "string" ? surfaces()?.beforeAct(origin.session, target) : null;
+    const host = surfaces(), why = host && origin?.session ? host.beforeAct(origin.session, host.targetOf(input)) : null;
     return Promise.resolve(why ? { kind: "deny" as const, why } : { kind: "allow" as const });
   } });
   runtime.hooks.register({ id: "molis-surface-look", event: "tool-before", blocking: true, toolFilter: ["surface-observe"], timeoutMs: Infinity, handler: async ({ origin, input, signal }) => {

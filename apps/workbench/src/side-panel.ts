@@ -330,6 +330,7 @@ export function renderSideComputer({ icon }: SidePanelPrimitives): string {
           ${control("pause", uiText.text("workbench.side-panel-computer.pause"), "pause")}${control("handback", uiText.text("workbench.side-panel-computer.hand-back-assistant"), "play")}${control("takeover", uiText.text("workbench.side-panel-computer.take-over"), "switch")}${control("shelf", uiText.text("workbench.side-panel-computer.add-shelf"), "archive")}${control("stop", uiText.text("workbench.side-panel-computer.stop"), "x")}
         </div>
       </div>
+      <section class="side-computer-queue" data-computer-queue aria-labelledby="side-computer-queue-title" hidden><h3 id="side-computer-queue-title">${uiText("workbench.side-panel-computer.waiting")}</h3><ol></ol></section>
       <div class="side-computer-status" data-computer-status hidden></div>
       <p class="side-computer-live" data-computer-live role="status" aria-live="polite"></p>
     </div>`;
@@ -352,6 +353,15 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-btn{display:inline-flex;align-items:center;gap:4px;min-height:var(--compact-h);padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:var(--weight-title,600) 12px/1 var(--font)}
 .side-computer-btn[hidden]{display:none}
 .side-computer-btn[data-computer-action="stop"]{color:var(--red)}
+.side-computer-queue{flex:0 1 auto;min-height:0;padding:4px 14px 12px;overflow:auto}
+.side-computer-queue[hidden]{display:none}
+.side-computer-queue h3{margin:0;color:var(--muted);font-size:12px;font-weight:500;line-height:2}
+.side-computer-queue ol{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.side-computer-queue li{display:flex;align-items:center;gap:6px;min-height:44px}
+.side-computer-queue li>span{display:grid;flex:1;min-width:0;line-height:1.45}
+.side-computer-queue :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-computer-queue b{font-size:13px;font-weight:500}
+.side-computer-queue small{color:var(--muted);font-size:12px}
 .side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
 .side-computer:has(.side-computer-status[data-setup]) .side-computer-view{display:none}
 .side-computer-status[data-setup]{flex:1;padding:16px;border:0;line-height:1.7}

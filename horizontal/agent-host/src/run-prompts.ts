@@ -219,6 +219,9 @@ export const DESKTOP_GUIDANCE = internalPrompt("system:computer", "desktop", [
 export const SURFACE_WORDS = internalPrompt("system:computer", "surface.words",
   "The person wrote to you while this look was waiting for them, or for another task, to be done with it. Nothing was looked at. Read what they wrote and follow it. If you still need this surface, look again later. If you finish without it, say what you did not check.");
 
+export const SURFACE_DECLINED = internalPrompt("system:computer", "surface.declined",
+  "The person said that you do without this surface now. Nothing was looked at. Do not ask for it again in this round. Go on with what you can do, and say what you did not check.");
+
 export const SURFACE_PERSON_PAGE = internalPrompt("system:computer", "surface.person-page",
   "That is the page the person has open themselves. You can only look at it, and nothing was done. To act there, open its address in your own page, the first browser surface-list names.");
 
@@ -234,7 +237,7 @@ export const SURFACE_DENIED = internalPrompt("system:computer", "surface.denied"
 export const SURFACE_FAILURE = internalPrompt("system:computer", "surface.failure",
   "The driver could not confirm the result. Do not repeat an action automatically. Check the current target and outcome only while authorized. If uncertain, stop and tell the person.");
 
-export const SURFACE_PROMPTS = [SURFACE_GUIDANCE, DESKTOP_GUIDANCE, SURFACE_WORDS, SURFACE_PERSON_PAGE, SURFACE_READONLY, SURFACE_UNAVAILABLE, SURFACE_DENIED, SURFACE_FAILURE];
+export const SURFACE_PROMPTS = [SURFACE_GUIDANCE, DESKTOP_GUIDANCE, SURFACE_WORDS, SURFACE_DECLINED, SURFACE_PERSON_PAGE, SURFACE_READONLY, SURFACE_UNAVAILABLE, SURFACE_DENIED, SURFACE_FAILURE];
 
 /** Shared by the plugin agents that opt in; the assistant says what it needs of them in its own instructions (assistant-base.md). Each edit has its own key and revision and grants no tools. */
 export const WORK_POLICIES = ([

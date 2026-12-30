@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AgentReviewQueue, createPrologueNodeAdapter, SURFACE_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
-import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
+import { createBrowserSurfaceDriver, createPersonPageLook } from "@molis-ai/molis-work-service-browser";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -29,7 +29,7 @@ async function until<T>(read: () => T | Promise<T>, what: string, ms = 15_000): 
   }
 }
 
-async function stand(t: TestContext, steps: Array<(body: Body) => { name: string; input: unknown } | undefined>) {
+async function stand(t: TestContext, steps: Array<(body: Body) => { name: string; input: unknown } | undefined>, more: { theirs?: true } = {}) {
   const f = await browserTransport(t), root = await mkdtemp(join(tmpdir(), "molis-surface-wait-"));
   let text = "before";
   f.respondWith(({ method, params }) => {
@@ -42,7 +42,8 @@ async function stand(t: TestContext, steps: Array<(body: Body) => { name: string
   await f.page.ensure();
   f.page.targetInfo({ targetId: (await f.page.session()).targetId, title: "Page", url: "https://site.example/" });
   const driver = createBrowserSurfaceDriver(f.page), queue = new AgentReviewQueue({ permissions: testPermissionService() });
-  t.after(() => driver.close());
+  const theirs = createPersonPageLook(f.page);
+  t.after(async () => { await driver.close(); await theirs.close(); });
   const requests: Body[] = [];
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as Body;
@@ -50,7 +51,7 @@ async function stand(t: TestContext, steps: Array<(body: Body) => { name: string
     return cogniaScriptedResponse(steps[requests.length - 1]?.(body), "Finished.");
   });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "3f3f7f0a-6b1e-4b52-9a5e-0c0f6a1f7d11", appVersion: "1.0.0" },
-    storageRoot: root, reviewQueue: queue, resolveCredential: () => "test-only", surfaces: { driverFor: () => driver },
+    storageRoot: root, reviewQueue: queue, resolveCredential: () => "test-only", surfaces: { driverFor: () => driver, ...(more.theirs ? { personPage: () => theirs } : {}) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }) });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const allowed = { panel: true };
@@ -63,7 +64,7 @@ async function stand(t: TestContext, steps: Array<(body: Body) => { name: string
   const settled = (ref: Parameters<typeof adapter.read>[0]) => until(async () => { const view = await adapter.read(ref); return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) ? view : undefined; }, "the end of the round");
   const waits = (ref: Parameters<typeof adapter.read>[0], what: AgentRunView["surface_wait"]) => until(async () => JSON.stringify((await adapter.read(ref)).surface_wait) === JSON.stringify(what), `waiting for ${JSON.stringify(what)}`);
   const looks = () => f.frames.filter(({ method, params }) => method === "Runtime.evaluate" && String(params.expression).includes("const selected")).length;
-  return { page: f.page, adapter, requests, start, settled, waits, looks, allowed, write(next: string) { text = next; } };
+  return { page: f.page, adapter, queue, requests, start, settled, waits, looks, allowed, write(next: string) { text = next; } };
 }
 
 const PERSON = { surface: "browser", for: "person" } as const;
@@ -123,4 +124,17 @@ test("a page the person is using is theirs until they have left it alone: the ro
   // Letting it in sooner than the pause says is the person's: handing over what they have.
   const now = Date.now; t.mock.method(Date, "now", () => now() + 10_000);
   assert.equal((await s.settled(run)).phase, "completed");
+});
+
+test("a step on the page the person has open is refused without anybody being asked, and the look there takes nothing", { timeout: 40_000 }, async t => {
+  // Both are the same page here: whose it is, is decided by the interface it was seen through.
+  const second = (body: Body) => /\\n([A-Za-z0-9_-]+) — browser/u.exec(wire(body))![1]!;
+  const s: Awaited<ReturnType<typeof stand>> = await stand(t, [() => listed, body => ({ name: "surface-observe", input: { target: second(body), kind: "dom" } }),
+    body => ({ name: "surface-act", input: { observation: /observation ([A-Za-z0-9_-]+)/u.exec(lastResult(body))![1]!, do: "navigate", url: "https://elsewhere.example/" } })], { theirs: true });
+  const run = await s.start();
+  assert.equal((await s.settled(run)).phase, "completed");
+  assert.match(wire(s.requests.at(-1)!), /the page the person has open themselves/u);
+  assert.ok(lastResult(s.requests.at(-1)!).includes(SURFACE_PROMPTS.find(prompt => prompt.prompt_id === "surface.person-page")!.body), lastResult(s.requests.at(-1)!));
+  assert.deepEqual(s.queue.list("project"), []);
+  assert.deepEqual([s.page.snapshot().control.mode, s.page.takeoverCount], ["person", 0]);
 });

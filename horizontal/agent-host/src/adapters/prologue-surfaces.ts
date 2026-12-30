@@ -1,6 +1,6 @@
 import { type ExactRef, type Runtime, type UiAction, type UiExpectedTarget, type UiSurface, createPrologueError, createSurfaceRefusal, isPrologueError, surfaceRefusalOf, type EffectKind, type PolicyRule } from "@prologue/sdk";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { SURFACE_DENIED, SURFACE_FAILURE, SURFACE_PERSON_PAGE, SURFACE_READONLY, SURFACE_WORDS } from "../run-prompts.js";
+import { SURFACE_DECLINED, SURFACE_DENIED, SURFACE_FAILURE, SURFACE_PERSON_PAGE, SURFACE_READONLY, SURFACE_WORDS } from "../run-prompts.js";
 import { GATEWAY_FEEDBACK, toolReply } from "../gateway-prompts.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type HostSurfaceAction, type HostSurfaceContext, type HostSurfaceDriver, type HostSurfaceExpectedTarget, type HostSurfacePointerTarget, type HostSurfaceRoundEnd, isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
@@ -16,7 +16,7 @@ import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 
 type SurfaceRuntime = {
-  readonly surfaces: Pick<Runtime["surfaces"], "attach" | "detach" | "reviewTarget">;
+  readonly surfaces: Pick<Runtime["surfaces"], "attach" | "detach" | "reviewTarget" | "targetOfObservation">;
 };
 
 /** The original resource is read under the original round, never a later session's focus. */
@@ -267,8 +267,12 @@ export interface PrologueSurfaces {
    * ahead, and otherwise why there is none, for the model.
    */
   beforeLook(sessionRefId: string, targetId: string, signal: AbortSignal | undefined): Promise<string | null>;
-  /** Why nothing may be done on this target at all, before anybody is asked to allow it; null when it is an ordinary step. */
-  beforeAct(sessionRefId: string, targetId: string): string | null;
+  /** Why nothing may be done on this interface at all, before anybody is asked to allow it; null when it is an ordinary step. */
+  beforeAct(sessionRefId: string, target: string | undefined): string | null;
+  /** The interface a call of one of the surface tools is about: the one it names, or the one its observation is of. */
+  targetOf(input: unknown): string | undefined;
+  /** A step of the round's begins, of this interface or of none: it is at the one it has, or at something else (`HostSurfaceDriver.turned`). */
+  stepping(sessionRefId: string, target: string | undefined): void;
   /** The step whose look begins now. A round's looks come one after another, so a screenshot is of the last one named. */
   looking(sessionRefId: string, step: SurfaceLook): void;
   /** The live run of this session that was given the panel. */
@@ -465,11 +469,18 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       if (!round || !binding) return null;
       const outcome = await waitForSurface(binding.driver, binding.context, { signal, current: binding.current, words: round.words,
         tell: waiting => { if (round.run) waits?.(round.run, waiting); } });
-      return outcome === "words" ? toolReply(SURFACE_WORDS, round.selectPrompt) : null;
+      return outcome === "look" ? null : toolReply(outcome === "words" ? SURFACE_WORDS : SURFACE_DECLINED, round.selectPrompt);
+    },
+    targetOf(input) {
+      const { target, observation } = (input ?? {}) as { target?: unknown; observation?: unknown };
+      return typeof target === "string" ? target : typeof observation === "string" ? runtime().surfaces.targetOfObservation({ kind: "observation", id: observation, revision: 1 })?.ref.id : undefined;
     },
     beforeAct(session, targetId) {
       const round = sessions.get(session), binding = round?.bindings.find(item => item.target.id === targetId);
       return binding?.driver.looks_only ? toolReply(SURFACE_PERSON_PAGE, round!.selectPrompt) : null;
+    },
+    stepping(session, at) {
+      for (const { driver, context, target } of sessions.get(session)?.bindings ?? []) driver.turned?.(context, target.id !== at);
     },
     looking(session, step) {
       const round = sessions.get(session);

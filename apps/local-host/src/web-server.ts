@@ -292,7 +292,10 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
       await cleanup();
     })().catch(error => { disposal = undefined; throw error; });
     attachMolisWorkBrowserSocket(attachments, controlToken, storageResources.browserHost, { projectExists: storageResources.projectExists, conversations: browserConversations(agents) });
-    storageResources.computer.attach(attachments, controlToken);
+    storageResources.computer.attach(attachments, controlToken, async session => {
+      await agents.ready;
+      return (await agents.agentHost.adapter("prologue").conversationOf?.(session))?.title || null;
+    });
     storageResources.voice.attach(attachments, controlToken);
     pty.host = attachMolisWorkPtySocket(attachments, controlToken, storageHome);
     closed.signal.addEventListener("abort", bindTerminalHost(storageHome, pty.host, { webUrl: origin }), { once: true });

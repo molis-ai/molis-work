@@ -300,7 +300,7 @@ test("turning to another page says from where on it is that page's, and the proj
   sendTo(ws, { type: "watch", project_id: "p1", conversation_id: "first", view: 2 });
   const listed = () => messages.findLast(message => message.type === "pages")?.pages;
   await until(() => messages.filter(message => message.type === "state").length === 2 && listed() !== undefined, "both pages and the list");
-  assert.deepEqual(messages.flatMap(message => message.type === "shown" ? [message.view] : message.type === "state" ? [message.state.conversation_id] : []), [1, null, 2, "first"],
+  assert.deepEqual(messages.flatMap((message): Array<number | string | null> => message.type === "shown" ? [message.view] : message.type === "state" ? [message.state.conversation_id] : []), [1, null, 2, "first"],
     "nothing of a page comes before the word that it is on");
   assert.deepEqual(listed(), [], "a page nobody has been anywhere on is not one to choose");
   const held = ["first", "broken", "unknown"].map(conversation => host.page("p1", conversation).hold());

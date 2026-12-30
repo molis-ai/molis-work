@@ -127,3 +127,36 @@ test("the side panel's browser follows the conversation in front, shows its page
   await front(null);
   await ui.waitFor(`${line}.hidden && ${key}.textContent.includes('我的页面')`);
 });
+
+test("the computer's panel lists who waits for it, by the names of their conversations, and lets one go first or do without", { timeout: 180_000 }, async t => {
+  const ui = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!ui) return;
+  await ui.setViewport(1440, 900);
+  await ui.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const Native = window.WebSocket, send = window.fetch; window.asked = [];
+    window.WebSocket = class extends Native { constructor(...args) { super(...args); if (String(args[0]).endsWith('/computer')) window.computerSocket = this; } };
+    window.fetch = (input, init = {}) => { if (String(input.url ?? input).includes('/api/computer/control')) window.asked.push(JSON.parse(init.body)); return send(input, init); };
+  })();` }, ui.sessionId);
+  await ui.navigate(() => ui.command("Page.navigate", { url: `${ui.origin}/projects/${ui.projectId}/` }, ui.sessionId));
+  await ui.waitFor("window.computerSocket?.readyState === 1 && document.querySelector('[data-side-tool=computer]')", 30_000);
+  await openSideTool(ui, "computer");
+  const state = (queue: unknown[], mode = "assistant") => ui.evaluate(`window.computerSocket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'state', state: ${JSON.stringify({
+    enabled: true, helper: { state: "ready", problem: null, version: "1" }, permissions: { accessibility: true, screen_recording: true, input_monitoring: true }, presence: { locked: false, away: false, reason: null },
+    control: { mode, session_id: "holder", paused_reason: null, activity: { summary: "换开场那一页的图", point: null, at: new Date().toISOString(), app: "Keynote" } }, target: { bundle_id: "k", name: "Keynote", tier: "allowed", reason: null }, allowed_apps: [], record_id: null, queue })} }) }))`);
+  const rows = "[...document.querySelectorAll('[data-computer-waiting]')].map(row => row.querySelector('b').textContent)";
+  await state([{ id: "w1", session_id: "s1", title: "海报导出" }, { id: "w2", session_id: "s2" }]);
+  assert.deepEqual(await ui.evaluate(rows), ["海报导出", "没起名的对话"]);
+  if (shouldSaveReviewScreenshots()) {
+    const { data } = await ui.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, ui.sessionId);
+    await writeFile(reviewEvidenceUrl("side-computer-queue.png"), Buffer.from(data, "base64"));
+  }
+  await ui.evaluate("document.querySelector('[data-computer-waiting=w2] [data-computer-wait=first]').focus()");
+  await state([{ id: "w2", session_id: "s2", title: "周六住哪" }, { id: "w1", session_id: "s1", title: "海报导出" }]);
+  assert.deepEqual(await ui.evaluate(rows), ["周六住哪", "海报导出"]);
+  await ui.click("[data-computer-waiting=w1] [data-computer-wait=first]");
+  await ui.click("[data-computer-waiting=w2] [data-computer-wait=skip]");
+  assert.deepEqual(await ui.evaluate("window.asked"), [{ action: "first", waiting: "w1" }, { action: "skip", waiting: "w2" }]);
+  // This test's rounds are not the Host's: its own answer is what the person reads.
+  await ui.waitFor("document.querySelector('[data-computer-live]').textContent.includes('已经不在等电脑')");
+  await state([]);
+  assert.equal(await ui.evaluate("document.querySelector('[data-computer-queue]').hidden"), true);
+});

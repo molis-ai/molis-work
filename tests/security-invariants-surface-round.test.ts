@@ -78,6 +78,7 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
         targets.set(id, surface); attached.push({ id, surface });
         return { ref: { kind: "ui-target", id, revision: 1 }, kind: surface.kind, open: true, owner: options?.owner };
       },
+      targetOfObservation: ref => ({ ref: { kind: "ui-target", id: ref.id.replace("seen-", ""), revision: 1 } }) as never,
       reviewTarget(ref) {
         const item = attached.find(({ id }) => ref.id === id);
         if (!item) return undefined;
@@ -126,8 +127,10 @@ test("S-surface-round the person's own page comes after the conversation's, is r
   assert.deepEqual([f.attached.map(one => one.surface.kind), round.surfaces], [["browser", "browser"], ["browser"]], "one browser guidance, the conversation's page first");
   assert.deepEqual([(await round.readObservationText!("own-1", 0))?.text, (await round.readObservationText!("theirs-1", 0))?.text, await round.readObservationText!("call-1", 0)], ["Own words", "Their words", undefined]);
   const [mine, other] = f.attached.map(one => one.id);
-  assert.equal(f.host.beforeAct("session", mine!), null);
-  assert.match(f.host.beforeAct("session", other!)!, /only look/u);
+  // A step names what it saw, not where: whose page that was decides.
+  assert.deepEqual([f.host.targetOf({ observation: `seen-${other}`, do: "pointer" }), f.host.targetOf({ target: mine, kind: "dom" }), f.host.targetOf({})], [other, mine, undefined]);
+  assert.equal(f.host.beforeAct("session", mine), null);
+  assert.match(f.host.beforeAct("session", other)!, /only look/u);
   assert.throws(() => f.host.review("run-1", "session", { kind: "effect", id: other!, revision: 1 }, { surface: "browser", scope: sdkTarget.scope, action: "pointer" }), { text_key: "workbench.prologue.error.surface-mismatch" });
   await round.release("completed");
   const offline = assembly(t, own.surface, undefined, { ...theirs.surface, looks_only: true });

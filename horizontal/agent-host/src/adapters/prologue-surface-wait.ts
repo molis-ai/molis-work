@@ -33,13 +33,14 @@ export interface SurfaceWaitPorts {
   readonly tell: (waiting: AgentSurfaceWait | null) => void;
 }
 
-/** `look`: ask the interface now, whatever it answers. `words`: the person wrote to the round while it waited. */
-export async function waitForSurface(driver: HostSurfaceDriver, context: HostSurfaceContext, { signal, current, words, tell }: SurfaceWaitPorts): Promise<"look" | "words"> {
+/** `look`: ask the interface now, whatever it answers. `words`: the person wrote to the round while it waited. `declined`: they said it does without this interface. */
+export async function waitForSurface(driver: HostSurfaceDriver, context: HostSurfaceContext, { signal, current, words, tell }: SurfaceWaitPorts): Promise<"look" | "words" | "declined"> {
   let told: HostSurfaceWait | null = null, again = () => {}, off: (() => void) | undefined;
   const wake = () => again();
   signal?.addEventListener("abort", wake);
   try {
     for (;;) {
+      if (!signal?.aborted && current() && driver.declined?.(context)) return "declined";
       const why = signal?.aborted || !current() ? null : driver.waitsFor?.(context) ?? null;
       if (!why) return "look";
       if (words.any) return "words";

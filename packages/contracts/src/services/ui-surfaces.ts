@@ -142,6 +142,10 @@ export interface HostSurfaceDriver {
   masked(bytes: Uint8Array): boolean;
   /** What this round waits for before its next look; null when it may look now, or when waiting would not help and the look says why. */
   waitsFor?(context: HostSurfaceContext): HostSurfaceWait | null;
+  /** The person said that this round does without the interface: a look says so instead of waiting (`ComputerDesk.skip`). */
+  declined?(context: HostSurfaceContext): boolean;
+  /** Which way this round's steps go now: to something else, or back here. Between two steps it stands as at the last. */
+  turned?(context: HostSurfaceContext, elsewhere: boolean): void;
   /**
    * This round waits, from now until the returned function is called, and hears when the answer to `waitsFor` may be another. A pause that runs
    * out is not told: it is asked again by the clock.

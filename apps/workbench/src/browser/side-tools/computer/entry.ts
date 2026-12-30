@@ -7,7 +7,7 @@ import type {
   ComputerServerMessage,
   ComputerState,
 } from "@molis-ai/molis-work-contracts/services/computer";
-import type { SideShown } from "../reviews.js";
+import { aiName, type SideShown } from "../reviews.js";
 import { bindComputerReviews } from "./reviews.js";
 
 type Control = "pause" | "stop" | "takeover" | "handback" | "shelf";
@@ -45,6 +45,8 @@ export async function putComputerRecordOnShelf(env: ShelfHost) {
           ? env.readText("workbench.side-panel-computer.failed")
           : record.outcome === "stopped"
             ? env.readText("workbench.side-panel-computer.stopped")
+            : record.outcome === "yielded"
+            ? env.readText("workbench.side-panel-computer.gave-way")
             : env.readText("workbench.side-panel-computer.progress");
     const lines = [
       record.goal ? env.readText("workbench.side-panel-computer.goal-goal", { goal: record.goal }) : "",
@@ -89,6 +91,32 @@ interface ComputerElements {
   activityEl: HTMLElement;
   controls: NodeListOf<HTMLButtonElement>;
   statusBox: HTMLElement;
+  queue: HTMLElement;
+}
+
+/** The rounds that wait for the computer, the next one first. A row stays the same node while its round waits, so a press or the focus on it is not lost. */
+function renderQueue(box: HTMLElement, waiting: ComputerState["queue"]): void {
+  box.hidden = !waiting.length;
+  if (box.hidden) return;
+  const list = box.querySelector("ol")!;
+  const rows = new Map([...list.children].map((row) => [(row as HTMLElement).dataset.computerWaiting, row]));
+  waiting.forEach((one, at) => {
+    let row = rows.get(one.id);
+    rows.delete(one.id);
+    if (!row) {
+      row = document.createElement("li");
+      (row as HTMLElement).dataset.computerWaiting = one.id;
+      row.innerHTML = "<span><b></b><small></small></span>" +
+        renderButton({ label: globalThis.t.text("workbench.side-panel-computer.go-first"), size: "sm", attrs: { "data-computer-wait": "first" } }) +
+        renderButton({ label: globalThis.t.text("workbench.side-panel-computer.not-needed"), size: "sm", variant: "ghost", attrs: { "data-computer-wait": "skip" } });
+    }
+    const title = one.title || globalThis.t.text("workbench.side-panel-browser.unnamed-conversation");
+    row.querySelector("b")!.textContent = title;
+    row.querySelector("small")!.textContent = globalThis.t.text("workbench.side-panel-computer.needs-computer", { who: aiName(one.plugin_id) });
+    for (const button of row.querySelectorAll<HTMLElement>("[data-computer-wait]")) button.setAttribute("aria-label", `${button.textContent} · ${title}`);
+    if (list.children[at] !== row) list.insertBefore(row, list.children[at] ?? null);
+  });
+  for (const gone of rows.values()) gone.remove();
 }
 
 function renderComputerStatus(statusBox: HTMLElement, state: ComputerState, projectId: string): void {
@@ -177,6 +205,7 @@ function renderComputerStatus(statusBox: HTMLElement, state: ComputerState, proj
 
 function renderComputerPanel(els: ComputerElements, state: ComputerState, projectId: string): void {
   renderComputerStatus(els.statusBox, state, projectId);
+  renderQueue(els.queue, state.queue ?? []);
   const mode = state.control?.mode || "idle";
   const acting = mode === "assistant" || mode === "paused" || mode === "taken-over";
   els.strip.hidden = !acting;
@@ -338,6 +367,7 @@ export function mountComputer() {
     activityEl: $("[data-computer-activity]"),
     controls: root.querySelectorAll<HTMLButtonElement>("[data-computer-action]"),
     statusBox: $("[data-computer-status]"),
+    queue: $("[data-computer-queue]"),
   };
   const live = $("[data-computer-live]"),
     approval = $("[data-computer-approval]");
@@ -389,6 +419,14 @@ export function mountComputer() {
       if (review.dataset.computerReview === "approve-once") void decide("approve", { lifespan: "once" });
       else if (review.dataset.computerReview === "approve-permanent") void decide("approve", { remember: "permanent" });
       else void decide("reject");
+      return;
+    }
+    const queued = target.closest<HTMLElement>("[data-computer-wait]"), waiting = queued?.closest<HTMLElement>("[data-computer-waiting]")?.dataset.computerWaiting;
+    if (queued && waiting) {
+      const first = queued.dataset.computerWait === "first", held = ["paused", "taken-over"].includes(state?.control?.mode ?? "");
+      void molisWorkRequest(routePrefix + "/api/computer/control", { body: { action: first ? "first" : "skip", waiting } })
+        .then(() => say(first ? held ? readText("workbench.side-panel-computer.goes-first-after-you") : readText("workbench.side-panel-computer.goes-now") : readText("workbench.side-panel-computer.goes-on-without")))
+        .catch(sayError);
       return;
     }
     const act = target.closest<HTMLElement>("[data-computer-action]");

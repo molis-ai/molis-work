@@ -5,7 +5,6 @@ import test, { type TestContext } from "node:test";
 import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentReviewRequest, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { registerBrowserSurfaces } from "../apps/local-host/dist/browser/browser-http.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

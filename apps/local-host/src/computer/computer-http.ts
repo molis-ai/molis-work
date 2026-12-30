@@ -4,7 +4,7 @@ import path from "node:path";
 import type { WebSocket } from "ws";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, requireSynchronous, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
+import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage, type ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { hostLog, hostProcess, bindWebSocketAuthority, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
@@ -104,8 +104,21 @@ async function requestComputerPermission(entry: ComputerSettingsEntry, kind: Hel
   }
 }
 
-async function runComputerControl(entry: ComputerSettingsEntry, action: "pause" | "takeover" | "handback" | "stop") {
+const CONTROLS = ["pause", "takeover", "handback", "stop"] as const, WAITING_CONTROLS = ["first", "skip"] as const;
+/** `waiting`: with `first` and `skip`, which of the rounds that wait (`ComputerState.queue`). */
+type ComputerControl = { readonly action: typeof CONTROLS[number]; readonly waiting?: undefined } | { readonly action: typeof WAITING_CONTROLS[number]; readonly waiting: string };
+
+function computerControl(action: unknown, waiting: unknown): ComputerControl {
+  const plain = CONTROLS.find(one => one === action), queued = WAITING_CONTROLS.find(one => one === action);
+  if (plain) return { action: plain };
+  if (queued && typeof waiting === "string" && waiting) return { action: queued, waiting };
+  throw new ActionError("actions.input_invalid", "Unknown computer operation", { text_key: "common.error.invalid" });
+}
+
+async function runComputerControl(entry: ComputerSettingsEntry, { action, waiting }: ComputerControl) {
   switch (action) {
+    case "first": entry.desk.first(waiting); break;
+    case "skip": entry.desk.skip(waiting); break;
     case "pause": entry.desk.pause(); break;
     case "takeover": entry.desk.takeOver(); break;
     case "handback": entry.desk.handBack(); break;
@@ -232,17 +245,17 @@ export const computerActions = {
     capability_id: "computer.control.set",
     ...computerWrite,
     title: "Control computer use session",
-    description: "Pause, take over, hand back, or stop the active computer use session (emergency panic stop stays direct).",
+    description: "Pause, take over, hand back, or stop the active computer use session, or let a waiting one go first or do without the computer (emergency panic stop stays direct).",
     input_schema: {
       type: "object",
-      properties: { action: { enum: ["pause", "takeover", "handback", "stop"] } },
+      properties: { action: { enum: [...CONTROLS, ...WAITING_CONTROLS] }, waiting: { type: "string", minLength: 1, maxLength: 100 } },
       required: ["action"],
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
     requireSynchronous(caller.assert_authority_current?.());
     caller.signal?.throwIfAborted();
-    return runComputerControl(entry, input.action);
+    return runComputerControl(entry, computerControl(input.action, input.waiting));
   }),
   deleteRecord: computerDoor.define({
     capability_id: "computer.records.delete",
@@ -503,11 +516,10 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
           return true;
         }
         assertWorkbench();
-        const action = body.action === "pause" || body.action === "takeover" || body.action === "handback" || body.action === "stop" ? body.action : null;
-        if (!action) throw new ActionError("actions.input_invalid", "Unknown computer operation", { text_key: "common.error.invalid" });
+        const asked = computerControl(body.action, body.waiting);
         const result = call
-          ? await computerDoor.invoke(call, computerActions.setControl.definition, { action })
-          : await runComputerControl(entry, action);
+          ? await computerDoor.invoke(call, computerActions.setControl.definition, asked)
+          : await runComputerControl(entry, asked);
         assertWorkbench();
         json(200, result);
       } catch (error) { fail(error); }
@@ -524,7 +536,23 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
 
 const sendSocket = (ws: WebSocket, message: ComputerServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
 
-export function attachMolisWorkComputerSocket(core: WebCoreAttachments, controlToken: string, desk: () => ComputerDesk | null): void {
+/** What the conversation a session is of is called; null when that cannot be said. */
+type ConversationTitle = (session: string) => Promise<string | null>;
+
+/** The rounds in the queue by the names of their conversations, read once each while the panel is open. `again`: a name has come. */
+function queueTitles(titleOf: ConversationTitle | undefined, again: () => void) {
+  const known = new Map<string, string>();
+  return (state: ComputerState): ComputerState => {
+    if (!titleOf || !state.queue.length) return state;
+    for (const { session_id } of state.queue) if (!known.has(session_id)) {
+      known.set(session_id, "");
+      void titleOf(session_id).then(title => { if (title) { known.set(session_id, title); again(); } }, (error: unknown) => { known.delete(session_id); hostLog.warn("computer", "conversation_not_read", error); });
+    }
+    return { ...state, queue: state.queue.map(waiting => ({ ...waiting, ...(known.get(waiting.session_id) ? { title: known.get(waiting.session_id)! } : {}) })) };
+  };
+}
+
+export function attachMolisWorkComputerSocket(core: WebCoreAttachments, controlToken: string, desk: () => ComputerDesk | null, titleOf?: ConversationTitle): void {
   servePageSocket(core, { path: COMPUTER_SOCKET_PATH, maxPayload: 1024 * 1024, connected(ws, request) {
     const refuse = (error: ActionError) => {
       const locale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
@@ -558,8 +586,9 @@ export function attachMolisWorkComputerSocket(core: WebCoreAttachments, controlT
         const current = desk();
         if (!current) return refuse(computerErrors.driver_unavailable("Computer desk unavailable", { key: "workbench.side-panel-computer.computer-helper-unavailable-right-now" }));
         sendSocket(ws, { type: "ready" });
-        sendSocket(ws, { type: "state", state: current.state() });
-        offState = current.onState(state => sendSocket(ws, { type: "state", state }));
+        const tell = () => sendSocket(ws, { type: "state", state: titled(current.state()) }), titled = queueTitles(titleOf, tell);
+        tell();
+        offState = current.onState(state => sendSocket(ws, { type: "state", state: titled(state) }));
         offFrame = current.onFrame(png => {
           if (!visible || ws.readyState !== ws.OPEN || inFlight > 1) return;
           inFlight += 1;
@@ -639,8 +668,8 @@ export function installComputerDesk(localHost: object, homeDirectory: string, pe
       ...(options?.host ? { host: options.host } : {}),
       ...(options?.assertAccountCurrent ? { assertAccountCurrent: options.assertAccountCurrent } : {}),
     }),
-    attach: (core, controlToken) => {
-      attachMolisWorkComputerSocket(core, controlToken, () => desk);
+    attach: (core, controlToken, titleOf) => {
+      attachMolisWorkComputerSocket(core, controlToken, () => desk, titleOf);
       core.closed.addEventListener("abort", () => { void dispose().catch(error => hostLog.warn("computer", "shutdown_failed", error)); }, { once: true });
     },
   };
@@ -655,5 +684,5 @@ export interface InstalledComputerDesk {
   readonly desk: ComputerDesk;
   close(): Promise<void>;
   handleHttp(request: IncomingMessage, response: ServerResponse, url: URL, options?: ComputerHttpRequestOptions): Promise<boolean>;
-  attach(core: WebCoreAttachments, controlToken: string): void;
+  attach(core: WebCoreAttachments, controlToken: string, titleOf?: ConversationTitle): void;
 }

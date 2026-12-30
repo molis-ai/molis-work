@@ -509,17 +509,22 @@ test("what the person said to begin a round is learned with it, not again with t
   assert.deepEqual(memoryLearningSources([{ ...before, phase: "failed" }, after], next.ref.run_id).said, [added], "one that failed gives nothing, and does not cost what was added since");
 });
 
-test("a round of the Assistant's that ended to wait is learned then, once; one only just begun is asked about again", async t => {
+test("a round of the Assistant's that ended to wait is learned then, once; one only just begun is asked about again", async () => {
+  let state: "running" | "waiting-input" = "running";
   const learned: string[] = [], phases = new Map([["work", "completed"]]), rounds = [{ run_id: "run-1" }], over = new Set(["run-1"]);
   const work = { work_id: "work", executor: { kind: "assistant" } } as never, notices = new AssistantNotices(
-    { observed: { of: () => "running", set: () => {} }, rounds: (_id: string, last?: number) => last ? rounds.slice(-last) : rounds } as never,
+    { observed: { of: () => state, set: () => {} }, rounds: (_id: string, last?: number) => last ? rounds.slice(-last) : rounds } as never,
     { learnFromRound: ({ run_id }: { run_id: string }) => { learned.push(run_id); } } as never, LOCAL_PERSON_ACTOR_ID, () => new Date(),
     { phases, assistantPart: async () => ({ sourceViews: rounds.map(({ run_id }) => ({ ref: { run_id }, phase: over.has(run_id) ? "completed" : "running", turns: [], frozen: {} })) }) } as never, new AbortController().signal);
-  const seen = async () => { notices.notice(work, "running"); await new Promise(resolve => setImmediate(resolve)); };
+  // Looked at again and again in the same state: only what is learned is of interest here.
+  const seen = async (next: typeof state = "running") => { state = next; notices.notice(work, state); await new Promise(resolve => setImmediate(resolve)); };
   await seen(); await seen();
   assert.deepEqual(learned, ["run-1"]);
   rounds.push({ run_id: "run-2" }); await seen(); assert.deepEqual(learned, ["run-1"], "it has only begun");
   over.add("run-2"); await seen(); await seen(); assert.deepEqual(learned, ["run-1", "run-2"]);
+  // Waiting for something only the person can do, such as an account to connect; with a question of its own still open the round is not over.
+  rounds.push({ run_id: "run-3" }); phases.set("work", "awaiting-input"); await seen("waiting-input"); assert.deepEqual(learned, ["run-1", "run-2"]);
+  phases.set("work", "completed"); over.add("run-3"); await seen("waiting-input"); await seen(); assert.deepEqual(learned, ["run-1", "run-2", "run-3"]);
 });
 
 /** The person's next message in the same conversation, and the round it brings. */

@@ -1221,7 +1221,7 @@ for (const [how, takeBack] of [["the plugin is closed", (_w, close) => close(DES
     const w = await world(t), close = await remembers(w);
     w.script.assistant = [() => LOOK, async () => { await takeBack(w, close); return LOOK; }, () => "Too late."];
     const { state, reply } = await w.over(await w.start("assistant"));
-    assert.deepEqual([state, reply, w.seen.assistant.map(one => given([one]).length)], ["failed", null, [0, 2]]);
+    assert.deepEqual([state, reply, w.seen.assistant.map(one => given([one]).length)], ["failed", null, [0, THEIRS.length]]);
   });
 
 test("S-agent-works S-memory-spaces what a conversation in 无痕 has a plugin's own AI do is in it too, also turned on meanwhile, until the person chooses in that one", { timeout: 180_000 }, async t => {

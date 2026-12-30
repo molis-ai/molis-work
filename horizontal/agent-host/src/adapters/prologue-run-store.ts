@@ -1,6 +1,6 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { submittedOpening } from "./prologue-session-index.js";
-import { agentRoundOver, isTerminalAgentPhase, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput, type AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, isTerminalAgentPhase, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { type PrologueControlPort, type PrologueRestoredSession, type PrologueRuntimePort, type PrologueAdapterPorts, type PrologueModelConfiguration, type PrologueRunPort, type PrologueRunTiming, readResource, sameRef, type CommandEvent } from "./prologue-node-kit.js";
 import { sanitizeInternalIds, savedRunIds } from "./internal-ids.js";
@@ -185,6 +185,12 @@ export class PrologueRunStore {
       const record = this.#runs.get(run);
       if (!record) return;
       record.state.pictures = [...record.state.pictures ?? [], picture];
+      this.publish(run);
+    });
+    runtime.listenChecks?.((run, checks) => {
+      const record = this.#runs.get(run);
+      if (!record) return;
+      record.state.checks = checks;
       this.publish(run);
     });
     // Read back after a restart, a round says for good that its write is unknown: it is read again once the person has said.
@@ -497,6 +503,7 @@ export class PrologueRunStore {
       }])],
       activity: [...record.state.activity],
       ...(record.state.pictures ? { pictures: record.state.pictures } : {}),
+      ...(record.state.checks ? { checks: record.state.checks } : {}),
       command_outputs: projectCommandOutputs(record.view.command_outputs, record.state.command_calls, runId),
       usage: record.state.usage,
       // read() resolves frozen questions through the original Pending owner.
@@ -631,7 +638,7 @@ function isAwaitingApproval(event: PrologueEvent): event is AwaitingApproval {
 }
 
 export type CommandEnd = ReturnType<typeof commandEndOf>;
-interface CommandReceiptMatch { event: CommandEvent; root: ExactRef<"authorized-root">; check?: AgentWriteCheckNote }
+interface CommandReceiptMatch { event: CommandEvent; root: ExactRef<"authorized-root"> }
 
 /** Resolve the requested receipt identities in one pass through the original round. */
 export async function matchCommandReceipts({ runtime, index, state }: Pick<RunDeps, "runtime" | "index" | "state">, sessionId: string, runId: string, ids: Set<string>) {
@@ -646,11 +653,10 @@ export async function matchCommandReceipts({ runtime, index, state }: Pick<RunDe
   const isTerminal = terminalRuns.some(run => run.id === runId);
   const cached = isTerminal ? undefined : state.commandEvents?.get(runId);
   const events = cached?.length ? cached : await readSdkRunEvents(session, runId, terminalRuns);
-  const checks = new Map(Object.values(attempt.write_checks ?? {}).filter(note => note.write_call_id !== undefined).map(note => [`${note.write_call_id}:diagnostics`, note]));
   const found = new Map<string, CommandReceiptMatch | null>();
   for (const event of events) {
     if (event.type !== "command-receipt" || !ids.has(event.callId)) continue;
-    found.set(event.callId, found.has(event.callId) ? null : { event, root: attempt.root_ref, check: checks.get(event.callId) });
+    found.set(event.callId, found.has(event.callId) ? null : { event, root: attempt.root_ref });
   }
   return found;
 }
@@ -666,7 +672,7 @@ export async function readCommandEnds(deps: Pick<RunDeps, "runtime" | "index" | 
 }
 
 /** A single read and a batch verify exactly the same resource, authorized root, command and effect. */
-export async function readCommandReceipt(runtime: Runtime, runId: string, { event, root, check }: CommandReceiptMatch): Promise<AgentCommandOutput> {
+export async function readCommandReceipt(runtime: Runtime, runId: string, { event, root }: CommandReceiptMatch): Promise<AgentCommandOutput> {
   const record = await readResource(runtime, event.receiptRef);
   const receipt = record.receipt;
   if (record.kind !== WORKSPACE_COMMAND_RECEIPT_KIND || record.version !== 1 || !sameRef(record.rootRef, root)
@@ -678,6 +684,5 @@ export async function readCommandReceipt(runtime: Runtime, runId: string, { even
     || receipt.stopReason !== undefined && !["cancelled", "timed-out"].includes(receipt.stopReason)) throw new Error("Command receipt does not match the run");
   return { ref: { run_id: runId, call_id: event.callId }, command: [record.executable, ...record.argv.map((arg: string) => JSON.stringify(arg))].join(" "),
     exit_code: receipt.exitCode ?? null, stdout: receipt.stdout, stderr: receipt.stderr, truncated: receipt.truncated,
-    timed_out: receipt.timedOut, cancelled: receipt.cancelled, ...(receipt.stopReason ? { stop_reason: receipt.stopReason } : {}),
-    ...(check ? { after_write_check: { checker_id: check.checker_id, display_name: check.display_name, version: check.version } } : {}) };
+    timed_out: receipt.timedOut, cancelled: receipt.cancelled, ...(receipt.stopReason ? { stop_reason: receipt.stopReason } : {}) };
 }

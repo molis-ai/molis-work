@@ -15,7 +15,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, molisWorkHostProjectReference, seedDemoBoard, recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
 import { JUDGMENT_MODEL_SETTING, type ModelChoiceSetting } from "@molis-ai/molis-work-contracts/services/models";
-import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
+import { bindManagedAccount, configuredRunModel, openConfiguredModels, saveManagedPreferences, selectConfiguredTextModel, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { functionAuthoringActions, functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
@@ -135,24 +135,6 @@ test("OUTT-01 a Host call leaves output sizing to the provider default unless th
   await complete("model-configured-window", { maxOutputTokens: "model-window" });
   await complete("caller-overrides-model", { maxOutputTokens: 512 });
   assert.deepEqual(budgets.splice(0), [16_384, 16_384, 512]);
-}));
-
-test("116-4 a model handed over in memory is sent to with every setting it would have in a Home, and its key comes from no Home", async t => withFakeInference(async f => {
-  const saved = f.catalog.models.get("configured")!;
-  f.catalog.models.upsert({ ...saved, models: [{ ...saved.models[0]!, context_tokens: 200_000, max_output_tokens: 16_384, thinking_off: true }] });
-  const provider = f.catalog.models.get("configured")!, model = provider.models[0]!, inference = await resolvePrologueInference(f.home), sent: PrologueTextInput[] = [];
-  t.mock.method(inference, "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
-    sent.push(input);
-    return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
-  });
-  const settings = ({ protocol, endpoint, model: id, max_output_tokens, window_tokens, thinking_off, prompt_cache }: PrologueTextInput) => ({ protocol, endpoint, id, max_output_tokens, window_tokens, thinking_off, prompt_cache });
-  await hostTextGeneration({ homeDirectory: f.home, selection: { provider_id: provider.provider_id, model_id: model.model_id } })!("in the Home");
-  f.catalog.models.remove(provider.provider_id);
-  const given = hostTextGeneration({ homeDirectory: f.home, selection: { provider_id: "another", model_id: "model" }, given: { provider, model, api_key: "held-in-memory" } })!;
-  assert.equal((await given("in memory", { structured: { name: "pick", schema: { type: "object", properties: {} } } })).value, "ok");
-  assert.deepEqual(settings(sent[1]!), settings(sent[0]!));
-  assert.deepEqual([sent[1]!.thinking_off, sent[1]!.max_output_tokens, sent[1]!.window_tokens, sent[1]!.prompt_cache], [true, 16_384, 200_000, undefined], "caching is off in its settings, which is not the default");
-  assert.equal(await sent[1]!.resolveCredential!(sent[1]!.credential_ref!), "held-in-memory");
 }));
 
 test("OUTT-04 Skill proposals, trial outputs and judge replies identify which answer was cut short", async t => withFakeInference(async f => {
@@ -656,10 +638,15 @@ test("124-3a a Home with no judging service judges with the person's default mod
     f.catalog.models.upsert({ ...typesafe, enabled: true });
     for (const id of ["configured", "quick"]) f.catalog.models.upsert({ ...f.catalog.models.get(id)!, enabled: false });
     assert.equal(judgmentModelStatus(f.home).current?.provider_id, "judge");
-    f.catalog.models.setPreference("model.active_track", "managed");
+    // Their account turned credits on, and is no longer signed in: the switch is that account's, and stays as they left it.
+    const signedIn = new AbortController(), lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: signedIn.signal, assertCurrent() { signedIn.signal.throwIfAborted(); }, async accessToken() { return "token"; } };
+    const release = bindManagedAccount(f.home, { lease, assertCurrent: lease.assertCurrent });
+    saveManagedPreferences(f.home, { active_track: "managed" });
+    signedIn.abort();
     assert.equal(judgmentModelStatus(f.home).current, null);
     pickJudge(f.home, { provider_id: "judge", model_id: "judge-model" });
     assert.equal(judgmentModelStatus(f.home).current?.provider_id, "judge", "picked, it judges");
+    release();
   });
 }));
 

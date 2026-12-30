@@ -78,6 +78,8 @@ export interface SearchHost extends PageHost {
   openPluginRecord?(plugin: string, id: string): void;
   openPlugin?(plugin: string, view?: string): void;
   askAssistant?(words: string): void;
+  /** 「以前的对话」, with these words looked for. */
+  lookInPast?(words: string): void;
   /** Makes a project with the words that found nothing (the project list). */
   createProject?(name: string): void;
   showToast?: ShowToast;
@@ -93,7 +95,7 @@ export interface PlacementHost {
   projectTitle: string;
   itemTabs?: string[];
   openItem: OpenItem;
-  openPluginRecord(plugin: string, id: string): void;
+  openPluginRecord(plugin: string, id: string, page?: number): void;
   openItemView?(plugin: string, view?: string): void;
   closeItem?(plugin: string, id: string): void;
   /** Publishing from the personal space, where this page is it. */
@@ -185,7 +187,7 @@ export interface TabHost {
 export interface DeferredHost extends Omit<FrameHost, "openBehind" | "openItem" | "openBeside" | "openPlugin"> {
   openView(root: HTMLElement, selection: UiViewSelection): void;
   openBehind(plugin: string, itemId: string, title?: string): void;
-  openItem(plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string }): void;
+  openItem(plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string; focus?: boolean; at?: string }): void;
   openBeside(plugin: string, itemId?: string, title?: string): void;
   openPlugin(plugin: string, view?: string, panel?: string, file?: unknown, directory?: DirectoryPageQuery): void;
   interaction: AssistantHost["interaction"];
@@ -208,8 +210,6 @@ export interface Tab {
   pinned?: boolean;
   groupId?: string;
   collapsed?: boolean;
-  /** A block of the right side folded to its name. */
-  folded?: true;
 }
 export interface Group {
   id: string;
@@ -286,7 +286,6 @@ export interface SideOps {
   syncSide(state: SideState, views: SideView[], keep: (tab: Tab) => boolean): void;
   openSide(state: SideState, key: string, views?: SideView[]): Tab | null;
   touchSide(state: SideState, key: string): Tab | null;
-  foldSide(state: SideState, key: string, folded: boolean): Tab | null;
   closeSide(state: SideState, id: string): ClosedTab | null;
   reopenSide(state: SideState, record: ClosedTab): Tab | null;
   setSideOpen(state: SideState, open: boolean): void;
@@ -445,11 +444,13 @@ export interface Workspace {
   readonly MAC: boolean;
   readonly safeQueryAll: (scope: ParentNode, selector: string) => HTMLElement[];
   readonly recordRowOf: (plugin: string) => string[] | null;
+  /** What was asked to be shown of an item as it opens (a round of a conversation), told to its page once. */
+  readonly askedAt: Map<string, string>;
   readonly lastSelection: WeakMap<HTMLElement, { paneTab?: string; itemId?: string | null; view?: string; at: number }>;
   readonly shellCollapse: Set<string>;
   readonly collapsePluginStage: (plugin: string) => void;
   cancelRecordJump: (() => void) | null;
-  readonly openInSide: (plugin: string, item?: string, title?: string) => boolean;
+  readonly openInSide: (plugin: string, item?: string, title?: string, page?: number) => boolean;
   readonly setMobileView: TabHost["setMobileView"];
   readonly searchRowOf: (plugin: string) => string[] | null;
   readonly openItemInSide: (plugin: string, item: string, title?: string, origin?: string) => boolean;

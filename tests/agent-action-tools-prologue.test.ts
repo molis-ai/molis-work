@@ -491,24 +491,6 @@ test("only a known concurrent query can overlap another read, with no replay or 
   assert.equal(client.discover.mock.callCount(), 0);
 });
 
-test("an after-write check resolves once from the writing workspace without editing its settings", async () => {
-  const { afterWriteResolver } = await import("../horizontal/agent-host/dist/adapters/prologue-write-checks.js");
-  const checker = { checker_id: "node", display_name: "Node", executable: "node", args: ["--check", "{file}"], applies_to: [".js"], cwd: "." };
-  const notes: unknown[] = [];
-  const resolve = afterWriteResolver({
-    projectId: "project", rootPath: "/workspace", workspaceAt: async () => "workspace", selectPrompt: () => undefined,
-    store: { read: async (project, workspace) => {
-      assert.deepEqual([project, workspace], ["project", "workspace"]);
-      return { workspace_id: workspace, version: 2, checkers: [checker] };
-    }, save: async () => assert.fail("a check may only read its settings") },
-    note: async (_, note) => { notes.push(note); },
-  });
-  const result = await resolve({ path: "index.js", rootRef: { kind: "authorized-root", id: "root", revision: 1 },
-    operationKey: "op", writeCallId: "write", signal: new AbortController().signal });
-  assert.deepEqual(result, { executable: "node", argv: ["--check", "index.js"], cwd: "." });
-  assert.deepEqual(notes, [{ checker_id: "node", display_name: "Node", version: 2, write_call_id: "write" }]);
-});
-
 test("an action tool's name is its own: reordering, other providers, labels and timeouts never rename it, and one capability from two providers gets two names", async () => {
   const { prologueActionTools, actionToolRefs, agentActionToolName } = await actionToolsModule();
   const { ActionService } = await import('@molis-ai/molis-work-kernel');

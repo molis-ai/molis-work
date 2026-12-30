@@ -83,6 +83,8 @@ export interface Comparison {
   revision: number;
   state?: string;
   location?: string;
+  hasRemote?: boolean;
+  local_deletion?: true;
 }
 
 const readText = globalThis.t.text;
@@ -307,9 +309,12 @@ function collectComparisonChanges(local: unknown, remote: unknown) {
   return { changes, limited };
 }
 
-function comparison(view: Comparison, collection: Collection, { button, appendVersion }: Dialogs) {
+function comparison(view: Comparison, collection: Collection, { button, appendVersion }: Dialogs, recovery = false) {
   const body = node("div");
-  const { changes, limited } = collectComparisonChanges(view.local, view.remote);
+  const hasRemote = view.hasRemote !== false;
+  const localValue = !recovery && view.local === null && view.local_deletion !== true ? undefined : view.local;
+  const remoteValue = hasRemote ? view.remote : undefined;
+  const { changes, limited } = collectComparisonChanges(localValue, remoteValue);
   body.append(
     node(
       "p",
@@ -369,7 +374,10 @@ function comparison(view: Comparison, collection: Collection, { button, appendVe
   body.append(table);
   const raw = node("details", "settings-data-disclosure");
   raw.append(node("summary", "", readText("workbench.settings-sync-comparison.complete-versions")));
-  for (const [side, label] of [["local", localLabel], ["remote", cloudLabel]] as const) {
+  const sides = hasRemote
+    ? ([["local", localLabel], ["remote", cloudLabel]] as const)
+    : ([["local", localLabel]] as const);
+  for (const [side, label] of sides) {
     const text = JSON.stringify(view[side], null, 2) || "null";
     raw.append(node("h3", "", label));
     appendVersion(raw, text, "workbench.settings-sync-comparison.long-content-shortened-preview");
@@ -438,7 +446,8 @@ export function compareVersions({ space, request, root, act, error }: SyncPage, 
       const path = recovery ? "/recovery?id=" + encodeURIComponent(item.id!) : "/conflict?key=" + encodeURIComponent(item.key);
       const view = await request<Comparison>(path + "&namespace=" + encodeURIComponent(ns));
       if (!root.isConnected || !view || space() !== spaceId) return;
-      const body = comparison(view, collection, dialogViews);
+      const body = comparison(view, collection, dialogViews, recovery);
+      const hasRemote = view.hasRemote !== false;
       const progress = recovery ? null : node("p", "", null, { hidden: true, role: "status" });
       if (progress) progress.dataset.syncConflictProgress = "";
       const choose = (choice: "local" | "remote") => () =>
@@ -450,10 +459,12 @@ export function compareVersions({ space, request, root, act, error }: SyncPage, 
           false,
           true,
         );
+      const actions: Action[] = [[readText("workbench.settings-sync.keep-local-version"), choose("local")]];
+      if (hasRemote) actions.push([readText("workbench.settings-sync.use-cloud-version"), choose("remote")]);
       sheet(
         recovery ? "workbench.settings-sync.restore-retained-version" : "workbench.settings-sync.compare-conflicting-versions",
         body,
-        [[readText("workbench.settings-sync.keep-local-version"), choose("local")], [readText("workbench.settings-sync.use-cloud-version"), choose("remote")]],
+        actions,
         progress,
       );
     } catch (failure) {

@@ -345,6 +345,7 @@ export const isMiswrittenCall = ({ error_code }: Pick<AgentToolActivity, "error_
 export interface AgentStepUndo { readonly undo_id: string; readonly title: string; readonly what?: string; readonly state: "available" | "undone" | "failed"; readonly detail?: string }
 export const AGENT_STEP_UNDO_SCHEMA = { type: "object", required: ["undo_id", "title", "state"], properties: { undo_id: { type: "string", minLength: 1 }, title: { type: "string" }, what: { type: "string" }, state: { enum: ["available", "undone", "failed"] }, detail: { type: "string" } } } as const;
 
+export interface AgentStepLooked { readonly words?: string; readonly count: number; readonly ids: readonly string[] }
 export interface AgentToolActivity {
   /** The exact attempt that started this child step, which may outlive this round. */
   child_run?: AgentRunRef;
@@ -364,6 +365,8 @@ export interface AgentToolActivity {
   capability?: AgentCapabilityWords;
   /** The object a capability step was asked to act on (`actionInputSubject`), kept by the platform for one that was declined or failed too. */
   subject?: { readonly kind: string; readonly id: string };
+  /** What a search looked for and what it answered with (`ActionMetadata.result_items.words`): how many, and the first of them by their ids. Never their words. */
+  looked?: AgentStepLooked;
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
   /** Run-local file identity for `file-change` steps, matching `turn_changes[].files[].file_number` without exposing unredacted paths. */
@@ -495,16 +498,6 @@ export interface AgentCommandOutputRef {
   run_id: string;
 }
 
-/** A verified after-write receipt, identified by the write it checked. */
-export interface AgentWriteCheckResult {
-  call_id: string;
-  checker: string | null;
-  version: number | null;
-  exit_code: number | null;
-  timed_out: boolean;
-  cancelled: boolean;
-}
-
 export interface AgentCommandOutput {
   ref: AgentCommandOutputRef;
   command: string;
@@ -515,11 +508,6 @@ export interface AgentCommandOutput {
   timed_out?: boolean;
   cancelled?: boolean;
   stop_reason?: "cancelled" | "timed-out";
-  /**
-   * On the receipt of a person's after-write check only: which checker ran, from which version of its workspace's list,
-   * as its executor noted when it answered the write. The command's receipt itself carries neither.
-   */
-  after_write_check?: { checker_id: string; display_name: string; version: number };
 }
 
 /** Which commands of one round the caller asks about (`agent.evidence.check`); the session is the caller's own, never an input. */
@@ -621,6 +609,8 @@ export interface AgentRunView {
   command_preview?: { call_id: string; command_id: string; bytes: number; tail: readonly string[] };
   /** The pictures the round took for the person, oldest first. Absent while there are none. */
   pictures?: readonly AgentRunPicture[];
+  /** What the person's checks came to in this round. Absent while none ran and none waits to be looked at. */
+  checks?: import("./agent-host-checks.js").AgentRoundChecks;
   /** References to durable command facts, not inferred from assistant text. */
   command_outputs?: AgentCommandOutputRef[];
   usage: AgentRunUsage;

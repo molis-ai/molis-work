@@ -174,7 +174,7 @@ export async function templateClick(page: PagesPage, hit: (selector: string) => 
 // ── Keeping a document as one ──
 
 
-/** 「存为个人模板」: a copy of what the document says now, which in a project goes on to the personal space. */
+/** Save a copy of the document body as a template in My Workbench within the current space. */
 export function openSaveTemplate(page: PagesPage): void {
   const sel = page.sel, dialog = page.el<HTMLDialogElement>("[data-pages-template-save]");
   if (!sel || !dialog || dialog.open) return;
@@ -183,7 +183,7 @@ export function openSaveTemplate(page: PagesPage): void {
   const lead = required(dialog, "[data-template-lead]"), named = required(dialog, ".pages-template-name");
   let busy = false, asked: { readonly title: string; readonly request_id: string } | null = null, waiting: { readonly kind: string; readonly id: string } | null = null;
   const settle = (on: boolean) => { busy = on; name.disabled = cancel.disabled = on; store.disabled = on || (!waiting && !name.value.trim()); };
-  // The page cannot write to the personal space: the workbench carries the template there, for a press it saw a moment ago.
+  // Only the host can move the template to My Workbench, following a recent press.
   const carry = (object: { readonly kind: string; readonly id: string }) => window.dispatchEvent(new CustomEvent("molis:placement-request", { detail: {
     action: "move", object, to_project_id: PERSONAL_SPACE_PROJECT_ID, note: uiText.text("pages.template.saved-note") } }));
   lead.textContent = uiText.text("pages.template.save-lead");

@@ -39,7 +39,7 @@ export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQu
 export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
 export { defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, FRAGMENT_GRANULARITIES, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_SCHEMA, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_TYPE, FRAGMENT_ROLES, type FragmentActionOffer, type FragmentApply, type FragmentFile, type FragmentGranularity, type FragmentIntent, type FragmentOfferChoice, type FragmentOffersInput, type FragmentRole, type FragmentTarget } from "./action-presentation.js";
 export { type ActionAttach, type ActionIntake, type AttachedObject, type AttachMaterial, attachTakes, DELIVERED_MATERIAL_KINDS, type DeliveredIntake, type DeliveredMaterial, type DeliveredMaterialKind, intakeAccepts, intakeMaterial, type IntakeNeed, type IntakeStart, isDeliveredIntake, ITEM_ATTACH_POSITIONS, type ItemAttachPosition, type ItemMaterial, type PersonIntake, type PersonMaterial, takesSelectedText } from "./intake-file-types.js";
-export { ARTIFACT_PREVIEW_INPUT_TYPE, ARTIFACT_PREVIEW_OUTPUT_TYPE, type ArtifactPreviewInput, bindArtifactPreview, defineArtifactPreviewAction, defineFileContentAction, defineFileEntriesAction, FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_SCHEMA, FILE_CONTENT_OUTPUT_TYPE, FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_INPUT_TYPE, FILE_ENTRIES_OUTPUT_SCHEMA, FILE_ENTRIES_OUTPUT_TYPE, FILE_ENTRY_SCHEMA, FILE_SOURCE_AUDIENCES, type FileContent, type FileContentInput, fileContentOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type FileSourceDeclaration, type FileSourceKind, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource } from "./intake-file-types.js";
+export { ARTIFACT_PREVIEW_INPUT_TYPE, ARTIFACT_PREVIEW_OUTPUT_TYPE, type ArtifactPreviewInput, bindArtifactPreview, defineArtifactPreviewAction, defineFileContentAction, defineFileEntriesAction, FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_SCHEMA, FILE_CONTENT_OUTPUT_TYPE, FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_INPUT_TYPE, FILE_ENTRIES_OUTPUT_SCHEMA, FILE_ENTRIES_OUTPUT_TYPE, FILE_ENTRY_SCHEMA, FILE_SOURCE_AUDIENCES, SLIDE_CONTEXT_TYPE, SLIDE_REQUEST_TYPE, type FileContent, type FileContentInput, fileContentOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type FileSourceDeclaration, type FileSourceKind, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource } from "./intake-file-types.js";
 export { ARTIFACT_COMPARE_INPUT_TYPE, ARTIFACT_COMPARE_OUTPUT_TYPE, ARTIFACT_CONTINUE_INPUT_TYPE, ARTIFACT_CONTINUE_OUTPUT_TYPE, ARTIFACT_LINK_SUBJECTS_INPUT_TYPE, ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE, ARTIFACT_PIN_INPUT_SCHEMA, ARTIFACT_PIN_INPUT_TYPE, ARTIFACT_PIN_OUTPUT_SCHEMA, ARTIFACT_PIN_OUTPUT_TYPE, ARTIFACT_REFERRERS_INPUT_TYPE, ARTIFACT_REFERRERS_OUTPUT_TYPE, type ArtifactCompareInput, type ArtifactCompareResult, type ArtifactCompareState, artifactContentOf, type ArtifactContinueFrom, type ArtifactContinueInput, type ArtifactContinueResult, type ArtifactLinkSubject, type ArtifactLinkSubjectsInput, type ArtifactLinkSubjectsResult, type ArtifactPinInput, type ArtifactPinResult, type ArtifactReferrer, type ArtifactReferrersInput, type ArtifactReferrersResult, bindArtifactCompare, bindArtifactContinue, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactLinkSubjectsAction, defineArtifactPinAction, defineArtifactReferrersAction, isArtifactCompareAction, isArtifactContinueAction, isArtifactLinkSubjectsAction, isArtifactPinAction, isArtifactReferrersAction, isFixedArtifact, type KeptVersionReader, linkedArtifactVersion, linksToArtifactVersion, objectOrMissing, pinActionSubject, pinnableSubjectKinds, sameArtifactFields } from "./intake-file-types.js";
 export { LOCAL_PERSON_ACTOR_ID } from "./shared-helpers.js";
 export * from "./local-date.js";
@@ -165,7 +165,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     beforeEffect(): void | Promise<void>; assertCurrent(): void;
   };
   /** The spaces the Host bound this Run's memory reads to; never an Action input or plugin callback field. */
-  readonly runtime_memory?: { readonly plugin_id: string; readonly current_scene: string; readonly spaces: readonly string[] };
+  readonly runtime_memory?: { readonly plugin_id: string; readonly current_scene: string; readonly spaces: readonly string[]; /** `AgentRecalledMemory.skipped`. */ readonly skipped?: readonly string[] };
   /** Host-authenticated delivery of a completed discussion run; never accepted from business input. */
   readonly assistant_reply?: import("../services/assistant.js").AssistantReplyDelivery;
   /**
@@ -228,6 +228,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
    */
   readonly for_model?: true;
+  /** Host only: this call is made inside one the person made of an action that is `person_only`, whoever it is made as. The work records keep no content of it either. */
+  readonly person_only?: true;
   /**
    * Host only: the plugins that are given what this call's round answers: the one that opened the conversation with the Assistant it is in
    * (`assistant.scheduled.run`, `services.agents`; the parts handed out there too), and those a plugin's round was started for. What one of them
@@ -508,6 +510,11 @@ export interface ActionMetadata {
    * saved, never its words: unsent drafts are not collected (observation-collection design §6, OCL-11).
    */
   readonly draft?: true;
+  /**
+   * What the person asks, answers and is told here may be for them alone. Called by them, the work records keep that it was called and when, never what
+   * with or what came back, and the same of every call made inside it: others may read the records (S-observation-records ⑮). For the platform's own actions: a plugin's Manifest with it is refused.
+   */
+  readonly person_only?: true;
   /** `false` keeps an agent-facing action away from generated plugins even when it is reversible. */
   readonly plugin?: false;
   /**
@@ -642,8 +649,9 @@ export interface ActionMetadata {
    * `{ list: "items", id: "id", title: "title" }`. The id stays the same for the same thing in every answer. A caller that handles each thing once (a workflow that does its steps for each) goes by it; without
    * this declaration it cannot tell what was already done. Several paths in `id` tell a thing apart only together (a kind and an id, a channel and a time).
    * An answer that says `more: true` and has no way to ask for the rest is taken for a list that was cut, not for a whole one. `next` is the input that takes the answer's `next_cursor`, where that is not `cursor`.
+   * `words` is the input that holds what is looked for, where the query is a search: a conversation then says what was searched and how much was found.
    */
-  readonly result_items?: { readonly list: string; readonly id: string | readonly string[]; readonly title?: string; readonly next?: string };
+  readonly result_items?: { readonly list: string; readonly id: string | readonly string[]; readonly title?: string; readonly next?: string; readonly words?: string };
   /**
    * A command that starts background work (a research run, a generation job): how a caller follows it to its end.
    * `id` is the dot path to the job id in this command's output; the `status` query, declared in the same registration and scope,

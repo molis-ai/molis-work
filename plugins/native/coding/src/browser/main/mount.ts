@@ -21,6 +21,7 @@ import type { Page } from "./page.js";
 import { createCitations, closeReport } from "./report.js";
 import { createCodingCodePaint } from "./code-paint.js";
 import { cardRenderer } from "../actions.js";
+import { mountFileReview } from "./file-review.js";
 import { changesetClient } from "../changeset.js";
 import { characterChoice } from "../composer-model.js";
 import { plansClient } from "../plans.js";
@@ -50,27 +51,34 @@ export function mountCoding(host: CodingHost): void {
   mountForms(page);
   mountPullStrip(page);
   mountComposer(page);
+  // A moved frame keeps its session. In the side column the bottom bar belongs to another page.
+  page.lifetime.observe(new MutationObserver(() => {
+    const id = page.s.current;
+    if (!id || !page.refs.draft.owns(id)) return;
+    mountCodingComposer(page, id);
+    drawComposer(page);
+  }), document.documentElement, { attributes: true, attributeFilter: ["data-page-side"] });
   mountRefresh(page);
 }
 
 // Merged from browser/main/mount-events.ts
-interface SelectDetail { readonly directory?: DirectoryPageQuery; readonly itemId?: string | null; readonly intent?: string }
+interface SelectDetail { readonly directory?: DirectoryPageQuery; readonly itemId?: string | null; readonly intent?: string; /** The round to show of it. */ readonly at?: string }
 
 /** A tab of Coding is chosen or closed: the page shows that conversation, or the front page. */
 function listenSelect(page: Page) {
   const { lifetime, root, s } = page;
   lifetime.listen(root, "molis-work:select-item", event => {
-    const { itemId, intent, directory } = detailOf<SelectDetail>(event) ?? {};
+    const { itemId, intent, directory, at } = detailOf<SelectDetail>(event) ?? {};
     event.preventDefault();
     // The workbench says again what its tab holds, at a press in the page for one: what the person has open beside the conversation stays.
-    if (intent === "restore" && itemId && itemId === s.current && s.sessionOnShow && !s.reportItem && !s.changeItem) { sayName(page, itemId); return; }
+    if (intent === "restore" && itemId && itemId === s.current && s.sessionOnShow && !s.reportItem && !s.changeItem) { sayName(page, itemId); if (at) void showRound(page, at); return; }
     // A press on a task still on its way does not bring the conversation back over what was chosen since.
     if (itemId !== s.current) s.taskPress?.abort();
     if (directory) page.q<HTMLInputElement>("[data-coding-search]").value = directory.search ?? "";
     if (!itemId) { showHome(page); return; }
     showTalk(page, true);
     drawComposer(page);
-    void openCodingItem(page, itemId).catch(error => status(page, { error }));
+    void openCodingItem(page, itemId).then(() => { if (at && s.current === itemId) return showRound(page, at); }).catch(error => status(page, { error }));
   });
 }
 
@@ -165,12 +173,14 @@ function mountReview(page: Page) {
   refs.plans = plansClient({ ...s.ports, execute: (revision, uuid) => executePlan(page, revision, uuid), showRound: run => showRound(page, run).catch(error => status(page, { error })) });
   refs.changeReview = changesetClient({
     lifetime, translate: readText, root, q, api: s.ports.api, current: () => s.current, closeReport: () => closeReport(page), returnToTask: () => returnFromChange(page),
+    reviewFiles: mountFileReview(page),
     onRunOpen: () => { s.changeItem = ""; s.reportItem = ""; },
     // Reading a round's changes also tells how many lines it added and removed: its line in the conversation says so from then on.
     onRead: (runId, files, netGroups) => {
       // The reader reads again on every switch of file or layout: the conversation redraws only when the count changed.
       const run = noteChangeTally(page, s.current, runId, files, netGroups) && s.allRuns.find(item => item.ref.run_id === runId);
-      if (run) renderRuns(page, [run], s.allRuns);
+      // An unopened turn has only a summary. Its first render will pick up the saved line counts.
+      if (run && !run.light) renderRuns(page, [run], s.allRuns);
     },
     send: (text, landed) => sendBeside(page, s.current, text, landed), failed: error => status(page, { error }),
   });

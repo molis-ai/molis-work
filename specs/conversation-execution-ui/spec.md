@@ -43,7 +43,7 @@
 
 - **从用户的结果倒推**：用户在个人助理底栏输入框或 Coding 输入框输入诉求并回车发送 → `<16ms` 当帧即看到自己的消息上屏与柔和旋转的状态环 → 模型思考、调工具、跑命令与流式回复连续平滑生长，需要细看时可随时向上滚动阅读而不被新字拉回底部 → 中途切换事项／会话、断网重连或重启窗口后，按版本无损接上最新状态且恢复各自的阅读位置。
 - **沿用已有交互。** 保留审批卡、提问卡、交办去处与 Coding 范围重叠确认（`scope-check`）的授权和回执，不增加确认框、模式开关或设置项。
-- **AI 与平台边界。** 91-3 和 91-4 各自负责本端的回答与过程播报质量。沿用[助理已登记的提示词](../../apps/local-host/src/assistant/assistant-agent.ts)，按实测缺口调整助理的表达要求。工具权限、上下文策略、其他角色的工作规则不变。界面依据运行事件展示状态，不从自然语言猜结果。
+- **AI 与平台边界。** 91-3 和 91-4 各自负责本端的回答与过程播报质量。沿用[助理已登记的提示词](../../horizontal/assistant/src/assistant-agent.ts)，按实测缺口调整助理的表达要求。工具权限、上下文策略、其他角色的工作规则不变。界面依据运行事件展示状态，不从自然语言猜结果。
 - **覆盖完整路径**：首次发送（空会话首轮）、历史会话二次重开（`reveal: false` 不重播渐显）、输入法组合态（IME 回车选词不误发）、发送前取消或校验失败回退草稿、超过 20 秒慢响应安静提示、撤权／切账号／删项目即时断流、中／英／日（`zh`/`en`/`ja`）三语零二元语言分支与浅深色均完整覆盖。
 
 ---
@@ -93,7 +93,7 @@
 ## 4. 现状根因诊断（代码核实）
 
 1. **传输、流式合同与运行时热路径**：
-   - 个人助理的 assistant-follow.ts（原路径 `../../apps/workbench/src/scripts/client/assistant-follow.ts`，已移除或迁移） 已通过共享 `/api/events` 得知变化，按 `120ms` 合并后重取工作视图。[工作视图](../../apps/local-host/src/assistant/assistant-work-reads.ts)里有活动、步骤和委派。正文增长时要减少整份重取，跨轮任务变化则要按对话追踪。两种更新不能互相替代。
+   - 个人助理的 assistant-follow.ts（原路径 `../../apps/workbench/src/scripts/client/assistant-follow.ts`，已移除或迁移） 已通过共享 `/api/events` 得知变化，按 `120ms` 合并后重取工作视图。[工作视图](../../horizontal/assistant/src/assistant-work-reads.ts)里有活动、步骤和委派。正文增长时要减少整份重取，跨轮任务变化则要按对话追踪。两种更新不能互相替代。
    - Coding `plugins/native/coding/src/routes-timeline.ts` 与 `rich-html.ts` 每次轮询对流式增长正文从头做 Micromark 解析（`O(N²)`），同时下发冗余的 `text` 与 `html`，且 `coding.live` 快照不含实时 `subagents` 与对话任务板格进度（现有视图（原路径 `../../plugins/native/coding/src/taskboard.ts`，已移除或迁移）从固定计划和 `run.step_board` 组装 `taskboard_plans`，任务树（原路径 `../../plugins/native/coding/src/browser/taskboard-tree.ts`，已移除或迁移）仅靠计划与子运行无法覆盖自主创建的任务）；同时 `packages/contracts/src/platform/plugin-manifest.ts` 与 `apps/local-host/src/plugin-route-stream.ts` 原仅允许 `POST` + `ndjson`（限 10,000 行／1 MiB 且只透传 `{ stage, progress, text_delta }`），插件若高频轮询 `agent.runs.wait@1` 还会消耗每分钟动作调用配额。
    - `horizontal/agent-host/src/adapters/prologue-run-store.ts` 在每个 `text-delta` 执行至少 2 次整棵运行视图 `structuredClone`；`prologue-stream.ts` 未映射 `subagent-started`／`subagent-ended`。
    - 上游 `molis-prologue` 的 `packages/sdk/src/session/core/run.ts` 在分发 `text-delta`／`reasoning-delta` 前同步等待 `run-journal.ts` 全量序列化整本事件账、AES-256-GCM 加密与主线程 `fsyncSync`；模型流解析器（`packages/sdk/src/model/plugin/anthropic-compatible.ts`、`openai-compatible.ts`）将工具参数缓冲至块结束（OpenAI 兼容单工具甚至拖至 `[DONE]`）才发出，大文件写入工具生成期出现 5～25 秒静默空窗；前台长命令无增量尾行输出。
@@ -125,6 +125,8 @@
 这次定样更新下文 CUI-03 的显现时长。单字也从左至右逐渐清晰，初始模糊 1.8px，正常单片 320ms 落定。软边相接，最多六片同时显现，后来文字提前带清前文。首词不等，短包按词约 32ms 依次开始，长包或连续回包自动加速。120ms 限制从收到到开始显现的额外等待，不含渐显本身。正文与交互同步提交，只有新字显示分时进行，避免延迟绑定链接、复制和引用。收尾与改写不残留旧帧，切换会话不串字。
 
 先实现公共显示，再接入实时更新，最后用组件板、各入口的定向测试和 `pnpm build` 核对。验单字、突发、停顿、组合字素、减动效、选区、Markdown 闭合、前后台和停止。真实页面按项目指定测试浏览器验证，和模拟时钟与模型实测分别记录。
+
+正式页面与设计工具包共用显现逻辑和稳定换行样式。渐显和减弱动态效果由 `stream-flow.ts` 负责，移除原有 2px 模糊关键帧及其覆盖规则。构建后用 `node docs/design/kit/build.mjs --check` 核对原型使用的生成文件。
 
 1. **`molisStreamText` v2（`packages/design-system/src/browser/stream-text.ts`）**：
    - **保持同步返回签名兼容**：保留 `molisStreamText(container, html, options): StreamTextResult` 同步契约不变，在此基础上提供基于 `requestAnimationFrame` 的自适应释放缓冲（实时回复显式传 `reveal: true`，`pace` 可额外合并同帧绘制，最终帧省略 `reveal` 或传 `false` 同步收尾）。短队列逐词细腻释放，长队列自动加速追赶（开始显现的额外等待 `≤ 120ms`，流结束当帧收尾）。
@@ -481,7 +483,7 @@ Coding  › 看了 6 个文件，跑了 2 个检查
 
 | 环节 | 当前证据与后续核对方向 |
 | --- | --- |
-| 审批拒绝到对话 | [拒绝处理](../../horizontal/agent-host/src/adapters/prologue-review-documents.ts)会在特定拒绝路径将[内部说明](../../horizontal/agent-host/src/run-prompts.ts)和决定交给运行中的模型。[补充投递](../../horizontal/agent-host/src/adapters/prologue-subagents.ts)带应用来源，[运行流](../../horizontal/agent-host/src/adapters/prologue-stream.ts)可把这类文字放进 `notice`。[助理展示](../../apps/local-host/src/assistant/assistant-present.ts)与[消息渲染](../../apps/workbench/src/browser/assistant/conversation.ts)存在直接显示文字的路径，[回执](../../packages/design-system/src/input-receipts-client.ts)另加归属说明。查首次事件、增量、历史快照、恢复和派生摘要，保留模型收到拒绝及本人意见的原有语义 |
+| 审批拒绝到对话 | [拒绝处理](../../horizontal/agent-host/src/adapters/prologue-review-documents.ts)会在特定拒绝路径将[内部说明](../../horizontal/agent-host/src/run-prompts.ts)和决定交给运行中的模型。[补充投递](../../horizontal/agent-host/src/adapters/prologue-subagents.ts)带应用来源，[运行流](../../horizontal/agent-host/src/adapters/prologue-stream.ts)可把这类文字放进 `notice`。[助理展示](../../horizontal/assistant/src/assistant-present.ts)与[消息渲染](../../apps/workbench/src/browser/assistant/conversation.ts)存在直接显示文字的路径，[回执](../../packages/design-system/src/input-receipts-client.ts)另加归属说明。查首次事件、增量、历史快照、恢复和派生摘要，保留模型收到拒绝及本人意见的原有语义 |
 | 两端共享风险 | Coding 的[事件筛选](../../plugins/native/coding/src/browser/main/run-entries.ts)、[正文处理](../../plugins/native/coding/src/browser/rich-text.ts)与[回执挂载](../../plugins/native/coding/src/browser/main/run-turn.ts)也读取通知。优先核对共同的可见数据边界，保留有明确用途的恢复提示、同伴消息与本人补充 |
 | 资料归属 | [关系定义](../../packages/contracts/src/services/assistant.ts)区分起点、材料、结果、会话。[对话对象读取](../../apps/local-host/src/assistant/assistant-http-routes.ts)按整项工作和历轮材料汇总，[助理界面](../../apps/workbench/src/browser/assistant/render.ts)在轮次循环后挂载。沿用既有授权读取和身份校验，分别核实本轮关系与工作级关系。不能只挪走底部列表，漏掉[原消息处已让给组合显示的附件](../../apps/workbench/src/browser/assistant/conversation.ts) |
 | 打开、速览与偏好 | [对象操作](../../apps/workbench/src/browser/project-position.ts)区分导航和[原地速览](../../apps/workbench/src/browser/project-position.ts)，[显示说明](../../apps/workbench/src/browser/project-home-render.ts)来自组合的理由和纠正范围。[新对话接续](../../apps/workbench/src/browser/assistant/handoff.ts)是另一条路径。沿用[智能呈现](../intelligent-surfaces/spec.md)的来源校验、预览操作、纠正和恢复，不能为简化布局绕开授权或删除能力 |

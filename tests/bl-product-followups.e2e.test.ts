@@ -109,14 +109,15 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
   const { SkillImportDirectories } = await import("@molis-ai/molis-work-app-local-host/testing");
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); assert.ok(b);
   const root = join(b.homeDirectory, "chosen-skills"); await mkdir(join(root, "release-check"), { recursive: true });
-  const skill = join(root, "release-check", "SKILL.md");
-  await writeFile(skill, "---\nname: release-check\ndescription: Check a release before sharing it.\napplies_to: both\n---\nRead the release notes and verify the package.\n");
+  const skillFile = join(root, "release-check", "SKILL.md");
+  await writeFile(skillFile, "---\nname: release-check\ndescription: Check a release before sharing it.\napplies_to: both\n---\nRead the release notes and verify the package.\n");
   const select = SkillImportDirectories.prototype.select;
   t.mock.method(SkillImportDirectories.prototype, "select", function (this: InstanceType<typeof SkillImportDirectories>, ...args: Parameters<typeof select>) { (this as unknown as { pick: () => Promise<unknown> }).pick = async () => ({ status: "picked", path: root }); return select.apply(this, args); });
   const route = `/projects/${b.projectId}/settings/kit`;
   for (const locale of ["zh", "en"]) {
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(route) }, b.sessionId));
     await b.waitFor("!!document.querySelector('[data-kit-act=import-local]')");
+    await b.click("[popovertarget=kit-import-menu]");
     await b.click("[data-kit-act=import-local]");
     await b.evaluate("document.querySelector('[data-kit-local-import] select').value='project_directory'");
     await b.click("[data-kit-local-import] > button");
@@ -127,7 +128,7 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
       await screenshot(b, `skills-preview-${locale}-${theme}-${width}`);
     }
   }
-  await writeFile(skill, "changed after preview\n");
+  await writeFile(skillFile, "changed after preview\n");
   await b.click("[data-kit-local-import] .mw-btn--primary");
   await b.waitFor("document.querySelector('[data-kit-local-import]').textContent.includes('release-check') && !document.querySelector('[data-kit-local-import] select')", 20000);
   await screenshot(b, "skills-installed");
@@ -145,14 +146,13 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
   await press(" ", "Space", 32);
   await savedChoice("[data-kit-local-import]", "manual");
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + route }, b.sessionId));
-  const pack = ".mw-list-detail__list [data-kit-act=pack]";
-  await b.waitFor(`!!document.querySelector('${pack}')`);
+  const skill = ".kit-rows [data-kit-act=item]";
+  await b.waitFor(`!!document.querySelector('${skill}')`);
   await b.evaluate("document.querySelector('[data-kit-search]').focus()");
   await b.command("Input.insertText", { text: "release-check" }, b.sessionId);
-  await b.waitFor(`document.querySelector('${pack}')?.innerText.includes('release-check')`);
-  await b.click(pack);
-  assert.ok(await b.evaluate(`document.activeElement.matches('${pack}')`), "a visible list keeps focus");
-  await b.click(".kit-detail [data-kit-act=item]");
+  await b.waitFor(`document.querySelector('${skill}')?.innerText.includes('release-check')`);
+  await b.click(skill);
+  assert.ok(await b.evaluate("document.activeElement.matches('.kit-detail h3')"), "opening a skill focuses its heading");
   await b.waitFor("document.querySelector('[data-kit-skill] input[value=manual]')?.checked");
   await b.evaluate("document.querySelector('[data-kit-skill] input:checked').focus()");
   await press("ArrowLeft", "ArrowLeft", 37);
@@ -185,11 +185,11 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
   await screenshot(b, "skills-keyboard");
   await b.setViewport(390, 844);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + route }, b.sessionId));
-  await b.waitFor(`document.querySelector('${pack}')?.checkVisibility()`);
-  await b.click(pack);
+  await b.waitFor(`document.querySelector('${skill}')?.checkVisibility()`);
+  await b.click(skill);
   assert.ok(await b.evaluate("document.activeElement.matches('.kit-detail h3')"), "enter the detail when it replaces the list");
-  await b.click(".kit-detail [data-kit-act=unsel]");
-  assert.ok(await b.evaluate(`document.activeElement.matches('${pack}')`), "return to the selected pack");
+  await b.click(".kit-detail [data-kit-act=up]");
+  assert.ok(await b.evaluate(`document.activeElement.matches('${skill}')`), "return to the selected skill");
 });
 
 test("BL Coding: create, inspect dirty removal, confirm and refresh an owned worktree", { timeout: 180_000 }, async t => {

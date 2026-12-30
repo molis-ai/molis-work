@@ -53,8 +53,7 @@ ${F} .feed-source-nav em { font-style: normal; color: var(--muted); font-size: 1
 
 /* One source: its messages, settings and capture rules are three tabs under the menu. */
 ${F} .feed-source-tabs { display: flex; gap: 16px; flex-wrap: wrap; }
-${F} .feed-source-tabs button { border: 0; border-bottom: 2px solid transparent; background: none; padding: 8px 0; margin-bottom: -1px; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
-${F} .feed-source-tabs button[aria-current] { color: var(--ink); border-bottom-color: var(--ink); }
+${F} .feed-source-tabs button { padding: 8px 0; font: inherit; font-size: 12px; cursor: pointer; }
 
 /* Two full-page views. The shared stage keeps the list in place while the article is open. */
 ${F} .feed-list > [data-feed-page] { align-self: center; }
@@ -416,8 +415,7 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 /* Feed-owned rules migrated out of shared workbench and design-system sheets (PEQ-08, PG-070). */
 
 body.immersive-workbench .feed-source-tabs:not(:has(button:not([hidden]) ~ button:not([hidden]))) { display: none; }
-body.immersive-workbench .feed-source-tabs button { transition: color var(--dur-hover) var(--ease-quint), border-color var(--dur-move) var(--ease-quint); }
-body.immersive-workbench .feed-source-tabs button:hover:not([aria-current]) { color: var(--ink-soft); border-bottom-color: var(--line-strong); }
+body.immersive-workbench .feed-source-tabs button { transition: color var(--dur-hover) var(--ease-quint); }
 .feed-task-dialog-shell { display: flex; flex-direction: column; max-height: calc(100dvh - 50px); }
 [data-feed-source-choices] { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; border: 0; }
 .feed-source-choice__mark { display: grid; place-items: center; width: 16px; height: 16px; color: var(--muted); }

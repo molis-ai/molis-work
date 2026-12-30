@@ -1,6 +1,8 @@
 import { lstatSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { catalogAuthorities } from "./team-project-scope.js";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
+import type { DiscussionFound, DiscussionLine, DiscussionStretch, DiscussionTalk } from "@molis-ai/molis-work-contracts/services/im";
 import { resolveSyncEndpoint } from "@molis-ai/molis-work-module-sync-replication";
 import { actionErrorFromResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -122,6 +124,11 @@ export function withExistingImCache<T>(home: string, fallback: T, work: (cache: 
   return withImCache(home, work);
 }
 
+/** The server counts in seconds. */
+const saidAt = (seconds: number) => new Date(seconds * 1000).toISOString();
+const cloudLine = ({ id, authorDisplayName, authorUserId, createdAt, body }: CloudMessage, user: string): DiscussionLine =>
+  ({ message_id: id, author: authorDisplayName, mine: authorUserId === user, at: saidAt(createdAt), text: body });
+
 export class CloudImCache {
   constructor(private db: PartitionLibrary["writer"]) {}
   link(project: string) {
@@ -161,13 +168,16 @@ export class CloudImCache {
         AND json_extract(q.payload,'$.clientId')=q.client AND json_extract(q.payload,'$.body')=q.own_body
       ON CONFLICT(tenant,room,client) DO NOTHING`).run(param);
   }
+  holdProjectWrites(room: string) {
+    this.preserveRecoverable("l.room=?", room);
+    this.db.prepare("UPDATE cloud_im_outbox SET held=1,payload='{}' WHERE room=?").run(room);
+  }
   revoke(room: string) {
     // Save verified own drafts before clearing payload so a subsequent isolateTenant() never loses them (Decision 91 / D6).
-    this.preserveRecoverable("l.room=?", room);
+    this.holdProjectWrites(room);
     this.db.prepare("DELETE FROM cloud_im_messages WHERE room=?").run(room);
     this.db.prepare("DELETE FROM cloud_im_threads WHERE room=?").run(room);
     this.db.prepare("DELETE FROM cloud_im_reads WHERE room=?").run(room);
-    this.db.prepare("UPDATE cloud_im_outbox SET held=1,payload='{}' WHERE room=?").run(room);
     this.db.prepare("UPDATE cloud_im_links SET title='',cursor=0,revoked=1 WHERE room=?").run(room);
   }
   /** Called inside withImCache's transaction. Only unsent text explicitly supplied by this account can leave the room. */
@@ -201,6 +211,41 @@ export class CloudImCache {
   message(room: string, id: string) {
     const row = this.db.prepare("SELECT data FROM cloud_im_messages WHERE room=? AND id=?").get(room, id);
     return row ? (JSON.parse(String(row.data)) as CloudMessage) : null;
+  }
+  /** Its topics by id. Those of one name are told apart by a number, from the second one on. */
+  private topics(room: string): Map<string, { title: string; number: number | null }> {
+    const seen = new Map<string, number>();
+    return new Map(this.threads(room).sort((a, b) => a.createdAt - b.createdAt).map(({ id, title }) => {
+      const count = (seen.get(title) ?? 0) + 1;
+      seen.set(title, count);
+      return [id, { title, number: count > 1 ? count : null }];
+    }));
+  }
+  /**
+   * What was looked for in what this device has of a room, or its latest topics: `lines` messages of each. `user`: whose own words are told apart.
+   * Whether that is all of the room cannot be told: its server numbers the messages of every room together.
+   */
+  find(room: string, user: string, query: string | undefined, lines: number): DiscussionFound {
+    const rows = this.db.prepare(`SELECT * FROM (SELECT thread, data, seq, ROW_NUMBER() OVER (PARTITION BY thread ORDER BY seq DESC) AS place, COUNT(*) OVER (PARTITION BY thread) - ? AS more,
+        (SELECT data FROM cloud_im_messages newest WHERE newest.room=said.room AND newest.thread=said.thread AND json_extract(newest.data,'$.retractedAt') IS NULL ORDER BY newest.seq DESC LIMIT 1) AS last
+        FROM cloud_im_messages said WHERE room=? AND json_extract(data,'$.retractedAt') IS NULL AND (? IS NULL OR instr(lower(json_extract(data,'$.body')),lower(?))>0)) WHERE place<=? ORDER BY seq DESC`)
+      .all(lines, room, query ?? null, query ?? null, lines), topics = this.topics(room), talks = new Map<string, DiscussionTalk>();
+    for (const row of rows) {
+      const thread = String(row.thread), line = cloudLine(JSON.parse(String(row.data)) as CloudMessage, user), talk = talks.get(thread);
+      if (talk) talk.lines.push(line);
+      else talks.set(thread, { thread_id: thread || null, topic: topics.get(thread) ?? null, last_at: saidAt((JSON.parse(String(row.last)) as CloudMessage).createdAt), lines: [line], more: query === undefined ? 0 : Math.max(0, Number(row.more)) });
+    }
+    return { talks: [...talks.values()].sort((a, b) => a.last_at < b.last_at ? 1 : -1), kept_here: true };
+  }
+  /** Up to `count` messages of one topic on either side of one of them, or its latest. */
+  near(room: string, user: string, thread: string, id: string | undefined, count: number): DiscussionStretch | undefined {
+    const middle = id === undefined ? undefined : this.message(room, id);
+    if (id !== undefined && (!middle || middle.retractedAt || (middle.threadId ?? "") !== thread)) return undefined;
+    const at = middle?.sequence ?? Number.MAX_SAFE_INTEGER, side = (which: "<=" | ">", order: "DESC" | "ASC", limit: number) =>
+      this.db.prepare(`SELECT data FROM cloud_im_messages WHERE room=? AND thread=? AND json_extract(data,'$.retractedAt') IS NULL AND seq${which}? ORDER BY seq ${order} LIMIT ?`).all(room, thread, at, limit)
+        .map(row => cloudLine(JSON.parse(String(row.data)) as CloudMessage, user));
+    const said = [...side("<=", "DESC", count + 1).reverse(), ...side(">", "ASC", count)];
+    return said.length ? { topic: this.topics(room).get(thread) ?? null, said } : undefined;
   }
   byClient(room: string, user: string, client: string) {
     const row = this.db
@@ -237,6 +282,10 @@ export class CloudImCache {
         "INSERT INTO cloud_im_outbox(room,client,operation,payload,own_body) VALUES(?,?,?,?,?) ON CONFLICT(room,client) DO NOTHING",
       )
       .run(room, client, op, JSON.stringify(body), ownBody);
+  }
+  isPending(row: Queued) {
+    return !!this.db.prepare("SELECT 1 FROM cloud_im_outbox WHERE room=? AND client=? AND operation=? AND payload=? AND held=0")
+      .get(row.room, row.client, row.operation, row.payload);
   }
   pending(room: string) {
     return this.db
@@ -351,6 +400,7 @@ export class CloudImClient {
       if (this.closed || tenant && epoch !== this.tenantEpochs.get(tenant)) throw cloudImFailure(403);
     };
     check();
+    const uploadEpoch = !auth && this.teamId && link ? catalogAuthorities.get(this.home)?.uploadEpoch?.() : undefined;
     const send = (token: string) => {
       check();
       if (link) this.assertLink(link);
@@ -361,6 +411,7 @@ export class CloudImClient {
         headers: {
           Authorization: "Bearer " + token,
           ...(!auth && this.teamId ? { [TEAM_ID_HEADER]: this.teamId } : {}),
+          ...(uploadEpoch && { "X-Molis-Project-Epoch": uploadEpoch }),
           ...(etag ? { "If-None-Match": etag } : {}),
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         },
@@ -459,6 +510,11 @@ export class CloudImClient {
     );
     this.cache(c => c.save(link.room, page!.messages, []));
   }
+  /** A page of what was said in the room after one message. The room is not taken as read up to there. */
+  async since(link: Binding, sequence: number) {
+    const page = await this.request<Page>("/v1/im/rooms/" + link.room + "/changes?afterSequence=" + sequence, undefined, link);
+    if (page) this.cache(c => c.save(link.room, page.messages, page.threads));
+  }
   /** One page of matches, newest first; `before` is the sequence the previous page ended at. */
   async search(link: Binding, q: string, page: { before: number | null; size: number }) {
     const query = new URLSearchParams({ q, limit: String(page.size), ...(page.before === null ? {} : { beforeSequence: String(page.before) }) });
@@ -529,14 +585,18 @@ export class CloudImClient {
   pull(link: Binding): Promise<void> { return this.refresh(link, true); }
   private async sync(link: Binding, incomingOnly: boolean) {
     let refused = false;
+    const current = () => this.teamId ? catalogAuthorities.get(this.home)?.uploadEpoch?.() : undefined;
+    const started = current();
+    const live = (row: Queued) => current() === started && this.cache(c => c.isPending(row));
     for (const row of incomingOnly || this.readOnly() ? [] : this.cache(c => c.pending(link.room))) {
-      if (this.readOnly()) break;
+      if (this.readOnly() || !live(row)) return;
       try {
         const result = await this.request<{ message: CloudMessage }>(
           "/v1/im/rooms/" + link.room + "/" + row.operation,
           JSON.parse(row.payload),
           link,
         );
+        if (!live(row)) return;
         this.assertLink(link);
         if (result?.message?.roomId !== link.room || result.message.authorUserId !== this.lease.userId || result.message.clientId !== row.client)
           throw cloudImFailure(503);
@@ -546,6 +606,7 @@ export class CloudImClient {
         });
         this.notifyChanged();
       } catch (err) {
+        if (!live(row)) throw err;
         const status = cloudImStatus(err);
         if (status !== 400 && status !== 403 || !this.linked(link)) throw err;
         // Refused for good, in a discussion that is still open: its author sees why, and the rest goes on.

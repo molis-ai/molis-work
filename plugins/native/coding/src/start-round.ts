@@ -451,7 +451,7 @@ export async function nameUntitledSession(a: CodingActivation, execution: Coding
   if (!first) return;
   const words = roundTask(withRound(a.context, await actions.invoke(agent.readRun, [session, first]))).trim();
   if (!words) return;
-  const drafted = await codingDraft(a.context, { prompt: "coding.session-title", material: words,
+  const drafted = await codingDraft(a.context, { prompt: "coding.session-title", material: words, session_id: sessionId,
     ...(model ? { model_selection: model } : {}) }, beforeWrite);
   if (drafted.json_invalid) {
     // A title attempt belongs to the round that asked, including a retry in a later round.
@@ -487,8 +487,12 @@ export function codingMemoryLearning(activation: CodingActivation): void {
   activation.route.action(memoryLearningActions.run, async (input, call) => {
     const check = codingMemorySources(call.execution, activation.projectId, call.beforeWrite);
     check([{ event_id: "", version: "1", session_id: input.session_id }]);
-    return await call.api.invoke(memoryLearningActions.form, input, { assert_memory_sources_current: check,
+    const formed = await call.api.invoke(memoryLearningActions.form, input, { assert_memory_sources_current: check,
       beforeEffect: call.beforeWrite, assert_authority_current: call.beforeWrite.assert_current, signal: call.beforeWrite.signal });
+    // The answer is on show by now: what was kept from it is said under it.
+    const session = formed.outcome === "completed" && call.execution.sessions.byRuntimeSession(activation.projectId, input.session_id);
+    if (session) tellSessionChanged(activation.context, session.session_id);
+    return formed;
   });
 }
 

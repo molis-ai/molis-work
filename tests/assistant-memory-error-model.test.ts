@@ -166,7 +166,7 @@ test("Assistant memory tools keep Memory's forbidden and pending-limit kinds wit
     const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "写周报", scope: project.project_id, origin: null, project_ref: project.reference });
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui" as const, person: true };
     savePrefs(memory, person, "project", { learn_from_work: true });
-    await service.memory.memoryForRound(work, work.title);
+    await service.memory.memoryForRound(work);
     const tools = service.memory.memoryTools(work); assert.ok(tools?.propose);
     const propose = (text: string) => tools.propose!({ text, applies: "", why: "工作里的偏好" }, memoryToolControl());
     // Switched off while the round holds the tool: the switch is asked again at the call.

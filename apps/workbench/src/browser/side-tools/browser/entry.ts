@@ -33,7 +33,7 @@ async function givePageToAssistant(session: BrowserSession): Promise<void> {
         },
       }),
     );
-    session.chrome.say(
+    window.molisAnnounce?.(
       globalThis.t.text("workbench.side-panel-browser.handed-page-assistant-confirm-above-bar-put-input"),
     );
   } catch (error) {
@@ -118,7 +118,7 @@ async function handleBrowserClick(session: BrowserSession, event: MouseEvent): P
       }),
     );
     if (action === "handback")
-      chrome.say(globalThis.t.text("workbench.side-panel-browser.handed-back-assistant-looks-page-again-before-going"));
+      window.molisAnnounce?.(globalThis.t.text("workbench.side-panel-browser.handed-back-assistant-looks-page-again-before-going"));
     return;
   }
   if (action === "approve-once" || action === "reject" || action === "approve-site") {
@@ -174,7 +174,7 @@ async function uploadChosenFiles(session: BrowserSession): Promise<void> {
     )
       throw new Error(globalThis.t.text("workbench.side-panel-browser.files-were-not-given-page"));
     await session.post("upload", { chooser_id: choice.id, files: encoded });
-    session.chrome.say(
+    window.molisAnnounce?.(
       globalThis.t.text("workbench.side-panel-browser.gave-count-file-s-page", { count: files.length }),
     );
   } catch (error) {
@@ -190,6 +190,15 @@ function bindBrowserDom(
   onShown: (detail: SideShown<{ url?: string }>["detail"]) => void,
 ): void {
   const { root, chrome, sendRaw, focusPage, navigate } = session;
+  const more = root.querySelector<HTMLButtonElement>("[data-browser-more]");
+  more?.addEventListener("click", () => {
+    const expanded = more.closest("form")!.toggleAttribute("data-expanded");
+    more.setAttribute("aria-expanded", String(expanded));
+  });
+  root.querySelector("[data-browser-recent]")?.addEventListener("click", () => {
+    const url = chrome.lastVisit();
+    if (url) navigate(url);
+  });
   root.addEventListener("submit", (event) => {
     event.preventDefault();
     navigate(chrome.address.value);
@@ -225,7 +234,7 @@ function bindBrowserDom(
   });
 }
 
-function mountBrowser() {
+export function mountBrowser() {
   const root = document.querySelector<HTMLElement>("[data-browser]"),
     projectId = document.body.dataset.projectId;
   if (!root || !projectId) return;
@@ -273,10 +282,9 @@ function mountBrowser() {
     approval,
     visible,
     current,
-    say: chrome.say,
     fail,
   });
-  const { renderSites, toggle } = bindSites(sitesBox, current, chrome.say, fail);
+  const { renderSites, toggle } = bindSites(sitesBox, current, fail);
   let ws: ReturnType<typeof createBrowserSocket>;
   const { copied, lifted, invalidateCopy, focusPage } = bindPageInput({
     root,
@@ -329,5 +337,3 @@ function mountBrowser() {
     ws.syncVisible();
   });
 }
-
-mountBrowser();

@@ -19,6 +19,8 @@ export { assistantTextHtml } from "./scripts/client/assistant-island.js";
 export { type ConnectionProgressState, renderConnectionCard, renderConnectionProgress, SERVICE_CONNECTION_PART_STYLES } from "./service-connection-parts.js";
 export { sendCardHtml, type SendCardContent, type SendCardView } from "./send-card.js";
 export { grantCardHtml, type GrantCardContent, type GrantCardView } from "./grant-card.js";
+export { renderCatchingUp, renderHeldStep, renderRepositoryAsk } from "./checks-view.js";
+export { CHECKS_STYLES } from "./styles/checks.js";
 export { renderConnectorMark } from "./settings-connectors.js";
 export { renderConnectionLine } from "./settings-connection-lines.js";
 export { CONNECTION_PAGE_STYLES } from "./styles/connection-page.js";
@@ -28,7 +30,7 @@ export { CONNECTION_NEED_AREA_STYLES, LETTER_AREA_STYLES, PACKAGE_INSTALL_AREA_S
 export { LETTER_CARD_HEIGHTS, letterCardHtml, type LetterCardView } from "./letter-card.js";
 export { type LineEventState, type LineEventView, type LineOwnerView, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLaterGroup, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackAnswered, renderStackHeading, renderStackItem, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type TaskRowView } from "./work-line-parts.js";
 export { MATTERS_STYLES } from "./styles/matters.js";
-export { type AwaySceneView, type MatterLinkView, type PathNowView, type PathView, renderAwayFoot, renderAwayGroups, renderAwayScene, renderMatterDay, renderMatterKin, renderMatterList, renderMatterScene, renderMatterStart, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading, renderMatterThings, renderPath, renderPathRail, renderPathStrip, renderSceneChoice } from "./matters-parts.js";
+export { type AwaySceneView, type MatterLinkView, type PathNowView, type PathView, renderAwayFoot, renderAwayGroups, renderAwayScene, renderMatterCard, renderMatterCheck, renderMatterDay, renderMatterKin, renderMatterList, renderMatterScene, renderMatterStart, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading, renderMatterThings, renderPath, renderPathRail, renderPathStrip, renderSceneChoice } from "./matters-parts.js";
 export * as onboardingParts from "./onboarding-parts.js";
 export { ONBOARDING_PART_STYLES } from "./styles/arrival.js";
 export { renderChoices, renderNoticeBanner, renderNoticeList, renderNoticeRow } from "./notification-parts.js";

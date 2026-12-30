@@ -14,6 +14,8 @@ export interface RelationInput {
   readonly conversations: ReadonlyMap<string, RelationConversation>;
   /** Conversations queued behind another one. */
   readonly waits: readonly { readonly session: string; readonly after: string }[];
+  /** What a conversation stopped before changing, for the person to say which goes first. */
+  readonly wants?: readonly { readonly session: string; readonly subject: ActionSubject; readonly at: string; /** It has gone on to something else since: what it did before says more of it. */ readonly past?: boolean }[];
   /** An object that says nothing about its matters, such as a conversation itself. */
   readonly ignored: (subject: ActionSubject) => boolean;
 }
@@ -23,9 +25,20 @@ export type BareEvidence = Omit<RelationEvidence, "by"> & { readonly by?: Action
 export interface BareRelation {
   readonly kind: RelationKind; readonly code: RelationReasonCode; readonly a: string; readonly b: string;
   readonly subject?: ActionSubject; readonly evidence: readonly BareEvidence[];
+  /** The person had this thing go into that matter as well, where it was not before. */
+  readonly joined?: { readonly item_id: string; readonly subject: ActionSubject };
+  /** The other projects it is about, where it is of the personal space: told to the person alone, and gone with them. */
+  readonly projects?: readonly string[];
 }
+/** What goes together by habit. Never kept. `now`: the first thing was changed then, and this time the second one was not. */
+export interface BareHabit { readonly days: number; readonly things: readonly [BareHabitThing, BareHabitThing]; readonly now?: string }
+/**
+ * `times`: null where it was not, that time. `surface` and `version`: where the records say it was opened, and the version they saw last; what its owner
+ * says now is held against them before anything is told.
+ */
+export interface BareHabitThing { readonly item_id: string; readonly subject: ActionSubject; readonly surface?: string; readonly version?: string; readonly times: readonly (string | null)[] }
 /** `rests_on` is what it stands on: with the same, it is the same relation. `at`: when it came to be. */
-export interface FoundRelation extends BareRelation { readonly rests_on: readonly string[]; readonly at: string }
+export interface FoundRelation extends BareRelation { readonly rests_on: readonly string[]; readonly at: string; readonly habit?: BareHabit }
 
 const keyOf = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
 export const pairOf = (one: { readonly a: string; readonly b: string }): string => JSON.stringify([one.a, one.b].sort());
@@ -47,8 +60,10 @@ export function relationsAmong(input: RelationInput): FoundRelation[] {
     const a = matterOf(after), b = matterOf(session);
     return a === undefined || b === undefined || a === b ? [] : [{ kind: "order", code: "waits", a, b, evidence: [{ who: "conversation", item_id: b, did: "waits" }], rests_on: [after, session], at: "" }];
   });
+  const bySession = new Map<string, ObjectTouch[]>();
+  for (const touch of input.touches) if (touch.session !== undefined) { const its = bySession.get(touch.session); if (its) its.push(touch); else bySession.set(touch.session, [touch]); }
   const latestFirst = (found: FoundRelation[]) => found.sort((one, other) => one.at < other.at ? 1 : one.at > other.at ? -1 : 0);
-  return [...waits, ...latestFirst(things.flatMap(thing => bothChange(input, thing, matterOf))), ...latestFirst(things.flatMap(thing => basisChanged(input, thing, matterOf))),
+  return [...waits, ...latestFirst(things.flatMap(thing => bothChange(input, thing, matterOf, bySession))), ...latestFirst(things.flatMap(thing => basisChanged(input, thing, matterOf, bySession))),
     ...latestFirst(things.flatMap(thing => bothUse(input, thing, matterOf)))];
 }
 
@@ -60,27 +75,39 @@ function thingsOf({ matters, touches, ignored }: RelationInput): Thing[] {
   return [...things].map(([key, found]) => ({ key, ...found }));
 }
 
+const lastOf = <T>(all: readonly T[], is: (one: T) => boolean): T | undefined => { for (let at = all.length - 1; at >= 0; at -= 1) if (is(all[at]!)) return all[at]; return undefined; };
 type MatterOf = (session: string | undefined) => string | undefined;
+/** What each conversation did, oldest first. */
+type BySession = ReadonlyMap<string, readonly ObjectTouch[]>;
 /** The matter a change belongs to: its conversation's, or for the person's own the only one the thing is in. In several, it is not known whose. */
 const changedFor = (touch: ObjectTouch, thing: Thing, matterOf: MatterOf) => touch.session === undefined ? thing.holders.length === 1 ? thing.holders[0] : undefined : matterOf(touch.session);
-const said = ({ conversations }: Pick<RelationInput, "conversations">, { session, did, at }: Use, item_id: string): BareEvidence => {
+const said = ({ conversations }: Pick<RelationInput, "conversations">, { session, did, at }: Pick<Use, "session" | "at"> & { readonly did: Use["did"] | "wants" }, item_id: string): BareEvidence => {
   const by = session === undefined ? undefined : conversations.get(session)?.conversation;
   return { who: session === undefined ? "person" : "conversation", item_id, did, at, ...(by ? { by } : {}) };
 };
 
-/** Two conversations with something under way changed it, each for its own matter; or one did, and the person changed it for another matter since it had begun on something. */
-function bothChange(input: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
-  const { conversations, touches } = input;
-  const last = new Map<string, { item: string; touch: Use }>();
+/**
+ * Two conversations with something under way changed it, each for its own matter; or one did, and the person changed it for another matter since it had
+ * begun on something, or another one stopped before it would have.
+ */
+function bothChange(input: RelationInput, thing: Thing, matterOf: MatterOf, bySession: BySession): FoundRelation[] {
+  const { conversations } = input;
+  /** `changed`: it did, whether or not it wants to again. */
+  const last = new Map<string, { item: string; changed: boolean; touch: Pick<Use, "session" | "at"> & { did: Use["did"] | "wants" } }>();
   for (const touch of thing.touches) {
     const item = touch.did === "changed" ? changedFor(touch, thing, matterOf) : undefined;
-    if (item !== undefined && (touch.session === undefined || conversations.get(touch.session)!.unfinished)) last.set(touch.session ?? "", { item, touch });
+    if (item !== undefined && (touch.session === undefined || conversations.get(touch.session)!.unfinished)) last.set(touch.session ?? "", { item, changed: true, touch });
+  }
+  for (const { session, subject, at, past } of input.wants ?? []) {
+    const before = last.get(session), item = keyOf(subject) === thing.key && (!before || !past && before.touch.at < at) ? matterOf(session) : undefined;
+    if (item !== undefined) last.set(session, { item, changed: before?.changed ?? false, touch: { session, at, did: "wants" } });
   }
   const actors = [...last].sort(([one], [other]) => one < other ? -1 : 1), found: FoundRelation[] = [];
   for (const [at, [first, one]] of actors.entries()) for (const [second, other] of actors.slice(at + 1)) {
-    if (one.item === other.item) continue;
-    // The person sorts first (""): what they changed before the conversation first had or made anything is what it began from.
-    if (first === "" && one.touch.at < touches.find(touch => touch.session === second && touch.did !== "other")!.at) continue;
+    if (one.item === other.item || !one.changed && !other.changed) continue;
+    // The person sorts first (""): what they changed before the conversation first had or made anything is what it began from, or will.
+    const begins = first === "" ? bySession.get(second)?.find(touch => touch.did !== "other")?.at : "";
+    if (begins === undefined || one.touch.at < begins) continue;
     const [a, b] = one.item < other.item ? [one, other] : [other, one];
     found.push({ kind: "contention", code: "both_change", a: a.item, b: b.item, subject: thing.subject, evidence: [a, b].map(({ item, touch }) => said(input, touch, item)).sort(byTime),
       rests_on: [thing.key, first, second], at: one.touch.at > other.touch.at ? one.touch.at : other.touch.at });
@@ -92,15 +119,14 @@ function bothChange(input: RelationInput, thing: Thing, matterOf: MatterOf): Fou
  * A conversation was given it, made something, and nothing was done since for that matter; then it was changed for another matter. Whether the conversation has
  * looked at it again by itself is not on record, so once it goes on at all after the change it is taken to have seen it.
  */
-function basisChanged(input: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
-  const { touches } = input;
+function basisChanged(input: RelationInput, thing: Thing, matterOf: MatterOf, bySession: BySession): FoundRelation[] {
   const given = new Map<string, Use>();
   for (const touch of thing.touches) if (touch.did === "used" && touch.session !== undefined) given.set(touch.session, touch);
   return [...given].flatMap(([session, basis]): FoundRelation[] => {
-    const b = matterOf(session), change = thing.touches.filter(touch => touch.did === "changed" && touch.session !== session && touch.at > basis.at).at(-1);
+    const b = matterOf(session), change = lastOf(thing.touches, touch => touch.did === "changed" && touch.session !== session && touch.at > basis.at);
     const a = change && changedFor(change, thing, matterOf);
     if (b === undefined || !change || a === undefined || a === b || change.version !== undefined && change.version === basis.version) return [];
-    const own = touches.filter(touch => touch.session === session && touch.at >= basis.at), made = own.some(touch => touch.did === "changed" && keyOf(touch.subject) !== thing.key);
+    const own = bySession.get(session)!.filter(touch => touch.at >= basis.at), made = own.some(touch => touch.did === "changed" && keyOf(touch.subject) !== thing.key);
     // Another conversation of the same matter that had it since has seen it too.
     if (!made || own.some(touch => touch.at > change.at) || thing.touches.some(touch => touch.at > change.at && matterOf(touch.session) === b)) return [];
     return [{ kind: "affected", code: "basis_changed", a, b, subject: thing.subject, evidence: [said(input, basis, b), said(input, change, a)], rests_on: [thing.key, session, change.version ?? change.at], at: change.at }];

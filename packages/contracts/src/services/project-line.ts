@@ -14,8 +14,9 @@ export type ProjectLineWay = { code: "waiting"; reason: WorkPathReason } | WorkP
 /**
  * `subjects`: the thing itself, then the object its matter is: what the title is taken from, so that what the person keeps from the AI is found by them.
  * `matter`: the one it is in, where that has another name. `other`: the matter it follows, or that waits for it, by an order the person gave.
+ * `item_id`: the matter it is of, so that what is known of that one is shown here.
  */
-interface ProjectLineStep { title: string; subjects: ActionSubject[]; open: ProjectLineOpen; matter?: string; other?: string }
+interface ProjectLineStep { title: string; subjects: ActionSubject[]; open: ProjectLineOpen; item_id?: string; matter?: string; other?: string }
 /** `then`: what it is for the person once its time has come, so that a line kept days ago still says what is due. */
 export interface ProjectLineRow extends ProjectLineStep { way: ProjectLineWay; then?: WorkPathAhead["then"] }
 export interface ProjectLine {
@@ -68,7 +69,7 @@ export interface ElsewhereReadRequest { all?: boolean; fresh?: boolean }
 /** `everything`: every project is joined, those to come as well, so none can be left out by itself. `others`: how many are not joined; only the person is told. */
 export interface ElsewhereReadResult { everything: boolean; projects: ElsewhereProject[]; others?: number }
 
-const text = { type: "string" } as const, step = { title: text, subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA }, matter: text, other: text, open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: text, id: { anyOf: [{ type: "null" }, text] }, title: text }, required: ["surface", "id", "title"] }] } } as const;
+const text = { type: "string" } as const, step = { title: text, subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA }, item_id: text, matter: text, other: text, open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: text, id: { anyOf: [{ type: "null" }, text] }, title: text }, required: ["surface", "id", "title"] }] } } as const;
 const LINE_SCHEMA = { type: "object", properties: { read_at: text, waiting: { type: "integer" }, yours: { type: "integer" }, partial: { const: true }, about: text,
   past: { anyOf: [{ type: "null" }, { type: "object", properties: { title: text, at: text }, required: ["title", "at"] }] },
   now: { anyOf: [{ type: "null" }, { type: "object", properties: { ...step, said: text, source: { type: "object", properties: { icon: text, title: text }, required: ["icon", "title"] }, reason: { type: "object", properties: { code: text }, required: ["code"] } }, required: ["title", "reason", "open"] }] },

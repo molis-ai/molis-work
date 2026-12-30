@@ -51,19 +51,19 @@ test("the project list stands in the workbench's frame: its strip, its stage, an
   assert.match(html, /<section class="credits-line" id="chooser-line" aria-label="事项">/);
 });
 
-test("the space last opened comes first, the personal space right after it, then projects by when they were last opened, then the rest in catalogue order", () => {
+test("the workbench stays pinned above recently opened projects and the rest of the catalogue", () => {
   const opened = { "local-2": hoursAgo(2), "local-1": hoursAgo(30) };
-  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival({ opened, last_project_id: "local-2" }))), ["local-2", "personal", "local-1", "demo-1"]);
-  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival({ opened, last_project_id: "local-1" }))), ["local-1", "personal", "local-2", "demo-1"], "what was opened last leads, whatever the clock says");
+  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival({ opened, last_project_id: "local-2" }))), ["personal", "local-2", "local-1", "demo-1"]);
+  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival({ opened, last_project_id: "local-1" }))), ["personal", "local-1", "local-2", "demo-1"], "what was opened last leads, whatever the clock says");
   assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival({ opened: { ...opened, personal: hoursAgo(1) }, last_project_id: "personal" }))), ["personal", "local-2", "local-1", "demo-1"]);
-  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival())), ["local-1", "personal", "demo-1", "local-2"]);
+  assert.deepEqual(rowIds(renderMolisWorkProjectIndex(projects, "", arrival())), ["personal", "local-1", "demo-1", "local-2"]);
 });
 
-test("the first name is the one shown, a link like every other, and the one the input speaks to", () => {
+test("the last opened project stays selected, a link like every other, and the one the input speaks to", () => {
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2), "local-1": hoursAgo(30) }, last_project_id: "local-1" }));
   assert.match(html, /data-selected="local-1"/);
   assert.match(rowOf(html, "local-1"), /href="\/projects\/local-1\/"[^>]*--d:0[^>]*tabindex="0"[^>]*aria-current="true"/);
-  assert.match(rowOf(html, "local-2"), /href="\/projects\/local-2\/"[^>]*--d:2[^>]*tabindex="-1"/, "one tab stop in the list, and it stands back by how far it is");
+  assert.match(rowOf(html, "local-2"), /href="\/projects\/local-2\/"[^>]*--d:1[^>]*tabindex="-1"/, "one tab stop in the list, and it stands back by how far it is");
   assert.equal(rows(html).filter(row => row.includes('aria-current="true"')).length, 1);
   // A last project that no longer exists falls back to the newest one, never to a dead link.
   const gone = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2) }, last_project_id: "deleted" }));
@@ -71,12 +71,34 @@ test("the first name is the one shown, a link like every other, and the one the 
   assert.doesNotMatch(gone, /\/projects\/deleted/);
 });
 
+test("the pinned workbench uses the project clock and previews only its work in every space", () => {
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => {
+    const text = pageText(locale);
+    const preview = (html: string) => visibleText("<section " + html.split('id="chooser-line"')[1]!.split("</section>")[0]!).trim();
+    for (const space_kind of ["team", "local", "personal"] as const) {
+      const first = renderMolisWorkProjectIndex([], "", arrival({ space_kind }));
+      const when = (html: string, id: string) => visibleText(html.split('id="row-' + id + '"')[1]!.split('class="credit-when">')[1]!.split("</span>")[0]!).trim();
+      assert.equal(when(first, "personal"), text("workbench.chooser.not-opened-yet"));
+      assert.equal(preview(first), text("workbench.project-line.begin-personal"));
+      const opened = { personal: hoursAgo(1), "local-1": hoursAgo(1) };
+      const workbench = renderMolisWorkProjectIndex(projects, "", arrival({ space_kind, last_project_id: "personal", opened }));
+      assert.equal(rowIds(workbench)[0], "personal");
+      assert.ok(rowOf(workbench, "personal").includes(opened.personal));
+      assert.equal(when(workbench, "personal"), when(workbench, "local-1"));
+      assert.equal(preview(workbench), text("workbench.project-line.begin-personal"));
+      const selected = renderMolisWorkProjectIndex(projects, "", arrival({ space_kind, last_project_id: "local-1", opened }));
+      assert.equal(rowIds(selected)[0], "personal");
+      assert.notEqual(preview(selected), preview(workbench));
+    }
+  });
+});
+
 test("each name says how long ago it was opened", () => {
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2) } }));
   assert.match(rowOf(html, "local-2"), /data-opened-at="/);
   assert.match(html, /2 小时前/);
   assert.match(html, /还未打开过/);
-  assert.match(html, /仅自己可见/, "the personal space, before it was ever opened");
+  assert.ok(!rowOf(html, "personal").includes("data-opened-at"));
 });
 
 test("every name brings its line with it: what was kept, what is being read, and what to do where nothing was", () => {
@@ -97,18 +119,18 @@ test("every name brings its line with it: what was kept, what is being read, and
   assert.match(never.split('<template data-line-of="personal">')[1]!, /^<p class="credits-say"><span>存放不属于任何项目的资料/);
 });
 
-test("a Home with no project has making one as its first name, and the personal space after it", () => {
+test("a Home with no project still opens the workbench and offers project creation", () => {
   const html = renderMolisWorkProjectIndex([], "", arrival());
-  assert.deepEqual(rowIds(html), ["new", "personal"]);
+  assert.deepEqual(rowIds(html), ["personal", "new"]);
   assert.match(html, /data-selected="personal"[^>]*data-projects="0"/, "what is written here goes to the personal space");
   assert.match(rowOf(html, "new"), /href="\/onboarding\?mode=new-project"/);
-  assert.match(html, /id="chooser-line"[^>]*><p class="credits-say"><span>为每项工作创建一个项目/);
+  assert.match(html, /id="chooser-line"[^>]*><p class="credits-say"><span>存放不属于任何项目的资料/);
   assert.doesNotMatch(/<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], /data-act="new"/, "it is not offered twice");
 });
 
 test("a project list that could not be read says so in the line, with the way to read it again, and the personal space still opens", () => {
   const html = renderMolisWorkProjectIndex([], "", arrival({ load_error: true }));
-  assert.match(html, /<p class="credits-say" role="alert"><span>未能读取项目列表，个人空间仍可正常使用。<\/span>[\s\S]*?data-act="reload-list"/);
+  assert.match(html, /<p class="credits-say" role="alert"><span>未能读取项目列表，我的工作台仍可正常使用。<\/span>[\s\S]*?data-act="reload-list"/);
   // It must not claim there are no projects: that is not known. The page is told, so the line stays.
   assert.deepEqual(rowIds(html), ["personal"]);
   assert.match(/<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], /data-act="new"/);
@@ -146,7 +168,7 @@ test("in English the page says nothing in Chinese except what a person named", (
   const text = visibleText(html).replace(/工作台|Molis Work 示例项目|另一份项目/g, "");
   assert.deepEqual(text.match(/\p{Script=Han}+/gu), null);
   assert.match(text, /New project/);
-  assert.match(text, /Personal Space/);
+  assert.match(text, /My Workbench/);
 });
 
 test("the page never scrolls: the names scroll in their own place, beside a line that stays put", () => {

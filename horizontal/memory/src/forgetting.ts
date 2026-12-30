@@ -39,9 +39,11 @@ export function learnedInSession(caller: Pick<MemoryCaller, "memory_session">, m
 export interface MemoryPromotionApi {
   readonly capability: AgentMemoryPromotion;
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean;
+  /** What the memories the person forgot rest on, by the events' ids. */
+  forgottenSources(actor: string): string[];
   linked(actor: string, memory: string): readonly AgentMemorySourceRef[];
   link(actor: string, memory: string, refs: readonly AgentMemorySourceRef[]): void;
-  recordPromoted(caller: Pick<AgentMemoryCaller, "actor_id">, input: {
+  recordPromoted(caller: Pick<AgentMemoryCaller, "actor_id"> & { session_id?: string }, input: {
     operation_id: string; candidate_id: string;
     entry: Omit<AgentMemoryEntry, "scope" | "owner">; before_version?: number; policy: { policy: string; version: number }; at: string;
   }): MemoryChangeRecord;
@@ -58,10 +60,13 @@ export function createMemoryPromotion(ports: {
   cardEverywhere(actor: string, cardId: string): boolean;
 }): MemoryPromotionApi {
   /** A message whose memory the person forgot forms nothing again, wherever that memory was used: the decision itself says so, for good. */
-  const sourceAllowed = (actor: string, refs: readonly AgentMemorySourceRef[]) => {
+  const forgottenSources = (actor: string) => {
     const { decisions, leaving } = ports.ledger.forgetting.read();
-    return !decisions.some(one => one.actor_id === actor && refs.some(ref => one.source_event_ids.includes(ref.event_id)))
-      && !leaving.some(id => ports.ledger.sources(actor, id).some(source => refs.some(ref => ref.event_id === source.event_id)));
+    return [...decisions.flatMap(one => one.actor_id === actor ? one.source_event_ids : []), ...leaving.flatMap(id => ports.ledger.sources(actor, id).map(source => source.event_id))];
+  };
+  const sourceAllowed = (actor: string, refs: readonly AgentMemorySourceRef[]) => {
+    const forgotten = forgottenSources(actor);
+    return !refs.some(ref => forgotten.includes(ref.event_id));
   };
   const link = (actor: string, memory: string, refs: readonly AgentMemorySourceRef[]) => {
     if (ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === memory)))
@@ -89,7 +94,7 @@ export function createMemoryPromotion(ports: {
   };
   return {
     capability: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide },
-    sourceAllowed,
+    sourceAllowed, forgottenSources,
     linked: ports.ledger.sources,
     link,
     recordPromoted: (caller, input) => {
@@ -107,7 +112,7 @@ export function createMemoryPromotion(ports: {
       ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: before !== undefined ? "replaced" : "created", by: "policy", at: input.at });
       const trigger_evidence = facts.evidence.length ? facts.evidence
         : sources.map(source => ({ kind: "said" as const, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: input.at }));
-      const change: MemoryChangeRecord = { change_id, operation_id: input.operation_id, applied_version: entry.version, actor_id: caller.actor_id,
+      const change: MemoryChangeRecord = { change_id, operation_id: input.operation_id, applied_version: entry.version, actor_id: caller.actor_id, ...(caller.session_id ? { session_id: caller.session_id } : {}),
         spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
         kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
         policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
@@ -115,6 +120,7 @@ export function createMemoryPromotion(ports: {
         undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" },
         content: facts.evidence.length ? { evidence: true } : {} };
       ports.ledger.saveChange(change);
+      ports.ledger.savePrefsNote(caller.actor_id, "memory-expiry", entry.memory_id, { expires_at: facts.expires_at });
       return change;
     },
   };

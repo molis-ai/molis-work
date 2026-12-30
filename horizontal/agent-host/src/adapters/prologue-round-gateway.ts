@@ -1,14 +1,15 @@
 import type { SessionIndex } from "./prologue-session-index.js";
-import type { CapabilityWords, StepSubjects, ToolFailureRecords } from "./prologue-stream-helpers.js";
+import type { CapabilityWords, StepLooks, StepSubjects, ToolFailureRecords } from "./prologue-stream-helpers.js";
 import { feedbackFor } from "../gateway-prompts.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
-import { ActionError, actionInputSubject, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionDotPathValue, actionInputSubject, exactBoundActionView, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentMemoryRecallFact } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentActionClient, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
-import { childAnswerTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
+import { childAnswerTool, memoryLookupTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery, offeredKey } from "./prologue-action-invocation.js";
 import { noteRefusalCode } from "./internal-ids.js";
 import { sourceLinksOf } from "./prologue-source-links.js";
@@ -22,6 +23,9 @@ import type { RoundMcp } from "./prologue-mcp-dispatch.js";
 import { actionWorkVerdict, callIsHeld, handedTo, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { PrologueStartInput } from "./prologue.js";
 
+/** L5: how much of a search is kept with its step: enough of the words for a line, and the first of what it found. */
+const LOOKED_WORDS = 200, LOOKED_IDS = 20;
+
 /**
  * The round's actions: the capability gateway's tools, or one tool per frozen action. A call to a capability
  * that is gone is refused before review.
@@ -29,7 +33,7 @@ import type { PrologueStartInput } from "./prologue.js";
  */
 export function roundGateway(
   deps: Pick<RunDeps, "state" | "runtime" | "options" | "index" | "network" | "heldByGroup">,
-  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild" | "childSlot" | "subagents"> & Partial<Pick<PrologueStartInput, "provenance">>,
+  input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild" | "memory_lookup" | "childSlot" | "subagents"> & Partial<Pick<PrologueStartInput, "provenance">>,
   bare: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
@@ -85,6 +89,15 @@ export function roundGateway(
   // What people call each capability the round used, by its identity, and the object each call was asked to act on: read with its steps, kept once with the attempt.
   const capability_words: CapabilityWords = Object.create(null);
   const step_subjects: StepSubjects = Object.create(null);
+  // What each search looked for, and where its answer keeps what it found.
+  const step_looks: StepLooks = Object.create(null), searching = new Map<string, { words?: string; list: string; id: string }>();
+  const found = async (callId: string | undefined, value: unknown) => {
+    const asked = callId === undefined ? undefined : searching.get(callId), run = callId ? callOrigins.get(callId)?.run : undefined, list = asked && actionDotPathValue(value, asked.list);
+    if (!asked || !run || !Array.isArray(list) || Object.hasOwn(step_looks, callId!)) return;
+    const ids = list.flatMap(one => { const id = actionDotPathValue(one, asked.id); return typeof id === "string" ? [id] : []; }).slice(0, LOOKED_IDS);
+    const looked = step_looks[callId!] = { ...(asked.words ? { words: asked.words } : {}), count: list.length, ids };
+    await keepOnAttempt(run, attempt => { (attempt.step_looks ??= {})[callId!] = looked; });
+  };
   const memories_answered: NonNullable<AgentMemoryRecallFact["answered"]> = [];
   const answered = async (memories: readonly (typeof memories_answered)[number][], callId: string | undefined) => {
     const run = callId ? callOrigins.get(callId)?.run : undefined, added = memories.filter(({ memory_id }) => !memories_answered.some(one => one.memory_id === memory_id));
@@ -95,6 +108,8 @@ export function roundGateway(
   const note = async (view: ActionView, callId: string | undefined, args: unknown) => {
     const key = offeredKey(view), run = callId ? callOrigins.get(callId)?.run : undefined;
     if (!run) return;
+    const { result_items: items } = view.action, sought = items?.words && actionDotPathValue(args, items.words);
+    if (items?.words && typeof items.id === "string") searching.set(callId!, { list: items.list, id: items.id, ...(typeof sought === "string" && sought.trim() ? { words: cutHead(sought.trim(), LOOKED_WORDS) } : {}) });
     const subject = actionInputSubject(view.action, args);
     if (subject && !Object.hasOwn(step_subjects, callId!)) {
       step_subjects[callId!] = subject;
@@ -121,7 +136,9 @@ export function roundGateway(
   const networked = <Client extends AgentActionClient>(client: Client): Client => ({ ...client, invoke: async (...[reference, value, signal, memory, review, holdRead, step]: Parameters<AgentActionClient["invoke"]>) => {
     if (!deps.network.open(input.session_id) && await actionReaches(client, await exactBoundActionView(client, reference))) deps.network.assertOpen(input.session_id);
     const run_id = step && (parentRun ?? callOrigins.get(step.call_id)?.run);
-    return client.invoke(reference, value, signal, memory, review, holdRead, step && run_id ? { ...step, run_id } : step);
+    const answer = await client.invoke(reference, value, signal, memory, review, holdRead, step && run_id ? { ...step, run_id } : step);
+    await found(step?.call_id, answer);
+    return answer;
   } });
   const client = input.action_gateway && networked(input.action_gateway.client);
   const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
@@ -146,7 +163,7 @@ export function roundGateway(
   }, feedback, input, told);
   const gatewayTools = bare || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
   const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, bare, networkOpen: () => deps.network.open(input.session_id) };
-  const hasExtensionTools = !bare && extensions.some(extension => extension.contributesTools(extensionContext));
+  const hasExtensionTools = !bare && (!!input.memory_lookup || extensions.some(extension => extension.contributesTools(extensionContext)));
   // Fixed tools can retry only this round's own queries. No directory or other changes are offered.
   const execution = input.provenance?.frozen.execution;
   const queries = input.actions?.tools.filter(accountPostQuery);
@@ -238,6 +255,7 @@ export function roundGateway(
     const additions = [...preparedExtensions.tools];
     if (!bare && input.informChild) additions.push(childAnswerTool(input.informChild, input.session_id,
       runtime.tools.limits.maxTimeoutMs, feedback, actionController.signal, reviews, refusedInTool));
+    if (!bare && input.memory_lookup) additions.push(memoryLookupTool(input.memory_lookup, runtime.tools.limits.maxTimeoutMs, feedback, actionController.signal, reviews, refusedInTool, answered));
     if (augmentedTools && additions.length > 0) {
       let tools = augmentedTools.tools;
       let executors = augmentedTools.executors;
@@ -252,7 +270,7 @@ export function roundGateway(
       augmentedTools = { ...augmentedTools, tools, executors, names };
     }
     return {
-      actionController, results, capability_words, step_subjects, memories_answered,
+      actionController, results, capability_words, step_subjects, step_looks, memories_answered,
       actionTools: augmentedTools,
       reviews,
       parameterBranches: gatewayTools?.parameterBranches,

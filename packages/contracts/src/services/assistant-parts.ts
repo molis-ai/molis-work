@@ -44,6 +44,8 @@ export interface AssistantActivity {
   capability_id?: string;
   /** For a read or change: the object it was asked to act on, declined or failed ones too. Two calls of one capability on one object are the same thing done again; without it nothing says they are. */
   subject?: { kind: string; id: string };
+  /** What a search looked for, how much it found and the first of it by id. */
+  looked?: import("./agent-host-run-view.js").AgentStepLooked;
   /** For a read or change that a plugin's capability completed: where it went from and to, so the page in front can show it (spatial transfer, T-23, T-24). Display only. */
   transfer_hint?: import("../platform/ui-transfer.js").UiTransferHint;
   /** Still at its owner when the round stopped waiting, or of unknown outcome: what the owner answered since (`pending`: nothing yet), or the person said. It stays with the step, whatever rounds follow. */

@@ -46,6 +46,34 @@ export function installList(page: IssuesPage): void {
     return row(item.id, excerpt(item), wait === "organizing" ? t.text("issues.list.organizing") : issueNoteText(item.note, item.missingShots), wait);
   };
 
+  const recent = el.root.querySelector<HTMLElement>(".issues-recent");
+  const filter = recent?.querySelector<HTMLInputElement>("[data-issue-filter]");
+  const find = recent?.querySelector<HTMLButtonElement>("[data-issue-find]");
+  const matchRows = () => {
+    if (!filter || !recent) return;
+    recent.hidden = !state.pending.length && !state.rows.length;
+    const query = filter.value.trim().toLocaleLowerCase();
+    let matched = false;
+    for (const button of el.list.querySelectorAll<HTMLButtonElement>(".issues-row")) {
+      const show = !query || (button.textContent ?? "").toLocaleLowerCase().includes(query);
+      button.parentElement!.hidden = !show;
+      if (show) matched = true;
+    }
+    recent.querySelector<HTMLElement>("[role=status]")!.hidden = matched || !query;
+  };
+  const toggleFilter = () => {
+    if (!filter || !find) return;
+    filter.hidden = !filter.hidden;
+    find.setAttribute("aria-expanded", String(!filter.hidden));
+    if (filter.hidden) { filter.value = ""; matchRows(); find.focus(); }
+    else filter.focus();
+  };
+  find?.addEventListener("click", toggleFilter, { signal: scope.signal });
+  filter?.addEventListener("input", matchRows, { signal: scope.signal });
+  filter?.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); toggleFilter(); }
+  }, { signal: scope.signal });
+
   page.listSettled = afterPress(target => el.list.contains(target) || page.$("more").contains(target), scope.signal);
   const drawRows = () => {
     const focused = el.list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.issueId : undefined;
@@ -64,6 +92,8 @@ export function installList(page: IssuesPage): void {
       });
       el.list.children[index]?.append(detail);
     });
+    if (state.fresh && filter) filter.value = "";
+    matchRows();
     page.$("more").hidden = !state.next;
     const count = el.list.closest("[data-issue-root]")?.querySelector<HTMLElement>("[data-issue-count]");
     // How many there are is known once the last of them is read.

@@ -22,11 +22,15 @@ interface PluginSettingsNavItem {
   /** Whether this settings view requests the Host's Agent Runtime list. */
   readonly settings_runtimes: boolean;
   readonly settings_mcp_connections: boolean;
+  readonly settings_checks: boolean;
   /** The extra address parameters this page reads (BL-543), as the space-joined lists the settings row renders. */
   readonly address: { readonly query: string; readonly hash: string };
   /** Where the Manifest places the view among settings pages; host pages hold 10–90 (settings-sections.ts). */
   readonly order?: number;
 }
+
+/** The folder whose checks a settings address opens on. */
+export const CHECKS_FOLDER_PARAM = "checks_folder";
 
 export interface ManifestSettingsViewDescriptor {
   readonly section_id: string;
@@ -38,6 +42,7 @@ export interface ManifestSettingsViewDescriptor {
   readonly order?: number;
   readonly settings_runtimes: boolean;
   readonly settings_mcp_connections: boolean;
+  readonly settings_checks: boolean;
   readonly settings_data_action?: ActionDefinition;
   readonly address: { readonly query: string; readonly hash: string };
 }
@@ -70,7 +75,8 @@ export function manifestSettingsViews(
       ? manifest.actions?.find(item => item.capability_id === declaredAction)
       : undefined;
     const address = {
-      query: (view.settings_address?.query ?? []).join(" "),
+      // The platform's own part of the page (`settings_checks`) reads which folder to begin with.
+      query: [...(view.settings_checks ? [CHECKS_FOLDER_PARAM] : []), ...view.settings_address?.query ?? []].join(" "),
       hash: (view.settings_address?.hash ?? []).join(" "),
     };
     return [{
@@ -83,6 +89,7 @@ export function manifestSettingsViews(
       ...(Number.isFinite(view.order) ? { order: view.order } : {}),
       settings_runtimes: view.settings_runtimes === true,
       settings_mcp_connections: view.settings_mcp_connections === true,
+      settings_checks: view.settings_checks === true,
       ...(settings_data_action ? { settings_data_action } : {}),
       address,
     }];
@@ -118,6 +125,7 @@ export function pluginSettingsNavItemsFrom(
         label: item.label,
         icon: view?.icon ?? "settings",
         settings_mcp_connections: view?.settings_mcp_connections ?? false,
+        settings_checks: view?.settings_checks ?? false,
         settings_runtimes: view?.settings_runtimes ?? false,
         address: view?.address ?? { query: "", hash: "" },
       };

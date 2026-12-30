@@ -109,8 +109,9 @@ export const objectTabs = (doc: Document) => [
 ];
 
 export function fileOpener(itemTabs: readonly string[], tabs: () => Shell["tabWorkspace"]) {
-  return (plugin: string, id: string, title: string) =>
-    itemTabs.includes(plugin) ? tabs()?.openItem(plugin, id, title) : tabs()?.openPluginRecord(plugin, id);
+  return (plugin: string, id: string, title: string, page?: number) =>
+    itemTabs.includes(plugin) ? tabs()?.openItem(plugin, id, title)
+      : page ? tabs()?.openPluginRecord(plugin, id, page) : tabs()?.openPluginRecord(plugin, id);
 }
 
 function mountWorkLineAndSearch(
@@ -170,8 +171,8 @@ function mountWorkLineAndSearch(
   const openFileRecord = fileOpener(itemTabs, () => tw);
   mountFiles({
     readText, route, kit: materialsKit,
-    openRecord(plugin, id, title) {
-      openFileRecord(plugin, id, title);
+    openRecord(plugin, id, title, page) {
+      openFileRecord(plugin, id, title, page);
       const at = front();
       if (at?.surface !== plugin || (itemTabs.includes(plugin) && at.id !== id)) return false;
       if (document.body.hasAttribute("data-assistant-max")) ai()?.dialog(false);
@@ -199,6 +200,7 @@ function mountWorkLineAndSearch(
     openPluginRecord: (plugin, id) => tw?.openPluginRecord(plugin, id),
     openPlugin: (plugin, view) => tw?.openPlugin(plugin, view),
     askAssistant: (words) => ai()?.ask(words),
+    lookInPast: (words) => tw?.openPlugin("memory", "past", undefined, undefined, { search: words }),
     showToast,
     setMobileView: (...args) => editing.setMobileView(...args),
     noteSearchActivity: (...args) => documents.noteSearchActivity(...args),
@@ -241,8 +243,8 @@ function mountHomeAndDeferred(
     globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
   refs.projectHome = globalThis.molisWorkHomeView?.mountHome({
     shown: () => refs.pageLifetime!.visible,
-    read: (suffix, body, signal) =>
-      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+    read: (suffix, body, signal, readOnly) =>
+      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
     navigationFrom: (source) => tw?.homeNavigationFrom(source) ?? (() => false),
     market: () => tw?.setExclusive("market"),
     picker: () => setTimeout(() => barMenus.open("plugins")),
@@ -446,7 +448,7 @@ function mountAssistantAndSurfaces(
     goHome: (block) => { refs.navigation?.openSurfaceEntry("home"); refs.projectHome?.show(block); },
     lineAttention: () => workLine?.conversation({}),
     openBeside: (plugin, id, title) => tw?.openBeside(plugin, id, title),
-    openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
+    openItem: (plugin, id, title, opened) => tw?.openItem(plugin, id, title, undefined, opened),
     pluginTitle: (plugin) => tw?.pluginTitle(plugin)!,
     project: { id: project.project_id, title: project.display_name },
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),

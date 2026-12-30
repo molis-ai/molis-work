@@ -5,7 +5,7 @@ import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
@@ -103,7 +103,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   const reject = { getAttribute: (name: string) => name === "data-browser-action" ? "reject" : null };
   const document = Object.assign(new EventTarget(), {
     body: { dataset: { projectId: "p" }, hasAttribute: () => false }, visibilityState: "visible",
-    activeElement: null as unknown, querySelector: (selector: string) => root.querySelector(selector),
+    activeElement: null as unknown, querySelector: (selector: string) => selector === "[data-computer]" ? null : root.querySelector(selector),
   });
   const heading = { focus: () => { document.activeElement = heading; } };
   const copy = { scrollTop: 0, getClientRects: () => [] };
@@ -122,7 +122,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   });
   let asks = 0;
   let reads = 0, hold: Promise<void> | undefined;
-  runInNewContext(SIDE_BROWSER_SCRIPT, {
+  runInNewContext(SIDE_CONTROLS_SCRIPT, {
     document, window: { molisCraft: { ask(node: unknown) { assert.equal(node, approval); asks++; } } }, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder,
     WebSocket: EventTarget, ResizeObserver: class { observe() {} },
     t: { text: (key: string, args?: { who?: string }) => args?.who ? `${args.who} ${key}` : key }, say: { text: () => "Unavailable" },
@@ -279,11 +279,11 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
     body: { dataset: { projectId: "p" }, hasAttribute: () => false },
     visibilityState: "visible",
     activeElement: null as unknown,
-    querySelector: (selector: string) => root.querySelector(selector),
+    querySelector: (selector: string) => selector === "[data-computer]" ? null : root.querySelector(selector),
   });
   const writes: Array<{ path: string; body: unknown }> = [];
   let decided = false;
-  runInNewContext(SIDE_BROWSER_SCRIPT, {
+  runInNewContext(SIDE_CONTROLS_SCRIPT, {
     document, window: {}, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder, crypto: { randomUUID },
     WebSocket: EventTarget, ResizeObserver: class { observe() {} },
     t: { text }, say: createTextReader({ locale: "en", packs }),

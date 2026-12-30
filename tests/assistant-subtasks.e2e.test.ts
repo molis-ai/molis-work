@@ -157,9 +157,10 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   assert.equal(layout.theme, theme); assert.ok(layout.locale.startsWith(locale));
   await shot(browser, `${source === "work" ? "part" : "helper"}-${width}-${locale}-${theme}`);
   const before = childCalls;
-  const failedDraft = place === "project" && workPath ? Promise.withResolvers<{ requestId: string; session: string | undefined }>() : undefined;
-  if (failedDraft) {
-    t.after(browser.on("Fetch.requestPaused", (event, session) => failedDraft.resolve({ requestId: String(event.requestId), session })));
+  // Every save of the draft fails until the page says so: a send saves it once more by itself where the first one failed before it.
+  const failsDraft = place === "project" && Boolean(workPath), stopFailing = !failsDraft ? () => {} : browser.on("Fetch.requestPaused", (event, session) => void browser.command("Fetch.failRequest", { requestId: String(event.requestId), errorReason: "ConnectionFailed" }, session).catch(() => undefined));
+  if (failsDraft) {
+    t.after(stopFailing);
     await browser.command("Fetch.enable", { patterns: [{ urlPattern: `*${workPath}/draft` }] }, browser.sessionId);
   }
   if (draftPath) {
@@ -172,13 +173,12 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   }
   await browser.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, browser.sessionId);
   await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, browser.sessionId);
-  if (failedDraft) {
+  if (failsDraft) {
     // B59-FIX-02: a failed Work autosave must leave the same edit retryable without retyping it.
-    const failure = await failedDraft.promise;
-    await browser.command("Fetch.failRequest", { requestId: failure.requestId, errorReason: "ConnectionFailed" }, failure.session);
-    await browser.command("Fetch.disable", {}, browser.sessionId);
     const retry = '[data-child-record] [data-composer-status-action="retry"]';
     await browser.waitFor(`document.querySelector(${JSON.stringify(retry)})`);
+    stopFailing();
+    await browser.command("Fetch.disable", {}, browser.sessionId);
     assert.equal(await browser.evaluate(`${childInput}.value`), followUpText);
     assert.equal(childCalls, before);
     // The original turn entered recovery just before dispatch. The Host refused this Send before handing it off.

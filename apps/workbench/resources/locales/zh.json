@@ -129,6 +129,7 @@
     "workbench.assistant-board.more": "另有 {n} 项进行中",
     "workbench.assistant-board.count": "{state} {n} 项",
     "workbench.assistant-board.seconds": "{n} 秒",
+    "workbench.assistant-board.fresh": "新增 {count} 条",
     "workbench.assistant-board.minutes": "{n} 分",
     "workbench.assistant-board.hours": "{n} 小时",
     "workbench.assistant-board.offline": "连接中断，显示的是 {time} 的进度。",

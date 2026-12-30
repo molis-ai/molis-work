@@ -38,7 +38,7 @@ import { SessionHandoffs } from "./handoff.js";
 import { SessionTexts } from "./session-texts.js";
 import { DiscoveryCoordinator } from "./discovery.js";
 import type { SessionsPorts } from "./ports.js";
-import { assertPersonalCaller, coveredSessions, type SessionsCaller } from "./runtime-view.js";
+import { assertPersonalCaller, coveredSessions, isPersonalCaller, type SessionsCaller } from "./runtime-view.js";
 import {
   runAttributionSet,
   runConnectorUsages,
@@ -155,6 +155,7 @@ export class SessionsService {
     this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller), this.activeOps);
     this.pins = new SessionBoardPins(this.store, ports, this.control);
     this.follows = new SessionFollows(this.store, ports, this.discovery, this.activeOps);
+    this.follows.onNews(({ session }) => { this.pins.news(session); });
     this.discovery.onRead((entryId, locationKey) => {
       this.control.sourceRead(entryId, locationKey);
       void this.pins.recheck();
@@ -238,7 +239,8 @@ export class SessionsService {
     return { sections: rows.length ? [{ rows }] : [], more: list.total - rows.length };
   }
 
-  historyRead(input: ExternalSessionHistoryInput, caller: SessionsCaller): Promise<ExternalSessionHistoryOutput> {
+  async historyRead(input: ExternalSessionHistoryInput, caller: SessionsCaller): Promise<ExternalSessionHistoryOutput> {
+    if (!isPersonalCaller(caller)) await this.follows.catchUp(input.session_key, caller.project_id, caller.signal);
     return runHistoryRead(input, caller, this.store, this.ports, this.activeOps);
   }
 

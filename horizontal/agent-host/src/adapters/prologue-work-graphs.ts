@@ -12,9 +12,9 @@ import type { RoundState } from "./prologue-node-kit.js";
 import { planOfCell, sameSessionOwner, type SessionIndexStore } from "./prologue-session-index.js";
 import { addedByPerson, ENDED, isWorkPart, isWorkRoot, type Node, ROOT, toldToStop } from "./prologue-board-nodes.js";
 import { boardNode, boardRef, codeOf, createWorkWaits, helpersOf, roundsTogether, subagentReturn, type RoundsTogether } from "./prologue-work-waits.js";
-import { createPrologueWaits, createWorkJobs, followedJobOf, goesOnFrom } from "./prologue-wait-views.js";
+import { awaitedSessionOf, createPrologueWaits, createWorkJobs, followedJobOf, goesOnFrom } from "./prologue-wait-views.js";
 
-export { createPrologueWaits, createWorkWaits, followedJobOf, goesOnFrom, roundsTogether, subagentReturn, type RoundsTogether };
+export { awaitedSessionOf, createPrologueWaits, createWorkWaits, followedJobOf, goesOnFrom, roundsTogether, subagentReturn, type RoundsTogether };
 
 /** What the session holding this step handed out under it, to a helper or a role, that failed and was not put down. One a helper took over from a plan or from the person is that plan's. */
 export const handedOutUnder = (runtime: Runtime, graph: string, held: Node): Node[] => {

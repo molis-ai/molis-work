@@ -205,6 +205,8 @@ export interface ExternalSessionNews {
   new_count: number;
   /** The first entry they have not seen. */
   new_from: string | null;
+  /** Every message counted since the project is followed. It only grows, so who read the session can say what they had seen of it. */
+  total: number;
   /** When its tool was last read through. */
   checked_at: string | null;
   /** When part of the record turned out to be gone: what was said before then may be missing from the count. */
@@ -672,8 +674,8 @@ const row = { type: "object", properties: { session_key: sessionKey,
     required: ["entry_id", "display_name", "surface", "region"] },
   seen_via: entryIds, title: nullableText, directory: nullableText, last_activity_at: text, activity, attribution, attribution_revision: revision, forked_from: { anyOf: [{ type: "null" }, sessionKey] },
   return_target: { anyOf: [{ type: "null" }, { type: "object", properties: { kind: { enum: ["command", "url"] }, label: text }, required: ["kind", "label"] }] },
-  news: { type: "object", properties: { skipped: bool, new_count: count, new_from: { anyOf: [{ type: "null" }, position] }, checked_at: nullableText, lost_at: nullableText },
-    required: ["skipped", "new_count", "new_from", "checked_at", "lost_at"] } },
+  news: { type: "object", properties: { skipped: bool, new_count: count, new_from: { anyOf: [{ type: "null" }, position] }, total: count, checked_at: nullableText, lost_at: nullableText },
+    required: ["skipped", "new_count", "new_from", "total", "checked_at", "lost_at"] } },
   required: ["session_key", "tool", "seen_via", "title", "directory", "last_activity_at", "activity", "attribution", "forked_from", "return_target"] };
 
 /** What only the person is given back, so it always has what a summary leaves out. */

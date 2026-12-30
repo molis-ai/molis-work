@@ -2165,6 +2165,7 @@
     "coding.tasks.just-now": "1分未満",
     "coding.tasks.minutes": "{count}分",
     "coding.tasks.finished": "{count} 件完了",
+    "coding.tasks.fresh": "新着 {count}件",
     "coding.tasks.more": "ほか {count} 件",
     "coding.tasks.none": "このセッションにはまだタスクがありません。",
     "coding.tasks.no-conversation": "コーディングセッションを開くと、タスク一覧が表示されます。",

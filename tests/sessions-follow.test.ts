@@ -45,7 +45,7 @@ async function setup(t: TestContext, ports: (base: SessionsPorts) => Partial<Ses
   const write = async (id: string, text: string) => { await appendFile(file(id), text); await utimes(file(id), now / 1000, now / 1000); };
   const row = async (id: string) => (await service.list({ view: "all" }, PERSON)).sessions.find(one => (one as ExternalSessionRow).identity.native_id === id) as ExternalSessionRow;
   return {
-    folder, file, line, write, row, opened, heard, service: () => service, searches: () => searches,
+    folder, user, file, line, write, row, opened, heard, service: () => service, searches: () => searches,
     later: (ms: number) => { now += ms; },
     said: (id: string, ...words: string[]) => write(id, words.map(word => `${line(id, "assistant", [{ type: "text", text: word }])}\n`).join("")),
     news: async (id: string) => { const news = (await row(id)).news; return news && [news.new_count, news.new_from !== null]; },
@@ -214,6 +214,60 @@ test("stopping, closing the source or moving the session lets go of what is bein
   s.heard.length = 0;
   await during(() => s.service().scopeSet({ sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] }, PERSON));
   assert.equal(s.heard.length, 0);
+});
+
+test("the same count stands in the list, the session, the brief's source and what runs by itself; the project's AI needs its own switch", async t => {
+  const s = await setup(t), AI: ActionCallContext = { ...PERSON, actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" } };
+  const words = { title: "Check", label: "Sessions" }, { follows } = s.service();
+  assert.deepEqual(follows.running("web", words), [], "nothing runs by itself before the person turns it on");
+  await s.follow();
+  s.later(60_000);
+  await s.said("one", "First", "Second");
+  await s.round();
+  const row = await s.row("one"), { session_key } = row;
+  assert.equal((await s.service().historyRead({ session_key }, PERSON)).session.news?.new_count, 2);
+  const told = await follows.overview(PERSON);
+  assert.deepEqual([told.sessions.map(one => one.session_key), told.fresh, told.messages], [[session_key], 1, 2]);
+  await assert.rejects(async () => follows.overview(AI), { code: "sessions.project_ai_read_off" }, "following gives the project's AI nothing");
+  await assert.rejects(follows.assertAwaitable(session_key, "web"), { code: "sessions.not_found" });
+  await assert.rejects(s.service().texts.projectSubject({ subject_id: session_key }, AI), { code: "sessions.project_ai_read_off" });
+  await s.service().projectAiReadSet({ allowed: true }, PERSON);
+  assert.equal((await follows.overview(AI)).messages, 2);
+  await follows.assertAwaitable(session_key, "web");
+  await assert.rejects(follows.assertAwaitable(session_key, "other"), { code: "sessions.not_found" });
+  const subject = await s.service().texts.projectSubject({ subject_id: session_key }, AI);
+  assert.doesNotMatch(JSON.stringify(subject), /First|Second/u, "named as a source, it says nothing of what was said");
+
+  const [run, ...more] = follows.running("web", words);
+  assert.deepEqual([more, run!.state, run!.when, run!.last?.state], [[], "on", { every_minutes: 1 }, "done"]);
+  await follows.stop({ ...PERSON, audience: "workflow" });
+  const [stopped] = follows.running("web", words);
+  assert.deepEqual([stopped!.state, stopped!.stop], ["off", undefined], "stopped there, it is still listed, and says so");
+  await assert.rejects(follows.assertAwaitable(session_key, "web"), { code: "sessions.not_found" }, "nobody waits for a session that is not looked at");
+});
+
+test("a round waits for what comes after it read, until the session stops; what it read just now does not end the wait", async t => {
+  const s = await setup(t), AI: ActionCallContext = { ...PERSON, actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" } };
+  const { follows } = s.service();
+  await s.follow();
+  await s.service().projectAiReadSet({ allowed: true }, PERSON);
+  s.later(60_000);
+  await s.said("one", "First");
+  await s.round();
+  const { session_key } = await s.row("one");
+  // Said after the last round came by, and read by the AI before the next one does.
+  await s.said("one", "Second");
+  const seen = (await s.service().historyRead({ session_key }, AI)).session.news!.total;
+  assert.equal(seen, 2);
+  await s.round();
+  assert.equal(follows.awaited(session_key, seen), "pending");
+  await writeFile(path.join(s.user, "open.json"), JSON.stringify([{ sessionId: "one", status: "busy" }]));
+  await s.said("one", "Third");
+  await s.round();
+  assert.equal(follows.awaited(session_key, seen), "pending", "it is still at work");
+  await writeFile(path.join(s.user, "open.json"), JSON.stringify([{ sessionId: "one", status: "idle" }]));
+  await s.round();
+  assert.equal(follows.awaited(session_key, seen), "satisfied");
 });
 
 test("a Codex thread is news turn by turn, and stops when its last turn has an end or it has been quiet", async t => {

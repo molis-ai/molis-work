@@ -2310,6 +2310,7 @@
     "coding.tasks.just-now": "Under 1 min",
     "coding.tasks.minutes": "{count} min",
     "coding.tasks.finished": "{count} done",
+    "coding.tasks.fresh": "{count} new",
     "coding.tasks.more": "{count} more",
     "coding.tasks.none": "This session has no tasks yet.",
     "coding.tasks.no-conversation": "Open a coding session to see its tasks.",

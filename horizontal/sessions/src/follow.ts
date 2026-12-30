@@ -25,7 +25,7 @@ const QUIET_MS = 5 * 60_000;
 /** Some tools write the time of an activity in whole seconds: one read this soon after it may not have had all of it. */
 const SAME_MOMENT_MS = 2_000;
 
-/** Heard once news of a session was read. Counts and places, never what was said. */
+/** Heard once news of a session was read, or was seen (`added` 0). Counts and places, never what was said. */
 export interface SessionNewsRead {
   readonly session: StoredExternalSessionRow;
   readonly project_id: string;
@@ -58,6 +58,8 @@ export class SessionFollows {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   }
+
+  private say(read: SessionNewsRead): void { for (const listener of this.listeners) listener(read); }
 
   close(): void {
     this.closed = true;
@@ -120,7 +122,30 @@ export class SessionFollows {
     if (!news || (at < 0 && position !== news.last_position)) return {};
     const later = at < 0 ? [] : added.slice(at + 1).filter(isMessage);
     this.store.saveNews({ ...news, new_count: later.length, new_from: later[0]?.position ?? null });
+    this.say({ session, project_id, news: this.store.news(session_key)!, added: 0 });
     return {};
+  }
+
+  /** Reads what came to a session just now, before someone else reads the session itself: what they are then told to have seen is never more than they did. */
+  async catchUp(session_key: string, project_id: string | null, signal?: AbortSignal): Promise<void> {
+    const session = this.store.getSession(session_key);
+    if (!session || !project_id || this.store.news(session_key)?.skipped || await filedProject(session, this.store, this.ports) !== project_id) return;
+    await this.readOne(session, project_id, signal, true).catch(() => { /* The session itself is still read, and says what is wrong. */ });
+  }
+
+  /** Refuses a wait for a session nobody looks at here, or that the project's AI may not read. */
+  async assertAwaitable(session_key: string, project_id: string): Promise<void> {
+    const session = this.store.getSession(session_key);
+    const stands = session && this.store.follow(project_id)?.following && !this.store.news(session_key)?.skipped && getSessionAdapter(session.entry_id)?.readNews
+      && this.store.decisions.getProjectAiRead(project_id)?.allowed && await filedProject(session, this.store, this.ports) === project_id;
+    if (!stands) throw errors.not_found("External session is not followed in this project or its AI may not read it", { key: "workbench.sessions.error.outside-scope" });
+  }
+
+  /** `satisfied` once more than `seen` messages were counted and the session came to a stop. What the rounds here found is enough to tell; nothing more is read. */
+  awaited(session_key: string, seen: number): "pending" | "satisfied" | "unknown" {
+    const session = this.store.getSession(session_key), source = session && this.store.getSource(session.entry_id, session.location_key);
+    if (!session || !source || source.state === "failed" || source.state === "needs_login" || source.state === "version_unreadable") return "unknown";
+    return (this.store.news(session_key)?.total ?? 0) > seen && this.hasStopped(session) ? "satisfied" : "pending";
   }
 
   /** Looks at every followed project once. A round still under way is the one waited for. */
@@ -181,11 +206,11 @@ export class SessionFollows {
     }
   }
 
-  /** Reads what is new of one session; nothing when it has not changed or may no longer be read. */
-  private async readOne(session: StoredExternalSessionRow, project_id: string, outer?: AbortSignal): Promise<AddedEntry[] | null> {
+  /** Reads what is new of one session; nothing when it has not changed (unless `always`: the last pass may not have come by yet) or may no longer be read. */
+  private async readOne(session: StoredExternalSessionRow, project_id: string, outer?: AbortSignal, always = false): Promise<AddedEntry[] | null> {
     const adapter = getSessionAdapter(session.entry_id), before = this.store.news(session.session_key), follow = this.store.follow(project_id);
     if (!adapter?.readNews || !follow?.following) return null;
-    if (before?.cursor != null && before.read_revision === session.record_revision
+    if (!always && before?.cursor != null && before.read_revision === session.record_revision
       && Date.parse(session.last_activity_at) < Date.parse(before.read_at!) - SAME_MOMENT_MS) return null;
     const stop = this.stopping.get(project_id) ?? new AbortController();
     this.stopping.set(project_id, stop);
@@ -207,7 +232,7 @@ export class SessionFollows {
         return said;
       });
       const read: SessionNewsRead = { session, project_id, news: this.store.news(session.session_key)!, added: added.filter(isMessage).length };
-      if (read.added || found.lost) for (const listener of this.listeners) listener(read);
+      if (read.added || found.lost) this.say(read);
       return added;
     } catch (error) {
       if (tracked.signal.aborted) return null;

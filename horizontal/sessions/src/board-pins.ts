@@ -9,7 +9,8 @@ import type { AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollow
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import type { SessionControl } from "./control.js";
 import type { SessionsPorts } from "./ports.js";
-import { filedProject, titleLine, type SessionsCaller } from "./runtime-view.js";
+import { filedProject, findTopLevelTool, titleLine, type SessionsCaller } from "./runtime-view.js";
+import { filedSessions } from "./session-queries.js";
 import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
 /** What the board says of a session. One that asks, or would not stop, is the person's; one open elsewhere is under way there. */
@@ -36,7 +37,16 @@ export class SessionBoardPins {
 
   /** The Agent runtime runs: what the board said when the last one stopped is looked at again. */
   async connect(): Promise<void> {
-    if (!this.closed) { await this.reach(); await this.recheck(); }
+    if (this.closed) return;
+    await this.reach();
+    for (const { project_id } of this.store.followed()) for (const session of await filedSessions(project_id, this.store, this.ports)) this.news(session);
+    await this.recheck();
+  }
+
+  /** How much is new in a session, for wherever a board shows it. */
+  news(session: StoredExternalSessionRow): void {
+    const tool = findTopLevelTool(session.entry_id);
+    if (tool) this.board?.tell(refOf(session), { tool: tool.display_name, new_count: this.store.news(session.session_key)?.new_count ?? 0 });
   }
 
   disconnect(): void { this.board = null; this.told.clear(); }
@@ -62,6 +72,7 @@ export class SessionBoardPins {
       const state = STANDS[this.control.glance(session)];
       await board.follow(ref, { session_id: to.session_id, title: redactSecrets(titleLine(session.title) ?? tool.display_name), state });
       this.told.set(session.session_key, state);
+      this.news(session);
       this.tell(session.session_key);
     }
     return this.view(session, board);

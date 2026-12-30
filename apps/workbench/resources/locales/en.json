@@ -147,6 +147,7 @@
     "workbench.assistant-board.more": "{n} more running",
     "workbench.assistant-board.count": "{n} {state}",
     "workbench.assistant-board.seconds": "{n} s",
+    "workbench.assistant-board.fresh": "{count} new",
     "workbench.assistant-board.minutes": "{n} min",
     "workbench.assistant-board.hours": "{n} h",
     "workbench.assistant-board.offline": "Disconnected. Progress as of {time}.",

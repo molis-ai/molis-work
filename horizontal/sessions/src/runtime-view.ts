@@ -279,7 +279,7 @@ function newsOf(store: SessionsStore, session: Pick<StoredExternalSessionRow, "s
   if (!project_id || !store.follow(project_id)?.following) return undefined;
   const news = store.news(session.session_key);
   return {
-    skipped: news?.skipped ?? false, new_count: news?.new_count ?? 0, new_from: news?.new_from ?? null,
+    skipped: news?.skipped ?? false, new_count: news?.new_count ?? 0, new_from: news?.new_from ?? null, total: news?.total ?? 0,
     checked_at: store.getSource(session.entry_id, session.location_key)?.completed_at ?? null, lost_at: news?.lost_at ?? null,
   };
 }

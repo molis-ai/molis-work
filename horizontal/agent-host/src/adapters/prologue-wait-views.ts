@@ -4,7 +4,7 @@ import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, t
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
-import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER, jobQueryRef, jobQueryTool, matchedState } from "./prologue-checkers.js";
+import { ACTION_QUERY_CHECKER, EXTERNAL_SESSION_CHECKER, FILE_PRESENT_CHECKER, jobQueryRef, jobQueryTool, matchedState } from "./prologue-checkers.js";
 import { goingOnFrom, stillThere, type ContinuationKinds, type ContinuationStarts, type DueContinuation } from "./prologue-collaboration.js";
 import { JOB, type Node } from "./prologue-board-nodes.js";
 import { backIn, boardNode, boardRef, codeOf, isStepWait, onParts, onSubtasks, OVER, personQueued, settledOf, subagentReturn, waiterOf, type RoundsTogether, type StepWait } from "./prologue-work-waits.js";
@@ -18,6 +18,16 @@ export function followedJobOf(runtime: Runtime, graph: string, node: Node): { re
   const on = jobWait(runtime, graph, node.id)?.on.find(one => one.kind === "external");
   const params = on?.kind === "external" ? on.check.params as { readonly input?: unknown } : undefined, query = params && jobQueryRef(params);
   return query && { action: query.action, input: params.input };
+}
+
+/** The session of another tool a step waits for, by its key; none once the wait is over. */
+export function awaitedSessionOf(runtime: Runtime, graph: string, node: Node): string | undefined {
+  for (const wait of runtime.waits.list({ board: graph, node: node.id })) {
+    const on = wait.state === "waiting" && wait.on.find(one => one.kind === "external" && one.check.checker.id === EXTERNAL_SESSION_CHECKER.id);
+    const key = on && on.kind === "external" && (on.check.params as { readonly session_key?: unknown }).session_key;
+    if (typeof key === "string") return key;
+  }
+  return undefined;
 }
 
 /**

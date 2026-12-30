@@ -2010,6 +2010,7 @@
     "coding.tasks.just-now": "不到 1 分",
     "coding.tasks.minutes": "{count} 分",
     "coding.tasks.finished": "已完成 {count} 项",
+    "coding.tasks.fresh": "新增 {count} 条",
     "coding.tasks.more": "另有 {count} 项",
     "coding.tasks.none": "当前会话还没有任务。",
     "coding.tasks.no-conversation": "打开Coding 对话后，即可查看对应的任务列表。",

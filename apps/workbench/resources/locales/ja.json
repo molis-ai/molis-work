@@ -134,6 +134,7 @@
     "workbench.assistant-board.more": "ほか {n} 件実行中",
     "workbench.assistant-board.count": "{state} {n} 件",
     "workbench.assistant-board.seconds": "{n} 秒",
+    "workbench.assistant-board.fresh": "新着 {count}件",
     "workbench.assistant-board.minutes": "{n} 分",
     "workbench.assistant-board.hours": "{n} 時間",
     "workbench.assistant-board.offline": "接続が切れました。{time} 時点の進捗です。",

@@ -398,6 +398,15 @@ export const WAIT_QUERY = {
     "States that mean not yet."),
 } as const;
 
+export const WAIT_SESSION = {
+  description: internalPrompt("system:agent-host", "tool.wait.session",
+    "Wait until a session of another AI tool says something new and comes to a stop. Works only for a session of this project that sessions.list shows with news, meaning the person follows them. It looks by itself and calls no model. When it is over, read what came with sessions.history.read after the last position you have. What that tool says is its claim: check the result yourself before you build on it."),
+  session_key: internalPrompt("system:agent-host", "tool.wait.session.key",
+    "The session, as sessions.list names it."),
+  seen: internalPrompt("system:agent-host", "tool.wait.session.seen",
+    "session.news.total from the sessions.history.read you last read it with. Only what came after counts."),
+} as const;
+
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
     "Check for a file written since the run started. All paths must be relative to the run's directory, without ~ or parent traversal. Presence alone does not verify contents or prove job success. For dependent work keep the board-wait defaults until=\"success\" and onFailure=\"block\". Use onFailure=\"continue\" only for an explicit follow-up that can proceed after failure."),

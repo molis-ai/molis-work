@@ -1,6 +1,6 @@
 import { type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInFlightCoalescer, type InFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
-import { isCancelledOrDenied } from "./errors.js";
+import { codingInFlightCaller, isCancelledOrDenied } from "./errors.js";
 import { codingSubtaskFollow } from "./subtask-follow.js";
 import type { PluginKeptJob, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingActionControl, codingRouteEntry, type CodingBeforeWrite } from "./route-entry.js";
@@ -107,14 +107,7 @@ export async function runCoalescedRead<Result, Key extends string = string>(
           led = true;
           return work(sharedReadFence(signal), chosenKey);
         },
-        {
-          signal: beforeWrite.signal,
-          assertCurrent: () => {
-            beforeWrite.signal?.throwIfAborted();
-            beforeWrite.assert_current();
-          },
-          beforeReturn: () => beforeWrite(),
-        },
+        codingInFlightCaller(beforeWrite),
       );
     } catch (error) {
       if (led || beforeWrite.signal?.aborted) throw error;

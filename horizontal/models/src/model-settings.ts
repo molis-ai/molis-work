@@ -101,6 +101,11 @@ function effective<T>(home: string, key: string, valid: (value: unknown) => valu
   return value;
 }
 
+function selected(home: string, key: string): ModelChoice | null {
+  const value = effective(home, key, isModelChoice);
+  return value.provider_id === undefined ? null : value;
+}
+
 /** The person's backup for their default text model, or null when it is off. */
 export function savedModelFallback(home: string): ModelFallbackSelection | null {
   const value = effective(home, MODEL_FALLBACK_SETTING, isModelFallbackSetting);
@@ -109,20 +114,17 @@ export function savedModelFallback(home: string): ModelFallbackSelection | null 
 
 /** The model the person picked for everything that names none, or null while their services are taken in order. */
 export function savedDefaultModel(home: string): ModelChoice | null {
-  const value = effective(home, DEFAULT_MODEL_SETTING, isModelChoice);
-  return value.provider_id === undefined ? null : value;
+  return selected(home, DEFAULT_MODEL_SETTING);
 }
 
 /** The model the person picked for judgments, or null while judgments follow their default model. */
 export function savedJudgmentModel(home: string): ModelChoice | null {
-  const value = effective(home, JUDGMENT_MODEL_SETTING, isModelChoice);
-  return value.provider_id === undefined ? null : value;
+  return selected(home, JUDGMENT_MODEL_SETTING);
 }
 
 /** The model the person picked to make pictures, or null while the first usable one makes them. */
 export function savedImageModel(home: string): ModelChoice | null {
-  const value = effective(home, IMAGE_MODEL_SETTING, isModelChoice);
-  return value.provider_id === undefined ? null : value;
+  return selected(home, IMAGE_MODEL_SETTING);
 }
 
 /** How long a model stream may say nothing, for every Agent round and single call of the Home. */

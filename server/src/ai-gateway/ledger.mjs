@@ -1,3 +1,4 @@
+import { isValidGatewayId } from './identity.mjs';
 import {
   toStorageDecimal,
   toStorageSignedDecimal,
@@ -5,9 +6,20 @@ import {
 import {
   ATTRIBUTIONS,
   USAGE_SOURCES,
-  isValidGatewayId,
   normalizePromptId,
 } from './metering.mjs';
+
+/** Monetary columns for a ledger fact that consumed and released no credits. */
+export const ZERO_LEDGER_AMOUNTS = Object.freeze({
+  settled_credits: '0',
+  released_credits: '0',
+  upstream_cost_micro_cny: '0',
+  recognized_rev_micro_cny: '0',
+  gross_profit_micro_cny: '0',
+  leakage_micro_cny: '0',
+  hold_overrun_micro_cny: '0',
+  abort_risk_micro_cny: '0',
+});
 
 export class LedgerValidationError extends Error {
   constructor(field, message) {

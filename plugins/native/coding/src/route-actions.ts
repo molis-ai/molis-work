@@ -122,10 +122,13 @@ function withActionText<I, O>(definition: ActionDefinition<I, O>, description: s
   };
 }
 const body = (request: PluginRouteRequest) => isRecord(request.body) ? request.body : {};
+const sessionBody = (request: PluginRouteRequest) => ({ ...body(request), session_id: request.params.sessionId });
 const params = (input: InferActionInput<typeof sessionInput> & Partial<InferActionInput<typeof roundInput>>) =>
   ({ sessionId: input.session_id, ...(typeof input.run_id === "string" ? { runId: input.run_id } : {}) });
 const without = <I extends Record<string, unknown>>(input: I, key: keyof I) =>
   Object.fromEntries(Object.entries<unknown>(input).filter(([name]) => name !== key));
+const postSession = (input: Parameters<typeof params>[0]) =>
+  ({ method: "POST" as const, params: params(input), query: {}, body: without(input, "session_id") });
 const query = <I extends object>(input: I, keys: readonly (keyof I & string)[]) =>
   Object.fromEntries(keys.flatMap(key => input[key] == null ? [] : [[key, String(input[key])] as const]));
 export function subjectRange(request: PluginRouteRequest) {
@@ -230,7 +233,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => fromRequest(request, ["window", "known", "earlier"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["window", "known", "earlier"]), body: {} }) }),
   "coding.update-session": entry(define<unknown>()("sessions.update", "修改 Coding 对话", "Rename or archive a session, or update its settings, materials and drafts. A newer draft replaces the old one and returns the previous draft for undo.",
       "local_write", open({ ...session, expected_input_revision: { type: "integer", minimum: 0 } }, ["session_id"]), ["storage:private"], LOCAL), {
-    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "PATCH", params: params(input), query: {}, body: without(input, "session_id") }) }),
+    toInput: sessionBody, toRequest: input => ({ method: "PATCH", params: params(input), query: {}, body: without(input, "session_id") }) }),
   "coding.read-runs": entry(define<unknown>()("runs.list", "Coding 对话的轮次", "Read earlier turns of a coding session page by page (up to 50 per page). Read-only.",
       "query",
       closed({ ...session, before: { type: "integer", minimum: 0 }, history_before: {type:"integer",minimum:0}, limit: { type: "integer", minimum: 1, maximum: 50 } }, ["session_id"]), ["artifact:read"], READS), {
@@ -239,7 +242,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       "local_write",
       open({ ...session, task: { type: "string", description: "The work for this turn. Optional when starting a confirmed plan or replying to a question from the previous turn." }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, command_prompt: { const: true }, intent: { enum: ["discuss", "plan", "edit", "execute", "review"] }, workspace_id: id, worktree_id: id, provider_id: id, model_id: id }, ["session_id", "intent", "workspace_id", "provider_id", "model_id"]),
       ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
-    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => {
+    toInput: sessionBody, toRequest: input => {
       // The WorkExecutor invokes the handler in-process. The page cannot claim its answer receipt, choose queue entries or say that somebody else tells of its turn.
       const start = without(input, "session_id");
       if (start.resume_answer !== undefined || start.queued !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
@@ -249,13 +252,13 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.attachments": entry(define<unknown>()("images.keep", "保存图片附件", "Save an image pasted into the composer as a session attachment for the next turn. Supports PNG, JPEG, GIF, and WebP up to 5 MB.",
       "local_write",
       closed({ ...session, name: { type: "string", minLength: 1 }, data: { type: "string", minLength: 1, maxLength: 7_000_000 } }), ["materials:read"], LOCAL, undefined, "concurrent"), {
-    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+    toInput: sessionBody, toRequest: postSession }),
   "coding.excerpts": entry(define<unknown>()("excerpts.keep", "保存摘录", "Keep a passage the person chose elsewhere, with where it came from, as a material for the session's next turn. Nothing is sent and no turn starts.",
       "local_write",
       closed({ ...session, text: { type: "string", minLength: 1, pattern: "\\S" },
         source: closed({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string" }, plugin_id: { type: "string" } }, ["kind", "id"]) }),
       ["artifact:read", "artifact:write"], LOCAL, undefined, "concurrent"), {
-    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+    toInput: sessionBody, toRequest: postSession }),
   // Read by the round that carries it; no outside client and no workflow is offered what the person chose elsewhere.
   "coding.excerpt": entry({ ...excerptReader, action: { ...excerptReader.action, audiences: ["user", "agent", "plugin"] } }, {
     toInput: request => ({ subject_id: request.params.excerptId, ...subjectRange(request) }),
@@ -273,12 +276,12 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.control-run": entry(define<unknown>()("runs.control", "控制编码轮次", "Answer a question, send a correction or follow-up, withdraw undelivered input, pause, resume, stop, or switch models for the next call.",
       "local_write",
       codingRunControlInput, [], LOCAL), {
-    toInput: request => controlInput({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+    toInput: request => controlInput(sessionBody(request)), toRequest: postSession }),
   // Starting a parked round now keeps its follower, a job only a checked command may keep (PG-038).
   "coding.queued-round": entry(define<unknown>()("runs.queued", "管理等待或停止后台子任务", "For a queued session, start the next turn right away under your control or cancel the queued wait. For any session, stop every sub-task it left going.",
       "local_write",
       closed({ ...session, wait_id: id, action: { enum: ["start", "cancel", "stop-subtasks"] } }, ["session_id", "action"]), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
-    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+    toInput: sessionBody, toRequest: postSession }),
   "coding.read-report": entry(define<unknown>()("reports.read", "读取执行报告", "Read a turn's saved report, or generate a preview from its record if none has been saved.",
       "query",
       closed({ ...round, version_uuid: versionUuid, fixed: { type: "boolean" } }, ["session_id", "run_id"]), ["artifact:read"], READS), {
@@ -308,11 +311,11 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
   "coding.save-plan": entry(define<unknown>()("plans.save", "保存编码计划", "Build a plan from a planning turn or save an edited plan.",
       "local_write",
       open(session), ["storage:private"], LOCAL), {
-    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+    toInput: sessionBody, toRequest: postSession }),
   "coding.confirm-plan": entry(define<unknown>()("plans.confirm", "确认编码计划", "Confirm the current plan as a fixed version ready for execution.",
       "local_write",
       closed({ ...session, expected_revision: { type: "integer", minimum: 1, description: "The revision the person reviewed. Confirmation is refused if the plan has changed since." } }), ["artifact:read", "artifact:write"], LOCAL), {
-    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+    toInput: sessionBody, toRequest: postSession }),
   // The table of background tasks offers this as a row's command (home-background.ts): the same stop the session's own panel has.
   "coding.background-stop": entry(define<unknown>()("background.stop", "停止后台命令", "Stop a running background command in the session, matching the stop action in the session panel.",
       "local_write",

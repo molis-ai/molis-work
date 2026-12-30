@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -332,7 +332,7 @@ export async function injectDesktopAction(action: HostSurfaceAction, target: Tar
       if (!deps.documentHash) throw refused("outside-target", "Window document changed or unavailable", { key: "workbench.computer.error.file-changed" });
       const destination = downloadDestination(action.to);
       const document = await helper.call<{ path: string }>("document", { pid });
-      if (!document.path || createHash("sha256").update(document.path).digest("hex") !== deps.documentHash) {
+      if (!document.path || sha256Hex(document.path) !== deps.documentHash) {
         throw refused("outside-target", "Window document changed or unavailable", { key: "workbench.computer.error.file-changed" });
       }
       const precheck = openVerifiedRegularFile(document.path);

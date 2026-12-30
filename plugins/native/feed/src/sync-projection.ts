@@ -1,3 +1,4 @@
+import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginSyncProjection, PluginSyncProjector } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
@@ -27,7 +28,7 @@ function asRows(value: unknown): readonly Record<string, unknown>[] {
 
 function parseStringArray(raw: unknown): string[] {
   const parsed = parseJson<unknown>(raw, null);
-  return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  return stringItems(parsed);
 }
 
 function addRef(byHolder: Map<string, Set<string>>, sourceId: unknown, ref: unknown): void {

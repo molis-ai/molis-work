@@ -10,6 +10,11 @@ export type PermissionScope =
   | { readonly kind: "home" }
   | { readonly kind: "partition"; readonly partitionId: string };
 
+/** A missing or empty project id denotes the Home. */
+export function permissionScopeForProject(projectId: string | null | undefined): PermissionScope {
+  return projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+}
+
 /** The stable string key of a scope: what is stored, what `onRevoked` carries, and the opaque scope the Prologue permission port is given. */
 export type PermissionScopeKey = "home" | `partition:${string}`;
 

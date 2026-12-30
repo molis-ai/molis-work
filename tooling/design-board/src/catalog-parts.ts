@@ -179,3 +179,8 @@ export function mark(id: string, body: string): string {
 export function specimen(label: string, body: string): string {
   return `<figure class="mw-catalog__specimen"><figcaption>${label}</figcaption><div class="mw-catalog__row">${body}</div></figure>`;
 }
+
+/** A plain-text caption with already-rendered content. */
+export function catalogFigure(caption: string, body: string): string {
+  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption>${body}</figure>`;
+}

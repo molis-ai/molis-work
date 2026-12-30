@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -171,20 +172,48 @@ test("DRT-05 a go with a draft key and a step answers ready with its carry once 
 });
 
 test("DRT-05 with platform credits on and nobody signed in, saving a service of one's own is no model for the page that asked; turning the credits off is", { timeout: 150_000 }, async t => {
+  // Stay offline: restoring the account must not by itself make a platform model available.
+  for (const key of ["MOLIS_WORK_SYNC_ORIGIN", "MOLIS_WORK_SYNC_LOCAL"]) {
+    const previous = process.env[key];
+    delete process.env[key];
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
   const at = await open(t, "single");
   if (!at) return;
   const { browser, standIn, source, go, went } = at;
-  await browser.evaluate(`fetch("/api/settings/models/managed", { method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify({ active_track: "managed" }) }).then(r => { if (!r.ok) throw new Error(String(r.status)); })`);
+  const signIn = () => {
+    const controller = new AbortController();
+    const lease = { userId: "alice", applicationId: "app", authOrigin: "https://auth.test", signal: controller.signal,
+      assertCurrent() { controller.signal.throwIfAborted(); },
+      async accessToken(): Promise<string> { throw new Error("No gateway in this test"); } };
+    t.after(bindManagedAccount(browser.homeDirectory, { lease, assertCurrent: lease.assertCurrent }));
+    return controller;
+  };
+  const setTrack = (track: "managed" | "byok") => browser.evaluate<number>(`fetch("/api/settings/models/managed", {
+    method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify({ active_track: ${JSON.stringify(track)} })
+  }).then(r => r.status)`);
+  const modelState = () => browser.evaluate(`fetch("/api/settings/models/managed").then(r => r.json()).then(({ managed, default_ready }) =>
+    ({ signedIn: managed.signed_in, track: managed.active_track, ready: default_ready }))`);
+  // This payer opted in earlier. The session expired, leaving their choice in the local Home.
+  const session = signIn();
+  assert.equal(await setTrack("managed"), 200);
+  session.abort();
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   await saveFirstModel(browser, standIn.baseUrl);
   await browser.waitFor("[...document.querySelectorAll('[data-model-settings]')].some(node => node.textContent.includes('已保存。未单独选择模型时仍使用平台模型'))", 20_000);
   assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState"), "waiting", "the page that asked is not told a model is there");
   assert.equal(await source.evaluate("window.went === undefined"), true);
-  // The switch is the person's: once they turn it off their own is the default, and the settings close onto the page.
-  await browser.evaluate("(() => { const box = document.querySelector('[data-managed-enabled]'); box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); })()");
+  assert.equal(await setTrack("byok"), 403);
+  assert.deepEqual(await modelState(), { signedIn: false, track: "managed", ready: false });
+  // Only that payer can turn their switch off. Their own service then becomes the default.
+  signIn();
+  assert.deepEqual(await modelState(), { signedIn: true, track: "managed", ready: false });
+  assert.equal(await source.evaluate("window.went === undefined"), true);
+  await browser.click("[data-managed-enabled]");
   await source.waitFor("window.went !== undefined", 20_000);
   assert.deepEqual(await went(source), { status: "ready", carry: CARRY });
+  assert.deepEqual(await modelState(), { signedIn: true, track: "byok", ready: true });
 });
 
 test("DRT-22 a page that ended its go gets nothing, nor does its next arrived(); the saved model stays in the settings", { timeout: 150_000 }, async t => {

@@ -89,6 +89,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
   delegation?: {
     readonly subject: Extract<AgentDelegationSubject, { kind: "work" }>;
+    /** The narrower role this one round of the conversation runs as, where it is not the subject's own (a round nobody is there for only reads). The permission stays the conversation's. */
+    readonly round_role_id?: string;
     /** Runtime ownership key for a personal session, whose work project is null. */
     readonly session_owner_id: string;
   };
@@ -760,7 +762,18 @@ export interface AgentDelegation {
   looking?(): AgentDelegation;
   /** It is that one (`looking`). */
   readonly looks?: true;
+  /**
+   * The same for a round nobody is there for, which changes nothing itself: it hands on to the one plugin the person chose beforehand and to nobody
+   * else, and only while they let work go there for good. It asks nobody. What it hands out has its folder there to itself, and where it has none begins once what
+   * an earlier round of the same `line` handed out is over.
+   */
+  chosen?(to: AgentChosenTaker): AgentDelegation;
+  /** It is that one (`chosen`): the person gave it to this round itself, so the round has it whatever its role leaves out. */
+  readonly chose?: true;
 }
+
+/** Whom the person chose, before there was a round, to do what has to be changed. `workspace_id`: which of its folders, where it has several. */
+export interface AgentChosenTaker { readonly plugin_id: string; readonly workspace_id?: string; readonly line: string }
 
 /**
  * Memory receipts carry a closed outcome key in `note`. The gateway supplies and tracks the

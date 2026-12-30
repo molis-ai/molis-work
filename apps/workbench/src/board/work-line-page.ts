@@ -5,10 +5,13 @@ import {
   appearanceHead, assistantComposerLabels, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLaterGroup,
   renderInlinePageText, renderLanguageHead, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup,
   renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting,
-  renderStackAnswered, renderStackHeading, renderStackItem, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine,
+  renderSpeakUp, renderStackAnswered, renderStackHeading, renderStackItem, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderSuggestion, renderTaskSteps, renderWorkLine, SUGGESTION_STYLES,
   workState, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView, type WebLocale, type WorkbenchAppearance,
 } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { CATALOG_FRAME_SCROLL, catalogBoardSay, catalogInlinePageText, studio } from "./board-text.js";
+
+/** The board draws a suggestion of nobody's. */
+const SAMPLE_KIND = { skill: { source: { kind: "plugin", plugin_id: "sample" }, install_id: "sample", skill_id: "sample" }, name: "" } as const;
 
 /**
  * Work-line concept in the development board only. Keep the workbench markup and
@@ -644,6 +647,10 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
       + renderStackItem({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, from: e.talk.owner.name, open: true, said: e.talk.note || e.talk.stateLabel, later: true }) + closed(e.exported) + closed(e.merge))],
     [text("workbench.catalog.notifications.later"), pile(renderLaterGroup([{ id: "put-off-quote", title: e.quote.title, when: "18:00" }, { id: "put-off-talk", title: e.talk.title, when: uiText.text("workbench.notification.later-changed") }]))],
     [text("workbench.catalog-board.line.review"), pile(renderStackLook({ n: 3 }))],
+    [text("workbench.suggestions.title"), `<style>${SUGGESTION_STYLES}</style><div class="work-line-input" style="position:relative;height:42px;margin-bottom:14px"><div class="suggestion-up" style="bottom:0">${renderSpeakUp(text("workbench.proactive.example"), 1)}</div></div>${
+      pile(renderStackItem({ id: "suggestion", title: text("workbench.proactive.example"), owner: { name: "", glyph: "sparkles", hue: "" }, from: text("workbench.proactive.example-kind"), open: true, stays: true })
+        .replace('<div class="work-stack-object" data-work-stack-object></div>', `<div class="work-stack-object suggestion-slot">${renderSuggestion({ suggestion_id: "s", project_id: "p", said_at: "2026-12-30T09:00:00.000Z", unspoken: false, kind: SAMPLE_KIND, words: "", first_step: text("workbench.catalog-board.line.suggestion-step"),
+          sources: [{ subject: { kind: "sample", id: "1" }, title: e.quote.title, quote: e.quote.note ?? e.quote.stateLabel }, { subject: { kind: "sample", id: "2" }, title: e.talk.title }], occasions: [] }, {})}</div>`))}`],
   ]);
   const lists = specimen("wl-lists", text("workbench.catalog-board.line.lists"), text("workbench.catalog-board.line.list-note"), WORK_LIST_IDS.map(id => [
     listName(id), `<section class="work-lists"><div class="work-lists-body"><div class="work-list" data-wl-list="${id}">${listRows(id)}</div></div></section>`,

@@ -2,7 +2,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { ProactiveProjectOffer, ProactiveSuggestion } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { SUGGESTION_STYLES } from "../../styles/suggestions.js";
 import type { StackObject } from "../work-line-layout.js";
-import { renderProjectOffer, renderSuggestion } from "./card.js";
+import { renderProjectOffer, renderSuggestion } from "../../suggestion-parts.js";
 import type { SpokenLine, SuggestionStage } from "./loader.js";
 import { createSpeaker } from "./speak-up.js";
 

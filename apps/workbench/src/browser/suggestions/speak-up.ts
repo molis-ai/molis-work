@@ -1,5 +1,5 @@
-import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { renderSpeakUp } from "../../suggestion-parts.js";
 import type { SpokenLine, SuggestionStage } from "./loader.js";
 
 /** How long it stays by itself, and once the person has looked away from it. */
@@ -39,10 +39,9 @@ export function createSpeaker(speak: (lines: readonly SpokenLine[]) => Promise<r
 
   function rise(list: readonly SpokenLine[], stage: SuggestionStage): void {
     remove();
-    const [first] = list, more = list.length - 1, node = document.createElement("div"), life = new AbortController(), { signal } = life;
+    const [first] = list, node = document.createElement("div"), life = new AbortController(), { signal } = life;
     node.className = "suggestion-up"; node.setAttribute("role", "status");
-    node.innerHTML = `<button type="button" class="suggestion-up-line" data-suggestion-see>${icon("sparkles")}<span data-suggestion-words><small>${t("workbench.suggestions.noticed")}</small>${escapeHtml(first!.words)}</span>${
-      more ? `<small data-suggestion-words>${t("workbench.suggestions.more", { n: more })}</small>` : ""}</button><button type="button" class="suggestion-up-away" data-suggestion-words data-suggestion-away aria-label="${t("workbench.suggestions.away")}" title="${t("workbench.suggestions.away")}">${icon("x")}</button>`;
+    node.innerHTML = renderSpeakUp(first!.words, list.length - 1);
     stage.input.append(node);
     // What stands above the input keeps its place: the way back to where the person came from and, in a narrow window, the circles and the tools.
     const top = stage.input.getBoundingClientRect().top, over = [...stage.input.closest("[data-work-bar]")?.querySelectorAll<HTMLElement>("[data-return-bar]:not([inert]), .mw-bar-circles, .mw-bar-tools") ?? []]

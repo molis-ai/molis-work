@@ -89,6 +89,8 @@ Molis 的扩展面很多：hooks、技能包、MCP/连接器、子代理/角色�
 
 ## 7. 决策记录：主动推荐与采用（第 61 批，2026-11-18）
 
+> 2026-12-30 [决定 141](../post-anticorruption-roadmap/reference/decisions.md#decision-141) 改了触达的位置：有新的一张卡时，它在圆钮那一层的「建议」栏里算一件，由输入框上方说一声，不再发通知、Dock 不再亮。去勾选会打开原来那张卡，勾选、确认、撤销、「以后别再提」和总开关都不变。下表「怎么触达」一行里「只在 Dock 上亮点」、实现记录里「放卡时 Dock 亮一次」以本段为准。
+
 定样在 [`docs/design/archive/service-coverage-automation/`](../../docs/design/archive/service-coverage-automation/README.md) 块 ③（第一轮 `7f4a809505`，第二轮 `34e708762b`，选定 `c5f24c7165`）。
 
 | 事项 | 定下 | 谁定 | 理由与代价 |

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
@@ -368,6 +369,22 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   await page.accept();
   await child.waitFor(`document.querySelector('${feedRow}')?.dataset.group === 'off' && !document.querySelector('.sch-open ${act("stop-other")}')`, 20_000);
   assert.deepEqual((await client.invoke(caller, automaticActions.read, {}) as { items: { id: string; state: string }[] }).items.map(item => [item.id, item.state]), [[own.id, "on"], [source.source_id, "off"]]);
+});
+
+test("117-5 what the Assistant looks over by itself is one row, and stopping it there leaves out this project", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, browser } = page, store = browser.localHost!.assistantStore!(), row = "[data-schedule-row$=\":proactive\"]";
+  store.preferences.set(LOCAL_PERSON_ACTOR_ID, "proactive", JSON.stringify({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true }));
+  await page.open();
+  await child.waitFor(`!!document.querySelector('${row}')`);
+  assert.deepEqual([await page.text(`${row} .sch-title`), (await page.text(`${row} .sch-when`)).trim()], ["看一遍手上的事", "打开项目后"]);
+  await child.click(row);
+  await child.waitFor(`document.querySelector('.sch-open ${act("stop-other")}')`);
+  await shot(browser, "proactive");
+  await page.menu("stop-other");
+  await page.accept();
+  await child.waitFor(`document.querySelector('${row}')?.dataset.group === 'off'`, 20_000);
+  assert.equal(store.proactiveGate(LOCAL_PERSON_ACTOR_ID, () => "Asia/Shanghai").leftOut(page.projectId), true);
 });
 
 test("R-46 one sentence adds a task: what it was read as is shown first, nothing is kept before the yes, and what cannot be told goes into the form with the person's words", { timeout: 120_000 }, async t => {

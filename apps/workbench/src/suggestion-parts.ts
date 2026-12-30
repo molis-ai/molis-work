@@ -22,3 +22,7 @@ export function renderSuggestion({ sources, occasions, inferred, first_step }: P
 export const renderProjectOffer = ({ things }: ProactiveProjectOffer): string => `<ul class="suggestion-things">${things.map(thing => `<li>${escapeHtml(thing)}</li>`).join("")}</ul>`
   + `<p class="suggestion-note">${t("workbench.suggestions.project-about")}</p><footer>${renderButton({ variant: "primary", size: "sm", label: t.text("workbench.suggestions.project-open"), attrs: { "data-suggestion": "choose" } })}${
     renderButton({ variant: "ghost", size: "sm", label: t.text("workbench.suggestions.skip"), attrs: { "data-suggestion": "skip" } })}</footer>`;
+
+/** The line that comes out of the circle and says a new one above the input; `more`: how many came with it. */
+export const renderSpeakUp = (words: string, more: number): string => `<button type="button" class="suggestion-up-line" data-suggestion-see>${icon("sparkles")}<span data-suggestion-words><small>${t("workbench.suggestions.noticed")}</small>${escapeHtml(words)}</span>${
+  more ? `<small data-suggestion-words>${t("workbench.suggestions.more", { n: more })}</small>` : ""}</button><button type="button" class="suggestion-up-away" data-suggestion-words data-suggestion-away aria-label="${t("workbench.suggestions.away")}" title="${t("workbench.suggestions.away")}">${icon("x")}</button>`;

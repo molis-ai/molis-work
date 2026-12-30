@@ -2844,6 +2844,7 @@
     "workbench.catalog-board.line.single": "Single",
     "workbench.catalog-board.line.multiple": "Stacked",
     "workbench.catalog-board.line.review": "Needs review",
+    "workbench.catalog-board.line.suggestion-step": "change the reminder to the east gate and show you",
     "workbench.catalog-board.line.lists": "Lists",
     "workbench.catalog-board.line.task": "Task details",
     "workbench.catalog-board.line.reply": "Task receipts in chat",

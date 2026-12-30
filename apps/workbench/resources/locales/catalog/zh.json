@@ -2820,6 +2820,7 @@
     "workbench.catalog-board.line.single": "单件",
     "workbench.catalog-board.line.multiple": "多件",
     "workbench.catalog-board.line.review": "待审阅",
+    "workbench.catalog-board.line.suggestion-step": "把提醒改成东门，改完给你看",
     "workbench.catalog-board.line.lists": "清单",
     "workbench.catalog-board.line.task": "任务详情",
     "workbench.catalog-board.line.reply": "对话回执",

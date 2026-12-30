@@ -2790,6 +2790,7 @@
     "workbench.catalog-board.line.single": "1 件",
     "workbench.catalog-board.line.multiple": "複数",
     "workbench.catalog-board.line.review": "確認待ち",
+    "workbench.catalog-board.line.suggestion-step": "連絡を東門に直して見せる",
     "workbench.catalog-board.line.lists": "リスト",
     "workbench.catalog-board.line.task": "タスクの詳細",
     "workbench.catalog-board.line.reply": "会話内のタスクの受付・結果通知",

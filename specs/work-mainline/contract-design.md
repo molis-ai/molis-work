@@ -322,7 +322,7 @@ CREATE INDEX mainline_holds_subject ON mainline_holds (owner_actor_id, project_i
 
 **圆钮**（`work-line-layout.ts`、`work-bar.ts`，卡片在 `matters/link-card.ts`）
 
-- 单列一组「事项关联」，放在「等你」下面，只列页面会画的那一条，行尾写谁提的或哪一种。不计数，圆钮也不为它变样子。打开圆钮才读，少于两件事项时不读。
+- 在「等你」下面的「建议」一组里，和主动帮手的建议放在一起（[决定 141](../post-anticorruption-roadmap/reference/decisions.md#decision-141)），只列页面会画的那一条，行尾写「事项关联」。不计数，圆钮也不为它变样子。打开圆钮才读，少于两件事项时不读。
 - 展开后是缩小的同一张图：两个名字、各自的字和出处、发丝线。能「在事项页查看」，或「标为已核对」「不设先后顺序」；答完原处写明，能撤销（那段对话已经接着改的除外）。定先后去事项页。
 
 **助理的回复下面**（`assistant/round-relations.ts`）

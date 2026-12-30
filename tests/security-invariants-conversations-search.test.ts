@@ -6,6 +6,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { conversationActions, CONVERSATIONS_READ_PERMISSION, type ConversationSearchRequest, type ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { SESSIONS_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/sessions";
 import { memoryInputSource } from "@molis-ai/molis-work-service-memory";
 import { discussionActions } from "../apps/local-host/dist/discussion-actions.js";
@@ -170,4 +171,11 @@ test("S-conversations-search the person alone asks for every project at once and
   assert.ok(!JSON.stringify(await search(client, { query: "东门" })).includes("地铁"), "what people said to each other is not the Assistant's to find");
   for (const ask of [() => search(client, { query: "东门", all: true }), () => client.invoke(conversationActions.read, { conversation: talk.conversation, discussion: true }), () => client.invoke(discussionActions.search, { project_ids: [f.other.project_id] }), () => client.invoke(discussionActions.around, { project_id: f.other.project_id, thread_id: thread.id })])
     await assert.rejects(ask(), (error: { code?: string }) => /^actions\.(forbidden|not_available|audience|permission|unavailable|not_found)/u.test(error.code ?? ""));
+
+  // Others may read the work records: they have that the person looked, here and in the discussions, and never for what.
+  const records = async () => (await client.invoke(observationActions.recordsQuery, { use: "assistant", fact: "action.call", limit: 200 })).records, before = new Set((await records()).map(record => record.record_id));
+  await own.invoke(conversationActions.search, { query: "没说出口的词", all: true });
+  const kept = (await records()).filter(record => !before.has(record.record_id) && !String(record.detail.action).startsWith("observation."));
+  assert.ok(["conversations.search", "discussion.talks.search"].every(name => kept.some(record => record.detail.action === name)), JSON.stringify(kept.map(record => record.detail.action)));
+  assert.ok(!JSON.stringify(kept).includes("没说出口的词") && kept.every(record => record.evidence.every(one => one.ref.kind === "missing" && one.ref.reason === "by_rule")));
 });

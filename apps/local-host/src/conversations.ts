@@ -272,13 +272,14 @@ async function outsideSessions(ports: ConversationPorts, caller: ActionCallConte
   const signal = AbortSignal.any([AbortSignal.timeout(LOOK_MS * 2), ...(caller.signal ? [caller.signal] : [])]), client = bindActionClient(ports.clientFor(caller), () => ({ ...caller, signal }));
   try {
     if (of) {
-      const found: ConversationFound[] = [];
-      let next: string | null = null, sources: ConversationSource[];
+      const found: ConversationFound[] = [], until = Date.now() + LOOK_MS;
+      let asked: string | null, next: string | null = null, sources: ConversationSource[];
       do {
-        const page: Awaited<ReturnType<typeof outsideSessions>> = await outsideSessions(ports, { ...caller, signal }, query, { limit: CONVERSATIONS_FOUND_MAX, elsewhere, all, after: next });
+        asked = next;
+        const page: Awaited<ReturnType<typeof outsideSessions>> = await outsideSessions(ports, caller, query, { limit: CONVERSATIONS_FOUND_MAX, elsewhere, all, after: asked });
         found.push(...page.found.filter(one => of.has(one.conversation)));
         ({ next, sources } = page);
-      } while (next && found.length < of.size && sources.every(one => one.reason !== "time"));
+      } while (next && next !== asked && found.length < of.size && Date.now() < until);
       return { found, next: null, sources };
     }
     if (!query) {

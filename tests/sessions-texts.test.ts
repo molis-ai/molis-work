@@ -31,7 +31,7 @@ async function setup(t: TestContext) {
   await allow(true);
   await service.waitForDiscoveryIdle();
   const key = async (id: string) => (await service.list({ view: "all" }, PERSON)).sessions.find(row => "identity" in row && row.identity.native_id === id)!.session_key;
-  return { service, allow, write, linked, alpha: await key("alpha"), beta: await key("beta") };
+  return { service, ports, allow, write, linked, alpha: await key("alpha"), beta: await key("beta") };
 }
 
 test("SRB-07: words said in a session are found with where they were said, and a query may begin with a hyphen", async t => {
@@ -106,4 +106,23 @@ test("SessionTexts preserves the original SQLite error when SQLite auto-rolls ba
   db.exec("DROP TRIGGER disk_full");
   const recovered = await service.subjectRead({ subject_id: beta }, PERSON);
   assert.match(recovered.content, /Padding again/u);
+});
+
+test("a session is read from its file once, however long; one that takes longer than a search has keeps neither what was found nor the next search", async t => {
+  const { service, ports, write, linked, alpha, beta } = await setup(t), files = ports.files as { open: typeof ports.files.open }, open = files.open.bind(files), opened: string[] = [];
+  await write("alpha", linked, 10, ...Array.from({ length: 50 }, (_, n) => `Padding ${n} ${"x".repeat(20_000)}`));
+  await service.discoveryRun({}, PERSON);
+  await service.waitForDiscoveryIdle();
+  let stuck = true;
+  files.open = async (root, relative, signal) => {
+    opened.push(path.basename(relative, ".jsonl"));
+    if (stuck && relative.includes("beta")) await new Promise((_, reject) => { signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true }); });
+    return open(root, relative, signal);
+  };
+  const timeout = AbortSignal.timeout, search = async () => { opened.length = 0; const { hits, unread, sources } = await service.texts.search({ query: "padding" }, PERSON); return [hits.map(hit => hit.session_key), unread, sources.find(one => one.entry_id === "claude-code")!.unread, [...new Set(opened)]]; };
+  AbortSignal.timeout = () => timeout(50);
+  try { assert.deepEqual(await search(), [[alpha], 1, 1, ["beta", "alpha"]], "the newest one is stuck: the other is found, and that one is said"); } finally { AbortSignal.timeout = timeout; }
+  assert.equal(opened.filter(one => one === "alpha").length, opened.filter(one => one === "beta").length, "a megabyte is one page of its copy");
+  stuck = false;
+  assert.deepEqual(await search(), [[beta, alpha], 0, 0, ["beta"]], "gone on with, and in its place among the others");
 });

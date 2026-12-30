@@ -230,8 +230,8 @@ export class CloudImCache {
       if (talk) talk.lines.push(line);
       else talks.set(thread, { thread_id: thread || null, topic: topics.get(thread) ?? null, last_at: new Date((JSON.parse(String(row.last)) as CloudMessage).createdAt).toISOString(), lines: [line], more: query === undefined ? 0 : Math.max(0, Number(row.more)) });
     }
-    // Its server numbers a room's messages from 1: with fewer here than the last number, some may never have come.
-    const { kept, last } = this.db.prepare("SELECT (SELECT COUNT(*) FROM cloud_im_messages WHERE room=?) AS kept, (SELECT MAX(cursor) FROM cloud_im_links WHERE room=?) AS last").get(room, room) as { kept: number; last: number | null };
+    // Its server counts a room's messages from 1, and once more for each that was taken back: with fewer here than its last number, some never came.
+    const { kept, last } = this.db.prepare("SELECT (SELECT COUNT(*)+COUNT(json_extract(data,'$.retractedAt')) FROM cloud_im_messages WHERE room=?) AS kept, (SELECT MAX(cursor) FROM cloud_im_links WHERE room=?) AS last").get(room, room) as { kept: number; last: number | null };
     return { talks: [...talks.values()].sort((a, b) => a.last_at < b.last_at ? 1 : -1), ...(kept < (last ?? 0) ? { kept_here: true as const } : {}) };
   }
   /** Up to `count` messages of one topic on either side of one of them, or its latest. */

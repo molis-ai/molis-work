@@ -1,6 +1,7 @@
-import { bindActionHandler, defineSubjectContextAction, inputSchemaFor, subjectContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DISCUSSION_MESSAGE_KIND, discussionPlace, type DiscussionAroundRequest, type DiscussionAroundResult, type DiscussionFound, type DiscussionSearchRequest, type DiscussionSearchResult, type DiscussionStretch } from "@molis-ai/molis-work-contracts/services/im";
+import { bindActionHandler, defineSubjectContextAction, subjectContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DISCUSSION_MESSAGE_KIND, discussionPlace, type DiscussionAroundResult, type DiscussionFound, type DiscussionSearchResult, type DiscussionStretch } from "@molis-ai/molis-work-contracts/services/im";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONVERSATION_QUERY_MAX } from "@molis-ai/molis-work-contracts/services/conversations";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { conversationReader } from "./conversation-reader.js";
@@ -22,25 +23,29 @@ const line = { type: "object", properties: { message_id: text, author: text, min
 const topic = { type: ["object", "null"], properties: { title: text, number: { type: ["integer", "null"] } }, required: ["title", "number"] } as const;
 /** `person_only`: as with the search it serves (`conversations.search`), what was looked for is not kept in the work records. */
 const own = { person_only: true, scope: "project", scheduling: "concurrent", kind: "query", effect: "read", subject_kinds: [], plugin: false, audiences: ["user"], permissions: [] } as const;
+/** `query` absent: the latest topics. */
+const searchInput = { type: "object", properties: { query: { type: "string", minLength: 1, maxLength: CONVERSATION_QUERY_MAX, pattern: "\\S" }, project_ids: { type: "array", items: id } }, required: ["project_ids"] } as const;
+/** `message_id`: the one to have in the middle; absent, the latest. */
+const aroundInput = { type: "object", properties: { project_id: id, thread_id: nullable, message_id: id, limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["project_id", "thread_id"] } as const;
 /** What was said in discussions, for the person's own search of what was said before (116-4). No one else's AI, plugin or client reads here. */
 export const discussionActions = {
   search: { capability_id: "discussion.talks.search", operation: "query", provider_id: "system.discussion", action: { ...own, title: "Search discussions",
     description: "The topics of these projects' discussions with a message that holds the literal query, or the latest topics.",
-    input_schema: inputSchemaFor<DiscussionSearchRequest>()({ type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 500, pattern: "\\S" }, project_ids: { type: "array", items: id } }, required: ["project_ids"] } as const),
+    input_schema: searchInput,
     output_schema: { type: "object", properties: { talks: { type: "array", items: { type: "object", properties: { project_id: text, thread_id: nullable, topic, last_at: text, lines: { type: "array", items: line }, more: { type: "integer" } }, required: ["project_id", "thread_id", "topic", "last_at", "lines", "more"] } }, kept_here: { type: "array", items: text }, unread: { type: "array", items: text } }, required: ["talks", "unread", "kept_here"] },
-  } } as ActionDefinition<DiscussionSearchRequest, DiscussionSearchResult>,
+  } } as ActionDefinition<InferActionInput<typeof searchInput>, DiscussionSearchResult>,
   around: { capability_id: "discussion.talks.read", operation: "query", provider_id: "system.discussion", action: { ...own, title: "Read a discussion",
     description: "What was said in a topic around one message, or its latest messages.",
-    input_schema: inputSchemaFor<DiscussionAroundRequest>()({ type: "object", properties: { project_id: id, thread_id: nullable, message_id: id, limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["project_id", "thread_id"] } as const),
+    input_schema: aroundInput,
     output_schema: { type: "object", properties: { topic, lines: { type: "array", items: line }, earlier: nullable, later: nullable }, required: ["topic", "lines", "earlier", "later"] },
-  } } as ActionDefinition<DiscussionAroundRequest, DiscussionAroundResult>,
+  } } as ActionDefinition<InferActionInput<typeof aroundInput>, DiscussionAroundResult>,
 };
 const LINES = 3, AROUND = 5;
 /** A project's discussion as this device has it. */
 export interface DiscussionPorts {
   message(projectId: string, messageId: string): DiscussionMessageAt | undefined;
   find(projectId: string, query: string | undefined, lines: number): DiscussionFound | undefined;
-  near(projectId: string, threadId: string | null, messageId: string | undefined, count: number): Promise<DiscussionStretch | undefined>;
+  near(projectId: string, threadId: string | null, messageId: string | undefined, count: number, signal?: AbortSignal): Promise<DiscussionStretch | undefined>;
 }
 /** The person themselves alone: their Assistant, a plugin asking in their name and a round's materials are told nothing here. */
 const REFUSED = "Only the person looks through discussions here";
@@ -83,7 +88,7 @@ export function discussionProvider(ports: DiscussionPorts): ActionProviderRegist
       return { talks, unread, kept_here };
     }), availability: theirsAlone }, { ...bindActionHandler(discussionActions.around, async ({ project_id, thread_id, message_id, limit = AROUND }, caller): Promise<DiscussionAroundResult> => {
       assertTheirs(caller);
-      const found = await ports.near(project_id, thread_id, message_id, limit), said = found?.said ?? [], at = message_id === undefined ? said.length - 1 : said.findIndex(one => one.message_id === message_id);
+      const found = await ports.near(project_id, thread_id, message_id, limit, caller.signal), said = found?.said ?? [], at = message_id === undefined ? said.length - 1 : said.findIndex(one => one.message_id === message_id);
       if (!found || at < 0) throw new ActionError("discussion.not_found", "Discussion message missing or inaccessible", { kind: "not_found", text_key: "workbench.discussion.message-gone" });
       const from = Math.max(0, Math.min(at - Math.floor((limit - 1) / 2), said.length - limit));
       return { topic: found.topic, lines: said.slice(from, from + limit), earlier: said[from - 1]?.message_id ?? null, later: said[from + limit]?.message_id ?? null };

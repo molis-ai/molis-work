@@ -189,11 +189,8 @@ export interface DiscussionTalk {
 export interface DiscussionFound { talks: DiscussionTalk[]; kept_here?: true }
 /** Messages of one topic that follow each other, oldest first, with the one asked for among them. */
 export interface DiscussionStretch { topic: DiscussionTalk["topic"]; said: DiscussionLine[] }
-/** `query` absent: the latest topics. `unread`: the projects whose discussion could not be read; `kept_here`: those only looked through as far as this device has them. */
-export interface DiscussionSearchRequest { query?: string; project_ids: string[] }
+/** `unread`: the projects whose discussion could not be read; `kept_here`: those only looked through as far as this device has them. */
 export interface DiscussionSearchResult { talks: (DiscussionTalk & { project_id: string })[]; unread: string[]; kept_here: string[] }
-/** `message_id`: the one to have in the middle; absent, the latest. */
-export interface DiscussionAroundRequest { project_id: string; thread_id: string | null; message_id?: string; limit?: number }
 export interface DiscussionAroundResult { topic: DiscussionTalk["topic"]; lines: DiscussionLine[]; earlier: string | null; later: string | null }
 
 export interface ImThread {

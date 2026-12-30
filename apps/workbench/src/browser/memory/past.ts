@@ -84,13 +84,23 @@ function redraw(box: HTMLElement, html: string): void {
     ?? all.filter(one => one.dataset.memoryAct === "past-open").at(-1))?.focus({ preventScroll: true });
 }
 
+/** A page says what it could not look through of its own stretch: what an earlier page could not is still so. */
+function stillLeft(before: readonly ConversationSource[], now: readonly ConversationSource[]): ConversationSource[] {
+  const same = (one: ConversationSource) => (other: ConversationSource) => one.outside ? one.outside === other.outside : !other.outside && one.name === other.name;
+  const was = before.filter(one => one.left || one.reason === "unreadable" || one.reason === "not_allowed" || one.reason === "kept_here");
+  return [...now.map((one): ConversationSource => {
+    const old = was.find(same(one)), left = (one.left ?? 0) + (old?.left ?? 0);
+    return !old ? one : left ? { ...one, looked: "partly", reason: "time", left } : one.reason ? one : { ...one, looked: old.looked, reason: old.reason! };
+  }), ...was.filter(one => !now.some(same(one)))];
+}
+
 /** 「已搜索以前的对话」 opened under an answer: what that search found, looked up again as the person. One that is gone since is said to be. */
 export type MountPastFound = (place: HTMLElement, looked: { words: string; ids: readonly string[] }, openItem: OpenItem, signal: AbortSignal) => void;
 export const mountPastFound: MountPastFound = (place, { words, ids }, openItem, signal) => {
-  let found: ConversationFound[] = [], note: string | undefined = "workbench.memory-page.reading", failure: unknown;
+  let found: ConversationFound[] = [], note: string | undefined = say("workbench.memory-page.reading"), failure: unknown;
   const settled = afterPress(target => place.contains(target), signal), late = () => settled(paint);
   const list = foundRows({ query: () => words, rows: () => found, paint: () => paint(), late, openItem, signal });
-  const paint = () => redraw(place, `${found.length ? list.html() : ""}${failure ? `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(failure))}</p>${act(say("common.control.retry"), "past-again")}` : note ? `<p class="memory-hint" role="status">${e(say(note))}</p>` : ""}`);
+  const paint = () => redraw(place, `${found.length ? list.html() : ""}${failure ? `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(failure))}</p>${act(say("common.control.retry"), "past-again")}` : note ? `<p class="memory-hint" role="status">${e(note)}</p>` : ""}`);
   const read = async () => {
     failure = undefined;
     paint();
@@ -98,7 +108,7 @@ export const mountPastFound: MountPastFound = (place, { words, ids }, openItem, 
       const { conversations, sources } = await molisWorkRequest<ConversationSearchResult>(path("", { query: words, of: ids }), { signal });
       found = conversations;
       // Gone, only where everything was looked through.
-      note = found.length >= ids.length ? undefined : sources.every(one => one.looked === "all") ? "workbench.past.some-gone" : "workbench.past.some-unfound";
+      note = found.length >= ids.length ? undefined : sources.every(one => one.looked === "all" || one.reason === "not_allowed") ? say("workbench.past.some-gone") : say("workbench.past.some-unfound");
     } catch (error) { failure = error; }
     if (!signal.aborted) late();
   };
@@ -124,7 +134,7 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
       const answer = await molisWorkRequest<ConversationSearchResult>(path("", { from: which, query, limit: String(PAGE), cursor: more ? at.cursor ?? undefined : undefined }), { signal: AbortSignal.any([signal, mine.signal]) });
       if (asking !== mine) return;
       const known = new Set(more ? at.found.map(keyOf) : []);
-      looked[which] = { found: [...(more ? at.found : []), ...answer.conversations.filter(one => !known.has(keyOf(one)))], cursor: answer.next_cursor, sources: answer.sources, reading: false };
+      looked[which] = { found: [...(more ? at.found : []), ...answer.conversations.filter(one => !known.has(keyOf(one)))], cursor: answer.next_cursor, sources: more ? stillLeft(at.sources, answer.sources) : answer.sources, reading: false };
     } catch (failure) {
       if (asking !== mine || signal.aborted) return;
       const { asked: _asked, ...was } = at;
@@ -148,14 +158,14 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
     const line = (words: string, button = "") => `<div class="memory-past__left"><span>${e(words)}</span>${button}</div>`, lines: string[] = [];
     for (const which of shown()) {
       const { reading, asked, failure, sources, cursor } = looked[which], place = say(which === "molis" ? "workbench.past.molis" : "workbench.conversations.outside-tools");
-      const go = (label: string, name: string) => act(say(label), name, which, reading ? { attrs: { "aria-disabled": "true" } } : {}), goOn = query ? "workbench.past.go-on" : "workbench.past.show-earlier";
-      if (reading) { lines.push(line(say(query ? "workbench.past.searching" : "workbench.past.listing", { place }), asked ? go(asked === "past-more" ? goOn : "workbench.past.go-on", asked) : "")); continue; }
-      if (failure) { lines.push(line(say("workbench.past.unread", { names: place }), go("common.control.retry", cursor ? "past-more" : "past-again"))); continue; }
+      const go = (label: string, name: string) => act(label, name, which, reading ? { attrs: { "aria-disabled": "true" } } : {}), goOn = query ? say("workbench.past.go-on") : say("workbench.past.show-earlier");
+      if (reading) { lines.push(line(say(query ? "workbench.past.searching" : "workbench.past.listing", { place }), asked ? go(asked === "past-more" ? goOn : say("workbench.past.go-on"), asked) : "")); continue; }
+      if (failure) { lines.push(line(say("workbench.past.unread", { names: place }), go(say("common.control.retry"), cursor ? "past-more" : "past-again"))); continue; }
       const of = (reason: ConversationSource["reason"]) => sources.filter(one => one.reason === reason), unread = of("unreadable"), closed = of("not_allowed"), here = of("kept_here"), left = of("time").filter(one => one.left), cut = which === "outside" && of("time").some(one => !one.left);
-      if (cursor) lines.push(line(say(query ? which === "molis" ? "workbench.past.earlier-unsearched" : "workbench.past.outside-unsearched" : which === "molis" ? "workbench.past.earlier" : "workbench.past.outside-earlier"), go(goOn, "past-more")));
-      if (cut) lines.push(line(say("workbench.past.unfinished", { names: place }), go("workbench.past.go-on", "past-again")));
-      if (left.length) lines.push(line(say("workbench.past.left", { names: names(left), count: left.reduce((sum, one) => sum + one.left!, 0) }), go("workbench.past.go-on", "past-again")));
-      if (unread.length) lines.push(line(say("workbench.past.unread", { names: names(unread) }), go("common.control.retry", "past-again")));
+      if (cursor) lines.push(line(query ? which === "molis" ? say("workbench.past.earlier-unsearched") : say("workbench.past.outside-unsearched") : which === "molis" ? say("workbench.past.earlier") : say("workbench.past.outside-earlier"), go(goOn, "past-more")));
+      if (cut) lines.push(line(say("workbench.past.unfinished", { names: place }), go(say("workbench.past.go-on"), "past-again")));
+      if (left.length) lines.push(line(say("workbench.past.left", { names: names(left), count: left.reduce((sum, one) => sum + one.left!, 0) }), go(say("workbench.past.go-on"), "past-again")));
+      if (unread.length) lines.push(line(say("workbench.past.unread", { names: names(unread) }), go(say("common.control.retry"), "past-again")));
       if (query && here.length) lines.push(line(say("workbench.past.kept-here", { names: names(here) })));
       if (closed.length) lines.push(line(say("workbench.past.not-allowed", { names: names(closed) }), act(say("workbench.past.to-settings"), "", "", { attrs: { "data-sessions-open-scope": "tools" } })));
       const empty = sources.filter(one => one.empty && one.looked === "all");

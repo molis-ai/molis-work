@@ -150,6 +150,7 @@ test("what was not looked through is said, each with what can be done about it; 
   await evaluate("past.hold = false, past.held.splice(0).forEach(go => go())");
   await waitFor(`${rows}.length === 2`);
   assert.equal(await evaluate(focused), "past-open");
+  assert.ok((await evaluate<string[]>(lines)).includes("暂时无法读取 Coding 重试"), "what the first page could not read is still so");
 
   // Letters still being put together are not looked for; an answer that comes late is not shown under the new word.
   await type("mu bu", `new InputEvent("input", { bubbles: true, isComposing: true })`);

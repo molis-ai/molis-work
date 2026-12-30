@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ConversationReadResult, ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
 import type { ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -75,6 +76,17 @@ test("cloud-im search reads page after page by cursor, the caller choosing the s
   await t.test("opening a room reads its topics page after page", async () => {
     const opened = await (await runtime.request(base + "/rooms/room")).json() as { threads: { title: string }[] };
     assert.deepEqual(opened.threads.map(row => row.title).sort(), ["Newer", "Older"]);
+  });
+
+  await t.test("looked through with everything else the person said, what is typed stays here; read in place, one found alone has its neighbours", async () => {
+    // One message of the middle is here, and nothing around it.
+    assert.equal(((await (await runtime.request(base + "/rooms/room/search?q=match&page_size=1&cursor=101")).json()) as ImSearchPage).items[0]!.id, "m-100");
+    asked.length = 0;
+    const mine = `/projects/${project.project_id}/api/memory/conversations`, found = await (await runtime.request(mine + "?from=molis&query=match")).json() as ConversationSearchResult;
+    const [talk] = found.conversations;
+    assert.deepEqual([talk!.discussion, talk!.passages.map(one => one.round), asked], [true, ["m-100"], []]);
+    const read = async () => (await (await runtime.request(`${mine}/read?discussion=1&around=m-100&limit=5&conversation=${encodeURIComponent(talk!.conversation)}`)).json() as ConversationReadResult).said.map(one => one.round);
+    assert.deepEqual(await read(), ["m-98", "m-99", "m-100", "m-101", "m-102"]);
   });
 
   const seen: string[] = [];

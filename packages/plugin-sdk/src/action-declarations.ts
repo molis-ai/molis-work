@@ -396,8 +396,8 @@ function jobReportProblems(key: string, operation: unknown, a: ActionBody): stri
 /** Where a query's answer keeps its list, and what tells one item from another (`result_items`). The cross references find the paths in its schema. */
 function resultItemsProblems(key: string, operation: unknown, a: ActionBody): string[] {
   const items = a.result_items;
-  return items === undefined || operation === "query" && isRecord(items) && isOutputPath(items.list) && (isOutputPath(items.id) || Array.isArray(items.id) && items.id.length > 1 && items.id.every(isOutputPath)) && (items.title === undefined || isOutputPath(items.title)) && (items.next === undefined || isId(items.next)) ? []
-    : [`Action ${key} result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item; next names an input`];
+  return items === undefined || operation === "query" && isRecord(items) && isOutputPath(items.list) && (isOutputPath(items.id) || Array.isArray(items.id) && items.id.length > 1 && items.id.every(isOutputPath)) && (items.title === undefined || isOutputPath(items.title)) && (items.next === undefined || isId(items.next)) && (items.words === undefined || isId(items.words)) ? []
+    : [`Action ${key} result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item; next and words name inputs`];
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {

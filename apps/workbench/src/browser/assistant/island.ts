@@ -330,7 +330,13 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   memories.listen(thread, lifetime.signal);
   // The memories an answer was given are read once its line is opened.
   thread.addEventListener("toggle", event => {
-    const opened = event.target as HTMLDetailsElement, place = opened.open ? opened.querySelector<HTMLElement>("[data-memory-looked]:not([data-memory-mounted])") : null, work = session.view?.work;
+    const opened = event.target as HTMLDetailsElement, past = opened.open ? opened.querySelector<HTMLElement>("[data-past-found-by]:not([data-past-mounted])") : null;
+    if (past?.checkVisibility()) {
+      const [words = "", ...ids] = JSON.parse(past.dataset.pastFoundBy!) as string[];
+      past.dataset.pastMounted = "";
+      globalThis.molisPastFound?.(past, { words, ids }, (surface, id, title = "", _view, asked) => host.openItem?.(surface, id, title, asked), lifetime.signal);
+    }
+    const place = opened.open ? opened.querySelector<HTMLElement>("[data-memory-looked]:not([data-memory-mounted])") : null, work = session.view?.work;
     if (!place?.checkVisibility() || !work) return;
     place.dataset.memoryMounted = "";
     globalThis.molisLookedMemories?.(place, { session: { kind: "assistant", id: work.work_id, project_id: work.scope.project_id } }, lifetime.signal);

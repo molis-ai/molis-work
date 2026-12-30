@@ -165,6 +165,11 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
   let making: ReturnType<typeof changeCards> | undefined;
   const make = async (body: Parameters<typeof changeCards>[0]) => { if (making) return undefined; try { return await (making = changeCards(body)); } finally { making = undefined; } };
 
+  const lookInPast = (query: string) => {
+    leavePast?.();
+    const back = () => { leavePast?.(); leavePast = undefined; paint(); root.querySelector<HTMLElement>(`[data-memory-act="past"], [data-memory-find]`)?.focus(); };
+    leavePast = mountPast(root, { query, back, openItem, ...(signal ? { signal } : {}) });
+  };
   const actions: Record<string, (arg: string) => void> = {
     "restore-batch": id => void restoreBatch(id),
     open: show, select, "take-back": id => void takeBack(id), reload: () => void store.load(), find, "find-done": findDone,
@@ -180,7 +185,7 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
       paint();
       root.querySelector<HTMLElement>("[data-memory-add] input, [data-memory-act='add-card']")?.focus();
     },
-    past: () => { const back = () => { leavePast?.(); leavePast = undefined; paint(); root.querySelector<HTMLElement>(`[data-memory-act="past"], [data-memory-find]`)?.focus(); }; leavePast = mountPast(root, { query: state.query ?? "", back, openItem, ...(signal ? { signal } : {}) }); },
+    past: () => lookInPast(state.query ?? ""),
     "add-category": () => void make({ action: "add-category", name: say("workbench.memory-page.category-new") }).then(result => { if (!result?.id) return; state.category = result.id; paint(); openSide({ view: "category", id: result.id }); }),
     choose: what => { state.choosing = state.choosing === what ? undefined : what as PageState["choosing"]; paint(); },
     "put-on": id => { const memory_ids = [...state.selected], name = cardsById(store.board!).get(id)?.card.name ?? ""; state.selected.clear(); paint();
@@ -248,7 +253,9 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
   }, { signal });
   // The directory on the left opens the page on one of its categories.
   surface.addEventListener("molis-work:select-item", event => {
-    const { view } = (event as CustomEvent<{ view?: string }>).detail ?? {};
+    const { view, directory } = (event as CustomEvent<{ view?: string; directory?: { search?: string } }>).detail ?? {};
+    // Asked for by name, from the search of everything: 「以前的对话」, with the words that were typed there.
+    if (view === "past") { if (!leavePast || directory) lookInPast(directory?.search ?? ""); return; }
     if (view === undefined || view === state.category && state.query === undefined && !leavePast) return;
     leavePast?.(); leavePast = undefined;
     Object.assign(state, { category: view, query: undefined, adding: undefined, choosing: undefined });

@@ -104,6 +104,7 @@
     "form.fill.done-count": "回答は合計 {count} 件です。次の方にこの端末をお渡しください。",
     "form.fill.done-title": "送信しました。ありがとうございます",
     "form.fill.exit": "入力ページを終了",
+    "form.fill.edits-unsubmitted": "前の回答は送信されました。その後の変更はまだ送信されていません。",
     "form.fill.failed": "送信できませんでした。少し待ってからもう一度お試しください。",
     "form.fill.keep": "入力を続ける",
     "form.fill.kicker": "回答はフォームと同じスペースに保存されます。そのスペースで同期を有効にすると、回答も同期されます。",

@@ -58,7 +58,7 @@ const answerField = (question: FormQuestion) => {
   return input;
 };
 
-export const buildFields = (container: Element, questions: readonly FormQuestion[]) => {
+const buildFields = (container: Element, questions: readonly FormQuestion[]) => {
   questions.forEach((question) => {
     const field = make("div", "form-field");
     const isGroup = question.type === "singleChoice" || question.type === "multiChoice" || question.type === "rating";
@@ -109,19 +109,33 @@ export const collectAnswers = (container: Element) => {
 export const missingRequired = (questions: readonly FormQuestion[], answers: Record<string, string>) =>
   questions.find((question) => question.required && !String(answers[question.id] || "").trim());
 
-export const renderPreview = (page: FormPage, record: FormRecord) => {
+/** One round of filling. Keep unconfirmed IDs only here, including replies lost without a recovery hint. */
+export const answerSheet = (page: FormPage, record: FormRecord, fields: HTMLElement, source: "preview" | "fill") => {
   const questions = record.questions || [];
-  page.previewQuestions = questions;
-  page.dirty = false;
-  page.submitCall = null;
+  buildFields(fields, questions);
+  const pending = new Map<string, string>();
+  return {
+    questions,
+    async submit(answers: Record<string, string>) {
+      // Match the store's comparison of each answer. Neither the payload nor a later edit is trimmed.
+      const key = JSON.stringify(answers, (_, value: unknown) => typeof value === "string" ? value.trim() : value);
+      const request_id = pending.get(key) ?? crypto.randomUUID();
+      pending.set(key, request_id);
+      await page.request("POST", formPath(record.id, "/submit"), { answers, request_id, source }, page.host.scope.signal);
+      pending.delete(key);
+      const now = collectAnswers(fields);
+      return Object.keys(answers).some(id => answers[id] !== now[id]);
+    },
+  };
+};
+
+export const renderPreview = (page: FormPage, record: FormRecord) => {
   page.previewEl.replaceChildren();
+  const empty = !record.questions.length;
   const submitBtn = page.previewForm.querySelector<HTMLElement>("[data-form-submit]");
-  if (submitBtn) submitBtn.hidden = !questions.length;
-  if (!questions.length) {
-    page.previewEl.append(make("p", "form-preview-empty", uiText.text("form.preview.empty")));
-    return;
-  }
-  buildFields(page.previewEl, questions);
+  if (submitBtn) submitBtn.hidden = empty;
+  if (empty) page.previewEl.append(make("p", "form-preview-empty", uiText.text("form.preview.empty")));
+  else page.trial = answerSheet(page, record, page.previewEl, "preview");
 };
 
 // --- Results & imports ---
@@ -287,34 +301,36 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
   return read;
 };
 
-/** The preview's 提交: a trial answer, sent once per distinct set of answers. */
-export const submitPreview = (page: FormPage) => page.work.press(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => page.work.inTurn(async () => {
-  const { sel } = page;
-  if (!sel) return;
-  try {
-    const answers = collectAnswers(page.previewEl);
-    const missing = missingRequired(page.previewQuestions, answers);
-    if (missing) { showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required"); return; }
-    const fingerprint = JSON.stringify({ id: sel.id, answers });
-    if (!page.submitCall || page.submitCall.fingerprint !== fingerprint) page.submitCall = { fingerprint, request_id: crypto.randomUUID() };
-    await page.request("POST", formPath(sel.id, "/submit"), { answers, request_id: page.submitCall.request_id, source: "preview" });
-  } catch (error) {
-    // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
-    // preview was drawn, say so plainly; what was filled in stays on the page.
-    const now = (error as { code?: unknown }).code === "form.invalid"
-      ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
-    if (page.sel?.id !== sel.id) return;
-    if (now && questionsDiffer(page.previewQuestions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
-    else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
-    return;
-  }
-  if (page.sel?.id !== sel.id) return;
-  page.bench.removeAttribute("data-stage-new");
-  page.dirty = false;
-  setTab(page, "results");
-  showNote(page, uiText.text("form.result.submitted"), false);
-  await loadResults(page);
-}));
+/** Capture the answers at the press. An earlier queued action can change the page before the POST runs. */
+export const submitPreview = (page: FormPage) => {
+  const { trial, sel } = page;
+  if (!trial || !sel) return;
+  const answers = collectAnswers(page.previewEl);
+  const missing = missingRequired(trial.questions, answers);
+  if (missing) return showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required");
+  const current = () => page.trial === trial && !page.host.scope.signal.aborted;
+  return page.work.press(page.previewForm.querySelector<HTMLButtonElement>("[data-form-submit]"), () => page.work.inTurn(async () => {
+    if (!current()) return;
+    let edited: boolean;
+    try {
+      edited = await trial.submit(answers);
+    } catch (error) {
+      if (!current()) return;
+      const now = (error as { code?: unknown }).code === "form.invalid"
+        ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
+      if (!current()) return;
+      if (now && questionsDiffer(trial.questions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
+      else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
+      return;
+    }
+    if (!current()) return;
+    page.bench.removeAttribute("data-stage-new");
+    if (edited) return showNote(page, uiText.text("form.fill.edits-unsubmitted"), false);
+    setTab(page, "results");
+    showNote(page, uiText.text("form.result.submitted"), false);
+    await loadResults(page);
+  }));
+};
 
 /** Answer files picked in 「导入答卷」: what was taken, skipped as already in, or refused, said in one note. */
 export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.work.press(page.one<HTMLButtonElement>("[data-form-import]"), () => page.work.inTurn(async () => {

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_ROUNDS_ALONE } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_ROUNDS_ALONE, type AgentCollaborationSessionView, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_PERMISSIONS, STUDIO_LEAD, STUDIO_MEMBERS } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { act, file, finish, handTo, look, openStep, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
@@ -168,6 +168,26 @@ test("S-studio-sandbox-contained: a team goes on by itself only so far, and not 
   assert.deepEqual(await goOn({ ...request, rounds_alone: AGENT_ROUNDS_ALONE }), { refused: { code: "agent.auto_round_cap" } });
   assert.deepEqual(await goOn({ ...request, rounds_alone: 0, stopped: true }), { refused: { code: "agent.stopped_by_person" } });
   assert.equal(world.calls.length, 1, "no model call");
+});
+
+test("S-studio-sandbox-contained: what the person stops between the assistant's turns stops its members too: nobody is left at work, nothing goes on by itself, and it is not done", { timeout: 90_000 }, async t => {
+  const working = Promise.withResolvers<void>(), never = Promise.withResolvers<string>();
+  const world = await studioWorld(t, { lead: [() => openStep("server"), () => handTo("backend", "Write it"), () => "Handed out."], backend: [async () => { working.resolve(); return never.promise; }] });
+  let done = 0;
+  const send = world.rounds.send.bind(world.rounds);
+  t.mock.method(world.rounds, "send", (round: Parameters<typeof send>[0]) => send({ ...round, finished: () => { done += 1; } }));
+  t.after(() => never.resolve("late"));
+  const { build_uuid } = await world.draft("Stop them"), { run_id } = await world.send(build_uuid, "Make it");
+  await working.promise;
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
+  const waits = async () => openWaits((await world.call<{ waits: AgentCollaborationSessionView | null }>("session.get", { build_uuid })).waits ?? undefined).length;
+  assert.equal(await waits(), 1, "its own turn is over, and the page still has something to stop");
+  const calls = world.calls.length, [part] = await world.parts(build_uuid);
+  await world.call("session.control", { build_uuid, run_id, control: { kind: "stop-waiting" } });
+  await world.until(async () => (await world.phases(part!.part_id)).every(phase => ["stopped", "cancelled"].includes(phase)));
+  await world.until(async () => !await waits());
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.deepEqual([world.calls.length, done], [calls, 0], "no turn of anybody's follows, and what they stopped is not done");
 });
 
 test("S-plugin-trial only work the person themselves asked for says at its end that its version may go in: not what an outside tool asked for, though the person asked before", { timeout: 60_000 }, async t => {

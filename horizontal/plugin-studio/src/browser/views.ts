@@ -162,9 +162,17 @@ function waitingView({ installed }: StudioFacts, { working, busy }: PanelState):
   return `<div class="as-look" ${key("update")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(said)}</span><span class="as-buttons">${renewal?.state === "kept" ? press("mend", t("plugin-builder.page.update.mend"), { variant: "secondary", loading: busy === "mend" }) : ""}${press("swap", t(renewal?.state === "kept" ? "plugin-builder.page.update.try-anyway" : "plugin-builder.page.update.swap"), { variant: "secondary", loading: busy === "swap" })}</span></div>`;
 }
 
-/** Tables the person handed over that are not in what they use: it was cut off, or the team put them to use after it was installed. Theirs to put in. */
-const tablesView = ({ installed }: StudioFacts, { working, busy }: PanelState): string => !installed?.tables_waiting || working || busy === "sheet" ? ""
-  : `<div class="as-look" ${key("tables")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(t("plugin-builder.page.tables.waiting", { count: installed.tables_waiting }))}</span><span class="as-buttons">${press("put-in", t("plugin-builder.page.tables.put-in"), { variant: "secondary", loading: busy === "put-in" })}</span></div>`;
+/**
+ * Tables the person handed over that are not in what they use: it was cut off, or the team put them to use after it was installed. Theirs to put
+ * in; and where an earlier file by the same name is in, what goes with it is said before they swap the two.
+ */
+function tablesView({ installed }: StudioFacts, { working, busy }: PanelState): string {
+  if (!installed || working || busy === "sheet") return "";
+  const { tables_waiting: count, tables_replacing: again } = installed;
+  const ask = (name: string, words: string, act: string, label: string) => `<div class="as-look" ${key(name)}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(words)}</span><span class="as-buttons">${press(act, label, { variant: "secondary", loading: busy === act })}</span></div>`;
+  return (count ? ask("tables", t("plugin-builder.page.tables.waiting", { count }), "put-in", t("plugin-builder.page.tables.put-in")) : "")
+    + (again.length ? ask("tables-again", t("plugin-builder.page.tables.again", { names: listArg(again) }), "swap-tables", t("plugin-builder.page.tables.swap")) : "");
+}
 
 /** For whoever wants to see how: the way it was chosen, what it uses, what was tried, what it was before. Nothing where there is nothing yet. */
 function detailsView(facts: StudioFacts, stage: StudioStage): string {

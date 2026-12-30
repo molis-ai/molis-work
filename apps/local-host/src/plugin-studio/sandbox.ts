@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionSchema, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
@@ -10,16 +10,18 @@ import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { stageContributionId, stageDataAction, stageObjectAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { SandboxDraftRef, StudioRehearsal, StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxProblem, StudioSandboxRef, StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
-import { describeSqliteBaseline, describeSqliteSchema, readSnapshotFile, readSqliteStore } from "@molis-ai/molis-work-storage";
+import { describeSqliteBaseline, describeSqliteSchema, pluginLibraryFile, readSnapshotFile, readSqliteStore } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { type ExtensionHost, homeExtensionHost } from "../extension-host/extension-host.js";
 import { codePackageDefinition, installedLocalePacks } from "../installed-code-definition.js";
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
 import { pluginHomeFor } from "../home-side.js";
 import { type InstalledRelease, isAvailableInstallState } from "../installed-release.js";
+import { type Holding, holdingOf, openReads, outOfSight } from "../plugin-holdings.js";
 import { PluginPackageStore } from "../plugin-package-store.js";
 import { packagedBodies } from "../preinstalled-packages.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
@@ -286,16 +288,14 @@ function schemaLeftUndone(library: string, manifest: PluginManifest): string[] {
   return readSqliteStore(library, db => {
     const { tables: has } = describeSqliteSchema(db), wants = describeSqliteBaseline(declared).tables;
     return Object.entries(wants).flatMap(([table, { columns }]) => {
-      const here = has[table]?.columns ?? [], named = new Set(here.map(({ name }) => name)), wanted = new Set(columns.map(({ name }) => name));
+      // One that is not there yet is made as it is declared.
+      if (!has[table]) return [];
+      const here = has[table].columns, named = new Set(here.map(({ name }) => name)), wanted = new Set(columns.map(({ name }) => name));
       return [...columns.filter(({ name }) => !named.has(name)).map(({ name }) => `${table}.${name} is not there`),
         ...here.filter(({ name, notnull, default: fallback, pk }) => !wanted.has(name) && notnull && fallback === null && !pk).map(({ name }) => `${table}.${name} must still be filled`)];
     });
   });
 }
-
-/** What anyone can read of the plugin without giving anything, and without asking a model. */
-const openReads = (manifest: PluginManifest) => (manifest.actions ?? []).filter(({ operation, action }) => operation === "query" && !(action.input_schema as { required?: readonly unknown[] } | undefined)?.required?.length
-  && !action.permissions.includes("model:invoke")).map(({ capability_id }) => capability_id);
 
 /** What the draft's Manifest declares the action takes. The extension process offers no action the Manifest does not declare. */
 const declaredInput = (manifest: PluginManifest, capabilityId: string): ActionSchema =>
@@ -440,19 +440,24 @@ class StudioSandbox implements StudioSandboxPort {
     const running = this.#running.get(sandboxKey(draft)), manifest = running?.definition.manifest;
     if (!running?.plugin || !manifest) return { ok: false, problems: [resetProblem(draft.locale)] };
     const ask = (capability_id: string, input: unknown = {}) => invokeRunningSandbox(running, draft.locale, { capability_id, input }, "tester", signal);
-    const answered: string[] = [];
-    for (const id of openReads(installed.packaged.manifest)) if ((await ask(id)).ok) answered.push(id);
+    const answered = new Map<string, Holding>();
+    for (const id of openReads(installed.packaged.manifest)) { const { ok, output } = await ask(id); if (ok) answered.set(id, holdingOf(output)); }
     const before = running.plugin;
     try { running.plugin = await running.space.replace(before, running.definition); } catch (error) { return problem("start-failed", "workbench.plugin-studio.error.data-left-behind", error); }
     const problems: StudioSandboxProblem[] = [];
     const lost = (code: string, detail: string) => problems.push({ ...problemOf(code, "workbench.plugin-studio.error.data-left-behind", draft.locale), detail });
-    for (const detail of schemaLeftUndone(studioSandboxLibraryScope(running.data, draft.plugin_uuid, "").libraryPath(), manifest)) lost("schema-undone", detail);
-    // What it no longer offers was taken away on purpose; what it still offers has to answer.
-    for (const id of openReads(manifest).filter(one => answered.includes(one))) {
-      const { ok, error } = await ask(id);
+    // The library here was made by the installed version alone; the person's own may still have a table that an earlier one left. Its names are all that is read of it.
+    const theirs = pluginLibraryFile(partitionRoot(this.#home, PERSONAL_SPACE_PROJECT_ID), draft.plugin_uuid);
+    for (const detail of new Set([studioSandboxLibraryScope(running.data, draft.plugin_uuid, "").libraryPath(), theirs].flatMap(library => schemaLeftUndone(library, manifest)))) lost("schema-undone", detail);
+    // What it no longer offers was taken away on purpose; what it still offers has to answer, and to show what was there.
+    for (const id of openReads(manifest)) {
+      const had = answered.get(id);
+      if (!had) continue;
+      const { ok, error, output } = await ask(id);
       if (!ok) lost("read-failed", `${id}: ${error?.text ?? ""} (${error?.code ?? ""})`);
+      else if (outOfSight(had, holdingOf(output))) lost("read-empty", `${id} answered entries with the installed version and answers none of them now: read them from where they are, or move them in start`);
     }
-    const refused = await draft.tables?.oneMore(ask);
+    const refused = await draft.tables?.oneMore(ask, report.placed ?? []);
     if (refused) lost("write-failed", refused);
     return { ok: problems.length === 0, problems };
   }

@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { realpathSync } from "node:fs";
 import { characterIdOf, type CharacterChoiceRef, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type ActionCallContext, ActionError, type ActionReference, type ExactActionReference, errorCode, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { waitingRounds } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { AGENT_TEXT_MATERIAL_CHARS, type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, agentRoundOver, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -17,6 +17,7 @@ import {
 } from "@molis-ai/molis-work-plugin-studio";
 import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, mayGoOnAlone, PluginDispatches, PROLOGUE_RUNTIME_ID, sessionSubagentExecution, withParts } from "@molis-ai/molis-work-service-agent-host";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { endRounds } from "@molis-ai/molis-work-service-assistant";
 import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { systemSkillPacks } from "../agent-definitions/host-methods.js";
 import { homePrompts } from "../agent-definitions/instructions.js";
@@ -239,11 +240,14 @@ export class PluginStudioRounds implements StudioAgentPort {
   }
 
   async stopWaiting(build_uuid: string, session_id: string, { beforeEffect, signal }: Pick<StudioCall, "beforeEffect" | "signal">) {
-    for (const { wait } of openWaits(await this.waits(build_uuid, session_id) ?? undefined)) {
-      signal?.throwIfAborted();
-      await beforeEffect?.();
-      await this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).collaboration!.control(STUDIO.project_id, { kind: "cancel-wait", wait_id: wait.wait_id }, LOCAL_PERSON_ACTOR_ID);
-    }
+    const { agentHost } = this.ports, bound = this.#bound.get(build_uuid), rounds = waitingRounds(await this.waits(build_uuid, session_id) ?? undefined);
+    signal?.throwIfAborted();
+    await beforeEffect?.();
+    if (!rounds.length) return;
+    // What they stopped is not done, however far it came.
+    if (bound) bound.finished = undefined;
+    // Its members with it: giving up the wait alone would leave them at work, and nobody would see it.
+    await endRounds(agentHost.adapter(PROLOGUE_RUNTIME_ID), { project_id: STUDIO.project_id, session_id, actor_id: LOCAL_PERSON_ACTOR_ID }, rounds.map(run_id => ({ runtime_id: PROLOGUE_RUNTIME_ID, session_id, run_id })), bound && agentHost.dispatches(bound.owner));
   }
 
   async answerMember(draft: StudioDraftWork, session_id: string, subagent_id: string, answer: AgentAnswerControl, call: StudioCall) {

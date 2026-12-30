@@ -71,7 +71,7 @@ export interface StudioAgentPort {
   waits(buildUuid: string, sessionId: string): Promise<AgentCollaborationSessionView | null>;
   /** Whether what the draft's team has waiting goes on by itself: not after a restart, until the person comes back to it. */
   carries(buildUuid: string): boolean;
-  /** The person's stop between rounds: the conversation goes on by itself no more once what it waits for is over. */
+  /** The person's stop between rounds: whoever the conversation waits for stops, and it goes on by itself no more. */
   stopWaiting(buildUuid: string, sessionId: string, call: Pick<StudioCall, "beforeEffect" | "signal">): Promise<void>;
   /** The person's answer to a member, brought by the round that handed the part out; false when the question is closed. */
   answerMember(draft: StudioDraftWork, sessionId: string, subagentId: string, answer: AgentAnswerControl, call: StudioCall): Promise<boolean>;

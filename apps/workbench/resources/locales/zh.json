@@ -2008,6 +2008,7 @@
     "workbench.plugin-trial.error.personal-only": "只能在「我的工作台」里试用插件。",
     "workbench.plugin-trial.error.keep-first": "这个插件还在试用。先转为正式，再加到项目里。",
     "workbench.plugin-trial.error.not-back": "新版本没能启动，原来的版本也没有恢复。数据还在，请到设置里重新启用这个插件。",
+    "workbench.plugin-trial.error.data-unseen": "原来的内容在新版里看不到。",
     "workbench.prologue.error.text-unreadable": "这段文字未能完整读取，未填入。请重新选择。",
     "workbench.prologue.error.instruction-limit": "本轮指令超过 {limit} 个字符，还未开始。请精简指令或调高上限。",
     "workbench.prologue.error.round-ended": "这一轮已结束，无法继续操作。",

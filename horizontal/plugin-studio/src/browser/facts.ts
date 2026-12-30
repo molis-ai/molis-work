@@ -13,7 +13,7 @@ import type { StudioUse, StudioUses } from "../uses.js";
 export interface StudioFacts {
   readonly draft: StudioDraft;
   /** The plugin as it stands in the personal space; null while it is not installed. */
-  readonly installed: { readonly trial: boolean; readonly content: string; readonly current: boolean; readonly renewal: StudioRenewal | null; /** Tables the person handed over that are not in it yet. */ readonly tables_waiting: number } | null;
+  readonly installed: { readonly trial: boolean; readonly content: string; readonly current: boolean; readonly renewal: StudioRenewal | null; /** Tables the person handed over that are not in it yet. */ readonly tables_waiting: number; /** Files they handed over again, while the one before by that name is in it. */ readonly tables_replacing: readonly string[] } | null;
   readonly session: AgentSessionView | null;
   readonly waits: AgentCollaborationSessionView | null;
   /** What it waits for goes on only once the person does: Molis Work was closed meanwhile. */

@@ -2013,6 +2013,7 @@
     "workbench.plugin-trial.error.personal-only": "プラグインを試せるのはマイワークベンチだけです。",
     "workbench.plugin-trial.error.keep-first": "このプラグインはまだ試用中です。正式に使い始めてから、プロジェクトに追加してください。",
     "workbench.plugin-trial.error.not-back": "新しい版を起動できず、前の版も戻せませんでした。データは残っています。設定でプラグインをもう一度オンにしてください。",
+    "workbench.plugin-trial.error.data-unseen": "これまでの内容が新しい版に表示されません。",
     "workbench.prologue.error.text-unreadable": "テキストを最後まで読み込めなかったため、入力しませんでした。もう一度選択してください。",
     "workbench.prologue.error.instruction-limit": "指示が上限の {limit} 文字を超えたため、まだ開始していません。指示を短くするか、上限を引き上げてください。",
     "workbench.prologue.error.round-ended": "この回は終了したため、これ以上操作できません。",

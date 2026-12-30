@@ -8,9 +8,13 @@ import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
 // which knows what each column means; no model copies a figure. The same rows go into the sandbox, so the person watches the plugin grow on their
 // own numbers, and into the installed plugin when they start using it.
 
-/** A sheet of a file the person gave, and the plugin's two actions for it: one takes rows, one says how far it got. */
-/** `moved`: the person has put it into the plugin they installed. */
-export interface StudioImport { readonly ref: MaterialRef; readonly sheet: string; readonly take: string; readonly progress: string; readonly moved?: true }
+/** A sheet of a file the person gave, by the name they know it by, and the plugin's three actions for it: one takes rows, one says how far it got, one takes all of it out again. */
+export interface StudioTable { readonly file: string; readonly ref: MaterialRef; readonly sheet: string; readonly take: string; readonly progress: string; readonly remove: string }
+/**
+ * One that is put to use. `begun`: rows of it were handed to the plugin the person installed; `moved`: all of them were. `replaces`: the imports of
+ * the same sheet of an earlier file by this name that are in there, to be taken out before this one goes in.
+ */
+export interface StudioImport extends StudioTable { readonly begun?: true; readonly moved?: true; readonly replaces?: readonly string[] }
 /** `given`: the rows of the sheet that hold anything. `kept`: what the plugin says it made of them. */
 export interface StudioImported { readonly sheet: string; readonly given: number; readonly kept: number }
 
@@ -24,10 +28,10 @@ export const importIdOf = ({ ref, sheet }: Pick<StudioImport, "ref" | "sheet">):
 
 /** Why an import did not end as it should, for the team to mend: the plugin's two actions do not keep to what is asked of them. */
 export class ImportProblem extends Error {
-  constructor(readonly reason: "answer" | "incomplete" | "repeats", message: string) { super(message); }
+  constructor(readonly reason: "answer" | "incomplete" | "repeats" | "removes" | "fewer", message: string) { super(message); }
 }
 
-async function progressOf(call: Call, { progress }: StudioImport, import_id: string): Promise<Progress> {
+async function progressOf(call: Call, { progress }: StudioTable, import_id: string): Promise<Progress> {
   const answer = await call(progress, { import_id }) as Partial<Progress> | null;
   if (!Number.isInteger(answer?.next_row) || !Number.isInteger(answer?.kept)) {
     throw new ImportProblem("answer", `${progress} must answer { next_row, kept }: the first row not taken yet, counted as in the sheet, and how many entries it keeps of this import`);
@@ -35,41 +39,72 @@ async function progressOf(call: Call, { progress }: StudioImport, import_id: str
   return answer as Progress;
 }
 
+/** An import no plugin was ever handed: what the plugin answers for it is what it answers for one that is not in it. */
+const NEVER = "0".repeat(32);
+/** Whether the plugin has anything of this import, a cut-off one included. */
+export async function isIn(item: StudioTable, import_id: string, call: Call): Promise<boolean> {
+  const { next_row, kept } = await progressOf(call, item, import_id);
+  return kept > 0 || next_row > (await progressOf(call, item, NEVER)).next_row;
+}
+/** Takes an import out of the plugin again. One that is not in it is left alone. */
+export async function takeOut(item: StudioTable, import_id: string, call: Call): Promise<void> {
+  if (!await isIn(item, import_id, call)) return;
+  await call(item.remove, { import_id });
+  if (await isIn(item, import_id, call)) throw new ImportProblem("removes", `${item.remove} was to take the import out, and ${item.progress} still answers for it: remove its entries and what is remembered of its rows`);
+}
+
 /**
  * Hands a sheet's rows to the plugin, a batch at a time, from the first row it does not have. Cut off, the next call goes on from there.
- * `twice` hands the first batch over once more at the end: a plugin that takes a row a second time would double the person's figures.
+ * `tried` finds out first whether the plugin's actions can be relied on, where nothing is lost by it: one that takes a row a second time would
+ * double the person's figures, and one that cannot take the sheet out again would keep a table they have corrected since.
  */
-export async function placeSheet(sheet: StudioTableSheet, item: StudioImport, call: Call, options: { readonly twice?: boolean; readonly signal?: AbortSignal } = {}): Promise<StudioImported> {
+export async function placeSheet(sheet: StudioTableSheet, item: StudioTable, call: Call, options: { readonly tried?: boolean; readonly signal?: AbortSignal } = {}): Promise<StudioImported> {
   const import_id = importIdOf(item), last = sheet.rows.at(-1)?.row ?? 0;
   const batchFrom = (row: number) => sheet.rows.filter(one => one.row >= row).slice(0, BATCH);
-  let at = await progressOf(call, item, import_id);
-  while (at.next_row <= last) {
-    options.signal?.throwIfAborted();
-    const rows = batchFrom(at.next_row);
-    await call(item.take, { import_id, rows });
-    const after = await progressOf(call, item, import_id), handed = rows.at(-1)!.row;
-    if (after.next_row <= handed) throw new ImportProblem("incomplete", `${item.take} was handed rows up to ${handed}, and ${item.progress} still answers next_row ${after.next_row}`);
-    at = after;
-  }
-  if (options.twice && sheet.rows.length) {
+  const hand = async (): Promise<Progress> => {
+    let at = await progressOf(call, item, import_id);
+    while (at.next_row <= last) {
+      options.signal?.throwIfAborted();
+      const rows = batchFrom(at.next_row);
+      await call(item.take, { import_id, rows });
+      const after = await progressOf(call, item, import_id), handed = rows.at(-1)!.row;
+      if (after.next_row <= handed) throw new ImportProblem("incomplete", `${item.take} was handed rows up to ${handed}, and ${item.progress} still answers next_row ${after.next_row}`);
+      at = after;
+    }
+    return at;
+  };
+  let at = await hand();
+  if (options.tried && sheet.rows.length) {
     await call(item.take, { import_id, rows: batchFrom(sheet.rows[0]!.row) });
     const again = await progressOf(call, item, import_id);
     if (again.kept !== at.kept || again.next_row !== at.next_row) throw new ImportProblem("repeats", `Handed the same rows twice, the plugin kept ${again.kept} entries where it had ${at.kept}: tell a row it already has by import_id and row`);
+    await takeOut(item, import_id, call);
+    at = await hand();
   }
   return { sheet: item.sheet, given: sheet.rows.length, kept: at.kept };
 }
 
-/** One row more, a copy of the sheet's last: whether a plugin that changed can still write into what it had. */
-export async function placeOneMore(sheet: StudioTableSheet, item: StudioImport, call: Call): Promise<void> {
+/** One row more, a copy of the sheet's last: whether a plugin that changed still has the `kept` entries it had of the sheet, and can write beside them. */
+export async function placeOneMore(sheet: StudioTableSheet, item: StudioTable, call: Call, kept = 0): Promise<void> {
   const last = sheet.rows.at(-1);
   if (!last) return;
-  const import_id = importIdOf(item), row = last.row + 1;
+  const import_id = importIdOf(item), row = last.row + 1, has = await progressOf(call, item, import_id);
+  if (has.kept < kept) throw new ImportProblem("fewer", `${item.progress} answers that ${has.kept} entries are kept of ${item.sheet}, where the installed version kept ${kept}`);
   await call(item.take, { import_id, rows: [{ ...last, row }] });
   const { next_row } = await progressOf(call, item, import_id);
   if (next_row <= row) throw new ImportProblem("incomplete", `${item.take} was handed row ${row}, and ${item.progress} still answers next_row ${next_row}`);
 }
 
-const sameImport = (a: StudioImport, b: StudioImport): boolean => importIdOf(a) === importIdOf(b) && a.take === b.take && a.progress === b.progress;
+const sameImport = (a: StudioTable, b: StudioTable): boolean => importIdOf(a) === importIdOf(b) && a.take === b.take && a.progress === b.progress && a.remove === b.remove;
+/** The same table to the person: they hand it over again under its name once they have changed it. */
+const sameTable = (a: StudioTable, b: StudioTable): boolean => a.file === b.file && a.sheet === b.sheet;
+
+/** What `item` takes the place of, among all that are put to use: an earlier file by its name, or itself as other actions took it. */
+export const earlierOf = (all: readonly StudioImport[], item: StudioTable): readonly StudioImport[] => all.filter(one => sameTable(one, item) || importIdOf(one) === importIdOf(item));
+function inPlaceOf(all: readonly StudioImport[], item: StudioTable): StudioImport[] {
+  const id = importIdOf(item), earlier = earlierOf(all, item), inside = new Set(earlier.flatMap(one => [...one.replaces ?? [], ...one.begun ? [importIdOf(one)] : []])), begun = inside.delete(id);
+  return [...all.filter(one => !earlier.includes(one)), { ...item, ...(begun ? { begun: true as const } : {}), ...(inside.size ? { replaces: [...inside] } : {}) }];
+}
 
 /** Which tables go into each of the person's drafts, one row per draft, deleted with it. Written once the sandbox saw the import work. */
 export class StudioImports {
@@ -80,14 +115,19 @@ export class StudioImports {
     return row ? JSON.parse(row.imports) as StudioImport[] : [];
   }
 
-  /** Names what is in the installed plugin now. One that changed meanwhile is another import, and is not. */
-  moved(buildUuid: string, item: StudioImport, assertCurrent: () => void): void {
-    this.#write(buildUuid, assertCurrent, all => all.map(one => sameImport(one, item) ? { ...one, moved: true } : one));
+  /** Written before the first row is handed to the installed plugin: cut off from there on, something of it may be in. */
+  begin(buildUuid: string, item: StudioImport, assertCurrent: () => void): void {
+    this.#write(buildUuid, assertCurrent, all => all.map(one => sameImport(one, item) ? { ...one, begun: true } : one));
   }
 
-  /** The same sheet named again is the same import: what takes it now is the latest word. */
-  keep(buildUuid: string, item: StudioImport, assertCurrent: () => void): void {
-    this.#write(buildUuid, assertCurrent, all => all.some(one => sameImport(one, item)) ? all : [...all.filter(one => importIdOf(one) !== importIdOf(item)), item]);
+  /** Names what is in the installed plugin now, and nothing before it. One that changed meanwhile is another import, and is not. */
+  moved(buildUuid: string, item: StudioImport, assertCurrent: () => void): void {
+    this.#write(buildUuid, assertCurrent, all => all.map(({ replaces, ...one }) => sameImport(one, item) ? { ...one, moved: true } : { ...one, ...(replaces ? { replaces } : {}) }));
+  }
+
+  /** The same sheet named again is the same import: what takes it now is the latest word. Another file by the same name takes the place of the one before. */
+  keep(buildUuid: string, item: StudioTable, assertCurrent: () => void): void {
+    this.#write(buildUuid, assertCurrent, all => all.some(one => sameImport(one, item)) ? all : inPlaceOf(all, item));
   }
 
   #write(buildUuid: string, assertCurrent: () => void, change: (all: StudioImport[]) => StudioImport[]): void {

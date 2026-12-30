@@ -6,6 +6,7 @@ import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/service
 import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
+import { BUILDER_PLUGIN_ID, studioDraftPlugin } from "@molis-ai/molis-work-plugin-studio";
 import { offeredCapabilities, parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
@@ -32,7 +33,7 @@ import { closedInRoom } from "./room-reach.js";
 import { readPartitionMembership } from "./project-plugin-state.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { readKeptPackage } from "./plugin-package.js";
-import { controlPackageInProject, endTrialInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
+import { controlPackageInProject, endTrialInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage, resolveProjectInstallReference } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
 import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
 import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
@@ -195,7 +196,13 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
     installInProject: (projectId, release, check, complete, beforeInstall, trial) => installPackageInProject(source, projectId, release, check, complete, beforeInstall, trial),
     trials: trialConsent(permissions),
+    ownWork: ({ plugin_id, ref }, pluginId) => plugin_id === BUILDER_PLUGIN_ID && studioDraftPlugin(home, ref) === pluginId,
     underWay: pluginId => pluginCallUnderWay(home, pluginId),
+    read: async (projectId, provider_id, capability_id) => {
+      const reference = await resolveProjectInstallReference(source, projectId), { localHost } = source;
+      if (!reference || !localHost) throw new ActionError("actions.scope_mismatch", "An open project is required", { text_key: "workbench.project.error.open-first" });
+      return localHost.actionClient(reference).invoke(await localHost.localPersonContext(reference), { capability_id, provider_id }, {});
+    },
     endTrial: (projectId, record, check) => endTrialInProject(source, projectId, record, check),
     reloadInstalled: async (projectId, pluginId, everywhere) => {
       await reloadInstalledPackageInProject(source, projectId, pluginId);

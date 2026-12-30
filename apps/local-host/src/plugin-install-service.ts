@@ -94,8 +94,12 @@ export interface PluginInstallPorts {
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, beforeInstall?: () => void, trial?: PluginTrialSource | null): Promise<void>;
   /** The person's agreement that better versions of what they are trying come by themselves (`plugin-trial.ts`). */
   trials?: TrialConsent;
+  /** Whether this plugin is the piece of work the source names, and that is one of the person's own drafts. */
+  ownWork?(source: PluginTrialSource, pluginId: string): boolean;
   /** Whether something of the plugin's is being waited for now: a version nobody pressed for takes its place once nothing is. */
   underWay?(pluginId: string): Promise<{ readonly ended: Promise<void> } | undefined>;
+  /** One read of an installed plugin as the person makes it in this space (`plugin-trial.ts`). */
+  read?(projectId: string, pluginId: string, capabilityId: string): Promise<unknown>;
   /** The installation goes on as it is, no longer a trial. */
   endTrial?(projectId: string, record: PluginInstanceRecord, assertCurrent: () => void): Promise<void>;
   /** Starts it again in this project, or with `everywhere` in every open one, so it runs with what it now holds. */
@@ -162,6 +166,8 @@ export interface PluginInstallPreviewResult {
   closed_permissions?: readonly ClosedPluginPermission[];
   /** What installing it does to a trial: starts one, carries it on, or ends the one that stands (batch 114-2). */
   trial?: TrialPreview;
+  /** It is a draft of the person's own, as the Host found it. That it was handed over as a trial says no such thing: any plugin's page may do that. */
+  own_work?: true;
 }
 
 export interface PluginInstallCompanion { plugin_id: string; name: string }
@@ -403,7 +409,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
     already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest,
     ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}),
     ...(requires.length ? { requires } : {}), ...(turns_on.length ? { turns_on, turns_on_ids } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
-    ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}), ...(trial ? { trial } : {}),
+    ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}), ...(trial ? { trial } : {}), ...(input.trial && ports.ownWork?.(input.trial, manifest.plugin_uuid) ? { own_work: true as const } : {}),
     publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
     preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest),
       ...(dependencies?.length ? { dependencies } : {}), ...(machines?.length ? { state_machines: machines } : {}) },
@@ -705,7 +711,11 @@ export class PluginInstallService {
       consent: ports.trials, packages: ports.packages,
       installedHere: async pluginId => (await ports.installed(who.project_id)).find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled")?.record,
       preview: (bundle, trial) => buildInstallPreview(ports, { bundle: bundle as Record<string, unknown>, trial }, who),
-      install: (held, assertOpen) => confirmHeld(ports, held, undefined, assertOpen),
+      install: (held, assertOpen, settled) => confirmHeld({ ...ports, installInProject: async (...given) => { await ports.installInProject(...given); await settled(); } }, held, undefined, assertOpen),
+      read: (pluginId, capabilityId) => {
+        if (!ports.read) throw pluginErrors.state_invalid("Plugin reads are not configured", { key: "common.error.invalid" });
+        return ports.read(who.project_id, pluginId, capabilityId);
+      },
       installRelease: release => ports.installInProject(who.project_id, release),
       underWay: async pluginId => ports.underWay?.(pluginId),
     }, input);

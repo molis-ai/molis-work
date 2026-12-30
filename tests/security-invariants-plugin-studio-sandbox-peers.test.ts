@@ -52,25 +52,27 @@ const weeklyManifest = {
 };
 
 /** Keeps what it is handed: each row once, or (`careless`) every time. `column` and `extra` are what a later version does to its table. */
-const expenses = ({ careless = false, columns = "amount TEXT NOT NULL", keep = "INSERT OR IGNORE INTO rows (import_id, row, amount) VALUES (?, ?, ?)", read = "amount" } = {}) => ({
+const expenses = ({ careless = false, clings = false, table = "rows", columns = "amount TEXT NOT NULL", keep = `INSERT OR IGNORE INTO ${table} (import_id, row, amount) VALUES (?, ?, ?)`, read = "amount" }: { careless?: boolean; clings?: boolean; table?: string; columns?: string; keep?: string; read?: string } = {}) => ({
   code: `export default { start({ services }: any) { const db = services.database; return { actions: [
     { capability_id: "expenses.take", async handle(_caller: any, { import_id, rows }: any) { await db.transaction((tx: any) => { for (const { row, cells } of rows) {
       tx.run("INSERT OR IGNORE INTO seen (import_id, row) VALUES (?, ?)", [import_id, row]);
       if (row > 1 && cells[1]) tx.run(${JSON.stringify(keep)}, [import_id, ${careless ? "row + Math.random()" : "row"}, cells[1].text]);
     } }); return { ok: true }; } },
     { capability_id: "expenses.progress", handle(_caller: any, { import_id }: any) {
-      return { next_row: (db.get("SELECT MAX(row) AS last FROM seen WHERE import_id = ?", [import_id])?.last ?? 0) + 1, kept: db.get("SELECT COUNT(*) AS kept FROM rows WHERE import_id = ?", [import_id]).kept };
+      return { next_row: (db.get("SELECT MAX(row) AS last FROM seen WHERE import_id = ?", [import_id])?.last ?? 0) + 1, kept: db.get("SELECT COUNT(*) AS kept FROM ${table} WHERE import_id = ?", [import_id]).kept };
     } },
-    { capability_id: "expenses.list", handle() { return { amounts: db.all("SELECT ${read} AS amount FROM rows ORDER BY row").map((one: any) => one.amount) }; } },
+    { capability_id: "expenses.remove", async handle(_caller: any, { import_id }: any) { await db.transaction((tx: any) => { ${clings ? "" : `tx.run("DELETE FROM ${table} WHERE import_id = ?", [import_id]);`} tx.run("DELETE FROM seen WHERE import_id = ?", [import_id]); }); return { ok: true }; } },
+    { capability_id: "expenses.list", handle() { return { amounts: db.all("SELECT ${read} AS amount FROM ${table} ORDER BY row").map((one: any) => one.amount) }; } },
   ] }; } };\n`,
   manifest: {
     permissions: [{ permission: "storage:private", reason: "rows" }, { permission: "expenses:read", reason: "rows" }, { permission: "expenses:write", reason: "rows" }],
     databases: { partition: { version: 1, read_permission: "expenses:read", write_permission: "expenses:write",
-      schema: `CREATE TABLE IF NOT EXISTS seen (import_id TEXT NOT NULL, row REAL NOT NULL, PRIMARY KEY (import_id, row)); CREATE TABLE IF NOT EXISTS rows (import_id TEXT NOT NULL, row REAL NOT NULL, ${columns}, PRIMARY KEY (import_id, row))` } },
-    actions: [declaredAction("expenses.take", { permissions: ["expenses:write"] }), { ...declaredAction("expenses.progress", { query: true, permissions: ["expenses:read"] }), },
+      schema: `CREATE TABLE IF NOT EXISTS seen (import_id TEXT NOT NULL, row REAL NOT NULL, PRIMARY KEY (import_id, row)); CREATE TABLE IF NOT EXISTS ${table} (import_id TEXT NOT NULL, row REAL NOT NULL, ${columns}, PRIMARY KEY (import_id, row))` } },
+    actions: [declaredAction("expenses.take", { permissions: ["expenses:write"] }), declaredAction("expenses.progress", { query: true, permissions: ["expenses:read"] }), declaredAction("expenses.remove", { effect: "destructive", permissions: ["expenses:write"] }),
       declaredAction("expenses.list", { query: true, permissions: ["expenses:read"] })],
   },
 });
+const TAKES = { take: "expenses.take", progress: "expenses.progress", remove: "expenses.remove" };
 const TABLE = "What,Amount\nTrain,120.50\n\"Dinner, with a client\",88\nTaxi,36.4\n";
 
 async function world(t: TestContext) {
@@ -143,6 +145,19 @@ test("S-studio-sandbox-contained: a plugin the draft works with runs beside it o
   assert.deepEqual((await h.run(weekly, "weekly.read")).output, { people: [] }, "a reset empties what stands beside the draft too");
 });
 
+test("S-studio-sandbox-contained: the only plugin a draft works with is one the person made themselves, and it runs beside the draft all the same", { timeout: 180_000 }, async t => {
+  const h = await world(t), signIn = await h.built("Sign in", SIGN_IN, signInManifest);
+  await h.install((await h.drafts.package(signIn.build_uuid)).bundle);
+  const [needed] = weeklyManifest.requires, weekly = await h.built("Weekly", WEEKLY, { ...weeklyManifest, requires: [needed] }, { weekly: "Write the week up in one sentence." });
+  // Each test of a build has a project of its own in the room, so the second is no luckier than the first.
+  for (let time = 0; time < 2; time += 1) {
+    const { ok, beside, absent } = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid: weekly.build_uuid });
+    assert.deepEqual([ok, beside?.map(one => [one.plugin_uuid, one.ok]), absent], [true, [[signIn.plugin_uuid, true]], undefined], JSON.stringify(beside));
+  }
+  assert.equal((await h.run(weekly, "signin.add", { name: "Made up" }, signIn.plugin_uuid)).ok, true);
+  assert.deepEqual((await h.run(weekly, "weekly.read")).output, { people: ["Made up"] });
+});
+
 test("S-studio-sandbox-contained: what stands beside the draft reaches nothing of this computer and nothing outside, whatever the person agreed to for the installed one", { timeout: 180_000 }, async t => {
   const h = await world(t), disk = realpathSync(mkdtempSync(join(tmpdir(), "studio-room-disk-"))), theirs = join(h.f.home, "theirs.txt"), at = (name: string) => join(disk, name);
   t.after(() => rmSync(disk, { recursive: true, force: true }));
@@ -200,7 +215,7 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
   assert.deepEqual(sheets.map(({ rows }) => rows), [4]);
   // The team finds it in any turn by the name the person knows it by, and nothing of another draft's.
   // Another Agent has the team's audience and permissions, and is still none of this draft's team.
-  for (const [name, input] of [["files.given", {}], ["files.given", { file: "november.csv" }], ["tables.place", { file: "november.csv", take: "expenses.take", progress: "expenses.progress" }]] as const) {
+  for (const [name, input] of [["files.given", {}], ["files.given", { file: "november.csv" }], ["tables.place", { file: "november.csv", ...TAKES }]] as const) {
     await assert.rejects(h.studio(name, { build_uuid, ...input }, true), { code: "plugin_builder.requirements_locked" }, name);
   }
   h.speaksFor(build_uuid);
@@ -212,12 +227,16 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
   assert.deepEqual(await h.studio("files.given", { build_uuid: other.build_uuid }, true), { files: [] });
   await assert.rejects(h.studio("files.given", { build_uuid: other.build_uuid, file: "november.csv" }, true), { code: "plugin_builder.file_missing" });
   h.speaksFor(build_uuid);
-  const place = () => h.studio<{ given: number; kept: number }>("tables.place", { build_uuid, file: "november.csv", take: "expenses.take", progress: "expenses.progress" }, true);
+  const place = () => h.studio<{ given: number; kept: number }>("tables.place", { build_uuid, file: "november.csv", ...TAKES }, true);
 
-  // A plugin that takes a row twice would double the person's figures: it is found out here, and nothing is remembered.
-  const careless = expenses({ careless: true });
-  await h.built("Expenses", careless.code, careless.manifest, {}, draft);
-  await assert.rejects(place(), { code: "plugin_builder.import_failed", details: { reason: "repeats" } });
+  // A plugin that takes a row twice would double the person's figures, and one that does not let go of a table would keep what they corrected:
+  // either is found out here, and nothing is remembered.
+  for (const [how, reason] of [[{ careless: true }, "repeats"], [{ clings: true }, "removes"]] as const) {
+    const wrong = expenses(how);
+    await h.built("Expenses", wrong.code, wrong.manifest, {}, draft);
+    await h.studio("sandbox.reset", { build_uuid }, true);
+    await assert.rejects(place(), { code: "plugin_builder.import_failed", details: { reason } });
+  }
   assert.equal((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, undefined);
 
   await h.built("Expenses", first.code, first.manifest, {}, draft);
@@ -244,17 +263,51 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
   await assert.rejects(h.studio("tables.move", { build_uuid }, true), { code: "actions.forbidden" }, "only the person puts anything into what they use");
 });
 
+test("S-studio-sandbox-contained: a table the person corrected and handed over again takes the place of the one before, and in what they use only once they say so", { timeout: 180_000 }, async t => {
+  const h = await world(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
+  h.speaksFor(build_uuid);
+  const hand = async (text: string, file_name = "november.csv") => {
+    await h.studio("files.attach", { build_uuid, file_name, data_base64: Buffer.from(text).toString("base64") });
+    await h.studio("tables.place", { build_uuid, file: file_name, ...TAKES }, true);
+  };
+  const tried = async () => ((await h.run(draft, "expenses.list")).output as { amounts: string[] }).amounts.toSorted(), used = async () => (await h.installed(draft.plugin_uuid, "expenses.list") as { amounts: string[] }).amounts.toSorted();
+  const outside = async () => { const { installed } = await h.studio<{ installed: { tables_waiting: number; tables_replacing: string[] } }>("drafts.get", { build_uuid }); return [installed.tables_waiting, installed.tables_replacing]; };
+  const move = (more: object = {}) => h.studio<{ sheets: { kept: number }[] }>("tables.move", { build_uuid, ...more });
+  const CORRECTED = "What,Amount\nTrain,120.50\nDinner,98\nTaxi,36.4\nHotel,300\n";
+
+  // Nothing of it is in what they use yet: the corrected one simply takes its place, in the sandbox that stands and in the next.
+  await hand(TABLE);
+  await hand(CORRECTED);
+  assert.deepEqual(await tried(), ["120.50", "300", "36.4", "98"]);
+  await h.studio("sandbox.test", { build_uuid });
+  assert.deepEqual(await tried(), ["120.50", "300", "36.4", "98"]);
+  await h.install((await h.drafts.package(build_uuid)).bundle);
+  assert.deepEqual((await move()).sheets.map(({ kept }) => kept), [4]);
+  assert.deepEqual([await used(), await outside()], [["120.50", "300", "36.4", "98"], [0, []]]);
+
+  // In there, it may have been worked on since. The page is told, another table goes in as ever, and this one waits for their word.
+  await hand(TABLE);
+  assert.deepEqual(await outside(), [0, ["november.csv"]], "going back to the file they gave first is a change like any other");
+  await hand("What,Amount\nParking,7\n", "december.csv");
+  assert.deepEqual(await outside(), [1, ["november.csv"]]);
+  await move();
+  assert.deepEqual([await used(), await outside()], [["120.50", "300", "36.4", "7", "98"], [0, ["november.csv"]]]);
+  await assert.rejects(h.studio("tables.move", { build_uuid, replace: true }, true), { code: "actions.forbidden" });
+  for (let time = 0; time < 2; time += 1) await move({ replace: true });
+  assert.deepEqual([await used(), await outside()], [["120.50", "36.4", "7", "88"], [0, []]], "the earlier one is out, once, and nothing else with it");
+});
+
 test("S-studio-sandbox-contained: before a new version takes the installed one's place, it is tried on data the installed one made, and the installed one's own data stays out of it", { timeout: 180_000 }, async t => {
   const h = await world(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
   const { attachment } = await h.studio<{ attachment: { ref: object } }>("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
   h.speaksFor(build_uuid);
-  await h.studio("tables.place", { build_uuid, file: "november.csv", take: "expenses.take", progress: "expenses.progress" }, true);
+  await h.studio("tables.place", { build_uuid, file: "november.csv", ...TAKES }, true);
   await h.install((await h.drafts.package(build_uuid)).bundle);
   const sandbox = pluginStudioSandboxFor(h.f.home), sheet = { name: "november", rows: [{ row: 1, cells: [{ kind: "text", text: "What" }, { kind: "text", text: "Amount" }] }, { row: 2, cells: [{ kind: "text", text: "Train" }, { kind: "number", text: "120.50" }] }] } as never;
-  const item = { ref: attachment.ref, sheet: "november", take: "expenses.take", progress: "expenses.progress" } as never;
+  const item = { ref: attachment.ref, file: "november.csv", sheet: "november", ...TAKES } as never;
   const orThrow = (call: (id: string, input: unknown) => Promise<StudioSandboxCall>) => async (id: string, input: unknown) => { const { ok, output, error } = await call(id, input); if (!ok) throw new Error(error?.text); return output; };
   const rehearse = async () => sandbox.rehearse({ build_uuid, plugin_uuid: draft.plugin_uuid, build: h.drafts.folders(build_uuid).build, locale: "en", tables: {
-    place: async call => [await placeSheet(sheet, item, orThrow(call))], oneMore: async call => placeOneMore(sheet, item, orThrow(call)).then(() => null, (error: Error) => error.message) } });
+    place: async call => [await placeSheet(sheet, item, orThrow(call))], oneMore: async (call, placed) => placeOneMore(sheet, item, orThrow(call), placed[0]?.kept).then(() => null, (error: Error) => error.message) } });
   assert.deepEqual(await rehearse(), { ok: true, problems: [] });
 
   const details = async (change: Parameters<typeof expenses>[0]) => {
@@ -269,6 +322,10 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   assert.match(renamed, /schema-undone: rows\.total is not there/);
   assert.match(renamed, /schema-undone: rows\.amount must still be filled/);
   assert.match(renamed, /read-failed: expenses\.list/);
+  // Every row is still there and every read answers, but not one of them is seen any more: forgotten in the table it was in, which the handbook has them move.
+  const forgotten = await details({ table: "entries" });
+  assert.match(forgotten, /read-empty: expenses\.list/);
+  assert.match(forgotten, /write-failed: expenses\.progress answers that 0 entries are kept/);
   assert.match(await details({ columns: "amount TEXT NOT NULL, who TEXT NOT NULL", keep: "INSERT OR IGNORE INTO rows (import_id, row, amount, who) VALUES (?, ?, ?, 'me')" }), /schema-undone: rows\.who is not there/);
   // Kept in a table of its own, as the handbook says, what is new goes in beside what was there; whoever makes the version is told of either.
   const beside = expenses({ columns: "amount TEXT NOT NULL, PRIMARY KEY (import_id, row)); CREATE TABLE IF NOT EXISTS payers (import_id TEXT NOT NULL, row REAL NOT NULL, paid_by TEXT NOT NULL", read: "amount || COALESCE((SELECT paid_by FROM payers WHERE payers.row = rows.row), '')" });
@@ -277,4 +334,9 @@ test("S-studio-sandbox-contained: before a new version takes the installed one's
   await h.built("Expenses", beside.code, beside.manifest, {}, draft);
   assert.deepEqual(await replaces(), { ok: true, problems: [] });
   assert.deepEqual(await h.installed(draft.plugin_uuid, "expenses.list"), { amounts: [] }, "what the person uses was not touched");
+  // A table an earlier version left stands in the person's library, though the one installed now never made it: a later one that wants it otherwise fails only there.
+  const second = expenses({ table: "entries" });
+  await h.built("Expenses", second.code, second.manifest, {}, draft);
+  await h.install((await h.drafts.package(build_uuid)).bundle);
+  assert.match(await details({ columns: "amount TEXT NOT NULL, who TEXT NOT NULL", keep: "INSERT OR IGNORE INTO rows (import_id, row, amount, who) VALUES (?, ?, ?, 'me')" }), /schema-undone: rows\.who is not there/);
 });

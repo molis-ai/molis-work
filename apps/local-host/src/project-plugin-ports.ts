@@ -1,5 +1,5 @@
 import { createProjectJudgments } from "./judgment-uses.js";
-import type { HostAuthorizationAccess, HostHomeParts, HostPluginReach } from "./project-host-ports.js";
+import type { HostActionClients, HostAuthorizationAccess, HostHomeParts, HostPluginReach } from "./project-host-ports.js";
 import { hasPackage, isPersonalScopePackage, type InstalledPackageRepair } from './installed-release.js';
 import { preinstalledPackageOf } from "./preinstalled-packages.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
@@ -51,7 +51,7 @@ import { runningHomePluginText, runningPluginTextIn } from "./running-plugin-tex
  */
 export interface ProjectPluginHost {
   readonly host: LocalHost<MolisWorkProjectRuntime>;
-  readonly localHost?: HostAuthorizationAccess & HostHomeParts & HostPluginReach;
+  readonly localHost?: HostAuthorizationAccess & HostHomeParts & HostPluginReach & Pick<HostActionClients, "actionClient" | "localPersonContext">;
   readonly options: MolisWorkLocalHostOptions;
   agents(): AgentHostComposition | undefined;
   ownerClosing?(): boolean;
@@ -230,7 +230,7 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
 const projectScopeOpen = (source: ProjectPluginHost, projectId: string) => !source.ownerClosing?.() && source.host.lifecycle() === "running"
   && source.host.projects().some(row => row.project_id === projectId && row.state !== "closing");
 
-async function resolveProjectInstallReference(source: ProjectPluginHost, projectId: string): Promise<LocalHostProjectReference | undefined> {
+export async function resolveProjectInstallReference(source: ProjectPluginHost, projectId: string): Promise<LocalHostProjectReference | undefined> {
   const open = source.host.projects().find(row => row.project_id === projectId && row.state !== "closing");
   if (open) return { project_id: open.project_id, storage_key: open.storage_key };
   if (projectId !== PERSONAL_SPACE_PROJECT_ID || !source.options.homeDirectory) return undefined;

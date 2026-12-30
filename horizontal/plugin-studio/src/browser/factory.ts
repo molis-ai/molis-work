@@ -174,7 +174,8 @@ function studioPage(host: StudioHost): void {
     if (turned) { parts.talk.scrollTop = 0; comeUp([parts.head, parts.thread, parts.panel]); } else if (following && busy && stage === "talk") parts.talk.scrollTop = parts.talk.scrollHeight;
     if (one.code) paintReading(parts.tool.querySelector<HTMLElement>("[data-code]")!, codeView(one.code.files, one.code.path, one.code.text));
     else if (beside) void one.tool.show(facts, stage, one.qa).catch(error => { if (isOpen(one)) failed(error, t("plugin-builder.page.tool.cannot-show")); });
-    composer?.setRunning(live !== null && !agentRoundOver(live) && !facts.session?.recovery);
+    // As long as anything of the team's is at work, whether or not the assistant's own turn is over: what is stopped then is the rest of it (`stop`).
+    composer?.setRunning(busy);
   }
 
   // ── saying something ──
@@ -416,6 +417,7 @@ function studioPage(host: StudioHost): void {
       if (isOpen(one) && !working(one.facts!, one.following.live)) await say(one.id, t("plugin-builder.page.go-on.said"), [], crypto.randomUUID());
     }),
     "put-in": (_value, one) => doing(one, "put-in", async () => { await call("tables.move", { build_uuid: one.id }); }),
+    "swap-tables": (_value, one) => doing(one, "swap-tables", async () => { await call("tables.move", { build_uuid: one.id, replace: true }); }),
     try: (_value, one) => install(one, "try", true),
     mend: (_value, one) => doing(one, "mend", async () => { const { renewal } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : "" }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),

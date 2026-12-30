@@ -10,7 +10,11 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createProjectsSchema, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { BUILDER_PLUGIN_ID, StudioDrafts } from "@molis-ai/molis-work-plugin-studio";
+import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
+import { holdingOf, outOfSight } from "../apps/local-host/dist/plugin-holdings.js";
 import { trialAdditions } from "../apps/local-host/dist/plugin-trial.js";
+import { packageInstallHtml } from "../apps/workbench/dist/package-install-card.js";
 import { codeBundle, packageAuthor, type PackageFiles } from "./fixtures/code-package.js";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -147,6 +151,46 @@ test("S-plugin-trial a version that does not start costs nothing: the one before
   assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "kept" }]);
   assert.equal(await h.notes("notes.add", { text: "and on" }), true);
   assert.equal((await h.renew(h.version("3"))).status, "replaced", "the next version is not held back by the failed one");
+});
+
+test("S-plugin-trial a version that starts and no longer shows what was there costs nothing either: the one before it is back, with its data in sight", slow, async t => {
+  const h = await trialHome(t);
+  const elsewhere = (move: boolean): Change => files => { files["index.mjs"] = files["index.mjs"]!.replaceAll('"notes"', '"notes_2"')
+    .replace("const read =", `${move ? 'if (storage.get("notes_2") == null && storage.get("notes") != null) storage.set("notes_2", storage.get("notes")); ' : ""}const read =`); };
+  await h.agree(h.version("1"));
+  // With nothing kept yet there is nothing to lose sight of.
+  assert.equal((await h.renew(h.version("2"))).status, "replaced");
+  await h.notes("notes.add", { text: "kept" });
+  const before = h.record(), answer = await h.renew(h.version("3", elsewhere(false)));
+  assert.deepEqual([answer.status, answer.status === "kept" && answer.error.text_key], ["kept", "workbench.plugin-trial.error.data-unseen"], JSON.stringify(answer));
+  assert.deepEqual([h.record().package_digest, await h.state(), h.record().trial], [before.package_digest, "running", before.trial]);
+  assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "kept" }]);
+  // How much an answer holds is all that is compared, so that a version may say the same thing in another way.
+  const gone = (before: unknown, now: unknown) => outOfSight(holdingOf(before), holdingOf(now)), two = [{ id: "a", tags: ["x"] }, { id: "b", tags: [] }];
+  for (const [before, now] of [[two, []], [{ items: two, kinds: ["food"] }, { items: [], kinds: ["food"] }], [{ items: two }, { rows: [] }], [[{ month: 11, spent: ["a"] }], [{ month: 11, spent: [] }]], [{ total: 244.9, currency: "CNY" }, { total: 0, currency: "CNY" }]]) assert.equal(gone(before, now), true, JSON.stringify([before, now]));
+  for (const [before, now] of [[two, two.slice(1)], [{ items: two }, { rows: two }], [{ overdue: ["a"], open: ["b"] }, { overdue: [], open: ["a", "b"] }], [{ items: two }, { items: two.map(({ id }) => ({ id })) }], [[], []], [{ total: 0 }, { total: 0 }]]) assert.equal(gone(before, now), false, JSON.stringify([before, now]));
+  // The same change with what was there taken along goes in.
+  assert.equal((await h.renew(h.version("4", elsewhere(true)))).status, "replaced");
+  assert.deepEqual(await h.notes("notes.list"), [{ id: "1", text: "kept" }]);
+});
+
+test("S-package-install-sheet only a draft of the person's own is said to be made by them, whatever the page that hands it over says of it", slow, async t => {
+  const h = await trialHome(t), drafts = new StudioDrafts(h.f.home, () => ownerFilesRoot(h.f.home, PERSONAL_SPACE_PROJECT_ID)), draft = await drafts.create("Mine");
+  const own = codeBundle(packageAuthor(), undefined, { pluginId: draft.plugin_uuid, version: "1" });
+  const said = async (by: string, bundle: PluginPackageBundle, trial?: { ref: string }) => {
+    const shown = await h.sheet({ operation: "preview", bundle, ...(trial ? { trial } : {}) }, await h.open(by));
+    assert.equal(shown.status, 200, await shown.clone().text());
+    const html = packageInstallHtml((key: string) => key, "A page", { stage: "review", sheet: await shown.json(), step: 0, note: "", busy: false } as never);
+    return [...html.matchAll(/workbench\.package-install-card\.(made-by-you|installed-from-package)/gu)].map(([, words]) => words);
+  };
+  assert.deepEqual(await said(BUILDER_PLUGIN_ID, own, { ref: draft.build_uuid }), ["made-by-you"]);
+  // Another plugin's page, naming a piece of work of its own or the person's very draft; and the Studio's, of what is not that draft's plugin or no draft.
+  for (const [by, bundle, ref] of [[h.maker.id, h.version("1"), DRAFT], [h.maker.id, own, draft.build_uuid], [BUILDER_PLUGIN_ID, h.version("1"), draft.build_uuid], [BUILDER_PLUGIN_ID, own, DRAFT]] as const) {
+    assert.deepEqual(await said(by, bundle, { ref }), ["installed-from-package"], `${by} ${ref}`);
+  }
+  // Nor what another plugin puts in the place of the one on trial.
+  await h.agree(h.version("1"));
+  assert.deepEqual(await said(h.other.id, h.version("2")), ["installed-from-package"]);
 });
 
 test("S-plugin-trial what the person is in the middle of finishes before the version under it is replaced", slow, async t => {

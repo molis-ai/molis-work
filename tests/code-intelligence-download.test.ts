@@ -57,6 +57,37 @@ test("Q5 CLS-01: a tool already installed is reused, and the install runs once",
   } finally { home.close(); }
 });
 
+test("Q5 CLS-01/02: a caller still checking permission shares a completed install only if allowed", async () => {
+  const home = toolHome();
+  const permission = Promise.withResolvers<void>();
+  let installs = 0;
+  const options = {
+    findProgram, toolsRoot: home.tools,
+    install: async ({ destination }: { destination: string }) => { installs++; installFake(destination); },
+  };
+  const waiting = (allow: boolean) => {
+    const entered = Promise.withResolvers<void>();
+    const result = ensureTool(spec, { ...options, allow: async () => {
+      entered.resolve();
+      await permission.promise;
+      return allow;
+    } });
+    return { checking: entered.promise, result };
+  };
+  try {
+    const allowed = waiting(true), refused = waiting(false);
+    await Promise.all([allowed.checking, refused.checking]);
+    const fast = await ensureTool(spec, { ...options, allow: () => true });
+    const rejection = assert.rejects(refused.result, /downloads are off/u);
+    permission.resolve();
+    await rejection;
+    assert.deepEqual(await allowed.result, fast);
+    assert.equal(installs, 1);
+    assert.ok(existsSync(fast.command));
+    assert.equal((await ensureTool(spec, { ...options, allow: () => false })).source, "installed");
+  } finally { permission.resolve(); home.close(); }
+});
+
 test("Q5 CLS-02: downloads off is a refusal, and a failed install leaves nothing behind", async () => {
   const home = toolHome();
   try {

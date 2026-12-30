@@ -15,6 +15,8 @@ import { type Linked, linkView, namesIn } from "./relations.js";
 
 export { placeOf, titleOf };
 export const EARLIER = 3;
+/** How many of the conversations left open stand on the page before the person asks for the rest. */
+const LEFT_OPEN = 5;
 
 /** The step that was just answered: kept as it stood, since the line no longer has it. */
 export interface Just { readonly step: WorkPathNow; readonly title: string; readonly undo?: () => void }
@@ -209,6 +211,8 @@ export interface PathProjectionInput {
   readonly later?: string;
   detail(id: string, hasStep: boolean, foldable: boolean): string;
   readonly earlierOpen: boolean;
+  /** Every conversation left open is shown, not only the latest. */
+  readonly restingOpen?: boolean;
   readonly open: string;
   readonly settled: readonly SettledStep[];
   pluginTitle(surface: string): string;
@@ -324,7 +328,8 @@ export function buildPathView(input: PathProjectionInput): PathView {
     next,
     clear: clearWords(read, view),
     ahead: [...ahead, ...besides.map(one => ({ key: one.key, title: one.title, when: t.text("workbench.matters.not-moving"), ...paired(idOf(one), one.title), ...input.away?.row(one.key) }))],
-    resting: [...resting(still[0]!), ...read.resting.map(({ key, title, event }) => ({ key, title, note: event?.summary ?? "", left: true as const }))],
+    resting: [...resting(still[0]!), ...read.resting.slice(0, input.restingOpen ? undefined : LEFT_OPEN).map(({ key, title, event }) => ({ key, title, note: event?.summary ?? "", left: true as const }))],
+    restingMore: input.restingOpen ? 0 : Math.max(0, read.resting.length - LEFT_OPEN),
     idle: resting(still[1]!),
   };
 }

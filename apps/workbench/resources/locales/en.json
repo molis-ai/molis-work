@@ -17350,6 +17350,7 @@
     "workbench.matters.put-back": "Put back",
     "workbench.matters.put-back-named": "Put “{name}” back under Paused",
     "workbench.matters.put-back-toast": "Moved “{name}” back to Paused",
+    "workbench.matters.resting-more": "Show {n} more",
     "workbench.matters.start-this": "Start this item",
     "workbench.matters.clear": "Nothing needs your attention right now",
     "workbench.matters.clear-running": "You’ll be notified when “{title}” is done. ",

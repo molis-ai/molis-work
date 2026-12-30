@@ -1,4 +1,4 @@
-import { escapeHtml, icon, renderButton, renderSkeleton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, numberArg, renderButton, renderSkeleton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The markup of the matters page (specs/work-mainline §4.1; docs/design/whole-product, 122-1): the line that is done from top to bottom, the
@@ -94,6 +94,8 @@ export interface PathView {
   readonly ahead: readonly PathRowView[];
   /** Open matters nothing on the line belongs to: with something in them already, along with what was left open in none, and with nothing yet. */
   readonly resting: readonly PathRowView[];
+  /** How many more were left open than are shown. */
+  readonly restingMore?: number;
   readonly idle: readonly PathRowView[];
 }
 
@@ -177,7 +179,8 @@ export function renderPath(view: PathView): string {
     + view.next.map((row, at) => stop(at ? "far" : "next", row.key, "", rowBody(row, `data-mt-first="${e(row.key)}"`, t.text("workbench.matters.do-first"), true), row)).join("")
     + (view.now ? stop("end", "end", icon("flag"), `<span data-mt-text>${e(t.text("workbench.matters.end"))}</span>`) : "")
     + (view.ahead.length ? head("ahead", t.text("workbench.matters.ahead")) + view.ahead.map(row => stop(row.running ? "running" : "ahead", "ahead:" + row.key, "", rowBody(row, `data-mt-ahead="${e(row.key)}" aria-expanded="${row.open === true}"`, "", true), row)).join("") : "")
-    + quiet("resting", view.resting, t.text("workbench.matters.carry-on")) + quiet("idle", view.idle, t.text("workbench.matters.start-this"))
+    + quiet("resting", view.resting, t.text("workbench.matters.carry-on"))
+    + (view.restingMore ? stop("idle", "resting-more", "", button(t.text("workbench.matters.resting-more", { n: numberArg(view.restingMore) }), { "data-mt-resting-more": "" }, "ghost")) : "") + quiet("idle", view.idle, t.text("workbench.matters.start-this"))
     + `</div>`;
 }
 

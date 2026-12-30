@@ -16003,6 +16003,7 @@
     "workbench.matters.put-back": "放回",
     "workbench.matters.put-back-named": "将「{name}」放回暂停中",
     "workbench.matters.put-back-toast": "已将「{name}」放回暂停中",
+    "workbench.matters.resting-more": "显示其余 {n} 段对话",
     "workbench.matters.start-this": "开始此事项",
     "workbench.matters.clear": "当前没有需要你处理的事项",
     "workbench.matters.clear-running": "「{title}」完成后会提醒你。",

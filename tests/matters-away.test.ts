@@ -215,11 +215,17 @@ test("122-4 what was left open is one of the paused rows, with a way on and a wa
   const over = (id: string, left_open: boolean) => ({ id, subject: { kind: "assistant_work", id }, title: id, summary: "14:20 已回复", occurred_at: "2026-12-20T02:00:00.000Z", left_open }) as WorkLineEvent;
   const view = { mainline: { groups: [], orders: [], items: [], completed: [], first: null }, resolved: {}, subject_items: { "assistant_work:inside": "A" }, task_items: {}, counts: { items: {}, groups: {} }, sources: [], makes: [] };
   const path: WorkPath = { ...empty, done: [over("ended", false), over("inside", false)], resting: [{ key: "k1", subject: { kind: "assistant_work", id: "speaker" }, title: "找嘉宾", event: over("speaker", true), asks: [] }] };
-  const shown = inChinese(() => buildPathView({ view, path, just: undefined, starting: "", earlierOpen: false, open: "", settled: [], pluginTitle: () => "", questions: () => "", detail: () => "", linked: undefined } as never));
-  assert.deepEqual([shown.resting, shown.earlier.map(one => [one.title, one.back])], [[{ key: "k1", title: "找嘉宾", note: "14:20 已回复", left: true }], [["inside", undefined], ["ended", true]]]);
+  const build = (path: WorkPath, more: object = {}) => inChinese(() => buildPathView({ view, path, just: undefined, starting: "", earlierOpen: false, open: "", settled: [], pluginTitle: () => "", questions: () => "", detail: () => "", linked: undefined, ...more } as never));
+  const shown = build(path);
+  assert.deepEqual([shown.resting, shown.earlier.map(one => [one.title, one.back])], [[{ key: "k1", title: "找嘉宾", note: "14:20 已回复", left: true as const }], [["inside", undefined], ["ended", true]]]);
   const page = inChinese(() => renderPath(shown)), menu = inChinese(() => renderMenuPath(shown, new Map(), false));
   assert.deepEqual([...page.matchAll(/data-mt-(carry|over|back-open)="([^"]+)"/gu)].map(one => one.slice(1)), [["back-open", "ended"], ["carry", "k1"], ["over", "k1"], ["carry", "k1"]]);
   assert.match(page, /aria-label="将「找嘉宾」标为完成"/u);
   assert.match(menu, /data-mt-carry="k1"/u);
   assert.doesNotMatch(page + menu, /data-mt-start/u, "it is no matter that could be started");
+  assert.doesNotMatch(page, /data-mt-resting-more/u);
+  // Months of them do not push what has not started off the page: the latest stand there, and the rest are one press away.
+  const many: WorkPath = { ...path, resting: Array.from({ length: 8 }, (_, at) => ({ ...path.resting[0]!, key: `k${at}` })) }, few = build(many), all = build(many, { restingOpen: true });
+  assert.deepEqual([few.resting.length, few.restingMore, all.resting.length, all.restingMore], [5, 3, 8, 0]);
+  assert.match(inChinese(() => renderPath(few)), /data-mt-resting-more[^>]*>[\s\S]*显示其余 3 段对话/u);
 });

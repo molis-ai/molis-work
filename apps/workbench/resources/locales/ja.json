@@ -15923,6 +15923,7 @@
     "workbench.matters.put-back": "戻す",
     "workbench.matters.put-back-named": "「{name}」を一時停止中に戻す",
     "workbench.matters.put-back-toast": "「{name}」を一時停止中に戻しました",
+    "workbench.matters.resting-more": "残り {n} 件の会話を表示",
     "workbench.matters.start-this": "これを開始",
     "workbench.matters.clear": "現在、対応が必要な項目はありません",
     "workbench.matters.clear-running": "「{title}」は終わりしだいお知らせします。",

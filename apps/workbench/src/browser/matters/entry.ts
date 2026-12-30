@@ -68,6 +68,7 @@ interface MattersState {
   readonly failed: Set<string>;
   listTop: number;
   earlierOpen: boolean;
+  restingOpen: boolean;
   page: HTMLElement | null;
   menu: HTMLElement | null;
   menuDrawn: string;
@@ -250,6 +251,7 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   }
   else if ("mtDay" in data) void chooseDay(target, data.mtDay!);
   else if ("mtEarlier" in data) { state.earlierOpen = true; draw(); }
+  else if ("mtRestingMore" in data) { state.restingOpen = true; draw(); }
   else if (data.mtThing) {
     const entry = matterThings(host.view.read(), things, data.mtOf!)?.find(one => subjectId(one.subject) === data.mtThing);
     if (entry?.state === "ok" && entry.subject.kind === "workspace_folder") {
@@ -610,7 +612,7 @@ export function createMatters(host: MattersHost) {
   const state: MattersState = {
     list: newList(edits),
     things: new Map(), begun: new Set(), said: new Map(), settled: [],
-    face: "line", open: "", starting: "", later: "", expanded: "", failed: new Set(), listTop: 0, earlierOpen: false,
+    face: "line", open: "", starting: "", later: "", expanded: "", failed: new Set(), listTop: 0, earlierOpen: false, restingOpen: false,
     page: null, menu: null, menuDrawn: "", menuOrder: new Map(), preview: undefined, just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
     shown: false, beside: null, rail: null, strip: null, forgetting: "", wanted: "", opens: false, passed: undefined,
   };
@@ -648,7 +650,7 @@ export function createMatters(host: MattersHost) {
   const look = () => { leads = path().now[0]; if (state.stood || state.beside || host.line.read().state === "ready" && away.ready()) state.stood = leads; };
   const isHere = (step: WorkPathNow | undefined) => { const at = step && placeOf(step), front = host.front(); return Boolean(at && front && at.surface === front.surface && (!at.id || at.id === front.id)); };
   // Only a current step can be acted on in the rail beside a page. An upcoming or idle preview belongs to the menu and its expanded page.
-  const pathView = (read: WorkPath, beside = false) => buildPathView({ view: view(), path: read, just: state.just, starting: beside ? "" : state.starting, later: beside ? "" : state.later, detail: (id, step, foldable) => detailFor(host, state, id, step, foldable, kinOf(relations, id)), earlierOpen: state.earlierOpen, open: state.open, settled: state.settled, pluginTitle: host.pluginTitle, questions: asks => host.line.questions(asks),
+  const pathView = (read: WorkPath, beside = false) => buildPathView({ view: view(), path: read, just: state.just, starting: beside ? "" : state.starting, later: beside ? "" : state.later, detail: (id, step, foldable) => detailFor(host, state, id, step, foldable, kinOf(relations, id)), earlierOpen: state.earlierOpen, restingOpen: state.restingOpen, open: state.open, settled: state.settled, pluginTitle: host.pluginTitle, questions: asks => host.line.questions(asks),
     linked: drawn(), ...(away.personal ? { away } : {}) });
   const linked = () => linkedNow(relations.read().found, view(), state.wanted, state.passed);
   const answers = relationAnswers(host, state, relations, path, () => draw());

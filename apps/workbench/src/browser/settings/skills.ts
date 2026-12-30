@@ -2,6 +2,7 @@ import type {
   SkillBodyReadAnswer,
   SkillCatalogEntry,
   SkillImportCandidate,
+  SkillImportConfirmRequest,
   SkillImportConfirmResult,
   SkillImportPreview,
   SkillInstallPreview,
@@ -271,8 +272,10 @@ export const preview = (
   panel.append(list);
 };
 
-export const enable = async (panel: HTMLElement, project: string, pluginId: string, done: () => void) => {
-  const data = await api(project, "list");
+export const enable = async (panel: HTMLElement, project: string, pluginId: string, done: () => void) =>
+  renderEnable(panel, project, pluginId, done, await api(project, "list"));
+
+const renderEnable = (panel: HTMLElement, project: string, pluginId: string, done: () => void, data: SkillReplies["list"]) => {
   if (Array.isArray(data.scenes)) setScenes(data.scenes);
   const skills = data.skills.filter((s) => s.pack.plugin_id === pluginId);
   if (!skills.length) return done();
@@ -316,14 +319,7 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
 };
 
 function renderImportResults(
-  panel: HTMLElement,
-  stage: HTMLElement,
-  fail: HTMLElement,
-  project: string,
-  found: SkillImportPreview,
-  reload: () => Promise<void>,
-  close: () => void,
-  rescan: () => void,
+  stage: HTMLElement, project: string, found: SkillImportPreview, submit: (selection: SkillImportConfirmRequest) => void,
 ) {
   const isProject = Boolean(project && project !== "personal");
   if (!found.candidates.length) {
@@ -383,32 +379,13 @@ function renderImportResults(
   removedBox.dataset.skImportRemoved = "";
   removedBox.setAttribute("role", "status");
   stage.append(removedBox);
-  let submitted = false;
-  const confirm = button(
-    "workbench.settings-skills.agree-and-import",
-    async () => {
-      submitted = true;
-      confirm.disabled = true;
-      fail.hidden = true;
-      try {
-        const chosen = choices.filter((x) => x.check.checked);
-        const result = await installApi(project, "skills/import/confirm", {
-          preview_id: found.preview_id,
-          skill_ids: chosen.map((x) => x.c.skill_id),
-          scope: isProject ? "project" : "home",
-          applies_to: chosen
-            .filter((x) => x.c.applies_to_from !== "file")
-            .map((x) => ({ skill_id: x.c.skill_id, applies_to: x.who.value })),
-        });
-        await reload();
-        // Personal-space imports install in Home. Enable at that same layer, independently of the current partition's detail page.
-        await enable(panel, isProject ? project : "", result.plugin_id, close);
-      } catch (cause) {
-        showError(fail, cause, rescan);
-      }
-    },
-    "primary",
-  );
+  const confirm = button("workbench.settings-skills.agree-and-import", () => {
+    const chosen = choices.filter(x => x.check.checked);
+    submit({
+      preview_id: found.preview_id, skill_ids: chosen.map(x => x.c.skill_id), scope: isProject ? "project" : "home",
+      applies_to: chosen.filter(x => x.c.applies_to_from !== "file").map(x => ({ skill_id: x.c.skill_id, applies_to: x.who.value })),
+    });
+  }, "primary");
   confirm.dataset.skImportConfirm = "";
   const syncSelection = () => {
     const selected = new Set(choices.filter((x) => x.check.checked).map((x) => x.c.skill_id));
@@ -427,7 +404,7 @@ function renderImportResults(
         removedList,
       );
     } else removedBox.replaceChildren();
-    confirm.disabled = submitted || selected.size === 0;
+    confirm.disabled = selected.size === 0;
   };
   for (const { check } of choices) check.addEventListener("change", syncSelection);
   syncSelection();
@@ -443,36 +420,81 @@ export const importPanel = (panel: HTMLElement, project: string, reload: () => P
     panel.closest("[data-kit-settings]")!.querySelector<HTMLTemplateElement>("[data-sk-import-sources]")!.content.cloneNode(true),
     el("option", "", readText("workbench.settings-skills.project-directory"), { value: "project_directory" }),
   );
-  const stage = el("div");
-  const fail = el("div", "", null, { hidden: true });
-  const close = () => {
-    panel.hidden = true;
-    panel.replaceChildren();
+  const stage = el("div"), fail = el("div", "", null, { hidden: true });
+  const close = () => { panel.hidden = true; panel.replaceChildren(); };
+  const cancel = button("common.control.cancel", close, "ghost");
+
+  // The package is already installed. Retrying either read must not consume another preview.
+  const installed = (pluginId: string) => {
+    const scope = project === "personal" ? "" : project;
+    const receipt = el("p", "mw-alert", readText("workbench.import.imported"), { role: "status" });
+    const current = () => panel.contains(receipt);
+    panel.replaceChildren(receipt, fail, cancel);
+    let loaded = false, reading = false;
+    const read = async () => {
+      if (reading || !current()) return;
+      reading = true;
+      fail.hidden = true;
+      try {
+        if (!loaded) { await reload(); loaded = true; }
+        if (!current()) return;
+        const data = await api(scope, "list");
+        if (current()) renderEnable(panel, scope, pluginId, close, data);
+      } catch (cause) {
+        if (!current()) return;
+        showError(fail, cause, read);
+        if (!stepOf(cause)) fail.append(button("common.control.retry", read));
+      } finally { reading = false; }
+    };
+    void read();
   };
+
+  let turn = 0;
   const scan = button("workbench.settings-skills.find-skills", async () => {
+    const selected = source.value, mine = ++turn;
+    cancel.textContent = readText("common.control.cancel");
+    const current = () => mine === turn && selected === source.value && panel.contains(stage);
     scan.disabled = true;
     fail.hidden = true;
+    stage.replaceChildren();
     try {
-      stage.replaceChildren();
       let chosenSource: { kind: "runtime"; runtime_id: string } | { kind: "project_directory"; directory_id: string } = {
-        kind: "runtime",
-        runtime_id: source.value,
+        kind: "runtime", runtime_id: selected,
       };
-      if (source.value === "project_directory") {
+      if (selected === "project_directory") {
         const picked = await installApi(project, "skills/import/directory", {});
-        if (picked.status === "cancelled") return;
+        if (!current() || picked.status === "cancelled") return;
         chosenSource = { kind: "project_directory", directory_id: picked.directory_id };
       }
       const found = await installApi(project, "skills/import/preview", { source: chosenSource });
-      stage.replaceChildren();
-      renderImportResults(panel, stage, fail, project, found, reload, close, () => scan.click());
+      if (!current()) return;
+      renderImportResults(stage, project, found, async selection => {
+        if (!current() || source.disabled) return;
+        source.disabled = scan.disabled = true;
+        cancel.textContent = readText("common.control.close");
+        for (const field of stage.querySelectorAll<HTMLInputElement>("input,select,button")) field.disabled = true;
+        try {
+          const result = await installApi(project, "skills/import/confirm", selection);
+          if (current()) installed(result.plugin_id);
+        } catch (cause) {
+          if (!current()) return;
+          source.disabled = scan.disabled = false;
+          showError(fail, cause, () => { if (current()) scan.click(); });
+        }
+      });
     } catch (cause) {
-      showError(fail, cause);
+      if (current()) showError(fail, cause);
     } finally {
-      scan.disabled = false;
+      if (current()) scan.disabled = false;
     }
   });
-  panel.append(source, scan, button("common.control.cancel", close, "ghost"), stage, fail);
+  source.addEventListener("change", () => {
+    turn++;
+    stage.replaceChildren();
+    fail.hidden = true;
+    scan.disabled = false;
+  });
+  panel.append(source, scan, cancel, stage, fail);
 };
 
 // The page's own notice under the toolbar: 已保存, with 撤销 putting back the state it had.

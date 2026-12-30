@@ -778,7 +778,7 @@ test("timeline pagination retries in place and preserves dates, type markers and
   assert.equal(older.querySelector("time")!.dateTime, "2026-09-01T16:40:00.000Z");
   assert.match(older.querySelector("time")!.textContent, /^\d{2}:\d{2}$/u);
   const days = mounted.pane.querySelectorAll("[data-event-timeline] .day-label").map(node => node.textContent);
-  assert.ok(days.some(day => day === "2026-09-01" || day === "2026-09-02"), `expected day heading for 2026-09-01T16:40Z, got ${JSON.stringify(days)}`);
+  assert.ok(days.some(day => day === "2026年9月1日" || day === "2026年9月2日"), `expected day heading for 2026-09-01T16:40Z, got ${JSON.stringify(days)}`);
   const ids = mounted.pane.querySelectorAll("[data-timeline-item]").map(node => node.dataset.timelineItem);
   assert.equal(ids.length, new Set(ids).size, "retrying pagination produces zero duplicate timeline items");
 

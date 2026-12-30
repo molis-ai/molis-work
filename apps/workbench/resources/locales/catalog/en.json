@@ -3118,6 +3118,8 @@
     "workbench.catalog.matters.equipment": "Equipment list",
     "workbench.catalog.matters.habit": "Two things often opened together",
     "workbench.catalog.matters.habit-open": "Two things often opened together, opened",
+    "workbench.catalog.matters.along": "Something that usually changes too and hasn’t yet",
+    "workbench.catalog.matters.along-open": "Two things that usually change together, opened",
     "workbench.catalog.matters.project": "Saturday event",
     "workbench.catalog.matters.project-other": "Website refresh",
     "workbench.catalog.matters.reminder": "Finish the volunteer reminder",

@@ -60,6 +60,7 @@ export interface RiskPageState {
   recordId: string;
   editing: boolean;
   pop: "" | "note" | "review" | "link" | "linked";
+  popFailure?: { error: unknown; steps?: UiFailureSteps } | { message: string };
   /** While the review picker is open: what it holds, kept across a redraw of the page. */
   reviewPick: ReviewPick | null;
   busy: boolean;
@@ -380,12 +381,12 @@ function reviewPicker(page: RiskPage, review: RiskReview | null): string {
   ] });
   return dialog(globalThis.t.text(moving ? "risk.review.move" : "risk.review.add"), `<form class="rk-review-form" data-rk-form="review" novalidate>
     <p class="rk-muted">${globalThis.t("risk.review.explain")}</p>
-    ${presets}${reviewCalendar(pick)}
+    <fieldset class="rk-fields"${page.state.busy ? " disabled" : ""}>${presets}${reviewCalendar(pick)}
     <div class="rk-review-time"><label class="rk-label" for="rk-review-time">${globalThis.t("risk.review.when")}</label>
       <input class="mw-input" id="rk-review-time" name="time" inputmode="numeric" autocomplete="off" maxlength="5" value="${esc(pick.time)}" placeholder="09:00"></div>
     ${renderField({ label: globalThis.t.text("risk.review.focus"), hint: globalThis.t.text("risk.form.optional"), control:
       renderTextarea({ name: "focus", rows: 2, value: pick.focus, placeholder: globalThis.t.text("risk.review.focus-hint"), attrs: { id: "rk-review-focus", "data-fit": true } }) })}
-    ${dialogActions(page, globalThis.t.text("risk.action.cancel"), globalThis.t.text(moving ? "risk.review.save" : "risk.review.add"))}
+    </fieldset>${dialogActions(page, globalThis.t.text("risk.action.cancel"), globalThis.t.text(moving ? "risk.review.save" : "risk.review.add"))}
   </form>`);
 }
 

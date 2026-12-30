@@ -52,9 +52,11 @@ export function searchLinks(page: RiskPage, search: string, filter = false): voi
       } else if (!list.childElementCount) list.textContent = globalThis.t.text(filter ? "risk.filter.no-object" : "risk.record.nothing-found");
     } catch (error) {
       if (!current() || isAbort(error)) return;
-      if (button) { button.disabled = false; page.failure(error); }
-      else molisWorkRequest.show(list, readFailure(error), failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
-        if (current()) { list.replaceChildren(); page.run(() => read(cursor)); }
+      const target = button?.parentElement ?? list;
+      molisWorkRequest.show(target, readFailure(error), failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
+        if (!current()) return;
+        target.replaceChildren(...(button ? [button] : []));
+        page.run(() => read(cursor, button));
       } });
     }
   };

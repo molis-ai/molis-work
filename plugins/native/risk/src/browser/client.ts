@@ -1,10 +1,10 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { afterPress, codeOf, createFailureToast, createImeGuard, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, codeOf, createFailureToast, createImeGuard, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RISK_PAGE_SIZE, RISK_PLUGIN_ID } from "../model.js";
-import { failureWords, readFailure } from "./failures.js";
+import { failureWords, readFailure, showDialogFailure } from "./failures.js";
 import { placeLinks, searchLinks } from "./links.js";
 import { clock, customAt, onCalendar, onCalendarKey, pickPreset, reviewPick, settleShownCalendar } from "./calendar.js";
 import { activitySection, blankDraft, changes, draftOf, readDraft, renderDraftForm, renderOverview, renderRecord, renderReview, statusLabel,
@@ -90,6 +90,7 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
     },
     failure(error: unknown, steps?: UiFailureSteps) {
       if (!scope.alive) return;
+      if (page.state.pop) { page.state.popFailure = { error, steps }; return; }
       failureToast(error, failureWords(page, error, globalThis.t.text("risk.error.failed")), steps);
     },
     run(work: () => Promise<unknown>) {
@@ -147,10 +148,13 @@ function draw(page: RiskPage, refresh = false): void {
   placeLinks(page);
   settleShownCalendar(page);
   const popFocus = state.pop ? body.querySelector<HTMLElement>(POP_FOCUS[state.pop]) : null;
-  if (popFocus) {
-    popFocus.closest("dialog")?.showModal();
+  if (!state.pop) delete state.popFailure;
+  const dialog = popFocus?.closest("dialog");
+  if (dialog) {
+    dialog.showModal();
     if (state.linkQuery && (state.pop === "link" || state.pop === "linked")) searchLinks(page, state.linkQuery, state.pop === "linked");
   }
+  if (dialog && state.popFailure) { showDialogFailure(page, dialog); return; }
   if (active?.hasAttribute("data-rk-search")) {
     const input = body.querySelector<HTMLInputElement>("[data-rk-search]");
     input?.focus({ preventScroll: true });
@@ -292,13 +296,47 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
 
 // --- Writes & drafts ----------------------------------------------------------------------------------------------------------
 
+/** Check the original schedule, never submit it again. A failed or mismatched read keeps the person's draft. */
+async function checkReview(page: RiskPage, epoch: number): Promise<void> {
+  const { state } = page;
+  if (state.busy || state.recordEpoch !== epoch || state.view !== "record") return;
+  const pick = state.pop === "review" ? state.reviewPick : null;
+  if (!pick) { await loadReview(page, "record", epoch); return; }
+  delete state.popFailure;
+  state.busy = true;
+  page.render();
+  try { await loadReview(page, "review", epoch); }
+  finally { state.busy = false; }
+  if (!page.scope.alive || state.recordEpoch !== epoch || state.reviewPick !== pick) return;
+  const review = state.review?.review, at = customAt(pick.day, clock(pick.time) ?? "");
+  const focus = pick.focus.trim() || state.record?.risk.statement.trim() || state.record?.risk.title;
+  if (state.reviewError) {
+    page.failure(readFailure(state.reviewError.error), { retry: () => page.run(() => checkReview(page, epoch)) });
+  } else if (state.review?.state !== "ok") {
+    state.popFailure = { message: globalThis.t.text("risk.review.unavailable-body") };
+  } else if (!at || !review?.at || Date.parse(review.at) !== Date.parse(at) || review.focus !== focus) {
+    state.popFailure = { message: globalThis.t.text("risk.review.not-matched") };
+  } else {
+    dismiss(page);
+    return;
+  }
+  page.render();
+}
+
 /** A write refused for who-may-write reasons is said once for that write; the page stays as it was, and the next try is the person's (spec slimming §5.4). */
 async function write<O>(page: RiskPage, capability: string, input: unknown): Promise<O | null> {
+  const epoch = page.state.recordEpoch;
+  delete page.state.popFailure;
   page.state.busy = true;
   page.render();
   try { return await page.call<O>(capability, input); }
   catch (error) {
+    if (!page.scope.alive || page.state.recordEpoch !== epoch) return null;
     if (isPermission(error)) { page.failure(error); return null; }
+    if (capability.startsWith("risk.review.") && stepOf(error) === "check_result") {
+      page.failure(error, { check_result: () => page.run(() => checkReview(page, epoch)) });
+      return null;
+    }
     throw error;
   } finally { page.state.busy = false; }
 }
@@ -629,7 +667,7 @@ function bindEvents(page: RiskPage): void {
   const { scope, root, body } = page;
   scope.listen(body, "click", event => {
     const target = event.target as Element;
-    if (target.closest("[data-rk-calendar]")) { event.preventDefault(); onCalendar(page, target); return; }
+    if (target.closest("[data-rk-calendar]")) { event.preventDefault(); if (!page.state.busy) onCalendar(page, target); return; }
     const work = target.closest<HTMLElement>("[data-rk-work]")?.dataset.rkWork;
     if (work) { document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: work } })); return; }
     const button = target.closest<HTMLElement>("[data-rk-act]");

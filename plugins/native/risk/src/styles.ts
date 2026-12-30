@@ -148,7 +148,8 @@ export const RISK_STYLES = `
   width: min(440px, 100% - 20px); max-height: calc(100dvh - 24px); padding: 20px 22px; overflow: auto; overscroll-behavior: contain;
   > header { justify-content: space-between; margin-bottom: 10px; }
   h2 { margin: 0; font-size: 18px; }
-  form { display: grid; gap: 15px; }
+  form, .rk-fields { display: grid; gap: 15px; }
+  [data-rk-problem] { margin-block: 10px 0; font-size: 14px; color: var(--tone-blocked); }
   .rk-actions { justify-content: flex-end; }
   .mw-directory-views { justify-content: space-between; width: 100%; gap: 4px; overflow: visible; flex-wrap: wrap; height: auto; }
   .mw-directory-views .mw-toggle { padding-inline: 1px; font-size: 13px; }
@@ -252,9 +253,9 @@ export const RISK_STYLES = `
   .rk .rk-head .mw-directory-views .mw-toggle { font-size: 13px; }
 }
 @media (pointer: coarse) {
-  .rk .rk-bar [data-rk-act="jump"] { min-width: 44px; }
+  .rk .rk-bar nav > [data-rk-act="jump"] { min-width: 44px; }
   @container plugin-stage (max-width: 360px) {
-    .rk .rk-bar [data-rk-act="jump"] { display: none; }
+    .rk .rk-bar nav > [data-rk-act="jump"] { display: none; }
   }
   .rk :is(.rk-bar, .rk-head, .rk-pop) .mw-btn--primary {
     /* Retain the 44px target, with a compact face. */

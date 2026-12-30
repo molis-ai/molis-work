@@ -212,7 +212,7 @@ function askedFor(view: IssuesView, { asked }: IssuesState): RunLine | undefined
 
 export function renderIssues(state: IssuesState, loading: string): string {
   const { view, busy } = state, frame = (body: string, head = "") => `<div class="wi" data-wb-key="issues"><header class="wi-title"><h1>${esc(uiText.text("work-brief.directory.name"))}</h1>${spacer}${head}<span class="wb-help" data-help-slot></span></header>${body}</div>`;
-  if (state.error !== null) return frame(renderAlert({ tone: "danger", title: uiText.text("work-brief.error.failed"), body: `<div data-wb-failure></div>` }));
+  if (state.error !== null) return frame(renderAlert({ tone: "danger", role: "alert", title: uiText.text("work-brief.page.failed"), attrs: { "data-wb-failure": "" } }));
   if (!view) return frame(loading);
   const entries = entriesOf(view, state.more, state.cursor), newest = newestOf(entries), writing = view.runs.find(run => run.state === "writing") ?? askedFor(view, state), front = entries.find(one => one.id !== null && one.id === state.shown) ?? newest;
   if (!view.rhythms.length && !entries.length && !writing) return frame(`${firstTimeHere(view, state.draft!, state)}${mainBrief()}`);

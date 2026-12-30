@@ -92,7 +92,7 @@ export function renderAssistantSettings({ projectId, usageHref }: { readText(tex
         attrs: { "data-assistant-capabilities-fold": true },
         fold: { label: text("workbench.settings-assistant.manage-capabilities"), body: `${renderListToolbar({ label: text("workbench.settings-assistant.search-capabilities"),
           search: `<input class="mw-input" type="search" data-assistant-capability-search placeholder="${uiText("workbench.settings-assistant.search-capabilities-plugins")}" aria-label="${uiText("workbench.settings-assistant.search-capabilities")}">`,
-          end: `<div class="mw-toggle-group settings-segmented" role="group" aria-label="${uiText("workbench.settings-assistant.scope")}" data-assistant-scope-group>
+          end: `<div class="mw-toggle-group settings-segmented" data-view-switch role="group" aria-label="${uiText("workbench.settings-assistant.scope")}" data-assistant-scope-group>
             <button class="mw-toggle" type="button" data-assistant-scope="project" aria-pressed="true">${uiText("workbench.settings-assistant.current-project")}</button>
             <button class="mw-toggle" type="button" data-assistant-scope="personal" aria-pressed="false">${uiText("workbench.settings-assistant.personal")}</button>
           </div>` })}

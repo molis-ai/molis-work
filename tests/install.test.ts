@@ -1611,3 +1611,42 @@ test("F-host-subsystems-w2-02 rolling back launcher mutations preserves 0o755 ex
     assert.equal(output.stdout.trim(), "cli:embedded");
   });
 });
+
+test("P1-9 installer detects intermediate directory symlinks in installed releases and rejects them in source", async () => {
+  await withTemporaryDirectory(async directory => {
+    const source = await fixtureSource(directory, "1.0.0");
+    const home = join(directory, "home", ".molis-work");
+    const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
+    assert.equal(first.status, "installed");
+
+    // 1) Replacing an intermediate directory (`dist`) in an installed release with a symlink to regular files triggers repair.
+    const externalDist = join(directory, "external-dist");
+    await rename(join(first.release_directory, "dist"), externalDist);
+    await symlink(externalDist, join(first.release_directory, "dist"), "dir");
+    assert.equal((await lstat(join(first.release_directory, "dist"))).isSymbolicLink(), true);
+
+    const repaired = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
+    assert.equal(repaired.status, "repaired");
+    assert.equal((await lstat(join(repaired.release_directory, "dist"))).isSymbolicLink(), false);
+    assert.equal((await execFileAsync(process.execPath, [repaired.launchers.cli], { cwd: directory })).stdout.trim(), "cli:embedded");
+
+    // 2) Replacing an intermediate directory (`runtime` or `dist`) in a source tree with a symlink is refused.
+    const externalRuntime = join(directory, "external-source-runtime");
+    await mkdir(externalRuntime, { recursive: true });
+    await writeFile(join(externalRuntime, "node"), "#!/bin/sh\n", { mode: 0o755 });
+    await symlink(externalRuntime, join(source, "runtime"), "dir");
+    await assert.rejects(
+      hostInstaller.installHome({ homeDirectory: join(directory, "home-symlink-runtime"), sourceDirectory: source }),
+      (error: unknown) => error instanceof ActionError && error.code === "installer.source.invalid",
+    );
+    await rm(join(source, "runtime"));
+
+    const externalSourceDist = join(directory, "external-source-dist");
+    await rename(join(source, "dist"), externalSourceDist);
+    await symlink(externalSourceDist, join(source, "dist"), "dir");
+    await assert.rejects(
+      hostInstaller.installHome({ homeDirectory: join(directory, "home-symlink-source"), sourceDirectory: source }),
+      (error: unknown) => error instanceof ActionError && error.code === "installer.source.asset_missing",
+    );
+  });
+});

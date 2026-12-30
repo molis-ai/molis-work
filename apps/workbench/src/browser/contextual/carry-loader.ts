@@ -1,4 +1,3 @@
-import { createClientLoader } from "../client-loader.js";
 import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { ContextApi, ContextHost, KnownSurfaces } from "./api.js";
 import type { CarriedItem, CarriedLink, CarryStep, DroppedFiles } from "./carry-source.js";
@@ -41,8 +40,21 @@ export interface CarryClient {
 }
 declare global { var molisWorkCarry: CarryClient | undefined }
 
+let loading: Promise<CarryClient> | undefined;
 /** Fetched by the first drag. */
-export const loadCarry = createClientLoader<CarryClient>("/assets/molis-work-carry.js", () => globalThis.molisWorkCarry!, "Drag client did not load");
+export function loadCarry(): Promise<CarryClient> {
+  return loading ??= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "/assets/molis-work-carry.js";
+    script.onload = () => resolve(globalThis.molisWorkCarry!);
+    script.onerror = () => {
+      script.remove();
+      loading = undefined;
+      reject(new Error("Drag client did not load"));
+    };
+    document.head.append(script);
+  });
+}
 
 /** Steps taken while the client is still being fetched are kept to the last one: a drag that already ended never shows. */
 export function createCarrying(ports: CarryPorts) {

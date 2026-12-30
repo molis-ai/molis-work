@@ -6,7 +6,12 @@ use serde_json::{Value, json};
 use wasm_bindgen::JsValue;
 use worker::{D1Database, Request};
 
-pub(crate) async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResult<Value> {
+pub(crate) async fn list(
+    req: &Request,
+    db: &D1Database,
+    space: &str,
+    team: Option<&Team>,
+) -> ApiResult<Value> {
     let url = req.url()?;
     let before = url
         .query_pairs()
@@ -16,7 +21,7 @@ pub(crate) async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResu
         .map_err(|_| Failure(400, "INVALID_CURSOR"))?
         .unwrap_or(i64::MAX);
     require(before > 0, 400, "INVALID_CURSOR")?;
-    let rows=db.prepare("SELECT namespace,key,revision,deleted_at AS deletedAt,deleted_at+2592000000 AS expiresAt FROM sync_heads WHERE space=? AND deleted_at IS NOT NULL AND purged_at IS NULL AND revision<? ORDER BY revision DESC LIMIT 21").bind(&[space.into(),JsValue::from_f64(before.min(9_007_199_254_740_991) as f64)])?.all().await?.results::<Value>()?;
+    let rows=db.prepare("SELECT namespace,key,revision,deleted_at AS deletedAt,deleted_at+2592000000 AS expiresAt FROM sync_heads WHERE space=?1 AND deleted_at IS NOT NULL AND purged_at IS NULL AND revision<?2 AND (?3 IS NULL OR json_extract(?3,'$.managers.'||json_quote(CASE WHEN namespace=?4 THEN json_extract(key,'$[0]') ELSE key END))=1) ORDER BY revision DESC LIMIT 21").bind(&[space.into(),JsValue::from_f64(before.min(9_007_199_254_740_991) as f64),super::projects::visible(team,db).await?,team_assets::GUIDANCE.into()])?.all().await?.results::<Value>()?;
     Ok(
         json!({"items":rows.iter().take(20).collect::<Vec<_>>(),"more":rows.len()>20,"next":rows.get(19).map(|row|row["revision"].clone())}),
     )
@@ -45,8 +50,9 @@ pub(crate) async fn restore(
         string(&value, "operationId", 150)?,
         integer(&value, "revision")?,
     );
-    if team.is_some() {
-        team_assets::collection(namespace)?;
+    if let Some(team) = team {
+        team.check_key(db, namespace, key, super::projects::MANAGE, true)
+            .await?;
     }
     if let Some(receipt) =
         super::change_store::restore_receipt(db, space, namespace, key, operation, revision, None)
@@ -74,6 +80,8 @@ pub(crate) async fn purge(
     );
     if let Some(team) = team {
         team_assets::validate_purge(team, namespace)?;
+        team.check_key(db, namespace, key, super::projects::MANAGE, true)
+            .await?;
     }
     let head = db
         .prepare(

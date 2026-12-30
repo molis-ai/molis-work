@@ -74,7 +74,7 @@ export function bindReviewCard(tool: ReviewCardTool) {
     for (const answer of approval.querySelectorAll(`[${tool.answerAttribute}]`)) answer.ariaDisabled = busy;
   };
   const focusTab = () => {
-    if (tool.visible()) document.querySelector<HTMLElement>(`[data-side-block=${tab}] [data-side-fold]`)?.focus({ preventScroll: true });
+    if (tool.visible()) document.querySelector<HTMLElement>(`[data-side-block=${tab}] [data-side-switch]`)?.focus({ preventScroll: true });
   };
   const watch = () => {
     clearTimeout(timer);
@@ -91,9 +91,11 @@ export function bindReviewCard(tool: ReviewCardTool) {
       retryKeys.clear();
       return;
     }
-    const prevSlot = shown ? `${shown.request.review_id}\u001f${shown.request.reference.version}` : null;
-    const nextSlot = `${row.request.review_id}\u001f${row.request.reference.version}`;
-    if (prevSlot && prevSlot !== nextSlot) retryKeys.delete(prevSlot);
+    const prevPrefix = shown ? `${shown.request.review_id}\u001f${shown.request.reference.version}\u001f` : null;
+    const nextPrefix = `${row.request.review_id}\u001f${row.request.reference.version}\u001f`;
+    if (prevPrefix && prevPrefix !== nextPrefix) {
+      for (const existing of retryKeys.keys()) if (existing.startsWith(prevPrefix)) retryKeys.delete(existing);
+    }
     const held = tool.held(), as = JSON.stringify([held, row.decisions, row.request.reference.version]);
     const same = idOf(shown) === idOf(row);
     shown = row;
@@ -137,7 +139,8 @@ export function bindReviewCard(tool: ReviewCardTool) {
     deciding.add(id);
     paintBusy();
     const fallback = globalThis.t.text("workbench.side-panel-review.answer-not-sent");
-    const slot = `${id}\u001f${version ?? ""}`;
+    const howKey = "lifespan" in how && how.lifespan ? `lifespan:${how.lifespan}` : "remember" in how && how.remember ? `remember:${how.remember}` : "";
+    const slot = `${id}\u001f${version ?? ""}\u001f${decision}\u001f${howKey}`;
     let saved: string | undefined;
     let sentKey = false;
     try {

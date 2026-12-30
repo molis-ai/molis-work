@@ -4,7 +4,7 @@ import {localManagedAI} from './fixtures/team-managed-ai.mjs';
 import {realtimeUpstream} from './fixtures/realtime-auth.mjs';
 import {cloudFixture} from './testing.mjs';
 
-test('T6 Worker revalidates seat, both AI grants and identity before delivering a managed replay',async t => {
+test('T6 Worker revalidates seat, AI invocation and identity independently of policy management before delivering a managed replay',async t => {
   const {state,teamAuth} = realtimeUpstream();
   let allowPolicy = true;
   const originalPolicy = teamAuth.policy;
@@ -26,12 +26,14 @@ test('T6 Worker revalidates seat, both AI grants and identity before delivering 
     assert.deepEqual(data,{teamId:'t',requestId:'same',actorUserId:user,label:`AI（${user}发起）`,text:'answer '+prompt});
   }
   assert.equal((await send('alice','forged','/internal/team/ai/access')).status,404);
+  allowPolicy = false;
+  assert.equal((await send()).status,200);
+  allowPolicy = true;
   state.allowAI = false;
   assert.equal((await send()).status,403);
   state.allowAI = true;
-  allowPolicy = false;
+  // Restoring invocation cannot revive a request admitted before revocation.
   assert.equal((await send()).status,403);
-  allowPolicy = true;
   state.seats.delete('alice');
   assert.equal((await send()).status,403);
   assert.deepEqual(executions,['one','two']);

@@ -29,14 +29,12 @@ export const readText = globalThis.t.text;
 export const esc = escapeHtml;
 export const skillUi = (): SkillUi | undefined => page.molisSkillUI;
 export { listArg };
-export const colon = () => readText("workbench.kit.colon");
 
 /** One of the page's actions (apps/local-host/src/kit-settings-http.ts), as the person, in the page's project or personal space. */
 export function post<T>(project: string, path: string, body: object = {}): Promise<T> {
   return page.molisWorkRequest((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/kit/" + path, { body }) as Promise<T>;
 }
 
-export const KINDS: readonly KitKind[] = ["role", "prompt", "skill", "mcp", "tool"];
 export const KIND_GLYPH: Record<KitKind, PluginIconName> = { role: "user", prompt: "text", skill: "book", mcp: "network", tool: "wand" };
 const KIND_WORD: Record<KitKind, string> = { role: "workbench.assistant-island.role", prompt: "workbench.settings-agent-diagnostics.prompts", skill: "workbench.settings-skills.skills", mcp: "workbench.kit.mcp", tool: "workbench.context-toolbar.tools" };
 export const kindName = (kind: KitKind) => readText(KIND_WORD[kind]);
@@ -74,17 +72,10 @@ export const entriesOf = (kit: Kit, keys: readonly string[]) => keys.map(key => 
 
 /** A pack's role row that only refers to Molis Work's own personal assistant (its prompts with no role hang there, §4.2). */
 export const isReference = (pack: KitPack, role: KitEntry | undefined) => !role || role.pack !== pack.pack_id;
-/** MCP rows: a server, Molis Work's own server, or an action not tied to one; a server's tools are counted inside it. */
-export const mcpRows = (kit: Kit, pack: KitPack) => entriesOf(kit, pack.mcp).filter(entry => entry.kind === "mcp" && !("server_id" in entry.ref && entry.ref.part !== "server"));
 export const serverParts = (kit: Kit, pack: KitPack, serverId: string) =>
-  entriesOf(kit, pack.mcp).filter(entry => entry.kind === "mcp" && entry.ref.part === "tool" && entry.ref.server_id === serverId);
+  entriesOf(kit, pack.mcp).filter((entry): entry is Extract<KitEntry, { kind: "mcp" }> =>
+    entry.kind === "mcp" && entry.ref.part === "tool" && entry.ref.server_id === serverId);
 
-export function countOf(kit: Kit, pack: KitPack, kind: KitKind): number {
-  if (kind === "role") return pack.roles.filter(row => !isReference(pack, kit.byKey.get(row.role))).length;
-  if (kind === "prompt") return pack.roles.reduce((sum, row) => sum + row.prompts.length, 0);
-  if (kind === "mcp") return mcpRows(kit, pack).length;
-  return (kind === "skill" ? pack.skills : pack.tools).length;
-}
 /** Every entry a pack holds, in reading order: each role and its prompts, Skills, MCP, tools. */
 export function itemsOf(kit: Kit, pack: KitPack): KitEntry[] {
   return [...pack.roles.flatMap(row => [row.role, ...row.prompts]), ...pack.skills, ...pack.mcp, ...pack.tools].map(key => kit.byKey.get(key)).filter((entry): entry is KitEntry => Boolean(entry));
@@ -123,8 +114,6 @@ export const bothWord = (scope?: SkillScope) => {
   return names.length ? readText("workbench.settings-skills.assistant-and-plugins", { list: listArg(names) }) : readText("workbench.common.assistant");
 };
 
-// What each entry and each pack says about itself, read from the catalog alone (contract-design §4.4): an entry's own state word at
-// the end of its row, and a pack's state from its plugin and what it holds. A pack has no switch of its own.
 const SKILL_STATE: Record<string, string> = { off: "workbench.skill-picks.state-off", auto: "workbench.skill-picks.state-auto", manual: "workbench.skill-picks.state-manual" };
 /** An owner's own reason codes the page has words for; any other code reads 「暂时用不了」 with the owner's detail beside it. */
 const REASON: Record<string, string> = {
@@ -134,9 +123,21 @@ const REASON: Record<string, string> = {
 export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
   : readText(REASON[entry.availability.reason] ? REASON[entry.availability.reason]! : "workbench.settings-skills.unavailable-for-now");
 
+/** The directory and reader show the same recorded server status. Being enabled alone does not imply connectivity. */
+export function serverMark(entry: Extract<KitEntry, { kind: "mcp" }>, plain = false): string {
+  if (entry.mcp.server_enabled === false)
+    return renderStatusMark({ label: readText("workbench.kit.server-off"), tone: "quiet", state: "paused", plain });
+  if (entry.availability.available && entry.mcp.health === "connected")
+    return renderStatusMark({ label: readText("workbench.assistant-side-context.connected"), tone: "idle", state: "ready", plain });
+  const label = entry.mcp.health === "disconnected" ? readText("workbench.kit.disconnected")
+    : entry.availability.available ? readText("workbench.settings-skills.unavailable-for-now") : reasonWord(entry);
+  return renderStatusMark({ label, tone: "hold", state: "unavailable", plain });
+}
+
 /** The word at the end of an entry's row, as a status mark (a tool's is a tag: it has no state, only whether it writes). */
 export function entryMark(entry: KitEntry): string {
   if (entry.kind === "tool") return entry.tool.writes ? badge(readText("workbench.kit.writes"), "warning") : badge(readText("workbench.characters.execution-read-only"));
+  if (entry.kind === "mcp" && entry.ref.part === "server") return serverMark(entry);
   if (!entry.availability.available) return mark(reasonWord(entry), "hold", "unavailable");
   if (entry.kind === "skill") return entry.skill.state === "off" ? mark(readText("workbench.skill-picks.state-off"), "quiet", "idle") : mark(readText(SKILL_STATE[entry.skill.state]!), "idle", "ready");
   if (entry.kind === "prompt") {
@@ -145,32 +146,9 @@ export function entryMark(entry: KitEntry): string {
   }
   if (entry.kind === "mcp") {
     if (entry.ref.part === "outbound") return entry.mcp.granted_to?.length ? mark(readText("workbench.kit.outbound-open"), "idle", "ready") : mark(readText("workbench.kit.outbound-closed"), "quiet", "idle");
-    if (entry.ref.part === "server") {
-      if (entry.mcp.server_enabled === false) return mark(readText("workbench.kit.server-off"), "quiet", "paused");
-      return entry.mcp.health === "connected" ? mark(readText("workbench.assistant-side-context.connected"), "idle", "ready") : mark(readText("workbench.kit.disconnected"), "hold", "unavailable");
-    }
     return entry.mcp.action_available ? mark(readText("workbench.kit.callable"), "idle", "ready") : mark(readText("workbench.settings-skills.unavailable"), "hold", "unavailable");
   }
   return mark(readText("workbench.appearance-picker.use"), "idle", "ready");
 }
 
 export type PackGroup = "on" | "na" | "off";
-export interface PackState { word: string; mark: string; group: PackGroup; body: string }
-
-/** A pack's state and the details under it (README rule 5): only availability counts, never a newer default. */
-export function packState(kit: Kit, pack: KitPack): PackState {
-  const state = pack.state;
-  const make = (word: string, tone: "idle" | "hold" | "quiet", ring: "ready" | "unavailable" | "paused", group: PackGroup, body: string) =>
-    ({ word, mark: mark(word, tone, ring), group, body });
-  if (state.kind === "uninstalled") return make(readText("workbench.settings-plugins.uninstalled"), "quiet", "paused", "off", readText("workbench.kit.uninstall-description"));
-  if (state.kind === "disabled") return make(readText("workbench.kit.disabled"), "quiet", "paused", "off", readText("workbench.kit.disabled-description"));
-  if (state.kind === "unknown") {
-    const titles = state.issues.map(index => kit.catalog.issues[index]?.title).filter((title): title is string => Boolean(title));
-    return make(readText("workbench.kit.incomplete"), "hold", "unavailable", "na", readText("workbench.kit.unread-reports", { what: listArg(titles.map(title => readText("common.punctuation.quoted", { value: title }))) }));
-  }
-  if (state.kind === "attention") {
-    const items = state.items.map(item => kit.byKey.get(item.entry)).filter((entry): entry is KitEntry => Boolean(entry));
-    return make(readText("workbench.assistant-side-context.n-handle", { n: state.items.length }), "hold", "unavailable", "na", items.map(entry => entry.name + colon() + reasonWord(entry)).join("\n"));
-  }
-  return make(readText("workbench.appearance-picker.use"), "idle", "ready", "on", readText("workbench.kit.all-available"));
-}

@@ -1,17 +1,25 @@
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { containsSensitiveKey, isSensitiveKey } from "@molis-ai/molis-work-contracts/platform/sensitive-keys";
 import schemaDocument from "./upstream/schemas.json" with { type: "json" };
 import type { Schema, SchemaDocument } from "./upstream/validate.js";
 // Importing ./upstream/validate.js runs compileDocument(schemas.json) once at load time.
 import "./upstream/validate.js";
 
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const patternMatches = (pattern: string, value: string): boolean => {
   const match = new RegExp(pattern, "u").exec(value);
   // JS permits $ before a trailing line terminator; the shared subset uses strict end-of-input.
   return match !== null && (!pattern.endsWith("$") || match.index + match[0].length === value.length);
 };
 
-const canonical = (value: unknown) => canonicalJsonText(value, "literal");
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (isObject(value))
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
+      .join(",")}}`;
+  return JSON.stringify(value);
+}
 
 export function validDateTime(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)) return false;
@@ -67,7 +75,7 @@ function checkScalarsAndBounds(schema: Schema, value: unknown): boolean {
   if (schema.enum && !(schema.enum as unknown[]).some((item) => canonical(item) === canonical(value))) return false;
   if (schema.type) {
     const checks: Record<string, boolean> = {
-      object: isRecord(value),
+      object: isObject(value),
       array: Array.isArray(value),
       string: typeof value === "string",
       integer: typeof value === "number" && Number.isSafeInteger(value),
@@ -126,7 +134,7 @@ function sanitizeValue(document: SchemaDocument, schema: Schema, value: unknown)
     for (const s of schema.allOf as Schema[]) {
       const candidate = sanitizeValue(document, s, value);
       if (!candidate.ok) return { ok: false };
-      if (isRecord(candidate.value)) {
+      if (isObject(candidate.value)) {
         sawObject = true;
         Object.assign(merged, candidate.value);
       }
@@ -144,7 +152,7 @@ function sanitizeValue(document: SchemaDocument, schema: Schema, value: unknown)
     }
     return { ok: true, value: items };
   }
-  if (isRecord(value)) {
+  if (isObject(value)) {
     const keys = Object.keys(value);
     if (schema.required && !(schema.required as string[]).every((key) => Object.hasOwn(value, key)))
       return { ok: false };
@@ -160,7 +168,7 @@ function sanitizeValue(document: SchemaDocument, schema: Schema, value: unknown)
       } else if (schema.additionalProperties === false) {
         // Response forward-compatibility (3C #1): block sensitive credential/proof keys, drop ordinary unknown keys.
         if (isSensitiveKey(key) || containsSensitiveKey(value[key])) return { ok: false };
-      } else if (isRecord(schema.additionalProperties)) {
+      } else if (isObject(schema.additionalProperties)) {
         const result = sanitizeValue(document, schema.additionalProperties, value[key]);
         if (!result.ok) return { ok: false };
         out[key] = result.value;

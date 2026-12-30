@@ -368,7 +368,7 @@ for (const how of ["batch", "session"] as const) test(`${how}: personal memories
   await purgeProjectMemories({ backend: f.raw(), ledger: f.ledger(), caller: person("delete-project") }, "project-a");
   await f.close();
   const later = await memoryServiceHome(t, { projects: ["project-b"], home: f.home }), next = await later.open();
-  const read = async () => (await next.recall(agent, {})).items.map(item => item.text);
+  const read = async () => (await next.recall(agent, { card_id: "unfiled" })).items.map(item => item.text);
   assert.deepEqual(await read(), ["Answer in short sentences"], "the one given up is never read, the others are");
   assert.deepEqual(await next.resumeUnfinished(person(undefined, null)), { finished: 1, waiting: 0, failures: [] });
   assert.deepEqual([await read(), (await later.raw().list()).map(entry => entry.text)], [["Answer in short sentences"], ["Answer in short sentences"]]);
@@ -461,7 +461,7 @@ test("a memory given up after its place became a project that is gone since is s
   const later = await memoryServiceHome(t, { projects: ["project-b"], home: f.home }), next = await later.open();
   assert.deepEqual(await next.resumeUnfinished(person(undefined, null)), { finished: 1, waiting: 0, failures: [] });
   assert.deepEqual((await next.listOperations(person(undefined, null), {})).items, []);
-  assert.deepEqual((await next.recall({ ...person(undefined, "project-b"), consumer: "agent", person: false, purpose: "task", current_scene: "common" }, {})).items.map(item => item.text), ["Answer in short sentences"]);
+  assert.deepEqual((await next.recall({ ...person(undefined, "project-b"), consumer: "agent", person: false, purpose: "task", current_scene: "common" }, { card_id: "unfiled" })).items.map(item => item.text), ["Answer in short sentences"]);
   assert.deepEqual(await later.storedBodies(memory.memory_id), []);
   await later.close();
 });
@@ -517,7 +517,7 @@ test("what still cannot be finished says why and waits for the next upkeep, whic
   const { failures, ...counts } = await f.stopping(() => cutShort).resumeUnfinished(person());
   assert.deepEqual([counts, failures.length], [{ finished: 0, waiting: 1 }, 1]);
   assert.deepEqual((await f.waiting()).map(item => [item.operation_id, item.cleanup]), [["decided", "pending"]]);
-  assert.deepEqual((await f.service().recall({ ...person(), person: false, consumer: "agent", purpose: "task", current_scene: "common" }, {})).items, [], "never read meanwhile");
+  assert.deepEqual((await f.service().recall({ ...person(), person: false, consumer: "agent", purpose: "task", current_scene: "common" }, { card_id: "unfiled" })).items, [], "never read meanwhile");
   await f.service().upkeep(person("tonight"), {});
   assert.deepEqual([await f.left(), await f.waiting()], [[], []]);
 });
@@ -593,7 +593,7 @@ test("a batch given up on a session's page is finished though the plugin it was 
   const service = await f.reopen();
   assert.deepEqual(await service.resumeUnfinished(person()), { finished: 1, waiting: 0, failures: [] });
   assert.deepEqual([await f.left(), await f.waiting()], [["Keep me"], []]);
-  assert.deepEqual((await service.recall(agent, {})).items.map(item => item.text), ["Keep me"], "the others can be read again");
+  assert.deepEqual((await service.recall(agent, { card_id: "unfiled" })).items.map(item => item.text), ["Keep me"], "the others can be read again");
 });
 
 for (const how of ["spaces", "erase"] as const) test(`${how} that stopped once it was in effect gets its line at the next start, once`, async t => {

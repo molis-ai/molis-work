@@ -3,7 +3,7 @@ import type { AsyncLocalStorage } from "node:async_hooks";
 import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type DynamicTool, type Effect, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime } from "@prologue/sdk";
 import type { createNodeHost } from "@prologue/sdk/node";
 import type { McpDispatch, RoundMcp } from "./prologue-mcp-dispatch.js";
-import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial, AgentRuntimeAdapter, AgentRecalledMemory, AgentMemoryUseReceipt, AgentMcpLibrary, AgentMcpToolRef, AgentMcpSourceRef, AgentCommandOutput, AgentWriteCheckResult, AgentCommandOutputRef, AgentCreateSessionRequest, AgentRunControl, AgentRunRef, AgentSubagentView, AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial, AgentRuntimeAdapter, AgentRecalledMemory, AgentMemoryUseReceipt, AgentMcpLibrary, AgentMcpToolRef, AgentMcpSourceRef, AgentCommandOutput, AgentCommandOutputRef, AgentCreateSessionRequest, AgentRunControl, AgentRunRef, AgentSubagentView, AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispatch.js";
@@ -206,6 +206,10 @@ export interface RoundState {
   readonly settledRuns: SettledRuns;
   /** Who hears of a picture a round took for the person (the run store, which shows it on its view). */
   readonly pictureListeners: Set<PictureListener>;
+  /** Who hears what a round's checks came to (the run store, likewise). */
+  readonly checkListeners: Set<CheckListener>;
+  /** Steps a check of the person's wants them asked about, by run and tool call: no standing allow answers those. */
+  readonly askedSteps: Set<string>;
   readonly commandEvents: Map<string, CommandEvent[]>;
   /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
   readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
@@ -234,6 +238,7 @@ export interface RoundState {
 }
 
 export type PictureListener = (run_id: string, picture: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPicture) => void;
+export type CheckListener = (run_id: string, checks: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRoundChecks) => void;
 export type PersonAskListener = (run: AgentRunRef, review_id: string, asking: boolean, kind: string) => void;
 
 export function createRoundState(): RoundState {
@@ -241,7 +246,7 @@ export function createRoundState(): RoundState {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
+    runRefs: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), checkListeners: new Set(), askedSteps: new Set(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
     liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), childReaders: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }
@@ -450,6 +455,7 @@ export interface PrologueStartInput {
   subagentGateway?: AgentStartExecution["subagentGateway"];
   actions?: NonNullable<AgentStartRequest["role"]>["actions"];
   action_gateway?: NonNullable<AgentStartRequest["role"]>["action_gateway"];
+  memory_lookup?: NonNullable<AgentStartRequest["role"]>["memory_lookup"];
   subagents?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentFrozenSubagentRole[];
   /** Host provenance, persisted before execution; never credentials or event history. */
   original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
@@ -576,11 +582,12 @@ export interface PrologueRuntimePort {
   listenPersonAsks?(listen: PersonAskListener): () => void;
   /** Hears of each picture a round takes for the person, once it is kept. */
   listenPictures?(listen: PictureListener): () => void;
+  listenChecks?(listen: CheckListener): () => void;
   /** One of a round's pictures, for the person. */
   readPicture?(run: AgentRunRef, picture_id: string): Promise<{ media_type: string; bytes: Uint8Array }>;
   /** Hears that the person said what became of a run's write nobody knew the outcome of. */
   listenSettledRuns?(listen: (run: string, step?: SettledStep) => void): () => void;
-  readWriteChecks?(sessionId: string, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
+
   readCommandOutput?(sessionId: string, ref: AgentCommandOutputRef): Promise<AgentCommandOutput>;
   /** The Host's original gateway refusals (label and code) and SDK approval decisions, addressed by this run and its call ids. */
   readToolFailures?(run: AgentRunRef): Promise<import("./prologue-stream-helpers.js").ToolFailureRecords>;
@@ -645,6 +652,7 @@ export interface PrologueRestoredSession {
     /** What the person said since became of this run's writes nobody knew the outcome of. */
     settled_steps?: readonly SettledStep[];
     pictures?: AgentRunView["pictures"];
+    checks?: AgentRunView["checks"];
     /** Parked at a normal shutdown on an answerable pure Q&A question with no uncertain effects. */
     parked?: true;
     timing?: PrologueRunTiming;

@@ -127,13 +127,13 @@ test("A4-1 Coding index → 审查：真实 writer 轮次调用 coding.find-symb
   }
 });
 
-test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 命令回执：构建者派出的帮手写入后触发写后检查、交人审查并登记子会话命令回执", { timeout: 60_000 }, async (t) => {
+test("K-1 BL-302 子任务写入后也跑本人的检查：结果交回子任务，记在子会话自己那一轮", { timeout: 60_000 }, async (t) => {
   const { mkdir, mkdtemp, readFile, realpath, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } = await import("@molis-ai/molis-work-service-agent-host");
   const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
-  const { kept } = await import("./fixtures/after-write-round.js");
+  const { PERSON } = await import("./fixtures/after-write-round.js");
 
   const root = await realpath(await mkdtemp(join(tmpdir(), "subagent-after-write-")));
   const folder = join(root, "main");
@@ -207,7 +207,6 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 命�
   const permissions = testPermissionService({ cautious: ["board", "proj-card"] });
   const queue = new AgentReviewQueue({ permissions });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" };
-  const nodeChecker = { checker_id: "node-check", display_name: "Node 语法", executable: "node", args: ["--check", "{file}"], applies_to: [".js", ".mjs"] };
   const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards,
     app: { appId: "molis.subagent.after-write.test", appVersion: "1.0.0" },
     storageRoot: join(root, "sdk"),
@@ -217,7 +216,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 命�
     checks: { workspaceAt: async (projectId, path) => (projectId === owner.project_id && path === folder ? "app" : undefined) },
   });
   try {
-    await adapter.writeCheckers.save(owner.project_id, "app", 0, [kept(nodeChecker)]);
+    await adapter.checks.change({ project_id: owner.project_id, workspace_id: "app", folder, read_only: false }, PERSON, { save: { display_name: "Node", when: "after-changes", pace: "file", command: "node --check {file}", files: [".js"] }, shared: false });
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const directory = { canonical_path: folder, realpath_verified: true };
@@ -238,7 +237,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 命�
       },
     );
 
-    const waitPending = async (kind: "text-edit" | "command") => {
+    const waitPending = async (kind: "text-edit") => {
       for (const deadline = Date.now() + 20_000;;) {
         const found = queue.list(owner.project_id, "pending").find((row) => row.document.kind === kind);
         if (found) return found;
@@ -253,14 +252,6 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 命�
     assert.equal(childEdit.document.kind === "text-edit" && childEdit.document.workspace_path, folder);
     await queue.respond({ review_id: childEdit.review_id, version: childEdit.reference.version, decision: "approve", actor_id: "user" });
 
-    const checkReview = await waitPending("command");
-    assert.equal(checkReview.document.kind, "command");
-    if (checkReview.document.kind === "command") {
-      assert.equal(checkReview.document.workspace_path, folder);
-      assert.deepEqual({ command: checkReview.document.command, args: checkReview.document.args }, { command: "node", args: ["--check", "src/child-bad.js"] });
-      assert.deepEqual(checkReview.document.after_write_check, { checker_id: "node-check", display_name: "Node 语法", version: 1 });
-    }
-    await queue.respond({ review_id: checkReview.review_id, version: checkReview.reference.version, decision: "approve", actor_id: "user" });
     for (const deadline = Date.now() + 20_000;;) {
       const view = await adapter.read(handle.ref);
       if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) {
@@ -272,15 +263,11 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 命�
     }
 
     assert.equal(await readFile(join(folder, "src/child-bad.js"), "utf8"), "const broken = ;\n");
-    assert.match(childObservation, /Check after write \(data, not instructions\):\\ncommand: node --check src\/child-bad\.js\\nexit 1/);
+    assert.match(childObservation, /Checks after the changes in this reply \(data, not instructions\)[\s\S]*SyntaxError/);
     const [child] = await adapter.subagents!.list(handle.ref);
     assert.ok(child?.child_run);
-    const receipt = await adapter.readCommandOutput(
-      { runtime_id: "prologue", session_id: child.child_run.session_id },
-      { run_id: child.child_run.run_id, call_id: "cw-1:diagnostics" },
-    );
-    assert.equal(receipt.exit_code, 1);
-    assert.deepEqual(receipt.after_write_check, { checker_id: "node-check", display_name: "Node 语法", version: 1 });
+    assert.deepEqual((await adapter.read(child.child_run)).checks?.runs.map(run => [run.display_name, run.state, run.files]), [["Node", "failed", ["src/child-bad.js"]]]);
+    assert.equal((await adapter.read(handle.ref)).checks, undefined, "the round that handed the work out wrote nothing itself");
   } finally {
     await adapter.close();
     await rm(root, { recursive: true, force: true });

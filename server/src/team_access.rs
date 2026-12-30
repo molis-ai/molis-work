@@ -12,7 +12,8 @@ pub(crate) const WRITE: &str = "write";
 
 pub(crate) struct TeamAccess {
     pub space: String,
-    user: String,
+    pub(crate) user: String,
+    seat: Option<String>,
     observed: BTreeMap<String, i64>,
     /// Scopes on record as refused when this check began.
     denied: Vec<String>,
@@ -21,13 +22,14 @@ pub(crate) struct TeamAccess {
 
 impl TeamAccess {
     pub async fn begin(db: &D1Database, space: String, user: &str) -> ApiResult<Self> {
-        let row = db.prepare("SELECT json_group_object(scope,version) AS versions,json_group_array(scope) FILTER(WHERE denied=1) AS denied FROM team_revocations WHERE space=? AND user_id=?")
+        let row = db.prepare("SELECT (SELECT seat FROM team_project_seats WHERE space=?1 AND user_id=?2) AS seat, json_group_object(scope,version) AS versions,json_group_array(scope) FILTER(WHERE denied=1) AS denied FROM team_revocations WHERE space=?1 AND user_id=?2")
             .bind(&[space.as_str().into(),user.into()])?.first::<Value>(None).await?
             .ok_or(Failure(503,"INVALID_STORAGE"))?;
         let text = |name: &str| row[name].as_str().ok_or(Failure(503, "INVALID_STORAGE"));
         let access = Self {
             space,
             user: user.to_owned(),
+            seat: row["seat"].as_str().map(str::to_owned),
             observed: serde_json::from_str(text("versions")?)
                 .map_err(|_| Failure(503, "INVALID_STORAGE"))?,
             denied: serde_json::from_str(text("denied")?)
@@ -36,6 +38,26 @@ impl TeamAccess {
         };
         access.observe(MEMBER);
         Ok(access)
+    }
+
+    /// A changed Billing assignment invalidates the old project grants even if the
+    /// client was offline throughout the loss of the seat. An unknown answer never does.
+    pub async fn bind_seat(&self, db: &D1Database, seat: &str) -> ApiResult<bool> {
+        if self.seat.as_deref() == Some(seat) {
+            return Ok(true);
+        }
+        let write = db
+            .prepare(
+                "INSERT INTO team_project_seats(space,user_id,seat) VALUES(?,?,?)
+            ON CONFLICT(space,user_id) DO UPDATE SET seat=excluded.seat WHERE seat<>excluded.seat",
+            )
+            .bind(&[
+                self.space.as_str().into(),
+                self.user.as_str().into(),
+                seat.into(),
+            ])?;
+        batch(db, None, vec![self.guard(db)?, write]).await?;
+        Ok(self.seat.is_none())
     }
 
     pub fn observe(&self, scope: &str) {

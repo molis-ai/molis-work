@@ -130,9 +130,11 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     ? { notifications: notificationSettings(home, pageChoices(await installedPagesPort(composition.withCatalog, home)(), home)) } : {},
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
-  projects: async ({ ctx: { serverOptions: { homeDirectory } } }) => ({
-    can_create_project: !!homeDirectory && (await readCatalogAccess(homeDirectory)).allows("createProject"),
-  }),
+  projects: async ({ ctx: { serverOptions: { homeDirectory } } }) => {
+    const access = homeDirectory ? await readCatalogAccess(homeDirectory) : undefined;
+    return { can_create_project: access?.allows("createProject") ?? false,
+      ...(access?.status && { team_projects: { pluginCount: access.status.projectTemplate.plugins.length, teamId: access.status.teamId, role: access.status.role, grants: access.status.projectAccess, readOnly: access.status.readOnly } }) };
+  },
   connectors: async ({ ctx: { localHost, serverOptions: { homeDirectory, localWorkbench }, url }, contextProject }) => ({
     local_connections: localWorkbench === true,
     plugin_directory: mergePluginDirectories(await projectDirectory(localHost, contextProject, homeDirectory), pagePluginDirectory(homeDirectory)),
@@ -300,12 +302,12 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   const membership = await pluginMembership(composition, serverOptions.homeDirectory, effectiveContextProject?.project_id ?? null);
   const dynamicNavItems = dynamicPlugins.map(toDynamicSettingsNavItem);
   if (inactive && !dynamicNavItems.some(item => item.section_id === inactive.navItem.section_id)) dynamicNavItems.push(inactive.navItem);
-  const { sectionId, settings_frame, settings_notice } = await buildPluginSettingsContent({
+  const { sectionId, settings_frame, settings_notice, settings_checks } = await buildPluginSettingsContent({
     ctx, projects, contextProject, effectiveContextProject, membership, platformPage, platformSettings, inactive, dynamicTarget,
   });
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
   response.end(renderMolisWorkSettings({
-    section: sectionId, settings_frame, settings_notice,
+    section: sectionId, settings_frame, settings_notice, ...(settings_checks ? { settings_checks } : {}),
     ...(dynamicNavItems.length ? { dynamic_plugin_settings: dynamicNavItems } : {}),
     context_project: effectiveContextProject, enabled_plugins: membership.plugins, shown_plugins: membership.shown, runtimes: [],
     projects, diagnostics: composition.installationDiagnostics(personProjects.length),

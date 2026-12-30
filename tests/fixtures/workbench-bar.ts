@@ -15,8 +15,8 @@ export async function pressSideTool(page: { click(selector: string): Promise<unk
 
 /** Reloading the workspace can restore an expanded block. Pressing its tool again would close it. */
 export async function openSideTool(page: Parameters<typeof pressSideTool>[0], key: string) {
-  const fold = `[data-side-block="${key}"]:not([hidden]) [data-side-fold]`;
-  const open = await page.evaluate(`document.body.dataset.sideOpen === 'true' && document.querySelector(${JSON.stringify(fold)})?.ariaExpanded === 'true'`);
+  const block = `[data-side-block="${key}"]:not([hidden])`;
+  const open = await page.evaluate(`document.body.dataset.sideOpen === 'true' && document.querySelector(${JSON.stringify(block)})?.checkVisibility()`);
   if (!open) await pressSideTool(page, key);
 }
 

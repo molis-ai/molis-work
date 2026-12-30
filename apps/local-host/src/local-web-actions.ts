@@ -84,8 +84,8 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     [KIT_PROVIDER_ID, [KIT_READ_PERMISSION]],
     // What a surface can be composed from reads the person's own Skill catalog (62-3).
     [SURFACES_PROVIDER_ID, asks(Object.values(surfaceCompositionActions))],
-    // The mainline service asks the providers again as the person; a command's own action is still authorized on its own.
-    [MAINLINE_PROVIDER_ID, [MAINLINE_READ_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_ARRANGE_PERMISSION]],
+    // The mainline service asks the providers again as the person; a command's own action is still authorized on its own. Checking how matters bear on each other calls the text model.
+    [MAINLINE_PROVIDER_ID, [MAINLINE_READ_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_ARRANGE_PERMISSION, "model:invoke"]],
     // Requirements and acceptance: the person reads, writes what is asked, and is the only one who accepts or returns.
     [ACCEPTANCE_PROVIDER_ID, [ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, ACCEPTANCE_DECIDE_PERMISSION]],
     [KIT_AGENT_TOOLS_PROVIDER_ID, [KIT_READ_PERMISSION]],

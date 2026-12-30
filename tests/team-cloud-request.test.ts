@@ -151,7 +151,7 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
     if (accessChecks === releaseAt) afterAccessCheck(authority, afterReplyCheck!);
     await onAccessCheck?.(accessChecks);
     if (access === 'denied') return Response.json({ error: 'TEAM_AI_DENIED' }, { status: 403 });
-    return Response.json({ userId: access === 'wrong-user' ? 'bob' : 'alice', teamId: 'team', displayName: 'Alice' });
+    return Response.json({ userId: access === 'wrong-user' ? 'bob' : 'alice', teamId: 'team', displayName: 'Alice', accessRevision: 'v1' });
   });
   let overflow: { key: string; attempts: Array<{ uses: number; inline: boolean; data: boolean; pointer: boolean }>; loseSeat: boolean } | undefined;
   const original = "Keep these instructions on every retry. ".repeat(100).trim();

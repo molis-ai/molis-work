@@ -259,9 +259,9 @@ export function actionProviderReaders(
 }
 
 /** A word of a provider's declaration as a person reads it: a plugin's from its own package (`readers`), the platform's from the Workbench's. */
-export function providerWord(readers: (owner: string) => PluginTextReader | null, provider: ActionProvider, original: string, ref: TextRef | undefined): string {
+export function providerWord(readers: (owner: string) => PluginTextReader | null, provider: ActionProvider, original: string, ref: TextRef | undefined, locale?: string | null): string {
   const system = provider.kind === "system", reader = system ? workbenchPlatformText : readers(provider.plugin_id ?? provider.provider_id);
-  return resolveManifestText(system ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(provider), original, ref, manifestWordResolver(reader));
+  return resolveManifestText(system ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(provider), original, ref, manifestWordResolver(reader, locale));
 }
 
 /**

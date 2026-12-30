@@ -9,6 +9,7 @@ import { CODING_BOX, CODING_ON_SHOW, CODING_OPEN, codingSelect } from "./coding-
 import { codingProductHost, type CodingProviderRequest } from "./coding-product-host.js";
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { asideReply } from "./background-calls.js";
+import { isMemoryExtract } from "./memory-extract.js";
 
 /** The workbench's right column when it holds Coding's task board, and whether it is on show. */
 export const TASK_COLUMN = `[data-side-body="plugin:${CODING_PLUGIN_ID}/tasks"]`;
@@ -19,11 +20,12 @@ export const TASK_COLUMN_SHOWN = `document.querySelector(${JSON.stringify(TASK_C
  * `before` is a script run first in the workbench, which Coding's requests go through.
  */
 export async function openConversation(t: TestContext, respond: (request: CodingProviderRequest) => Response | Promise<Response>, before = "",
-  options: Pick<NonNullable<Parameters<typeof codingProductHost>[2]>, "sessions"> = {}) {
+  { extracted, ...options }: Pick<NonNullable<Parameters<typeof codingProductHost>[2]>, "sessions"> & {
+    /** What is drawn out of what the person said, answered to the background extraction (memory.extract); nothing unless given. */ extracted?: (raw: string) => string } = {}) {
   const home = await codingProductHost(t, async request => {
-    const aside = asideReply(JSON.stringify(request));
+    const raw = JSON.stringify(request), aside = extracted && isMemoryExtract(raw) ? extracted(raw) : asideReply(raw);
     return aside ? cogniaModelResponse(aside) : respond(request);
-  }, { memoryExtractAside: true, ...options });
+  }, { memoryExtractAside: !extracted, ...options });
   const project = home.project.project_id, api = "/api/plugins/" + CODING_PLUGIN_ID;
   const { session: { session_id: id } } = await home.web.post<{ session: { session_id: string } }>("/projects/" + project + api + "/sessions", { title: "Release review" });
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });

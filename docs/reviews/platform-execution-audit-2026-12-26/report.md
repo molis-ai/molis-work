@@ -1,12 +1,10 @@
 # 全量平台能力逻辑分叉排查与收敛瘦身总表
 
-**阶段一 · 111 项补查与主干增量**　2026-12-26　[下载交互总表与完整证据](phase1.zip)　[逐项复核](111.md)　[增量结论](delta.md)　[分叉清单](findings.md)　[集中决策](decisions.md)
+**阶段一 · 111 项补查与主干增量**　2026-12-26　[逐项复核](111.md)　[增量结论](delta.md)　[分叉清单](findings.md)　[集中决策](decisions.md)　[证据口径](method.md)
 
 > **阅读范围**　这是固定版本的阶段一报告。代码、测试和主干差异均以文内 SHA 为准。报告归档时 Work 与 Prologue 的主干均已有后续提交，本 PR 不扩展取证范围。
 >
-> **离线使用**　下载 [phase1.zip](phase1.zip) 并解压，打开 `index.html` 按主体、能力或证据筛选。`baseline/` 保留初版，结论以顶层复核为准。解压后在顶层和 `baseline/` 各运行一次 `shasum -a 256 -c SHA256SUMS` 可校验全部 90 个内容文件。公开版以检出代号替换本机路径，省略工作目录中无关的私有名称。
->
-> 压缩包 SHA-256 为 `9c958171c42f28f0734d2e8a8923b64a61dfddda776483b46f0b47f8a07e1f17`。
+> **原始归档与离线包取回**　原 `phase1.zip`（`21,511,143` 字节，含原始采集数据库与大 TSV，SHA-256 `9c958171c42f28f0734d2e8a8923b64a61dfddda776483b46f0b47f8a07e1f17`）已按[仓库卫生规范](../../system/REPOSITORY-HYGIENE.md#raw-captures-and-development-machine-paths)移出当前工作树，结论和摘要表保留在本目录。需离线复核时可从提交 `c84b0a0ae6`（[#4161](https://github.com/molis-ai/molis-work/pull/4161)）取回：`git show c84b0a0ae6:docs/reviews/platform-execution-audit-2026-12-26/phase1.zip > phase1.zip`，核对上述 SHA-256 后解压打开 `index.html`，并在顶层和 `baseline/` 各运行一次 `shasum -a 256 -c SHA256SUMS` 校验全部 90 个内容文件。`baseline/` 保留初版，结论以顶层复核为准。公开版以检出代号替换本机路径，省略工作目录中无关的私有名称。
 
 ## 核查结论
 

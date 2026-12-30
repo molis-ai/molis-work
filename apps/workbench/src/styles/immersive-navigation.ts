@@ -277,7 +277,7 @@ export const PLUGIN_MARKET_STYLES = `
   .plugin-event-row p, .plugin-event-row small { color: var(--muted); font-size: 12px; margin-block: 4px; }
   [data-plugin-events-history] { margin-block: 16px; font-size: 12px; overflow-wrap: anywhere; }
   [data-plugin-event-form] .mw-form__footer { flex-wrap: wrap; }
-  @media (max-width: 600px) { .plugin-event-row { align-items: flex-start; flex-direction: column; } [data-plugin-events] .mw-btn { min-height: 44px; } }
+  @media (max-width: 600px) { .plugin-event-row { align-items: flex-start; flex-direction: column; } [data-plugin-events] .mw-btn { min-height: var(--compact-h); } }
   body.immersive-workbench .plugin-market-list .mw-btn:not([hidden]) { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   body.immersive-workbench .plugin-market-empty { margin-top: 24px; font-size: 12px; color: var(--muted); }
   @media (max-width: 600px) {
@@ -380,7 +380,7 @@ export const IMMERSIVE_DIRECTORY_STYLES = `
   body.immersive-workbench .runtime-plan-confirm { margin-top: 12px; padding: 12px; display: flex; gap: 8px; cursor: pointer; }
 `;
 
-/** Desktop default matches Linear tool density. Touch/narrow keep 44px. */
+/** The window controls and directory have their own sizes. Page actions follow the input device. */
 export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench {
     --desktop-titlebar-height: 32px;
@@ -446,30 +446,26 @@ export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench .mw-stage-leading strong { flex: 1; min-width: 0; font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.immersive-workbench .mw-stage-item.is-open .mw-stage-entry { height: 28px; min-height: 28px; overflow: visible; }
   body.immersive-workbench .plugin-stage-detail-bar { min-height: 32px; padding: 4px 12px; gap: 8px; }
-  body.immersive-workbench .plugin-stage-back { height: 26px; width: 26px; }
   body.immersive-workbench .plugin-stage-detail-bar > h1 { font-size: 13px; line-height: 1.3; }
   body.immersive-workbench .mw-reference-detail > .plugin-stage-detail-bar { min-height: 32px; }
   body.immersive-workbench .plugin-stage-detail-bar[data-stage-back-only] { min-height: 32px; height: 32px; padding: 4px 12px; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) { padding: 8px 16px; }
-  body.immersive-workbench :is(.form-actions, .event-form-actions) { --control-h: 32px; }
-  body.immersive-workbench .form-actions > button { min-height: 32px; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) h2 { font-size: 15px; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) header button[data-dialog-close] { width: 28px; height: 28px; }
   body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .dialog-body { padding: 12px 16px; }
   :is(body.project-preferences-page, .settings-stage), body.settings-page { --control-h: 32px; }
   @media (max-width: 760px), (pointer: coarse) {
     body.immersive-workbench {
-      --control-h: 44px; --tab-strip-h: 44px; --desktop-titlebar-height: 44px;
+      --control-h: var(--compact-h); --tab-strip-h: 44px; --desktop-titlebar-height: 44px;
       --dir-row-h: 44px; --dir-row-2h: 44px;
     }
-    :is(body.project-preferences-page, .settings-stage), body.settings-page { --control-h: 44px; }
+    :is(body.project-preferences-page, .settings-stage), body.settings-page { --control-h: var(--compact-h); }
     body.immersive-workbench .tab-strip,
     body.immersive-workbench .tab-group,
     body.immersive-workbench .tab-item,
     body.immersive-workbench [data-tab-reorder-slot] { height: 44px; min-height: 44px; }
     body.immersive-workbench .tab-item[data-pinned] { width: 44px; min-width: 44px; max-width: 44px; }
     body.immersive-workbench :is(.tab-item-close, .tab-add-button) { width: 44px; height: 44px; }
-    body.immersive-workbench .plugin-stage-back { width: 44px; height: 44px; min-height: 44px; }
     body.immersive-workbench .mw-stage-entry {
       height: auto; min-height: 44px;
       grid-template-columns: minmax(0, 1fr) max-content;
@@ -477,9 +473,7 @@ export const LINEAR_DENSITY_STYLES = `
     }
     body.immersive-workbench .mw-entry-source,
     body.immersive-workbench .mw-stage-entry > time { display: none; }
-    body.immersive-workbench .form-actions > button { min-height: 44px; }
-    body.immersive-workbench :is(.form-actions, .event-form-actions) { --control-h: 44px; }
-    body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) header button[data-dialog-close] { width: 44px; height: 44px; }
+    body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) header button[data-dialog-close] { width: var(--compact-h); height: var(--compact-h); }
   }
   body.immersive-workbench .tab-pane-body > .immersive-artifact-surface.plugin-stage-shell,
   body.immersive-workbench .tab-pane-body > .plugin-stage-shell {

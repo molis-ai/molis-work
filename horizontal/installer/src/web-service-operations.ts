@@ -70,7 +70,7 @@ export class WebServiceProcess {
       authority.current();
       if (kickstart.code !== 0) throw commandError("start", kickstart);
     }
-    await this.waitForLaunchAgent("running", authority);
+    await this.waitForRunning(authority);
     authority.current();
   }
 
@@ -84,25 +84,38 @@ export class WebServiceProcess {
       authority.current();
       if (status.code !== 113) throw commandError("stop", result);
     }
-    if (result.code === 0) await this.waitForLaunchAgent("unloaded", authority);
+    if (result.code === 0) await this.waitForUnloaded(authority);
     authority.current();
   }
 
-  private async waitForLaunchAgent(target: "running" | "unloaded", authority: ConfirmationAuthority): Promise<void> {
+  private async waitForUnloaded(authority: ConfirmationAuthority = unboundConfirmation): Promise<void> {
     authority.current();
     let status = await this.environment.launchctl(["print", this.environment.serviceTarget()]);
     authority.current();
-    const pending = () => target === "running" ? launchAgentProcessId(status) == null : status.code === 0;
-    for (let attempt = 1; pending() && attempt < 25; attempt += 1) {
+    for (let attempt = 1; status.code === 0 && attempt < 25; attempt += 1) {
       await delay(this.environment.transitionDelayMilliseconds);
       authority.current();
       status = await this.environment.launchctl(["print", this.environment.serviceTarget()]);
       authority.current();
     }
-    if (!pending()) return;
-    throw target === "unloaded"
-      ? installerErrors["installer.service.command_failed"]("Timed out unloading the LaunchAgent", { key: "workbench.installer.error.service-stop-timeout" })
-      : installerErrors["installer.service.command_failed"](`No running process after startup (launchctl status ${status.code})`, { key: "workbench.installer.error.service-not-running" });
+    if (status.code === 0) {
+      throw installerErrors["installer.service.command_failed"]("Timed out unloading the LaunchAgent", { key: "workbench.installer.error.service-stop-timeout" });
+    }
+  }
+
+  private async waitForRunning(authority: ConfirmationAuthority = unboundConfirmation): Promise<void> {
+    authority.current();
+    let status = await this.environment.launchctl(["print", this.environment.serviceTarget()]);
+    authority.current();
+    for (let attempt = 1; launchAgentProcessId(status) == null && attempt < 25; attempt += 1) {
+      await delay(this.environment.transitionDelayMilliseconds);
+      authority.current();
+      status = await this.environment.launchctl(["print", this.environment.serviceTarget()]);
+      authority.current();
+    }
+    if (launchAgentProcessId(status) == null) {
+      throw installerErrors["installer.service.command_failed"](`No running process after startup (launchctl status ${status.code})`, { key: "workbench.installer.error.service-not-running" });
+    }
   }
 
   private async waitForReady(authority: ConfirmationAuthority = unboundConfirmation): Promise<void> {

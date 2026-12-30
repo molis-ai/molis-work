@@ -164,13 +164,14 @@ test("closing a nested capture frame keeps the next Tab in the visible workbench
   await capture.press("[data-issue-composer] textarea");
   await capture.composerFocused();
 
-  // Folding just this block leaves its title in the panel, not its frame.
-  const fold = "[data-side-panel] [data-side-block] [data-side-fold]";
-  await browser.click(fold);
-  await browser.waitFor(`document.activeElement.matches('${fold}')`);
-  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
-  assert.equal(await browser.evaluate(`document.hasFocus() && document.activeElement.matches('${fold}') && document.activeElement.checkVisibility()`), true);
-  await browser.click(fold);
+  // Switching away keeps the nested editor mounted and focus on a visible control.
+  const switcher = "[data-side-panel] [data-side-block]:not([hidden]) [data-side-switch]";
+  for (const step of [1, 2]) {
+    await browser.click(switcher);
+    await browser.click("[data-side-panel] [data-choice='1']");
+    await browser.waitFor(`document.activeElement.matches('${switcher}')`);
+    assert.equal(await browser.evaluate(`document.hasFocus() && document.activeElement.checkVisibility() && Boolean(document.querySelector('[data-side-tool][aria-pressed=true][data-side-plugin]')?.dataset.sidePlugin.endsWith('/capture')) === ${step === 2}`), true);
+  }
   await capture.until("$('[data-issue-composer] textarea')?.checkVisibility()");
   await capture.press("[data-issue-composer] textarea");
   await capture.composerFocused();

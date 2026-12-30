@@ -307,6 +307,7 @@ interface CycleContext {
   policy: SpaceSyncPolicy;
   readOnly: boolean;
   heads: Map<string, number>;
+  projectScope?: string;
   budget: { remaining: number };
   onProgress: NonNullable<BlobChannel['onProgress']>;
   problems: SyncProblem[];
@@ -495,7 +496,12 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
         problems.push(syncProblem(error, 'sync.asset_unavailable', registration.title, namespace));
       }
     });
-    const streamCursor = () => Math.max(registration.withReplica(r => r.cursor()), itemFailures.cursor(namespace));
+    // A grant can expose a key older than this device's cursor. Scan again after a scope
+    // change. Per-key heads still suppress echoes and protect uncommitted local changes.
+    const scope = ctx.projectScope;
+    let scoped = scope ? withSyncDatabase(state.home, db => Number(db.prepare(
+      'SELECT cursor FROM sync_project_cursors WHERE namespace=? AND scope=?').get(namespace, scope)?.cursor ?? 0)) : undefined;
+    const streamCursor = () => scoped ?? Math.max(registration.withReplica(r => r.cursor()), itemFailures.cursor(namespace));
     /** One received copy: applied or held as a conflict by its owner, or parked here with its reason. False while it waits for another copy. */
     const take = async (wire: WireEvent, retry = false) => {
       try { await incoming(wire, retry); return true; }
@@ -544,8 +550,15 @@ async function syncCollection(ctx: CycleContext, registration: SyncRegistration)
       let previous = after;
       for (const wire of result.events as WireEvent[]) {
         if (!Number.isSafeInteger(wire.revision) || wire.revision <= previous || typeof wire.key !== 'string' || !wire.key || wire.key.length > 500) throw new ActionError('sync.invalid_cursor', 'Invalid key or revision in sync change batch', { kind: 'internal', text_key: 'common.error.internal' });
-        if (!await take(wire)) awaited = true;
+        if (!await take(wire, !!scope)) awaited = true;
         previous = wire.revision;
+      }
+      if (scope && previous > after) {
+        check();
+        withSyncDatabase(state.home, db => db.prepare(
+          'INSERT INTO sync_project_cursors(namespace,scope,cursor) VALUES(?,?,?) ON CONFLICT(namespace) DO UPDATE SET scope=excluded.scope,cursor=excluded.cursor'
+        ).run(namespace, scope, previous));
+        scoped = previous;
       }
       if (awaited && !more) { awaited = false; await replayDeferred(namespace, itemFailures, wire => incoming(wire, true), check, true); }
       if (pull && more && !result.events.length) throw new ActionError('sync.empty_page', 'Sync service returned an empty nonfinal page', { kind: 'internal', text_key: 'common.error.internal' });
@@ -665,7 +678,7 @@ export async function runSyncCycle(state: SyncCycleState, refreshQuota = true): 
   const registrations = state.registrations();
   const { onProgress, finish } = state.trackCycleTransfer();
   const ctx: CycleContext = {
-    state, policy, readOnly: summary.readOnly === true, heads: summary.heads, budget: { remaining: 32 }, onProgress,
+    state, policy, ...(summary.projectScope && { projectScope: summary.projectScope }), readOnly: summary.readOnly === true, heads: summary.heads, budget: { remaining: 32 }, onProgress,
     problems: unavailableSyncSelections(registrations, state.shown(policy, new Set(registrations.map(r => syncNamespace(r.selection))))),
     purgedCandidates: new Map(), quotaFull: summary.quota !== null && summary.quota.usedBytes >= summary.quota.limitBytes,
     quotaAtWrite: startedWrites, pulled: false, received,

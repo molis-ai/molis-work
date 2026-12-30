@@ -14,7 +14,7 @@ import { GOALS_DETAIL_STYLES } from "./goal-styles.js";
 export const GOALS_BASE_STYLES = `
   .tree-chrome { position: relative; z-index: 4; display: grid; gap: 8px; }
   .tree-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; width: 100%; }
-  body.immersive-workbench [data-tree-filter-trigger] { width: var(--control-h, 28px); min-width: var(--control-h, 28px); height: var(--control-h, 28px); min-height: var(--control-h, 28px); padding: 0; border: 1px solid transparent; border-radius: var(--radius-control, 8px); background: var(--control-fill); color: var(--ink); box-shadow: none; font-weight: var(--weight-control, 500); display: inline-grid; place-items: center; flex: none; cursor: pointer; }
+  body.immersive-workbench [data-tree-filter-trigger] { width: var(--control-h, 28px); min-width: var(--control-h, 28px); height: var(--control-h, 28px); min-height: var(--control-h, 28px); padding: 0; border: 1px solid transparent; border-radius: var(--radius-control, 8px); background: transparent; color: var(--muted); box-shadow: none; font-weight: var(--weight-control, 500); display: inline-grid; place-items: center; flex: none; cursor: pointer; }
   body.immersive-workbench [data-tree-filter-trigger] > span { display: none; }
   body.immersive-workbench [data-tree-filter-trigger] svg { width: 14px; height: 14px; color: inherit; }
   body.immersive-workbench [data-tree-filter-trigger]:is(:hover, .is-active, [aria-expanded="true"]) { background: var(--nav-hover); color: var(--ink); }
@@ -478,25 +478,10 @@ export const GOALS_OVERLAY_STYLES = `
     transition: border-color var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint);
   }
   .goal-canvas-node:hover { border-color: var(--line-strong); background: color-mix(in srgb, var(--ink) 1.6%, var(--paper)); }
-  .goal-canvas-node.is-selected { border-color: var(--ink); box-shadow: inset 0 1px 0 var(--edge-highlight); }
+  .goal-canvas-node.is-selected { border-color: var(--accent-strong); box-shadow: inset 0 1px 0 var(--edge-highlight); }
   .goal-canvas-edges g path { stroke: color-mix(in srgb, var(--ink) 24%, transparent); stroke-width: 1.4; }
   .goal-canvas-edges marker path { fill: color-mix(in srgb, var(--ink) 32%, transparent); }
-  .goal-canvas-edges .is-selected-path path { stroke: color-mix(in srgb, var(--ink) 72%, transparent); }
-  body .goal-board-switch {
-    display: inline-flex; gap: 4px; padding: 4px; border: 0; border-radius: 12px; background: var(--control-fill); box-shadow: none;
-    height: var(--control-h, 28px); min-height: var(--control-h, 28px); box-sizing: border-box;
-  }
-  body .goal-board-switch > :is(button, a) {
-    width: calc(var(--control-h, 28px) - 6px); min-width: calc(var(--control-h, 28px) - 6px);
-    height: calc(var(--control-h, 28px) - 6px); min-height: calc(var(--control-h, 28px) - 6px);
-    padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
-    font-size: 12px; font-weight: var(--weight-control, 500); box-shadow: none; display: inline-grid; place-items: center;
-    transition: color var(--dur-move, 250ms) var(--ease-quint), background-color var(--dur-hover, 130ms) var(--ease-quint), box-shadow var(--dur-move, 250ms) var(--ease-quint);
-  }
-  body .goal-board-switch > :is(button, a):hover { color: var(--ink); background: transparent; }
-  body .goal-board-switch > :is([aria-current="true"], [aria-current="page"], [aria-pressed="true"], .is-current, .is-active) {
-    color: var(--ink); background: var(--paper); box-shadow: var(--shadow-soft), inset 0 1px 0 var(--edge-highlight);
-  }
+  .goal-canvas-edges .is-selected-path path { stroke: var(--accent-strong); }
   body .goal-board-switch svg { width: 14px; height: 14px; }
   @media (prefers-reduced-motion: reduce) {
     .goal-canvas-node { transition: none; }

@@ -64,6 +64,14 @@ export interface DelegationPorts {
   sdkSubtasks: { readonly pending: import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks["pending"] } & Pick<import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks, "returnGuard" | "questions" | "inform" | "command">;
 }
 
+/** One thing the person attached in that conversation, as it is now; none once they took it back, or keep it from the AI. */
+async function givenAt({ store, actorId, givenText }: Pick<DelegationPorts, "store" | "actorId" | "givenText">, from: string, at: string): Promise<(AssistantMaterial & { text: string }) | undefined> {
+  const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = store.round(from, run_id);
+  const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
+  const text = kept && await givenText(store.get(actorId, from), kept);
+  return text ? { ...kept, text } : undefined;
+}
+
 function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hear(part: DispatchConversation): void; readonly stopping: Set<string>; ended(part: DispatchConversation): Promise<void> }): DispatchScene {
   const { store, actorId, takers } = ports, workOf = (id: string) => whenThere(() => store.get(actorId, id));
   const work = (of: Pick<DispatchConversation, "id">) => store.get(actorId, of.id);
@@ -252,13 +260,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     helpers: { returned: (parent, returns) => ports.sdkSubtasks.returnGuard(work(parent), returns), questions: parent => ports.sdkSubtasks.questions(work(parent)),
       inform: (parent, ...input) => ports.sdkSubtasks.inform(work(parent), ...input), queued: () => ports.sdkSubtasks.pending() },
   };
-  /** One thing the person attached in that conversation, as it is now; none once they took it back, or keep it from the AI. */
-  async function givenText(from: string, at: string): Promise<(AssistantMaterial & { text: string }) | undefined> {
-    const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = store.round(from, run_id);
-    const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
-    const text = kept && await ports.givenText(work({ id: from }), kept);
-    return text ? { ...kept, text } : undefined;
-  }
+  function givenText(from: string, at: string) { return givenAt(ports, from, at); }
   /** What the person gave goes as it was given, with what it is of, so that it can be taken back there too. Taken back while the part waited, it is not sent. */
   async function givenTo(part: DispatchConversation, original: AgentHandoutOriginal | undefined): Promise<AssistantMaterial[]> {
     const from = above(part);
@@ -352,6 +354,9 @@ export class AssistantDelegations {
   letAhead(workId: string, asked: { title: string; brief: string }, wanted: readonly string[], signal?: AbortSignal): Promise<() => Promise<string[]>> {
     return this.dispatches.ahead(conversationOf(this.ports.store.get(this.ports.actorId, workId)), asked, wanted, signal);
   }
+
+  /** What a text that a hand-over card only names says now (`AgentToolReviewField.reads`). */
+  given(work: StoredWork, at: string): Promise<(AssistantMaterial & { text: string }) | undefined> { return givenAt(this.ports, work.work_id, at); }
 
   /** The work that delegated `work` (the one whose graph its step is on), if it still exists. */
   parentOf(work: StoredWork): StoredWork | undefined {

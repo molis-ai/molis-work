@@ -1,3 +1,4 @@
+import { renderRequirementCount } from "./tree-ui.js";
 import type { GoalPolicy } from "./contract/goals.js";
 import { t as uiText, type StateRingState, renderStateRing, renderCollapsible } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalRequirementRows } from "./event-document-ui.js";
@@ -67,12 +68,13 @@ export function createStatusRenderer(primitives: GoalsStatusPrimitives) {
         const label = goalDisplayStatusLabel(status);
         return `<span class="mw-object-status mw-object-status--${status} goal-status goal-status--${status}"${attributes ? ` ${attributes}` : ""} title="${escapeHtml(label)}">${renderStateRing({ state: DISPLAY_STATUS_MARKS[status] })}<span${labelAttributes ? ` ${labelAttributes}` : ""}>${escapeHtml(label)}</span></span>`;
     }
-    function renderVisibleGoalStatus(item: Pick<GoalsTreeItem, "status" | "display_status"> & { status_label?: string }, attributes = "", labelAttributes = ""): string {
+    function renderVisibleGoalStatus(item: Pick<GoalsTreeItem, "status" | "display_status" | "presentation_status"> & { status_label?: string }, attributes = "", labelAttributes = ""): string {
         const status = visibleGoalStatus(item);
         if (status === "archived" || status === "trashed") {
             return renderStatus(status, attributes, labelAttributes);
         }
-        const label = item.status_label ?? goalDisplayStatusLabel(status as GoalDisplayStatus);
+        const label = item.presentation_status === "pending_acceptance"
+            ? uiText.text("goals.event-document-ui.needs-user-acceptance") : item.status_label ?? goalDisplayStatusLabel(status as GoalDisplayStatus);
         const state = DISPLAY_STATUS_MARKS[status as GoalDisplayStatus];
         return `<span class="mw-object-status mw-object-status--${status} goal-status goal-status--${status}"${attributes ? ` ${attributes}` : ""} title="${escapeHtml(label)}">${renderStateRing({ state })}<span${labelAttributes ? ` ${labelAttributes}` : ""}>${escapeHtml(label)}</span></span>`;
     }
@@ -228,8 +230,10 @@ export function createKanbanRenderer(primitives: GoalsMomentumUiPrimitives) {
 
   function renderGoalKanban(view: GoalsMomentumBoardView, selectedGoalId: string, items: readonly GoalsMomentumItem[]): string {
     const byId = new Map(items.map((item) => [item.goal.goal_id, item]));
+    const hasReview = items.some(item => item.presentation_status === "pending_acceptance");
     const columns = GOAL_DISPLAY_STATUSES.map((status) => {
-      const columnItems = sortGoalTreeItems(items.filter((item) => item.display_status === status));
+      const name = hasReview && status === "waiting_user" ? uiText.text("goals.reading.handling") : goalDisplayStatusLabel(status);
+      const columnItems = sortGoalTreeItems(items.filter((item) => visibleGoalStatus(item) === status));
       const mark = renderStateRing({ state: DISPLAY_STATUS_MARKS[status] });
       const cards = columnItems.map((entry) => {
         const parent = view.snapshot.relations.find((relation) => relation.state === "active" && relation.type === "part_of" && relation.from_goal_id === entry.goal.goal_id);
@@ -241,13 +245,13 @@ export function createKanbanRenderer(primitives: GoalsMomentumUiPrimitives) {
         return `<article tabindex="0" role="button" data-kanban-card data-goal-id="${escapeHtml(entry.goal.goal_id)}" data-craft-land="goal:${escapeHtml(entry.goal.goal_id)}" class="goal-kanban-card${complete ? " is-complete" : ""}${selected ? " is-selected" : ""}"${dimmed ? " data-dimmed" : ""} draggable="false" aria-label="${escapeHtml(uiText.text("goals.kanban-ui.open-goal-title", { title: entry.goal.title }))}">
         <span class="goal-kanban-status" aria-hidden="true">${mark}</span>
         <strong>${escapeHtml(entry.goal.title)}</strong>
-        <span class="goal-kanban-card-outcome">${escapeHtml(entry.goal.outcome || uiText.text("goals.kanban-ui.expected-result-has-not-been-defined"))}</span>
-        <div class="goal-kanban-card-meta">${renderVisibleGoalStatus(entry)}${parentTitle ? `<small>${escapeHtml(uiText.text("goals.kanban-ui.part-title", { title: parentTitle }))}</small>` : ""}</div>
+        <span class="goal-kanban-card-outcome">${escapeHtml(entry.action_summary || entry.goal.outcome || uiText.text("goals.kanban-ui.expected-result-has-not-been-defined"))}</span>
+        <div class="goal-kanban-card-meta">${renderVisibleGoalStatus(entry)}${renderRequirementCount(entry)}${parentTitle ? `<small>${escapeHtml(uiText.text("goals.kanban-ui.part-title", { title: parentTitle }))}</small>` : ""}</div>
       </article>`;
       }).join("");
-      return `<section class="goal-kanban-column" data-kanban-column="${status}" aria-label="${escapeHtml(goalDisplayStatusLabel(status))}">
+      return `<section class="goal-kanban-column" data-kanban-column="${status}" aria-label="${escapeHtml(name)}">
       <details${columnItems.length ? " open" : ""} data-kanban-group>
-        <summary><span class="goal-kanban-chevron" aria-hidden="true">${KANBAN_CARET}</span><span class="goal-kanban-status" aria-hidden="true">${mark}</span><span class="goal-kanban-group-name">${escapeHtml(goalDisplayStatusLabel(status))}</span><span class="goal-kanban-count">${columnItems.length}</span></summary>
+        <summary><span class="goal-kanban-chevron" aria-hidden="true">${KANBAN_CARET}</span><span class="goal-kanban-status" aria-hidden="true">${mark}</span><span class="goal-kanban-group-name">${escapeHtml(name)}</span><span class="goal-kanban-count">${columnItems.length}</span></summary>
         <div data-kanban-cards>${cards || `<p class="goal-kanban-empty">${escapeHtml(uiText.text("goals.kanban-ui.no-goals"))}</p>`}</div>
       </details>
     </section>`;

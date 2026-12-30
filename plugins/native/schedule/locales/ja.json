@@ -46,7 +46,7 @@
     "schedule.form.instructions-placeholder": "例：今週の進捗を 3 文でまとめ、情報が不足している点を明示してください。",
     "schedule.form.instructions-hint": "入力した原文のままアシスタントに渡されます。",
     "schedule.form.name": "タスク名",
-    "schedule.form.name-placeholder": "例：月曜の進捗まとめ",
+    "schedule.form.name-placeholder": "例：会場からの返信を確認",
     "schedule.form.repeat": "繰り返し",
     "schedule.form.once": "1 回のみ",
     "schedule.form.date": "日付",

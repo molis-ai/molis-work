@@ -1,3 +1,4 @@
+import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import { pluginsOn } from "../browser-utils.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { MembershipHost, Route, ShowToast } from "./ports.js";
@@ -247,7 +248,7 @@ function readRetainedPlugins(storageKey: string): Set<string> {
   if (!storageKey) return new Set<string>();
   try {
     const raw = JSON.parse(sessionStorage.getItem(storageKey) || "[]");
-    return new Set(Array.isArray(raw) ? raw.filter((id) => typeof id === "string") : []);
+    return new Set(stringItems(raw));
   } catch {
     /* best-effort storage */ return new Set<string>();
   }

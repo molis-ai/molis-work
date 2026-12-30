@@ -1,3 +1,4 @@
+import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { readFileSync } from "node:fs";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { stageOpeningView, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -60,11 +61,11 @@ function frameSurface({ id, title, hidden = true, pluginId, bundle = pluginId ??
   const settingsAttrs = settings
     ? ` data-settings-route-prefix="${escapeHtml(settings.routePrefix)}"${settings.static ? ' data-plugin-static="true"' : ""}${source.editor ? " data-settings-editor" : ""}` : "";
   const platformPage = !settingsSlot && !installed ? HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === pluginId) : undefined, resolvedHelp = help ?? platformPage?.manifest.ui.help;
-  const helpNode = resolvedHelp ? `<script type="application/json" data-plugin-help>${JSON.stringify(resolvedHelp).replaceAll("<", "\\u003c")}</script>` : "";
+  const helpNode = resolvedHelp ? `<script type="application/json" data-plugin-help>${jsonForScriptText(resolvedHelp)}</script>` : "";
   const markup = mount && platformMarkup !== undefined ? `<div data-ui-client-root>${platformMarkup}</div>` : platformMarkup;
   const payload = markup === undefined
-    ? `<script type="application/json" data-plugin-initial>${JSON.stringify({ ...source, styles }).replaceAll("<", "\\u003c")}</script>`
-    : `<script type="application/json" data-platform-content>${JSON.stringify({ markup, styles }).replaceAll("<", "\\u003c")}</script>`;
+    ? `<script type="application/json" data-plugin-initial>${jsonForScriptText({ ...source, styles })}</script>`
+    : `<script type="application/json" data-platform-content>${jsonForScriptText({ markup, styles })}</script>`;
   const surfaceAttr = settingsSlot ? `data-settings-surface="${escapeHtml(id)}"` : `data-work-surface="${escapeHtml(id)}"`;
   return `<section class="desktop-work-surface plugin-stage-shell" ${surfaceAttr} data-work-surface-label="${escapeHtml(title)}"${metadata}${installedSource}${settingsAttrs}${settingsSlot ? "" : " data-deferred-surface"}${platformPage?.personal ? " data-personal-page" : ""}${hidden ? " hidden" : ""}>${payload}${helpNode}</section>`;
 }

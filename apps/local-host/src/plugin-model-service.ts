@@ -1,4 +1,4 @@
-import { goingByHabits } from "./memory/memory-habits.js";
+import { goingByHabits, nameInAnswer } from "./memory/memory-habits.js";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -265,7 +265,8 @@ export function createPluginModelPort(
         return completePluginModelCall(home, prompt, sent, dispatch);
       };
       // A draft in the sandbox has what the person gave it and nothing they once said: their habits are read for a plugin of theirs only.
-      return register === home.directory ? goingByHabits(home.directory, { plugin_id: owner, project_id: dispatch.origin.project_id ?? null, call: dispatch.origin }, call, dispatch.signal)
+      return register === home.directory ? goingByHabits(home.directory, { plugin_id: owner, project_id: dispatch.origin.project_id ?? null, call: dispatch.origin }, call, dispatch.signal,
+        (result, field) => "truncated" in result && result.truncated || result.json_invalid || "stop_reason" in result && result.stop_reason === "cancelled" ? undefined : nameInAnswer("value" in result ? result.value : undefined, result.text, field))
         : call(async sent => sent.withHabits([]));
     },
   };

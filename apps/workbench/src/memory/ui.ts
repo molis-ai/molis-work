@@ -131,6 +131,7 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-side .memory-actions:not(.memory-last,.memory-all){margin-top:14px}
 .memory-all{margin-top:18px}
 .memory-side .memory-row__check{display:none}
+.memory-named{justify-self:start;margin-top:6px}
 .memory-noted{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--muted)}
 .memory-tools.is-words{margin-right:0}
 [data-past-parts]{margin-bottom:12px}

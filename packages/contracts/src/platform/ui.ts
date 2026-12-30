@@ -261,6 +261,8 @@ export interface UiPageNetwork<Element = unknown> {
 export interface UiKeptMemoryAbout { readonly session_id: string; readonly scene: string; readonly since: string }
 /** Which of the memories the conversation's AI was given an answer rests on, by the ids its run names. */
 export interface UiLookedMemoryAbout { readonly session_id: string; readonly scene: string; readonly memory_ids: readonly string[] }
+/** Something of the page's whose name the person is changing, as its naming call named it (`PromptNamed`), and what it is called now. */
+export interface UiNamedMemoryAbout { readonly kind: string; readonly id: string; readonly name: string }
 /**
  * What the platform kept in the person's memory from an AI conversation of the page (116-4): `element` is an empty place the page keeps right under
  * its latest answer once that is over. The shell reads what was kept, says it there in one folded line and answers its buttons; the page learns
@@ -268,9 +270,12 @@ export interface UiLookedMemoryAbout { readonly session_id: string; readonly sce
  *
  * With `memory_ids`, `element` is an empty place behind the page's own line 「已查看 n 条记忆」, given while that line is open: the shell names
  * them there, each to be reworded, forgotten, given every time or kept out of this conversation.
+ *
+ * With `name`, `element` is an empty place under the field a name is changed in: where an AI gave that name by a naming habit of the person's, the
+ * shell says so there and leads to the habit; else nothing is there.
  */
 export interface UiPageMemory<Element = unknown> {
-  show(element: Element, about: UiKeptMemoryAbout | UiLookedMemoryAbout | null): void;
+  show(element: Element, about: UiKeptMemoryAbout | UiLookedMemoryAbout | UiNamedMemoryAbout | null): void;
 }
 
 /** Structured confirmation dialog options (Decision 60 / UXP-05): separates title, body, and destructive tone. */

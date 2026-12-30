@@ -27,6 +27,7 @@ export interface GoalsDocumentContext {
   coverageHtml: string;
   decisionHtml?: string;
   eventDocument?: GoalEventDocumentView | null;
+  linked?: ReadonlyArray<{ goal_id: string; title: string; status_html: string; relation: string }>;
   /** The Goal this one is part of (its active `part_of`), linked at the top of the document. */
   parent?: { goal_id: string; title: string } | null;
   /** The Goals that are part of this one, in tree order, each with its status already drawn. */

@@ -21,6 +21,11 @@ class FakeEl {
   setAttribute(name: string, value: string) { this.attrs.set(name, value); }
   removeAttribute(name: string) { this.attrs.delete(name); }
   hasAttribute(name: string) { return this.attrs.has(name); }
+  toggleAttribute(name: string, force = !this.hasAttribute(name)) {
+    if (force) this.setAttribute(name, "");
+    else this.removeAttribute(name);
+    return force;
+  }
   contains() { return false; }
   querySelector() { return null; }
   closest() { return null; }
@@ -80,8 +85,11 @@ function makePage(api: IssuesPage["api"]) {
 }
 
 test("P1-69 workbench declares a hidden list error banner alongside the list", () => {
-  const root = { dataset: {} as Record<string, string>, innerHTML: "" } as unknown as HTMLElement;
+  const root = Object.assign(new FakeEl("div"), { dataset: {} }) as unknown as HTMLElement;
+  renderIssuesWorkbench(root, true);
+  assert.ok(root.hasAttribute("data-issue-side"));
   renderIssuesWorkbench(root, false);
+  assert.equal(root.hasAttribute("data-issue-side"), false);
   assert.match(root.innerHTML, /data-issue-list-error[^>]*\bhidden\b/);
   const listIndex = root.innerHTML.search(/\bdata-issue-list(?=[\s>])/);
   assert.ok(listIndex > root.innerHTML.indexOf("data-issue-list-error"));

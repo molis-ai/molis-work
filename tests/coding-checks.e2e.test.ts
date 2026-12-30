@@ -120,3 +120,30 @@ test("115-3: a repository's checks are asked about after the round and looked at
     await shot("went-on");
   } finally { await browser.close(); }
 });
+
+test("Coding settings: opening and cancelling a check returns focus without saving a command", { timeout: 120_000 }, async t => {
+  const home = await codingProductHost(t, () => cogniaModelResponse("OK"));
+  const project = home.project.project_id;
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1280, 860);
+    await page.command("Page.navigate", { url: `${home.origin}/settings/${CODING_PLUGIN_ID}?project=${project}` });
+    const add = '[data-checks] [data-checks-act="new"]';
+    await page.wait(`document.querySelector('${add}')?.checkVisibility()`);
+    for (const width of [1280, 390]) {
+      if (width === 390) await page.viewport(width, 800);
+      await page.click(add);
+      await page.wait(`document.activeElement.matches('[data-checks-list] [data-checks-field="command"]')`);
+      assert.equal(await page.evaluate("document.activeElement.value"), "");
+      await page.command("Input.insertText", { text: "pnpm typecheck" });
+      assert.equal(await page.evaluate("document.activeElement.value"), "pnpm typecheck");
+      await page.click('[data-checks] [data-checks-act="cancel"]');
+      await page.wait(`document.activeElement.matches('${add}') && !document.querySelector('[data-checks-form]')`);
+      const result = await home.call<{ checks: unknown[] }>(project, "/api/agent/checks");
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body.checks, [], `cancel at ${width}px did not add a check`);
+    }
+  } finally { await browser.close(); }
+});

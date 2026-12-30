@@ -13,7 +13,7 @@ import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase,
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
-import type { MemoryChange, MemoryConversation, MemorySpaces } from "./memory.js";
+import type { MemoryConversation, MemoryKept } from "./memory.js";
 
 export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
 export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
@@ -385,6 +385,8 @@ export interface AssistantRound {
   written_by?: "host";
   /** On such a brief: the person's own words it was handed out for, each as they wrote it. */
   person_said?: readonly string[];
+  /** It went on by itself from the round before (a command it waited for had ended, say): the person said nothing new in it. */
+  goes_on?: true;
   /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
   trigger?: "subtask-update";
   materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated" | "use" | "file_attachment" | "reference">>;
@@ -397,6 +399,8 @@ export interface AssistantRound {
   pictures?: readonly AgentRunPicture[];
   /** What this round created or changed. A result of the work that no round names has no known round: it is shown as the work's, never put under a round by its time, title or place. */
   made?: AssistantRoundResult[];
+  /** The relations between the person's matters this round told them of (`relations.find`): the page draws each as it stands now. */
+  relations?: readonly string[];
   awaiting_input: readonly AgentPendingQuestion[];
   usage?: AgentRunUsage;
   /**
@@ -513,8 +517,8 @@ export interface AssistantHandoffCheck {
   state: "pending" | "completed" | "failed";
 }
 
-/** One change of a work, with where its memory is used now: null once the memory is gone, absent when that could not be read. */
-export type AssistantMemoryChange = MemoryChange & { now?: MemorySpaces | null };
+/** One change of a work, with where its memory is used now. */
+export type AssistantMemoryChange = MemoryKept;
 
 /** The person's terminal in a conversation while it runs: the panel a page attaches to. */
 export interface AssistantTerminal { panel_id: string }

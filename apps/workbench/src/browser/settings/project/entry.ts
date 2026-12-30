@@ -1,3 +1,4 @@
+import { bindProjectSharing } from "../../project-sharing.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { element as el, findPage, type SettingsContainer } from "../elements.js";
@@ -526,5 +527,6 @@ function bindEmbeds(scope: SettingsContainer) {
 
 export function bindManager(scope: SettingsContainer, address?: { hash: string }) {
   manager(scope, address);
+  for (const details of scope.querySelectorAll<HTMLDetailsElement>("[data-project-sharing]")) bindProjectSharing(details);
   bindEmbeds(scope);
 }

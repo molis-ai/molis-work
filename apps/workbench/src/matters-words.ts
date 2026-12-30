@@ -1,14 +1,15 @@
 import type { WorkPathNow, WorkPathReason } from "@molis-ai/molis-work-contracts/services/work-line";
-import { format, localDate, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, isCalendarDate, localDate, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** How the line of matters is put in words, for its page and for the project list, so both say the same of one thing. */
 
 /** A day as the person says it: today and tomorrow by name, this week by its weekday, then the date; with the hour when it has one. */
 export function dayWords(at: string, now = new Date(), compact = false): string {
-  const day = localDate(new Date(at)), today = localDate(now), apart = Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000), when = new Date(at);
+  const dateOnly = isCalendarDate(at), day = dateOnly ? at : localDate(new Date(at)), today = localDate(now), apart = Math.round((Date.parse(day) - Date.parse(today)) / 86_400_000), when = dateOnly ? null : new Date(at);
+  const year = dateOnly ? Number(at.slice(0, 4)) : when!.getFullYear();
   const name = apart === 0 ? t.text("workbench.matters.today") : apart === 1 ? t.text("workbench.matters.tomorrow")
-    : apart > 1 && apart < 7 ? format.date(at, "weekday") : format.date(at, compact && when.getFullYear() === now.getFullYear() ? "month-day" : "date");
-  return when.getHours() || when.getMinutes() ? `${name} ${format.date(at, "time")}` : name;
+    : apart > 1 && apart < 7 ? format.date(at, "weekday") : format.date(at, compact && year === now.getFullYear() ? "month-day" : "date");
+  return when && (when.getHours() || when.getMinutes()) ? `${name} ${format.date(at, "time")}` : name;
 }
 
 const LEAD = { chosen: "workbench.matters.lead-chosen", turn: "workbench.matters.lead-turn", waited: "workbench.matters.lead-waited", asked: "workbench.matters.lead-decide", stuck: "workbench.matters.lead-look", overdue: "workbench.matters.lead-do", due: "workbench.matters.lead-do", arrived: "workbench.matters.lead-look" } as const;

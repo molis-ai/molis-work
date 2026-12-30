@@ -13,8 +13,9 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
   if (!f) return;
   const { evaluate, waitFor, click, said, show, shot, post } = f;
   const guide = await f.matter("更新入场指引"), signup = await f.matter("报名页加场次"), thing = await f.todo("周六入场指引");
-  const first = await f.talk(guide, "把入口改到东门", thing, "从东门入场。", "引路牌放哪边？");
-  await f.talk(signup, "加上两个场次", thing, "从东门入场，18:30 开放。", "场次叫什么？");
+  // The first had ended when the second changed the thing, or that one would have stopped before it did; then both go on.
+  const first = await f.talk(guide, "把入口改到东门", thing, "从东门入场。"), second = await f.talk(signup, "加上两个场次", thing, "从东门入场，18:30 开放。");
+  await f.again(first, "再定一下引路牌", "引路牌放哪边？"); await f.again(second, "再定一下名字", "场次叫什么？");
   assert.deepEqual(await f.kinds(), ["contention open"]);
   await f.open(2);
   const theirs = () => evaluate<number>(`document.querySelectorAll('${FACE} [data-stop=now], ${FACE} [data-stop=next], ${FACE} [data-stop=far]').length`);
@@ -31,11 +32,15 @@ test("122-3 two matters change one thing: drawn together, put in order side by s
     assert.equal(await evaluate(KEPT_IN), true);
     await shot("link-1-line");
     // Reading them changes nothing, so once what opening the page set going is over, it is not done again.
-    await evaluate("(() => { const real = window.fetch.bind(window); window.__finds = 0; window.fetch = (input, init) => { const url = String(input?.url ?? input); if (url.endsWith('/relations/find')) window.__finds += 1; return real(input, init); }; })()");
-    await new Promise(done => setTimeout(done, 2_000));
-    const once = await evaluate<number>("window.__finds");
-    await new Promise(done => setTimeout(done, 3_000));
-    assert.equal(await evaluate("window.__finds"), once);
+    await evaluate("(() => { const realFetch = window.fetch.bind(window), realSetTimeout = window.setTimeout.bind(window), realClearTimeout = window.clearTimeout.bind(window), pending = new Set(); window.__finds = { count: 0, inFlight: 0, settles: 0, pending: 0, restore() { window.fetch = realFetch; window.setTimeout = realSetTimeout; window.clearTimeout = realClearTimeout; } }; window.fetch = (input, init) => { const url = String(input?.url ?? input); if (!url.endsWith('/relations/find')) return realFetch(input, init); window.__finds.count += 1; window.__finds.inFlight += 1; return realFetch(input, init).finally(() => { window.__finds.inFlight -= 1; }); }; window.setTimeout = (fn, ms, ...args) => { const tracked = ms === 700; if (tracked) { window.__finds.settles += 1; window.__finds.pending += 1; } const id = realSetTimeout((...rest) => { if (pending.delete(id)) window.__finds.pending -= 1; return typeof fn === 'function' ? fn(...rest) : fn; }, ms, ...args); if (tracked) pending.add(id); return id; }; window.clearTimeout = id => { if (pending.delete(id)) window.__finds.pending -= 1; return realClearTimeout(id); }; window.molisWorkMatters.relations.read(); })()");
+    try {
+      await waitFor("window.__finds.count >= 1 && window.__finds.inFlight === 0 && window.__finds.pending === 0");
+      const settled = await evaluate<{ count: number; settles: number; at: number }>("({ count: window.__finds.count, settles: window.__finds.settles, at: performance.now() })");
+      await waitFor(`performance.now() >= ${settled.at + 300}`);
+      assert.deepEqual(await evaluate("({ count: window.__finds.count, settles: window.__finds.settles })"), { count: settled.count, settles: settled.settles });
+    } finally {
+      await evaluate("window.__finds?.restore()");
+    }
     await show("all");
     await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link[data-at=later]')`);
     assert.equal(await evaluate(KEPT_IN), true);
@@ -201,6 +206,14 @@ test("122-3 what a conversation worked from changes for another matter: the pers
   await change("改成周日。");
   await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link')`);
   assert.deepEqual([await f.kinds(), await said(LINK)], [["affected open"], ["引用的「活动方案」已修改"]]);
+  // Whichever of the two stands lower says what is so of itself.
+  const { mainline: { groups: [group] } } = await f.post<{ mainline: { groups: { group_id: string }[] } }>("mainline/items/read", {}), place = (index: number) => f.post("mainline/items/move", { item_id: signup, group_id: group!.group_id, index });
+  await place(0);
+  await waitFor(`document.querySelector('[data-mt-item="${guide}"] .mt-link[data-at=later]')?.textContent === '引用「活动方案」的事项待核对'`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-mt-item="${signup}"] .mt-link')].map(one => one.textContent)`), ["引用的「活动方案」已修改"], "where there is no room at the end, it is under the first of the two");
+  await shot("link-10-turned");
+  await place(1);
+  await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link[data-at=later]')`);
   await click(LINK); await waitFor(`!${away} && !document.querySelector('${SCENE}[data-calm]')`);
   assert.deepEqual(await evaluate(FRONT), { names: ["改活动方案今天 HH:MM 修改", "报名页今天 HH:MM 引用"], on: "报名页", about: ["「报名页」引用的内容已修改", "活动方案"],
     says: ["由对话「照方案改报名页」引用，用的是修改前的版本。", "请核对「报名页」是否需要跟着修改。"], acts: ["打开「活动方案」", "标为已核对"] });

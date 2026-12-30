@@ -60,7 +60,10 @@ export interface PluginSyncIdentity {
 }
 
 /** Delivered by an active installation; identity and authorization come from the Host, not the payload. */
+// An owner exports only saved business fields. No sync wire record, links, history or credentials.
+export type SavedWorkProduct = { kind: 'document' | 'note' | 'task' | 'table' | 'slides' | 'plugin'; title: string; content: string };
 export interface PluginSyncBinding {
+  readonly workProduct?: (value: unknown) => SavedWorkProduct | null;
   /** Passive existence only, inside this owner and current project; grants no sync selection or content access. */
   readonly hasReference?: (projectId: string, assetId: string, version?: number) => boolean;
   /** Freeze derived owner exports before upload; failed business keys remain independently queued. */
@@ -138,6 +141,7 @@ export interface PluginSyncClient {
 
 /** Domain checks, portable business rows and derived data. The Host owns the journal, conflict handling and transport. */
 export interface PluginSyncProjection {
+  readonly workProduct?: PluginSyncBinding["workProduct"];
   readonly document?: { authorizeKey(key: string): void; validateValue(value: unknown): void };
   readonly records?: PluginSyncCollectionDefinition;
   readonly aggregates?: readonly SyncAggregateDefinition[];
@@ -211,6 +215,7 @@ export interface PluginSyncCollectionOwner {
   locate?(key: string): string | null;
 }
 export interface PluginSyncCollectionDefinition {
+  readonly workProduct?: PluginSyncBinding['workProduct'];
   /** All visibility and pending predicates depend only on this library and live Host permissions. */
   readonly statusScope?: 'library';
   /** Changes to any further owner-controlled visibility or pending predicate, beyond those two inputs.

@@ -76,6 +76,9 @@ export function syncTransport(ports: {
   backoff: ReturnType<typeof syncTransportBackoff>;
   onWrite(): () => void;
 }) {
+  // A cycle may have prepared several writes before losing authority. A fresh
+  // grant is usable by the next cycle, never by those already-prepared writes.
+  const cycleGrants = new WeakMap<AbortSignal, string>();
   let recovery: { authority: SyncAuthority; token: string; promise: Promise<string> } | undefined;
   const recover = (authority: SyncAuthority, token: string) => {
     if (recovery?.authority === authority && recovery.token === token) return recovery.promise;
@@ -100,6 +103,8 @@ export function syncTransport(ports: {
     const authority = ports.authority();
     const timeout = type === 'application/octet-stream' ? 45_000 : 15_000;
     const cycleSignal = ports.cycleAbort?.();
+    const epoch = authority.team?.projectEpoch?.();
+    if (cycleSignal && epoch && !cycleGrants.has(cycleSignal)) cycleGrants.set(cycleSignal, epoch);
     const signals = [authority.signal, ports.abort(), AbortSignal.timeout(timeout)];
     if (cycleSignal) signals.push(cycleSignal);
     if (partSignal) signals.push(partSignal);
@@ -107,11 +112,15 @@ export function syncTransport(ports: {
     const attempt = async (token: string) => {
       signal.throwIfAborted();
       canSend();
+      if (epoch && (authority.team?.projectEpoch?.() !== epoch || cycleSignal && cycleGrants.get(cycleSignal) !== epoch)) {
+        throw new Error("TEAM_PROJECT_CHANGED");
+      }
       const finishWrite = method === 'GET' || route === '/v1/changes/check' ? undefined : ports.onWrite();
       try {
         return await untilAborted(ports.fetch()(new URL(route, ports.endpoint()), {
           method, signal, redirect: 'error',
-          headers: { Authorization: `Bearer ${token}`, ...(authority.team ? { [TEAM_ID_HEADER]: authority.team.id } : {}), ...(body === undefined ? {} : { 'Content-Type': type }), ...(after === undefined ? {} : { 'x-molis-sync-after': String(after) }) },
+          headers: { Authorization: `Bearer ${token}`, ...(authority.team ? { [TEAM_ID_HEADER]: authority.team.id,
+            ...(epoch && { 'X-Molis-Project-Epoch': epoch }) } : {}), ...(body === undefined ? {} : { 'Content-Type': type }), ...(after === undefined ? {} : { 'x-molis-sync-after': String(after) }) },
           ...(body === undefined ? {} : { body }),
         }), signal);
       } catch {

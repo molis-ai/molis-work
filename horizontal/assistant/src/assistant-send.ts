@@ -241,6 +241,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, event: caller.page_event, folder, ...(validated.hand_to ? { hand_to: validated.hand_to } : {}), ...(own && !folder ? { default_folder: true as const } : {}), ...(caller.holdFolder && (input.reask || input.goes_on_run) ? { goes_on_run: input.reask?.run_id ?? input.goes_on_run } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
       delivered: (run_id, outcome) => {
         delivered = { run_id, outcome };
+        if (!author && outcome === "steered") store.personSaid(draftWorkId, run_id);
         // A round already running keeps what it started with; what its next message brings of the terminal is kept with it here.
         if (methods.chosen.length || validated.hand_to) store.addToRound(draftWorkId, run_id, { key: `send.${input.request_id}`, materials: stripExternalSessionPersistence(methods.chosen, context).materials, ...(validated.hand_to ? { hand_to: validated.hand_to } : {}) });
         const reading = caller.terminal_reading;

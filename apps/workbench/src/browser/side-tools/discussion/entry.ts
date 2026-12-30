@@ -263,7 +263,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     recheck: room.scheduleRefresh,
     leaveStep: () => steps.leave(),
   });
-  const conclusions = createConclusionList(state, room, { trail: () => trail, notes: () => notes, ask });
+  const conclusions = createConclusionList(state, room, { trail: () => trail, notes: () => notes, ask, actions: view.decisionActions });
   const own = createOwn(state, () => room, () => view.paintAll());
   const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
   const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);

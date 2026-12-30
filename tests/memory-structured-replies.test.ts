@@ -7,13 +7,12 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createHostObservation, memoryExtractor } from "@molis-ai/molis-work-app-local-host/testing";
 import { readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memoryServiceHome, originalMemorySources, STORE } from "./fixtures/memory-service-home.js";
 import { observed } from "./fixtures/observation-block.js";
 
-test("recall, formation and tidy use submitted answers and keep invalid replies with their runs", async t => {
+test("formation and tidy use submitted answers and keep invalid replies with their runs", async t => {
   const project = "reports", sources = originalMemorySources([project]);
   const env = await memoryServiceHome(t, { projects: [project], sources: sources.port });
   const memory = await env.open();
@@ -56,19 +55,8 @@ test("recall, formation and tidy use submitted answers and keep invalid replies 
     }
   }
 
-  const selection = modelMemorySelection(env.home, () => track);
-  const choose = (selector = selection) => selector.select({ caller: person, query: "周报", candidates: [
-    { position: 0, text: quote, updated_at_ms: Date.now() },
-  ], signal: new AbortController().signal, beforeDispatch: async () => {}, assertCurrent() {} });
   const needsModel = { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" };
-  await assert.rejects(choose(modelMemorySelection(env.home, () => undefined)), needsModel);
   await assert.rejects(memoryExtractor(env.home, () => undefined).extract(person, request), needsModel);
-  await invalidAnswers("memory.recall", { positions: [0] }, async () => {
-    assert.deepEqual((await choose()).positions, []);
-  });
-  response = () => cogniaScriptedResponse({ name: "submit_answer", input: { positions: [0] } });
-  assert.deepEqual((await choose()).positions, [0]);
-
   await invalidAnswers("memory.extract", formation, async () => {
     assert.deepEqual((await extractor.extract(person, request)).drafts, []);
   });

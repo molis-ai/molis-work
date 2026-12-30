@@ -410,10 +410,12 @@ test("P2-11: Goals formDrafts.clear() clears stored server draft after a failed 
   assert.equal(savedDrafts.has(formKey), true);
   assert.equal(savedDrafts.has("plan:prop-1"), true);
 
-  // Storage recovers: clearing another form never read by this window MUST preserve the other window's unseen draft.
+  // Storage recovers: discarding (start over / cancel) preserves unseen remote drafts, and clearing an unread form preserves its draft.
   failReads = false;
+  drafts.discard(form as never);
   drafts.clear(otherWindowForm as never);
   await settled();
+  assert.equal(savedDrafts.has(formKey), true, "discard() must not wipe unseen cross-window draft after failed read");
   assert.equal(savedDrafts.has("create"), true, "unseen cross-window draft must stay intact");
 
   // Submitting the forms whose initial read failed clears both stored server drafts.
@@ -422,4 +424,35 @@ test("P2-11: Goals formDrafts.clear() clears stored server draft after a failed 
   await settled();
   assert.equal(savedDrafts.has(formKey), false, "clear() removes stale event form draft after failed read");
   assert.equal(savedDrafts.has("plan:prop-1"), false, "clear() removes stale plan draft after failed read");
+
+  // P1-15 (Decision 90): Goals recognizes DraftChanged via structured isDraftChanged even if localized text changes between throw and render.
+  let localeVariant = "v1";
+  Reflect.set(globalThis, "t", { text: (key: string) => `${key}:${localeVariant}` });
+  const reported: Array<{ message: string }> = [];
+  const otherCreate = new StubFormElement();
+  otherCreate.dataset.createForm = "";
+  const titleInput = new StubElement("input");
+  titleInput.type = "text";
+  titleInput.name = "title";
+  otherCreate.append(titleInput);
+  root.append(otherCreate);
+  const conflictDrafts = formDrafts({
+    root: root as never,
+    drafts: draftStorage,
+    signal: ac.signal,
+    failed: error => { reported.push({ message: error instanceof Error ? error.message : String(error) }); },
+  });
+  savedDrafts.set("create", JSON.stringify({ at: "2026-12-27T00:00:00.000Z", rows: 0, cited: [], ticks: [], controls: { "title\n\n0": "window 2" } }));
+  // Trigger DraftChanged (DraftChanged constructed with v1 message), then switch localeVariant to v2 before changed() formats it.
+  titleInput.value = "window 1";
+  const origCas = draftStorage.compareAndSwap;
+  draftStorage.compareAndSwap = async (key, expected, value) => {
+    const ok = await origCas(key, expected, value);
+    localeVariant = "v2";
+    return ok;
+  };
+  conflictDrafts.save(otherCreate as never);
+  await settled();
+  assert.equal(reported.length, 1);
+  assert.equal(reported[0]!.message, "common.form-draft.changed-elsewhere:v2", "isDraftChanged detects conflict structurally regardless of message string");
 });

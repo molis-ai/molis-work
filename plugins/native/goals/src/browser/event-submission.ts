@@ -34,7 +34,7 @@ export interface EventSubmissionHost {
   readonly showError?: (fallback: string, error?: unknown) => void;
   readonly showStatus?: (message: string) => void;
   readonly projectReview?: UiProjectReviewPort;
-  readonly drafts: Pick<FormDrafts, "save" | "clear">;
+  readonly drafts: Pick<FormDrafts, "save" | "clear"> & Partial<Pick<FormDrafts, "discard">>;
   readonly reloadDocument: (goalId: string, restore: EventRestore) => Promise<boolean | null>;
 }
 
@@ -281,7 +281,7 @@ function createRecoveryFlow(
   /** The form is drawn again as the Goal stands, without the draft; when it cannot be read, the draft stays. */
   const startOver = async (form: HTMLFormElement) => {
     form.inert = true;
-    drafts.clear(form);
+    (drafts.discard ?? drafts.clear)(form);
     form.removeAttribute("data-live-dirty");
     try { await reread(goalId(), captureRestore()); }
     catch { /* The page has said the Goal could not be read. */

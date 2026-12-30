@@ -30,7 +30,10 @@ export const projectCatalogJournal = (db: SqliteDatabase) =>
 export function createProjectCatalogReplicationSchema(db: SqliteDatabase, kind: StorageSpace["kind"]) {
   db.exec(replicaSchemaSql("project_catalog"));
   initializeReplica(projectCatalogJournal(db));
-  if (kind === "team") createTeamProjectTitleDraftSchema(db);
+  if (kind === "team") {
+    createTeamProjectTitleDraftSchema(db);
+    db.exec("CREATE TABLE team_project_epochs (project TEXT PRIMARY KEY, epoch TEXT NOT NULL)");
+  }
   installProjectReplicationJournal(db, (key, condition) => replicaMarkSql(key, kind !== "local" ? `(${condition}) AND ${key}<>'${PERSONAL_SPACE_PROJECT_ID.replaceAll("'", "''")}'` : "0=1", "project_catalog"), kind === "team");
   // The person's enablement list (V4) is its own kind: personal space included, since it never creates or admits a partition.
   db.exec(replicaSchemaSql("partition_enablement"));
@@ -126,7 +129,7 @@ function assertCatalogVersion(version: number, databasePath: string): void {
   if (version === expected) return;
   // A catalog of a Home is named by its place in it; any other file by its own name.
   const home = basename(dirname(databasePath)) === "projects" ? dirname(dirname(databasePath)) : undefined;
-  throw sqliteVersionRefusal(databasePath, Number.isInteger(version) ? version : 0, expected, home);
+  throw sqliteVersionRefusal(databasePath, Number.isSafeInteger(version) && version > 0 ? version : 0, expected, home);
 }
 
 export function assertCatalogMetadata(metadata: { owner: string | null; version: number }, databasePath: string): void {

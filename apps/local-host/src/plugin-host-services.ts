@@ -691,7 +691,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     ...(options.home?.startedAt ? { host_started_at: options.home.startedAt } : {}),
     project_id: options.project_id,
     actor_id: options.actor_id,
-    sync: syncActivation(options.home?.directory, manifest, context, assertActive),
+    sync: syncActivation(options.home?.directory, manifest, { ...context, project_id: options.project_id }, assertActive),
     copy: copyActivation(options.home?.directory, manifest, context, assertActive),
     ...(wiring === undefined ? {} : { input_group: wiring.selectedGroup(manifest.plugin_uuid) }),
     services: Object.freeze({

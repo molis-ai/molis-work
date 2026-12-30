@@ -10,7 +10,7 @@ import type { PluginSyncBinding, PluginSyncBusinessDatabase, PluginSyncCollectio
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { CONTEXT_LEDGER_SCHEMA, relationEdgesReplicationDefinition, relationEdgesTriggerCondition } from "@molis-ai/molis-work-module-context-ledger";
 import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
+import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createWorkbenchExport, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, syncSectionsTracking, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, runImmediateTransaction, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
@@ -32,6 +32,7 @@ export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { reado
 
 /** Authority belongs to a synchronization/copy operation, never to a plugin's start or saved configuration. */
 export interface PluginSyncAuthority {
+  readonly workbenchExport?: true;
   readonly home: string;
   readonly context: AggregateReplicaContext;
   assertCollection(identity: PluginSyncCollectionIdentity): void;
@@ -590,7 +591,10 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
       prepare(sql: string) { return outlivesCall(business.prepare(sql), until); },
     }, until);
   };
-  const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => createAggregateReplica(db, dependencies(definitions, context.authorize), context), () => 'library');
+  const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => {
+    const open = current.getStore()?.authority.workbenchExport ? createWorkbenchExport : createAggregateReplica;
+    return open(db, dependencies(definitions, context.authorize), context);
+  }, () => 'library');
   const service = createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
     return adapter(collectionId, (db, context, until) => {
       const owner = definition.create(scopedBusinessDatabase(context.authorize, until), outlivesCall({ ...context, actorId: port.actorId() }, until));

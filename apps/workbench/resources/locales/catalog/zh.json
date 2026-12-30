@@ -3080,12 +3080,16 @@
     "workbench.catalog.matters.relation-kept": "已设先后顺序的事项",
     "workbench.catalog.matters.relation-read": "助理提出的关联和检查",
     "workbench.catalog.matters.relation-reads": "两处原文对照",
+    "workbench.catalog.matters.relation-card": "圆钮和对话里的关联",
     "workbench.catalog.matters.differ": "开放时间不一致",
     "workbench.catalog.matters.quote-opens": "东门 18:30 开放，请提前准备预约码。",
     "workbench.catalog.matters.quote-enters": "请于 18:00 从东门入场，迟到不补票。",
     "workbench.catalog.matters.away": "个人空间：已加入的项目在同一条线上",
     "workbench.catalog.matters.away-all": "个人空间「全部」：每个项目一组",
     "workbench.catalog.matters.away-choose": "选择加入哪些项目",
+    "workbench.catalog.matters.across": "个人空间：两个项目的事项有关联",
+    "workbench.catalog.matters.across-open": "个人空间：点开两个项目的关联",
+    "workbench.catalog.matters.overlap": "使用时间重叠",
     "workbench.catalog.matters.project": "周六活动",
     "workbench.catalog.matters.project-other": "官网改版",
     "workbench.catalog.matters.reminder": "完成志愿者提醒文案",
@@ -3099,6 +3103,13 @@
     "workbench.catalog.notifications.banner": "横幅",
     "workbench.catalog.notifications.later": "已延后（「稍后处理」）",
     "workbench.catalog.notifications.system": "桌面端：系统通知已关闭 / 跟随系统勿扰",
-    "workbench.catalog.notifications.settings": "设置 › 通知"
+    "workbench.catalog.notifications.settings": "设置 › 通知",
+    "workbench.catalog-kit.all-available": "包内所有项目均可用。",
+    "workbench.catalog-kit.disabled-description": "此插件已停用，其包含的技能、角色与提示词均不会生效。重新启用后将恢复原有设置。",
+    "workbench.catalog-kit.assistant-reference": "Molis Work 内置个人助理，此处仅作引用",
+    "workbench.catalog-kit.back-to-kit": "回到「{p}」",
+    "workbench.catalog-kit.mcp-count": "{n} 个 MCP 项",
+    "workbench.catalog-kit.incomplete": "未能完整读取",
+    "workbench.catalog-kit.roles-and-prompts": "角色和它的提示词"
   }
 }

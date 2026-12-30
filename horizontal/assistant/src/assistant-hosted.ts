@@ -3,13 +3,14 @@ import { type ActionCallContext, type ActionExecutionContext, type WorkExecutorT
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
-import { agentRoundOver, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, type AgentCapabilityWords, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AssistantScheduledRead } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { SendIntent } from "./assistant-inputs.js";
-import { stateOf, stopWords } from "./assistant-present.js";
+import { activityFailure, stateOf, stopWords } from "./assistant-present.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { PART_ENDED, type RoundsKeeper } from "./handed-conversation.js";
 import { cameAlone, cameOf } from "@molis-ai/molis-work-service-agent-host";
@@ -23,7 +24,7 @@ export interface HostedPorts {
   state(work: StoredWork): Promise<AssistantWorkState>;
   /** Whether it goes on from the parts these rounds handed out, which its state leaves to them: by itself, or once the person says so. */
   goesOnFromParts(work: StoredWork, rounds: readonly string[]): Promise<Extract<HostedState, "running" | "waiting"> | null>;
-  round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns" | "stop_category" | "model_failure">>;
+  round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns" | "stop_category" | "model_failure" | "activity">>;
   start(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
 /** The project's default folder, held for the round; none when the project has none the Assistant may read, or `givenTo`, the plugin given what comes of it, may not read the project's files (decision 127). */
@@ -45,21 +46,21 @@ interface HostedRequest {
   readonly text: string;
   readonly materials?: AssistantMaterial[];
   readonly project: LocalHostProjectReference;
-  readonly mark: Pick<StoredWork, "scheduled_by" | "handed_by" | "handed_for" | "caller_tells" | "told_as">;
+  readonly mark: Pick<StoredWork, "scheduled_by" | "hands_in" | "handed_by" | "handed_for" | "caller_tells" | "told_as">;
   readonly context: AssistantContextSnapshot | null;
   readonly intent: SendIntent;
   /** The conversation before its first round: the role it runs as. */
   prepare?(work: StoredWork): Promise<StoredWork>;
 }
 
-/** Opens the conversation and starts its first round, once per request. Nothing is left when nothing reached the model. */
-export async function openHostedWork(ports: HostedPorts, request: HostedRequest, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">): Promise<{ work_id: string }> {
+/** Opens the conversation and starts its first round, once per request (`opened`: by this call). Nothing is left when nothing reached the model. */
+export async function openHostedWork(ports: HostedPorts, request: HostedRequest, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">): Promise<{ work_id: string; opened: boolean }> {
   const { store, actorId } = ports, { project, surface, title } = request;
   await caller.beforeEffect();
   // The plugin's own words for this request, within its project, as an identifier the Assistant keeps.
   const key = `${request.kind}-${sha256Json([surface, project.project_id, request.request_id])}`;
   const claim = store.requests.claimRequest(actorId, key);
-  if (!claim.claimed) return { work_id: claim.result.work.work_id };
+  if (!claim.claimed) return { work_id: claim.result.work.work_id, opened: false };
   let handed = false, opened: string | undefined;
   try {
     const scopeTitle = await ports.projectTitle(project.project_id).catch(() => null);
@@ -69,7 +70,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
     const result = await ports.start(work, request.text, request.materials ?? [], request.context, { ...request.intent, handed: () => { handed = true; } },
       { beforeStart: async () => { await caller.beforeEffect(); }, assertBeforeStart: () => { assertCallerCurrent(caller); } });
     store.requests.finishRequest(actorId, key, result);
-    return { work_id: work.work_id };
+    return { work_id: work.work_id, opened: true };
   } catch (error) {
     // Nothing reached the model: the empty conversation goes, and the plugin may ask again.
     if (!handed) {
@@ -122,6 +123,20 @@ export const stillHosted = (store: Pick<AssistantStore, "rounds">, workId: strin
 const hostedRounds = (rounds: readonly StoredRound[]) => rounds[0] ? cameOf(originsOf(rounds), rounds[0].run_id) : [];
 const problemOf = (read: Parameters<typeof stopWords>[0], now: AssistantWorkState): { problem?: OwnedTextRef } =>
   read.stop_category ? { problem: stopWords(read) } : now === "needs-check" ? { problem: stopWords({ stop_category: "outcome-unknown" }) } : {};
+/** Whose records its own rounds looked up, as their steps were recorded. `except`: providers that hold no source, or are the asker itself. */
+export async function hostedReads(ports: Pick<HostedPorts, "store" | "round">, work: StoredWork, except: (provider: AgentCapabilityWords["provider"]) => boolean): Promise<AssistantScheduledRead[]> {
+  const views = await Promise.all(hostedRounds(ports.store.rounds(work.work_id)).map(round => ports.round(work, round.run_id).catch(() => null))), found = new Map<string, AssistantScheduledRead>();
+  for (const step of views.flatMap(view => view?.activity ?? [])) {
+    const { capability, state } = step, mistake = state === "started" || state === "completed" ? undefined : activityFailure(step)?.kind;
+    if (!capability || except(capability.provider)) continue;
+    // A look-up that named something wrong says nothing of the source: it answered.
+    if (mistake === "invalid" || mistake === "not_found") continue;
+    const { provider_id, plugin_id, title, title_text } = capability.provider, before = found.get(provider_id)?.state;
+    const now = state === "started" ? "reading" : state === "completed" || before === "read" ? "read" : before === "reading" ? "reading" : mistake === "forbidden" && before !== "failed" ? "refused" : "failed";
+    found.set(provider_id, { provider_id, ...(plugin_id ? { plugin_id } : {}), name: title_text ?? { literal: title }, state: now });
+  }
+  return [...found.values()];
+}
 /**
  * How the request went: the round it was asked in, those the Host went on with by itself, after a wait or a part handed back, and one of the person's
  * that took that up meanwhile. It is over with the last of them and what they handed out. What else they said there changes neither how it went nor

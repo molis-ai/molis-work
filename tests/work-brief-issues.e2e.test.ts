@@ -1,0 +1,104 @@
+/** 117-4: the scheduled issues on their page, pressed and typed at as a person does. Only the model's answers are the test's. */
+import assert from "node:assert/strict";
+import { mkdtemp, realpath } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE } from "@molis-ai/molis-work-plugin-work-brief";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { issueActions, type IssuesView } from "../plugins/native/work-brief/dist/issue-actions.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+
+/** A whole round of the Assistant, on a busy machine. */
+const ROUND_MS = 40_000;
+
+test("117-4 the sentence sets when, one is written to see, turned on, changed in place, and the next one does not push away what is read", { timeout: 150_000 }, async t => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "brief-issues-page-"))), handed = [["The venue opens at 18:30.", "Dusk has 12 seats left."], ["The poster is printed."]];
+  let gate = Promise.withResolvers<void>();
+  await recordingTextModel(t, directory, async body => {
+    if (!(body.tools as unknown[] | undefined)?.length) return "Title";
+    // The Skill that is put before the round has the word in it too.
+    if (/kept[\\"]*:\s*true/u.test(JSON.stringify(body.messages.at(-1)))) return cogniaModelResponse("Handed in.");
+    await gate.promise;
+    return cogniaScriptedResponse({ name: "report-round", input: { changed: true, claims: handed.shift()!.map(text => ({ text })) } });
+  });
+  const home = await serveHomeRuntime(t, { homeDirectory: directory, completeText: undefined }), project = await home.project("Screening", [WORK_BRIEF_PLUGIN_ID]);
+  const action = bindActionClient(home.host.actionClient(project.reference), () => person([...WORK_BRIEF_WRITE, "agent:run", "notifications:write"], project.project_id)), view = () => action.invoke(issueActions.read, {}) as Promise<IssuesView>;
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1440, 900);
+    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, WORK_BRIEF_PLUGIN_ID);
+    const key = async (name: string, code = name, text?: string) => { for (const type of [text ? "keyDown" : "rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: name, code, windowsVirtualKeyCode: ({ Enter: 13, Escape: 27, ArrowDown: 40 } as Record<string, number>)[name], ...(text && type === "keyDown" ? { text } : {}) }); };
+    const held = () => frame.evaluate<string | undefined>("document.activeElement?.dataset.wbFocus"), read = (selector: string) => frame.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g, ' ') ?? ''`);
+    await page.command("Page.navigate", { url: `${home.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`)}` });
+    await frame.waitFor("document.querySelector('.wi-first')?.checkVisibility()");
+    assert.deepEqual((await view()).rhythms, [], "nothing is on before the person says so");
+
+    // The words of the sentence open their choices and take the focus back; a press in the frame first, so that the keys reach it.
+    const time = "menu:+:time", chosen = "document.querySelector('.wi-menu [aria-checked=true]:focus')";
+    await frame.click(`[data-wb-focus="${time}"]`);
+    await frame.waitFor(chosen);
+    await key("Escape");
+    await frame.waitFor("!document.querySelector('.wi-menu')");
+    assert.equal(await held(), time);
+    await key("Enter", "Enter", "\r");
+    await frame.waitFor(chosen);
+    await key("ArrowDown"); await key("Enter", "Enter", "\r");
+    await frame.waitFor("document.querySelector('.wi-headline').innerText.includes('12:00')");
+    assert.equal(await held(), time);
+
+    // One to see what it is like: said at once, can be stopped while it starts, and leaves its rhythm off.
+    await frame.click("[data-wb-act=try]");
+    await frame.waitFor("document.querySelector('.wi-doing [data-wb-act=stop]')", ROUND_MS);
+    gate.resolve();
+    await frame.waitFor("document.querySelectorAll('.wi-claim').length === 2", ROUND_MS);
+    assert.deepEqual((await view()).rhythms.map(one => [one.enabled, one.timing.time]), [[false, "12:00"]]);
+    await frame.click("[data-wb-act=switch-on]");
+    await frame.waitFor("!document.querySelector('.wi-ask')");
+    assert.equal((await view()).rhythms[0]!.enabled, true);
+
+    // A sentence is changed where it stands. Escape leaves it as it was.
+    const words = ".wi-claim .wi-words";
+    await frame.click(words); await frame.evaluate("getSelection().selectAllChildren(document.activeElement)"); await page.command("Input.insertText", { text: "Never mind." });
+    await key("Escape");
+    await frame.waitFor(`document.querySelector('${words}').innerText === 'The venue opens at 18:30.'`);
+    await frame.click(words); await frame.evaluate("getSelection().selectAllChildren(document.activeElement)"); await page.command("Input.insertText", { text: "The venue opens at 18:00." });
+    await key("Enter", "Enter", "\r");
+    await frame.waitFor("document.querySelector('.wi-edited')");
+    assert.equal((await view()).issues.items[0]!.opening, "The venue opens at 18:00.");
+
+    // One that did not reach the Host stays as typed, and goes through the next time.
+    await page.command("Network.enable");
+    const offline = (on: boolean) => page.command("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await frame.click(words); await frame.evaluate("getSelection().selectAllChildren(document.activeElement)"); await page.command("Input.insertText", { text: "The venue opens at 18:15." });
+    await offline(true); await key("Enter", "Enter", "\r");
+    await frame.waitFor("document.querySelector('.wi-claim .wi-edited')?.innerText === 'Not saved'");
+    await offline(false);
+    assert.equal(await read(words), "The venue opens at 18:15.");
+    await frame.click(words);
+    await key("Enter", "Enter", "\r");
+    for (const end = Date.now() + 20_000; Date.now() < end && (await view()).issues.items[0]!.opening !== "The venue opens at 18:15.";) await new Promise(done => setTimeout(done, 100));
+    assert.equal((await view()).issues.items[0]!.opening, "The venue opens at 18:15.");
+
+    // One written by itself waits beside what is being read.
+    gate = Promise.withResolvers<void>();
+    const { rhythm_id } = (await view()).rhythms[0]!;
+    await action.invoke(issueActions.write, { rhythm_id });
+    await frame.waitFor("document.querySelector('.wi-strip [data-wb-act=stop]')", ROUND_MS);
+    assert.match(await read(".wi-issue"), /18:15/u);
+    gate.resolve();
+    await frame.waitFor("document.querySelector('.wi-strip [data-wb-act=read]')", ROUND_MS);
+    assert.match(await read(".wi-issue"), /18:15/u, "what the person reads stays until they turn to the new one");
+    await frame.click("[data-wb-act=read]");
+    await frame.waitFor("document.querySelector('.wi-issue').innerText.includes('The poster is printed.')");
+    assert.match(await read(".wi-earlier"), /18:15/u);
+    assert.equal(await held(), "heading");
+  } finally { await browser.close(); }
+});

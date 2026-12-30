@@ -1,10 +1,12 @@
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type HostAssistantWorkChangedPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionSubjectKey, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_SCHEDULED_KIND, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { liveObservation } from "../observation-live.js";
+import { partitionObjectsChanged } from "../partition-platform-services.js";
 import { runningProjectPlatforms } from "../periodic-tasks.js";
-import { identity, workPartition, type AssistantStore } from "@molis-ai/molis-work-service-assistant";
+import { identity, whenThere, workPartition, type AssistantStore } from "@molis-ai/molis-work-service-assistant";
 
 /**
  * An Assistant work changed (created, a round, a state or a link): each object it relates to hears `host.assistant.work.changed@1`, sent
@@ -28,6 +30,38 @@ export async function announceAssistantWorkChanged(homeDirectory: string, store:
       }
     }
   } catch (error) { hostLog.warn("assistant", "work_change_announce_failed", error); }
+}
+
+/**
+ * How the conversations stand that a plugin's times opened (`assistant.scheduled.run`): the plugin hears of one once it stands otherwise than
+ * before, by what it keeps waiting for it (`services.due.watch` on `ASSISTANT_SCHEDULED_KIND`), so it need not stay up or ask again and again.
+ * Told of every change of a conversation; what the person went on to say there changes nothing here (`hostedOutcome`).
+ */
+export function scheduledTellings(homeDirectory: string, store: Pick<AssistantStore, "get">, actorId: string, read: (workId: string, projectId: string, pluginId: string) => Promise<AssistantScheduledWork["state"]>): (workId: string) => void {
+  const stood = new Map<string, { readonly project: string; readonly plugin: string; readonly state: AssistantScheduledWork["state"] }>();
+  /** Looked at now: whether to look once more after that. */
+  const looking = new Map<string, boolean>();
+  const look = async (workId: string) => {
+    const work = whenThere(() => store.get(actorId, workId)), project = work && workPartition(work), before = stood.get(workId);
+    const whose = work?.scheduled_by && project ? { project, plugin: work.scheduled_by } : before;
+    if (!whose) return;
+    const state = await read(workId, whose.project, whose.plugin);
+    if (state === before?.state) return;
+    stood.delete(workId);
+    if (state !== "gone") stood.set(workId, { ...whose, state });
+    // One told of again after a thousand others is looked at again by the plugin, and nothing more.
+    if (stood.size > 1000) stood.delete(stood.keys().next().value!);
+    if (before || state !== "running") partitionObjectsChanged(homeDirectory, whose.project, whose.plugin, [{ kind: ASSISTANT_SCHEDULED_KIND, id: workId }], undefined, { gone: state === "gone" });
+  };
+  return workId => {
+    if (looking.has(workId)) { looking.set(workId, true); return; }
+    looking.set(workId, false);
+    void (async () => {
+      try { do { looking.set(workId, false); await look(workId); } while (looking.get(workId)); }
+      catch (error) { hostLog.warn("assistant", "scheduled_work_not_told", error, { work_id: workId }); }
+      finally { looking.delete(workId); }
+    })();
+  };
 }
 
 /**

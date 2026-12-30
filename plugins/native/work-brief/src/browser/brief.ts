@@ -15,12 +15,14 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the brief page's client. */
 export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "bindDirectoryPage" | "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh" | "showToast">
+  "bindDirectoryPage" | "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh" | "showToast" | "openBeside" | "surfaceFor" | "returns">
   & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord" | "confirm">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 
 export interface BriefPageState {
+  /** What the page shows: the issues written at set times, which it opens with, or one of the other briefs. */
+  mode: "issues" | "brief";
   loading: boolean;
   /** Which brief is open (`null`: the partition's home brief; string: a topic brief or saved 111-2 copy). */
   briefId: string | null;
@@ -181,7 +183,7 @@ function headerActions(page: BriefPage, view: BriefView | null): string {
   const refresh = view?.version || page.state.error
     ? act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: Boolean(page.state.busy) })
     : "";
-  return `<div class="wb-head-actions">${renderDirectoryButton()}${view?.version ? versionControl(page, view) : ""}${refresh}<span class="wb-help" data-help-slot></span></div>`;
+  return `<div class="wb-head-actions">${renderDirectoryButton()}${act(uiText.text("work-brief.issues.back"), "issues", { icon: "clock", variant: "ghost" })}${view?.version ? versionControl(page, view) : ""}${refresh}<span class="wb-help" data-help-slot></span></div>`;
 }
 
 function banner(page: BriefPage, view: BriefView): string {

@@ -280,13 +280,13 @@ ${WL_W} ${WL_BUTTON_GROUNDS} .mw-btn--secondary:not(:disabled){border-color:var(
 .side-parked-card .work-card-now>.work-card-name{grid-area:1/1;align-items:baseline;font-size:16px;line-height:1.6}
 .side-parked-card .work-card-name>strong,.side-parked-card .work-card-facts,.side-parked-card .work-card-own-facts>dd{white-space:normal;overflow-wrap:anywhere}
 .side-parked-card .work-card-facts{flex-wrap:wrap;gap:4px 8px;margin:0}
-.side-parked-card .work-card-tasks{margin-block:10px 2px}
+.side-parked-card .work-card-tasks{margin:10px 0 2px}
 .side-parked-card .work-card-tasks>small{color:var(--muted);font-size:12px}
 .side-parked-card .work-accept{border:0;border-radius:0;border-top:1px solid var(--line);padding:12px 0 0;flex-wrap:wrap}
 .side-parked-card .work-reqs-sum{flex:1 0 100%;flex-wrap:wrap;gap:4px 8px;white-space:normal}
 .side-parked-card .work-task-row{align-items:start;padding:6px 0}
 .side-parked-card .work-task-row-main{display:grid;grid-template-columns:18px minmax(0,1fr);gap:4px 8px;height:auto;min-height:var(--compact-h);padding:4px 0;text-align:start}
-.side-parked-card .work-task-row-main>:is(b,small,.work-task-row-item){grid-column:2;white-space:normal;overflow-wrap:anywhere;line-height:1.55;min-width:0;max-width:none}
+.side-parked-card .work-task-row-main>:is(b,small,.work-task-row-item){grid-column:2;text-align:start;white-space:normal;overflow-wrap:anywhere;line-height:1.55;min-width:0;max-width:none}
 .side-parked-card .work-task-row>.mw-btn{display:inline-flex;min-height:var(--compact-h);padding-inline:4px}
 .side-parked-card .work-task-row-key{min-height:var(--compact-h)}
 

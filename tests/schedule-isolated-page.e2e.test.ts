@@ -364,7 +364,7 @@ test("R-46 the page lists what others in the project run by themselves, stops on
 
 test("R-46 one sentence adds a task: what it was read as is shown first, nothing is kept before the yes, and what cannot be told goes into the form with the person's words", { timeout: 120_000 }, async t => {
   const asked: string[] = [];
-  let answer: object = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "08:00" }, unclear: null };
+  let answer: object = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "08:00" }, hand_to: null, unclear: null };
   const page = await schedulePage(t, async prompt => { asked.push(JSON.stringify(prompt)); return JSON.stringify(answer); }); if (!page) return;
   const { child, browser } = page, field = "document.querySelector('[data-schedule-sentence] [name=sentence]')", said = "每天早上 8 点看一眼周六的天气";
   const say = async (text: string) => {
@@ -382,7 +382,7 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   assert.ok(asked.some(text => text.includes(said)));
   assert.deepEqual(await page.list(), [], "nothing is kept before the yes");
   // Changed after it was read: a yes reads it again before anything is kept.
-  answer = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "09:00" }, unclear: null };
+  answer = { title: "周六天气", what: "看一眼周六的天气", once: null, repeat: { rule: { unit: "day", every: 1 }, time: "09:00" }, hand_to: null, unclear: null };
   await child.evaluate(`${field}.value = "每天早上 9 点看一眼周六的天气"`);
   await child.click(act("yes"));
   await child.waitFor("document.querySelector('.sch-read')?.textContent.includes('09:00')", 20_000);
@@ -406,7 +406,7 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   await child.click(act("release"));
   await child.waitFor(`!document.querySelector('.sch-notice') && !document.querySelector('${act("release")}')`, 20_000);
   // No time in it: the form opens with the words as they were written.
-  answer = { title: "", what: "", once: null, repeat: null, unclear: "没说什么时候" };
+  answer = { title: "", what: "", once: null, repeat: null, hand_to: null, unclear: "没说什么时候" };
   await child.click(act("new"));
   await child.waitFor(field);
   await say("  看看报名  ");

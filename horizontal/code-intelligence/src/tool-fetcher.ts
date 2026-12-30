@@ -174,6 +174,12 @@ async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, dire
   const registry = registryOf(options);
   const temporary = `${directory}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
   try {
+    // Another caller may have finished and left inFlight during our disk or permission check.
+    // Recheck while we own this key. Both callers saw a missing tool, but only the installer signals dispatch.
+    if (await installedAlready(directory, spec, options)) {
+      signal.throwIfAborted();
+      return { command: binPath(directory, spec.bin), source: "downloaded" };
+    }
     await mkdir(path.dirname(directory), { recursive: true });
     await rm(temporary, { recursive: true, force: true });
     await mkdir(temporary, { recursive: true });

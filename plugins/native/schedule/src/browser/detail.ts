@@ -2,7 +2,7 @@ import type { AutomaticRow } from "@molis-ai/molis-work-contracts/services/mainl
 import { escapeHtml as esc, icon, recurrenceTimingText, renderButton, renderDirectoryViews, renderMenu, renderMenuItem, renderSkeleton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import type { ScheduleItem, ScheduleRunView } from "../manifest.js";
-import { act, HOW, linesOf, mark, problemSlot, reason, renderHeld, renderUnread, RUN, timingLabel, whenLabel, whenOf, type ScheduleState } from "./views.js";
+import { act, HOW, takerOf, linesOf, mark, problemSlot, reason, renderHeld, renderUnread, RUN, timingLabel, whenLabel, whenOf, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 const fact = (glyph: PluginIconName, text: string) => `<span>${icon(glyph)}${esc(text)}</span>`;
@@ -58,6 +58,19 @@ function results(state: ScheduleState, runs: ScheduleRunView[], promoted: boolea
       : `<div class="sch-stamp">${status(last)}${time(last)}</div>${response(last)}`}</div></section>`;
 }
 
+/** Who makes the changes, and what stands in the way of that; nothing for a task whose times only read. */
+function renderHand({ id, hand_to }: ScheduleItem, state: Pick<ScheduleState, "takers" | "takersUnread" | "asking">): string {
+  if (!hand_to || !state.takers && !state.takersUnread) return "";
+  if (!state.takers) return `<p class="sch-muted">${uiText("schedule.hand.unread")}</p>`;
+  const to = takerOf(state, hand_to.plugin_id), plugin = to?.title ?? "", folder = to?.folders.find(one => one.workspace_id === hand_to.folder);
+  if (!to) return `<p class="sch-hand" data-warn>${uiText("schedule.hand.gone")}</p>`;
+  if (to.problem) return `<p class="sch-hand" data-warn>${uiText("schedule.hand.stuck", { plugin })} ${esc(to.problem)}</p>`;
+  if (hand_to.folder ? !folder : to.folders.length > 1) return `<p class="sch-hand" data-warn>${uiText("schedule.hand.no-folder", { plugin })}</p>`;
+  if (state.asking === id) return `<p class="sch-hand" role="status">${uiText("schedule.hand.asking")}</p>`;
+  if (!to.lets) return `<p class="sch-hand" data-warn>${uiText("schedule.hand.not-let", { plugin })} ${act("let", uiText.text("schedule.hand.let"))}</p>`;
+  return `<p class="sch-hand">${folder && to.folders.length > 1 ? uiText("schedule.hand.to-folder", { plugin, folder: folder.name }) : uiText("schedule.hand.to", { plugin })}</p>`;
+}
+
 function own(state: ScheduleState, item: ScheduleItem): string {
   const [last] = item.runs, paused = item.state === "paused", waiting = last?.state === "waiting" && !!last.work_id && !paused;
   const edit = uiText.text("schedule.action.change"), run = uiText.text("schedule.action.run-now");
@@ -73,7 +86,7 @@ function own(state: ScheduleState, item: ScheduleItem): string {
     : fact("pause", uiText.text(paused ? "schedule.state.paused" : "schedule.state.ended")) + fact("calendar", timingLabel(item));
   return `${toolbar(state, act("edit", edit, "ghost", "edit") + primary, menu)}
     ${renderHeld(state)}<h1>${esc(item.title)}</h1>
-    <div class="sch-meta">${plan}${fact("sparkles", uiText.text("schedule.detail.read-only"))}</div>
+    <div class="sch-meta">${plan}${item.hand_to ? "" : fact("sparkles", uiText.text("schedule.detail.read-only"))}</div>${renderHand(item, state)}
     ${choose ? `<p class="sch-muted">${uiText("schedule.no-model.before-run")}</p>` : ""}
     <p class="sch-said">${esc(item.instructions)}</p>${problemSlot}${results(state, item.runs, waiting)}`;
 }

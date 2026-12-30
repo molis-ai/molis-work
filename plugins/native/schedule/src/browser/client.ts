@@ -4,10 +4,10 @@ import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountPluginStage, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ScheduleItem } from "../manifest.js";
+import type { ScheduleItem, ScheduleTaker } from "../manifest.js";
 import { createScheduleEditor, type Failure, type ScheduleAction, type ScheduleHost } from "./editor.js";
 import { renderDetail } from "./detail.js";
-import { linesOf, nextMorning, renderHead, renderList, renderNoModel, renderSentence, rowKey, type Draft, type ScheduleState } from "./views.js";
+import { linesOf, nextMorning, renderHead, renderList, renderNoModel, renderSentence, rowKey, takerOf, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 const PAGE = 100;
@@ -116,6 +116,7 @@ function bindScheduleEvents(
   holdAll: (until: string | null) => Promise<void>,
   chooseModel: () => Promise<void>,
   remove: (item: ScheduleItem) => Promise<void>,
+  letGo: (item: ScheduleItem) => Promise<void>,
 ): void {
   const { root, scope } = host;
   const [, clearEditor, readForm, , write, begin, readSentence, agree, save] = editor;
@@ -163,7 +164,7 @@ function bindScheduleEvents(
       const item = state.detail!;
       if (starting.has(item.id)) return;
       return work.press(button, async () => {
-        if (!await ask(uiText.text("schedule.run.confirm", { title: item.title }), uiText.text("schedule.run.once"), uiText.text("schedule.action.run-now")) || state.open !== item.id) return;
+        if (!await ask(uiText.text("schedule.run.confirm", { title: item.title }), uiText.text(item.hand_to ? "schedule.detail.after-handed" : "schedule.run.once"), uiText.text("schedule.action.run-now")) || state.open !== item.id) return;
         starting.add(item.id);
         try {
           switchRuns(false);
@@ -178,7 +179,11 @@ function bindScheduleEvents(
         await change("schedule.tasks.enabled", { id: item.id, enabled: false }, uiText.text("schedule.state.turned-off"));
     },
     delete: () => remove(state.detail!),
+    let: () => letGo(state.detail!),
   };
+  panel.addEventListener("change", event => {
+    if (state.draft && (event.target as Element).matches('[name="hand"]')) { readForm(); paintPanel(); }
+  }, { signal: scope.signal });
   page.addEventListener("input", event => {
     if (!(event.target instanceof HTMLInputElement) || !event.target.hasAttribute("data-schedule-search")) return;
     state.query = event.target.value;
@@ -240,6 +245,7 @@ export function scheduleClient(host: ScheduleHost): void {
   const dialog = page.querySelector("dialog")!, panel = dialog.querySelector<HTMLElement>(".sch-panel")!;
   const state: ScheduleState = {
     load: "loading", error: null, items: [], next: null, modelReady: true, others: [], othersRead: false, unread: null, heldUntil: null,
+    takers: null, takersUnread: false, asking: null,
     filter: "all", query: "", history: false, expanded: null, selected: null, open: null, detail: null, draft: null, sentence: null,
   };
   const work = createPageWork(root), ime = createImeGuard(), toastFailure = createFailureToast(root, scope);
@@ -288,7 +294,7 @@ export function scheduleClient(host: ScheduleHost): void {
       draw(dialog.querySelector<HTMLElement>(".sch-model")!, draft ? renderNoModel(state) : "");
       if (draft) paintDraft(draft);
       else if (sentence) {
-        draw(panel, renderSentence(sentence));
+        draw(panel, renderSentence(sentence, state));
         showError(panel.querySelector("[data-schedule-error]"), sentence.error, uiText.text(sentence.read ? "schedule.error.save" : "schedule.sentence.failed"), () => run(sentence.read ? agree : readSentence));
       }
       if (!dialog.open) dialog.showModal();
@@ -318,7 +324,31 @@ export function scheduleClient(host: ScheduleHost): void {
 
   const loader = createScheduleLoader(host, state, call, fail, paint);
   const [recordLatest, latestOf, otherOf, read, load, loadOthers] = loader;
-  const editor = createScheduleEditor(host, panel, state, run, call, draw, showError, paint, paintPanel, load, recordLatest, inView);
+  async function readTakers(): Promise<void> {
+    try { Object.assign(state, { takers: (await call<{ takers: ScheduleTaker[] }>("schedule.takers.list", {})).takers, takersUnread: false }); }
+    catch (error) { if (!isAbort(error)) Object.assign(state, { takers: null, takersUnread: true }); }
+  }
+  /** The card stands at the head of the page, where the shell draws it, and the call waits for the answer. What it comes to is read anew, whatever that was. */
+  async function letGo({ id }: ScheduleItem): Promise<void> {
+    if (state.asking) return;
+    state.asking = id;
+    paintPanel();
+    inView();
+    try { await call("schedule.tasks.let", { id }); }
+    finally {
+      state.asking = null;
+      await readTakers();
+      paintPanel();
+    }
+  }
+  const askToLet = (item: ScheduleItem) => run(async () => {
+    if (!item.hand_to) return;
+    await readTakers();
+    paintPanel();
+    const to = takerOf(state, item.hand_to.plugin_id);
+    if (item.id === state.open && to && !to.lets && !to.problem) await letGo(item);
+  });
+  const editor = createScheduleEditor(host, panel, state, run, call, draw, showError, paint, paintPanel, load, recordLatest, inView, askToLet, readTakers);
   const [paintDraft, clearEditor, , leaveForm, , , readSentence, agree] = editor;
 
   let navigation = 0;
@@ -346,6 +376,7 @@ export function scheduleClient(host: ScheduleHost): void {
       if (turn !== navigation || state.open !== id || state.draft) return true;
       Object.assign(state, detail ? { detail } : { open: null, detail: null });
       paint();
+      if (detail?.hand_to) run(async () => { await readTakers(); paintPanel(); });
       if (!detail && !quiet) await load();
       return detail !== null;
     } catch (error) {
@@ -403,7 +434,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if (ok && state.open === item.id) await change("schedule.tasks.delete", { id: item.id }, uiText.text("schedule.delete.done"));
   }
 
-  bindScheduleEvents(host, page, main, panel, state, work, ime, run, editor, loader, paint, paintPanel, open, change, goThere, stopOther, holdAll, chooseModel, remove);
+  bindScheduleEvents(host, page, main, panel, state, work, ime, run, editor, loader, paint, paintPanel, open, change, goThere, stopOther, holdAll, chooseModel, remove, letGo);
   // The first page came with the frame; one that could not be read then is read now. What others run follows it.
   const first = pageOf(host.view.initial);
   if (first) Object.assign(state, { load: "ready", items: first.items, next: first.next_cursor, modelReady: first.model_ready });

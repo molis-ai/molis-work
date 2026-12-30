@@ -7,7 +7,7 @@ import type { TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginContribution, PluginNotificationPost, PluginNotificationSettle, PluginSqlValue, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
+import { assistantScheduledActions, type AssistantScheduledHand, type AssistantScheduledTaker, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 
@@ -30,10 +30,16 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     /** What asking the Assistant to open a conversation does. */
     open: async (_input: Record<string, unknown>): Promise<void> => {},
     modelReady: true,
+    /** A Host that runs no Assistant. */
+    noAssistant: false,
     /** What the text model answers about a sentence, and what it was given. */
     sentence: async (_materials: Record<string, unknown>): Promise<{ value?: unknown; json_invalid?: true }> => { throw new Error("no stand-in for the model"); },
     /** Whether the caller may still act: thrown right before a write. */
     authority: () => {},
+    /** Who can make changes, and whom the person chose for each task, as the Assistant keeps it; `chosen` is asked before it keeps one. */
+    takers: [] as AssistantScheduledTaker[], hands: new Map<string, { hand_to: AssistantScheduledHand; text: string }>(), chosen: () => {},
+    /** What the person says on the card. */
+    letIt: async (_line: string) => false,
   };
   /** What the running action declares; none for the plugin's own job. */
   const declared = new AsyncLocalStorage<readonly string[]>();
@@ -42,7 +48,17 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
   Date.now = () => clock.now;
   const read = { get: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).get(...values) as never ?? null, all: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).all(...values) as never };
   const invoke = async (definition: ActionDefinition, input: Record<string, unknown>) => {
-    if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map(id => { const work = works.get(id); return work ? { work_id: id, state: work.state, reply: input.with_reply ? work.reply : null } : { work_id: id, state: "gone", reply: null }; }) };
+    if (world.noAssistant && definition.capability_id.startsWith("assistant.")) throw new ActionError("actions.dependency_missing", "Action or version not registered in the project", { text_key: "common.error.unavailable" });
+    const lets = (line: string) => world.takers.some(one => one.lets && one.plugin_id === world.hands.get(line)?.hand_to.plugin_id);
+    if (definition.capability_id === assistantScheduledActions.takers.capability_id) return { takers: world.takers };
+    if (definition.capability_id === assistantScheduledActions.arrange.capability_id) {
+      const { line, text, hand_to } = input as { line: string; text: string; hand_to: AssistantScheduledHand | null };
+      if (!hand_to) { world.hands.delete(line); return { lets: false }; }
+      world.chosen(); world.hands.set(line, { hand_to, text });
+      return { lets: lets(line) };
+    }
+    if (definition.capability_id === assistantScheduledActions.let.capability_id) return { lets: lets(input.line as string) || await world.letIt(input.line as string) };
+    if (definition.capability_id === assistantScheduledActions.read.capability_id) return { arranged: (input.lines as string[] ?? []).flatMap(line => { const hand = world.hands.get(line); return hand ? [{ line, hand_to: hand.hand_to }] : []; }), works: (input.work_ids as string[]).map(id => { const work = works.get(id); return work ? { work_id: id, state: work.state, reply: input.with_reply ? work.reply : null } : { work_id: id, state: "gone", reply: null }; }) };
     if (definition.capability_id === assistantScheduledActions.run.capability_id) {
       const kept = [...works.values()].find(work => work.input.request_id === input.request_id);
       if (kept) return { work_id: kept.work_id };

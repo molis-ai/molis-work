@@ -216,7 +216,7 @@ test("P1-12 read-only looking() delegation wrapper permits native read-only help
     callBack: async (_from: unknown, _run: unknown, id: string) => { calledBack.push(id); return { state: "applied" as const }; },
   };
   const dispatches = new Dispatches(scene as never);
-  const looking = dispatches.tools(parent as never, true)!;
+  const looking = dispatches.tools(parent as never, { looks: true })!;
 
   // Read-only native helper passes `looking()` guard for permit, inform, and follow_up.
   assert.equal(await looking.permit!({ work_id: "helper-ro", text: "more" }), undefined);

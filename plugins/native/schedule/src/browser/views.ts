@@ -1,7 +1,7 @@
 import type { AutomaticRow } from "@molis-ai/molis-work-contracts/services/mainline";
 import { dateArg, escapeHtml as esc, icon, listArg, localDate, recurrenceTimingText, renderAlert, renderButton, renderDirectoryViews, renderEmpty, renderMenuItem, renderInput, renderPageHead, renderSkeleton, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import type { ScheduleItem, ScheduleRunView } from "../manifest.js";
+import type { ScheduleItem, ScheduleRunView, ScheduleTaker } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
 
 const uiText = globalThis.t;
@@ -9,12 +9,14 @@ const uiText = globalThis.t;
 /** A task being written: a new one (`id` null) or one being changed. */
 export interface Draft {
   readonly id: string | null; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
+  hand: { plugin_id: string; folder: string };
   busy: boolean; error: unknown; invalid?: string;
   /** What the form held when it opened, to tell whether leaving it loses anything. */ opened: string;
 }
 /** The one line a new task begins with, and what it was read as, which the person says yes to. */
 export interface Sentence { text: string; read: ScheduleSentence | null; busy: boolean; error: unknown }
 export interface ScheduleState {
+  takers: readonly ScheduleTaker[] | null; takersUnread: boolean; asking: string | null;
   load: "loading" | "ready" | "failed"; error: unknown; items: ScheduleItem[]; next: string | null; modelReady: boolean;
   /** What others in the project run by themselves, and until when all of it is held back. */
   others: AutomaticRow[]; heldUntil: string | null; othersRead: boolean;
@@ -25,6 +27,7 @@ export interface ScheduleState {
   open: string | null; detail: ScheduleItem | null; readError?: unknown; draft: Draft | null; sentence: Sentence | null;
 }
 
+export const takerOf = ({ takers }: Pick<ScheduleState, "takers">, plugin_id: string | undefined): ScheduleTaker | undefined => takers?.find(one => one.plugin_id === plugin_id);
 const date = (at: string, style: Parameters<typeof dateArg>[1]): string => uiText.text("common.generated.formatted", { value: dateArg(at, style) });
 const daysAway = (at: string): number => Math.round((Date.parse(`${localDate(new Date(at))}T12:00:00Z`) - Date.parse(`${localDate()}T12:00:00Z`)) / 86_400_000);
 /** A time to come or gone by, as short as it can be said: today's by the clock alone. */
@@ -149,11 +152,12 @@ export function renderList(state: ScheduleState): string {
 // ---- A new one ------------------------------------------------------------------------------------------------------------------
 
 /** The line a new task begins with. What it was read as stands under it until the person says yes; nothing is kept before that. */
-export function renderSentence({ text, read, busy }: Sentence): string {
+export function renderSentence({ text, read, busy }: Sentence, state: ScheduleState): string {
+  const to = read?.hand_to && takerOf(state, read.hand_to.plugin_id);
   const how = !read ? "" : read.repeat ? timingLabel({ run_at: null, repeat: read.repeat }) : read.once ? timingLabel({ run_at: new Date(`${read.once.date}T${read.once.time}`).toISOString(), repeat: null }) : "";
   return `<form class="sch-sentence" data-schedule-sentence><label class="mw-input-group">${icon("timer")}<input class="mw-input" name="sentence" autocomplete="off" value="${esc(text)}" placeholder="${uiText("schedule.sentence.placeholder")}" aria-label="${uiText("schedule.action.new")}"${busy ? " readonly" : ""}></label>${
     read ? "" : renderButton({ label: uiText.text("schedule.sentence.next"), type: "submit", disabled: busy })}</form>
-    ${read ? `<div class="sch-read"><p><b>${esc(read.title || read.instructions)}</b></p>${read.title && read.title !== read.instructions ? `<p>${esc(read.instructions)}</p>` : ""}<p class="sch-muted">${esc(how)} · ${uiText("schedule.sentence.who")}</p>${read.unclear ? `<p class="sch-muted">${esc(read.unclear)}</p>` : ""}
+    ${read ? `<div class="sch-read"><p><b>${esc(read.title || read.instructions)}</b></p>${read.title && read.title !== read.instructions ? `<p>${esc(read.instructions)}</p>` : ""}<p class="sch-muted">${esc(how)} · ${to ? uiText("schedule.sentence.hands", { plugin: to.title }) : uiText("schedule.sentence.who")}</p>${read.unclear ? `<p class="sch-muted">${esc(read.unclear)}</p>` : ""}
       <div class="sch-acts">${act("yes", uiText.text("schedule.sentence.yes"), "primary")}${act("by-hand", uiText.text("schedule.sentence.change"), "ghost")}</div></div>`
       : `<p class="sch-muted sch-hint">${uiText(busy ? "schedule.sentence.reading" : "schedule.sentence.hint")} ${busy ? "" : act("by-hand", uiText.text("schedule.sentence.by-hand"), "link")}</p>`}
     ${problemSlot}`;
@@ -162,16 +166,29 @@ export function renderSentence({ text, read, busy }: Sentence): string {
 export const act = (name: string, label: string, variant: "primary" | "secondary" | "ghost" | "link" = "secondary", glyph?: PluginIconName): string => renderButton({ label, variant, size: "sm", ...(glyph ? { icon: glyph } : {}), attrs: { "data-schedule-act": name } });
 export const problemSlot = `<p class="mw-action-status" role="alert" data-schedule-error hidden></p>`;
 
-export function renderForm(draft: Draft): string {
+/** Who makes the changes. Left out while nobody can and nobody was chosen: its times only read then, as the page says elsewhere. */
+function renderHandField({ hand }: Draft, state: Pick<ScheduleState, "takers" | "takersUnread">): string {
+  if (!state.takers) return state.takersUnread ? `<p class="sch-muted">${uiText("schedule.hand.unread")}</p>` : "";
+  const able = state.takers.filter(one => !one.problem || one.plugin_id === hand.plugin_id), to = takerOf(state, hand.plugin_id), folders = to?.folders ?? [];
+  if (!able.length && !hand.plugin_id) return "";
+  const option = (value: string, label: string, chosen: string): string => `<option value="${esc(value)}"${value === chosen ? " selected" : ""}>${esc(label)}</option>`;
+  const label = uiText("schedule.form.hand-to");
+  return `<div class="sch-field"><span>${label}</span><select class="mw-select" name="hand" aria-label="${label}">${option("", uiText.text("schedule.form.hand-none"), hand.plugin_id)}${able.map(one => option(one.plugin_id, one.title, hand.plugin_id)).join("")}${hand.plugin_id && !to ? option(hand.plugin_id, uiText.text("schedule.form.hand-gone"), hand.plugin_id) : ""}</select>${
+    folders.length > 1 ? `<select class="mw-select" name="folder" aria-label="${uiText("schedule.form.hand-folder")}">${folders.some(one => one.workspace_id === hand.folder) ? "" : option("", uiText.text("schedule.form.hand-folder-choose"), "")}${folders.map(one => option(one.workspace_id, one.name, hand.folder)).join("")}</select>` : ""}${
+    to && !to.lets ? `<small>${uiText("schedule.form.hand-hint")}</small>` : ""}</div>`;
+}
+
+export function renderForm(draft: Draft, state: ScheduleState): string {
   const modes = (["repeat", "once"] as const).map(mode => `<button type="button" class="mw-toggle" aria-pressed="${draft.mode === mode}" data-schedule-mode="${mode}">${uiText(mode === "once" ? "schedule.form.once" : "schedule.form.repeat")}</button>`).join("");
   const when = draft.mode === "repeat" ? `<details class="sch-repeat">
       <summary><span data-schedule-timing></span>${icon("chevron-down")}</summary>
       <div data-schedule-recurrence></div></details>`
     : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "aria-label": uiText.text("schedule.form.time") } })}</div>`;
   return `<form class="sch-form" data-schedule-form novalidate>
-    <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, placeholder: uiText.text("schedule.form.name-placeholder"), attrs: { name: "title", autocomplete: "off" } })}</label>
-    <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea><small>${uiText("schedule.form.instructions-hint")}</small></label>
+    <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, attrs: { name: "title", autocomplete: "off" } })}</label>
+    <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea></label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
     ${when}
+    ${renderHandField(draft, state)}
     </form>${problemSlot}<div class="sch-acts">${act("save", uiText.text(draft.id ? "schedule.form.save" : "schedule.sentence.yes"), "primary")}${act("back", uiText.text("schedule.action.cancel"), "ghost")}</div>`;
 }

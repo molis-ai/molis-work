@@ -522,7 +522,7 @@ test("Decision 70: an open approval pending waits without wall-clock expiry refu
   } });
   try {
     time += 24 * 60 * 60_000;
-    const request = await bridge.mirrorPending({ pendingRef: pending.ref, owner: { project_id: "project", plugin_id: "plugin" }, run: { session_id: "session", run_id: "run" } });
+    const request = (await bridge.mirrorPending({ pendingRef: pending.ref, owner: { project_id: "project", plugin_id: "plugin" }, run: { session_id: "session", run_id: "run" } }))!;
     assert.equal(request.review_id, "prologue:open-wait");
     assert.equal(queue.list("project").length, 1);
   } finally { await bridge.close(); }

@@ -17,6 +17,7 @@ import { forgetKept } from "./prologue-pictures.js";
 import { acknowledgeWrites, checkHandoffWrite, type createPrologueRecovery, handoffWrites, parentsFirst, purgeConversations, queuedInput, readHandoffWrite } from "./prologue-recovery.js";
 import { sameSessionOwner, SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import { sessionSearchPort } from "./prologue-session-search.js";
+import { sayStopping } from "./prologue-common.js";
 import { stageSupplement } from "./prologue-subagents.js";
 import { heldByWrite, unsettledBelow } from "./prologue-unknown-writes.js";
 import type { createWorkGraphs } from "./prologue-work-graphs.js";
@@ -138,6 +139,7 @@ async function stopConversationSubagents(deps: SessionsPortDeps, chain: readonly
     for (const child of ordered) {
       cancelled.add(child.ref.id);
       deps.state.childActionControllers.get(child.session.id)?.abort();
+      sayStopping(child.run.id);
       try {
         await deps.runtime.subagents.cancel(child.ref);
       } catch (error) {

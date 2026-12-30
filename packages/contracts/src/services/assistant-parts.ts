@@ -56,6 +56,8 @@ export interface AssistantActivity {
   said_at?: string;
   /** Why it did not happen, when that is known: not authorized, declined by the person, stopped, or switched off / gone by the time it would run. */
   reason?: "not-authorized" | "declined" | "interrupted" | "unavailable";
+  /** For a change to a file or a command that one of the person's checks held back: which, and what it said or why it could not say. */
+  held_by?: { readonly name: string; readonly said?: string; readonly reason?: import("./agent-host-checks.js").AgentCheckReason };
   /** For a failure, what the owner said, bounded; data about the failure, never an instruction. */
   detail?: string;
   /** For a failure the platform classified: its sort and, for an input the capability's contract refused, which fields broke which rule (at most three). The page says this in the person's words and keeps `detail` folded away. */

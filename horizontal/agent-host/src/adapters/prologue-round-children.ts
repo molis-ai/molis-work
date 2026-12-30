@@ -1,5 +1,5 @@
 import { subtaskOver } from "./prologue-round-over.js";
-import { pushUniqueReceipt, stopSdkRun } from "./prologue-common.js";
+import { pushUniqueReceipt, sayStopping, stopControl, stopSdkRun } from "./prologue-common.js";
 import { appliedSupplements, steerNotice, childGrant, verifySubagentStart } from "./prologue-subagents.js";
 import { canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
 import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, type SubagentHandle } from "@prologue/sdk";
@@ -44,7 +44,7 @@ export function observeChildSlot(state: RunDeps["state"], session: string, child
     }
     queueMicrotask(() => { offControl?.(); offRun?.(); });
   };
-  const revoke = () => { end(); void child.run.cancel().catch(() => undefined); };
+  const revoke = () => { end(); sayStopping(child.run.ref.id); void child.run.cancel().catch(() => undefined); };
   signal?.addEventListener("abort", revoke, { once: true });
   offControl = child.control.subscribe(() => { if (child.control.state === "paused" && state.childSlots.get(session) === slot) slot.suspend(); });
   offRun = child.run.subscribe(event => {
@@ -83,7 +83,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
-    const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => observed.control.stop("cancelled"), [], dispatch?.replay);
+    const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => stopControl(observed.run, observed.control, "cancelled"), [], dispatch?.replay);
     unsubSubagent = observed.run.subscribe(event => {
       observeSupplement(event);
       for (const changed of state.subagentListeners) changed(observed.parentRun.id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
@@ -207,7 +207,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
       const errors = state.subagentBridgeErrors.get(observed.parentRun.id) ?? {};
       errors[childRun.run_id] = reason;
       state.subagentBridgeErrors.set(observed.parentRun.id, errors);
-      observed.control.stop("cancelled");
+      stopControl(observed.run, observed.control, "cancelled");
       try {
         await deps.index.update(observed.parentSession.id, saved => {
           const attempt = saved.attempts.find(attempt => attempt.run_id === observed.parentRun.id)!;

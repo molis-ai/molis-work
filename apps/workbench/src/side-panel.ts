@@ -108,6 +108,8 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
           <span class="side-browser-lock" data-browser-lock hidden aria-hidden="true">${icon("lock")}</span>
           <input type="text" inputmode="url" data-mw-plain-input data-browser-address placeholder="${uiText("workbench.side-panel-browser.enter-address-search")}" aria-label="${uiText("workbench.side-panel-browser.address")}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
         </label>
+        <button type="submit" class="side-browser-tool side-browser-go" aria-label="${uiText("workbench.side-panel-browser.go")}" title="${uiText("workbench.side-panel-browser.go")}">${icon("arrow")}</button>
+        <button type="button" class="side-browser-tool side-browser-more" aria-label="${uiText("common.presentation.more")}" data-browser-more aria-expanded="false">${icon("more")}</button>
         ${tool("sites", uiText.text("workbench.side-panel-browser.what-assistant-may-do-sites"), "shield", ' aria-haspopup="true" aria-expanded="false"')}${tool("give", uiText.text("workbench.side-panel-browser.hand-page-assistant"), "sparkles")}
       </form>
       <div class="side-browser-search" data-search-picker hidden role="group" aria-labelledby="browser-search-prompt">
@@ -122,7 +124,7 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
         <textarea class="side-browser-keys-textarea" data-browser-keys aria-label="${uiText("workbench.side-panel-browser.type-into-page")}" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1"></textarea>
         <span class="side-browser-marker" data-browser-marker hidden aria-hidden="true"></span>
         <div class="side-browser-cover" data-browser-cover>
-          <div>${icon("globe")}<div class="side-browser-cover-copy" data-browser-cover-copy>
+          <div><button class="side-browser-recent" data-browser-recent type="button" hidden><small>${uiText("workbench.side-panel-browser.recent")}</small><span>${icon("globe")}<b></b>${icon("chevron-right")}</span></button><div class="side-browser-cover-copy" data-browser-cover-copy>
             <p class="side-browser-cover-title">${uiText("workbench.side-panel-browser.enter-address-above-start-browsing")}</p>
             <p>${uiText("workbench.side-panel-browser.sign-ins-here-separate-own-browser-site-sign")}</p>
           </div></div>
@@ -142,11 +144,19 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-bar{display:flex;align-items:center;gap:2px;flex:none;padding:2px 12px 8px}
 .side-browser-tool{display:inline-grid;place-items:center;flex:none;width:var(--compact-h);height:var(--compact-h);border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 .side-browser-tool svg{width:16px;height:16px}
+.side-browser-more{display:none}
+@media(pointer:coarse){
+  @container side-panel (width < 260px){
+    .side-browser-more{display:grid;margin-inline-start:auto}
+    .side-browser-bar:not([data-expanded]) [data-browser-action]:is([data-browser-action=forward],[data-browser-action=reload],[data-browser-action=sites]){display:none}
+    .side-browser-bar[data-expanded] [data-browser-action]:is([data-browser-action=forward],[data-browser-action=reload],[data-browser-action=sites]){order:2}
+  }
+}
 .side-browser-tool:hover:not(:disabled){background:var(--nav-hover);color:var(--ink)}
 .side-browser-tool:disabled{opacity:.4;cursor:default}
 .side-browser-tool[hidden]{display:none}
 .side-browser-tool:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
-.side-browser-address{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;margin:0 4px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink)}
+.side-browser-address{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:var(--compact-h);margin:0 4px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink)}
 .side-browser-address:focus-within{box-shadow:inset 0 0 0 1px var(--control-ring)}
 .side-browser-address svg{width:14px;height:14px;flex:none;color:var(--muted)}
 .side-browser-address [hidden]{display:none}
@@ -162,13 +172,19 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-keys-textarea{position:absolute;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none;overflow:hidden;font-size:16px;pointer-events:none}
 .side-browser-marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent);pointer-events:none;transition:transform var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)}
 .side-browser-marker[hidden]{display:none}
-.side-browser-cover,.side-computer-cover{position:absolute;inset:0;display:grid;justify-items:center;align-items:safe center;overflow:auto;padding:20px;background:var(--paper);color:var(--muted);font-size:13px;line-height:1.65;text-align:center;overflow-wrap:anywhere}
-.side-browser-cover[hidden]{display:none}
-.side-browser-cover-copy,.side-computer-cover-copy{max-width:19em;text-wrap:pretty}
-:is(.side-computer-cover,.side-browser-cover)>div>svg{width:26px;height:26px;margin-bottom:8px;stroke-width:1.5}
+ .side-browser-cover,.side-computer-cover{position:absolute;inset:0;overflow:auto;padding:16px;background:var(--paper);color:var(--muted);font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.side-browser-cover[hidden],.side-computer-cover[hidden]{display:none}
 :is(.side-browser-cover-copy,.side-computer-cover-copy) p{margin:0 0 6px}
-.side-browser-cover-title,.side-computer-cover-title{color:var(--ink);font-size:14px;font-weight:600}
+.side-browser-cover-title,.side-computer-cover-title{color:var(--ink);font-size:15px;font-weight:600}
 .side-browser-cover .mw-btn{margin-top:8px}
+.side-browser-recent{display:grid;gap:8px;width:100%;text-align:start;padding:0 0 0 10px;color:var(--ink);border:0;border-inline-start:2px solid var(--line-strong);font:inherit;background:none;cursor:pointer;margin:0 0 16px}
+.side-browser-recent[hidden]{display:none}
+.side-browser-recent small{font-size:12px;color:var(--muted)}
+.side-browser-recent span{display:flex;align-items:center;gap:8px;min-height:var(--compact-h)}
+.side-browser-recent b{font-weight:var(--weight-control);flex:1;min-width:0;overflow-wrap:anywhere}
+.side-browser-recent:hover b{color:var(--accent-strong)}
+.side-browser-cover-copy details{border-top:1px solid var(--line);padding-block:10px;color:var(--muted);font-size:12px}
+.side-browser-cover-copy summary{cursor:pointer;min-height:var(--compact-h);align-content:center}
 .side-browser-sheet{max-height:calc(100% - 24px);overflow:auto;grid-template-columns:minmax(0,1fr);position:absolute;left:12px;right:12px;top:12px;display:grid;gap:10px;padding:16px;border:0;border-radius:12px;background:var(--paper);box-shadow:var(--lift-3);font-size:13px;line-height:1.6}
 .side-browser-sheet[hidden]{display:none}
 .side-browser-sheet h2{margin:0;font-size:13px;font-weight:600}
@@ -186,17 +202,20 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
 @container side-panel (width < 380px){
   .side-browser-bar{flex-wrap:wrap;gap:4px 2px}
-  .side-browser-address{order:-1;flex-basis:100%;margin:0}
-  .side-browser-tool{flex:1 1 24px;max-width:var(--compact-h);padding-inline:0}
+  .side-browser-address{order:-2;flex-basis:calc(100% - var(--compact-h) - 4px);margin:0}
+  .side-browser-tool{padding-inline:0}
+  .side-browser-go{order:-1}
   .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
 }
 @media(pointer:coarse){
   .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
   .side-browser-address{margin:0;padding-inline:6px}
-  @container side-panel (max-width:400px){
+  @container side-panel (max-width:470px){
     .side-browser-bar{flex-wrap:wrap}
-    .side-browser-address{order:-1;flex-basis:100%}
-    .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
+    .side-browser-go{order:-1}
+    .side-browser-address{order:-2;flex-basis:calc(100% - var(--compact-h) - 4px)}
+    .side-browser-go{order:-1}
+  .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
     .side-browser-approval{flex-shrink:1;min-height:0}
   }
 }
@@ -240,9 +259,6 @@ export const SIDE_BROWSER_STYLES = String.raw`
 @media(prefers-reduced-motion:reduce){.side-browser-marker{transition:none}}
 `.replace(/\n\s*/g, "");
 
-/** Runs once per workbench document; connects the first time the browser tab shows. */
-export const SIDE_BROWSER_SCRIPT = readFileSync(new URL("../dist/side-browser-client.js", import.meta.url), "utf8");
-
 export function renderSideComputer({ icon }: SidePanelPrimitives): string {
   const control = (action: string, label: string, glyph: Parameters<SidePanelPrimitives["icon"]>[0]) =>
     `<button class="side-computer-btn" type="button" data-computer-action="${action}" hidden>${icon(glyph)}<span>${label}</span></button>`;
@@ -252,7 +268,7 @@ export function renderSideComputer({ icon }: SidePanelPrimitives): string {
         <canvas data-computer-canvas aria-hidden="true"></canvas>
         <span class="side-computer-marker" data-computer-marker hidden aria-hidden="true"></span>
         <div class="side-computer-cover" data-computer-cover>
-          <div class="side-computer-cover-copy" data-computer-cover-copy>${icon("system")}
+          <div class="side-computer-cover-copy" data-computer-cover-copy>
             <p class="side-computer-cover-title">${uiText("workbench.side-panel-computer.assistant-has-not-started-using-computer-yet")}</p>
             <p>${uiText("workbench.side-panel-computer.when-ask-assistant-use-app-computer-shows-app")}</p>
           </div>
@@ -287,18 +303,23 @@ export const SIDE_COMPUTER_STYLES = String.raw`
 .side-computer-btn[hidden]{display:none}
 .side-computer-btn[data-computer-action="stop"]{color:var(--red)}
 .side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
+.side-computer:has(.side-computer-status[data-setup]) .side-computer-view{display:none}
+.side-computer-status[data-setup]{flex:1;padding:16px;border:0;line-height:1.7}
+.side-computer-status[data-setup] h3{font-size:15px;line-height:1.55}
+.side-computer-status .side-computer-policy{margin-top:4px;padding-top:12px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.side-computer:has(.side-computer-approval:not([hidden])) .side-computer-cover-copy{display:none}
 .side-computer-status[hidden]{display:none}
 .side-computer-status p{margin:0;color:var(--ink-soft)}
 .side-computer-status h3{font:var(--weight-title,600) 14px/1.3 var(--font);margin:0}
 .side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;max-height:calc(100% - 20px);overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);box-shadow:var(--lift-2);display:flex;flex-direction:column;gap:10px}
 .side-computer-approval[hidden]{display:none}
-.side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto}
+.side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto;min-height:var(--compact-h);padding-block:0}
 @media(pointer:coarse){.side-computer .side-computer-btn,.side-computer .mw-btn{min-height:44px;min-width:44px}}
 .side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
 `.replace(/\n\s*/g, "");
 
-export const SIDE_COMPUTER_SCRIPT = readFileSync(new URL("../dist/side-computer-client.js", import.meta.url), "utf8");
+export const SIDE_CONTROLS_SCRIPT = readFileSync(new URL("../dist/side-controls-client.js", import.meta.url), "utf8");
 
 function renderKnowledgeImportDialog(_L: SidePanelPrimitives["readText"]): string {
   return `<dialog class="mw-dialog mw-dialog--form knowledge-import" data-knowledge-import-dialog aria-labelledby="knowledge-import-title">
@@ -609,10 +630,11 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .side-review-copy{display:contents}
 .side-review-note{color:var(--muted)}
 :is(.side-browser-approval,.side-computer-approval) :is(h2,p,dl,dd){margin:0;overflow-wrap:anywhere}
-:is(.side-browser-approval,.side-computer-approval) h2{font-size:13px;font-weight:600}
-:is(.side-browser-approval,.side-computer-approval) dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;font-size:12px}
+:is(.side-browser-approval,.side-computer-approval) h2{font-size:15px;font-weight:600;line-height:1.5}
+:is(.side-browser-approval,.side-computer-approval) dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;font-size:12px;line-height:1.65;border-block:1px solid var(--line);padding-block:10px}
 :is(.side-browser-approval,.side-computer-approval) dt{color:var(--muted)}
-.side-review-answers{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.side-review-answers{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px}
+.side-review-answers .mw-btn{min-height:var(--compact-h);padding-block:0}
 .side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}
 [data-side-body=discussion]{min-height:0}
 ${DISCUSSION_STYLES}

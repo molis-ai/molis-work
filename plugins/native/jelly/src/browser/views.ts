@@ -307,7 +307,7 @@ function noteBox(editor: NoteEditor, label: string, read: boolean): string {
     : `<textarea class="mw-textarea jelly-md-src" spellcheck="false" data-fit data-draft-kept data-jelly-note-body aria-label="${label}" placeholder="${uiText("jelly.note.placeholder")}"></textarea>`;
   return `${conflict}<div class="jelly-note-marks" data-jelly-note-marks></div>${body}`;
 }
-const NOTE_STATUS = `<span class="jelly-note-status" role="status" data-jelly-note-status></span>`;
+const NOTE_STATUS = `<span role="status" data-jelly-note-status></span>`;
 
 /** The chosen day's entries; the day with nothing in a calendar with nothing says how to begin. */
 export function renderDay(state: JellyState): string {

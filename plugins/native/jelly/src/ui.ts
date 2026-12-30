@@ -175,7 +175,7 @@ export const JELLY_STYLES = `
     svg { width: 13px; height: 13px; vertical-align: middle; }
   }
   :is(.jelly-rail h2, .jelly-ag h3) small { color: var(--muted); font-size: 13px; font-weight: 400; }
-  .jelly-sec { display: flex; align-items: center; gap: 5px; min-height: 28px; margin-bottom: 8px; .mw-btn--link { font-weight: 600; color: var(--ink); } }
+  .jelly-sec { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-height: 28px; margin-bottom: 8px; .mw-btn--link { font-weight: 600; color: var(--ink); } }
   .jelly-quick { display: flex; align-items: center; gap: 6px; min-height: 34px; margin-top: 8px; color: var(--muted);
     .mw-input { flex: 1; min-width: 0; padding-inline: 0; background: transparent; box-shadow: none; border-color: transparent; }
     .mw-input:focus { outline: none; border-bottom-color: var(--muted); border-radius: 0; }
@@ -209,7 +209,12 @@ export const JELLY_STYLES = `
   .jelly-writing > h1, .jelly-writing .jelly-note-title { margin: 0; color: var(--ink); font-size: 28px; font-weight: 650; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
   .jelly-writing .jelly-md-src { min-height: 12em; }
   .jelly-rail .jelly-md-src { min-height: 6em; font-size: 14px; color: var(--ink-soft); }
-  .jelly-note-status { flex: none; white-space: nowrap; font-size: 12px; color: var(--muted); .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
+  /* The shared save indicator replaces its own classes. Keep the recovery action inside even the narrowest rail. */
+  [data-jelly-note-status][data-mw-state="failed"] {
+    order: 1; display: flex; flex: 0 0 100%; flex-wrap: wrap; justify-content: flex-start; align-items: center;
+    gap: 6px; font-size: 13px; white-space: normal; line-height: 1.5;
+    [data-save-retry] { min-height: var(--compact-h); }
+  }
   [data-jelly-act="delete-note"], [data-jelly-act="delete-item"] { color: var(--red); }
   .jelly-md {
     font-size: 16.5px; line-height: 1.82; overflow-wrap: anywhere;

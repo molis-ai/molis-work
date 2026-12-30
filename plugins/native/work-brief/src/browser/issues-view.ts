@@ -77,9 +77,9 @@ function choices(id: string, part: "rule" | "time" | "length", repeat: Recurrenc
     : part === "time" ? TIMES.map(time => item(time, time, time === repeat.time)).join("") : (["three", "page"] as const).map(one => item(uiText.text(LENGTH[one]), one, one === length)).join("");
   return `<div class="wi-menu">${renderMenu({ items })}${part === "time" ? `<label class="wi-time"><span>${esc(uiText.text("work-brief.issues.other-time"))}</span>${renderInput({ type: "time", value: repeat.time, attrs: { "data-wi-time": id, "data-wb-focus": `time:${id}` } })}</label>` : ""}</div>`;
 }
-const focusField = (id: string, focus: string) => `<label class="wi-focus"><span>${esc(uiText.text("work-brief.issues.focus"))}</span><textarea class="mw-textarea" rows="1" data-wi-focus="${esc(id)}" data-wb-focus="${esc(`focus:${id}`)}" placeholder="${esc(uiText.text("work-brief.issues.focus-hint"))}">${esc(focus)}</textarea></label>`;
+const focusField = (id: string, focus: string) => `<label class="wi-focus"><span>${esc(uiText.text("work-brief.issues.focus"))}</span><textarea class="mw-textarea" data-fit rows="1" data-wi-focus="${esc(id)}" data-wb-focus="${esc(`focus:${id}`)}" placeholder="${esc(uiText.text("work-brief.issues.focus-hint"))}">${esc(focus)}</textarea></label>`;
 /** The shared repeat editor's place, under the sentence whose pattern it sets. */
-const patternBox = (id: string, open: boolean) => open ? `<div class="wi-pattern"><div data-wi-pattern="${esc(id)}"></div><div class="wi-row">${act(uiText.text("work-brief.issues.use-pattern"), "pattern-use", { value: id, variant: "primary" })}${act(uiText.text("work-brief.issues.cancel"), "pattern-off", { value: id, variant: "ghost" })}</div></div>` : "";
+const patternBox = (id: string, open: boolean) => open ? `<div class="wi-pattern"><div data-wi-pattern="${esc(id)}"></div><div class="wi-row">${act(uiText.text("work-brief.issues.use-pattern"), "pattern-use", { value: id, variant: "primary" })}${act(uiText.text("work-brief.issues.cancel"), "pattern-off", { value: id })}</div></div>` : "";
 const firstTime = (timing: RecurrenceTiming) => nextRecurrenceTimes(timing, Date.now())[0]?.at;
 const comes = (iso: string | null | undefined) => iso ? day(iso, "month-day-time") : "";
 
@@ -101,7 +101,7 @@ function firstTimeHere(view: IssuesView, draft: RhythmDraft, { menu, pattern, bu
   return `<section class="wi-first"><div class="wi-headline">${sentence("+", draft, menu)}</div>${patternBox("+", pattern === "+")}${focusField("+", draft.focus)}
     <div class="wi-reads"><h2>${esc(uiText.text("work-brief.issues.reads"))}</h2><ul>${rows.map(([glyph, name]) => `<li>${icon(glyph)}${esc(name)}</li>`).join("")}</ul>
     <p class="wi-note">${esc(uiText.text("work-brief.issues.reads-only"))} ${link(uiText.text("work-brief.issues.permissions"), "permissions")}</p>${joinedNote(view, false)}</div>
-    <div class="wi-row wi-begin">${act(uiText.text("work-brief.issues.turn-on"), "turn-on", { variant: "primary", size: "md", disabled: busy })}${act(uiText.text("work-brief.issues.try"), "try", { variant: "ghost", size: "md", disabled: busy })}
+    <div class="wi-row wi-begin">${act(uiText.text("work-brief.issues.turn-on"), "turn-on", { variant: "primary", size: "md", disabled: busy })}${act(uiText.text("work-brief.issues.try"), "try", { size: "md", disabled: busy })}
     <span class="wi-note">${esc(uiText.text("work-brief.issues.once-on", { at: comes(firstTime(draft.repeat)) }))}</span></div></section>`;
 }
 
@@ -110,12 +110,12 @@ function rhythms(view: IssuesView, state: IssuesState): string {
   const { fold, menu, pattern, draft, busy } = state, soonest = view.rhythms.flatMap(one => one.next_at ?? []).sort()[0];
   const chip = (one: RhythmView) => `<button type="button" class="wi-chip" data-wb-act="fold" data-wb-value="${esc(one.rhythm_id)}" data-wb-focus="${esc(`fold:${one.rhythm_id}`)}" aria-expanded="${fold === one.rhythm_id}"${one.enabled ? "" : " data-off"}>${esc(whenText(one.timing))}<span>${esc(one.enabled ? kindName(one.kind) : uiText.text("work-brief.issues.off"))}</span>${icon("chevron-down")}</button>`;
   const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "") => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view)}${joinedNote(view, true)}<div class="wi-row">${foot}</div></div>`;
-  const under = (id: string, body: string) => `<div class="wi-fold" data-wb-key="fold-${esc(id)}"${fold === id ? " data-open" : " inert"}><div>${body}</div></div>`;
+  const under = (id: string, body: string) => `<div class="wi-fold" data-wb-key="fold-${esc(id)}"${fold === id ? " data-open" : " inert"}><div class="wi-fold__in">${body}</div></div>`;
   return `<div class="wi-line">${view.rhythms.map(chip).join("")}<button type="button" class="wi-chip wi-chip--add" data-wb-act="add" data-wb-focus="add:" aria-expanded="${fold === "+"}">${icon("plus")}<span>${esc(uiText.text("work-brief.issues.add"))}</span></button>${spacer}
     <span class="wi-note wi-wide">${esc(soonest ? uiText.text("work-brief.issues.next", { at: comes(soonest) }) : uiText.text("work-brief.issues.all-off"))}</span></div>
     ${view.rhythms.map(one => under(one.rhythm_id, panel(one.rhythm_id, { repeat: one.timing, length: one.length, focus: one.focus }, act(uiText.text("work-brief.issues.delete"), "delete", { value: one.rhythm_id, variant: "ghost", disabled: busy }),
       renderSwitch({ checked: one.enabled, disabled: busy, attrs: { "data-wi-switch": one.rhythm_id, "data-wb-focus": `switch:${one.rhythm_id}`, "aria-label": uiText.text("work-brief.issues.switch", { name: kindName(one.kind) }) } })))).join("")}
-    ${draft ? under("+", panel("+", draft, `${act(uiText.text("work-brief.issues.on"), "add-on", { variant: "primary", disabled: busy })}${act(uiText.text("work-brief.issues.cancel"), "add", { variant: "ghost" })}<span class="wi-note">${esc(uiText.text("work-brief.issues.first-at", { at: comes(firstTime(draft.repeat)) }))}</span>`)) : ""}`;
+    ${draft ? under("+", panel("+", draft, `${act(uiText.text("work-brief.issues.on"), "add-on", { variant: "primary", disabled: busy })}${act(uiText.text("work-brief.issues.cancel"), "add")}<span class="wi-note">${esc(uiText.text("work-brief.issues.first-at", { at: comes(firstTime(draft.repeat)) }))}</span>`)) : ""}`;
 }
 
 // ---- One issue -------------------------------------------------------------------------------------------------------------------

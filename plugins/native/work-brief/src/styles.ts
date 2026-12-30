@@ -91,10 +91,10 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-kept{white-space:nowrap}
 .wi-word{position:relative;padding:0;border:0;border-bottom:1.5px solid var(--line-strong);background:none;color:inherit;font:inherit;line-height:1.2;white-space:nowrap;cursor:pointer}
 .wi-word:hover,.wi-word[aria-expanded=true]{border-color:var(--accent)}
-.wi-headline{margin-block:46px 34px!important;font-size:32px;line-height:1.62;font-weight:640;letter-spacing:-.015em;text-wrap:balance}
+.wi-headline{margin-block:46px 34px!important;font-size:30px;line-height:1.62;font-weight:640;letter-spacing:-.015em;text-wrap:balance}
 .wi:not(:lang(en)) :is(.wi-headline,.wi-say){word-break:keep-all;overflow-wrap:anywhere}
-.wi-say{flex:1;min-width:0;font-size:19px;line-height:1.75}
-.wi-menu{position:absolute;z-index:30;top:calc(100% + 6px);left:0;min-width:200px;padding:4px;border-radius:var(--r-card);background:var(--popover);box-shadow:var(--lift-3);font-size:14px;font-weight:400;line-height:1.5;letter-spacing:0;animation:craft-drop var(--dur-move) var(--ease-quint) both}
+.wi-say{flex:1;min-width:0;font-size:20px;line-height:1.75}
+.wi-menu{position:absolute;z-index:30;top:calc(100% + 6px);left:0;min-width:200px;padding:4px;border-radius:var(--r-card);background:var(--popover);box-shadow:var(--lift-3);font-size:13px;font-weight:400;line-height:1.5;letter-spacing:0;animation:craft-drop var(--dur-move) var(--ease-quint) both}
 .wi-menu .mw-menu{box-shadow:none;background:none;padding:0;border:0;width:auto}
 .wi-menu--end{left:auto;right:0}
 .wi-time{display:flex;align-items:center;gap:8px;margin-top:4px;padding:8px 8px 4px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
@@ -102,13 +102,13 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-time .mw-input{width:132px}
 .wi-focus{display:block}
 .wi-focus>span{display:block;margin-bottom:6px;color:var(--muted);font-size:13px}
-.wi-focus textarea{display:block;width:100%;height:auto;min-height:42px;padding:10px 14px;line-height:22px;resize:none;field-sizing:content}
+.wi-focus textarea{display:block;width:100%;height:auto;min-height:42px;padding:10px 14px;line-height:22px}
 .wi-pattern{margin-block:4px 18px;padding:16px;border-radius:var(--r-card);background:var(--paper)}
 .wi-first .wi-pattern{background:var(--surface-soft)}
 .wi-pattern>.wi-row{margin-top:14px}
 .wi-reads{margin-top:26px}
 .wi-reads h2,.wi :is(.wi-steps,.wi-earlier)>h2{font-size:13px;font-weight:var(--weight-control,560);color:var(--muted)}
-.wi-reads ul{display:grid;grid-template-columns:repeat(3,max-content);gap:6px 36px;margin-top:8px;font-size:14px;line-height:24px}
+.wi-reads ul{display:grid;grid-template-columns:repeat(3,max-content);gap:6px 36px;margin-top:8px;font-size:15px;line-height:24px}
 .wi-reads li{display:flex;align-items:center;gap:8px;white-space:nowrap}
 .wi-reads li svg{width:14px;height:14px;color:var(--muted)}
 .wi-reads .wi-note{margin-top:10px}
@@ -117,7 +117,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 /* Every rhythm on one line; each opens under it. */
 .wi-line{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;min-height:36px;margin-inline-start:calc(-1 * var(--wi-hang))}
 .wi-line>.wi-note{padding-inline-start:var(--wi-hang)}
-.wi-chip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 var(--wi-hang);border:0;border-radius:var(--r-control);background:none;color:var(--ink-soft);font:inherit;font-size:13.5px;white-space:nowrap;cursor:pointer}
+.wi-chip{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 var(--wi-hang);border:0;border-radius:var(--r-control);background:none;color:var(--ink-soft);font:inherit;font-size:13px;white-space:nowrap;cursor:pointer}
 .wi-chip>span{color:var(--muted)}
 .wi-chip svg{width:12px;height:12px;color:var(--muted);transition:transform var(--dur-move) var(--ease-quint)}
 .wi-chip:hover,.wi-chip[aria-expanded=true]{background:var(--surface-soft);color:var(--ink)}
@@ -125,16 +125,16 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-chip--add[aria-expanded=true] svg{transform:rotate(45deg)}
 .wi-chip:is([data-off],.wi-chip--add){color:var(--muted)}
 .wi-fold{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .28s var(--ease-quint),opacity .18s,visibility 0s .28s}
-.wi-fold>div{min-width:0;overflow:hidden}
+.wi-fold>.wi-fold__in{min-width:0;overflow:hidden}
 .wi-fold[data-open]{grid-template-rows:1fr;opacity:1;visibility:visible;transition:grid-template-rows .28s var(--ease-quint),opacity .24s .04s,visibility 0s}
-.wi-fold[data-open]:has(.wi-menu)>div{overflow:visible}
+.wi-fold[data-open]:has(.wi-menu)>.wi-fold__in{overflow:visible}
 .wi-panel{margin:6px 0 4px;padding:20px 22px 16px;border-radius:var(--r-card);background:var(--surface-soft)}
 .wi-top{flex-wrap:nowrap;align-items:flex-start;gap:18px}
 .wi-top .mw-switch{margin-top:7px}
 .wi-panel>:is(.wi-focus,.wi-note,.wi-row:last-child){margin-top:14px}
 .wi-panel textarea{background:var(--paper)}
 /* One being written, or ready beside the one that is read. */
-.wi-strip,.wi-ask{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-height:48px;margin-top:14px;padding:8px 8px 8px 16px;border-radius:var(--r-card);background:var(--surface-soft);font-size:14px}
+.wi-strip,.wi-ask{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;min-height:48px;margin-top:14px;padding:8px 8px 8px 16px;border-radius:var(--r-card);background:var(--surface-soft);font-size:15px}
 .wi-strip strong{font-weight:560}
 .wi-strip .wi-note{margin-inline-start:6px}
 .wi-strip+.wi-issue{padding-top:28px}
@@ -144,10 +144,10 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin-bottom:16px;color:var(--muted);font-size:13px}
 .wi-head h2{color:var(--ink);font-size:15px;font-weight:620;font-variant-numeric:tabular-nums}
 .wi-head h2:focus{outline:none}
-.wi :is(.wi-claim,.wi-big,.wi-doing){font-size:21px;line-height:1.72;font-weight:480;letter-spacing:-.005em;text-wrap:pretty}
+.wi :is(.wi-claim,.wi-big,.wi-doing){font-size:20px;line-height:1.72;font-weight:480;letter-spacing:-.005em;text-wrap:pretty}
 .wi-claim{margin-bottom:12px!important;overflow-wrap:anywhere}
-.wi-issue[data-page] .wi-claim{font-size:16.5px;line-height:1.85;font-weight:400}
-.wi-issue h3{margin-block:26px 6px;font-size:15.5px;font-weight:620}
+.wi-issue[data-page] .wi-claim{font-size:17px;line-height:1.85;font-weight:400}
+.wi-issue h3{margin-block:26px 6px;font-size:15px;font-weight:620}
 .wi-words{border-radius:4px;outline:none;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-color var(--dur-hover)}
 .wi-words:hover{background:var(--surface-soft);box-shadow:0 0 0 4px var(--surface-soft)}
 .wi-words:focus{background:none;box-shadow:none;text-decoration:underline;text-decoration-color:var(--line-strong);text-decoration-thickness:1px;text-underline-offset:7px}
@@ -158,19 +158,19 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-tag{display:inline-block;margin-inline-end:10px;padding:0 8px;border-radius:var(--r-tag);background:var(--surface-soft);color:var(--ink-soft);font-size:12px;line-height:20px;font-weight:530;letter-spacing:0;white-space:nowrap;vertical-align:3px}
 .wi-head .wi-tag{margin:0;vertical-align:0}
 .wi-edited{margin-inline-start:12px;color:var(--muted);font-size:12px;font-weight:400;letter-spacing:0;white-space:nowrap}
-.wi-gap{margin-top:18px!important;color:var(--muted);font-size:14.5px;line-height:1.7}
+.wi-gap{margin-top:18px!important;color:var(--muted);font-size:15px;line-height:1.7}
 .wi-gap strong{color:var(--tone-blocked,var(--danger));font-weight:530}
 .wi-why{margin-top:-4px!important;color:var(--muted);font-size:15px}
 .wi-why+.wi-row,.wi-big+.wi-row{margin-top:18px}
-.wi-raw{font-size:16.5px;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
+.wi-raw{font-size:17px;line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
 .wi-coverage{margin-top:28px!important;color:var(--muted);font-size:13px;line-height:1.75;text-wrap:pretty}
 .wi-doing{display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-height:38px}
-.wi-looked{display:flex;flex-wrap:wrap;gap:4px 18px;margin-block:12px 18px!important;color:var(--muted);font-size:13.5px;line-height:26px}
+.wi-looked{display:flex;flex-wrap:wrap;gap:4px 18px;margin-block:12px 18px!important;color:var(--muted);font-size:13px;line-height:26px}
 .wi-looked li{display:inline-flex;align-items:center;gap:5px}
 .wi-looked li svg{width:13px;height:13px;color:var(--tone-success,var(--accent))}
 .wi-looked li[data-state=reading]{color:var(--ink);font-weight:560}
 .wi-steps,.wi-earlier{margin-top:30px}
-.wi :is(.wi-item,.wi-step,.wi-main){display:flex;align-items:baseline;gap:14px;box-sizing:border-box;width:calc(100% + 2 * var(--wi-hang));min-height:40px;margin-inline:calc(-1 * var(--wi-hang));padding:9px var(--wi-hang);border:0;border-radius:var(--r-control);background:none;color:inherit;font:inherit;font-size:14px;line-height:22px;text-align:start}
+.wi :is(.wi-item,.wi-step,.wi-main){display:flex;align-items:baseline;gap:14px;box-sizing:border-box;width:calc(100% + 2 * var(--wi-hang));min-height:40px;margin-inline:calc(-1 * var(--wi-hang));padding:9px var(--wi-hang);border:0;border-radius:var(--r-control);background:none;color:inherit;font:inherit;font-size:15px;line-height:22px;text-align:start}
 .wi :is(button.wi-item,.wi-step,.wi-main){cursor:pointer}
 .wi :is(button.wi-item,.wi-step,.wi-main):hover,.wi-item[aria-current=true]{background:var(--surface-soft)}
 .wi-steps>h2,.wi-earlier>h2{margin-bottom:6px!important}
@@ -191,7 +191,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wi-line{gap:4px 14px}
 .wi-chip:is(:hover,[aria-expanded=true]){background:none}
 .wi-headline{margin-block:26px!important;font-size:24px}
-.wi :is(.wi-claim,.wi-big,.wi-doing){font-size:18.5px}
+.wi :is(.wi-claim,.wi-big,.wi-doing){font-size:17px}
 .wi-say{font-size:17px}
 .wi-panel{padding:16px 16px 12px}
 .wi-reads ul{display:flex;flex-wrap:wrap;gap:4px 18px}

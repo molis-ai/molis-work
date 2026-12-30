@@ -301,13 +301,12 @@ ${TALK_EDITOR_FIRST}  }
   & .home-offer { appearance:none; display:inline-flex; align-items:center; gap:7px; min-height:30px; padding:0 8px; border:0; border-radius:8px; background:none; color:var(--ink-soft); font:inherit; font-weight:var(--weight-control,500); cursor:pointer; transition:color var(--dur-hover) var(--ease-quint),background-color var(--dur-hover) var(--ease-quint) }
   & .home-offer > svg { flex:none; width:15px; height:15px }
   & .home-offer:is(:hover,:focus-visible) { background:var(--nav-hover); color:var(--ink) }
-  & .home-offer:focus-visible, & .home-offer-about:focus-visible { outline:var(--focus-stroke); outline-offset:var(--focus-stroke-inset) }
+  & .home-offer:focus-visible { outline:var(--focus-stroke); outline-offset:var(--focus-stroke-inset) }
   /* Under the row however many lines it takes: it is the row's last piece. */
   & .home-offer-why { flex:0 0 100%; box-sizing:border-box; min-height:20px; margin:8px 0 0; padding-inline:8px; color:var(--muted); font-size:13px; line-height:20px; overflow-wrap:anywhere }
-  & .home-offer-about { appearance:none; padding:0; border:0; border-radius:4px; background:none; color:var(--faint); font:inherit; text-decoration:underline; text-underline-offset:3px; cursor:pointer }
-  & .home-offer-about:hover { color:var(--ink) }
   /* The name and the ways to begin are said once, by the input. */
-  & [data-work-surface=home] :is(.mw-first-page__meta > span:first-child, h1, [data-home-group=start], .home-page-actions, [data-home-margin]) { visibility:hidden }
+  /* The page's own controls stay where they always are: making the page one's own is a way to begin too. There is nothing to read again yet. */
+  & [data-work-surface=home] :is(.mw-first-page__meta > span:first-child, h1, [data-home-group=start], .home-page-actions [data-home-control=refresh], [data-home-margin]) { visibility:hidden }
   @media (prefers-reduced-motion:reduce) { & .home-offer { transition:none } }
 }
 `.replace(/\n\s*/g, "");

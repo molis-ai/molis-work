@@ -7910,7 +7910,6 @@
     "workbench.home.sources-unread": "{count} 个无法读取",
     "workbench.home.start-new": "新建",
     "workbench.home.start-new-in": "在 {name} 里新建",
-    "workbench.home.start.about": "首页能放什么",
     "workbench.home.start.more": "更多模板",
     "workbench.home.start.bring": "带入资料",
     "workbench.home.start.bring-why": "关联本地文件夹，便于助理查阅资料",

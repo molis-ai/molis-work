@@ -41,7 +41,6 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   if (!workspace || document.body.classList.contains("arrival-page")) return { paint() {} };
   const slot = island.closest<HTMLElement>("[data-work-line-slot]") ?? island;
   const hello = el("div", "home-hello"), name = el("h2", ""), offers = el("div", "home-offers"), why = el("p", "home-offer-why");
-  const about = el("button", "home-offer-about", say("workbench.home.start.about")); about.type = "button";
   hello.append(name); offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.home.start.ways")); why.setAttribute("aria-live", "polite");
   const wide = matchMedia("(min-width: 761px)");
   let on = false, queued = false, settled = false, shown = "", moving: Animation[] = [];
@@ -60,7 +59,8 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
       && !maximized() && panel.hidden && !session.curId && !session.curEvent
       && !workspace.querySelector(".immersive-plugin-stage[data-split], .tab-workspace[data-exclusive]"));
   };
-  const rest = () => { why.replaceChildren(about); };
+  /** At rest the line says nothing: the page's own help stands where it always does. */
+  const rest = () => { why.replaceChildren(); };
   /** One way to begin, as a word: what it does is said once, under the row, for the one pointed at or in focus. */
   const offer = (label: string, words: string, run: () => void, mark?: Node | null) => {
     const key = el("button", "home-offer");
@@ -112,7 +112,6 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     offers.replaceChildren(...(bring ? [own(bring)] : []), ...packs.map(pack => offer(wordsOf(pack.title), wordsOf(pack.work), () => void openPack(pack))), ...others.map(own), why);
     rest();
   };
-  about.onclick = () => page()?.querySelector<HTMLElement>(".home-page-actions [data-mw-help-trigger]")?.click();
 
   /** Runs a change of place, then carries the input from where it was seen. The layout itself is already final. */
   const move = (change: () => void, carried: boolean) => {
@@ -138,6 +137,14 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     queued = false;
     if (signal.aborted) return;
     const next = standing();
+    // While the window is still opening, the bar's pieces are moving into place (craft-bar-in), and what is fixed inside a moving piece is
+    // held to it, not to the window: the input goes to the middle once they stand, from where it then is.
+    if (next && !on) {
+      const settling: Animation[] = [];
+      for (let piece: HTMLElement | null = slot; piece && !piece.classList.contains("workbench-bar"); piece = piece.parentElement)
+        settling.push(...piece.getAnimations().filter(motion => motion.playState === "running" || motion.pending));
+      if (settling.length) { void Promise.allSettled(settling.map(motion => motion.finished)).then(ask); return; }
+    }
     if (next) { const title = document.body.dataset.projectTitle ?? ""; if (name.textContent !== title) name.textContent = title; }
     if (next !== on) move(() => {
       on = next;

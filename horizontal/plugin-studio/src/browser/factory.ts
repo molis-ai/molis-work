@@ -113,6 +113,11 @@ function studioPage(host: StudioHost): void {
     if (!latest || !agentRoundOver(latest) || latest.phase === "completed") return null;
     return latest.phase === "failed" ? latest.stop_reason || t("plugin-builder.page.stopped.failed") : t("plugin-builder.page.stopped.by-you");
   }
+  /** Where what the person said last begins, with the files that came with it. */
+  function saidLast(): number {
+    const said = [...parts.thread.querySelectorAll<HTMLElement>(".as-me")].at(-1), files = said?.previousElementSibling;
+    return (files instanceof HTMLElement && files.matches(".as-files") ? files : said ?? parts.panel).offsetTop;
+  }
   function paint(one: Open): void {
     const facts = one.facts;
     if (!facts || !isOpen(one)) return;
@@ -127,7 +132,7 @@ function studioPage(host: StudioHost): void {
     drawSketches(parts.panel, facts.plan.plan);
     one.questions.show(one.id, asked(facts, live).filter(question => !unread(question)));
     // What the person said last stays in sight over a new screen; the end is followed only while it is all that changes.
-    if (turned || following) parts.talk.scrollTop = Math.min(parts.talk.scrollHeight - parts.talk.clientHeight, Math.max(0, parts.panel.offsetTop - parts.talk.offsetTop - 96));
+    if (turned || following) parts.talk.scrollTop = Math.min(parts.talk.scrollHeight - parts.talk.clientHeight, Math.max(0, saidLast() - parts.talk.offsetTop - 8));
     if (one.code) paintReading(parts.tool.querySelector<HTMLElement>("[data-code]")!, codeView(one.code.files, one.code.path, one.code.text));
     else if (beside) void one.tool.show(facts, stage, one.qa).catch(error => { if (isOpen(one)) failed(error, t("plugin-builder.page.tool.cannot-show")); });
     composer?.setRunning(live !== null && !agentRoundOver(live));
@@ -330,7 +335,18 @@ function studioPage(host: StudioHost): void {
   }
   const settings = settingsPage(parts.settings, call, signal, failed, () => { if (open) show("work"); else void openStart(); });
 
+  /** What is shown on the tool goes on the box as a file, and the person says beside it what they want. */
+  async function showOnTool(one: Open, way: "part" | "drawing"): Promise<void> {
+    const file = await one.tool.mark(way, one.life.signal);
+    if (!file || !isOpen(one)) return;
+    composer?.attach([file]);
+    side("talk");
+    composer?.focus();
+  }
+
   const presses: Record<string, (value: string, one: Open) => unknown> = {
+    "show-part": (_value, one) => showOnTool(one, "part"),
+    "show-drawing": (_value, one) => showOnTool(one, "drawing"),
     pick: (value, one) => { const { pages, rules } = one.facts!.plan.plan!; if (pages.length < 2 && !rules.length) return begin(one, value); one.picking.option = value; paint(one); },
     later: (value, one) => { const { later } = one.picking; if (!later.delete(value)) later.add(value); paint(one); },
     word: (value, one) => { if (one.picking.word === value) delete one.picking.word; else one.picking.word = value; paint(one); },

@@ -1,3 +1,4 @@
+import type { UiEmbedMarkWay } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { StudioSandboxPreview } from "../actions.js";
 import type { StudioFacts, StudioStage } from "./facts.js";
 import { esc, press, type StudioCalls, type StudioHost, t } from "./page.js";
@@ -9,18 +10,20 @@ const same = (a: Shown | null, b: Shown): boolean => JSON.stringify(a) === JSON.
 
 /** The tool as it stands. A build that failed changes nothing here: the last one that worked stays until the next does. */
 export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement) {
-  root.innerHTML = `<div class="as-cap"><span data-cap></span></div><div class="as-stage"><div class="as-slot" data-slot></div></div>`;
+  root.innerHTML = `<div class="as-cap"><span data-cap></span><span class="as-buttons" data-show hidden>${press("show-drawing", t("plugin-builder.page.tool.draw"), { icon: "edit" })}${press("show-part", t("plugin-builder.page.tool.point"), { icon: "pin" })}</span></div><div class="as-stage"><div class="as-slot" data-place></div></div>`;
   const cap = root.querySelector<HTMLElement>("[data-cap]")!, stage = root.querySelector<HTMLElement>(".as-stage")!;
-  let shown: Shown | null = null, held: { dispose(): void } | null = null, turn = 0, closed = false;
-  const slot = () => root.querySelector<HTMLElement>("[data-slot]")!;
-  const fresh = (): HTMLElement => { const next = document.createElement("div"); next.className = "as-slot"; next.dataset.slot = ""; held?.dispose(); held = null; slot().replaceWith(next); return next; };
+  let shown: Shown | null = null, held: ReturnType<StudioHost["view"]["embed"]> | null = null, turn = 0, closed = false;
+  const slot = () => root.querySelector<HTMLElement>("[data-place]")!;
+  /** The tool stands there and can be pointed at or drawn on. */
+  const settled = (can: boolean) => { root.querySelector<HTMLElement>("[data-show]")!.hidden = !can; };
+  const fresh = (): HTMLElement => { settled(false); const next = document.createElement("div"); next.className = "as-slot"; next.dataset.place = ""; held?.dispose(); held = null; slot().replaceWith(next); return next; };
   const say = (words: string) => { cap.textContent = words; };
   const tell = (body: string) => { fresh().innerHTML = `<div class="as-plain">${body}</div>`; };
 
   async function embed(target: Parameters<StudioHost["view"]["embed"]>[1], mine: number): Promise<boolean> {
     const place = fresh(), one = host.view.embed(place, target);
     held = one;
-    try { await one.ready; return true; } catch { if (mine === turn && !closed) shown = null; return false; }
+    try { await one.ready; if (held === one && shown?.kind !== "qa") settled(true); return true; } catch { if (mine === turn && !closed) shown = null; return false; }
   }
   async function preview(facts: StudioFacts, version: string, mine: number) {
     const found = await call<StudioSandboxPreview>("sandbox.preview", { build_uuid: facts.draft.build_uuid });
@@ -53,6 +56,14 @@ export function toolPane(host: StudioHost, call: StudioCalls, root: HTMLElement)
       if (!await embed({ surface: next.surface, title: facts.draft.title }, mine) && mine === turn) tell(`<p>${esc(t("plugin-builder.page.tool.elsewhere"))}</p>${press("open-plugin", t("plugin-builder.page.open-plugin"), { variant: "secondary" })}`);
     },
     again() { shown = null; },
+    /** What the person shows on the tool: the part they press, or the tool with what they draw on it, as a file for the box. Null when they leave it. */
+    async mark(way: UiEmbedMarkWay, signal: AbortSignal): Promise<File | null> {
+      const mark = await held?.mark(way, signal);
+      if (!mark) return null;
+      if (mark.kind === "drawing") return new File([mark.picture], `${t("plugin-builder.page.tool.drawn")}.png`, { type: "image/png" });
+      return new File([`The person points at this part of the plugin's page.\nIts name: ${mark.name}\nIts element in the page: ${mark.path}\nThe words in it: ${mark.words}\n`],
+        `${t("plugin-builder.page.tool.pointed", { part: mark.name }).replace(/[\\/:*?"<>|]/gu, " ")}.txt`, { type: "text/plain" });
+    },
     /** The place for something else to stand in, such as the code, until `again` and `show` put the tool back. */
     lend(words: string, way: string): HTMLElement {
       turn += 1;

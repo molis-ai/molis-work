@@ -3,13 +3,13 @@ import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
 import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
-import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
+import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiEmbedMark, UiEmbedMarkWay, UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
 import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiGrantCardOutcome, UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
 
 export type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
 export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
-export type { UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
+export type { UiEmbedMark, UiEmbedMarkWay, UiEmbedTarget, UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
 export { UI_RETURN_CARRY_LIMITS, type UiDraftFlushDetail, type UiPageDrafts, type UiPageReturns, type UiReturnCarry, type UiReturnNeed, type UiReturnOutcome } from "./ui-surface-types.js";
 export type { UiDevicePreferences, UiEnvironmentProblem, UiEnvironmentSnapshot } from "./ui-core-types.js";
 export { APPEARANCE_PROVIDER_ID, APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions, type UiAppearanceApplied, type UiAppearanceApplyInput, type UiAppearanceBuiltin, type UiAppearanceChoice, type UiAppearanceSelection, type UiAppearanceSkin, type UiAppearanceView } from "./ui-core-types.js";
@@ -189,8 +189,12 @@ export interface UiPageView<Element = unknown> {
   };
   /** Replace the current own-action cleanup; null cancels it. The Host runs it before revoking this page. */
   onClosing(action: { reference: ActionReference; input: unknown } | null): void;
-  /** The shell displays another current-project object inside this slot; its DOM and authority stay outside this page. */
-  embed(element: Element, target: UiEmbedTarget): { ready: Promise<void>; dispose(): void };
+  /**
+   * The shell displays another current-project object inside this slot; its DOM and authority stay outside this page.
+   * `mark`, asked for by the person's press here, lets them hand over a look at it: the shell lays its own layer over the view, says who gets
+   * what they show, and answers once they have pressed a part or finished a drawing; null when they leave it.
+   */
+  embed(element: Element, target: UiEmbedTarget): { ready: Promise<void>; dispose(): void; mark(way: UiEmbedMarkWay, signal?: AbortSignal): Promise<UiEmbedMark | null> };
   /** Reserve this contribution's declared position. The trusted shell reads and draws the objects outside the plugin page. */
   surfaceSlot(element: Element, options: { slot_id: string; subjects: readonly ActionSubject[] }): { ready: Promise<void>; dispose(): void };
 }

@@ -10,9 +10,9 @@ import { SURFACE_CARRY_OUT_EVENT, type SurfaceCarryOut, type SurfaceFocus, type 
 export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number; readonly row?: CarriedRow; readonly link?: CarriedLink } | { readonly phase: "cancel" };
 /**
  * With the first step: a row or a card a page lists one of its own objects in (`record_row`, `search_row`). Whose page it is, the workbench knows.
- * `more`: the other rows picked with it, where it is one of several in its list.
+ * `more`: the other rows picked with it, where it is one of several in its list. `kind`: a file that page's plugin answers for, which is no row of its own.
  */
-export interface CarriedRow { readonly id: string; readonly title: string; readonly more?: readonly { readonly id: string; readonly title: string }[] }
+export interface CarriedRow { readonly id: string; readonly title: string; readonly kind?: string; readonly more?: readonly CarriedRow[] }
 /** With the first step: a link, by its whole address and what it is called where it stands. It is carried in place of the words in hand. */
 export interface CarriedLink { readonly href: string; readonly title: string }
 
@@ -117,7 +117,7 @@ const plainLink = ({ href, title }: CarriedLink): CarriedLink => ({ href, title 
 /** As many as are carried at once: each one is asked about. One more is kept, which says that there were too many. */
 export const MOST_ROWS = 200;
 const namesRow = (row: Partial<CarriedRow> | null | undefined): row is CarriedRow => typeof row?.id === "string" && !!row.id && typeof row.title === "string" && !!row.title;
-const plainRow = ({ id, title }: CarriedRow): CarriedRow => ({ id, title });
+const plainRow = ({ id, title, kind }: CarriedRow): CarriedRow => ({ id, title, ...(typeof kind === "string" && kind ? { kind } : {}) });
 export const rowOf = (row: CarriedRow): CarriedRow => {
   const more = Array.isArray(row.more) ? row.more.slice(0, MOST_ROWS).filter(namesRow).map(plainRow) : [];
   return { ...plainRow(row), ...(more.length ? { more } : {}) };

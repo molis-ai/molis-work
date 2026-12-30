@@ -85,10 +85,10 @@ button.as-pair:hover{background:var(--nav-hover)}
 .as-pad__hint{position:absolute;inset:0 0 auto;height:300px;display:grid;place-items:center;padding:0 24px!important;color:#666;font-size:13px;text-align:center;pointer-events:none}
 .as-tool{display:flex;flex-direction:column;min-height:0;padding:0 12px calc(16px + var(--mw-bar-over,0px)) 0}
 .as-work:not([data-beside])>.as-tool{display:none}
-.as-cap{display:flex;align-items:center;min-height:32px;color:var(--muted);font-size:13px}
+.as-cap{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;color:var(--muted);font-size:13px}
 .as-stage{flex:1;min-height:0;padding:8px;border-radius:18px;background:var(--paper);box-shadow:var(--lift-1)}
 .as-stage[data-shown=plugin]{padding:0;background:none;box-shadow:none}
-.as-cap>span{display:flex;align-items:center;gap:8px}.as-stage[data-shown=qa]{animation:as-wiring 1.6s ease-in-out infinite}
+.as-cap>span{display:flex;align-items:center;gap:8px}.as-cap>[hidden]{display:none}.as-cap>.as-buttons{flex-wrap:nowrap;gap:2px}.as-stage[data-shown=qa]{animation:as-wiring 1.6s ease-in-out infinite}
 .as-slot{height:100%;overflow:auto;animation:as-arrive .42s ease both}
 .as-plain,.as-growing{display:flex;flex-direction:column;gap:14px;padding:26px 28px}.as-plain{align-items:flex-start}
 .as-growing span{display:block}.as-growing .mw-skeleton{display:block;width:100%;height:14px;animation:as-shimmer 1.5s linear infinite}

@@ -35,6 +35,8 @@ export {
   type ImeGuardKeyEvent,
 } from "./browser/floating-and-ime.js";
 
+export { followPen, inkPath, inkPoint, inkSheet } from "./browser/ink.js";
+
 export {
   CONTENT_TAGS,
   NON_TEXT_TAGS,

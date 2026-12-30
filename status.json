@@ -1,11 +1,11 @@
 {
-  "revision": "285773f64bf14f3f2caad29d989466663a361437",
-  "generatedAt": "2026-12-30T21:51:41Z",
+  "revision": "ceae58793be1fb53a904b6fc076c985662c659bb",
+  "generatedAt": "2026-12-30T22:04:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 7,
+    "active": 6,
     "next": 5,
-    "ready": 3,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,7 +13,6 @@
   "groups": {
     "active": [
       "115-4",
-      "115-12",
       "116-4",
       "117-5",
       "118-6",
@@ -30,7 +29,8 @@
     "ready": [
       "57",
       "114-3",
-      "114-4"
+      "114-4",
+      "115-12"
     ],
     "design": [],
     "check": [],
@@ -6795,19 +6795,17 @@
       "batch": "115",
       "title": "外部会话进度进简报，核对厂商差异",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4719"
       ],
-      "openPrs": [
-        "4719"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4719 lane/115-12-external-follow",
+      "who": "",
+      "note": "做了「跟进」。剩「派活」（AI 把活交给 Codex 和 Claude Code）和「补工具」（再接五个工具，列能力表）；本人试用与桌面版未验。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9101,7 +9099,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/285773f64bf14f3f2caad29d989466663a361437/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ceae58793be1fb53a904b6fc076c985662c659bb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10186,6 +10184,10 @@
     {
       "number": 4756,
       "title": "Coding 干活时少停顿，长对话不再越跑越占内存"
+    },
+    {
+      "number": 4759,
+      "title": "两份测试跟上 main 已合的改动：搜索状态接口、「等我处理」地址"
     }
   ]
 }

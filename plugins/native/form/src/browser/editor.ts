@@ -237,7 +237,7 @@ export const fillEditor = (page: FormPage, record: FormRecord, createdVersion?: 
   window.molisFit?.(page.descriptionInput);
   renderQuestions(page, record.questions);
   paintStatus(page, record);
-  renderPreview(page, record);
+  if (page.tab === "preview") renderPreview(page, record);
   page.rows.markSelected(record.id);
   if (switching) { page.draft?.resume(); window.molisFit?.(page.aiPrompt); }
 };

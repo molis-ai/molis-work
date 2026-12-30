@@ -7,6 +7,7 @@ import vm from "node:vm";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MiniElement, parseMiniHtml } from "./fixtures/mini-element.js";
 import { holdPageRequest } from "./fixtures/page-request.js";
+import { browserBundle } from "./fixtures/workbench-browser-module.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { createFormActionHandlers, FORM_PLUGIN_ID, formActions, formFillPageHtml } from "@molis-ai/molis-work-plugin-form";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
@@ -154,22 +155,29 @@ const mountWorkbench = async (record: FormRecord, lifetime: AbortController, por
     confirmBox: async (dialog: FakeElement) => ports.confirm?.(dialog.querySelector("[data-confirm-text]")!.textContent) ?? false,
     confirm: async ({ title }: { title: string }) => ports.confirm?.(title) ?? false });
   await settle();
-  const open = async () => {
+  const click = async (selector: string) => { bench.fire("click", bench.querySelector(selector)!); await settle(); };
+  const open = async (panel?: "preview" | "fill") => {
     const rows = bench.querySelector("[data-form-rows]")!;
-    const preview = bench.querySelector("[data-form-preview]")!;
-    const note = bench.querySelector("[data-form-note]")!;
     const row = rows.querySelectorAll("button").find(candidate => candidate.dataset.formId === record.id);
     assert.ok(row, "the workbench list rendered the form");
     bench.fire("click", row);
     await settle();
-    const input = preview.querySelectorAll("textarea")[0];
-    assert.ok(input instanceof FakeTextarea, `the workbench's own fill fields built a multiline textarea answer box (${note.textContent})`);
-    return input;
+    if (panel) await click(panel === "preview" ? "[data-form-tab=preview]" : "[data-form-fill]");
   };
-  return { bench, open, failures, sentBodies, saved: () => record, body: document.body,
+  return { bench, open, click, failures, sentBodies, saved: () => record, body: document.body,
     refresh: () => refresh({ trigger: "invalidated", signal: lifetime.signal, target: { topics: ["self"], subjects: [{ kind: "form", id: record.id }] } }) };
 };
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
+
+/** Run both workbench leave checks against this VM's controls, including hidden inputs. */
+function watchEdits(bench: FakeElement) {
+  const checks = vm.runInNewContext(browserBundle("../../../packages/design-system/src/unsaved-inputs"), { document: bench, HTMLInputElement: FakeInput });
+  checks.watchTypedInputs();
+  return () => {
+    for (const field of bench.querySelectorAll("input,textarea")) Object.assign(field, { ownerDocument: bench, defaultValue: "" });
+    return [checks.declaredUnsaved(bench), checks.editedInputs(bench)];
+  };
+}
 
 const textQuestion = (): FormQuestion => ({ id: "words", title: "备注", type: "text", required: false, order: 0 });
 
@@ -186,7 +194,9 @@ test("B-F2 the shipped fill page and the workbench fields keep a long answer as 
   const form = (await forms(t)).receive("fillpage-long", "长度", [textQuestion()]);
   const page = runFillPage(form);
   const workbench = await mountWorkbench(form, lifetime);
-  const input = await workbench.open();
+  await workbench.open("preview");
+  const input = workbench.bench.querySelector("[data-form-preview] textarea");
+  assert.ok(input instanceof FakeTextarea, "the workbench built a multiline textarea answer box");
   for (const field of [page.input, input]) assert.equal(field.maxLength, -1, "neither native text field limits typing");
   for (const text of ["a".repeat(4001), "🟢".repeat(4001), "第一行\n第二行\n混🟢".repeat(2500)]) {
     page.input.value = text; page.input.fire("input");
@@ -245,12 +255,14 @@ test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> a
 });
 
 for (const action of ["reload", "new", "refresh"]) test(`Form keeps trial answers and pending submissions across ${action}`, async t => {
-  const store = await forms(t), record = store.receive("trial", "周报反馈", [textQuestion()]);
+  const store = await forms(t), record = store.receive("trial", "周报反馈", [
+    textQuestion(), { id: "rating", title: "是否有用", type: "rating", required: false, order: 1 },
+  ]);
   const lifetime = new AbortController(), gate = holdPageRequest(t);
   t.after(() => lifetime.abort());
   let current = record, slow = false;
   const keys: unknown[] = [], prompts: string[] = [];
-  const { bench, open, refresh } = await mountWorkbench(record, lifetime, {
+  const { bench, open, click, refresh } = await mountWorkbench(record, lifetime, {
     async read() { if (slow) await gate.wait(); return current; },
     async create() { await gate.wait(); return store.receive("new", "另一份", [textQuestion()]); },
     async submit({ request_id }) {
@@ -260,13 +272,13 @@ for (const action of ["reload", "new", "refresh"]) test(`Form keeps trial answer
     },
     confirm(title) { prompts.push(title); return action === "reload"; },
   });
-  await open();
-  const click = async (button: string) => { bench.fire("click", bench.querySelector(button)!); await settle(); };
-  await click("[data-form-tab=preview]");
+  await open("preview");
+  const edits = watchEdits(bench);
   const preview = bench.querySelector("[data-form-pane=preview]")!;
   if (action === "refresh") {
     preview.fire("submit");
     await gate.started;
+    assert.deepEqual(edits(), [true, false], "an empty submission is awaiting its reply");
     current = store.update(record.id, { title: "其他窗口" });
     await refresh();
     gate.release();
@@ -289,11 +301,24 @@ for (const action of ["reload", "new", "refresh"]) test(`Form keeps trial answer
     assert.equal(preview.hidden, false);
     assert.equal(preview.querySelector("textarea")?.value, "请保留这一句");
     assert.equal(keys.length, 0);
-    if (action === "reload") {
-      await click("[data-form-reload]");
-      assert.equal(preview.querySelector("textarea")?.value, "", "a newly confirmed reload can discard this answer");
-    }
+    if (action !== "reload") { assert.equal(prompts.length, 1); return; }
+    await click("[data-form-reload]");
+    assert.equal(preview.querySelector("textarea")?.value, "", "a newly confirmed reload can discard this answer");
     assert.equal(prompts.length, 1);
+
+    const choice = preview.querySelector("input")!;
+    assert.equal(choice.type, "radio");
+    choice.setAttribute("type", choice.type);
+    choice.checked = true;
+    bench.fire("input", choice);
+    assert.deepEqual(edits(), [true, false], "a choice alone is an unsent answer");
+    const words = preview.querySelector("textarea")!;
+    words.value = "稍后再填";
+    bench.fire("input", words);
+    assert.deepEqual(edits(), [true, true], "typing is also detected in the preview fields");
+    await click("[data-form-tab=editor]");
+    assert.equal(prompts.length, 2);
+    assert.deepEqual(edits(), [false, false], "discarded answers cannot block a reload");
   }
 });
 
@@ -333,10 +358,9 @@ for (const source of ["preview", "fill"] as const) test(`A late ${source} receip
       },
       confirm(title) { confirmations.push(title); return false; },
     });
-    await open();
-    bench.fire("click", bench.querySelector(source === "preview" ? "[data-form-tab=preview]" : "[data-form-fill]")!);
-    await settle();
+    await open(source);
     const area = source === "preview" ? bench.querySelector("[data-form-pane=preview]")! : body.querySelector(".form-fill-sheet")!;
+    const edits = watchEdits(bench);
     const answer = () => area.querySelector("textarea")!;
     const enter = (value: string) => { answer().value = value; bench.fire("input", answer()); };
     const submit = async (value: string) => {
@@ -383,6 +407,7 @@ for (const source of ["preview", "fill"] as const) test(`A late ${source} receip
     assert.equal(keys.length, 4, "reading results never resubmits");
     if (source === "preview") {
       assert.equal(area.hidden, true);
+      assert.deepEqual(edits(), [false, false], "a submitted answer cannot block a reload");
       assert.equal(note?.textContent, words("form.result.submitted"));
       assert.equal(bench.querySelector("[data-form-results-retry]")?.hidden, false);
       bench.fire("click", bench.querySelector("[data-form-tab=preview]")!);

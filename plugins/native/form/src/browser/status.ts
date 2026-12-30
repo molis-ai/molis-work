@@ -240,10 +240,15 @@ export const ask = (page: FormPage, message: string, okLabel: string, run?: () =
 export const clearTrial = (page: FormPage) => {
   page.answerRev = 0;
   page.pendingPreview.clear();
+  page.previewQuestions = [];
+  page.previewEl.replaceChildren();
 };
 
 export const setTab = (page: FormPage, next: string) => {
-  if (page.tab === "preview") clearTrial(page);
+  if (page.tab === "preview") {
+    clearTrial(page);
+    publishContext(page);
+  }
   page.tab = next;
   showNote(page, "", false);
   page.bench.querySelectorAll<HTMLElement>("[data-form-tab]").forEach((button) => {

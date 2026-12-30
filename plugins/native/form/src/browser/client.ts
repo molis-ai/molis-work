@@ -15,7 +15,7 @@ import { openFillPage } from "./fill-page.js";
 import { createTableLink } from "./table.js";
 import { collectAnswers, importAnswers, loadResults, missingRequired, renderPreview, submitPreview } from "./results.js";
 import {
-  ask, draftNote, formPage, formPath, formRequest, formTitle, hasUnsaved, placed, setTab,
+  ask, draftNote, formPage, formPath, formRequest, formTitle, hasUnsaved, placed, publishContext, setTab,
   showFailure, showNote, type FormAnswer, type FormClientHost, type FormFailure, type FormPage,
 } from "./status.js";
 
@@ -456,7 +456,7 @@ function mountFormWorkbench(root: HTMLElement): void {
 
 /** Answers typed in the preview: remembered as unsent, and a required-field note goes once nothing required is empty. */
 const markAnswersChanged = (page: FormPage) => {
-  page.answerRev++;
+  if (++page.answerRev === 1) publishContext(page);
   if (page.noteScope === "required" && !missingRequired(page.previewQuestions, collectAnswers(page.previewEl))) showNote(page, "", false);
 };
 

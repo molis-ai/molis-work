@@ -3,7 +3,7 @@ import { codeOf, isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser
 import { dateArg, listArg, renderShareBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn, DEFAULT_PAGE_SIZE, usesOptions, type ResultAnalysis } from "../pagination.js";
 import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
-import { formPath, make, pagePath, setTab, showFailure, showNote, type FormAnswer, type FormPage, type FormRequest } from "./status.js";
+import { formPath, make, pagePath, publishContext, setTab, showFailure, showNote, type FormAnswer, type FormPage, type FormRequest } from "./status.js";
 
 const uiText = globalThis.t;
 
@@ -112,7 +112,6 @@ export const missingRequired = (questions: readonly FormQuestion[], answers: Rec
 export const renderPreview = (page: FormPage, record: FormRecord) => {
   const questions = record.questions || [];
   page.previewQuestions = questions;
-  page.previewEl.replaceChildren();
   const submitBtn = page.previewForm.querySelector<HTMLElement>("[data-form-submit]");
   if (submitBtn) submitBtn.hidden = !questions.length;
   if (!questions.length) {
@@ -314,11 +313,15 @@ export const submitPreview = async (page: FormPage) => {
     if (!current()) return;
     let fingerprint: string;
     try {
-      fingerprint = await submitAnswers(page.request, sel.id, "preview", answers, page.pendingPreview);
+      const sending = submitAnswers(page.request, sel.id, "preview", answers, page.pendingPreview);
+      // Even an empty answer has a request to keep until its result is known.
+      if (!page.answerRev) publishContext(page);
+      fingerprint = await sending;
     } catch (error) {
       // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
       // preview was drawn, say so plainly; what was filled in stays on the page.
       if (!current()) return;
+      if (!page.answerRev) publishContext(page);
       const now = codeOf(error) === "form.invalid"
         ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
       if (!current()) return;

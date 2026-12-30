@@ -1,6 +1,6 @@
 {
-  "revision": "35b9b0dfbde1a6f0b37cedf643d2bcf89406ace5",
-  "generatedAt": "2026-12-30T02:54:46Z",
+  "revision": "24df81ca2a55b45b6ef8726207e07feba298c937",
+  "generatedAt": "2026-12-30T03:01:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -9095,7 +9095,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/35b9b0dfbde1a6f0b37cedf643d2bcf89406ace5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/24df81ca2a55b45b6ef8726207e07feba298c937/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10117,10 +10117,6 @@
       "title": "汇总本轮审查修复，在同一分支继续验证和交接"
     },
     {
-      "number": 4595,
-      "title": "逐包精简 5 · 服务和模块复用摘要与数据校验，合并安装器等待循环"
-    },
-    {
       "number": 4596,
       "title": "逐包精简 6 · 合并 Coding 会话写入，移除插件里未使用的辅助代码"
     },
@@ -10221,10 +10217,6 @@
       "title": "浏览器和电脑右栏就地显示下一步及授权范围"
     },
     {
-      "number": 4680,
-      "title": "后台任务把需要处理的任务排到前面"
-    },
-    {
       "number": 4681,
       "title": "右栏帮助先显示操作步骤，支持展开和返回原主题"
     },
@@ -10251,10 +10243,6 @@
     {
       "number": 4687,
       "title": "讨论补页和跳转时稳住正在读的消息，按实际可见范围计已读"
-    },
-    {
-      "number": 4688,
-      "title": "连接设置延续旧草稿时保留刚编辑或清空的字段"
     },
     {
       "number": 4690,

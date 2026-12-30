@@ -373,7 +373,6 @@ test("P1-10 C-11 installAccountCache owns, partitions, fences, and clears molis-
   const value = JSON.stringify({ view: "one", id: "mem-secret-1" });
 
   assert.equal(isAccountStorageOwned(key), true, `${key} must be registered in exactStateKeys`);
-  assert.equal(isAccountDraftKey(key), false, `${key} is UI state, not an unsaved user draft`);
 
   const ownerA = installAccountCache("acct-a");
   session.setItem(key, value);

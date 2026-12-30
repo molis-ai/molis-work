@@ -11,6 +11,7 @@ import { basisReason } from "./change-content.js";
 import { candidateView, disableEarlierContentUndo, formatOrigin, fromAppliesWhen, fromEntryMeta, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
+import { matterStands, toldElsewhere } from "./matters.js";
 import { assertFormationFacts, assertManagedMemorySession, belongsToMemorySession, CANDIDATE_TTL_MS, candidateExpired, drawnMeta, newMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { MemoryCardsApi } from "./cards.js";
@@ -288,6 +289,9 @@ export function createMemoryCandidates(ports: {
           ?? entries.find(located => located.meta.kind === record.kind && located.meta.expires_at === record.formal_expires_at
             && isDeepStrictEqual(located.meta.applies, record.applies) && sameWords(located.entry.text, text));
       if ((original?.memory_id || candidate?.replacement) && !target) throw memoryErrors.conflict("Original suggestion target is unreadable", { key: "workbench.memory.error.check-result" });
+      // The account of a matter still holds, and no other tells one of its messages by now.
+      if (record.matter && !original && (!matterStands(record) || !ports.promotions.sourceAllowed(caller.actor_id, record.source_refs ?? []) || toldElsewhere(ports.ledger.candidates(caller.actor_id), ports.ledger, record.source_refs ?? [], target?.entry.memory_id)))
+        throw memoryErrors.conflict("Another account tells the same message by now", { key: "workbench.memory.error.suggestion-changed" });
       if (target) ports.bindEditTargets?.([target.entry.memory_id]);
       const decision = ports.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", asks: true,
         candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });

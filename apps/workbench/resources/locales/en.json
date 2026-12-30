@@ -1848,6 +1848,7 @@
     "workbench.memory-page.erase-which": "Select text to erase",
     "workbench.memory-page.erased": "Erased from this memory and its history",
     "workbench.memory-page.exceptions": "Memories with an expiration date",
+    "workbench.memory-page.erased-account-too": "A lesson made at night mentioned it too and was forgotten with it",
     "workbench.memory-page.find": "Find a memory",
     "workbench.memory-page.find-done": "Done",
     "workbench.memory-page.find-hint": "Type to search memories and your original words.",

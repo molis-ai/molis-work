@@ -16,7 +16,7 @@ import type { OperationMark } from "./operations.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords } from "./facts.js";
 import { automaticMemoryHold, CANDIDATE_TTL_MS, isMatter, newMemoryClassification, quotesOf } from "./policy.js";
-import { matterMaterial, matterMessages, matterSlots, withinOneRequest, worthAccounting, type MatterMaterial, type MatterRound } from "./matters.js";
+import { lookedId, matterMaterial, matterMessages, matterSlots, withinOneRequest, worthAccounting, type MatterMaterial, type MatterRound } from "./matters.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import { bindableSpaces, pluginReadsKind, sameSpaces, spaceOf, type MemoryReaderAccess } from "./spaces.js";
 import { DO_NOT_REMEMBER } from "./spoken.js";
@@ -43,7 +43,7 @@ function shownTo(existing: readonly LocatedMemory[]): LocatedMemory[] {
 }
 
 /** Product destinations and canonical context are frozen together before the one SDK extraction. */
-export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot, at: string): FormationSlot[] {
+export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot, at: string, accounts = false): FormationSlot[] {
   const slots: FormationSlot[] = [], place = snapshot.place;
   if (!place) return slots;
   for (const kind of place.kinds) for (let index = 0; index < 3; index += 1) {
@@ -52,9 +52,10 @@ export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot
   }
   let room = MOST_DESTINATIONS - slots.length - snapshot.existing.length;
   for (const located of snapshot.existing) {
-    // Unclassified memories remain readable, but are not silently assigned a new class by an automatic correction.
+    // Unclassified memories remain readable, but are not silently assigned a new class by an automatic correction. The account of a matter is
+    // written anew from the person's messages, at night (`matterSlots`), and by nothing one round says.
     const { meta } = located.entry;
-    if (!meta.classification) continue;
+    if (!meta.classification || !accounts && isMatter(meta)) continue;
     // Each may be corrected as the kind it is; into another kind, the latest ones, as far as there is room.
     const others = place.kinds.filter(kind => kind !== meta.kind), turns = others.length <= room;
     if (turns) room -= others.length;
@@ -155,7 +156,7 @@ export interface MemoryLearningResult { learned: MemoryLearned[]; formation: Age
 interface LearningPorts {
   backend: MemoryBackendPort;
   ledger: MemoryLedgerPort;
-  scopes: { located(caller: MemoryCaller): Promise<LocatedMemory[]> };
+  scopes: { located(caller: MemoryCaller, also?: { deciding?: boolean }): Promise<LocatedMemory[]> };
   cards: MemoryCardsApi;
   preferences: MemoryPreferencesApi;
   conversations: MemoryConversationsApi;
@@ -185,6 +186,10 @@ const quotedEvidence = ({ meta, sources = [] }: MemoryBackendCandidate): MemoryE
   const source = one.kind === "source-quote" && one.text ? sources[Number(one.ref?.slice("source:".length))] : undefined;
   return source ? [{ kind: "said" as const, text: one.text!, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() }] : [];
 });
+
+/** A memory keeps six pieces of evidence, the work among them: of an account with more quotes, how it began and how it ended. */
+const mostTelling = (quotes: readonly MemoryEvidenceInput[], matter: MemoryCandidateRecord["matter"]): readonly MemoryEvidenceInput[] =>
+  !matter || quotes.length <= 5 ? quotes : [...quotes.slice(0, 2), ...quotes.slice(-3)];
 
 /** Product admission and promotion surround the SDK's sole automatic formation owner. */
 export function createMemoryLearning(ports: LearningPorts) {
@@ -233,7 +238,8 @@ export function createMemoryLearning(ports: LearningPorts) {
 
   /** What was said in 无痕, or made a memory the person forgot, is not shown to the model again. */
   const mayDrawOn = (caller: MemoryCaller) => (source: AgentMemorySourceSnapshot): boolean =>
-    ports.conversations.keeps({ ...caller, said_at: new Date(source.occurred_at_ms).toISOString() }) && ports.sourceAllowed(caller.actor_id, [source]);
+    ports.conversations.keeps({ ...caller, said_at: new Date(source.occurred_at_ms).toISOString() }) && ports.sourceAllowed(caller.actor_id, [source])
+      && !(caller.session_id && ports.conversations.clearedAt(caller.actor_id, caller.session_id) >= source.occurred_at_ms);
   const earlierWords = (caller: MemoryCaller, earlier: readonly AgentMemorySourceSnapshot[]) => personOriginals(caller.actor_id, earlier).filter(source => mayDrawOn(caller)(source) && !DO_NOT_REMEMBER.test(source.text));
 
   const skipped = async (caller: MemoryCaller): Promise<MemoryLearningResult> => ({ learned: [], formation: await ports.backend.withCaller(caller).candidates.form({
@@ -328,7 +334,7 @@ export function createMemoryLearning(ports: LearningPorts) {
         }
         const result = await ports.offer(formed, {
           text: entry.text, kind: record.kind, applies: record.applies, basis: record.basis, why: record.why,
-          evidence: [...quotedEvidence(entry), ...(formed.work ? [{ kind: "work" as const, ...saidInWork(formed), at: record.created_at }] : [])], from: "extraction", supersedes: record.supersedes, candidate_id: entry.candidate_id, candidate_version: record.version });
+          evidence: [...mostTelling(quotedEvidence(entry), record.matter), ...(formed.work ? [{ kind: "work" as const, ...saidInWork(formed), at: record.created_at }] : [])], from: "extraction", supersedes: record.supersedes, candidate_id: entry.candidate_id, candidate_version: record.version });
         learned.push({ text: entry.text, outcome: result.outcome, reason: result.reason, candidate_id: entry.candidate_id, memory_id: result.memory?.memory_id ?? null });
       }
     } catch (error) {
@@ -362,17 +368,19 @@ export function createMemoryLearning(ports: LearningPorts) {
     account: async (caller: MemoryCaller, rounds: readonly MatterRound[]): Promise<MemoryLearningResult> => {
       caller = ports.operations.caller({ ...caller, source_use: "learning" });
       const messages = matterMessages(caller, rounds, mayDrawOn(caller));
-      const id = `matter:${caller.session_id}`, looked = readTask(ports.ledger, "tidy", caller.actor_id, id)?.fingerprint, last = messages.at(-1);
+      const id = lookedId(spaceOf(caller), caller.session_id ?? ""), looked = readTask(ports.ledger, "tidy", caller.actor_id, id)?.fingerprint, last = messages.at(-1);
       if (!last || !caller.session_id) return skipped(caller);
       caller = { ...caller, said_at: new Date(messages[0]!.occurred_at_ms).toISOString() };
       if (!worthLearning(caller, messages.map(one => one.text))) return skipped(caller);
-      const located = [...await refusedAsNothing(ports.scopes.located(caller))].filter(row => !ports.isForgotten("memory", row.entry.memory_id));
-      const material = withinOneRequest(matterMaterial(caller, messages, located, ports.ledger.sources), PORTION_CHARS);
+      // With those the person put away: what they rest on is not told again.
+      const located = [...await refusedAsNothing(ports.scopes.located(caller, { deciding: true }))].filter(row => !ports.isForgotten("memory", row.entry.memory_id));
+      const material = withinOneRequest(matterMaterial(caller, messages, located, ports.ledger), PORTION_CHARS);
       if (!worthAccounting(material, looked)) return skipped(caller);
       const own = [...material.fresh, ...material.accounts.flatMap(one => one.messages)].sort((a, b) => a.occurred_at_ms - b.occurred_at_ms).map(({ run_id: _run, ...source }) => source);
       await ports.bindFormationSources?.(own.map(({ event_id, version }) => ({ event_id, version })));
       const result = await learnPortion(caller, { own, earlier: [] }, "form", { oneOf: false, overtaken: false, matters: material });
-      if (result.formation.outcome === "completed" && !result.recording_error) saveTask(ports.ledger, "tidy", caller.actor_id, id, { fingerprint: String(last.occurred_at_ms) }, new Date(nowMs()).toISOString());
+      // Answered, it is not asked again about the same words, whatever became of the answer.
+      if (result.formation.extraction.calls && !result.recording_error) saveTask(ports.ledger, "tidy", caller.actor_id, id, { fingerprint: String(last.occurred_at_ms) }, new Date(nowMs()).toISOString());
       return result;
     },
   };

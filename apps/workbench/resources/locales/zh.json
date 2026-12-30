@@ -1746,6 +1746,7 @@
     "workbench.memory-page.erase-which": "选择要擦除的内容",
     "workbench.memory-page.erased": "已从当前及历史版本中永久擦除",
     "workbench.memory-page.exceptions": "有期限的记忆",
+    "workbench.memory-page.erased-account-too": "擦掉的内容，夜里合成的一条经验也提到，一起忘掉了",
     "workbench.memory-page.find": "查找记忆",
     "workbench.memory-page.find-done": "完成",
     "workbench.memory-page.find-hint": "输入即可搜索记忆和你的原话。",

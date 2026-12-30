@@ -42,7 +42,7 @@ export function createMemoryForgetSoon(ports: {
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
       // The account of a matter that tells the same message goes with it, and comes back with it.
       const entries = ids.some(id => ports.ledger.sources(caller.actor_id, id).length) ? (await ports.scopes.located(caller)).map(one => one.entry) : [];
-      ids.push(...accountsOf(ids, entries, id => ports.ledger.sources(caller.actor_id, id)).accounts);
+      ids.push(...accountsOf(ports.ledger, caller.actor_id, ids, entries).accounts);
       caller.signal?.throwIfAborted(); ports.assertCurrent?.();
       const at = ports.now(), until = new Date(at.getTime() + TAKE_BACK_MS).toISOString();
       saveTask(ports.ledger, "forget-soon", caller.actor_id, forget_id, { memory_ids: ids, until }, at.toISOString());

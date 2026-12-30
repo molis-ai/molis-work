@@ -14,7 +14,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { personOriginals } from "./formation.js";
-import { accountsOf, matterStands, noteEditedAccounts } from "./matters.js";
+import { accountsOf, matterStands, noteEditedAccounts, toldElsewhere } from "./matters.js";
 import { automaticMemoryHold, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { sameSpaces, spaceOf, usedIn } from "./spaces.js";
@@ -89,7 +89,7 @@ export function createMemoryPromotion(ports: {
       || ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === target)))) return "hold";
     // The account of a matter rests on more than one round, and each of its messages on no other account that is still kept.
     if (isMatter(entry.meta) && (!note || !matterStands(note) || !isDeepStrictEqual(note.source_refs!.map(one => one.event_id), request.sources.map(one => one.event_id))
-      || notes.some(one => one.matter && one.memory_id && one.memory_id !== target && !ports.ledger.removed(one.memory_id) && one.source_refs?.some(ref => request.sources.some(source => source.event_id === ref.event_id))))) return "hold";
+      || toldElsewhere(notes, ports.ledger, request.sources, target))) return "hold";
     const text = request.desired.change.text ?? entry.text;
     if (text !== entry.text || !isDeepStrictEqual(meta.classification?.scenes, entry.meta.classification?.scenes)
       || meta.namespace !== entry.meta.namespace || !isDeepStrictEqual({ ...meta.applies_when, spaces: undefined }, { ...entry.meta.applies_when, spaces: undefined })) return "hold";
@@ -214,9 +214,10 @@ export function createMemoryForgetting(ports: {
   };
   /** What goes with these memories and the selection does not name yet: the duplicates merged into them, and the account of a matter that tells the same message. */
   const alongWith = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
-    const ids = memories.map(one => one.memory_id), twins = mergedInto(ports.ledger, caller.actor_id, ids), said = (id: string) => ports.ledger.sources(caller.actor_id, id);
-    if (!twins.size && !ids.some(id => said(id).length)) return [];
-    const entries = await current(), accounts = new Set(accountsOf(ids, entries, said).accounts);
+    const ids = memories.map(one => one.memory_id), twins = mergedInto(ports.ledger, caller.actor_id, ids);
+    if (!twins.size && !ids.some(id => ports.ledger.sources(caller.actor_id, id).length)) return [];
+    // An erase names what it deletes; the account beside it was put away before (`MemoryService.change`).
+    const entries = await current(), accounts = new Set(caller.erase_target ? [] : accountsOf(ports.ledger, caller.actor_id, ids, entries).accounts);
     return entries.filter(entry => (isMergedAway(entry) && twins.has(entry.memory_id) || accounts.has(entry.memory_id)) && !ids.includes(entry.memory_id));
   };
   const prepareSelection = async (caller: MemoryCaller, memories: Selection,
@@ -268,7 +269,7 @@ export function createMemoryForgetting(ports: {
         mutation: { kind: "remove" }, ...optSignal(caller.signal) });
       const currentCandidates = await backend.candidates.list(), current = await backend.list();
       there?.(current, currentCandidates);
-      edited = accountsOf(memories.map(one => one.memory_id), current, id => ports.ledger.sources(caller.actor_id, id)).edited;
+      edited = accountsOf(ports.ledger, caller.actor_id, memories.map(one => one.memory_id), current).edited;
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       // Upkeep finished merging one in, or an account was kept, since the selection was made: accepted as it is, the decision would leave a duplicate hidden for good,
@@ -296,9 +297,10 @@ export function createMemoryForgetting(ports: {
     if (!fixed.memories.length && !candidates.length && !source_event_ids.length) return;
     let decision: MemoryForgettingDecision;
     try {
+      // Before it, so that a stop in between loses nothing: it is seen to only once the messages are forgotten.
+      noteEditedAccounts(ports.ledger, caller.actor_id, edited, new Date().toISOString());
       decision = ports.ledger.forgetting.accept({ operation_id: caller.operation_id!, actor_id: caller.actor_id,
         selection_mode: fixed.selection_mode, memories: fixed.memories, candidates, source_event_ids });
-      noteEditedAccounts(ports.ledger, caller.actor_id, edited, new Date().toISOString());
     } catch (error) {
       if (isErrorCode(error, "memory.conflict"))
         throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" }, { operation_id: caller.operation_id, forgetting: "conflict" });

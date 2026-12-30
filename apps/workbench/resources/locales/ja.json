@@ -1751,6 +1751,7 @@
     "workbench.memory-page.erase-which": "消去する内容を選択",
     "workbench.memory-page.erased": "現在および過去の版から完全に消去しました",
     "workbench.memory-page.exceptions": "期限付きのメモリ",
+    "workbench.memory-page.erased-account-too": "夜間にまとめた経験にも含まれていたため、あわせて忘れました",
     "workbench.memory-page.find": "メモリを検索",
     "workbench.memory-page.find-done": "完了",
     "workbench.memory-page.find-hint": "入力するとメモリと元の発言を検索します。",

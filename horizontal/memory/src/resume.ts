@@ -115,7 +115,7 @@ export function createMemoryResume(ports: {
       });
     }
     // What the person changed of an account stays theirs, without the message they forgot.
-    await attempt(async () => { await careForEditedAccounts(ledger, actor, (memory_id, messages) => ports.eraseMessages(person(randomUUID(), null), memory_id, messages)); return null; });
+    result.failures.push(...await careForEditedAccounts(ledger, actor, (memory_id, messages) => { caller.signal?.throwIfAborted(); return ports.eraseMessages(person(randomUUID(), null), memory_id, messages); }));
     // An edit Prologue took just before the stop has no line in the log yet.
     if (ledger.tasks("operation", actor).some(row => Object.values((row.body as OperationRow).steps).some(step => step.phase === "pending" && step.memory_id)))
       await attempt(async () => { await ports.recordMissed(person(randomUUID(), null)); return null; });

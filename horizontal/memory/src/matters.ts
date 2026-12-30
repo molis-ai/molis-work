@@ -4,7 +4,7 @@ import type { MemoryCandidateRecord, MemoryLedgerPort } from "@molis-ai/molis-wo
 import { formationSlots, personOriginals, saidOn, type FormationSlot, type FormationSnapshot, type LocatedMemory } from "./formation.js";
 import { isMatter, MEMORY_LAYER } from "./policy.js";
 import { readMemoryInputSource } from "./sources.js";
-import { DO_NOT_REMEMBER } from "./spoken.js";
+import { DO_NOT_REMEMBER, quotedFrom } from "./spoken.js";
 import { readTask, saveTask } from "./tasks.js";
 import type { MemoryBackendEntry, MemoryCaller } from "./support.js";
 
@@ -15,13 +15,9 @@ import type { MemoryBackendEntry, MemoryCaller } from "./support.js";
  * one round and that a message stands behind one account only is checked here and once more before it is kept.
  */
 
-export interface MatterRound { run_id: string; sources: readonly AgentMemorySourceSnapshot[] }
+/** `unfinished`: stopped, failed or still going. Nothing of it is told, but a wish not to be remembered said there holds. */
+export interface MatterRound { run_id: string; sources: readonly AgentMemorySourceSnapshot[]; unfinished?: true }
 export type MatterMessage = AgentMemorySourceSnapshot & { run_id: string };
-/** Whether each of these messages is still there as it was read, whatever was said since. */
-export function stillSaid(rounds: readonly MatterRound[], now: readonly MatterRound[] | undefined): boolean {
-  const there = new Map(now?.flatMap(round => round.sources.map(source => [source.event_id, JSON.stringify(source)] as const)));
-  return rounds.every(round => round.sources.every(source => there.get(source.event_id) === JSON.stringify(source)));
-}
 /** An account kept already, with the messages it alone rests on. */
 export interface MatterAccount { memory: LocatedMemory; messages: readonly MatterMessage[] }
 export interface MatterMaterial { fresh: readonly MatterMessage[]; accounts: readonly MatterAccount[] }
@@ -31,60 +27,87 @@ export interface MatterMaterial { fresh: readonly MatterMessage[]; accounts: rea
  * something they asked not to remember goes all they had said until then.
  */
 export function matterMessages(caller: MemoryCaller, rounds: readonly MatterRound[], allowed: (one: MatterMessage) => boolean): MatterMessage[] {
-  const said = rounds.flatMap(({ run_id, sources }) => personOriginals(caller.actor_id, sources).map(source => ({ ...source, run_id })))
-    .sort((a, b) => a.occurred_at_ms - b.occurred_at_ms);
-  const taken = said.reduce((last, one, index) => DO_NOT_REMEMBER.test(one.text) ? index : last, -1);
-  return said.slice(taken + 1).filter(allowed);
+  const said = rounds.flatMap(({ run_id, sources, unfinished }) => personOriginals(caller.actor_id, sources).map(source => ({ one: { ...source, run_id }, unfinished })))
+    .sort((a, b) => a.one.occurred_at_ms - b.one.occurred_at_ms);
+  const taken = said.reduce((last, { one }, index) => DO_NOT_REMEMBER.test(one.text) ? index : last, -1);
+  return said.slice(taken + 1).flatMap(({ one, unfinished }) => unfinished || !allowed(one) ? [] : [one]);
 }
 
-/** The accounts kept of this conversation, and the messages in none of them yet. */
-export function matterMaterial(caller: MemoryCaller, messages: readonly MatterMessage[], located: readonly LocatedMemory[], sourcesOf: MemoryLedgerPort["sources"]): MatterMaterial {
-  const taken = new Set<string>(), accounts: MatterAccount[] = [];
+const UNDONE = "matter-undone";
+/** The person took back what a night made of this memory: it is left as they have it, and its messages make no other account. */
+export const noteAccountUndone = (ledger: Pick<MemoryLedgerPort, "savePrefsNote">, actorId: string, memoryId: string): void => ledger.savePrefsNote(actorId, UNDONE, memoryId, { undone: true });
+
+/**
+ * The accounts kept of this conversation, and the messages in none of them yet. `located`: switched off ones too. A message stands behind one account
+ * only, one that waits for the person or that they turned down among them, and none is told that a memory rests on which they put away.
+ */
+export function matterMaterial(caller: MemoryCaller, messages: readonly MatterMessage[], located: readonly LocatedMemory[], ledger: Pick<MemoryLedgerPort, "sources" | "candidates" | "prefsNotes">): MatterMaterial {
+  const undone = new Set(ledger.prefsNotes(caller.actor_id, UNDONE).map(one => one.name)), accounts: MatterAccount[] = [];
+  const taken = new Set(ledger.candidates(caller.actor_id).flatMap(note => note.matter && (note.state === "pending" || note.state === "discarded") ? note.source_refs?.map(one => one.event_id) ?? [] : []));
   for (const memory of located) {
-    if (!isMatter(memory.entry.meta)) continue;
-    const ids = sourcesOf(caller.actor_id, memory.entry.memory_id).map(one => one.event_id);
+    const { entry, meta } = memory, off = meta.state !== "active" && meta.state_reason !== "expired";
+    if (!isMatter(entry.meta) && !off && !undone.has(entry.memory_id)) continue;
+    const ids = ledger.sources(caller.actor_id, entry.memory_id).map(one => one.event_id);
     if (!ids.some(id => readMemoryInputSource({ event_id: id, version: "1" })?.session_id === caller.session_id)) continue;
     for (const id of ids) taken.add(id);
     const own = messages.filter(one => ids.includes(one.event_id));
     // One whose messages cannot all be read again is left as it is: it is written anew from them, never from its own words.
-    if (own.length === ids.length) accounts.push({ memory, messages: own });
+    if (isMatter(entry.meta) && meta.state === "active" && !undone.has(entry.memory_id) && own.length === ids.length) accounts.push({ memory, messages: own });
   }
   return { fresh: messages.filter(one => !taken.has(one.event_id)), accounts };
 }
 
+/** Whether another account, still kept, already tells one of these messages. */
+export const toldElsewhere = (notes: readonly MemoryCandidateRecord[], ledger: Pick<MemoryLedgerPort, "removed">, refs: readonly { event_id: string }[], itself: string | undefined): boolean =>
+  notes.some(one => one.matter && one.memory_id && one.memory_id !== itself && !ledger.removed(one.memory_id) && one.source_refs?.some(ref => refs.some(source => source.event_id === ref.event_id)));
+
+/** The person put words of their own in it: written by them, or an account they accepted and changed since. */
+const changedByPerson = (ledger: Pick<MemoryLedgerPort, "revisions">, { memory_id, meta }: Pick<MemoryBackendEntry, "memory_id" | "meta">): boolean =>
+  meta.source !== "auto" && (meta.source !== "accepted" || ledger.revisions(memory_id).some(one => one.by === "person" && one.change === "edited"));
+
+interface EditedAccount { memory_id: string; event_ids: string[]; spaces: readonly string[] }
 /**
  * The accounts that tell what one of these memories came from, by their entries. Forgotten, it takes them along, since they say it too (`accounts`). One
  * the person wrote or changed stays as they have it, and only loses those messages (`edited`, see `careForEditedAccounts`).
  */
-export function accountsOf(memoryIds: readonly string[], entries: readonly Pick<MemoryBackendEntry, "memory_id" | "meta">[], sourcesOf: (memoryId: string) => readonly { event_id: string }[]): { accounts: string[]; edited: { memory_id: string; event_ids: string[] }[] } {
+export function accountsOf(ledger: Pick<MemoryLedgerPort, "sources" | "revisions">, actorId: string, memoryIds: readonly string[], entries: readonly Pick<MemoryBackendEntry, "memory_id" | "meta">[]): { accounts: string[]; edited: EditedAccount[] } {
+  const sourcesOf = (id: string) => ledger.sources(actorId, id);
   // No two accounts tell the same message, but for one and the copy that is taking its place.
   const itself = new Set(entries.flatMap(one => isMatter(one.meta) ? [one.memory_id] : []));
-  const said = new Set(memoryIds.flatMap(id => itself.has(id) ? [] : sourcesOf(id)).map(one => one.event_id)), found = { accounts: [] as string[], edited: [] as { memory_id: string; event_ids: string[] }[] };
+  const said = new Set(memoryIds.flatMap(id => itself.has(id) ? [] : sourcesOf(id)).map(one => one.event_id)), found = { accounts: [] as string[], edited: [] as EditedAccount[] };
   if (said.size) for (const { memory_id, meta } of entries) {
     if (!isMatter(meta) || memoryIds.includes(memory_id)) continue;
     const event_ids = sourcesOf(memory_id).flatMap(one => said.has(one.event_id) ? [one.event_id] : []);
     if (!event_ids.length) continue;
-    if (meta.source === "auto") found.accounts.push(memory_id); else found.edited.push({ memory_id, event_ids });
+    if (changedByPerson(ledger, { memory_id, meta })) found.edited.push({ memory_id, event_ids, spaces: meta.applies_when?.spaces ?? [] }); else found.accounts.push(memory_id);
   }
   return found;
 }
 
-const CARE = "matter-care:";
-/** Told by the decision to forget itself: these messages leave this account's evidence and earlier versions. */
-export function noteEditedAccounts(ledger: MemoryLedgerPort, actorId: string, edited: readonly { memory_id: string; event_ids: readonly string[] }[], at: string): void {
-  for (const { memory_id, event_ids } of edited) {
-    const id = `${CARE}${memory_id}`, before = readTask(ledger, "tidy", actorId, id);
-    saveTask(ledger, "tidy", actorId, id, { fingerprint: JSON.stringify([...new Set([...before ? JSON.parse(before.fingerprint) as string[] : [], ...event_ids])]) }, at);
+/** Its rows are beside what tidying last saw and go with the space they name: the ids say where, as those do. */
+const careId = (one: Pick<EditedAccount, "memory_id" | "spaces">) => JSON.stringify({ spaces: [...one.spaces], edited_account: one.memory_id });
+/** What was last looked at in one conversation. */
+export const lookedId = (space: string, sessionId: string): string => JSON.stringify({ spaces: [space], conversation: sessionId });
+/** Told as a memory is being forgotten: these messages leave this account's evidence and earlier versions. */
+export function noteEditedAccounts(ledger: MemoryLedgerPort, actorId: string, edited: readonly EditedAccount[], at: string): void {
+  for (const one of edited) {
+    const id = careId(one), before = readTask(ledger, "tidy", actorId, id);
+    saveTask(ledger, "tidy", actorId, id, { fingerprint: JSON.stringify([...new Set([...before ? JSON.parse(before.fingerprint) as string[] : [], ...one.event_ids])]) }, at);
   }
 }
-/** The accounts still to be cared for. `erase` writes the copy without what those messages said and removes the original with its versions. */
-export async function careForEditedAccounts(ledger: MemoryLedgerPort, actorId: string, erase: (memoryId: string, without: ReadonlySet<string>) => Promise<unknown>): Promise<void> {
+/** The accounts still to be cared for, each on its own. `erase` writes the copy without what those messages said and removes the original with its versions. */
+export async function careForEditedAccounts(ledger: MemoryLedgerPort, actorId: string, erase: (memoryId: string, without: ReadonlySet<string>) => Promise<unknown>): Promise<unknown[]> {
+  const failures: unknown[] = [], forgotten = new Set(ledger.forgetting.read().decisions.flatMap(one => one.actor_id === actorId ? one.source_event_ids : []));
   for (const { id, body } of ledger.tasks("tidy", actorId)) {
-    if (!id.startsWith(CARE)) continue;
-    const memory_id = id.slice(CARE.length);
-    if (!ledger.removed(memory_id)) await erase(memory_id, new Set(JSON.parse((body as { fingerprint: string }).fingerprint) as string[]));
-    ledger.dropTask("tidy", actorId, id);
+    const { edited_account: memory_id } = JSON.parse(id) as { edited_account?: string };
+    if (!memory_id) continue;
+    try {
+      const messages = (JSON.parse((body as { fingerprint: string }).fingerprint) as string[]).filter(one => forgotten.has(one));
+      if (!ledger.removed(memory_id)) { if (!messages.length) continue; await erase(memory_id, new Set(messages)); }
+      ledger.dropTask("tidy", actorId, id);
+    } catch (error) { failures.push(error); }
   }
+  return failures;
 }
 
 /** As much as one request takes, the latest first: whole messages, and an account with all of its own or not at all. */
@@ -106,7 +129,7 @@ export function matterSlots(caller: MemoryCaller, snapshot: FormationSnapshot, {
   const place = snapshot.place;
   if (!place?.kinds.includes("experience")) return [];
   const existing = [...accounts.map(one => one.memory), ...noted];
-  return formationSlots(caller, { place: { ...place, kinds: ["experience"] }, existing }, at).map(slot => !slot.meta.classification ? slot : { ...slot,
+  return formationSlots(caller, { place: { ...place, kinds: ["experience"] }, existing }, at, true).map(slot => !slot.meta.classification ? slot : { ...slot,
     meta: { ...slot.meta, classification: { ...slot.meta.classification, extra: { ...slot.meta.classification.extra, [MEMORY_LAYER.id]: [MEMORY_LAYER.values[0]!.id] } } } });
 }
 
@@ -173,7 +196,7 @@ export function projectMatterAccounts(input: MatterRequest, told: readonly Matte
     for (const { text, quotes } of account.paragraphs) {
       const rests = quotes.flatMap(({ message_id, quote }) => {
         const found = source.get(message_id);
-        if (!found) return [];
+        if (!found || !quotedFrom(quote, [found.text])) return [];
         const at = evidence.findIndex(one => one.source.event_id === found.event_id && one.quote === quote);
         return [at < 0 ? evidence.push({ source: { event_id: found.event_id, version: found.version }, quote }) - 1 : at];
       });

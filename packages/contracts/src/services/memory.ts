@@ -437,6 +437,8 @@ export interface MemoryChangeActionInput extends Omit<MemoryChangeRequest, "acti
 export interface MemoryChangeResult {
   memory: MemoryItem | null;
   change: MemoryChange;
+  /** Of an erase by the person: the account of the matter that told it too, which they may take back for a minute. */
+  also_forgotten?: MemoryForgetting;
 }
 
 /** A forgetting the person can still take back until `until`. It is decided already: closing the app then leaves them forgotten. */

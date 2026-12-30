@@ -16,7 +16,7 @@ import { createMemoryConversations, type MemoryConversationsApi, type MemoryConv
 import { isExpired, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork, memoryNamesSince } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
-import type { MatterRound } from "./matters.js";
+import { accountsOf, type MatterRound } from "./matters.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
@@ -25,7 +25,7 @@ import { createMemoryScopeCommands, type MemoryHabitsRequest, type MemoryRunReci
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
 import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
 import { bindableSpaces, readableBy, usedIn, spaceOf } from "./spaces.js";
-import { formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
+import { refusedAsNothing, formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
 import { createMemoryWrites } from "./writes.js";
 
@@ -138,7 +138,7 @@ export class MemoryService {
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
     this.sessionClear = createMemorySessionClear({
-      ...ports, scopes: this.scopeCommands, forgetting: this.forgetting, newId, now, recordRemoval: recordRemoved,
+      ...ports, scopes: this.scopeCommands, forgetting: this.forgetting, newId, now, recordRemoval: recordRemoved, conversations: this.conversations,
     });
     this.batch = createMemoryBatch({
       ...ports, operations: this.operations, scopes: this.scopeCommands, forgetting: this.forgetting, newId, now,
@@ -315,8 +315,23 @@ export class MemoryService {
     if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase")
       // Only words can be from before 无痕 was turned off.
       this.assertKept(request.text === undefined ? { ...caller, said_at: (this.ports.now?.() ?? new Date()).toISOString() } : caller);
-    const result = await this.writes.change(caller, request, undoing);
-    return result.memory ? { ...result, memory: this.scopeCommands.shown(caller, result.memory) } : result;
+    const beside = request.action === "erase" ? await this.besideErased(caller, request.memory_id) : undefined;
+    const result = await this.writes.change(caller, request, undoing).catch(async error => { await beside?.back(); throw error; });
+    return { ...result, ...(result.memory ? { memory: this.scopeCommands.shown(caller, result.memory) } : {}), ...(beside?.forgotten ? { also_forgotten: beside.forgotten } : {}) };
+  }
+  /**
+   * What is erased from a memory is told by the account of its matter too. The person's own erase forgets that, for a minute to take it back; an
+   * Assistant's erase names one memory only, so the account is switched off, and its line in the log puts it back.
+   */
+  private async besideErased(caller: MemoryCaller, memoryId: string): Promise<{ forgotten?: MemoryForgetting; back(): Promise<unknown> } | undefined> {
+    const { ledger } = this.ports;
+    if (!ledger.sources(caller.actor_id, memoryId).length) return undefined;
+    const entries = (await refusedAsNothing(this.scopeCommands.located(caller, { deciding: true }))).filter(one => one.meta.state === "active").map(one => one.entry), { accounts } = accountsOf(ledger, caller.actor_id, [memoryId], entries);
+    if (!accounts.length) return undefined;
+    const of = (step: string): MemoryCaller => ({ ...caller, operation_id: `${caller.operation_id ?? this.ports.newId?.() ?? randomUUID()}:${step}` });
+    if (caller.person) { const forgotten = await this.soon.forget(of("beside"), accounts); return { forgotten, back: async () => this.soon.takeBack(caller, forgotten.forget_id) }; }
+    for (const memory_id of accounts) await this.writes.change(of(`beside:${memory_id}`), { action: "disable", memory_id });
+    return { back: async () => { for (const memory_id of accounts) await this.writes.change(of(`back:${memory_id}`), { action: "enable", memory_id }); } };
   }
 
   forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> { return this.soon.forget(caller, memoryIds); }

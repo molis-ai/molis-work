@@ -9,7 +9,7 @@ import {
   type MemoryLearningRequest as PluginMemoryLearningRequest, type MemoryLearningTaskRequest,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { currentPluginAction, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts, memoryInputSnapshots, readMemoryInputSource, saidAt, type AssistantMemorySourceWork, type AssistantMemorySourcePort, type MatterRound, type MemoryLearningRequest, stillSaid, tonight } from "@molis-ai/molis-work-service-memory";
+import { memoryErrors, type MemoryBackendPort, type MemoryCaller, type MemoryLearned, type MemoryService, type MemoryServicePorts, memoryInputSnapshots, readMemoryInputSource, saidAt, type AssistantMemorySourceWork, type AssistantMemorySourcePort, type MatterRound, type MemoryLearningRequest, tonight, typedIn } from "@molis-ai/molis-work-service-memory";
 import { verifiedCaller } from "../plugin-callers.js";
 import type { PluginPlatform } from "../plugin-platform.js";
 import type { HostActionDirectory, HostPluginReach, HostProjects } from "../project-host-ports.js";
@@ -77,7 +77,7 @@ export async function learnFromQueuedWork(task: Pick<AgentScheduledTask, "key" |
   } finally { binding.dispose(); }
 }
 
-/** All the person said in one conversation, read again from its owner. `current`: each of these messages can still be read as it was, whatever was said since. */
+/** All the person said in one conversation, read again from its owner. `current`: the conversation is still there and its owner's; each message a memory rests on is read once more by the runtime before it is written. */
 interface ConversationRead { caller: MemoryCaller; rounds: MatterRound[]; current(): Promise<boolean> }
 
 /**
@@ -104,7 +104,8 @@ async function accountForConversation(task_key: string, { caller: reader, rounds
     if (!input.service.worthLearning(caller, said)) return NOTHING_TO_ACCOUNT;
     await beforeEffect();
     const { learned, formation, recording_error } = await controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, input.backend, { assert_current, beforeEffect }).accountForMatters(caller, rounds);
-    if (recording_error || !["completed", "skipped"].includes(formation.outcome)) throw memoryErrors.conflict("Memory formation was not fully recorded", { key: "workbench.memory.error.learning-incomplete" }, { formation, recording_error });
+    // Answered, the model is not asked again tonight: one account of several that was refused costs only itself.
+    if (recording_error || !formation.extraction.calls && formation.outcome !== "skipped") throw memoryErrors.conflict("Memory formation was not fully recorded", { key: "workbench.memory.error.learning-incomplete" }, { formation, recording_error });
     return { ran: formation.extraction.calls > 0, reason: formation.extraction.calls ? "The conversation was looked at for what took several rounds." : "Nothing new to look at in this conversation.", learned, formation };
   } finally { binding.dispose(); }
 }
@@ -290,18 +291,21 @@ async function pluginLearningOriginals(adapter: AgentRuntimeAdapter, payload: Pi
 }
 async function pluginConversation(adapter: AgentRuntimeAdapter, { owner, session_id }: Pick<PluginConversationPayload, "owner" | "session_id">): Promise<ConversationRead | null> {
   const runtime_id = adapter.descriptor.runtime_id;
+  const there = async () => isPluginConversation(await adapter.readSessionStatus?.({ runtime_id, session_id }), owner)
+    && await adapter.sessionLifecycle?.read({ runtime_id, session_id }).then(one => one.view.state === "active", () => false) === true;
   const read = async () => {
-    if (!isPluginConversation(await adapter.readSessionStatus?.({ runtime_id, session_id }), owner)) return undefined;
+    if (!await there()) return undefined;
     const rounds: MatterRound[] = [];
     let caller: MemoryCaller | undefined;
     for (const ref of (await adapter.readSession({ runtime_id, session_id })).runs) {
-      const round = pluginRound(owner, session_id, await adapter.read(ref));
+      const run = await adapter.read(ref), round = pluginRound(owner, session_id, run), said = run.phase === "completed" ? [] : typedIn(owner.actor_id, [run]);
       if (round) { rounds.push({ run_id: ref.run_id, sources: round.sources }); caller = round.caller; }
+      else if (said.length) rounds.push({ run_id: ref.run_id, sources: said, unfinished: true });
     }
     return caller && { caller, rounds };
   };
   const first = await read();
-  return first ? { ...first, current: async () => stillSaid(first.rounds, (await read())?.rounds) } : null;
+  return first ? { ...first, current: there } : null;
 }
 
 function pluginLearningAuthority(input: PluginLearningPorts, context: ActionExecutionContext, owner: PluginLearningOwner) {

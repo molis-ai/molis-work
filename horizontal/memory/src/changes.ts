@@ -11,6 +11,7 @@ import { readChangeContent } from "./change-content.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import { changeView, isMergedAway, memoryActor, mergedInto, toEntryMeta } from "./facts.js";
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
+import { noteAccountUndone } from "./matters.js";
 import { createMemoryEdits, createMemoryErase } from "./mutations.js";
 import { editUndo, type MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
 import { assertManagedMemorySession } from "./policy.js";
@@ -242,6 +243,7 @@ async function undoMemoryChange(
   const finish = (removing = false): MemoryChangeRecord => {
     const current = ports.ledger.change(changeId) ?? record;
     const undone: MemoryChangeRecord = { ...(removing ? withoutContent(current) : current), state: "undone", undone_by: memoryActor(holder), undoable: false };
+    if (record.account && record.memory_id) noteAccountUndone(ports.ledger, record.actor_id, record.memory_id);
     ports.ledger.saveChange(undone);
     return undone;
   };

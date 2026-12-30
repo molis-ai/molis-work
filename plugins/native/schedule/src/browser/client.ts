@@ -210,7 +210,7 @@ export function scheduleClient(host: ScheduleHost): void {
   function draw(box: HTMLElement, html: string): boolean {
     if (drawn.get(box) === html) return false;
     const active = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null, inside = active && panel !== box && panel.contains(active);
-    const key = active && ["data-schedule-row", "data-schedule-act", "data-schedule-mode", "name"].map(name => active.hasAttribute(name) ? `[${name}="${CSS.escape(active.getAttribute(name)!)}"]` : "").find(Boolean);
+    const key = active && ["data-schedule-row", "data-schedule-act", "data-schedule-work", "data-schedule-mode", "name"].map(name => active.hasAttribute(name) ? `[${name}="${CSS.escape(active.getAttribute(name)!)}"]` : "").find(Boolean);
     const { scrollTop } = main;
     box.innerHTML = html;
     drawn.set(box, html);

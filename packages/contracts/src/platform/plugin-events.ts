@@ -50,14 +50,17 @@ export interface HostReviewSettledPayload {
 }
 
 /**
- * `host.assistant.work.changed@1`: an Assistant work that relates to one of this installation's objects changed (it started, ran a round,
- * changed state or links). It goes only to the installation that owns the object, by the same rule `assistant.works.related` uses: the one
- * whose subject reader declares `subject.kind`, in the work's partition, while it runs. The payload names the work and the object, never
- * its title, state or conversation; a view that lists related works and declares this type in its `refresh.triggers` rereads them.
+ * `host.assistant.work.changed@1`: an Assistant work changed (it started, ran a round, came to wait for the person, ended or changed
+ * links). It goes, in the work's partition and while they run, only to:
+ * - the installation that owns an object the work relates to, by the same rule `assistant.works.related` uses: the one whose subject reader
+ *   declares `subject.kind`. `subject` is that object.
+ * - the plugin whose time opened the work (`assistant.scheduled.run`), by the same rule `assistant.scheduled.read` uses, for the work itself
+ *   and for the parts it handed out. `work_id` is the work that plugin opened, and there is no `subject`.
+ * The payload never carries a title, state or conversation; a view that declares this type in its `refresh.triggers` rereads what it shows.
  */
 export interface HostAssistantWorkChangedPayload {
   work_id: string;
-  subject: { kind: string; id: string };
+  subject?: { kind: string; id: string };
 }
 
 /**

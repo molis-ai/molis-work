@@ -317,11 +317,11 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   });
   // A plugin can join after the conversation started. Read the task providers with the person's current grants on each table read.
   const taskTable = personTaskTable(ports.projectReference, freshPersonClient);
-  // Each object a work relates to hears that the work changed, through its owner's declared refresh trigger (`host.assistant.work.changed`),
+  // Each object a work relates to, and the plugin whose time opened it, hears that the work changed, through the declared refresh trigger (`host.assistant.work.changed`),
   // and open workbench pages hear it on the single `/api/events` SSE stream (`platform` topic `"assistant"`).
   existing?.workChanges(); existing?.terminals.close();
   const stopLearned = onPluginLearned(ports.localHost, sessionId => { const work = store.carriedIn(WEB_ACTOR, sessionId); if (work) store.workChanged(work.work_id); });
-  const stopStoreChanges = store.onChange((workId, reason) => { notifyAssistantChanged(); if (reason !== "removed" && reason !== "draft" && reason !== "subtasks") void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
+  const stopStoreChanges = store.onChange((workId, reason) => { notifyAssistantChanged(); if (reason !== "removed" && reason !== "draft") void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId, reason === "subtasks"); });
   // What a sub-task asks the person's yes for stands in the conversation that handed it out too, and no round of that one tells of it.
   const askedBelow = ({ run, review_id }: AgentReviewRequest) => {
     try {

@@ -117,11 +117,12 @@ export function createPeriodicTasks(): PeriodicTasks {
   };
 }
 
-/** What an announcement needs of a running platform: to broadcast a host event to its installations, or address the owner of a kind. */
+/** What an announcement needs of a running platform: to broadcast a host event to its installations, or address the owner of a kind or one plugin. */
 export interface AnnouncedPlatform {
   readonly hostEvents: {
     broadcast(input: { event_type_id: string; type_version: number; payload: unknown }): number;
     notifySubjectOwner(subjectKind: string, input: { event_type_id: string; type_version: number; payload: unknown; correlation_id?: string }): number;
+    notifyPlugin(pluginId: string, input: { event_type_id: string; type_version: number; payload: unknown; correlation_id?: string }): boolean;
   };
 }
 

@@ -592,7 +592,7 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .mw-side-column .mw-side-block{flex:1 1 0;min-height:0}
 .mw-side-column .mw-side-block>header{padding:0 10px;gap:4px;min-height:46px}
 .mw-side-column .mw-side-block:not([data-flush])>.mw-side-block__body{padding:4px 16px 20px;overflow-wrap:anywhere}
-.mw-side-column [data-side-switch]{display:flex;align-items:center;gap:7px;padding:0 6px;font-size:14px}
+.mw-side-column [data-side-switch]{display:flex;align-items:center;gap:7px;min-height:var(--compact-h);padding:0 6px;font-size:14px}
 .mw-side-column [data-side-switch]:is(:hover,[aria-expanded=true]){background:var(--nav-hover)}
 [data-side-switch]>svg{flex:none;width:16px;height:16px;color:var(--ink-soft)}
 [data-side-switch]>svg:last-child{width:12px;height:12px;color:var(--muted);margin-inline-start:-3px}

@@ -81,7 +81,7 @@ export const SHELF_STYLES = `
     }
     .shelf-tabs button {
       background: transparent; border: none; color: var(--da-muted); font: inherit; font-size: 13px;
-      min-height: 38px; cursor: pointer; padding: 0; white-space: nowrap;
+      min-height: var(--compact-h); cursor: pointer; padding: 0; white-space: nowrap;
     }
     .shelf-tabs [data-shelf-multi]:is(:hover, [aria-pressed=true]) { color: var(--da-text); }
     .shelf-tabs [data-shelf-multi] { margin-left: auto; font-size: 12px; }
@@ -697,7 +697,6 @@ export const SHELF_STYLES = `
     }
     @media (max-height: 330px) and (pointer: fine) {
       /* Leave room for two rows of translated tabs without pushing the file actions below the preview. */
-      .shelf-tabs button { min-height: var(--compact-h); }
       .shelf-row[aria-expanded=true] { padding-block: 3px; }
       .shelf-tools .shelf-act { height: var(--compact-h); }
       .plugin-stage-list:not(.is-detail) .shelf-preview { max-height: 30vh; }

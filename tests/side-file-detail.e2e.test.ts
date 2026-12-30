@@ -31,6 +31,7 @@ test("opening the same presentation in its own tool leaves a single readable det
   const preview = "document.querySelector('[data-side-files-preview]')";
   const owner = '[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]';
   const frame = `document.querySelector('${owner}')`;
+  assert.equal(await b.evaluate("document.querySelector('[data-side-block=files] [data-side-switch]').getBoundingClientRect().height"), 28);
   await b.click(row(first));
   await b.waitFor(`${preview}.innerText.includes('PPTX') && ${width} === 320`);
   assert.doesNotMatch(await b.evaluate<string>(`${preview}.innerText`), /application\/|octet-stream/u);
@@ -45,6 +46,7 @@ test("opening the same presentation in its own tool leaves a single readable det
   const shelf = await pluginFrameBrowser(t, b, undefined, owner);
   await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('Education programme')");
   assert.equal(await shelf.evaluate("document.querySelector('[data-shelf-page]').innerText"), "2 / 2");
+  assert.deepEqual(await shelf.evaluate("Array.from(document.querySelectorAll('.shelf-tabs button'), el => el.getBoundingClientRect().height)"), [28, 28, 28, 28]);
   await shelf.click("[data-shelf-prev]");
   await shelf.waitFor("document.querySelector('[data-shelf-document]')?.innerText.includes('West gallery opens in March')");
   await b.waitFor(`!${preview}.checkVisibility() && ${frame}.checkVisibility()`);

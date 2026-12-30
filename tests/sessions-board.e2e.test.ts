@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -67,6 +67,14 @@ test("a session followed from its menu runs on Coding's task board, and its line
   const paused = pageText("zh", "coding")("coding.tasks.held");
   await side.waitFor(`document.querySelector(${JSON.stringify(held)})?.textContent.includes(${JSON.stringify(paused)})`, 30_000);
   assert.ok(await side.evaluate<boolean>(`document.querySelector(${JSON.stringify(held)}).textContent.includes('Check the mobile layout')`));
+  // Once the project's sessions are followed, the same line names the tool and counts what came that the person has not seen.
+  const person = { ...PERSON, project_id: project };
+  await service.follows.set({ following: true }, person);
+  await service.follows.check();
+  await appendFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "assistant", uuid: randomUUID(), sessionId: id, cwd: web, timestamp: new Date().toISOString(), message: { role: "assistant", content: "It fits at 390 px." } })}\n`);
+  await service.follows.check();
+  const fresh = pageText("zh", "coding")("coding.tasks.fresh", { count: 1 });
+  await side.waitFor(`(text => text.includes(${JSON.stringify(fresh)}) && text.includes('Claude Code'))(document.querySelector(${JSON.stringify(held)})?.textContent ?? '')`, 30_000);
   await side.click(held, 1, "center", 30_000);
   await page.wait(`document.querySelector('[data-sessions-detail] .sessions-detail-title')?.checkVisibility() && document.querySelector('.sessions-detail-title').textContent === 'Check the mobile layout'`, { timeoutMs: 30_000 });
 });

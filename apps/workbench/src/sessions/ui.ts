@@ -61,7 +61,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-row-head small,.sessions-row time,.sessions-stand,.sessions-unfiled-note{font-size:12px;color:var(--muted)}
 .sessions-tool{display:grid;place-items:center;flex:none;width:20px;height:20px;color:var(--ink-soft)}
 /* Followed: only what is new is in ink. */
-.sessions-row[data-news="none"]:not(.is-selected) strong{color:var(--ink-soft);font-weight:var(--weight-text)}
+.sessions-row[data-news="none"]:not(.is-selected) strong{color:var(--ink-soft);font-weight:var(--weight-body)}
 .sessions-new{flex:none;font-size:12px;font-weight:var(--weight-title);color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
 .sessions-stand{flex:none;display:inline-flex;align-items:center;justify-content:flex-end;gap:7px;white-space:nowrap}
 .sessions-mark{display:inline-block;width:16px;height:16px;flex:none;color:var(--ink)}

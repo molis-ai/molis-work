@@ -103,7 +103,7 @@ test("a round in which nothing changed opens no record and asks for no new index
   await s.round();
   assert.deepEqual(s.opened.splice(0), ["a/chats/session-x.json@0"]);
   await s.round();
-  assert.deepEqual(s.opened, []);
+  assert.equal(s.opened.length, 0);
   await s.said("s7", "More");
   const { size } = await stat(s.file("s7"));
   await s.round();

@@ -494,7 +494,7 @@ const ML_SHEET_0 = /* @__PURE__ */ (() => `
 .ml-create-form:has([data-ml-create-types][hidden]) .mw-btn{grid-column:3}
 @media (max-width:760px),(pointer:coarse){
   .ml-create-form .mw-input{min-height:44px;font-size:16px}
-  .ml-create-form :is(.ml-icon-btn,.mw-toggle,.mw-btn){min-width:var(--compact-h);min-height:var(--compact-h)}
+  .ml-create-form :is(.ml-icon-btn,.mw-toggle,.mw-btn){min-width:44px;min-height:44px}
   .ml-create-form .mw-btn__key{display:none}
 }
 .ml-create-input{flex:1 1 auto;min-width:0;height:32px;min-height:32px;padding:0 10px;font-size:12px;box-sizing:border-box}

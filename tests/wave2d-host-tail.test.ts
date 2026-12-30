@@ -252,7 +252,7 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
 
   // 2. Onboarding POST /api/onboarding/dismiss refuses when account switched
   const handleOnboarding = createLocalOnboardingHttp({
-    cliAvailability: async () => ({}), withCatalog: async () => assert.fail("putting the first run off reads no catalog"), renderOnboarding: () => "", pageCsp: "default-src 'self'",
+    withCatalog: async () => assert.fail("putting the first run off reads no catalog"), renderOnboarding: () => "", pageCsp: "default-src 'self'",
   });
   const dismissRes = fakeResponse();
   await handleOnboarding(
@@ -274,7 +274,6 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
   let allowAccount = true;
   let catalogWrites = 0;
   const handleAdoptOnboarding = createLocalOnboardingHttp({
-    cliAvailability: async () => ({}),
     withCatalog: async (_opts, op) => {
       // Simulate account switch occurring while catalog acquisition is in flight
       allowAccount = false;

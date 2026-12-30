@@ -69,7 +69,7 @@ export function createLocalWebComposition(
   const projectPagesHttp = createLocalProjectPagesHttp({ withCatalog, renderer: workbenchRenderer, pageCsp: PAGE_CSP });
   const handleOnboarding = createLocalOnboardingHttp({
     withCatalog, renderOnboarding: workbenchRenderer.renderMolisWorkOnboarding,
-    cliAvailability: platform.cliAvailability, pageCsp: PAGE_CSP,
+    pageCsp: PAGE_CSP,
   });
   const periodicTasks = createPeriodicTasks();
   failInterruptedCliAuthorizations(home);

@@ -276,7 +276,7 @@ test("116-4: erasing part of what was noted from one of its messages takes the a
   assert.equal((await kept()).length, 2);
   // Refused, nothing went out of use.
   const [left] = (await service.list(person)).items.filter(item => item.kind === "preference");
-  await assert.rejects(service.change({ ...person, operation_id: "erase-2" }, { action: "erase", memory_id: left!.memory_id, passage: "没有这几个字" }));
+  await assert.rejects(service.change({ ...person, operation_id: "erase-2" }, { action: "erase", memory_id: left!.memory_id, passage: "没有这几个字" }), { text_key: "workbench.memory.error.passage-missing" });
   assert.equal((await kept()).length, 2);
 
   // Stopped between the two, the memory still has its words: the account comes back by itself once the minute is over.

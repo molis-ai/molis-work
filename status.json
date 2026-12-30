@@ -1,6 +1,6 @@
 {
-  "revision": "ceae58793be1fb53a904b6fc076c985662c659bb",
-  "generatedAt": "2026-12-30T22:04:42Z",
+  "revision": "ad78235b99056600cde4754c0b4ff06a2a20757c",
+  "generatedAt": "2026-12-30T22:24:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -9099,7 +9099,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ceae58793be1fb53a904b6fc076c985662c659bb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ad78235b99056600cde4754c0b4ff06a2a20757c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10176,10 +10176,6 @@
     {
       "number": 4752,
       "title": "「进行中」圆环样子不变，页面不再每帧重排"
-    },
-    {
-      "number": 4755,
-      "title": "fix: 2026-12-29 日评全量修复（安全边界、团队权限、记忆/事项/首页/插件与文档规范收口）"
     },
     {
       "number": 4756,

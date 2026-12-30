@@ -187,6 +187,8 @@ const quotedEvidence = ({ meta, sources = [] }: MemoryBackendCandidate): MemoryE
   return source ? [{ kind: "said" as const, text: one.text!, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() }] : [];
 });
 
+/** The model gave its answer, whatever was taken of it. A call that never came back counts as one asked and says nothing. */
+export const answered = ({ outcome, items }: AgentMemoryFormationResult): boolean => outcome === "completed" || items.length > 0;
 /** A memory keeps six pieces of evidence, the work among them: of an account with more quotes, how it began and how it ended. */
 const mostTelling = (quotes: readonly MemoryEvidenceInput[], matter: MemoryCandidateRecord["matter"]): readonly MemoryEvidenceInput[] =>
   !matter || quotes.length <= 5 ? quotes : [...quotes.slice(0, 2), ...quotes.slice(-3)];
@@ -380,7 +382,7 @@ export function createMemoryLearning(ports: LearningPorts) {
       await ports.bindFormationSources?.(own.map(({ event_id, version }) => ({ event_id, version })));
       const result = await learnPortion(caller, { own, earlier: [] }, "form", { oneOf: false, overtaken: false, matters: material });
       // Answered, it is not asked again about the same words, whatever became of the answer.
-      if (result.formation.extraction.calls && !result.recording_error) saveTask(ports.ledger, "tidy", caller.actor_id, id, { fingerprint: String(last.occurred_at_ms) }, new Date(nowMs()).toISOString());
+      if (answered(result.formation) && !result.recording_error) saveTask(ports.ledger, "tidy", caller.actor_id, id, { fingerprint: String(last.occurred_at_ms) }, new Date(nowMs()).toISOString());
       return result;
     },
   };

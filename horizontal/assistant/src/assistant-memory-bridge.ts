@@ -612,8 +612,7 @@ export async function assistantConversationSources(home: string, adapter: AgentR
     // The executor plugin owns its own session. An Assistant session reference cannot stand in for it.
     for (const { run_id } of assistantRoundsIn(db, work_id).filter(round => round.executor !== "plugin")) {
       const run = await adapter.read({ session_id, run_id });
-      if (run.phase !== "completed") { const sources = typedIn(actor_id, [run]); if (sources.length) rounds.push({ run_id, sources, unfinished: true }); continue; }
-      if (run.memory_scene !== "assistant" || !run.memory_spaces) continue;
+      if (run.phase !== "completed" || run.memory_scene !== "assistant" || !run.memory_spaces) { const sources = typedIn(actor_id, [run]); if (sources.length) rounds.push({ run_id, sources, unfinished: true }); continue; }
       // The words a round goes on from are the earlier round's.
       const { original_input: _earlier, ...later } = run, sources = memoryInputSnapshots(actor_id, [run.frozen.continued_from ? later : run]);
       if (sources.length) rounds.push({ run_id, sources });

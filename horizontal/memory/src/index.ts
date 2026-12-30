@@ -19,7 +19,7 @@ export { DO_NOT_REMEMBER, quotedFrom, theirMessage } from "./spoken.js";
 export { prepareMatterAccounts, projectMatterAccounts, tonight, type MatterModelAccount, type MatterRound } from "./matters.js";
 export { type PatternsAsked, type PatternsTold } from "./patterns.js";
 export {
-  prepareMemoryExtraction, projectMemoryExtractionDrafts,
+  answered, prepareMemoryExtraction, projectMemoryExtractionDrafts,
   type MemoryExtractionModelDraft, type PreparedMemoryExtraction,
 } from "./formation.js";
 export {

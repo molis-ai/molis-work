@@ -444,7 +444,7 @@ export interface MemoryChangeActionInput extends Omit<MemoryChangeRequest, "acti
 export interface MemoryChangeResult {
   memory: MemoryItem | null;
   change: MemoryChange;
-  /** Of an erase by the person: the account of the matter that told it too, which they may take back for a minute. */
+  /** Of an erase by the person: the accounts of the matter that told it too, forgotten with it. They may take those back for a minute. */
   also_forgotten?: MemoryForgetting;
 }
 
@@ -684,7 +684,7 @@ export const memoryActions = {
     input_schema: inputSchemaFor<{ memory_id: string; expected_version?: number; passage: string | string[] }>()({ type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 },
       passage: { anyOf: [{ type: "string", minLength: 1, pattern: "\\S" }, { type: "array", minItems: 1, maxItems: 50, items: { type: "string", minLength: 1, pattern: "\\S" } }] } },
       required: ["memory_id", "passage"] }),
-    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number; passage: string | string[] }, MemoryChangeResult>,
+    output_schema: { type: "object", properties: { also_forgotten: { type: "object", properties: { forget_id: { type: "string" }, memory_ids: { type: "array", items: { type: "string" } }, until: { type: "string" } }, required: ["forget_id", "memory_ids", "until"] }, memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number; passage: string | string[] }, MemoryChangeResult>,
   history: { capability_id: "memory.history", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "View memory revisions", description: "Show the versions of a memory before and after each change.",
     input_schema: inputSchemaFor<{ memory_id: string }>()({ type: "object", properties: { memory_id: memoryId }, required: ["memory_id"] }),

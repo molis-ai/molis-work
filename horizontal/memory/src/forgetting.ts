@@ -218,7 +218,7 @@ export function createMemoryForgetting(ports: {
   const alongWith = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
     const ids = memories.map(one => one.memory_id), twins = mergedInto(ports.ledger, caller.actor_id, ids);
     if (!twins.size && !ids.some(id => ports.ledger.sources(caller.actor_id, id).length) && !basis.restingOn(caller.actor_id, ids).length) return [];
-    // An erase names what it deletes; the account beside it was put away before (`MemoryService.change`).
+    // An erase deletes the one it names; the account beside it went out of use before (`MemoryService.change`).
     const entries = await current(), along = caller.erase_target ? [] : accountsOf(ports.ledger, caller.actor_id, ids, entries).accounts;
     // An erase leaves the rest of the memory: what rests on it is written anew.
     const bare = caller.erase_target ? [] : patternsLeftBare(basis, caller.actor_id, [...ids, ...along], entries, isGone), going = new Set([...along, ...bare]);

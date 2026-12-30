@@ -4,7 +4,7 @@ import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { capability, subjectKeyOf, type PermissionCaller, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckLast, type AgentCheckProblem, type AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, type AgentCheck, type AgentCheckLast, type AgentCheckSteps, type AgentCheckProblem, type AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isPrologueError, type Runtime } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { projectScope, type ReviewPermission } from "../review-decisions.js";
@@ -18,7 +18,7 @@ import { namedScripts } from "./command-line.js";
  */
 
 /** A check of the repository as the person last saw it: what a later change is compared with. */
-export interface SeenCheck { readonly check_id: string; readonly display_name: string; readonly command: string; readonly place: HookPlace }
+export interface SeenCheck { readonly check_id: string; readonly display_name: string; readonly command: string; readonly place: HookPlace; readonly steps?: AgentCheckSteps; readonly matcher?: string }
 
 export interface KeptChecks {
   readonly own: readonly AgentCheck[];
@@ -29,6 +29,8 @@ export interface KeptChecks {
 
 export interface FolderChecksStore {
   read(projectId: string, workspaceId: string): Promise<KeptChecks>;
+  /** The same folder's in every project it belongs to: what one project's person turned on, an AI working there for another may not change either. */
+  everywhere(workspaceId: string): Promise<ReadonlyMap<string, KeptChecks>>;
   change(projectId: string, workspaceId: string, change: (kept: KeptChecks) => KeptChecks): Promise<KeptChecks>;
   last(projectId: string, workspaceId: string): Promise<Readonly<Record<string, AgentCheckLast>>>;
   ran(projectId: string, workspaceId: string, checkId: string, last: AgentCheckLast): Promise<void>;
@@ -70,6 +72,15 @@ export function createFolderChecksStore(runtime: Pick<Runtime, "collections">): 
   };
   return {
     read: async (project, workspace) => (await get(KEPT, project, workspace, EMPTY)).value,
+    async everywhere(workspace) {
+      const found = new Map<string, KeptChecks>();
+      for (let cursor: string | undefined, more = true; more;) {
+        const page = await collection(KEPT).list({ limit: 200, ...(cursor ? { cursor } : {}) });
+        for (const { header } of page.rows) if (header.workspace_id === workspace && typeof header.project_id === "string") found.set(header.project_id, structuredClone(header.value) as unknown as KeptChecks);
+        cursor = page.cursor; more = cursor !== undefined;
+      }
+      return found;
+    },
     change: (project, workspace, change) => put(KEPT, project, workspace, EMPTY, change),
     last: async (project, workspace) => (await get<Record<string, AgentCheckLast>>(LAST, project, workspace, {})).value,
     ran: async (project, workspace, id, last) => {
@@ -126,10 +137,14 @@ const readRepository = (source: string | undefined): RepositoryChecks => {
   return "broken" in read ? { source, hooks: [], broken: read.broken } : { source, hooks: read.hooks };
 };
 
-/** The file itself and only it: one that is a link, or stands behind one, is not the repository's own and is not read. */
+const missing = (error: unknown) => (error as { code?: unknown }).code === "ENOENT";
+/**
+ * The file itself and only it: one that is a link, or stands behind one, is not the repository's own and is not read. What is there and cannot be
+ * read is said to be so: it is not the same as a repository without checks.
+ */
 export async function repositoryChecks(folder: string): Promise<RepositoryChecks> {
   const file = join(folder, MOLIS_HOOKS_FILE), linked = async (path: string) => (await lstat(path)).isSymbolicLink();
-  try { return readRepository(await linked(dirname(file)) || await linked(file) ? undefined : await readFile(file, "utf8")); } catch { return readRepository(undefined); }
+  try { return await linked(dirname(file)) || await linked(file) ? { hooks: [], broken: {} } : readRepository(await readFile(file, "utf8")); } catch (error) { return missing(error) ? { hooks: [] } : { hooks: [], broken: {} }; }
 }
 export function repositoryChecksNow(folder: string): RepositoryChecks {
   let source: string | undefined;
@@ -166,7 +181,10 @@ export async function checkRows(input: { readonly folder: string; readonly kept:
 }
 
 /** The person's words for a hook that was seen: kept so that a later change to it is shown as a change. */
-export const seenOf = ({ check, place }: ReadHook): SeenCheck => ({ check_id: check.check_id, display_name: check.display_name, command: check.command, place });
+export const seenOf = ({ check, place }: ReadHook): SeenCheck => ({ check_id: check.check_id, display_name: check.display_name, command: check.command, place, ...(check.steps ? { steps: check.steps } : {}), ...(check.matcher ? { matcher: check.matcher } : {}) });
+
+/** The repository's checks of one event that the person has on, by what they saw: what is known of them while the file cannot be read. */
+export const seenAndOn = (kept: KeptChecks, event: string, isOn: (id: string) => boolean): readonly SeenCheck[] => kept.seen.filter(one => one.place.event === event && isOn(one.check_id));
 
 /** How many hooks of a folder are remembered as seen. More than one branch's worth, so going back to a branch asks nothing again. */
 const SEEN_KEPT = 200;

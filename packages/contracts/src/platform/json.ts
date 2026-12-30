@@ -26,6 +26,26 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Keep string entries in order, including empty strings and repeats. */
+export function stringItems(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+/** JSON for script text. Escape only the character that can start an HTML tag, preserving the other bytes. */
+export function jsonForScriptText(value: unknown): string {
+  return JSON.stringify(value).replaceAll("<", "\\u003c");
+}
+
+/** Raw text, including whitespace. The optional limit counts UTF-16 code units. */
+export function isNonEmptyString(value: unknown, max?: number): value is string {
+  return typeof value === "string" && value.length > 0 && (max === undefined || value.length <= max);
+}
+
+/** For JSON records with a list of distinct required fields. */
+export function hasExactOwnKeys(value: object, keys: readonly string[]): boolean {
+  return Object.keys(value).length === keys.length && !keys.some(key => !Object.hasOwn(value, key));
+}
+
 /** Do not trim the caller's value. Whitespace counts only when deciding whether it is blank. */
 export function isNonBlankText(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;

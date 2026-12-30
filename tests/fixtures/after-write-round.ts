@@ -25,7 +25,9 @@ export const run = (command: string, id?: string): Extract<Turn, { tool: string 
 /** Several steps in one reply. */
 export const together = (...all: readonly Extract<Turn, { tool: string }>[]): Turn => ({ all });
 
-const OWNER = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" };
+export const OWNER = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" };
+/** Another project the same folder belongs to. */
+export const NEIGHBOUR = "next-door";
 const until = async <T>(read: () => T | Promise<T>, what: string, limit = 400): Promise<NonNullable<T>> => {
   for (let i = 0; i < limit; i++) { const result = await read(); if (result) return result as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
   throw new Error(`not reached: ${what}`);
@@ -65,11 +67,12 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
+  let listed = 0;
   const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: setup.tier === "efficient" ? [] : ["board"] }) });
   let authorized = true;
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only",
-    checks: { workspaceAt: async (projectId, path) => authorized && projectId === OWNER.project_id && path === project ? "app" : undefined, folderState } });
+    checks: { workspaceAt: async (projectId, path) => authorized && (projectId === OWNER.project_id || projectId === NEIGHBOUR) && path === project ? "app" : undefined, folderState: folder => { listed += 1; return folderState(folder); } } });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const at = { project_id: OWNER.project_id, workspace_id: "app", folder: project, read_only: false };
   const change = (what: AgentChecksChange) => adapter.checks!.change(at, PERSON, what);
@@ -91,6 +94,8 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
   const prompts = homePrompts(root);
   return {
     project, queue, adapter, requests, session, result, prompts, at, change,
+    /** How often the whole folder was gone through. */
+    listings: () => listed,
     /** Another conversation of the same project. */
     another: () => adapter.createSession({ ...OWNER, title: "another" }),
     /** The list as the person reads it now. */

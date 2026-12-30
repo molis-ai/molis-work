@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { conversationActions, CONVERSATIONS_READ_PERMISSION, type ConversationSearchRequest, type ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { SESSIONS_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/sessions";
 import { memoryInputSource } from "@molis-ai/molis-work-service-memory";
+import { discussionActions } from "../apps/local-host/dist/discussion-actions.js";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -106,7 +108,9 @@ test("S-conversations-search what was said in 无痕 and the message a forgotten
 
 test("S-conversations-search a conversation that is to use nothing from before finds nothing; no plugin, outside tool or handed-on call reads here", { timeout: 120_000 }, async t => {
   const { f, send, from } = await talks(t), old = await send("东门几点开"), asking = await send("上次放映会怎么定的", { remembering: { incognito: true, no_earlier: true } }), other = await send("换个话题");
-  const refused = async (change: Partial<ActionCallContext>, who = other) => assert.rejects((async () => search(await from(who, f.project.project_id, change), { query: "东门" }))(), (error: { code?: string }) => /^actions\.(forbidden|plugin_permission|audience|not_granted)/u.test(error.code ?? ""), JSON.stringify(change));
+  const refused = async (change: Partial<ActionCallContext>, who = other) => { for (const ask of [(client: BoundActionClient) => search(client, { query: "东门" }), (client: BoundActionClient) => client.invoke(discussionActions.search, { query: "东门", project_ids: [f.other.project_id] }),
+    (client: BoundActionClient) => client.invoke(discussionActions.around, { project_id: f.other.project_id, thread_id: null })])
+    await assert.rejects((async () => ask(await from(who, f.project.project_id, change)))(), (error: { code?: string }) => /^actions\.(forbidden|plugin_permission|audience|not_granted|not_available|permission|unavailable|not_found)/u.test(error.code ?? ""), JSON.stringify(change)); };
   await refused({}, asking);
   // Put in 无痕 while it is looked through, it is not told of.
   const late = await send("东门谁来开"), found = async () => (await search(await from(other), { query: "东门" })).conversations.map(one => one.conversation);
@@ -119,6 +123,9 @@ test("S-conversations-search a conversation that is to use nothing from before f
   await refused({ delegated_by: "another-actor" } as never);
   // The person's own access, put to use for a model's materials, is not the person reading.
   await refused({ audience: "user", principal: { kind: "human", entry: "workbench" }, audit_actor_id: undefined, runtime_session_id: undefined, for_model: true } as never);
+  // Nor is a plugin asking in the person's own name, from inside an action they pressed.
+  const own = { audience: "user", principal: { kind: "human", entry: "workbench" }, audit_actor_id: undefined, runtime_session_id: undefined } as const;
+  for (const behind of [{ delegated_by: CODING }, { enclosing_plugins: [CODING] }, { answers_plugins: [CODING] }]) await refused({ ...own, ...behind } as never);
   await refused({ audit_actor_id: "agent:prologue:" + other.session_id, principal: { kind: "plugin", plugin_id: CODING } as never });
   await refused({ audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" }, audit_actor_id: undefined } as never);
   await refused({ audience: "workflow", principal: { kind: "system" } } as never);
@@ -130,12 +137,45 @@ test("S-conversations-search in the personal space the projects the person joine
   assert.deepEqual(await ids(), []);
   await f.web.post(SWITCH, { enabled: true, project_id: f.project.project_id, project_enabled: true });
   assert.deepEqual(await ids(), [[there.session_id, f.project.project_id]]);
-  const outside = async (project: string) => (await (await mine(project)).invoke(conversationActions.search, { query: "东门" })).sources.at(-1);
-  assert.deepEqual([await outside(PERSONAL_SPACE_PROJECT_ID), await outside(f.project.project_id)], [{ name: "Outside tools", looked: "partly" }, { name: "Outside tools", looked: "all" }], "those of the project joined are looked through there alone");
+  const tool = { entry_id: "codex", display_name: "Codex", state: "complete" as const, reason: null, session_count: 1, completed_at: null, next_step: null, unread: 0, unreadable: 0 };
+  t.mock.method(f.host.sessions!.service.texts, "search", async () => ({ hits: [], unread: 0, next_cursor: null, sources: [tool], trust: "untrusted" as const }));
+  const outside = async (project: string) => (await (await mine(project)).invoke(conversationActions.search, { query: "东门" })).sources.filter(one => one.outside).map(one => [one.outside, one.looked]);
+  assert.deepEqual([await outside(PERSONAL_SPACE_PROJECT_ID), await outside(f.project.project_id)], [[["codex", "partly"]], [["codex", "all"]]], "those of the project joined are looked through there alone");
   assert.equal((await client.invoke(conversationActions.read, { conversation: there.session_id })).said[0]!.text, "东门几点开");
   // Taken out while it is looked through, it is not told of.
   const off = { enabled: true, project_id: f.project.project_id, project_enabled: false };
   meanwhile(t, f, () => f.web.post(SWITCH, off));
   assert.deepEqual([await ids(), await ids()], [[], []]);
   await assert.rejects(client.invoke(conversationActions.read, { conversation: there.session_id }), { code: "conversations.not_found" });
+});
+
+test("S-conversations-search the person alone asks for every project at once and finds what was said in discussions; the Assistant is refused both", { timeout: 120_000 }, async t => {
+  const { f, send, from, mine } = await talks(t), here = await send("东门几点开"), there = await send("东门在别的项目里", {}, f.other.project_id), asking = await send("上次放映会怎么定的");
+  const post = async <T>(path: string, body: object, cookie = "") => { const answer = await fetch(f.origin + path, { method: "POST", headers: { origin: f.origin, "content-type": "application/json", "x-molis-work-control-token": f.controlToken, "x-molis-work-idempotency-key": randomUUID(), cookie }, body: JSON.stringify(body) }); assert.equal(answer.status, 200, await answer.clone().text()); return await answer.json() as T; };
+  const cookie = (await fetch(f.origin + "/im/api/session")).headers.get("set-cookie")!.split(";")[0]!;
+  await post("/im/api/session", { display_name: "我", client_id: randomUUID() }, cookie);
+  await post(`/projects/${f.other.project_id}/api/im/connect`, {}, cookie);
+  const { room } = (await post<{ room: { id: string } }>(`/im/api/projects/${f.other.project_id}/room`, {}, cookie));
+  const said = async (body: string, thread_id?: string) => (await post<{ message: { id: string } }>(`/im/api/rooms/${room.id}${thread_id ? "/threads/" + thread_id : ""}/messages`, { client_id: randomUUID(), body }, cookie)).message.id;
+  const { thread } = await post<{ thread: { id: string } }>(`/im/api/rooms/${room.id}/threads`, { client_id: randomUUID(), title: "入场路线", source_message_id: await said("大家好") }, cookie), ids: string[] = [];
+  for (const body of ["先看路线", "地铁 C 口到东门八分钟", "好，就走东门"]) ids.push(await said(body, thread.id));
+  const own = await mine(), all = await own.invoke(conversationActions.search, { query: "东门", all: true });
+  assert.deepEqual(all.conversations.map(one => one.conversation), [`discussion:${f.other.project_id}:${thread.id}`, there.session_id, here.session_id]);
+  const talk = all.conversations[0]!;
+  assert.deepEqual([talk.discussion, talk.title, talk.passages.map(one => [one.who, one.by, one.text, one.round]), talk.more, talk.subject], [true, "入场路线", [["person", undefined, "好，就走东门", ids[2]], ["person", undefined, "地铁 C 口到东门八分钟", ids[1]]], 0, { kind: "discussion_message", id: ids[2] }]);
+  assert.deepEqual((await own.invoke(conversationActions.search, { query: "东门" })).conversations.map(one => one.conversation), [here.session_id], "asked from a page without it, that project's");
+  const read = await own.invoke(conversationActions.read, { conversation: talk.conversation, discussion: true, around: ids[1]!, limit: 3 });
+  assert.deepEqual([read.said.map(one => one.text), read.earlier, read.later], [["先看路线", "地铁 C 口到东门八分钟", "好，就走东门"], null, null]);
+
+  const client = await from(asking);
+  assert.ok(!JSON.stringify(await search(client, { query: "东门" })).includes("地铁"), "what people said to each other is not the Assistant's to find");
+  for (const ask of [() => search(client, { query: "东门", all: true }), () => client.invoke(conversationActions.read, { conversation: talk.conversation, discussion: true }), () => client.invoke(discussionActions.search, { project_ids: [f.other.project_id] }), () => client.invoke(discussionActions.around, { project_id: f.other.project_id, thread_id: thread.id })])
+    await assert.rejects(ask(), (error: { code?: string }) => /^actions\.(forbidden|not_available|audience|permission|unavailable|not_found)/u.test(error.code ?? ""));
+
+  // Others may read the work records: they have that the person looked, here and in the discussions, and never for what.
+  const records = async () => (await client.invoke(observationActions.recordsQuery, { use: "assistant", fact: "action.call", limit: 200 })).records, before = new Set((await records()).map(record => record.record_id));
+  await own.invoke(conversationActions.search, { query: "没说出口的词", all: true });
+  const kept = (await records()).filter(record => !before.has(record.record_id) && !String(record.detail.action).startsWith("observation."));
+  assert.ok(["conversations.search", "discussion.talks.search"].every(name => kept.some(record => record.detail.action === name)), JSON.stringify(kept.map(record => record.detail.action)));
+  assert.ok(!JSON.stringify(kept).includes("没说出口的词") && kept.every(record => record.evidence.every(one => one.ref.kind === "missing" && one.ref.reason === "by_rule")));
 });

@@ -88,6 +88,46 @@ test("122-3 every question can be answered by its id, whatever else is told betw
   assert.deepEqual([await f.asks(f.two, f.guide), await f.asks(f.two, f.page)], [undefined, undefined]);
 });
 
+test("122-3 asked about two things, the two matters still have one order: the later answer holds for both, and it is taken back as a whole", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t), ids = [(await f.asked(f.two, f.guide)).relation_id, (await f.asked(f.two, f.page)).relation_id] as [string, string];
+  const orders = async () => (await f.client.invoke(f.person, mainlineItemActions.read, {})).mainline.orders, linked = async () => (await f.find()).relations.filter(({ state }) => state === "linked").map(({ relation_id, a }) => [relation_id, a.item_id]);
+  for (const relation_id of ids) await f.decide({ relation_id, choice: "first", first: f.entry });
+  assert.deepEqual([await orders(), await linked()], [[{ first: f.entry, then: f.notice }], [[ids[1], f.entry]]]);
+  await f.decide({ relation_id: ids[1], choice: "first", first: f.notice });
+  assert.deepEqual([await orders(), await linked()], [[{ first: f.notice, then: f.entry }], [[ids[1], f.notice]]], "turned round");
+  await f.decide({ relation_id: ids[0], choice: "first", first: f.entry });
+  assert.deepEqual(await orders(), [{ first: f.entry, then: f.notice }], "answered the other way under the other thing");
+  await f.undo(ids[0]);
+  assert.deepEqual([await orders(), (await f.find({ also: ids })).also!.map(({ state }) => state)], [[], ["open", "open"]], "taken back, both are asked again");
+  for (const relation_id of ids) await f.decide({ relation_id, choice: "first", first: f.entry });
+  await f.decide({ relation_id: ids[0], choice: "dismiss" });
+  assert.deepEqual([await orders(), await f.asks(f.two, f.guide), await f.asks(f.two, f.page)], [[], undefined, undefined], "each goes its own way");
+  await f.undo(ids[0]);
+  assert.deepEqual(await Promise.all([f.guide, f.page].map(async thing => (await f.asked(f.two, thing)).first)), [false, false], "both are asked about again");
+  await f.decide({ relation_id: ids[0], choice: "first", first: f.entry });
+  await f.decide({ relation_id: ids[1], choice: "dismiss" });
+  assert.deepEqual([await orders(), await f.asks(f.two, f.page)], [[], undefined], "told to change the other thing now, it is not held up by the order given before");
+  await f.undo(ids[1]);
+  for (const relation_id of ids) await f.decide({ relation_id, choice: "first", first: f.entry });
+  for (const subject of [f.guide, f.page]) assert.deepEqual((await f.find({ subject })).relations.map(({ state }) => state), ["linked"], "whichever of the two things is asked about");
+});
+
+test("122-3 what the person changes after a conversation stopped, which had nothing yet, is what it begins from", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t); await f.put(f.guide, f.entry);
+  const { relation_id } = await f.asked(f.two, f.guide);
+  await f.edit(f.person, "guide", "入场指引三");
+  assert.deepEqual((await f.find()).relations.map(one => [one.relation_id, one.kind]), [[relation_id, "contention"]], "only the two conversations are told of");
+  assert.equal((await f.asked(f.two, f.guide)).relation_id, relation_id);
+});
+
+test("122-3 a conversation whose own matter is done, as its plugin says, is not asked for an order it could not have", { timeout: 90_000 }, async t => {
+  const f = await twoTalks(t), own = await f.bound("布置放映区"), session = f.talk("布置放映区", own.item_id);
+  own.says("done");
+  assert.deepEqual(await f.asks(session, f.guide), { unplaced: true });
+  own.says("open");
+  assert.equal((await f.asked(session, f.guide)).first, false);
+});
+
 test("122-3 who the person put first goes first with everything the two change, until it is done", { timeout: 90_000 }, async t => {
   const f = await twoTalks(t), { relation_id } = await f.asked(f.two, f.guide);
   await f.decide({ relation_id, choice: "first", first: f.notice });

@@ -30,6 +30,7 @@ import { createLinkCards } from "./link-card.js";
 import { createLinkScene, type LinkScene } from "./link-scene.js";
 import { asksPerson, asleepWords, boardWait, createRelationReader, isAcross, type Linked, linkedNow, matterKin, namesIn, otherOf, type Passed, sceneView, stoppedFor, wantsOf } from "./relations.js";
 import { hrefFor } from "../../arrival/project-line.js";
+import { sentences } from "../../matters-words.js";
 
 /** How long what was just answered stands there with what it set going, and how long the next one takes no press: a second Enter was meant for the first. */
 const SETTLES_MS = 1500, CALM_MS = 450;
@@ -362,21 +363,34 @@ const kinOf = (relations: ReturnType<typeof createRelationReader>, id: string): 
 
 /** What the person can answer about two matters. A refusal is said, and what stands now is read again either way. */
 function relationAnswers(host: MattersHost, state: MattersState, relations: ReturnType<typeof createRelationReader>, path: () => WorkPath, draw: () => void) {
-  const send = async (how: "decide" | "undo", body: Record<string, unknown>) => {
+  /** `once`: with the answer, before what stands now is read. */
+  const send = async (how: "decide" | "undo", body: Record<string, unknown>, once?: (refused?: unknown) => void) => {
     let taken = true;
-    try { await host.call(`/api/mainline/relations/${how}`, body); } catch (error) { host.toast(error, true); taken = false; }
+    try { await host.call(`/api/mainline/relations/${how}`, body); once?.(); } catch (error) { host.toast(error, true); taken = false; once?.(error); }
     await Promise.all([host.view.refresh(), relations.fresh()]); draw();
     return taken;
   };
-  let undoing = false;
+  let undoing: symbol | undefined;
   const undo = async (relation_id: string) => {
     if (undoing) return false;
-    undoing = true; state.passed = undefined;
-    try { return await send("undo", { relation_id }); } finally { undoing = false; }
+    const mine = undoing = Symbol(relation_id);
+    try {
+      return await send("undo", { relation_id }, refused => {
+        // Not taken, it can be tried again at once where it says so; unless nothing is settled any more, taken back somewhere else.
+        const over = refused === undefined || (refused as { code?: unknown }).code === "mainline.relation_changed";
+        if (over && state.passed?.relation.relation_id === relation_id) state.passed = undefined;
+        if (refused !== undefined) undoing = undefined;
+      });
+    } finally { if (undoing === mine) undoing = undefined; }
   };
   const goOn = async (work: string, words: string) => { try { await host.goOn(work, words); return true; } catch (error) { host.toast(error, true); return false; } };
   /** Whoever stopped for it goes on now, wherever the person said so. When it cannot, the question is asked again. */
-  const letGo = async (relation: Relation) => { const work = stoppedFor(relation); return work === undefined || await goOn(work, t.text("workbench.matters.card-go-on-words")) || !await undo(relation.relation_id); };
+  const letGo = async (relation: Relation) => {
+    const work = stoppedFor(relation);
+    if (work === undefined || await goOn(work, t.text("workbench.matters.card-go-on-words"))) return true;
+    await undo(relation.relation_id);
+    return false;
+  };
   return {
     undo,
     unset: ({ relation }: Linked) => undo(relation.relation_id),
@@ -499,7 +513,7 @@ function paintMatters(
   };
   const loaded = Boolean(all.mainline.revision);
   const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null, empty ? undefined : list.jotting?.text) + `<div class="mt-scroll">${faceHtml()}</div>`;
-  const links = front(), projects = chooser(), comes = () => { if (state.opens && linked()?.relation.relation_id === state.wanted) { state.opens = false; links.open(); } };
+  const links = front(), projects = chooser(), comes = () => { if (state.opens && ready && linked()?.relation.relation_id === state.wanted) { state.opens = false; links.open(); } };
   links.reads(check.at());
   if (html === state.drawn && !focus) { if (links.isOpen()) links.painted(page); if (projects.isOpen()) projects.painted(page); comes(); return; }
   // What is being typed is the person's: a read that lands meanwhile waits for them.
@@ -629,14 +643,15 @@ export function createMatters(host: MattersHost) {
   const answers = relationAnswers(host, state, relations, path, () => draw());
   const cards = createLinkCards({ relations, next: () => { const one = linkedNow(relations.read().found, view(), "", undefined)?.relation; return one && asksPerson(one) && !isAcross(one) ? one : undefined; }, goOn: answers.goOn, order: (relation, first) => answers.order({ relation, a: relation.a.item_id, b: relation.b.item_id }, first), pass: relation => answers.pass({ relation, a: relation.a.item_id, b: relation.b.item_id }),
     undo: answers.undo, open: subject => void host.openObject({ kind: subject.kind, id: subject.id }, true), page: id => ctrl.link(id) });
+  const over = () => {
+    // That it cannot be looked at now is not that it is over.
+    const { found } = relations.read(), asleep = asleepWords(found);
+    host.toast(asleep.length ? sentences(asleep) : t.text(found?.missing.some(({ code }) => code === "unread") ? "workbench.matters.rel-unread" : "workbench.matters.link-over"));
+  };
   /** Only the page has them, from when it is first drawn. */
   let links: LinkScene | undefined;
   const front = () => links ??= createLinkScene({ linked, view: (one, on) => sceneView(one, on, namesIn(one.relation, id => itemName(view(), id))), order: answers.order, unset: answers.unset, pass: answers.pass, join: answers.join, thing: answers.thing,
-    asked: () => state.opens, over: () => {
-      // That it cannot be looked at now is not that it is over.
-      const { found } = relations.read(), asleep = asleepWords(found);
-      host.toast(asleep.length ? asleep.join("") : t.text(found?.missing.some(({ code }) => code === "unread") ? "workbench.matters.rel-unread" : "workbench.matters.link-over"));
-    },
+    asked: () => state.opens, over,
     gone: was => { if (state.wanted && state.wanted === was?.relation.relation_id) { state.wanted = ""; draw(); } } });
 
   const chooser = () => projects ??= createAwayScene({ view: on => away.scene(on), join: away.join,
@@ -798,6 +813,11 @@ export function createMatters(host: MattersHost) {
       related.close();
       // Seen from the project's panel, they come to the front of the page.
       if (state.menu || !state.shown) wide(); else draw();
+      // Read again, it may be over: then it is not to come to the front any more, whenever it would be there.
+      void relations.now().then(() => {
+        if (!state.opens || state.wanted !== id || host.view.state() !== "ready" || linked()?.relation.relation_id === id) return;
+        state.opens = false; state.wanted = ""; over(); draw();
+      });
     },
     unlink: id => void answers.undo(id), readRelations: () => void relations.fresh(), check: what => { if (what === "stop") check.stop(); else void check.run(); }, away,
     // The names are on the page the moment it steps back, so they are read first.

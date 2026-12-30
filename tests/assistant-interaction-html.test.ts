@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
@@ -151,6 +152,13 @@ test("AC-21: what the card sends becomes the Runtime's answer: every question on
   assert.equal(questionAnswer("q0"), null);
   assert.deepEqual(questionErrors([{ question: 0, reason: "required" }, { question: 1, reason: "wrong-shape" }], say),
     { q0: "请回答此题", q1: "请修改这道题的回答后再提交。" }, "each refused question gets a line beside its own field; a reason without its own words gets the general one");
+});
+
+test("AC-21: a page can embed the SDK answer reader without its module", () => {
+  const read = runInNewContext(`(${questionAnswer.toString()})`) as typeof questionAnswer;
+  assert.deepEqual(structuredClone(read({ q0: ["1", 2, null, "3"] })), { answers: [{ question: 0, indexes: [1, 3] }] });
+  assert.deepEqual(structuredClone(read({ pick: ["team"] })), { text: "team" });
+  assert.deepEqual(structuredClone(read({ text: " ok " })), { text: "ok" });
 });
 
 const card = (status: AssistantCard["status"], fields: AssistantCard["fields"] = []): AssistantCard => ({

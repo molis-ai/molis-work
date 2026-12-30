@@ -1,6 +1,8 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { historyShortcut } from "../browser-utils.js";
+import { habitOf, namedByHabit } from "../memory/named.js";
 import { paintDirectorySwitch } from "../shell/immersive-navigation.js";
 import type { SideShown } from "../side-tools/reviews.js";
 import type { FilesTarget } from "../side-tools/files/sources.js";
@@ -309,7 +311,10 @@ export function conversationDirectory(opts: DirectoryOptions) {
   const update = async (work: AssistantWork, action: "rename" | "archive" | "restore") => {
     const before = session.curId, id = work.work_id, here = scoped("current"), name = say("workbench.assistant-workspace.rename");
     const active = () => !session.signal.aborted && scoped("current") === here;
-    const title = action === "rename" ? await globalThis.molisWorkPagePrompt({ title: name, confirmLabel: name }, work.title, session.signal) : null;
+    const title = action === "rename" ? await globalThis.molisWorkPagePrompt({ title: name, confirmLabel: name, note: async leave => {
+      const memory_id = await habitOf({ project_id: work.scope.project_id === PERSONAL_SPACE_PROJECT_ID ? null : work.scope.project_id, kind: "assistant_work", id, name: work.title }, session.signal);
+      return memory_id === undefined ? undefined : namedByHabit(memory_id, leave);
+    } }, work.title, session.signal) : null;
     if (action === "rename" && (!title?.trim() || title === work.title)) return;
     if (action === "archive" && !await globalThis.molisWorkPageConfirm({ title: say("workbench.assistant-workspace.archive"), body: say("workbench.assistant-workspace.archive-body", { title: work.title }), confirmLabel: say("workbench.assistant-workspace.archive") }, session.signal)) return;
     if (!active()) return;

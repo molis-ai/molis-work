@@ -173,15 +173,18 @@ export class HooksFileBroken extends Error {
   constructor(readonly line?: number) { super("The hooks file cannot be read"); }
 }
 
-export function addHook(source: string | undefined, check: AgentCheckInput): string {
-  const root = rootOf(source), hooks = root.hooks ??= {}, matcher = matcherFor(check);
+/** A file with one hook written into it, and where it stands there: one hook for a conversation's start and its end stands in two places. */
+export interface WrittenHook { readonly source: string; readonly places: readonly HookPlace[] }
+
+export function addHook(source: string | undefined, check: AgentCheckInput): WrittenHook {
+  const root = rootOf(source), hooks = root.hooks ??= {}, matcher = matcherFor(check), places: HookPlace[] = [];
   for (const event of eventsOf(check)) {
     const groups = (hooks[event] ??= []) as HookGroup[];
-    const group = groups.find(held => (held.matcher ?? undefined) === matcher);
-    if (group) group.hooks.push(hookOf(check));
-    else groups.push({ ...(matcher === undefined ? {} : { matcher }), hooks: [hookOf(check)] });
+    let group = groups.findIndex(held => (held.matcher ?? undefined) === matcher);
+    if (group < 0) group = groups.push({ ...(matcher === undefined ? {} : { matcher }), hooks: [] }) - 1;
+    places.push({ event, group, hook: groups[group]!.hooks.push(hookOf(check)) - 1 });
   }
-  return written(root, source);
+  return { source: written(root, source), places };
 }
 
 export function removeHook(source: string, places: readonly HookPlace[]): string {
@@ -197,7 +200,7 @@ export function removeHook(source: string, places: readonly HookPlace[]): string
 }
 
 /** Changes one hook where it stands while its moment and tools stay; one that now belongs elsewhere moves there. */
-export function replaceHook(source: string, places: readonly HookPlace[], check: AgentCheckInput): string {
+export function replaceHook(source: string, places: readonly HookPlace[], check: AgentCheckInput): WrittenHook {
   const root = rootOf(source), events = eventsOf(check), matcher = matcherFor(check);
   const stays = places.length === events.length && places.every(({ event, group }) => events.includes(event)
     && matchesSame(((root.hooks?.[event] as HookGroup[] | undefined)?.[group])?.matcher, matcher));
@@ -206,7 +209,7 @@ export function replaceHook(source: string, places: readonly HookPlace[], check:
     const held = (root.hooks![event] as HookGroup[])[group]!;
     held.hooks[hook] = hookOf(check, held.hooks[hook] as Record<string, unknown>);
   }
-  return written(root, source);
+  return { source: written(root, source), places };
 }
 
 const matchesSame = (kept: unknown, wanted: string | undefined) => (typeof kept === "string" && kept !== "" && kept !== "*" ? kept : undefined) === wanted;

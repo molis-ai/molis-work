@@ -1,3 +1,4 @@
+import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -39,7 +40,7 @@ export function parseSessionScopeCapability(cap: string): { entry_id: ExternalTo
 export function parseStringArray(raw: unknown): string[] {
   try {
     const parsed = JSON.parse(String(raw ?? "[]")) as unknown;
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+    return stringItems(parsed);
   } catch {
     return [];
   }

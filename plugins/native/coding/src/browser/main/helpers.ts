@@ -469,7 +469,7 @@ export interface CodingHost extends Pick<UiPluginClientHost, "checksCard" | "onR
   /** The platform draws its network menu in the place given, for the conversation shown (`UiPageNetwork`). */
   showNetwork(place: Element, session: { readonly runtime_id: string; readonly session_id: string } | null): void;
   /** The platform says in the place given what it kept in the person's memory from the conversation shown (`UiPageMemory`). */
-  showKept(place: Element, about: { readonly session_id: string; readonly scene: string } & ({ readonly since: string } | { readonly memory_ids: readonly string[] }) | null): void;
+  showKept(place: Element, about: { readonly session_id: string; readonly scene: string } & ({ readonly since: string } | { readonly memory_ids: readonly string[] }) | { readonly kind: string; readonly id: string; readonly name: string } | null): void;
   openItem(kind: string, id: string, title?: string): void;
   openBeside?(kind: string, id?: string, title?: string): void;
   openPlugin?(kind: string): void;

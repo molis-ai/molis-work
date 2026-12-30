@@ -25,6 +25,10 @@ export function isCanonicalUnsignedString(value) {
   return typeof value === 'string' && UNSIGNED_RE.test(value);
 }
 
+export function canonicalOr(value, fallback) {
+  return isCanonicalUnsignedString(value) ? value : fallback;
+}
+
 export function isCanonicalSignedString(value) {
   return typeof value === 'string' && SIGNED_RE.test(value);
 }

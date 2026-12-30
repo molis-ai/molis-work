@@ -36,12 +36,6 @@ export const LIGHT_TASK_PROMPT_IDS = Object.freeze([
   'date.parse',
 ]);
 
-const GATEWAY_ID_RE = /^[A-Za-z0-9._-]{1,128}$/u;
-
-export function isValidGatewayId(value) {
-  return typeof value === 'string' && GATEWAY_ID_RE.test(value);
-}
-
 /** Missing or unknown prompt ids collapse to general.chat; the six light-task ids are preserved. */
 export function normalizePromptId(value) {
   return LIGHT_TASK_PROMPT_IDS.includes(value) ? value : DEFAULT_PROMPT_ID;

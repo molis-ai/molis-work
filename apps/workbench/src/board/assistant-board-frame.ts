@@ -1,3 +1,4 @@
+import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { readFileSync } from "node:fs";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -334,7 +335,7 @@ const FRAME_STYLES = `body.mw-asst-page{display:flex;flex-direction:column;margi
 export function renderMolisWorkAssistantSpecimen(options: AssistantFrameOptions, ports: AssistantFramePorts, appearance?: WorkbenchAppearance): string {
   const { readText } = ports;
   const bar = renderWorkbenchBar({ readText, escapeHtml, icon });
-  const data = JSON.stringify({ samples: ports.samples, current: WORK_IDS[options.work], answer: options.answer }).replaceAll("<", "\\u003c");
+  const data = jsonForScriptText({ samples: ports.samples, current: WORK_IDS[options.work], answer: options.answer });
   return `<!doctype html>
 <html lang="${ports.htmlLang()}">
 <head>

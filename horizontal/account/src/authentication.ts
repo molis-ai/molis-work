@@ -7,6 +7,7 @@ import {
   type AuthenticationTransaction,
   assertAccountProviderCallback,
   assertAuthentication,
+  authenticationCheck,
   authenticationDigest,
   authenticationView,
   createAuthenticationProtocol,
@@ -75,14 +76,8 @@ const baseBody = (config: AccountEnvironmentConfig, t: AuthenticationTransaction
   initiatorChallenge: authenticationDigest(t.proof),
 });
 
-const guardedProofControl = (ctx: AuthCtx, t: AuthenticationTransaction, control: AccountCallControl) => ({
-  ...control,
-  initiatorProofRef: t.handle,
-  assertCurrent: () => {
-    control.assertCurrent();
-    assertAuthentication(t, ctx.now);
-  },
-});
+const guardedProofControl = (ctx: AuthCtx, t: AuthenticationTransaction, control: AccountCallControl) =>
+  ({ ...control, initiatorProofRef: t.handle, assertCurrent: authenticationCheck(ctx, t, control) });
 
 function keepTransaction(ctx: AuthCtx, t: AuthenticationTransaction): void {
   for (const old of [...ctx.pending.values()]) {
@@ -231,13 +226,7 @@ async function createManagement(
               : { purpose: input.purpose, ...(input.purpose === "REPLACE" ? { bindingId: input.bindingId } : {}) }),
           },
         },
-        {
-          ...control,
-          assertCurrent: () => {
-            control.assertCurrent();
-            assertAuthentication(t, ctx.now);
-          },
-        },
+        { ...control, assertCurrent: authenticationCheck(ctx, t, control) },
       )
     ).data;
     if (!isRecord(data)) throw accountFail.upstream("Invalid authentication result");
@@ -324,14 +313,7 @@ async function mutateMethod(
           ...(action === "password" ? { newPassword: input.newPassword } : {}),
         },
       },
-      {
-        ...control,
-        assertCurrent: () => {
-          control.assertCurrent();
-          assertAuthentication(t, ctx.now);
-          if (identity) assertAuthentication(identity, ctx.now);
-        },
-      },
+      { ...control, assertCurrent: authenticationCheck(ctx, t, control, identity) },
     );
     t.operationProof = undefined;
     if (identity) {

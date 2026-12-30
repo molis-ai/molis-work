@@ -42,6 +42,8 @@ const lineOf = (ctx: NotesCtx, editor: NoteEditor) => [...ctx.lines.values()].fi
 const unfollow = (ctx: NotesCtx, where: Where): void => { ctx.lines.get(where)?.save?.dispose(); ctx.lines.delete(where); };
 const resetEditor = (state: JellyState, editor: NoteEditor): void => {
   clearTimeout(editor.timer);
+  delete editor.title;
+  delete editor.base;
   Object.assign(editor, blankNote(editor === state.dayNote ? state.selected : null));
 };
 
@@ -83,6 +85,13 @@ function paintNoteStatus(ctx: NotesCtx): void {
       area.toggleAttribute("data-draft-kept", !editor.failed);
       const text = ready ? editor.body : "";
       if (!ctx.composing.has(area) && area.value !== text) { area.value = text; window.molisFit?.(area); }
+    }
+    const title = box?.querySelector<HTMLTextAreaElement>("[data-jelly-note-title]");
+    const value = editor.title ?? editor.note?.title ?? "";
+    title?.toggleAttribute("data-draft-kept", !editor.failed);
+    if (title && !ctx.composing.has(title) && title.value !== value) {
+      title.value = value;
+      window.molisFit?.(title);
     }
     followNoteLine(ctx, where, ready ? editor : null, box?.querySelector<HTMLElement>("[data-jelly-note-status]") ?? null);
     const marks = box?.querySelector<HTMLElement>("[data-jelly-note-marks]");
@@ -170,20 +179,25 @@ async function writeNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
   editor.saving = true;
   editor.dirty = false;
   editor.failed = false;
-  const body = editor.body, previousDay = editor.note?.day ?? null;
-  const read = editor.base ?? (editor.note ? { revision: editor.note.revision, body: editor.note.body } : null);
+  const { body, title } = editor, previousDay = editor.note?.day ?? null;
+  const read = editor.base ?? (editor.note ? { revision: editor.note.revision, body: editor.note.body, title: editor.note.title } : null);
   try {
     const { note } = await call<{ note: JellyNote }>(
       host, "jelly.note.save",
-      editor.note ? { id: editor.note.id, body, day: editor.day, read_revision: read!.revision, read_body: read!.body } : { body, day: editor.day },
+      { body, day: editor.day, ...(editor.note ? { id: editor.note.id, read_revision: read!.revision, read_body: read!.body } : {}),
+        ...(title === undefined ? {} : { title, ...(read ? { read_title: read.title } : {}) }) },
     );
     editor.note = note;
-    if (editor.body === body) {
+    // A body-only change must not clear another writer's title or its conflict marker.
+    if (editor.title === title) delete editor.title;
+    if (editor.body === body && editor.title === undefined) {
       editor.base = undefined;
       if (note.body !== body) { editor.body = note.body; paintNoteText(ctx, editor); }
     } else {
       editor.dirty = true;
-      editor.base = note.body === body ? undefined : { revision: read?.revision ?? 0, body };
+      const sentTitle = title ?? read?.title ?? "";
+      editor.base = note.body === body && (editor.title === undefined || note.title === sentTitle)
+        ? undefined : { revision: read?.revision ?? 0, body, title: sentTitle };
     }
     const other = editor === state.dayNote ? state.note : state.dayNote;
     if (other.note?.id === note.id && !other.dirty && !other.saving) {
@@ -211,7 +225,7 @@ async function saveNote(ctx: NotesCtx, editor: NoteEditor): Promise<void> {
     let pending = ctx.saves.get(editor);
     if (!pending) {
       clearTimeout(editor.timer);
-      if (!editor.note && !editor.body.trim()) {
+      if (!editor.note && !editor.body.trim() && !editor.title?.trim()) {
         editor.dirty = false;
         for (const [where, entry] of ctx.lines) if (entry.editor === editor) unfollow(ctx, where);
         return;
@@ -230,9 +244,9 @@ async function openNote(ctx: NotesCtx, id: string): Promise<boolean> {
   const current = () => !host.scope.signal.aborted && request === ctx.openSeq && previous === state.note && state.tab === tab;
   await saveNote(ctx, previous);
   if (!current() || previous.conflict || previous.dirty || previous.saving) return false;
-  const before = previous.body;
+  const before = previous.body, title = previous.title, day = previous.day;
   const { note } = await call<{ note: JellyNote }>(host, "jelly.note.get", { id });
-  if (!current() || previous.body !== before) return false;
+  if (!current() || previous.body !== before || previous.title !== title || previous.day !== day || previous.dirty || previous.saving) return false;
   state.note = { ...blankNote(note.day), note, body: note.body };
   state.noteRead = Boolean(note.body.trim());
   return true;
@@ -267,7 +281,10 @@ export function createNotesController(deps: NotesDeps) {
     refreshNoteDays: (signal?: AbortSignal) => refreshNoteDays(ctx, signal),
     paintStatus: () => paintNoteStatus(ctx),
     onNoteCompositionEnd(editor: NoteEditor, area: HTMLTextAreaElement, startValue: string): void {
-      if (ctx.deferredMerge.delete(editor) && area.value === startValue) paintNoteText(ctx, editor);
+      if (area.matches("[data-jelly-note-title]")) {
+        if (area.value !== startValue) { editor.title = area.value; queueNoteSave(ctx, editor); }
+        else paintNoteStatus(ctx);
+      } else if (ctx.deferredMerge.delete(editor) && area.value === startValue) paintNoteText(ctx, editor);
       else if (area.value !== editor.body) { editor.body = area.value; queueNoteSave(ctx, editor); }
     },
     queueSave: (editor: NoteEditor) => queueNoteSave(ctx, editor),

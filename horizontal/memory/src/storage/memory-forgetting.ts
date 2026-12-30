@@ -1,13 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import type { MemoryForgettingDecision, MemoryForgettingSelection } from "@molis-ai/molis-work-contracts/services/memory";
-import { compareCodeUnits, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { compareCodeUnits, hasExactOwnKeys, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { memoryErrors } from "../support.js";
 
 const invalid = () => memoryErrors.forgetting_invalid("Missing or malformed memory forgetting data", { key: "common.error.invalid" });
 function object(value: unknown, fields: readonly string[]): Record<string, unknown> {
   if (!isRecord(value)) throw invalid();
   const record = value as Record<string, unknown>;
-  if (Object.keys(record).length !== fields.length || fields.some(field => !Object.hasOwn(record, field))) throw invalid();
+  if (!hasExactOwnKeys(record, fields)) throw invalid();
   return record;
 }
 function text(value: unknown): string {

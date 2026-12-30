@@ -157,10 +157,12 @@ const COMMANDS: readonly Command[] = [
       const payload = await page.request<FormAnswer>("POST", "", {});
       await loadList(page);
       if (page.editRev !== left && !await leaveEditing(page)) return;
+      if (page.host.scope.signal.aborted) return;
+      const fresh = page.directory.records.find(row => row.id === payload.form.id);
+      const opened = fresh && fresh.version >= payload.form.version ? fresh : payload.form;
       setTab(page, "editor");
-      fillEditor(page, payload.form);
-      page.bench.setAttribute("data-stage-new", "");
-      placed({ verb: "created", title: formTitle(payload.form), object: { kind: "form", id: payload.form.id } });
+      fillEditor(page, opened, payload.form.version);
+      placed({ verb: "created", title: formTitle(opened), object: { kind: "form", id: opened.id } });
     },
   },
   {
@@ -262,7 +264,8 @@ const COMMANDS: readonly Command[] = [
       const discard = found.hasAttribute("data-stage-discard-new");
       const version = open(page).version;
       let removed = false;
-      const same = () => seq === page.editorSeq && page.sel?.id === id && (!discard || page.bench.hasAttribute("data-stage-new"));
+      const sameEditor = () => seq === page.editorSeq && page.sel?.id === id;
+      const same = () => sameEditor() && (!discard || page.bench.hasAttribute("data-stage-new"));
       if (!await ask(page, uiText.text("form.dialog.delete-confirm", { title: page.titleInput.value || uiText.text("form.untitled") }), uiText.text("form.action.delete"), async () => {
         if (same()) {
           clearTimeout(page.saveTimer);
@@ -272,10 +275,16 @@ const COMMANDS: readonly Command[] = [
           if (discard) throw new Error(uiText.text("form.error.discard-changed"));
           return;
         }
-        await page.request("POST", formPath(id, "/delete"), discard ? { discard_version: version } : {});
+        try {
+          await page.request("POST", formPath(id, "/delete"), discard ? { discard_version: version } : {});
+        } catch (error) {
+          if (discard && sameEditor() && (statusOf(error) === 409 || (error as FormFailure).code === "form.conflict"))
+            page.bench.removeAttribute("data-stage-new");
+          throw error;
+        }
         removed = true;
       }) || !removed) return;
-      if (same()) closeEditor(page);
+      if (sameEditor()) closeEditor(page);
       page.draft?.forget(id);
       await loadList(page);
     },
@@ -337,7 +346,7 @@ function mountFormWorkbench(root: HTMLElement): void {
           <span data-form-editor-status role="status" aria-live="polite"></span>
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
-        <div class="mw-toggle-group form-tabs mw-stage-tabs" data-slot="toggle-group" role="tablist" aria-label="${uiText("form.tab.label")}">
+        <div class="mw-toggle-group form-tabs mw-stage-tabs" data-slot="toggle-group" data-view-switch role="tablist" aria-label="${uiText("form.tab.label")}">
           <button class="mw-toggle is-current" type="button" role="tab" aria-selected="true" data-form-tab="editor">${uiText("form.tab.edit")}</button>
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="preview" title="${uiText("form.try.hint")}">${uiText("form.try.label")}</button>
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="results">${uiText("form.tab.result")}</button>

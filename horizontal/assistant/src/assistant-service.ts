@@ -442,7 +442,9 @@ function wireAssistantCollaborators(
   const jobs = new AssistantJobs({ store, actorId, host: () => ports.host(), actions: async work => (await ports.authority(work)).actions?.(RUNTIME) });
   const offers = new AssistantOffers({ store, actorId, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
     personUndo: (work, view, output) => service.outcomes.recordUndo(work, view, output),
-    readSubject: (work, subject) => materials.readSubject(work, subject), authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
+    readSubject: (work, subject) => materials.readSubject(work, subject),
+    keptFromAi: (work, subject) => ports.keptFromAi?.(workPartition(work), subject) ?? false,
+    authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
     createWork: async (title, scope, context, caller) => w.createWork(title, context, caller, await service.partitionOf(caller.project_ref, scope), undefined) });
   const followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
     work: workId => store.get(actorId, workId), tell: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),

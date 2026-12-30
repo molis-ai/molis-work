@@ -185,8 +185,6 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .info-tabs { flex: none; display: flex; gap: 2px; margin: -2px 0 -2px; white-space: nowrap; }
   ${ASSIST} .info-tab { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint); }
   ${ASSIST} .info-tab > em { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--faint); }
-  ${ASSIST} .info-tab:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
-  ${ASSIST} .info-tab[aria-selected="true"] { background: var(--popover); color: var(--ink); font-weight: 600; box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
   ${ASSIST} .info-tab[aria-selected="true"] > em { color: var(--muted); }
   ${ASSIST} .info-tab:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
   ${ASSIST} .info-tab[data-arrived] { animation: craft-done var(--dur-move) var(--ease-quint); }
@@ -295,7 +293,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     & .assistant-block-title { color: var(--ink); font-size: 12px; font-weight: 600; }
     & .assistant-block-sub { margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
     /* The name opens what it names, and its target is the whole row; the row's own actions sit above it. */
-    & .assistant-side-action { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: var(--accent, var(--ink)); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+    & .assistant-side-action { flex: none; height: 28px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; color: var(--accent-strong, var(--ink)); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
     & .assistant-side-action:hover:not(:disabled) { background: var(--nav-active); }
     & .assistant-side-action { transition: background-color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
     & .assistant-side-action[aria-busy="true"] { color: var(--muted); cursor: progress; }
@@ -740,7 +738,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
 
   /* Segmented controls: the thumb settles on a spring; slots brighten on hover. */
   ${PAGES} .mw-toggle-group[data-seg-thumb]::before { border-radius: 6px; background: var(--paper); box-shadow: var(--lift-1); transition-timing-function: var(--ease-quint); }
-  ${PAGES} .mw-toggle-group > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
+  ${PAGES} .mw-toggle-group:where(:not([data-view-switch])) > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
   ${PAGES} .mw-toggle svg { transition: transform var(--dur-move) var(--ease-spring); }
 
   /* Fields: the edge of the one you are writing in darkens to a thin grey line; a grouped field gets it on its group. */

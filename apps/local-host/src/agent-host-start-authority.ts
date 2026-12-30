@@ -290,7 +290,7 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
     const answers = new Set([...given, ...(session ? await answered?.(runtimeId, sent_from ?? session.session_id) ?? [] : [])]);
     answers.delete(pluginId);
     const forWork = { ...(pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind), ...(answers.size ? { answers_plugins: [...answers] } : {}) };
-    const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces] } : undefined;
+    const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces], ...(memory.skipped ? { skipped: [...memory.skipped] } : {}) } : undefined;
     // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
     // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
     // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).

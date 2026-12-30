@@ -208,6 +208,11 @@ test('a local document deletion keeps no copy here, still goes out as a deletion
 test('an SDK document at any version but the current one is refused without rewriting its original bytes',()=>{
  const current=readFileSync(new URL('./fixtures/sync-document-v1.json',import.meta.url),'utf8');const accepted=fixture();accepted.setRaw(current);accepted.doc.read();
  const bytes=JSON.stringify({...JSON.parse(current),version:2});const f=fixture();f.setRaw(bytes);assert.throws(()=>f.doc.read(),{code:'plugin.sync_invalid'});assert.equal(f.raw(),bytes);
+ // P2-7: array-coerced history choice must be rejected instead of coerced via String(x).
+ assert.throws(() => parseSyncDocumentValue({ version: 1, spaceId: 'space-1', device: 'device-1', seq: 1, cursor: 0, data: {},
+   changes: [], heads: [], outbox: [], conflicts: [],
+   history: [{ id: 'h1', key: 'k', revision: 1, choice: ['local'], at: '2026-12-28T00:00:00.000Z', local: 'a', remote: 'b', hasRemote: true }],
+ }, 'space-1', data => data), { code: 'plugin.sync_invalid' });
 });
 
 // ARCV-12 also covers key authority on retained recovery entries.

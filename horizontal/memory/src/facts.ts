@@ -226,7 +226,7 @@ export function suggestionFromMemory(note: MemoryCandidateRecord, entry: { text:
 }
 
 export function changeView(record: MemoryChangeRecord): MemoryChange {
-  const { actor_id: _actor, undo: _undo, operation_id: _operation, applied_version: _version, merged: _merged, content: _content, steps: _steps, memory_kind: _kind, character_id: _character, ...view } = record;
+  const { actor_id: _actor, undo: _undo, operation_id: _operation, session_id: _session, applied_version: _version, merged: _merged, content: _content, steps: _steps, memory_kind: _kind, character_id: _character, ...view } = record;
   return view;
 }
 
@@ -247,6 +247,8 @@ export function revisionView(sdkRev: { version: number; text: string; origin: st
   };
 }
 
+/** What the person moved back to the list counts as looked at then, and as used in nothing. */
+export const LOOKED_BY_PERSON = "person";
 /** Only an answer that came back counts as use. The Run remains the owner of every individual model call. */
 /** How the uses of a conversation that is no work of its own are kept. */
 export const sessionWork = (session: { session_id: string }) => `session:${session.session_id}`;

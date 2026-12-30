@@ -1,4 +1,5 @@
-import { ActionError, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, answersModel, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mainlineErrors, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectTouches, RelationProject } from "@molis-ai/molis-work-contracts/services/relations";
 import { actionErrorKind, errorCode, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
@@ -89,8 +90,8 @@ export function namesFor(caller: ActionExecutionContext, client: ActionClient, {
     over: (part: SaidPart) => gone.has(keyOf(part.subject)) || unsaid.has(part), failed: () => failed, /** Something in it is not the caller's to read. */ refused: () => refused,
     /** A name the relation stands without: that it could not be read is not said. */
     quietly: (subject: ActionSubject) => { if (!read.has(keyOf(subject))) aside.add(keyOf(subject)); return of(subject); },
-    /** Whether an order may be told without what it is about: that is gone, or the person who made it asks. */
-    mayOmit: (subject: ActionSubject) => caller.principal?.kind === "human" || gone.has(keyOf(subject)),
+    /** Whether an order may be told without what it is about: that is gone, or the person who made it asks directly (never for a model). */
+    mayOmit: (subject: ActionSubject) => (!answersModel(caller) && Boolean(caller.principal && isDirectHuman(caller as PermissionCaller))) || gone.has(keyOf(subject)),
     matter: async (id: string): Promise<string | undefined> => { const item = items.get(id); return item?.source ? await of(item.source) : item?.name; } };
 }
 

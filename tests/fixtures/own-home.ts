@@ -9,5 +9,7 @@ if (!process.env.MOLIS_WORK_HOME) {
   const { prepareIsolatedTestEnv } = await import("../../scripts/ci-linux-probe/run.mjs");
   const { temporary, env } = await prepareIsolatedTestEnv();
   process.once("exit", () => rmSync(temporary, { recursive: true, force: true }));
-  for (const name of ["NODE_ENV", "MOLIS_WORK_HOME", "MOLIS_WORK_WEB_URL", "MOLIS_WORK_SECRET_BACKEND", "MOLIS_WORK_ENCRYPTION_KEY"] as const) process.env[name] = env[name];
+  for (const name of ["NODE_ENV", "TMPDIR", "MOLIS_WORK_HOME", "MOLIS_WORK_WEB_URL", "MOLIS_WORK_SECRET_BACKEND", "MOLIS_WORK_ENCRYPTION_KEY", "MOLIS_WORK_TEST_OUTPUT", "MOLIS_WORK_SLOT_DIR"] as const) {
+    if (env[name] !== undefined) process.env[name] = env[name];
+  }
 }

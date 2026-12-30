@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
   MemoryService, memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction,
@@ -200,9 +198,14 @@ test("export has a version and no secrets or absolute paths; importing twice add
   assert.deepEqual(importedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
   const disableOpMarker = operationStep(env.ledger(), LOCAL_PERSON_ACTOR_ID, `import-disabled-op:import:0:disabled:${importedDisabled.memory_id}`);
   assert.partialDeepStrictEqual(disableOpMarker?.body, { phase: "committed", kind: "disabled" });
+  assert.throws(
+    () => memory.assertStands({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", spaces: ["project-a"] }, [importedDisabled.memory_id]),
+    { code: "memory.forbidden" },
+    "assertStands refuses an imported disabled memory",
+  );
 });
 
-test("upkeep switches off expired and long-unused automatic memories, merges automatic duplicates, hands the person's own to them, and every step is undoable", { timeout: 60_000 }, async t => {
+test("upkeep switches off expired memories and leaves those nobody looked at for long, merges automatic duplicates, hands the person's own to them, and every step is undoable", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   // The real SDK timestamps entries with Date too; keep both clocks on the same deterministic timeline.
   t.mock.timers.enable({ apis: ["Date"], now: clock.now.getTime() });
@@ -218,7 +221,7 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
   const said2 = (await memory.write(person(), { text: "回答要用要点列表" })).memory!;
   const oldAuto = await env.automatic(memory, "work-4", "personal", "邮件落款写全名", "preference");
 
-  // Advance the shared Service/Node clock 91 days beyond the stored creation times: automatic values unused for 90 days are disabled.
+  // Advance the shared Service/Node clock 91 days beyond the stored creation times: not being looked at switches nothing off.
   const written = (await memory.list(person())).items;
   assert.ok(written.some(item => item.memory_id === oldAuto.memory_id) && written.some(item => item.memory_id === auto1.memory_id));
   clock.now = new Date(Math.max(...written.map(item => { assert.ok(item.created_at, "new writes have a known creation time"); return Date.parse(item.created_at); })) + 91 * 86_400_000);
@@ -228,26 +231,25 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
   const report = await memory.upkeep(maintenance, { tidy: async entries => ({ duplicates: ([[auto1.memory_id, auto3.memory_id], [said1.memory_id, said2.memory_id]] as Array<[string, string]>)
     .filter(([a, b]) => entries.some(item => item.memory_id === a) && entries.some(item => item.memory_id === b)), conflicts: [] }) });
   assert.equal(report.expired, 1);
-  assert.equal(report.unused, 2, "automatic ones unused for 90 days (the older survivor of the merge and the e-mail one)");
   assert.equal(report.merged, 1);
   const personal = (await memory.list(person())).items;
   assert.equal(personal.find(item => item.memory_id === expiring.memory_id)!.state, "disabled");
   // The reason is one of the closed keys the settings page translates (an unknown one would show no reason at all).
   assert.equal(personal.find(item => item.memory_id === expiring.memory_id)!.state_reason, "expired");
-  assert.equal(personal.find(item => item.memory_id === oldAuto.memory_id)!.state_reason, "unused");
+  assert.equal(personal.find(item => item.memory_id === oldAuto.memory_id)!.state, "active");
   for (const item of (await memory.list(person())).items.filter(item => item.state === "disabled")) assert.ok(isMemoryDisabledReason(item.state_reason), JSON.stringify(item.state_reason));
   assert.ok(!personal.some(item => item.memory_id === auto3.memory_id), "the newer automatic duplicate was merged into the older one");
   assert.ok(personal.some(item => item.memory_id === auto1.memory_id));
   const survivor = personal.find(item => item.memory_id === auto1.memory_id)!;
-  assert.equal(survivor.state, "disabled");
+  assert.equal(survivor.state, "active");
   // A promotion settles the candidate record itself into the memory (one table), so the survivor starts above version 1.
-  assert.equal(survivor.version, auto1.version + 2, "one merge update followed by one conditional disable");
-  assert.deepEqual(survivor.evidence, [...auto1.evidence, ...auto3.evidence], "disabling retains all merged provenance");
+  assert.equal(survivor.version, auto1.version + 1, "one merge update");
+  assert.deepEqual(survivor.evidence, [...auto1.evidence, ...auto3.evidence], "the merge keeps what both rested on");
   const beforeRetry = (await memory.changes(person(), { limit: 50 }));
   await env.close();
   memory = await env.open();
   const retry = await memory.upkeep(maintenance, {});
-  assert.deepEqual([retry.expired, retry.unused, retry.merged], [0, 0, 0]);
+  assert.deepEqual([retry.expired, retry.merged], [0, 0]);
   assert.deepEqual((await memory.list(person())).items.find(item => item.memory_id === auto1.memory_id), survivor);
   assert.deepEqual((await memory.changes(person(), { limit: 50 })), beforeRetry, "the same operation after restart does not add changes");
   // The person's own words are never merged: the pair goes to them.
@@ -303,9 +305,9 @@ test("upkeep retains short child operations for a long parent when a merge is re
   await env.open();
   memory = controlled();
   const report = await memory.upkeep(maintenance, options);
-  assert.deepEqual([report.merged, report.unused], [1, 1]);
+  assert.equal(report.merged, 1);
   const survivor = (await memory.list(person())).items.find(item => item.memory_id === keep.memory_id)!;
-  assert.deepEqual([survivor.state, survivor.version], ["disabled", keep.version + 2]);
+  assert.deepEqual([survivor.state, survivor.version], ["active", keep.version + 1]);
   assert.deepEqual(survivor.evidence, afterMerge.evidence, "replaying a committed merge does not append its provenance twice");
   assert.deepEqual(env.ledger().forgetting.read().decisions, [], "a maintenance merge is not a person's irreversible forgetting decision");
   assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, 
@@ -316,16 +318,14 @@ test("upkeep retains short child operations for a long parent when a merge is re
     Array.from({ length: 2 }, () => [calls[0]!.operation_id, keep.version]), "the retry retains the original CAS, not a new write");
   assert.equal(new Set(calls.filter(call => call.kind === "merge-away").map(call => call.operation_id)).size, 1, "and so does switching the duplicate off");
   assert.ok(calls.every(call => call.operation_id.length <= 200), "the parent and full target identity remain in the ledger, not the SDK operation ID");
-  assert.notEqual(calls.find(call => call.kind === "disable")!.operation_id, calls[0]!.operation_id);
   const changes = (await memory.changes(person(), { limit: 50 }));
   assert.equal(changes.filter(change => change.kind === "merged").length, 1);
-  assert.equal(changes.filter(change => change.kind === "auto_disabled").length, 1);
   const completedCalls = calls.length;
   await env.close();
   await env.open();
   memory = controlled();
   const retry = await memory.upkeep(maintenance, options);
-  assert.deepEqual([retry.merged, retry.unused], [0, 0]);
+  assert.equal(retry.merged, 0);
   assert.equal(calls.length, completedCalls, "completed steps are not dispatched again");
   assert.deepEqual((await memory.changes(person(), { limit: 50 })), changes);
   assert.deepEqual(env.ledger().sources(LOCAL_PERSON_ACTOR_ID, keep.memory_id), linked);
@@ -755,37 +755,27 @@ test("a step another run opened meanwhile holds the one upkeep slot, without led
   assert.equal((await memory.list(person(null))).items.find(item => item.memory_id === personal.memory_id)!.state, "active");
 });
 
-test("a memory in use is not switched off as unused: its own uses count, and those of a duplicate merged into it", { timeout: 60_000 }, async t => {
+test("not looked at for long, a memory stays on: it comes last on its card, until it is looked at, moved back or changed", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-06-01T08:00:00.000Z") }, start = clock.now.getTime(), on = (day: number) => { clock.now = new Date(start + day * 86_400_000); };
-  const env = await memoryHome(t, clock), memory = await env.open(), used = (id: string) => noteUse(env.ledger(), id, { at: clock.now.toISOString() });
-  const own = await env.automatic(memory, "own", "project", "发布说明先写破坏性变更", "convention"), idle = await env.automatic(memory, "idle", "project", "评审至少两个人", "convention");
-  const keep = await env.automatic(memory, "keep", "project", "发布前先跑全量回归", "convention"); on(1);
-  const twin = await env.automatic(memory, "twin", "project", "发布之前先跑全量回归", "convention");
-  on(80); used(own.memory_id); used(twin.memory_id);
-  on(85); assert.equal((await memory.upkeep(person(), { tidy: async () => ({ duplicates: [[keep.memory_id, twin.memory_id]], conflicts: [] }) })).merged, 1);
-  const states = async () => Object.fromEntries((await memory.list(person(), { spaces: ["project-a"] })).items.map(item => [item.memory_id, item.state]));
-  on(95); assert.equal((await memory.upkeep(person(), {})).unused, 1);
-  assert.deepEqual(await states(), { [own.memory_id]: "active", [idle.memory_id]: "disabled", [keep.memory_id]: "active" });
-  // The person takes that back: it stays on, and counts from there.
-  await memory.undo(person(), (await memory.changes(person(), { spaces: ["project-a"] })).find(change => change.kind === "auto_disabled")!.change_id);
-  on(96); assert.equal((await memory.upkeep(person(), {})).unused, 0);
-  on(171); assert.equal((await memory.upkeep(person(), {})).unused, 2);
-  assert.deepEqual(await states(), { [own.memory_id]: "disabled", [idle.memory_id]: "active", [keep.memory_id]: "disabled" });
-  on(187); assert.equal((await memory.upkeep(person(), {})).unused, 1);
-});
-
-test("a Home whose old memory tables were cleared switches nothing off at its first upkeep, and counts from there (MR-08)", { timeout: 60_000 }, async t => {
-  const clock = { now: new Date("2026-06-01T08:00:00.000Z") }, start = clock.now.getTime(), on = (day: number) => { clock.now = new Date(start + day * 86_400_000); };
-  const env = await memoryHome(t, clock); let memory = await env.open();
-  const old = await env.automatic(memory, "old", "project", "评审至少两个人", "convention");
-  await env.close();
-  const db = new DatabaseSync(join(env.home, "home/home.db")); db.exec("DELETE FROM memory_events; DELETE FROM memory_pending"); db.close();
-  memory = await env.open();
-  const nightly = async (day: number) => { on(day); return (await memory.upkeep(person(), {})).unused; };
-  assert.deepEqual([await nightly(120), await nightly(121), await nightly(209)], [0, 0, 0]);
-  assert.equal("since" in memory.lastUpkeep(LOCAL_PERSON_ACTOR_ID)!, false, "a note of its own, not part of the report");
-  assert.equal(await nightly(211), 1);
-  assert.equal(env.ledger().changesOf(old.memory_id)[0]!.kind, "auto_disabled");
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  const env = await memoryHome(t, clock), memory = await env.open(), at = (day: number) => { on(day); t.mock.timers.setTime(clock.now.getTime()); };
+  const [first, second, third] = [await env.automatic(memory, "one", "project", "评审至少两个人", "convention"), await env.automatic(memory, "two", "project", "发布说明先写破坏性变更", "convention"), await env.automatic(memory, "three", "project", "发布前先跑全量回归", "convention")];
+  const ids = { [first!.memory_id]: "first", [second!.memory_id]: "second", [third!.memory_id]: "third" };
+  const listed = async () => (await memory.list(person(), { spaces: ["project-a"] })).items, order = async () => (await listed()).map(item => ids[item.memory_id]);
+  const looked = async (id: string) => (await listed()).find(item => item.memory_id === id)!.looked_at;
+  at(60); noteUse(env.ledger(), first!.memory_id, { at: clock.now.toISOString() });
+  at(95); await memory.upkeep(person(), {});
+  assert.deepEqual((await listed()).map(item => item.state), ["active", "active", "active"]);
+  assert.equal((await order())[0], "first", "the one an AI opened since is ahead of the two nobody did");
+  assert.equal(await looked(first!.memory_id), new Date(start + 60 * 86_400_000).toISOString());
+  // Moved back to the list, it counts as looked at from then on, and as used in nothing.
+  assert.deepEqual(await memory.look(person(), [third!.memory_id, "gone"]), { memory_ids: [third!.memory_id] });
+  assert.equal(await looked(third!.memory_id), clock.now.toISOString());
+  assert.equal((await listed()).find(item => item.memory_id === third!.memory_id)!.last_used, null);
+  assert.equal((await order()).at(-1), "second");
+  await memory.change(person(), { action: "update", memory_id: second!.memory_id, text: "发布说明先写不兼容的改动" });
+  assert.equal((await order())[0], "second", "reworded just now");
+  await assert.rejects(memory.look({ ...person(), person: false, consumer: "assistant" }, [first!.memory_id]), { code: "memory.forbidden" });
 });
 
 test("a step cut short where memory is switched off since holds up no other space, and is finished once it is on again", { timeout: 60_000 }, async t => {
@@ -968,7 +958,7 @@ for (const later of ["edits", "renews"] as const) test(`a merge cut short with i
   await memory.change(person(), later === "edits" ? { action: "update", memory_id: keep.memory_id, text: "Deploys always wait for tests" }
     : { action: "renew", memory_id: keep.memory_id, expected_version: (await stored(keep.memory_id))!.version, expires_at: "2027-03-04T00:00:00.000Z" });
   for (const day of ["2026-03-05", "2026-03-06", ...(later === "renews" ? ["2026-08-01"] : [])]) { clock.now = new Date(`${day}T04:00:00.000Z`); assert.equal((await memory.upkeep(person(null), {})).at, clock.now.toISOString()); }
-  assert.deepEqual([(await stored(keep.memory_id))!.disabled?.reason, (await stored(twin.memory_id))!.disabled?.reason], [later === "edits" ? "expired" : "unused", "merged"], "the kept one is tidied like any other");
+  assert.deepEqual([(await stored(keep.memory_id))!.disabled?.reason, (await stored(twin.memory_id))!.disabled?.reason], [later === "edits" ? "expired" : undefined, "merged"], "the kept one is tidied like any other");
   await memory.change(person(), { action: "remove", memory_id: keep.memory_id });
   assert.deepEqual([await stored(keep.memory_id), await stored(twin.memory_id)], [undefined, undefined]);
 });
@@ -988,14 +978,15 @@ test("a pause taken but not written down keeps its line and its undo, though mem
 
 test("nights that fail in the same place leave one open step for each memory", { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-06-01T08:00:00.000Z") }, env = await memoryHome(t, clock), memory = await env.open(), stop = async (): Promise<never> => { throw new Error("not taken"); };
-  const keep = await env.automatic(memory, "twice-keep", "project", "发布前先跑全量回归", "convention"), drop = await env.automatic(memory, "twice-drop", "project", "发布之前先跑全量回归", "convention"), idle = await env.automatic(memory, "twice-idle", "personal", "回复用中文", "preference");
+  const keep = await env.automatic(memory, "twice-keep", "project", "发布前先跑全量回归", "convention"), drop = await env.automatic(memory, "twice-drop", "project", "发布之前先跑全量回归", "convention");
+  const lapsing = (await memory.write(person(null), { text: "回复用中文", kind: "convention", expires_at: "2026-08-01T00:00:00.000Z" })).memory!;
   const failing = new MemoryService({ access: openAccess, ledger: env.ledger(), now: () => clock.now, backend: observeMemoryBackend(env.raw(), bound => ({ ...bound, update: stop, disable: stop })) });
   const steps = () => env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" }).map(row => (row.body as { memory_id: string }).memory_id).sort();
   for (const after of [0, 100, 101]) {
     clock.now = new Date(Date.parse("2026-06-01T08:00:00.000Z") + after * 86_400_000);
     await assert.rejects(failing.upkeep(person(), { tidy: async (_entries, spaces) => ({ duplicates: spaces.includes("project-a") ? [[keep.memory_id, drop.memory_id]] : [], conflicts: [] }) }), /not taken/);
   }
-  assert.deepEqual(steps(), [idle.memory_id, keep.memory_id].sort());
+  assert.deepEqual(steps(), [lapsing.memory_id, keep.memory_id].sort());
 });
 
 test("a duplicate whose merge failed is asked about again the next night", { timeout: 60_000 }, async t => {
@@ -1060,7 +1051,7 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
   assert.equal(undoneGate.change.text, "");
   assert.equal(undoneGate.change.trigger_evidence, undefined);
 
-  // 2. Upkeep (Dreaming) automatic changes: switched off for a gone basis, resumed, merged, expired, unused all carry policy + trigger_evidence.
+  // 2. Upkeep (Dreaming) automatic changes: switched off for a gone basis, resumed, merged, expired all carry policy + trigger_evidence.
   const anchored = (await keep(memory, assistant("work-obj"), {
     text: "接口契约参考规范页",
     said: "接口契约参考规范页",
@@ -1090,19 +1081,18 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
   });
   assert.equal(secondPass.resumed, 1);
 
-  // Advance >90 days: SDK count-based history has no TTL, so the merged automatic memory turns unused and BOTH unused + earlier merge remain undoable.
+  // Advance >90 days: SDK count-based history has no TTL, so the earlier merge remains undoable, and nothing is switched off for not being used.
   clock.now = new Date("2026-12-25T08:00:00.000Z");
-  const thirdPass = await memory.upkeep(person(), {});
-  assert.equal(thirdPass.unused, 1);
+  await memory.upkeep(person(), {});
 
   const changes = await memory.changes(person(), { limit: 50 });
   const pausedChange = changes.find(item => item.memory_id === anchored.memory_id && item.kind === "auto_disabled")!;
   const resumedChange = changes.find(item => item.memory_id === anchored.memory_id && item.kind === "resumed")!;
   const expiredChange = changes.find(item => item.memory_id === expiring.memory_id && item.kind === "auto_disabled")!;
   const mergedChange = changes.find(item => item.memory_id === keepDup.memory_id && item.kind === "merged")!;
-  const unusedChange = changes.find(item => item.memory_id === keepDup.memory_id && item.kind === "auto_disabled")!;
+  assert.equal(changes.some(item => item.memory_id === keepDup.memory_id && item.kind === "auto_disabled"), false);
 
-  for (const auto of [pausedChange, resumedChange, expiredChange, mergedChange, unusedChange]) {
+  for (const auto of [pausedChange, resumedChange, expiredChange, mergedChange]) {
     assert.equal(auto.rule, "Upkeep · Rule v1");
     assert.deepEqual(auto.policy, { policy: "memory.upkeep", version: 1 });
     assert.ok(auto.trigger_evidence && auto.trigger_evidence.length >= 1, `missing trigger_evidence on ${auto.kind}`);
@@ -1111,10 +1101,8 @@ test("MEM-10 MEM-19 automatic changes record structured policy version and trigg
   assert.equal(resumedChange.trigger_evidence![0]!.kind, "object");
   assert.equal(expiredChange.trigger_evidence![0]!.kind, "expiry");
   assert.deepEqual(mergedChange.trigger_evidence![0]!.ref, { kind: "memory", id: dropDup.memory_id, revision: String(dropDup.version) });
-  assert.equal(unusedChange.trigger_evidence![0]!.kind, "unused");
 
-  // Multi-day undo: undo unused disable (>90 days after creation), then undo the earlier merge.
-  assert.equal((await memory.undo({ ...person(), operation_id: "undo-unused-after-90d" }, unusedChange.change_id)).change.state, "undone");
+  // Undone more than 90 days after it was made.
   assert.equal((await memory.undo({ ...person(), operation_id: "undo-merge-after-90d" }, mergedChange.change_id)).change.state, "undone");
   assert.equal((await memory.list(person(), { spaces: ["project-a"] })).items.filter(item => item.text.includes("结构化")).length, 2);
 

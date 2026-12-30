@@ -118,6 +118,16 @@ const MAY_CHANGE = "check", FIRST = "first";
 /** The classification key saying a memory may have changed since: whoever uses it looks first at how things are now (用前先查). */
 export const MEMORY_MAY_CHANGE = { id: MAY_CHANGE, label: "May have changed", cardinality: "many" as const, values: [{ id: FIRST, label: "Check first" }] };
 export const checkFirst = (meta: AgentMemoryMeta): boolean => !!meta.classification?.extra?.[MAY_CHANGE]?.includes(FIRST);
+const ALWAYS = "always", ON = "on";
+/** The classification key saying every round is given a memory from the start (每次都参考). Only the person sets it. */
+export const MEMORY_ALWAYS = { id: ALWAYS, label: "Given every round", cardinality: "many" as const, values: [{ id: ON, label: "On" }] };
+export const isAlways = (meta: AgentMemoryMeta): boolean => !!meta.classification?.extra?.[ALWAYS]?.includes(ON);
+export function givenAlways(meta: AgentMemoryMeta, on: boolean): AgentMemoryMeta {
+  const { classification } = meta;
+  if (!classification || isAlways(meta) === on) return meta;
+  const { [ALWAYS]: _always, ...others } = classification.extra ?? {}, extra = on ? { ...others, [ALWAYS]: [ON] } : others, { extra: _extra, ...rest } = classification;
+  return { ...meta, classification: { ...rest, ...(Object.keys(extra).length ? { extra } : {}) } };
+}
 /** How long something drawn out of work holds, and whether it may have changed by the time it is used. */
 export function drawnMeta(meta: AgentMemoryMeta, drawn: { expires_at: string | null; check_first?: boolean }): AgentMemoryMeta {
   const kept = keptUntil(meta, drawn.expires_at), { classification } = kept;

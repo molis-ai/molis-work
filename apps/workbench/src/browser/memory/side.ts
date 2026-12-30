@@ -13,7 +13,7 @@ import { workHash } from "../../place-hash.js";
 import { askHtml, didHtml, pairHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
 import { conversationPath, openSide, type SideTarget } from "./open.js";
-import { applyCards, applyChange, change, changeCards, forget, ours, read, say, send, settle, store, takeBack, undoChange } from "./store.js";
+import { applyCards, applyChange, change, changeCards, forget, ours, read, say, send, settle, store, takeBack, takeBackReceipt, undoChange } from "./store.js";
 import { act, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, placeMode, segments, shortDay, tagOf, untilText } from "./words.js";
 
 const heading = (words: string) => `<h3 class="memory-group">${e(words)}</h3>`;
@@ -270,7 +270,7 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
         if (!result) return;
         // What is left is a memory of its own: the one with the words in it is gone, with every version of it.
         const also = result.also_forgotten;
-        window.molisToast?.(say(also ? "workbench.memory-page.erased-account-too" : "workbench.memory-page.erased"), also ? { undo: async () => { await after(send("/forget/" + encodeURIComponent(also.forget_id) + "/undo", {})); } } : {});
+        window.molisToast?.(say(also ? "workbench.memory-page.erased-account-too" : "workbench.memory-page.erased"), also ? { undo: () => void takeBackReceipt(also.forget_id) } : {});
         if (result.memory) openSide({ view: "one", id: result.memory.memory_id }); else paint(); }); },
     "new-where": mode => { const guide = guideInFront(); if (guide && guide.everywhere !== (mode === "everywhere")) editCard({ everywhere: mode === "everywhere" }, { everywhere: guide.everywhere }); },
     keep: id => void settle(id, true), decline: id => void settle(id, false),

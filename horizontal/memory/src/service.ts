@@ -315,30 +315,36 @@ export class MemoryService {
     if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase")
       // Only words can be from before 无痕 was turned off.
       this.assertKept(request.text === undefined ? { ...caller, said_at: (this.ports.now?.() ?? new Date()).toISOString() } : caller);
-    // What is erased, or put away by an AI for the person, is told by the account of its matter too, which goes out of use first: with the person's own
-    // erase it is forgotten, for a minute to take it back; for an AI, that names one memory only, it is switched off, and its line in the log puts it back.
-    const beside = request.action === "erase" || request.action === "disable" && !caller.person ? await this.accountsBeside(caller, request.memory_id) : [];
-    const of = (step: string): MemoryCaller => ({ ...caller, operation_id: `${caller.operation_id ?? randomUUID()}:${step}` });
-    const also_forgotten = caller.person && beside.length ? await this.soon.forget(of("beside"), beside) : undefined;
-    if (!also_forgotten) for (const memory_id of beside) await this.writes.change(of(`beside:${memory_id}`), { action: "disable", memory_id });
-    try {
-      const result = await this.writes.change(caller, request, undoing);
-      return { ...result, ...(result.memory ? { memory: this.scopeCommands.shown(caller, result.memory) } : {}), ...(also_forgotten ? { also_forgotten } : {}) };
-    } catch (error) {
-      // Accepted, it is finished later whatever this call ended with, and they stay out of use with it.
-      if (beside.length && !this.isForgotten("memory", request.memory_id)) {
-        if (also_forgotten) this.soon.takeBack(caller, also_forgotten.forget_id);
-        else for (const memory_id of beside) await this.writes.change(of(`back:${memory_id}`), { action: "enable", memory_id });
-      }
+    const beside = request.action === "erase" || request.action === "disable" && !caller.person ? await this.accountsBeside(caller, request) : [];
+    // The person's own memories are theirs wherever they are used; an AI has its own reach.
+    const of = (step: string): MemoryCaller => ({ ...caller, ...(caller.person ? { project_id: null } : {}), operation_id: `${caller.operation_id ?? randomUUID()}:${step}` });
+    const each = async (step: string, action: "disable" | "enable") => { for (const memory_id of beside) await this.writes.change(of(`${step}:${memory_id}`), { action, memory_id }); };
+    // What is erased is told by the account of its matter too, which goes out of use first: with the person's own erase it is forgotten, for a minute to
+    // take it back; for an AI, that names one memory only, it is switched off, and its line in the log puts it back.
+    const erases = request.action === "erase" && beside.length > 0;
+    const also_forgotten = erases && caller.person ? await this.soon.forget(of("beside"), beside, request.memory_id) : undefined;
+    if (erases && !also_forgotten) await each("beside", "disable");
+    const result = await this.writes.change(caller, request, undoing).catch(async error => {
+      // Accepted, it is finished later whatever this call ended with, and they stay out of use with it. Stopped before that, what cannot be put back
+      // here is dropped when its minute is over (`ForgetSoonPlan.erased`); why it stopped is what the caller is told.
+      if (erases) try {
+        const accepted = this.isForgotten("memory", request.memory_id);
+        if (!accepted && also_forgotten) this.soon.takeBack(of("back"), also_forgotten.forget_id); else if (!accepted) await each("back", "enable");
+      } catch { /* `error` says why it stopped. */ }
       throw error;
-    }
+    });
+    // Put away by an AI for the person: the account is too.
+    if (!erases) await each("beside", "disable");
+    return { ...result, ...(result.memory ? { memory: this.scopeCommands.shown(caller, result.memory) } : {}), ...(also_forgotten ? { also_forgotten } : {}) };
   }
   /** The accounts that tell what this memory came from; the person's rewording of one is theirs and not among them. */
-  private async accountsBeside(caller: MemoryCaller, memoryId: string): Promise<string[]> {
+  private async accountsBeside(caller: MemoryCaller, { memory_id, passage }: MemoryChangeRequest): Promise<string[]> {
     const { ledger } = this.ports;
-    if (!ledger.sources(caller.actor_id, memoryId).length) return [];
-    const located = await refusedAsNothing(this.scopeCommands.located(caller, { deciding: true }));
-    return accountsOf(ledger, caller.actor_id, [memoryId], located.filter(one => caller.person || one.meta.state === "active").map(one => one.entry)).accounts;
+    if (!ledger.sources(caller.actor_id, memory_id).length) return [];
+    const located = await refusedAsNothing(this.scopeCommands.located(caller, { deciding: true, ...(caller.person ? { leaving: true } : {}) })), text = located.find(one => one.entry.memory_id === memory_id)?.entry.text;
+    // An erase of what is not there is refused as it always is, and nothing goes out of use for it.
+    if (text === undefined || passage !== undefined && [passage].flat().some(one => !text.includes(one.trim()))) return [];
+    return accountsOf(ledger, caller.actor_id, [memory_id], located.filter(one => caller.person || one.meta.state === "active").map(one => one.entry)).accounts;
   }
 
   forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> { return this.soon.forget(caller, memoryIds); }

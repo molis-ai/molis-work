@@ -46,7 +46,7 @@ async function night(t: TestContext) {
     const { learned } = await service.learnFromWork({ ...caller("round"), operation_id: `memory-learn:${text}`, said_at: new Date(source.occurred_at_ms).toISOString() }, { said: [text], sources: [source] });
     return learned[0]!.memory_id!;
   };
-  return { env, service, say, stopped: (text: string) => add([text], true), note, rounds, asked, slots: () => slots, caller, use: (id: string) => { SESSION = id; }, pass: (ms: number) => { at += ms; }, tell: (next: typeof answer) => { answer = next; },
+  return { env, now, service, say, stopped: (text: string) => add([text], true), note, rounds, asked, slots: () => slots, caller, use: (id: string) => { SESSION = id; }, pass: (ms: number) => { at += ms; }, tell: (next: typeof answer) => { answer = next; },
     tonight: async (name: string) => (await service.accountForMatters(caller(name), rounds)).learned,
     kept: async () => (await service.list(person)).items.filter(item => item.state === "active").map(item => item.text) };
 }
@@ -279,6 +279,14 @@ test("116-4: erasing part of what was noted from one of its messages takes the a
   await assert.rejects(service.change({ ...person, operation_id: "erase-2" }, { action: "erase", memory_id: left!.memory_id, passage: "没有这几个字" }));
   assert.equal((await kept()).length, 2);
 
+  // Stopped between the two, the memory still has its words: the account comes back by itself once the minute is over.
+  const account = (await service.list(person)).items.find(item => item.kind === "experience")!.memory_id, at = env.now().toISOString();
+  env.env.ledger().saveTask("forget-soon", LOCAL_PERSON_ACTOR_ID, "stopped", { memory_ids: [account], until: new Date(Date.parse(at) + 60_000).toISOString(), erased: left!.memory_id }, at);
+  assert.equal((await kept()).length, 1);
+  env.pass(61_000);
+  await service.resumeUnfinished(person);
+  assert.equal((await kept()).length, 2);
+
   const other = await night(t);
   four(other.say);
   const second = await other.note(STANDS, "罗勒放窗帘后面养");
@@ -289,6 +297,28 @@ test("116-4: erasing part of what was noted from one of its messages takes the a
   const [line] = await other.service.changes(person, { limit: 1 });
   await other.service.undo({ ...person, operation_id: "back" }, line!.change_id);
   assert.equal((await other.kept()).length, 1);
+});
+
+test("116-4: an account on its way out with one memory also goes with what is erased from, or forgotten of, another, and stays away when only the first comes back", { timeout: 60_000 }, async t => {
+  for (const how of ["erase", "forget"] as const) {
+    const { service, say, note, tell, tonight: look, pass } = await night(t);
+    four(say);
+    const first = await note(STANDS, "罗勒放窗帘后面养"), second = await note(WATERED, "罗勒一天浇两遍水没用");
+    tell(data => [basil(data)]);
+    await look("d1");
+    const account = (await service.list(person)).items.find(item => item.kind === "experience")!.memory_id, there = async () => (await service.list(person)).items.some(item => item.memory_id === account);
+    const one = await service.forget({ ...person, operation_id: "first" }, [first]);
+    assert.ok(one.memory_ids.includes(account));
+    const two = how === "forget" ? await service.forget({ ...person, operation_id: "second" }, [second])
+      : (await service.change({ ...person, operation_id: "second" }, { action: "erase", memory_id: second, passage: "两遍" })).also_forgotten!;
+    assert.ok(two.memory_ids.includes(account));
+    service.takeBack(person, one.forget_id);
+    assert.equal(await there(), false, "it still tells what went with the other");
+    pass(61_000);
+    await service.resumeUnfinished(person);
+    assert.equal(await there(), false);
+    assert.ok((await service.list(person)).items.some(item => item.memory_id === first), "what was brought back stays");
+  }
 });
 
 test("116-4: a call that never came back is no answer: the conversation is looked at again", { timeout: 60_000 }, async t => {

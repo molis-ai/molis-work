@@ -4,8 +4,9 @@ import test from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantLineRegistration, type AssistantLineSource } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { BACKGROUND_TASKS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, TASK_SERVES_RELATION, type ActionCallContext, type BackgroundTaskCollection, type TaskServesResult, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
+import { BACKGROUND_TASKS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, TASK_SERVES_RELATION, ActionError, type ActionCallContext, type BackgroundTaskCollection, type TaskServesResult, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { assistantLineSource } from "../horizontal/assistant/dist/assistant-line-actions.js";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { workPathOf } from "@molis-ai/molis-work-contracts/services/work-line";
 import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
@@ -60,6 +61,7 @@ function harness() {
       return found.work;
     },
     stop: async workId => { stopped.push(workId); },
+    incognito: () => false,
     decide: async (workId, input) => { decided.push({ work_id: workId, ...input }); },
     // The project's whole table as the person reads it: the Assistant's rows and another provider's, with what can be done to them.
     line: async (project, plugin) => { tables.push(plugin ? project + " for a plugin" : project); const table: BackgroundTasksReadResult = { issues: [{ source: { capability_id: "broken.tasks", provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
@@ -296,7 +298,7 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
   const table = await invoke<{ tasks: Array<Record<string, unknown>>; unreadable: string[] }>(T.capability_id, {}, round());
   assert.deepEqual(table, { unreadable: ["坏掉的提供方"], line: { now: [{ subject: subject("tracked"), title: "整理访谈", work_item_id: "it-1", why: "asked" }],
-    ahead: [{ subject: { kind: "coding_session", id: "s1" }, title: "修登录", how: "running" }], quiet: ["it-2"] }, tasks: [
+    ahead: [{ subject: { kind: "coding_session", id: "s1" }, title: "修登录", how: "running" }], quiet: ["it-2"], resting: [] }, tasks: [
     { subject: { kind: "coding_session", id: "s1" }, title: "修登录", state: "running", step: "跑了 3 项", waiting: false, who: "Coding", from: "Coding", serves: [{ kind: "coding_session", id: "s1" }], asks: [], updated_at: at(48) },
     { subject: subject("tracked"), title: "整理访谈", state: "approval", waiting: true, who: "助理", from: "助理", serves: [subject("tracked")], asks: ["把访谈整理成三段"], updated_at: at(47) }] });
   const copy = JSON.stringify(table);
@@ -312,6 +314,23 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   assert.deepEqual(tables, ["p1"], "no refused call read the table");
   await invoke(T.capability_id, {}, round({ answers_plugins: ["other"] }));
   assert.deepEqual(tables, ["p1", "p1 for a plugin"], "a round whose answer goes to a plugin reads the line without the person's orders");
+});
+
+test("S-49 the names of the conversations the person goes on with are read by the Assistant's own round: none that is or was incognito, and none for a plugin", async () => {
+  const names = ["speaker", "secret"].map(id => ({ key: id, subject: subject(id), title: `${id} name`, asks: [], event: { summary: "What was said", content: "Every word of it" } as never }));
+  const path = { done: [], now: [], ahead: [], idle: [], resting: names };
+  const registration = assistantLineRegistration(() => ({ line: async () => ({ table: { tasks: [], issues: [] }, path }), incognito: id => id === "secret" }) as Partial<AssistantLineSource> as AssistantLineSource);
+  const actions = new ActionService(undefined, { beforeEffect: async () => {} });
+  actions.registerProvider({ provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" }, definitions: registration.definitions, handlers: registration.handlers });
+  const read = async (more: Partial<ActionCallContext> = {}) => (await actions.invoke({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more },
+    { capability_id: ASSISTANT_TASK_TABLE_ACTION.capability_id, provider_id: "system.assistant.rules" }, {}) as { line: { resting: unknown[] } }).line.resting;
+  assert.deepEqual(await read(), [{ subject: subject("speaker"), title: "speaker name" }], "its name, and nothing that was said in it");
+  assert.deepEqual(await read({ answers_plugins: ["other"] }), []);
+  // Which one that is, by what its memory setting says: incognito now, or before, when it got its name; one that is gone has none to tell.
+  const states: Record<string, { incognito: boolean; ended_at?: string } | undefined> = { open: { incognito: false }, now: { incognito: true }, before: { incognito: false, ended_at: at(1) }, unset: undefined };
+  const source = assistantLineSource({ get: (_actor: string, id: string) => { if (id === "gone") throw new ActionError("assistant.not_found", "Work missing", { text_key: "common.error.not-found" }); return { work_id: id }; } } as never, (async () => ({})) as never,
+    { memory: { rememberingState: (work: Work) => states[work.work_id] } } as never, "local-person");
+  assert.deepEqual(["open", "now", "before", "unset", "gone"].map(id => source.incognito(id)), [false, true, true, false, true]);
 });
 
 test("the Host's entries read one state table: resume, hand over, follow up, archive, notify and count a work agree for every work state", async () => {

@@ -16,6 +16,7 @@ import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFor
 import { memoryServiceHome, openAccess, originalMemorySources, scriptedMemoryExtraction, STORE } from "./fixtures/memory-service-home.js";
 import { formationSourceBinding, learnFromQueuedWork, learnFromWork } from "../apps/local-host/dist/memory/memory-learning.js";
 import { memoryLearningSources } from "../horizontal/assistant/dist/assistant-inputs.js";
+import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
 import { MEMORY_EXTRACT } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -495,22 +496,30 @@ test("everything added while a round runs is learned from the queue, however man
   assert.deepEqual(parseFencedMaterials<{ sources: Array<{ text: string }> }>(fixture.prompts.at(-1)!).sources.map(one => one.text), handed.said);
 });
 
-test("a round the platform took up again after a wait is learned with what the person said to begin it, unless that was learned already", { timeout: 60_000 }, async t => {
-  for (const before of [false, true]) {
-    const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref); fixture.attach();
-    if (before) { await fixture.enqueue(first.task); await fixture.settled(first.task.key); }
-    const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
-    const { session } = await fixture.adapter.readSession({ session_id: first.ref.session_id, runtime_id: fixture.adapter.descriptor.runtime_id });
-    const next = await fixture.adapter.start({ ...owner, session, task: "等到了，接着做", role_id: "assistant", continued_from: first.ref,
-      role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [], memory: (await fixture.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, {})) ?? undefined } });
-    fixture.originals.addRound(first.work.work_id, { run_id: next.ref.run_id, text: "等到了，接着做", written_by: "page", materials: [], context: null, started_at: new Date().toISOString() });
-    await fixture.ended(next.ref);
-    const handed = memoryLearningSources([await fixture.adapter.read(first.ref), await fixture.adapter.read(next.ref)], next.ref.run_id);
-    assert.deepEqual(handed.said, ["以后周报都把风险放最前面"]);
-    const task = { key: `memory-learn:${first.work.work_id}:${next.ref.run_id}`, session_id: first.ref.session_id, payload: { ...first.task.payload, run_id: next.ref.run_id, sources: handed.sources } };
-    await fixture.enqueue(task); assert.equal((await fixture.settled(task.key)).state, "done", JSON.stringify(fixture.failures));
-    assert.deepEqual([fixture.modelCalls, fixture.notes().length], [1, 1], before ? "it was drawn on with its own round" : "it is drawn on now");
-  }
+test("what the person said to begin a round is learned with it, not again with the one the platform goes on with, which has its own additions", { timeout: 60_000 }, async t => {
+  const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref); fixture.attach();
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, gate = Promise.withResolvers<void>(), added = "标题也写短一点";
+  fixture.holdRound(gate.promise);
+  const { session } = await fixture.adapter.readSession({ session_id: first.ref.session_id, runtime_id: fixture.adapter.descriptor.runtime_id });
+  const next = await fixture.adapter.start({ ...owner, session, task: "等到了，接着做", role_id: "assistant", continued_from: first.ref, role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [] } });
+  await fixture.adapter.inputs!.send(next.ref, { text: added, key: "added" }); gate.resolve(); await fixture.ended(next.ref);
+  const [before, after] = [await fixture.adapter.read(first.ref), await fixture.adapter.read(next.ref)];
+  assert.deepEqual([memoryLearningSources([before], first.ref.run_id).said, memoryLearningSources([before, after], next.ref.run_id).said], [[before.original_input!.text], [before.original_input!.text, added]]);
+  assert.deepEqual(memoryLearningSources([before, after], next.ref.run_id).sources.map(source => source.run_id), [first.ref.run_id, next.ref.run_id], "the first is only context");
+  assert.deepEqual(memoryLearningSources([{ ...before, phase: "failed" }, after], next.ref.run_id).said, [added], "one that failed gives nothing, and does not cost what was added since");
+});
+
+test("a round of the Assistant's that ended to wait is learned then, once; one only just begun is asked about again", async t => {
+  const learned: string[] = [], phases = new Map([["work", "completed"]]), rounds = [{ run_id: "run-1" }], over = new Set(["run-1"]);
+  const work = { work_id: "work", executor: { kind: "assistant" } } as never, notices = new AssistantNotices(
+    { observed: { of: () => "running", set: () => {} }, rounds: (_id: string, last?: number) => last ? rounds.slice(-last) : rounds } as never,
+    { learnFromRound: ({ run_id }: { run_id: string }) => { learned.push(run_id); } } as never, LOCAL_PERSON_ACTOR_ID, () => new Date(),
+    { phases, assistantPart: async () => ({ sourceViews: rounds.map(({ run_id }) => ({ ref: { run_id }, phase: over.has(run_id) ? "completed" : "running", turns: [], frozen: {} })) }) } as never, new AbortController().signal);
+  const seen = async () => { notices.notice(work, "running"); await new Promise(resolve => setImmediate(resolve)); };
+  await seen(); await seen();
+  assert.deepEqual(learned, ["run-1"]);
+  rounds.push({ run_id: "run-2" }); await seen(); assert.deepEqual(learned, ["run-1"], "it has only begun");
+  over.add("run-2"); await seen(); await seen(); assert.deepEqual(learned, ["run-1", "run-2"]);
 });
 
 /** The person's next message in the same conversation, and the round it brings. */

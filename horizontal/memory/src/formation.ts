@@ -291,7 +291,7 @@ export function createMemoryLearning(ports: LearningPorts) {
         if (!placeFor(caller)) throw memoryErrors.off("Memory formation disabled during recording", { key: "workbench.memory.error.formation-off" });
         if (saved && saved.version !== entry.version) { changedMeanwhile(); continue; }
         // Formed before a stop, and what the model said beside its words is gone with it: until when, which card, whether to check first.
-        const note = notes.get(slot.id), stale = !saved && (changed.context || !note);
+        const note = notes.get(slot.id), stale = overtaken || !saved && (changed.context || !note);
         const planned = saved ? suggestionWithWords(saved, entry) : formedRecord(caller, slot, entry, snap, originals, { ...note, card_id: ports.cards.chosen(caller, note?.card_id)?.card_id });
         const record = stale ? { ...planned, hold_reason: planned.hold_reason ?? contextChangedText() } : planned;
         const twin = saved ? undefined : ports.ledger.candidates(caller.actor_id).find(one => sameSpaces(one.spaces, record.spaces)
@@ -308,7 +308,7 @@ export function createMemoryLearning(ports: LearningPorts) {
           learned.push({ text: entry.text, outcome: "skipped", reason: twinWaitingText(), candidate_id: twin.candidate_id, memory_id: null });
           continue;
         }
-        if (!saved) ports.ledger.saveCandidate(record);
+        if (!saved || stale) ports.ledger.saveCandidate(record);
         if (formation.outcome !== "completed" && formation.outcome !== "partial" || record.hold_reason) {
           learned.push({ text: entry.text, outcome: "candidate", reason: record.hold_reason ?? tryUiText("workbench.memory.hold.pending") ?? "Waiting for your approval", candidate_id: entry.candidate_id, memory_id: null });
           continue;

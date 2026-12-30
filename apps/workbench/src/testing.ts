@@ -93,4 +93,4 @@ export { matchFileHandlers, dispatchFileHandler } from "./file-handlers.js";
 export { renderSideFiles } from "./side-panel.js";
 export type { ProjectLineView } from "./arrival/project-line.js";
 // What a form of the person's checks asks to keep, for the unit test of a hook taken over from a file.
-export { checkFromForm, formOf } from "./checks-view.js";
+export { checkFromForm, formOf, renderChecksList, renderRepositoryAsk } from "./checks-view.js";

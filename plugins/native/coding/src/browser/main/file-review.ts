@@ -23,7 +23,7 @@ function evidence(run: RunView): string {
 
 function automaticChecks(run: RunView, checks = roundChecks(run)): string {
   const lines = checks.own.filter(check => check.state === "running").map(check => `<li>${escapeHtml(ownCheckName(check))}</li>`);
-  for (const { name, meta } of [...ownCheckLines(checks.own), ...uncheckedLines(run.checks)]) {
+  for (const { name, meta } of [...ownCheckLines(checks), ...uncheckedLines(run.checks)]) {
     lines.push(`<li>${escapeHtml([name, meta].filter(Boolean).join(" · "))}</li>`);
   }
   if (!lines.length && !checks.failed.length && !checks.passed) lines.push(`<li>${escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"))}</li>`);

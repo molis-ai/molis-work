@@ -11,7 +11,6 @@
 /* 分出来的对话：原来的几轮退后一点，读得清，但一眼知道不是这边的 */
 .tkold{display:flex;flex-direction:column;gap:22px;opacity:.72;transition:opacity .2s}.tkold.fresh{animation:tkdim .5s var(--ease)}.tkold:hover,.tkold:focus-within{opacity:1}
 .tkfrom{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 12px;align-items:center;background:var(--mist);border-radius:14px;padding:13px 12px 13px 16px;margin:6px 0}.tkfrom.fresh{animation:tkin .34s var(--ease)}.tkfrom>svg.i{width:18px;height:18px;color:var(--low);grid-row:1/3;align-self:start;margin-top:3px}.tkfrom b{font-weight:560;line-height:1.5}.tkfrom button.tkback{text-align:left;font-weight:560;line-height:1.5;border-radius:6px}.tkfrom button.tkback:hover{text-decoration:underline;text-underline-offset:3px}.tkfrom p{margin:0;font-size:13px;line-height:1.55;color:var(--low);grid-column:2}.tkfrom .bt{grid-column:3;grid-row:1/3}
-.tkgone{color:var(--low);font-size:14px;line-height:1.7;margin:0}
 .tkask{background:var(--mist);border-radius:14px;padding:14px 16px;display:grid;gap:12px;animation:tkin .28s var(--ease)}.tkask b{font-weight:560}.tkask p{margin:2px 0 0;font-size:13px;line-height:1.6;color:var(--low)}.tkask .fx{gap:8px;flex-wrap:wrap}
 /* 分屏里原对话就在左边，前面几轮收成一行 */
 .tkfold{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 10px 0 6px;margin-left:-6px;border-radius:9px;font-size:13px;color:var(--low);align-self:flex-start}.tkfold:hover{background:var(--hov);color:var(--ink)}.tkfold svg.i{width:13px;height:13px;transition:transform .2s var(--ease)}.tkfold[aria-expanded=true] svg.i{transform:rotate(90deg)}
@@ -95,7 +94,6 @@
   const WTREE = "riverside/web-picker";
   const from = () => {
     const t = T(), n = t.fork, wt = t.wt;
-    if (t.gone) return `<div class="tkfrom">${I("branch")}<b>${L(`从「${TITLE()}」第 ${n} 轮分出来`, `Forked from “${TITLE()}”, turn ${n}`, `「${TITLE()}」の ${n} 回目から分岐`)}</b><p>${L("原对话已经删除，前面几轮看不到了。接着说不受影响。", "The original was deleted, so its turns can't be shown. You can go on as usual.", "元の会話は削除され、以前のやり取りは表示できません。このまま続けられます。")}</p></div>`;
     return `<div class="tkfrom ${t.fresh ? "fresh" : ""}">${I("branch")}<button class="tkback" data-a="tkorig">${L(`从「${TITLE()}」第 ${n} 轮分出来`, `Forked from “${TITLE()}”, turn ${n}`, `「${TITLE()}」の ${n} 回目から分岐`)}</button><p>${wt ? L(`这边用自己的文件夹 ${WTREE}，两边互不影响。`, `This one has its own folder, ${WTREE}. Neither affects the other.`, `こちらは専用フォルダ ${WTREE} を使い、互いに影響しません。`) : L("文件没动。两边用同一个文件夹，原来那段还在改。", "No files changed. Both use the same folder, and the original is still working in it.", "ファイルは変更なし。同じフォルダを使い、元の会話は作業中です。")}</p>${t.phase === "ask" ? "" : wt ? bt(L("换回来", "Switch back", "元に戻す"), "tkwt", "", "s q") : bt(L("用单独的文件夹", "Use its own folder", "専用フォルダを使う"), "tkwt", "1", "s")}</div>`;
   };
   const both = () => `<div class="tkask" role="group" aria-label="${L("两边在改同一个文件夹", "Both are working in the same folder", "同じフォルダで作業中")}"><div><b>${L("原来那段正在改 signup.tsx，这句也要改它", "The original is changing signup.tsx, and this needs it too", "元の会話が signup.tsx を変更中で、この依頼でも変更します")}</b><p>${L("同时改容易互相盖掉。用单独的文件夹，两边都能接着做。", "Changing it at the same time can overwrite work. With its own folder, both can go on.", "同時に変更すると上書きの恐れがあります。専用フォルダなら両方続けられます。")}</p></div><div class="fx">${bt(L("用单独的文件夹", "Use its own folder", "専用フォルダを使う"), "tkboth", "wt", "s p")}${bt(L("等它做完", "Wait for it", "終わるまで待つ"), "tkboth", "wait", "s")}${bt(L("一起改", "Change it anyway", "同時に変更"), "tkboth", "go", "s q")}</div></div>`;
@@ -115,13 +113,13 @@
     meta: () => ({ t: on() ? KNAME() : TITLE(), i: "branch", list: "coding", sub: on() && T().wt ? WTREE : "riverside/web · main", self: 1 }),
     render: id => {
       if (!on()) return `${hd(id)}<div class="sc"></div>`; const t = T();
-      return `${hd(id, bar(id))}<div class="sc"><div class="th" style="gap:22px">${t.gone ? "" : OLD()}${from()}${KIDRUN()}</div></div>`;
+      return `${hd(id, bar(id))}<div class="sc"><div class="th" style="gap:22px">${OLD()}${from()}${KIDRUN()}</div></div>`;
     }
   };
   const bottom = () => end(cur());
   function fork(n) {
     const t = T(); n = +n || 2; if (cur() === ASK) S.fp = Math.max(0, S.p.findIndex(p => p.tabs.includes(MAIN)));
-    Object.assign(t, { fork: n, fresh: 1, kept: 1, sent: "", phase: "", name: 0, wt: 0, gone: 0, show: 0, unfold: 0 }); S.pop = null;
+    Object.assign(t, { fork: n, fresh: 1, kept: 1, sent: "", phase: "", name: 0, wt: 0, show: 0, unfold: 0 }); S.pop = null;
     S.p.forEach(p => { p.tabs = p.tabs.filter(x => x !== KID); if (!p.tabs.includes(p.cur)) p.cur = p.tabs.at(-1); }); tidy(); besideOf(KID); if (narrow()) end(KID);
     land($(`#main .paper[data-id="${MAIN}"] .tkkid`)); $("#say").focus({ preventScroll: true }); later(x => { x.fresh = 0; }, 700);
   }
@@ -239,7 +237,6 @@
     ["fork-both", L("两边要改同一处", "Same file", "同じファイル"), L("原来那段正在改同一个文件时才问，推荐用单独的文件夹；别的时候直接开始", "Asked only when the original is changing the same file. Its own folder is recommended. Otherwise it just starts", "元の会話が同じファイルを変更中のときだけ確認。専用フォルダがおすすめです"), () => scene({ fork: 2, kept: 1, sent: TRY(), phase: "ask" }, KID, 1)],
     ["fork-go", L("各做各的", "Each on its own", "それぞれ進む"), L("做完第一轮，名字自己换成这边在做的事。输入框两边共用，写着这句给哪一边，点一下就换", "After its first turn it is renamed after what it does. The message box is shared. It says which side gets the message, and a click switches", "最初の回が終わると内容に合わせて改名。入力欄は共用で、送信先を表示し、押すと切り替わります"), () => scene({ fork: 2, kept: 1, sent: TRY(), phase: "done", name: 1, wt: 1 }, KID, 1)],
     ["fork-alone", L("单独打开", "On its own", "単独で開く"), L("以后单独打开它时，前面几轮接着显示，淡一点；点中间那行回到原对话分出来的地方", "Opened on its own later, the earlier turns are shown, a little lighter. The line in the middle goes back to where it was forked", "あとで単独で開くと、前のやり取りも少し薄く表示。中央の行から分岐元へ戻れます"), () => scene({ fork: 2, kept: 1, sent: TRY(), phase: "done", name: 1, wt: 1 }, KID)],
-    ["fork-gone", L("原对话没了", "Original deleted", "元の会話なし"), L("原对话删掉以后，这边照常能用，只写明前面看不到了", "Once the original is deleted this one still works. It only says the earlier turns can't be shown", "元の会話を削除しても使えます。以前の内容が見えないことだけ示します"), () => scene({ fork: 2, gone: 1, sent: TRY(), phase: "done", name: 1, wt: 1 }, KID)],
     ["btw-ask", L("旁问", "Side question", "質問"), L("在右边问，左边的任务照常往下走。问答不进对话，用的是这段对话选的模型", "Ask on the right while the task on the left goes on. Nothing enters the conversation. It uses this conversation's model", "右で質問し、左の作業は続きます。会話には入りません。モデルはこの会話と同じ"), () => { scene(); ask(QS().cap); }],
     ["btw-more", L("接着问，带进去", "Ask more, bring in", "続けて質問・取り込む"), L("能接着问；有用就带进对话，变成输入框上的一条材料，等你说要做什么。不要就按 Esc", "Ask more. If it helps, bring it in as material on the input and say what to do. Or press Esc", "続けて質問できます。役立つなら材料として入力欄へ。不要なら Esc"), () => scene({ step: 1, btw: answered(QS().cap, QS().next) }, ASK, 1)],
     ["btw-look", L("只能看", "Look only", "見るだけ"), L("在旁问里让它改东西，它不会动手，也不会弹批准", "Ask it to change something here and it won't, nor will it ask for approval", "ここで変更を頼んでも実行せず、許可も求めません"), () => scene({ step: 1, btw: answered(QS().cap, QS().chg) }, ASK, 1)],

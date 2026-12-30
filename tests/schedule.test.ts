@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type SelfRunningCollection } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleDirectoryAction, scheduleSentenceAction, type ScheduleSentence } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleDirectoryAction, scheduleSentenceAction, type ScheduleItem, type ScheduleSentence } from "@molis-ai/molis-work-plugin-schedule";
 import { dateArg, installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { daily, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
@@ -31,15 +31,21 @@ test("125-4b a task opens one conversation at each of its times, with the person
 
 test("one create request keeps its task across restarts, edits and deletion", async t => {
   const bench = await scheduleBench(t), input = { request_id: "morning", repeat: weekly([1]) };
+  const lookup = (caller = {}) => bench.call<{ item: ScheduleItem | null }>(scheduleActions.created, { request_id: input.request_id }, caller);
+  assert.equal((await lookup()).item, null);
   const [task, twice] = await Promise.all([bench.create(input), bench.create(input)]);
   assert.equal(twice.id, task.id);
   assert.equal(bench.entries().length, 1);
   await bench.call(scheduleActions.setEnabled, { id: task.id, enabled: false });
   await bench.start();
   const again = await bench.create(input);
+  assert.deepEqual((await lookup()).item, again);
+  assert.equal((await lookup({ actor_id: "other" })).item, null);
+  assert.equal((await lookup({ delegated_by: "another-plugin" })).item, null);
   assert.deepEqual([again.id, again.state, bench.entries()], [task.id, "paused", []]);
   await assert.rejects(bench.create({ ...input, repeat: weekly([2]) }), { code: "actions.request_reused" });
   await bench.call(scheduleActions.remove, { id: task.id });
+  await assert.rejects(lookup(), { code: "schedule.not_found" });
   await assert.rejects(bench.create(input), { code: "schedule.not_found" });
   assert.deepEqual((await bench.list()).items, []);
   const next = await bench.create({ ...input, request_id: "another" });

@@ -107,9 +107,11 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   const child = await pluginFrameBrowser(t, b, SCHEDULE);
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{
-    const original = window.fetch; window.scheduleRequests = 0;
+    const original = window.fetch; window.scheduleRequests = window.scheduleUpdates = 0;
     window.fetch = async (url, options) => {
-      if (String(url).includes('/api/host/plugin-page-actions') && String(options?.body).includes('schedule.tasks.create')) {
+      if (!String(url).includes('/api/host/plugin-page-actions')) return original(url, options);
+      if (String(options?.body).includes('"schedule.tasks.update"')) window.scheduleUpdates++;
+      if (String(options?.body).includes('"schedule.tasks.create"')) {
         window.scheduleRequests++;
         if (window.scheduleRequests === 1) return new Response(JSON.stringify({ error: '服务暂时不可用' }), { status: 503 });
         const response = await original(url, options);
@@ -156,10 +158,13 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   await child.click(save);
   const current = '.sch-row[aria-expanded=true]';
   await child.waitFor(`document.querySelector('${current} .sch-title')?.textContent === '核对发货' && ${form}?.elements.time?.value === '11:15'`);
+  const writes = () => evaluate('[window.scheduleRequests, window.scheduleUpdates]');
+  assert.deepEqual(await writes(), [3, 0]);
   const task = await child.evaluate<string>(`document.querySelector('${current}').dataset.scheduleRow`);
   assert.match(await child.evaluate<string>(`document.querySelector('${current} .sch-when').textContent`), /9:30/);
   await child.click(save);
   await child.waitFor(`!${form} && document.querySelector('${current} .sch-when')?.textContent.includes('11:15')`);
   assert.equal(await child.evaluate(`document.querySelector('${current}').dataset.scheduleRow`), task);
+  assert.deepEqual(await writes(), [3, 1]);
   assert.equal(await child.evaluate("document.querySelectorAll('[data-schedule-row]').length"), 2);
 });

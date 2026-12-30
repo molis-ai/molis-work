@@ -9,7 +9,7 @@ const uiText = globalThis.t;
 /** A task being written: a new one (`id` null) or one being changed. */
 export interface Draft {
   readonly id: string | null; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
-  busy: boolean; error: unknown; invalid?: string; recovered?: string;
+  error: unknown; invalid?: string; recovered?: string;
   /** What the form held when it opened, to tell whether leaving it loses anything. */ opened: string;
 }
 /** The one line a new task begins with, and what it was read as, which the person says yes to. */

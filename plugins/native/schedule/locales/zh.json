@@ -99,6 +99,8 @@
     "schedule.actions.tasks-list.description": "列出当前空间的定时任务及上次执行结果，按下次执行时间排列。指定对象时仅列出相关任务，附最近记录和最后回复。",
     "schedule.actions.tasks-get.title": "查看定时任务",
     "schedule.actions.tasks-get.description": "读取定时任务内容和最近的执行记录，包括错过的任务。",
+    "schedule.actions.tasks-created.title": "核对已添加的任务",
+    "schedule.actions.tasks-created.description": "查看上次新建是否成功，以及任务现在的安排。",
     "schedule.actions.tasks-create.title": "新建定时任务",
     "schedule.actions.tasks-create.description": "让助理在指定时间运行一次或重复执行。每次打开新对话，后台执行时仅限只读。错过的任务不会自动补执行。",
     "schedule.actions.tasks-update.title": "修改定时任务",

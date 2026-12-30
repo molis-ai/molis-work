@@ -105,6 +105,8 @@
     "schedule.actions.tasks-list.description": "List scheduled tasks in this space with their latest results, ordered by next run time. For a selected item, show only related tasks with recent runs and the last reply.",
     "schedule.actions.tasks-get.title": "Read a scheduled task",
     "schedule.actions.tasks-get.description": "Read one scheduled task and its recent runs, including missed runs.",
+    "schedule.actions.tasks-created.title": "Check added task",
+    "schedule.actions.tasks-created.description": "Check whether the task was added and see its current schedule.",
     "schedule.actions.tasks-create.title": "Create a scheduled task",
     "schedule.actions.tasks-create.description": "Schedule the Assistant to run once or repeatedly. Each run opens a new conversation with read-only access. Missed runs aren’t made up automatically.",
     "schedule.actions.tasks-update.title": "Edit a scheduled task",

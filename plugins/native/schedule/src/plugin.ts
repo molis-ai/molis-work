@@ -20,6 +20,7 @@ export function whenText(timing: ScheduleTiming): string {
 }
 
 const RECENT = 20;
+type Creation = { id: string; actor: string; set_by: string | null };
 
 export function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; modelReady(): boolean }): ActionHandlerBinding[] {
   const { projectId } = runtime;
@@ -80,6 +81,11 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
           stop: { action: { capability_id: scheduleActions.setEnabled.capability_id }, input: { id: item.id, enabled: false } } };
       }) })),
     bind(scheduleActions.get, (input, caller) => one(input.id, caller)),
+    bind(scheduleActions.created, ({ request_id }, caller) => {
+      const receipt = runtime.db.requests.done<Creation>(scheduleActions.create.capability_id, request_id)?.value;
+      if (!receipt || receipt.actor !== caller.actor_id || receipt.set_by !== (caller.delegated_by ?? null)) return { item: null };
+      return one(receipt.id, caller);
+    }),
     bind(scheduleActions.create, async ({ request_id, ...input }, caller) => {
       const set_by = caller.delegated_by ?? null;
       const result = await runtime.write(caller, (tx, touched) => {
@@ -88,13 +94,13 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
           if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
           const task = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by, ...timing }, nowIso());
           touched(task.task_id);
-          return task.task_id;
+          return { id: task.task_id, actor: caller.actor_id, set_by } satisfies Creation;
         };
         return request_id ? tx.requests.once({
           operation: scheduleActions.create.capability_id, key: request_id, input: { actor: caller.actor_id, set_by, task: input },
         }, create) : { value: create(), again: false };
       });
-      const answer = await one(result.value, caller);
+      const answer = await one(result.value.id, caller);
       return result.again ? { ...answer, replayed: true } : answer;
     }),
     bind(scheduleActions.update, async (input, caller) => {

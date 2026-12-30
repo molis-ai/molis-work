@@ -4,7 +4,7 @@ import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/servic
 import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { dateArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { nextAt, SCHEDULE_PLUGIN_ID, type ScheduleReader } from "./shared.js";
+import { nextAt, SCHEDULE_PLUGIN_ID } from "./shared.js";
 import { beginRun, deleteTask, endRun, getRun, getTask, latestRuns, listTasks, unfinishedRuns, type RunEnd, type ScheduleProblem, type ScheduleRun, type ScheduleTask } from "./store.js";
 
 /** What a call or a due time lets Schedule do: it is asked right before every write and every call out (C-09). */
@@ -47,7 +47,7 @@ export class ScheduleRuntime {
 
   constructor(private readonly services: Pick<PluginHostServices, "database" | "due" | "actions" | "notifications">, readonly projectId: string, private readonly now: () => number = Date.now) {}
 
-  get db(): ScheduleReader { return this.services.database!; }
+  get db() { return this.services.database!; }
   clock(): number { return this.now(); }
 
   /** One Schedule write. The due entries of `touched` and the notices follow it. */

@@ -56,6 +56,8 @@ export const scheduleActions = {
   hold: define<{ held_until: string | null }>()("others.hold", "一起停一阵", "Hold back all this project does by itself until a time, or let it go on, for the Schedule page.", "local_write", automaticActions.hold.action.input_schema!, automaticActions.hold.action.output_schema!, { ...PAGE_ONLY, ...OTHERS, invalidates: upcoming.invalidates }),
   running: defineSelfRunningAction("schedule.tasks.running", "会自己跑的定时", READ),
   get: define<{ item: ScheduleItem }>()("tasks.get", "查看一个定时", "Read one scheduled task by ID with its recent runs, missed ones included, and the last conversation's reply.", "query", object({ id }), object({ item })),
+  created: define<{ item: ScheduleItem | null }>()("tasks.created", "核对已添加的任务", "Find the current task created by this page request. Return null only if there is no receipt.",
+    "query", object({ request_id: id }), object({ item: nullable(item) }), PAGE_ONLY),
   create: define<{ item: ScheduleItem; replayed?: boolean }>()("tasks.create", "新建定时",
     "Have the Assistant do something at a time. Each time opens a conversation of its own in this project, whose unattended round only reads. Give at to run once or repeat to run by a rule. Missed times are not made up. To come back to the conversation you are in, use assistant.followups.add instead.", "local_write", createTaskInput, object({ item, replayed: { type: "boolean" } }, ["item"]), upcoming),
   update: define<{ item: ScheduleItem }>()("tasks.update", "修改定时", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, object({ item }), { ...upcoming, input_subject: { id: "task_id" } }),
@@ -108,6 +110,7 @@ export const scheduleUiContribution: UiPageContribution = definePrimaryPageContr
 const ACTION_TEXT = {
   "schedule.tasks.list": ["schedule.actions.tasks-list.title", "schedule.actions.tasks-list.description"],
   "schedule.tasks.get": ["schedule.actions.tasks-get.title", "schedule.actions.tasks-get.description"],
+  "schedule.tasks.created": ["schedule.actions.tasks-created.title", "schedule.actions.tasks-created.description"],
   "schedule.tasks.create": ["schedule.actions.tasks-create.title", "schedule.actions.tasks-create.description"],
   "schedule.tasks.update": ["schedule.actions.tasks-update.title", "schedule.actions.tasks-update.description"],
   "schedule.tasks.enabled": ["schedule.actions.tasks-enabled.title", "schedule.actions.tasks-enabled.description"],

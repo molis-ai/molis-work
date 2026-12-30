@@ -231,7 +231,8 @@ export function scheduleClient(host: ScheduleHost): void {
       clearEditor();
       const other = state.others.find(row => rowKey(row) === state.open);
       draw(panel, sentence ? renderSentence(sentence) : other ? renderOther(other) : detail ? renderDetail(detail) : "");
-      if (sentence) showError(panel.querySelector("[data-schedule-error]"), sentence.error, uiText.text("schedule.sentence.failed"), () => run(readSentence));
+      if (sentence) showError(panel.querySelector("[data-schedule-error]"), sentence.error,
+        uiText.text(sentence.read ? "schedule.error.save" : "schedule.sentence.failed"), () => run(sentence.read ? agree : readSentence));
       return;
     }
     paintDraft(draft);
@@ -254,7 +255,7 @@ export function scheduleClient(host: ScheduleHost): void {
   const loader = createScheduleLoader(host, state, call, fail, paint);
   const [recordLatest, latestOf, otherOf, read, load, loadOthers] = loader;
   const editor = createScheduleEditor(host, main, panel, state, run, call, draw, showError, paint, paintPanel, load, recordLatest, inView);
-  const [paintDraft, clearEditor, , leaveForm, , , readSentence] = editor;
+  const [paintDraft, clearEditor, , leaveForm, , , readSentence, , agree] = editor;
 
   async function open(id: string | null, quiet = false): Promise<boolean> {
     if (!await leaveForm()) return true;

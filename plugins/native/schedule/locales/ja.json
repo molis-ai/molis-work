@@ -99,6 +99,8 @@
     "schedule.actions.tasks-list.description": "現在のスペースのスケジュール実行を次回実行時刻順に前回の結果とともに一覧表示します。対象を指定すると関連タスクに絞り、最近の実行履歴と最後の返信も返します。",
     "schedule.actions.tasks-get.title": "スケジュール実行を見る",
     "schedule.actions.tasks-get.description": "1 件のスケジュール実行の内容と、時刻超過の回を含む最近の実行履歴を読み取ります。",
+    "schedule.actions.tasks-created.title": "追加したタスクを確認",
+    "schedule.actions.tasks-created.description": "タスクが追加されたかどうかと現在の予定を確認します。",
     "schedule.actions.tasks-create.title": "スケジュール実行を追加",
     "schedule.actions.tasks-create.description": "指定時刻にアシスタントを 1 回のみまたは繰り返し実行します。実行ごとに新しい会話が開き、定時実行中は読み取り専用です。時刻を過ぎた回は後から自動実行しません。",
     "schedule.actions.tasks-update.title": "スケジュール実行を編集",

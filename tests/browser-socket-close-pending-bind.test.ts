@@ -243,3 +243,18 @@ test("BL-side-browser-socket-drops-last-frame: the last frame still arrives when
   await until(() => frames.at(-1) === "last", "the last frame to reach the panel");
   assert.deepEqual(frames, ["first", "second", "last"], "only the newest held frame is sent; older held frames are replaced");
 });
+
+test("Decision 138: the panel binds the page of the conversation it names, or the person's own, and a name that is no conversation's binds nothing", async t => {
+  const h = await harness(t, { p1: true });
+  // The harness records by project; which page of the project was asked for is seen on the host.
+  const asked: Array<string | null> = [], page = h.host.page.bind(h.host);
+  t.mock.method(h.host, "page", (projectId: string, conversation: string | null = null) => { asked.push(conversation); return page(projectId, conversation); });
+  const viewport = { width: 800, height: 600, dpr: 1 };
+  const { ws, messages } = await h.connect();
+  sendTo(ws, { type: "watch", project_id: "p1" });
+  sendTo(ws, { type: "attach", project_id: "p1", conversation_id: "session_1", viewport });
+  await until(() => asked.length === 2, "both bindings");
+  sendTo(ws, { type: "attach", project_id: "p1", conversation_id: "../other project", viewport });
+  await until(() => messages.some(message => message.type === "error"), "the refusal");
+  assert.deepEqual(asked, [null, "session_1"]);
+});

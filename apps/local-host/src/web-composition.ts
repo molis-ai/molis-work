@@ -5,7 +5,7 @@ import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platfor
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { hostLog, runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { createBrowserSurfaceDriver, homeBrowser, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
+import { createBrowserSurfaceDriver, homeBrowser, lazyBrowserHost, locateBrowser, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 import { readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createLocalArtifactHttp } from "./artifact-library-http.js";
 import type { AssistantService } from "@molis-ai/molis-work-service-assistant";
@@ -203,7 +203,7 @@ export function createWebStorageResources(options: {
   resources.push(["discussion", () => { removeDiscussion(); im.close(); }]);
   const browserHost = lazyBrowserHost(home, options.listening, () => homeBrowser(home));
   resources.push(["browser", () => browserHost.current()?.close()]);
-  const sites = new BrowserSiteDecisions(home), drivers = new Map<string, HostSurfaceDriver>();
+  const sites = new BrowserSiteDecisions(home), drivers = new WeakMap<BrowserPage, HostSurfaceDriver>();
   const computer = installComputerDesk(localHost, home, periodic, homeShelf(localHost), options.endComputerRound);
   resources.push(["computer", () => computer.close()]);
   const voice = installVoiceInput(localHost, home, options.voiceHelper);
@@ -211,10 +211,11 @@ export function createWebStorageResources(options: {
   const projectExists = async (id: string) => Boolean(fixture && id === fixture.projectId)
     || await withCatalog({ homeDirectory: home }, catalog => projectOrNull(catalog, id) !== null);
   const unregister = registerBrowserSurfaces(localHost, {
-    driverFor: async projectId => {
+    driverFor: async (projectId, conversation) => {
       if (!sites.enabled || !locateBrowser() || !await projectExists(projectId)) return null;
-      let driver = drivers.get(projectId);
-      if (!driver) drivers.set(projectId, driver = createBrowserSurfaceDriver(browserHost().page(projectId), origin => sites.blocked(origin), () => sites.enabled));
+      const page = browserHost().page(projectId, conversation);
+      let driver = drivers.get(page);
+      if (!driver) drivers.set(page, driver = createBrowserSurfaceDriver(page, origin => sites.blocked(origin), () => sites.enabled));
       return driver;
     },
   });

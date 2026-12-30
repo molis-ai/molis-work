@@ -39,6 +39,8 @@ export interface BrowserDownload {
 
 export interface BrowserPageState {
   readonly project_id: string;
+  /** The conversation it is the page of; null: the person's own. */
+  readonly conversation_id: string | null;
   readonly status: BrowserPageStatus;
   /** The page address as the person should see it; empty on a new page. */
   readonly url: string;
@@ -104,9 +106,12 @@ export type BrowserModifiers = number; // CDP bit mask: Alt=1, Ctrl=2, Meta=4, S
 
 export type BrowserClientMessage =
   | { readonly type: "auth"; readonly token: string }
-  /** Hear this project's page state without starting the browser (the panel opens itself when AI acts). */
-  | { readonly type: "watch"; readonly project_id: string }
-  | { readonly type: "attach"; readonly project_id: string; readonly viewport: BrowserViewport }
+  /**
+   * Hear a page's state without starting the browser (the panel opens itself when AI acts). `conversation_id`: the page of that conversation,
+   * by the session it began in; without it, the person's own page in the project.
+   */
+  | { readonly type: "watch"; readonly project_id: string; readonly conversation_id?: string }
+  | { readonly type: "attach"; readonly project_id: string; readonly conversation_id?: string; readonly viewport: BrowserViewport }
   | { readonly type: "visible"; readonly visible: boolean }
   | { readonly type: "resize"; readonly viewport: BrowserViewport }
   | { readonly type: "navigate"; readonly input: string; readonly search_engine?: string }

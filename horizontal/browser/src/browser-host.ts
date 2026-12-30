@@ -144,7 +144,7 @@ export class BrowserHost {
       let over = running.length - RUNNING_PAGES;
       // The last used is the one that has just started.
       for (const page of running.slice(0, -1)) if (over > 0 && await page.putAway()) over -= 1;
-    }).catch((error: unknown) => { hostLog.warn("browser", "pages_not_put_away", error); });
+    }).catch((error: unknown) => { hostLog.warn("browser", "put_away_failed", error); });
   }
 
   get engineName(): string | null { return this.engine; }

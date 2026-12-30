@@ -182,8 +182,11 @@ async function detachSurfaceBindings(bindings: readonly SurfaceBinding[], ended?
  * asking for everything but sending files, and a blocked site cannot even be looked at.
  */
 export interface PrologueSurfacePorts {
-  /** The project's browser page for a session's owner (its board), or null when there is none to offer. */
-  driverFor(owner: string): HostSurfaceDriver | null | Promise<HostSurfaceDriver | null>;
+  /**
+   * The browser page of one conversation in the project that owns its session (its board), or null when there is none to offer. `conversation`
+   * stays the same when the conversation goes on in a fresh session, and so does its page (Decision 138).
+   */
+  driverFor(owner: string, conversation: string): HostSurfaceDriver | null | Promise<HostSurfaceDriver | null>;
   /**
    * The one desktop desk, when the person turned AI's use of the computer on; null when it is off or this
    * process has no desk (specs/computer-use). One computer per Home, so the same driver is offered to every round.
@@ -237,11 +240,11 @@ export interface SurfaceAttachment {
 
 export interface PrologueSurfaces {
   /**
-   * Attach the surfaces this round may use: the owner's browser page, the one desktop desk, or both. A read-only round
+   * Attach the surfaces this round may use: its conversation's browser page, the one desktop desk, or both. A read-only round
    * only looks. Attaching takes neither: the driver gives its page or computer to the first round that looks, until that round
    * ends, and tells any other that it is taken. `allowed` is asked again before each look and act.
    */
-  attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly allowed: () => boolean; readonly pluginId?: string; readonly control: ReviewDecisionControl; readonly goal?: string; readonly vision?: boolean; readonly projectId?: string | null; readonly selectPrompt?: SelectPrompt }): Promise<SurfaceAttachment>;
+  attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly allowed: () => boolean; readonly pluginId?: string; readonly control: ReviewDecisionControl; readonly goal?: string; readonly vision?: boolean; readonly projectId?: string | null; readonly selectPrompt?: SelectPrompt; /** The session the conversation began in; this one when it says nothing. */ readonly conversation?: string }): Promise<SurfaceAttachment>;
   /** Capture the SDK's original plan and its exact attached driver once for this card. */
   review(runId: string, sessionRefId: string, effect: ExactRef<"effect">,
     subject: { readonly surface: "browser" | "desktop"; readonly scope: string; readonly action: string }): SurfaceReviewTarget;
@@ -392,7 +395,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       try {
         await round.beforeEffect();
         // Offline there is no browser to offer, and the computer stays the round's.
-        const browser = networkOpen(session.ref.id) ? await ports.driverFor(owner) : null; round.assertCurrent();
+        const browser = networkOpen(session.ref.id) ? await ports.driverFor(owner, options.conversation ?? session.ref.id) : null; round.assertCurrent();
         const browserBinding = browser ? attachDriver(round, browser, session.ref, sessionId, options) : undefined;
         const readObservation = browserBinding?.driver.readObservationText;
         const readObservationText: SurfaceAttachment["readObservationText"] = browserBinding && readObservation

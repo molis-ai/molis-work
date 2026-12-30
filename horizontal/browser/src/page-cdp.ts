@@ -119,7 +119,7 @@ export function shortcutCommands(code: string, modifiers: number, commandMask: n
 export function pageSnapshot(page: PageState): BrowserPageState {
   const hostProblem = page.host.hostProblem;
   return {
-    project_id: page.projectId,
+    project_id: page.projectId, conversation_id: page.conversation,
     status: hostProblem && !page.stack.length ? (hostProblem.code === "browser.not_found" ? "unavailable" : "stopped") : page.status,
     url: page.url === "about:blank" ? "" : page.url,
     origin: originOf(page.url),

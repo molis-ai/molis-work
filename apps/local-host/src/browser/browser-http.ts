@@ -26,7 +26,7 @@ import type { WebCoreAttachments } from "../web-routing.js";
 interface SurfaceSiteDecision { readonly scope: string; readonly decision: "allow" | "block"; readonly at: string }
 
 interface BrowserSurfaceProvider {
-  driverFor(projectId: string): Promise<HostSurfaceDriver | null>;
+  driverFor(projectId: string, conversation: string): Promise<HostSurfaceDriver | null>;
 }
 
 const providers = new WeakMap<object, BrowserSurfaceProvider>();
@@ -441,6 +441,9 @@ interface BrowserSocketOptions {
   readonly onHandback?: (sessionId: string) => void;
 }
 
+/** The shape of a session's id. It only names a page within the project that was checked, so one nobody has is a blank page of the person's. */
+const CONVERSATION_ID = /^[\w:.-]{1,200}$/u;
+
 const sendSocketMessage = (ws: WebSocket, message: BrowserServerMessage) => {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
 };
@@ -555,16 +558,21 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
       fail(browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
       return;
     }
+    const conversation = message.conversation_id ?? null;
+    if (conversation !== null && (typeof conversation !== "string" || !CONVERSATION_ID.test(conversation))) {
+      fail(browserErrors.invalid("Expected a conversation id", { key: "common.error.invalid" }));
+      return;
+    }
     if (closed) return;
     if (!authority?.valid()) { ws.close(); return; }
     if (message.type === "watch") {
       if (page) return;
-      page = browsers().page(message.project_id);
+      page = browsers().page(message.project_id, conversation);
       detach = page.watch(listener);
       return;
     }
     detach?.();
-    page = browsers().page(message.project_id);
+    page = browsers().page(message.project_id, conversation);
     detach = page.attach(listener, message.viewport);
   };
   const session: BrowserSocketSession = {
@@ -606,7 +614,7 @@ function handleBrowserSocketConnection(ws: WebSocket, request: IncomingMessage, 
 
 /**
  * The side panel's browser channel: screencast frames down, the person's input up. Authenticated like the terminal
- * channel — same-host origin, then the control token as the first message — and bound to one project's page.
+ * channel — same-host origin, then the control token as the first message — and bound to one page of a project: a conversation's or the person's own.
  */
 export function attachMolisWorkBrowserSocket(core: WebCoreAttachments, controlToken: string, browsers: () => BrowserHost, options: BrowserSocketOptions): void {
   servePageSocket(core, { path: BROWSER_SOCKET_PATH, maxPayload: BROWSER_MESSAGE_MAX_BYTES,

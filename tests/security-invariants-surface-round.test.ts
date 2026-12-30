@@ -290,11 +290,12 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 test("APR-11: actual Adapter credential failure after attach releases that Surface; the same session can start a fresh round", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-surface-start-")), page = driver();
   let fail = true, modelCalls = 0;
+  const asked: string[][] = [];
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls += 1; return cogniaScriptedResponse(undefined, "Finished."); });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential() { if (fail) throw new Error("credential temporarily unreadable"); return "test-only"; },
-    surfaces: { driverFor: () => page.surface },
+    surfaces: { driverFor: (...of) => { asked.push(of); return page.surface; } },
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
@@ -307,6 +308,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   const started = await adapter.start(request);
   await until(async () => { const view = await adapter.read(started.ref); return view.phase === "completed" ? view : undefined; }, "fresh round did not finish");
   assert.equal(modelCalls, 1); assert.equal(page.releases.length, 2); assert.notEqual(page.releases[0], page.releases[1]);
+  assert.deepEqual(asked, [["project", original.session_id], ["project", original.session_id]], "each round asks for its own conversation's page (Decision 138)");
 });
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

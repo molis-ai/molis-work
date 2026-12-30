@@ -152,7 +152,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         // The side panel's browser and the desktop desk, when the server that owns them registered them for this Host
         // (specs/archive/side-panel P5, specs/computer-use).
         surfaces: {
-          driverFor: owner => browserSurfacesFor(localHost)?.driverFor(owner) ?? null,
+          driverFor: (owner, conversation) => browserSurfacesFor(localHost)?.driverFor(owner, conversation) ?? null,
           desktop: () => computerSurfacesFor(localHost)?.desktop() ?? null,
         },
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,

@@ -548,7 +548,8 @@ function wireAssistantCollaborators(
       const { chosen, categories, bindings, handoff } = await materials.chosenMethods(work, asked);
       return hostStarted(() => dispatcher.dispatch(work, text, chosen, context, "host", undefined, caller.beforeStart, caller.assertBeforeStart, { ...intent, connector_categories: categories, ...(bindings ? { bindings } : {}) }, handoff));
     }, stop: async work => { await stop(work); }, skills: async project => await ports.methods?.skills(project) ?? [],
-    reportTo: (...args) => { if (!ports.scheduledReport) throw assistantErrors.invalid("This Host binds no round reports", { key: "common.error.unavailable" }); return ports.scheduledReport(...args); } }), forPlugins: HostedPlacePorts = { ...hosted,
+    reportTo: (...args) => { if (!ports.scheduledReport) throw assistantErrors.invalid("This Host binds no round reports", { key: "common.error.unavailable" }); return ports.scheduledReport.reportTo(...args); },
+    stillReads: (...args) => ports.scheduledReport?.stillReads(...args) ?? false }), forPlugins: HostedPlacePorts = { ...hosted,
     asRole: (work, role, assertCurrent) => role ? chooseCharacter(store, actorId, ports.characters, work, role.kind === "assistant" ? null : role, assertCurrent)
       : ports.resolveRole ? defaultCharacter(store, actorId, ports.resolveRole, work, assertCurrent) : Promise.resolve(work),
     handedOut: work => delegations.handedOut(work), partsAsk: work => delegations.partsAsk(work), worksFor: (...args) => delegations.worksFor(...args), hold: (work, control) => delegations.hold(work, control), waitedFor: work => continuations.waiting(work),

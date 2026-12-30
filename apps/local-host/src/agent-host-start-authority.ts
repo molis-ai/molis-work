@@ -138,15 +138,23 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
   } };
 }
 
+/** Under what the person ticks the projects the personal space may read (`personal-access-http.ts`), and what is ticked now. */
+const PERSONAL_TICKS = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }), subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}` };
+const personalSpaceTicks = (service: { listGrantsSync(query: PermissionGrantQuery): readonly { readonly capability: string }[] }) => service.listGrantsSync({ ...PERSONAL_TICKS, capabilityPrefix: "space:", effect: "allow" }).map(({ capability: tick }) => tick);
+
+/** Whether all of `by` stands now: what a round of an earlier Host read by, whose take-backs in between nobody counted. */
+export function stillReadsBy({ permissions }: Pick<MolisWorkLocalHost, "permissions">, plugin: string, projectId: string, by: { readonly permissions: readonly string[]; readonly ticks: readonly string[] }): boolean {
+  const service = permissions?.service;
+  if (!service) return false;
+  const ticks = by.ticks.length ? new Set(personalSpaceTicks(service)) : undefined;
+  return by.permissions.every(permission => declaredAndHeld(service, plugin, projectId, [permission])) && by.ticks.every(tick => ticks!.has(tick));
+}
+
 /**
  * The hand-in of a round that a time of `owner`'s opened with the Assistant (`assistant.scheduled.run`): the report tool a plugin's own reading round
  * has, held to the same installation's own data. The round read as much as that plugin may, for it, so anything taken back from the plugin since it
  * was asked for ends the hand-in, also when it was given again meanwhile, and so does the plugin's own end (C-09).
  */
-/** Under what the person ticks the projects the personal space may read (`personal-access-http.ts`), and what is ticked now. */
-const PERSONAL_TICKS = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }), subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}` };
-const personalSpaceTicks = (service: { listGrantsSync(query: PermissionGrantQuery): readonly { readonly capability: string }[] }) => service.listGrantsSync({ ...PERSONAL_TICKS, capabilityPrefix: "space:", effect: "allow" }).map(({ capability: tick }) => tick);
-
 export function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient" | "permissions" | "lifecycle">, runtimeId: string,
   owner: HostPluginCaller, project: LocalHostProjectReference, asked: { readonly action: string; readonly input?: Readonly<Record<string, unknown>> }) {
   const service = localHost.permissions?.service;
@@ -154,10 +162,11 @@ export function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspec
   const epoch = service.revocationEpoch(), call_id = currentCallId() ?? newCallId(), subjectKey = subjectKeyOf(permissionSubjectOf({ kind: "plugin", plugin_uuid: owner.plugin_id }));
   const scopes = [permissionScopeKey({ kind: "home" }), permissionScopeKey({ kind: "partition", partitionId: project.project_id })];
   const holds = (permission: string) => declaredAndHeld(service, owner.plugin_id, project.project_id, [permission]);
-  const held = owner.declaration.manifest.permissions.map(({ permission }) => permission).filter(holds);
+  // One given during the round counts too: it reads by that from then on.
+  const declared = owner.declaration.manifest.permissions.map(({ permission }) => permission), held = declared.filter(holds);
   // In the personal space it reads the projects the person ticked: one they untick ends the report as well, whichever it was reading.
   const ticked = project.project_id === PERSONAL_SPACE_PROJECT_ID ? personalSpaceTicks(service) : [];
-  const takenBack = () => localHost.permissions?.service !== service || held.some(permission => !holds(permission) || scopes.some(scope => service.revokedSince(epoch, scope, subjectKey, capability.service(permission))))
+  const takenBack = () => localHost.permissions?.service !== service || held.some(permission => !holds(permission)) || declared.some(permission => scopes.some(scope => service.revokedSince(epoch, scope, subjectKey, capability.service(permission))))
     || ticked.some(tick => service.revokedSince(epoch, PERSONAL_TICKS.scopeKey, PERSONAL_TICKS.subjectKey, tick));
   const stands = () => {
     owner.assertActive();
@@ -172,7 +181,7 @@ export function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspec
     if (!view) throw new ActionError("actions.forbidden", "Report action is not one of the plugin's own", { text_key: "common.error.forbidden" });
     return bindRoundReport(localHost, owner, project, actor, { reference: actionReferenceOf(view), ...(asked.input ? { input: structuredClone(asked.input) } : {}), beforeEffect: async () => stands(), assertCurrent: stands, accept: () => {} });
   };
-  return { bind, takenBack };
+  return { bind, takenBack, reads_by: { permissions: held, ticks: ticked } };
 }
 
 /**

@@ -71,5 +71,8 @@ export type IssueHandedIn = Omit<IssueDraft, "run_id">;
 
 /** A time came, or a conversation ended: the platform wakes Work Brief, which does what is due inside an action of its own, so that it is recorded and may call others. */
 export const issueWakeAction = define<{ taken: true }>()("times.wake", "local_write", { title: "到点写简报", description: "The platform woke Work Brief for one of its times: write what is due then.",
-  audiences: ["plugin"], permissions: [...WRITE, "notifications:write"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" }, invalidates: ["self", "overview"], input_schema: object({ entry_key: stamp, due_at: stamp }), output_schema: object({ taken: { const: true } }) });
-export const ISSUE_ACTIONS: readonly ActionDefinition[] = [...Object.values(issueActions), issueWakeAction];
+  audiences: ["plugin"], permissions: WRITE, subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" }, invalidates: ["self", "overview"], input_schema: object({ entry_key: stamp, due_at: stamp }), output_schema: object({ taken: { const: true } }) });
+/** Tells the person of an issue that could not begin (`run_id`) or of missed times (`rhythm_id`). By itself, so that without the right to notify the rest goes on. */
+export const issueTellAction = define<{ told: boolean }>()("times.tell", "local_write", { title: "告诉本人没写成或错过了", description: "Notify the person that a scheduled brief could not begin, or that its time was missed.",
+  audiences: ["plugin"], permissions: [...WRITE, "notifications:write"], subject_kinds: [], scheduling: "concurrent", input_schema: object({ run_id: id, rhythm_id: id }, []), output_schema: object({ told: { type: "boolean" } }) });
+export const ISSUE_ACTIONS: readonly ActionDefinition[] = [...Object.values(issueActions), issueWakeAction, issueTellAction];

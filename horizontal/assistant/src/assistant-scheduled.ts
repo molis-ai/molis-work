@@ -18,7 +18,9 @@ export interface ScheduledPorts extends HostedPorts {
    * The one command of the installation whose time came that takes its round's result. The Host holds it to that installation's own data (S-task-grant-subjects).
    * `takenBack`: whether something the round reads by was taken back from the plugin since it asked, also when it was given again.
    */
-  reportTo(asking: HostPluginCaller, project: LocalHostProjectReference, report: NonNullable<AssistantScheduledRunInput["report"]>): { readonly bind: BindRoundReport; takenBack(): boolean };
+  reportTo(asking: HostPluginCaller, project: LocalHostProjectReference, report: NonNullable<AssistantScheduledRunInput["report"]>): { readonly bind: BindRoundReport; readonly reads_by: NonNullable<StoredWork["hands_in"]>; takenBack(): boolean };
+  /** Whether all a round read by stands now, for one asked for before this Host started. */
+  stillReads(plugin: string, projectId: string, by: NonNullable<StoredWork["hands_in"]>): boolean;
   /** Ends what the conversation is at, as the person's Stop there does. */
   stop(work: StoredWork): Promise<void>;
 }
@@ -55,7 +57,7 @@ export function createScheduledWorks(ports: ScheduledPorts): ScheduledWorks {
     const work = whenThere(() => ports.store.get(ports.actorId, id));
     return work && plugin !== undefined && work.scheduled_by === plugin && workPartition(work) === projectId ? work : undefined;
   };
-  /** The rounds this process opened that hand in: whether what they read by still stands. A Host that starts again no longer knows, and gives no reply of theirs. */
+  /** The rounds this process opened that hand in, with every take-back since. One from before is judged by what stands now against what it read by. */
   const handsIn = new Map<string, () => boolean>();
   const keep = (id: string, takenBack: () => boolean) => { handsIn.set(id, takenBack); if (handsIn.size > 200) handsIn.delete(handsIn.keys().next().value!); };
   return {
@@ -68,23 +70,24 @@ export function createScheduledWorks(ports: ScheduledPorts): ScheduledWorks {
       const channel = (id: string) => { const { channel_id, recommended } = declaredChannel(asking.declaration.manifest, id); return { channel_id, recommended }; };
       const tell = input.tell && { plugin_id: surface, install_id: asking.install_id, done: channel(input.tell.done), stuck: channel(input.tell.failed), ...(input.tell.open ? { open: { ...input.tell.open } } : {}) };
       const report = input.report && ports.reportTo(asking, project, input.report);
-      const opened = await openHostedWork(ports, { kind: "scheduled", materials: await openSkills(ports, project, input.skills), surface, request_id: input.request_id, title, text: input.text, project, mark: { scheduled_by: surface, ...(tell ? { told_as: tell } : {}), ...(report ? { hands_in: true as const } : {}) },
+      const { work_id, opened } = await openHostedWork(ports, { kind: "scheduled", materials: await openSkills(ports, project, input.skills), surface, request_id: input.request_id, title, text: input.text, project, mark: { scheduled_by: surface, ...(tell ? { told_as: tell } : {}), ...(report ? { hands_in: report.reads_by } : {}) },
         // What it is about goes as the object the conversation is on: only a pointer, read again from its owner for the round.
         context: input.about ? { source: { surface, title, plugin_id: surface }, object: { kind: input.about.kind, id: input.about.id, title: input.about.title ?? title }, captured_at: new Date().toISOString() } : null,
         intent: { byHost: true, report_only: true, schedule_label: title, ...(report ? { report: report.bind } : {}),
           ...(held ? { folder: { ...held, folder: { ...held.folder, access: "read" as const }, directory: { ...held.directory, read_only: true as const }, authority: { folder_for_round_only: true as const, readFolder: { canonical_path: held.directory.canonical_path, workspace_id: held.folder.workspace_id },
               ...(held.authority.prepareFolder ? { prepareFolder: held.authority.prepareFolder } : {}) } } } : { no_folder: { default: true } }) } }, caller);
-      if (report && !handsIn.has(opened.work_id)) keep(opened.work_id, report.takenBack);
-      return opened;
+      if (report && opened) keep(work_id, report.takenBack);
+      return { work_id };
     },
 
     async read(ids: readonly string[], projectId: string, withReply: boolean, plugin: string | undefined, withReads = false): Promise<{ works: AssistantScheduledWork[] }> {
       const works = await Promise.all(ids.map(async (work_id): Promise<AssistantScheduledWork> => {
         const work = theirs(work_id, projectId, plugin);
         if (!work) return { work_id, state: "gone", reply: null };
-        const takenBack = work.hands_in ? handsIn.get(work_id) : undefined, came = await hostedOutcome(ports, work, withReply && (!work.hands_in || !!takenBack));
+        const came = await hostedOutcome(ports, work, withReply), by = work.hands_in, over = came.state === "succeeded" || came.state === "failed";
+        const lost = by && over && (handsIn.get(work_id)?.() ?? !ports.stillReads(plugin!, projectId, by));
         // What it could not hand in it does not get as a reply either (C-09).
-        const outcome = takenBack?.() && (came.state === "succeeded" || came.state === "failed") ? { state: "failed" as const, reply: null, problem: { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" } } : came;
+        const outcome = lost ? { state: "failed" as const, reply: null, taken_back: true as const, problem: { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" } } : came;
         return { work_id, ...outcome, ...(withReads ? { reads: await hostedReads(ports, work, ({ provider_id, plugin_id }) => provider_id === SKILLS_PROVIDER_ID || plugin_id === plugin) } : {}) };
       }));
       return { works };

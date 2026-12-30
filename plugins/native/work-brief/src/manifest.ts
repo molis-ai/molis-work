@@ -32,6 +32,7 @@ const ACTION_TEXT = {
   "work-brief.issues.write": ["work-brief.actions.issues-write.title", "work-brief.actions.issues-write.description"],
   "work-brief.issues.stop": ["work-brief.actions.issues-stop.title", "work-brief.actions.issues-stop.description"],
   "work-brief.issues.hand-in": ["work-brief.actions.issues-hand-in.title", "work-brief.actions.issues-hand-in.description"],
+  "work-brief.times.tell": ["work-brief.actions.times-tell.title", "work-brief.actions.times-tell.description"],
   "work-brief.times.wake": ["work-brief.actions.times-wake.title", "work-brief.actions.times-wake.description"],
   "work-brief.subject.read": ["work-brief.actions.subject-read.title", "work-brief.actions.subject-read.description"],
   "io.molis.work.work-brief.brief.preview": ["work-brief.actions.artifacts-preview.title", "work-brief.actions.artifacts-preview.description"],
@@ -76,7 +77,7 @@ export const workBriefManifest: PluginManifest = {
   read_groups: [{ group_id: "work-brief", title: "简报", title_text: { key: "work-brief.read-group.work-brief.title" },
     description: "项目的简报、它的版本与依据", description_text: { key: "work-brief.read-group.work-brief.description" },
     actions: [workBriefActions.list.capability_id, workBriefActions.get.capability_id, workBriefActions.versions.capability_id, issueActions.read.capability_id, "work-brief.subject.read", WORK_BRIEF_SEARCH_ENTRIES] }],
-  background: { jobs: [{ job_id: ISSUES_RECONCILE_JOB, reason: "启动时核对中断的和错过的定时简报", permissions: ["work-brief:read", "work-brief:write", "notifications:write"] }] },
+  background: { jobs: [{ job_id: ISSUES_RECONCILE_JOB, reason: "启动时核对中断的和错过的定时简报", permissions: ["work-brief:read", "work-brief:write"] }] },
   notifications: { channels: [
     { channel_id: "ready", name: "定时简报写好了", name_text: { key: "work-brief.notification.kind-ready" }, description: "到点写的一期可以读了", description_text: { key: "work-brief.notification.kind-ready-about" }, recommended: "off" },
     { channel_id: "failed", name: "定时简报没写成", name_text: { key: "work-brief.notification.kind-failed" }, description: "到点没写成，或者错过了时间", description_text: { key: "work-brief.notification.kind-failed-about" }, recommended: "gentle" },

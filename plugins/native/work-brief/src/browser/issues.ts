@@ -249,7 +249,16 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     const text = (at.textContent ?? "").trim();
     if (held.dropped || text === held.was.trim()) { page.run(() => load()); return; }
     if (!text) { at.textContent = held.was; page.render(); return; }
-    page.run(async () => { try { await page.call("work-brief.briefs.edit", { brief_id: at.dataset.wiBrief, claim_id: at.dataset.wiClaim, text }); } finally { state.brief = null; await load(); } });
+    page.run(async () => {
+      try { await page.call("work-brief.briefs.edit", { brief_id: at.dataset.wiBrief, claim_id: at.dataset.wiClaim, text }); }
+      catch (error) {
+        // What they typed stays under their hands, to be tried again or taken back with Escape.
+        if (at.isConnected) { at.textContent = text; at.focus({ preventScroll: true }); claim = { was: held.was }; }
+        throw error;
+      }
+      state.brief = null;
+      await load();
+    });
   });
   scope.listen(body, "keydown", raw => {
     const event = raw as KeyboardEvent, at = word(event);

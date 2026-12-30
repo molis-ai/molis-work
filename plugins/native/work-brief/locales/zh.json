@@ -389,6 +389,8 @@
     "work-brief.issues.joined": "还会看{names}的概况：待办、日程、通知、主简报和后台任务。",
     "work-brief.issues.joined-short": "还会看你勾选的 {count} 个项目的概况。",
     "work-brief.issues.joined-none": "没有勾选别的项目，只讲个人空间里的事。",
-    "work-brief.issues.joined-change": "改项目"
+    "work-brief.issues.joined-change": "改项目",
+    "work-brief.actions.times-tell.title": "告诉你没写成或错过了",
+    "work-brief.actions.times-tell.description": "一期没能开始写，或到点时没开着，就通知你。"
   }
 }

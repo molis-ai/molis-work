@@ -61,8 +61,7 @@ export class IssueRows {
   begin(run: Pick<IssueRun, "run_id" | "rhythm_id" | "due_at" | "asked" | "title" | "facts" | "started_at">): void {
     this.tx().run("INSERT INTO brief_runs (id, rhythm_id, due_at, asked, state, title, facts_json, started_at) VALUES (?, ?, ?, ?, 'writing', ?, ?, ?)", [run.run_id, run.rhythm_id, run.due_at, run.asked, run.title, JSON.stringify(run.facts), run.started_at]);
   }
-  /** Its conversation, which may have handed the issue in already by the time that is known here. */
-  /** False when it was stopped while its conversation was being opened: nothing waits for that one. */
+  /** Its conversation, which may have handed the issue in already by the time that is known here. False when it was stopped while its conversation was being opened: nothing waits for that one. */
   opened(id: string, workId: string): boolean { return Number(this.tx().run("UPDATE brief_runs SET work_id = ? WHERE id = ?", [workId, id]).changes) === 1; }
   /** False when it is not being written any more: it was stopped, or ended before. */
   end(id: string, state: "written" | "failed", at: string, problem: IssueRun["problem"] = null): boolean {
@@ -71,6 +70,8 @@ export class IssueRows {
   /** What the round handed in, kept until it is over. False when it is not wanted any more, or came before. */
   handIn(id: string, draft: IssueHandedIn): boolean { return Number(this.tx().run("UPDATE brief_runs SET draft_json = ? WHERE id = ? AND state = 'writing' AND draft_json IS NULL", [JSON.stringify(draft), id]).changes) === 1; }
   handedIn(id: string): IssueHandedIn | null { const draft = text(this.db.get("SELECT draft_json FROM brief_runs WHERE id = ?", [id])?.draft_json); return draft === null ? null : JSON.parse(draft) as IssueHandedIn; }
+  /** Those of a rhythm that is turned off or deleted, in the same transaction: nothing can come of them any more. */
+  dropWriting(rhythmId: string): IssueRun[] { return this.writing(rhythmId).filter(run => this.drop(run.run_id)); }
   /** One that was stopped leaves nothing: what comes of it later is not taken. */
   drop(id: string): boolean { return Number(this.tx().run("DELETE FROM brief_runs WHERE id = ? AND state = 'writing'", [id]).changes) === 1; }
 }

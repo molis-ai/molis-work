@@ -414,6 +414,8 @@
     "work-brief.issues.joined": "{names}の概要も見ます：ToDo、予定、通知、メインのブリーフ、バックグラウンドの作業。",
     "work-brief.issues.joined-short": "選んだ {count} 件のプロジェクトの概要も見ます。",
     "work-brief.issues.joined-none": "ほかのプロジェクトは選ばれていないため、個人スペースのことだけを伝えます。",
-    "work-brief.issues.joined-change": "プロジェクトを変更"
+    "work-brief.issues.joined-change": "プロジェクトを変更",
+    "work-brief.actions.times-tell.title": "逃した回や失敗を知らせる",
+    "work-brief.actions.times-tell.description": "定時ブリーフを開始できなかったとき、または時刻を逃したときに通知します。"
   }
 }

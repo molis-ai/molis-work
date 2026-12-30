@@ -11,6 +11,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { PluginActionClient, PluginDefinition, PluginDueChange, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { stillReadsBy } from "../apps/local-host/dist/agent-host-start-authority.js";
 import { ensureSystemAgentService } from "../apps/local-host/dist/system-agent-service.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
@@ -18,7 +19,7 @@ import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const KEEPER = "5b0f6a1e-3c2d-4e5f-8a9b-1c2d3e4f5a61", NEIGHBOUR = "5b0f6a1e-3c2d-4e5f-8a9b-1c2d3e4f5a62";
-const REPORT = "report-round";
+const REPORT = "report-round", TAKEN_BACK = { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" };
 const action = (capability_id: string, operation: "command" | "query", more: Partial<ActionDefinition["action"]> = {}): ActionDefinition => ({ capability_id, operation, action: { title: capability_id, description: `Does ${capability_id}`,
   kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user", "agent"], permissions: ["storage:private"], subject_kinds: [],
   ...(operation === "command" ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object" }, output_schema: { type: "object" }, ...more } });
@@ -122,7 +123,19 @@ for (const [what, takeBack] of [
   await until("the round to be over", async () => (await w.web.get<{ work: { state: string } }>(`/projects/${w.project.project_id}/api/assistant/works/${work_id}`)).work.state === "completed");
   assert.deepEqual(w.taken, []);
   // Its answer is in the conversation for the person; the plugin is not given it instead of what it could not hand in.
-  if (what !== "the plugin may not run Agents any more") assert.deepEqual(await w.read(work_id), { work_id, state: "failed", reply: null, problem: { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" } });
+  if (what !== "the plugin may not run Agents any more") assert.deepEqual(await w.read(work_id), { work_id, state: "failed", reply: null, taken_back: true, problem: TAKEN_BACK });
+});
+
+test("S-task-grant-subjects C-09 what was handed in before something was taken back is marked as not to be kept; a Host that started since goes by what still stands", { timeout: 120_000 }, async t => {
+  const gate = Promise.withResolvers<void>(), w = await world(t, [() => ({ name: REPORT, input: { words: "From the mail." } }), async () => { await gate.promise; return "Handed in."; }]);
+  const work_id = await w.run(), by = { permissions: ["feed:read", "storage:private"], ticks: [] };
+  await until("the hand-in", () => w.taken.length);
+  assert.equal(stillReadsBy(w.host, KEEPER, w.project.project_id, by), true);
+  await setServiceSwitch(w.host.permissions!.service, KEEPER, w.project.project_id, "feed:read", false);
+  gate.resolve();
+  assert.deepEqual(await w.over(work_id), { work_id, state: "failed", reply: null, taken_back: true, problem: TAKEN_BACK });
+  assert.equal(stillReadsBy(w.host, KEEPER, w.project.project_id, by), false);
+  assert.equal(stillReadsBy(w.host, KEEPER, "personal", { permissions: [], ticks: ["space:use:nowhere"] }), false);
 });
 
 test("S-skill-delegation a time's round works by the Skills named for it that the Assistant may open by itself; naming a manual one opens nothing", { timeout: 120_000 }, async t => {

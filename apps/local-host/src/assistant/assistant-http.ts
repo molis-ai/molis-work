@@ -50,7 +50,7 @@ import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assertNotInTheWay, assertPersonSaid } from "../relation-gate.js";
 import { registerWorkAuthority } from "../agent-continuation-starts.js";
-import { scheduledRoundReport } from "../agent-host-start-authority.js";
+import { scheduledRoundReport, stillReadsBy } from "../agent-host-start-authority.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
@@ -221,7 +221,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
     defaultFolder, chosenFolder,
-    scheduledReport: (asking, project, report) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report),
+    scheduledReport: { reportTo: (asking, project, report) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });

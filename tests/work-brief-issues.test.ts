@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import type { PresentationLede } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { workBriefActions, workBriefPresentationActions } from "@molis-ai/molis-work-plugin-work-brief";
 import { issueActions, type RunLine } from "../plugins/native/work-brief/dist/issue-actions.js";
@@ -147,6 +148,63 @@ test("C-09 an issue that was handed in is not kept either when its rhythm is tur
   await b.call(issueActions.setEnabled, { rhythm_id, enabled: false });
   await b.ends();
   assert.deepEqual([(await b.view()).issues.items, (await b.view()).runs, b.failures], [[], [], []]);
+});
+
+test("C-09 what was handed in is not kept once something it read by was taken back before the round was over, and the page says so", async t => {
+  const b = await briefIssueBench(t), problem = { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" };
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn();
+  await b.ends("failed", { taken_back: true, problem });
+  const { issues, runs } = await b.view();
+  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text])], [[], [["failed", problem]]]);
+});
+
+test("changing a rhythm that is off leaves the issue being written for it alone; turning one off, or deleting it, lets go of it even when its conversation cannot be stopped", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm({ enabled: false });
+  await b.call(issueActions.write, { rhythm_id });
+  await b.call(issueActions.save, { rhythm_id, focus: "钱" });
+  assert.deepEqual([(await b.view()).runs.length, b.stopped], [1, []]);
+  await b.handIn(); await b.ends();
+  assert.equal((await b.view()).issues.items.length, 1);
+  b.world.refused.add(assistantScheduledActions.stop.capability_id);
+  await b.call(issueActions.save, { rhythm_id, enabled: true });
+  await b.call(issueActions.write, { rhythm_id }); await b.handIn();
+  await b.call(issueActions.remove, { rhythm_id });
+  await b.start(); await b.ends();
+  assert.deepEqual([(await b.view()).runs, (await b.view()).issues.items.length], [[], 1]);
+});
+
+test("one that may not be asked after any more is over, and neither the next one nor the others wait for it", async t => {
+  const b = await briefIssueBench(t);
+  await b.rhythm(); await b.rhythm({ repeat: fridays(), length: "page" });
+  await b.at(morning(17));
+  b.world.refused.add(assistantScheduledActions.read.capability_id);
+  await b.ends();
+  assert.deepEqual([(await b.view()).runs.map(run => run.state), b.failures], [["failed"], []]);
+  b.world.refused.clear();
+  await b.at(morning(18)); await b.handIn(); await b.ends();
+  assert.equal((await b.view()).issues.items.length, 1);
+});
+
+test("without the right to notify, issues are written and missed as before; only nobody is told", async t => {
+  const b = await briefIssueBench(t);
+  b.world.refused.add("work-brief.times.tell");
+  await b.rhythm();
+  b.set("2026-12-18T02:00:00.000Z"); await b.start();
+  await b.at(morning(21)); await b.handIn(); await b.ends();
+  assert.deepEqual([(await b.view()).issues.items.length, b.told, b.failures], [1, [], []]);
+});
+
+test("a Host that stopped as the conversation opened finds it again, and what came of it meanwhile", async t => {
+  const b = await briefIssueBench(t);
+  await b.rhythm();
+  b.world.open = async () => { b.world.authority = () => { throw new ActionError("actions.host_closed", "Closed", { text_key: "common.error.unavailable" }); }; };
+  await b.at(morning(17));
+  assert.equal((await b.view()).runs[0]!.work_id, null);
+  b.world.open = async () => {}; b.world.authority = () => {};
+  await b.handIn(); Object.assign(b.last(), { state: "succeeded" });
+  await b.start();
+  assert.deepEqual([(await b.view()).issues.items.length, b.works.size], [1, 1]);
 });
 
 test("stopped while its conversation is still being opened, nothing is left of it and that conversation is stopped as well", async t => {

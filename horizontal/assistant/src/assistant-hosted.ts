@@ -53,14 +53,14 @@ interface HostedRequest {
   prepare?(work: StoredWork): Promise<StoredWork>;
 }
 
-/** Opens the conversation and starts its first round, once per request. Nothing is left when nothing reached the model. */
-export async function openHostedWork(ports: HostedPorts, request: HostedRequest, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">): Promise<{ work_id: string }> {
+/** Opens the conversation and starts its first round, once per request (`opened`: by this call). Nothing is left when nothing reached the model. */
+export async function openHostedWork(ports: HostedPorts, request: HostedRequest, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">): Promise<{ work_id: string; opened: boolean }> {
   const { store, actorId } = ports, { project, surface, title } = request;
   await caller.beforeEffect();
   // The plugin's own words for this request, within its project, as an identifier the Assistant keeps.
   const key = `${request.kind}-${sha256Json([surface, project.project_id, request.request_id])}`;
   const claim = store.requests.claimRequest(actorId, key);
-  if (!claim.claimed) return { work_id: claim.result.work.work_id };
+  if (!claim.claimed) return { work_id: claim.result.work.work_id, opened: false };
   let handed = false, opened: string | undefined;
   try {
     const scopeTitle = await ports.projectTitle(project.project_id).catch(() => null);
@@ -70,7 +70,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
     const result = await ports.start(work, request.text, request.materials ?? [], request.context, { ...request.intent, handed: () => { handed = true; } },
       { beforeStart: async () => { await caller.beforeEffect(); }, assertBeforeStart: () => { assertCallerCurrent(caller); } });
     store.requests.finishRequest(actorId, key, result);
-    return { work_id: work.work_id };
+    return { work_id: work.work_id, opened: true };
   } catch (error) {
     // Nothing reached the model: the empty conversation goes, and the plugin may ask again.
     if (!handed) {

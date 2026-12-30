@@ -14,6 +14,9 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 
+/** A whole round of the Assistant, on a busy machine. */
+const ROUND_MS = 40_000;
+
 test("117-4 the sentence sets when, one is written to see, turned on, changed in place, and the next one does not push away what is read", { timeout: 150_000 }, async t => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "brief-issues-page-"))), handed = [["The venue opens at 18:30.", "Dusk has 12 seats left."], ["The poster is printed."]];
   let gate = Promise.withResolvers<void>();
@@ -53,9 +56,9 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
 
     // One to see what it is like: said at once, can be stopped while it starts, and leaves its rhythm off.
     await frame.click("[data-wb-act=try]");
-    await frame.waitFor("document.querySelector('.wi-doing [data-wb-act=stop]')");
+    await frame.waitFor("document.querySelector('.wi-doing [data-wb-act=stop]')", ROUND_MS);
     gate.resolve();
-    await frame.waitFor("document.querySelectorAll('.wi-claim').length === 2");
+    await frame.waitFor("document.querySelectorAll('.wi-claim').length === 2", ROUND_MS);
     assert.deepEqual((await view()).rhythms.map(one => [one.enabled, one.timing.time]), [[false, "12:00"]]);
     await frame.click("[data-wb-act=switch-on]");
     await frame.waitFor("!document.querySelector('.wi-ask')");
@@ -71,18 +74,30 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await frame.waitFor("document.querySelector('.wi-edited')");
     assert.equal((await view()).issues.items[0]!.opening, "The venue opens at 18:00.");
 
+    // One that did not reach the Host stays as typed, under their hands, and goes through the next time.
+    await page.command("Network.enable");
+    const offline = (on: boolean) => page.command("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await frame.click(words); await frame.evaluate("getSelection().selectAllChildren(document.activeElement)"); await page.command("Input.insertText", { text: "The venue opens at 18:15." });
+    await offline(true); await key("Enter", "Enter", "\r");
+    await page.wait("document.querySelector('[role=alert]')");
+    await offline(false);
+    assert.deepEqual(await frame.evaluate("[document.activeElement?.className, document.activeElement?.innerText]"), ["wi-words", "The venue opens at 18:15."]);
+    await key("Enter", "Enter", "\r");
+    for (const end = Date.now() + 20_000; Date.now() < end && (await view()).issues.items[0]!.opening !== "The venue opens at 18:15.";) await new Promise(done => setTimeout(done, 100));
+    assert.equal((await view()).issues.items[0]!.opening, "The venue opens at 18:15.");
+
     // One written by itself waits beside what is being read.
     gate = Promise.withResolvers<void>();
     const { rhythm_id } = (await view()).rhythms[0]!;
     await action.invoke(issueActions.write, { rhythm_id });
-    await frame.waitFor("document.querySelector('.wi-strip [data-wb-act=stop]')");
-    assert.match(await read(".wi-issue"), /18:00/u);
+    await frame.waitFor("document.querySelector('.wi-strip [data-wb-act=stop]')", ROUND_MS);
+    assert.match(await read(".wi-issue"), /18:15/u);
     gate.resolve();
-    await frame.waitFor("document.querySelector('.wi-strip [data-wb-act=read]')");
-    assert.match(await read(".wi-issue"), /18:00/u, "what the person reads stays until they turn to the new one");
+    await frame.waitFor("document.querySelector('.wi-strip [data-wb-act=read]')", ROUND_MS);
+    assert.match(await read(".wi-issue"), /18:15/u, "what the person reads stays until they turn to the new one");
     await frame.click("[data-wb-act=read]");
     await frame.waitFor("document.querySelector('.wi-issue').innerText.includes('The poster is printed.')");
-    assert.match(await read(".wi-earlier"), /18:00/u);
+    assert.match(await read(".wi-earlier"), /18:15/u);
     assert.equal(await held(), "heading");
   } finally { await browser.close(); }
 });

@@ -38,6 +38,8 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
   const works = new Map<string, AssistantScheduledWork & { input: AssistantScheduledRunInput }>(), told: PluginNotificationPost[] = [], stopped: string[] = [], failures: unknown[] = [];
   const world = {
     open: async (): Promise<void> => {}, authority: () => {}, withheld: new Set<string>(),
+    /** Actions Work Brief may not call now. */
+    refused: new Set<string>(),
     /** Others that offer something to look up and no overview of their own. */
     offers: ["system.connectors"],
     sources: new Map<string, { name: string; read: () => { subjects: { kind: string; id: string }[] } }>([[SHOP, { name: "待办", read: () => ({ subjects: [{ kind: "thing", id: "a" }] }) }]]),
@@ -63,9 +65,10 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
       works.set(work_id, { work_id, state: "running", reply: null, input: asked });
       return { work_id };
     }
-    if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map(id => works.get(id) ?? { work_id: id, state: "gone", reply: null }).map(({ work_id, state, reply, problem, reads }) => ({ work_id, state, reply, ...(problem ? { problem } : {}), ...(reads ? { reads } : {}) })) };
+    if (world.refused.has(definition.capability_id)) throw new ActionError("actions.forbidden", "Taken back", { text_key: "common.error.forbidden" });
+    if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map(id => works.get(id) ?? { work_id: id, state: "gone", reply: null }).map(({ work_id, state, reply, problem, reads, taken_back }) => ({ work_id, state, ...(taken_back ? { taken_back } : {}), reply, ...(problem ? { problem } : {}), ...(reads ? { reads } : {}) })) };
     if (definition.capability_id === assistantScheduledActions.stop.capability_id) { stopped.push(input.work_id as string); return { stopped: true }; }
-    if (definition.capability_id === "work-brief.times.wake") return call(definition, input, itself("plugin"));
+    if (definition.capability_id === "work-brief.times.wake" || definition.capability_id === "work-brief.times.tell") return call(definition, input, itself("plugin"));
     throw new ActionError("actions.missing", `No stand-in for ${definition.capability_id}`, { text_key: "common.error.unavailable" });
   };
   const itself = (audience: "plugin" | "agent"): Partial<ActionExecutionContext> => ({ audience, principal: { kind: "plugin", plugin_uuid: WORK_BRIEF_PLUGIN_ID } });

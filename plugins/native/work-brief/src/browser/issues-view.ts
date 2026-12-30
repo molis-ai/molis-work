@@ -42,7 +42,7 @@ export const kindName = (kind: IssueKind) => uiText.text(KIND[kind]);
 const isWeekdays = (rule: RecurrenceRule) => rule.unit === "week" && rule.every === 1 && [...rule.weekdays ?? []].sort().join() === "1,2,3,4,5";
 const ruleText = (rule: RecurrenceRule) => isWeekdays(rule) ? uiText.text("work-brief.issues.weekdays") : recurrenceText(rule);
 export const whenText = ({ rule, time }: RecurrenceTiming) => uiText.text("work-brief.issues.when", { rule: ruleText(rule), time });
-export const namesOf = (names: readonly string[]) => new Intl.ListFormat(document.documentElement.lang || undefined, { type: "conjunction" }).format(names);
+export const namesOf = (names: readonly string[]) => globalThis.format.list(names);
 
 /** The patterns the sentence offers at once; any other comes from the shared editor. */
 export const PATTERNS: readonly RecurrenceRule[] = [{ unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5] }, { unit: "day", every: 1 }, { unit: "week", every: 1, weekdays: [5] }, { unit: "week", every: 1, weekdays: [1] }, { unit: "month", every: 1, day: { on: "date", date: 1 } }];

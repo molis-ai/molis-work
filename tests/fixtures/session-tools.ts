@@ -46,7 +46,7 @@ lines(m => {
 }).on("close", () => {
   if (!holdExit) process.exit(0);
   // Keep this process alive after the host has closed its input, until the test releases it.
-  fs.watch(home, () => { if (fs.existsSync(path.join(home, "release"))) process.exit(0); });
+  setInterval(() => { if (fs.existsSync(path.join(home, "release"))) process.exit(0); }, 20);
   note("closing", id);
 });`;
 const CODEX = `#!${process.execPath}

@@ -214,6 +214,7 @@ test("in a real Chrome a phone's screen is what the round is told of a page wide
   assert.match(lower, /scroll position 900\/1556/u);
   assert.ok(low.x === 120 && Math.abs(low.y - 425) <= 1, `on the screen, to a pixel: ${low.x},${low.y}`);
   await performSurface(driver, { what: "pointer", x: low.x, y: low.y, button: "left", clicks: 1 }, round);
+  assert.match(page.snapshot().control.activity!.summary, /Low/u, "the person is told what was clicked, not what stands there on the page as a whole");
   await performSurface(driver, { what: "pointer", x: 0, y: 0, button: "left", clicks: 1, node: place(await look(), "Low").node }, round);
   assert.equal(await page.evaluate("log.join()"), "low,low", "by its place and by its name");
 

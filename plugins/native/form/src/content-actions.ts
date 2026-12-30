@@ -7,7 +7,7 @@ import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/servic
 import type { PluginModelClient, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FixedForm, FormQuestionInput, FormRecord } from "./contract.js";
 import {
-  afterWrite, confirmFormHandoff, createFormOnce, formErrors, formTitle, indexedTopics,
+  afterWrite, confirmFormHandoff, createFormOnce, discardUndo, formErrors, formTitle, indexedTopics,
   keepFormHandoffDraft, notifyingWrite, refreshMetadata, type FormStores,
 } from "./store.js";
 
@@ -21,7 +21,7 @@ export const formContentActions = {
     description: "Use the configured text model to draft questions from the workflow handoff and save an editable form with the source text. Check any saved draft before retrying an incomplete result.",
     permissions: [...station.receive.action.permissions, "model:invoke"], execution: { cost: "metered" },
   } }, afterWrite),
-  create: refreshMetadata(station.create!, { invalidates: indexedTopics, result_subject: { id: "subject.id" } }),
+  create: refreshMetadata({ ...station.create!, action: { ...station.create!.action, undo: { ...discardUndo, input: { id: "subject.id" } } } }, { invalidates: indexedTopics, result_subject: { id: "subject.id" } }),
 };
 
 export function formMarkdown(record: FixedForm): string {

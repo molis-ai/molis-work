@@ -12,7 +12,7 @@ const WRITE_CHUNK = 1_000;
 /** Rows read at a time while a filter goes through the table. */
 const SCAN_CHUNK = 1_000;
 
-type RowDb = {
+export type RowDb = {
   id: string;
   row_order: number;
   cells_json: string;
@@ -192,7 +192,13 @@ export class DatasetRows {
     }
   }
 
-  private put(table: string, rows: readonly RowDb[]): void {
+  /** The rows as they are stored, all of them or the ones named. */
+  stored(table: string, ids?: readonly string[]): RowDb[] {
+    return this.select(`SELECT ${ROW_COLUMNS} FROM dataset_rows WHERE dataset_id = ? ${ids ? "AND id IN (SELECT value FROM json_each(?))" : ""} ORDER BY row_order, id`,
+      ids ? [table, JSON.stringify(ids)] : [table]);
+  }
+
+  put(table: string, rows: readonly RowDb[]): void {
     for (let from = 0; from < rows.length; from += WRITE_CHUNK) {
       const values = rows.slice(from, from + WRITE_CHUNK).map(row => [row.id, row.row_order, row.cells_json, row.source_item_key, row.added_at_version, row.changed_at_version]);
       this.db.run(`INSERT INTO dataset_rows (dataset_id, ${ROW_COLUMNS})

@@ -173,7 +173,8 @@ export function createFeedOutRules(ports: Pick<FeedApplicationPorts, "outRules">
     prepareUpdate: (projectId: string, ruleId: string, patch: FeedOutRulePatch): FeedOutRuleRecord => store().prepareUpdate(projectId, ruleId, patch),
     saveUpdate: (rule: FeedOutRuleRecord, expectedRevision?: string): FeedOutRuleRecord => store().saveUpdate(rule, expectedRevision),
     update: (projectId: string, ruleId: string, patch: FeedOutRulePatch): FeedOutRuleRecord => store().saveUpdate(store().prepareUpdate(projectId, ruleId, patch)),
-    delete: (projectId: string, ruleId: string): FeedOutRuleRecord => store().delete(projectId, ruleId),
+    restore: (rule: FeedOutRuleRecord, revision?: string): FeedOutRuleRecord => store().restore(rule, revision),
+    delete: (projectId: string, ruleId: string, revision?: string): FeedOutRuleRecord => store().delete(projectId, ruleId, revision),
   };
 }
 

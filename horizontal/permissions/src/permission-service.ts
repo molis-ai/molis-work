@@ -111,8 +111,8 @@ export type LocalPermissionService = UnifiedPermissionService & {
 };
 
 /**
- * One lasting grant given or taken back (`onChanged`): by the person, or by the Host for work that ended by itself. The grant of a consent or of a work
- * delegation keeps when it was given and taken back itself, and what an install's consent opened is the install's: neither is told here.
+ * One lasting grant given or taken back (`onChanged`): by the person, or by the Host for work that ended by itself. The grant of a consent
+ * keeps when it was given and taken back itself, and what an install's consent opened is the install's: neither is told here.
  */
 export interface PermissionChange { readonly change: "granted" | "revoked"; readonly by: "person" | "host"; readonly record: PermissionGrantRecord }
 
@@ -155,8 +155,8 @@ interface GrantState {
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
 const conversationKey = (key: string, conversationId: string) => `${key}\u0000${conversationId}`;
-/** Durable revocation/tombstone state (`S-work-delegations`, `S-77`): direct `revoke()` transitions `allow` in-place to `deny` and never hard-deletes a `deny`. */
-const preserveDeny = (capability: string) => capability.startsWith("delegation:") || capability.startsWith("plugin:consent:");
+/** Durable revocation/tombstone state (`S-77`): direct `revoke()` transitions `allow` in-place to `deny` and never hard-deletes a `deny`. */
+const preserveDeny = (capability: string) => capability.startsWith("plugin:consent:");
 const forbidden = (floor: string, message: string, text_key: string) => new ActionError("actions.forbidden", message, { text_key, details: { floor } });
 const requirePerson = (caller: PermissionCaller): void => {
   if (!isDirectHuman(caller)) throw forbidden("C-05", "Permission changes require the direct user", "workbench.permissions.error.edit-person-only");
@@ -184,16 +184,6 @@ const recordOf = (row: Row): PermissionGrantRecord => ({
 function parseRecordJson(raw: string | null): Record<string, unknown> | undefined {
   const parsed = parseJson<unknown>(raw, undefined);
   return isRecord(parsed) ? parsed : undefined;
-}
-
-function revokedDelegationCoverage(raw: string | null, at: string): Record<string, unknown> | undefined {
-  const record = parseRecordJson(raw), state = record?.state;
-  if (!record || !isRecord(state)) return undefined;
-  const s = state as Record<string, unknown>;
-  if (typeof s.storage_version !== "number" || !Array.isArray(s.selections)) return record;
-  return { ...record, state: { ...s, submission_id: randomUUID(), storage_version: s.storage_version + 1,
-    selections: s.selections.map(item => isRecord(item) && (item as Record<string, unknown>).revoked_at === null
-      ? { ...(item as Record<string, unknown>), revoked_at: at } : item) } };
 }
 
 function revokedConsentCoverage(raw: string | null, at: string): Record<string, unknown> | undefined {
@@ -313,7 +303,7 @@ function storeRow(state: GrantState, db: DatabaseSync, input: PermissionGrantInp
   // Remove what it replaces before inserting so an allow→deny transition that preserves the same grant_id (e.g. consent revoke) has no PK collision; `onRevoked` fires after COMMIT.
   for (const other of ["allow", "ask", "deny"] as const) if (other !== effect && slot?.[other] && (effect === "deny" || liftsDeny)) removeRow(state, db, slot[other]);
   let row = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability))?.[effect];
-  if (row && effect === "allow" && (row.capability.startsWith("delegation:") || row.capability === capabilities.mcpTrustAnnotations) && input.coverage !== undefined) {
+  if (row && effect === "allow" && row.capability === capabilities.mcpTrustAnnotations && input.coverage !== undefined) {
     if (row.coverage_json !== JSON.stringify(input.coverage)) {
       // Supersede an active allow atomically inside this transaction so `onRevoked` fires after COMMIT (`C-09`, `C-12`).
       removeRow(state, db, row);
@@ -382,12 +372,11 @@ function applyToggleInTx(state: GrantState, db: DatabaseSync, input: Parameters<
 }
 
 function applyAnswerInTx(state: GrantState, db: DatabaseSync, { answer, ...key }: Parameters<UnifiedPermissionService["setAnswer"]>[1]): void {
-  if (answer !== null) {
-    storeRow(state, db, { ...key, origin: "explicit_grant", source: "ui_toggle" }, answer);
-    return;
-  }
-  const slot = state.index.get(keyOf(permissionScopeKey(key.scope), key.subjectKey, key.capability));
-  for (const row of [slot?.allow, slot?.ask, slot?.deny]) if (row) removeRow(state, db, row);
+  const slot = state.index.get(keyOf(permissionScopeKey(key.scope), key.subjectKey, key.capability)), rows = [slot?.deny, slot?.ask, slot?.allow].filter(row => row !== undefined);
+  if (answer === null) { for (const row of rows) removeRow(state, db, row); return; }
+  // Another answer to the same question: what it is called and what it covers stay with it.
+  const { subjectLabel, coverage } = rows[0] ? optionalGrantMeta(rows[0]) : {} as ReturnType<typeof optionalGrantMeta>;
+  storeRow(state, db, { ...key, origin: "explicit_grant", source: "ui_toggle", ...(subjectLabel === undefined ? {} : { subjectLabel }), ...(coverage === undefined ? {} : { coverage }) }, answer);
 }
 
 function applyRevokeInTx(state: GrantState, db: DatabaseSync, grantId: string): void {
@@ -396,9 +385,9 @@ function applyRevokeInTx(state: GrantState, db: DatabaseSync, grantId: string): 
   if (preserveDeny(row.capability)) {
     if (row.effect === "deny") return;
     const at = state.now().toISOString();
-    const coverage = row.capability.startsWith("delegation:") ? revokedDelegationCoverage(row.coverage_json, at) : revokedConsentCoverage(row.coverage_json, at);
+    const coverage = revokedConsentCoverage(row.coverage_json, at);
     storeRow(state, db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant",
-      source: "ui_toggle", ...(coverage === undefined ? {} : { coverage }) }, "deny", true, row.capability.startsWith("plugin:consent:") ? row.grant_id : undefined);
+      source: "ui_toggle", ...(coverage === undefined ? {} : { coverage }) }, "deny", true, row.grant_id);
     return;
   }
   if (row.effect === "allow" && ruleOf(row.capability).staysOff) {
@@ -505,7 +494,7 @@ async function copyGrantsImpl(state: GrantState, caller: PermissionCaller, from:
     const ordered = (["deny", "ask", "allow"] as const).flatMap(effect => sourceRows.filter(row => row.effect === effect));
     let copied = 0;
     for (const row of ordered) {
-      if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("plugin:dir:") || row.capability.startsWith("delegation:")) continue;
+      if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("plugin:dir:")) continue;
       if (row.effect === "allow" && allowed && !allowed.has(row.capability)) continue;
       const slot = state.index.get(keyOf(row.scope_key, target, row.capability));
       if (row.effect === "allow" && (slot?.deny || slot?.ask)) continue;

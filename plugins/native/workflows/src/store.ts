@@ -1,7 +1,7 @@
 import { PAGE_REQUEST_PROPERTIES, compareTupleKeys, finishMappedPage, pageOutputSchema, pageWindow, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { PartitionPluginDatabaseDeclaration, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { workflowsErrors } from "./errors.js";
+import { changedSince, workflowsErrors } from "./errors.js";
 import { countsAsDone, isSettled, mergedRun, newRun, nextUpdatedAt, OPEN_RUN_STATES, runOf, stoppedItem, stoppedRun, type RunItem, type RunState, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 import type { AutoRecord } from "./auto.js";
 import type { StartedBy, WorkflowStart } from "./shape.js";
@@ -166,6 +166,12 @@ export class WorkflowsStore {
   delete(workflowId: string): void {
     this.get(workflowId);
     this.db.run("UPDATE workflow_definitions SET deleted = 1, updated_at = ? WHERE workflow_id = ?", [new Date().toISOString(), workflowId]);
+  }
+
+  /** Back in the list, while it is as its deletion left it. */
+  restore(workflowId: string, revision: number): void {
+    const back = this.db.run("UPDATE workflow_definitions SET deleted = 0, revision = revision + 1, updated_at = ? WHERE workflow_id = ? AND deleted = 1 AND revision = ?", [new Date().toISOString(), workflowId, revision]);
+    if (Number(back.changes) !== 1) throw changedSince();
   }
 
   runsPage(workflowId: string, request: PageRequest): Page<RunSummary> & { readonly total: number } {

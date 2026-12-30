@@ -164,7 +164,7 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
     ...(source.prepareReview ? { prepareReview: async (...asked: Parameters<NonNullable<AgentActionClient["prepareReview"]>>) => {
       validateCharacter?.(); const held = await source.prepareReview!(...asked);
       return { accountSelection: held.accountSelection, reviewedAccount: held.reviewedAccount,
-        ...(held.resolveDelegation ? { resolveDelegation: held.resolveDelegation.bind(held) } : {}), beforeEffect: () => held.beforeEffect(),
+        ...(held.mcpTool ? { mcpTool: held.mcpTool.bind(held) } : {}), beforeEffect: () => held.beforeEffect(),
         assertCurrent: () => { validateCharacter?.(); held.assertCurrent(); } };
     } } : {}),
     invoke: async (...args) => { validateCharacter?.(); return source.invoke(...args); },
@@ -531,16 +531,16 @@ export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boo
 
 /** Start, retry and recovery all bind to the installation and original parent session. */
 export function sessionBinding(host: AgentHost, authority: AgentStartAuthority, { owner, session }: AgentSessionView, role: string) {
-  const installation = authority.sessionInstallation, grants = host.workDelegations(session.runtime_id);
-  if (authority.delegation || !installation || !grants) return { delegation: authority.delegation, childSlot: authority.childSlot };
-  const delegation: NonNullable<AgentStartExecution["delegation"]> = {
-    session_owner_id: owner.project_id, subject: { kind: "work", actor_id: owner.actor_id, project_id: owner.project_id,
+  const installation = authority.sessionInstallation, lifetimes = host.workLifetimes(session.runtime_id);
+  if (authority.work || !installation || !lifetimes) return { work: authority.work, childSlot: authority.childSlot };
+  const work: NonNullable<AgentStartExecution["work"]> = {
+    session_owner_id: owner.project_id, subject: { actor_id: owner.actor_id, project_id: owner.project_id,
       work: { owner_id: owner.plugin_id, id: session.session_id }, executor: { plugin_id: owner.plugin_id, install_id: owner.install_id,
         installation_generation: installation.generation, role_id: role } },
   };
   const offer = installation.childSlot;
-  const childSlot = offer ? async (child: string) => offer(child, delegation.subject, await grants.permission(delegation.subject)) : undefined;
-  return { delegation, childSlot };
+  const childSlot = offer ? async (child: string) => offer(child, work.subject, await lifetimes.capture(work.subject)) : undefined;
+  return { work, childSlot };
 }
 
 /** A new grant can start new work, but never claim a result earned under a former one.

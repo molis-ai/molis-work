@@ -44,16 +44,26 @@ export interface FollowUpRecords {
   list(actorId: string, workId?: string): AssistantFollowUp[];
   /** With `expected`, a running callback updates the row it read and never inserts a removed or changed standing request. */
   save(actorId: string, followUp: AssistantFollowUp, expected?: AssistantFollowUp): boolean;
-  remove(actorId: string, followupId: string): boolean;
+  /** Out of every list at once; kept for `REMOVED_KEPT_MS` so it can be taken back (`removed`). */
+  remove(actorId: string, followupId: string, at: string): boolean;
+  removed(actorId: string, followupId: string): AssistantFollowUp | undefined;
+  /** Lets go for good of what was removed before then. */
+  prune(actorId: string, before: string): void;
 }
+const REMOVED_KEPT_MS = 30 * 24 * 3_600_000;
 
 /** The rows of `assistant_followups`: one standing request each, read and written only here. */
 export function createFollowUpRecords(db: DatabaseSync, changed: (workId: string) => void): FollowUpRecords {
+  type Row = AssistantFollowUp & { removed_at?: string };
+  const read = (actorId: string, followupId: string): Row | undefined => {
+    const row = db.prepare("SELECT body FROM assistant_followups WHERE actor_id=? AND followup_id=?").get(actorId, followupId);
+    return row && JSON.parse(String(row.body)) as Row;
+  };
   return {
     list(actorId: string, workId?: string): AssistantFollowUp[] {
       const rows = workId ? db.prepare("SELECT body FROM assistant_followups WHERE actor_id=? AND work_id=?").all(actorId, workId)
         : db.prepare("SELECT body FROM assistant_followups WHERE actor_id=?").all(actorId);
-      return rows.map(row => JSON.parse(String(row.body)) as AssistantFollowUp).sort((a, b) => a.created_at.localeCompare(b.created_at));
+      return rows.map(row => JSON.parse(String(row.body)) as Row).filter(row => !row.removed_at).sort((a, b) => a.created_at.localeCompare(b.created_at));
     },
 
     save(actorId: string, followUp: AssistantFollowUp, expected?: AssistantFollowUp): boolean {
@@ -66,8 +76,17 @@ export function createFollowUpRecords(db: DatabaseSync, changed: (workId: string
       return saved;
     },
 
-    remove(actorId: string, followupId: string): boolean {
-      return Number(db.prepare("DELETE FROM assistant_followups WHERE actor_id=? AND followup_id=?").run(actorId, followupId).changes) > 0;
+    remove(actorId: string, followupId: string, at: string): boolean {
+      const row = read(actorId, followupId);
+      if (!row || row.removed_at) return false;
+      return Number(db.prepare("UPDATE assistant_followups SET body=? WHERE actor_id=? AND followup_id=?").run(JSON.stringify({ ...row, removed_at: at }), actorId, followupId).changes) > 0;
+    },
+    removed(actorId: string, followupId: string): AssistantFollowUp | undefined {
+      const { removed_at, ...followUp } = read(actorId, followupId) ?? {};
+      return removed_at ? followUp as AssistantFollowUp : undefined;
+    },
+    prune(actorId: string, before: string): void {
+      db.prepare("DELETE FROM assistant_followups WHERE actor_id=? AND json_extract(body,'$.removed_at') < ?").run(actorId, before);
     },
   };
 }
@@ -123,6 +142,8 @@ function timingOf(rule: RecurrenceTiming["rule"], first: string, timeZone: strin
   return { rule, start: day, time, time_zone: timeZone };
 }
 const nextOf = (followUp: AssistantFollowUp, after: number): string | undefined => followUp.repeat ? nextRecurrenceTimes(followUp.repeat, after)[0]?.at : undefined;
+
+const changedSince = () => assistantErrors.conflict("The follow-up ran or changed since", { key: "common.error.conflict" });
 
 export class AssistantFollowUps<W extends FollowUpWork> {
   /** A timed round whose work cannot be read when the Host starts, by the follow-up: written when it starts failing. */
@@ -207,10 +228,33 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     if (work) this.ports.due.cancel(work.scope.project_id, followUp.followup_id);
   }
 
-  async remove(followupId: string): Promise<boolean> {
+  /** `next_at`: only while that is still its next time, so one that has run since is not taken for the one just set. */
+  async remove(followupId: string, next_at?: string): Promise<boolean> {
     const followUp = this.list().find(item => item.followup_id === followupId);
+    if (next_at !== undefined && followUp?.next_at !== next_at) throw changedSince();
     if (followUp) this.#drop(followUp);
-    return this.ports.records.remove(this.ports.actorId, followupId);
+    return this.ports.records.remove(this.ports.actorId, followupId, this.ports.now().toISOString());
+  }
+
+  /** The removed one, while its conversation is still there. */
+  removed(followupId: string): AssistantFollowUp | undefined { return this.ports.records.removed(this.ports.actorId, followupId); }
+
+  /** The project a removed one belonged to. */
+  removedIn(followupId: string): string | undefined {
+    const followUp = this.removed(followupId), work = followUp && whenThere(() => this.ports.work(followUp.work_id));
+    return work?.scope.project_id;
+  }
+
+  /** Takes a removal back: it comes at its time again, a repeating one at the next there is. One whose only time has passed stays removed. */
+  restore(followupId: string): AssistantFollowUp {
+    const { ports } = this, followUp = this.removed(followupId), work = followUp && whenThere(() => ports.work(followUp.work_id));
+    if (!followUp || !work || work.archived) throw assistantErrors.not_found("No removed follow-up to put back", { key: "workbench.assistant.error.schedule-gone" });
+    const now = ports.now().getTime(), next_at = !followUp.next_at || Date.parse(followUp.next_at) > now ? followUp.next_at : nextOf(followUp, now);
+    if (followUp.enabled && !next_at) throw changedSince();
+    const restored = { ...followUp, ...(next_at ? { next_at } : {}) };
+    ports.records.save(ports.actorId, restored);
+    if (restored.enabled) this.#keep(restored, work);
+    return restored;
   }
 
   /** The work is put away: its timed rounds stop with it, each saying why. */
@@ -234,6 +278,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   attach(): () => void {
     const detach = this.ports.due.attach({ due: entry => this.#due(entry), missed: entries => this.#missed(entries) });
     const now = this.ports.now().getTime();
+    this.ports.records.prune(this.ports.actorId, new Date(now - REMOVED_KEPT_MS).toISOString());
     for (const followUp of this.list().filter(item => item.enabled && item.next_at)) {
       // A work that is gone has nothing to keep; one that cannot be read is written and left for the next start (its entry, if any, stays).
       let work: W | null;

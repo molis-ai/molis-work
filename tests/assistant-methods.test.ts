@@ -241,7 +241,7 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
     await setState("auto");
     const work = { work_id: "work-b1", scope: { kind: "project", project_id: h.reference.project_id }, session_id: null, project_ref: h.reference } as never;
     const readBody = async (named: readonly typeof offer.ref[], budgeted = true) => {
-      const ports = await assistantRoundActions(h.host, work, () => new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, named).actions?.("prologue");
+      const ports = await assistantRoundActions(h.host, work, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, named).actions?.("prologue");
       assert.ok(ports);
       // What the adapter does once the round's model is frozen (D-15): without it the round picks no auto Skill of its own.
       if (budgeted) ports.budgetSkills?.(skillAutoChars(200_000));
@@ -253,7 +253,7 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
     assert.deepEqual([auto.ok, auto.body?.includes("先读 references/template.md")], [true, true], "the round reads its own auto Skill's body");
     assert.deepEqual([(await readBody([], false)).reason], ["over_limit"], "a round with no budget reads no auto Skill of its own choice");
     // SKL-02 D-15: once the Runtime hands the round its model's budget, the round's own reads are held to it, and the answer says how many were cut.
-    const budgeted = await assistantRoundActions(h.host, work, () => new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, []).actions?.("prologue");
+    const budgeted = await assistantRoundActions(h.host, work, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, []).actions?.("prologue");
     assert.ok(budgeted?.budgetSkills, "the Assistant's round client takes its model's budget");
     budgeted.budgetSkills(1);
     const cut = await budgeted.invoke({ capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID },

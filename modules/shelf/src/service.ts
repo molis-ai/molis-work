@@ -9,7 +9,7 @@ import {
 import { defaultChoice, SHELF_BUTTONS } from "./buttons.js";
 import {
   claimCopyOriginal, createCatalogAccess, createDevicePreferences, deleteShelfCopy,
-  hideCopy, openCopyFile, publicItem, readChildCopy, readCopyFile, shelfPreferenceSnapshot, writeShelfCopy,
+  hideCopy, openCopyFile, publicItem, readChildCopy, readCopyFile, restoreCopy, shelfPreferenceSnapshot, writeShelfCopy,
   type CatalogAccess,
 } from "./catalog.js";
 import { isStaleJob, itemInUse, noAi, type CatalogFile, type StoredItem } from "./catalog-shape.js";
@@ -114,8 +114,9 @@ export class ShelfService {
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer } { return readCopyFile(this.access, itemId); }
   hide(itemId: string): Promise<void> { return hideCopy(this.access, itemId); }
   claimOriginal(itemId: string): Promise<void> { return claimCopyOriginal(this.access, this.materials, itemId); }
-  deleteCopy(itemId: string): Promise<void> { return deleteShelfCopy(this.access, this.materials, itemId); }
-  writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> { return writeShelfCopy(this.access, itemId, text, expectedContentHash); }
+  restore(itemId: string, editedTo?: string): Promise<void> { return restoreCopy(this.access, itemId, editedTo); }
+  deleteCopy(itemId: string, asMade?: string): Promise<void> { return deleteShelfCopy(this.access, this.materials, itemId, asMade); }
+  writeCopy(itemId: string, text: string, expectedContentHash?: string, undoable?: boolean): Promise<ShelfItemRecord> { return writeShelfCopy(this.access, itemId, text, expectedContentHash, undoable); }
 
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome> { return runShelfJob(this.access, this.materials, this.ai, input, control); }
   tryRecipe(input: ShelfTryRecipeInput, control?: ShelfExecutionControl): Promise<ShelfRecipeTrial> { return tryShelfRecipe(this.access, this.materials, this.ai, input, control); }

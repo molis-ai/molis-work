@@ -125,7 +125,7 @@ export const MORE_STYLES = `
 /* The notice stands where 「重新加载」 would lie over it, and draws the page again itself. */
 :has(> [data-closed-permission-notice]) > div:has(> [data-ui-client-retry]){display:none}
 [data-closed-permission-notice]{position:absolute;z-index:30;top:12px;inset-inline:12px;max-width:480px;max-height:calc(100% - 24px);margin-inline:auto;overflow:auto;border-radius:var(--r-card,12px);background:var(--paper);box-shadow:var(--lift-2)}
-/* What of the plugin's waits for the person, at the head of a page that keeps no place for it (plugin-frame/review-permission.ts). It has the height it needs, and the page gives way;
+/* What of the plugin's waits for the person, at the head of a page that keeps no place for it (plugin-frame/framed-reviews.ts). It has the height it needs, and the page gives way;
    where next to nothing would be left of that (data-whole), it has the whole place, and what is longer scrolls there, once. */
 /* The fold button overhangs its column. Keep the card's gutter even on a phone. */
 [data-host-review-head]{position:absolute;z-index:1;top:0;inset-inline:0;box-sizing:border-box;padding-block:12px;padding-inline:${PAGE_CONTROL_INSETS}}

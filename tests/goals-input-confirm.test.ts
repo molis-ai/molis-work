@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { undoInput } from "./fixtures/declared-undo.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash, randomUUID } from "node:crypto";
@@ -157,7 +158,7 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
 
     // The person can turn a proposal down: the receipt stays as history and no longer counts, and it cannot be accepted afterwards.
     const { binding: declined } = await asAgent.invoke(goalsActions.inputsBind, input("item-b"));
-    assert.deepEqual(await asPerson.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: declined.binding_id }), { released: true });
+    assert.equal((await asPerson.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: declined.binding_id })).released, true);
     assert.deepEqual((await receipts("ACCEPT-GOAL")).map(item => [item.source_ref, item.state]), [[sourceOf("item-a"), "confirmed"], [sourceOf("item-b"), "inactive"]]);
     await assert.rejects(asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: declined.binding_id }), { code: "goals.input_released" });
     assert.deepEqual(await asPerson.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: declined.binding_id }), { released: false });
@@ -167,12 +168,23 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
     assert.equal(again.state, "proposed");
 
     // Others withdraw what they proposed; what the person confirmed is taken off only by the person.
-    assert.deepEqual(await asAgent.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: again.binding_id }), { released: true });
+    assert.equal((await asAgent.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: again.binding_id })).released, true);
     await assert.rejects(asAgent.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id }), { code: "goals.input_confirmed" });
     assert.deepEqual((await receipts("ACCEPT-GOAL")).filter(item => item.state !== "inactive").map(item => item.source_ref), [sourceOf("item-a")]);
-    assert.deepEqual(await asPerson.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id }), { released: true });
+    assert.equal((await asPerson.invoke(goalsActions.inputsRelease, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id })).released, true);
     assert.deepEqual((await receipts("ACCEPT-GOAL")).filter(item => item.state !== "inactive"), []);
     await assert.rejects(asPerson.invoke(goalsActions.inputsRelease, { goal_id: "OTHER-GOAL", binding_id: again.binding_id }), { code: "goals.not_found" });
+
+    // The person takes back what an Agent proposed or withdrew; what they settled since stays as they left it.
+    const suggested = await asAgent.invoke(goalsActions.inputsBind, input("item-d")), { binding_id } = suggested.binding;
+    const withdraw = undoInput(goalsActions.inputsBind, goalsActions.inputsRelease, suggested);
+    const withdrawn = await asPerson.invoke(goalsActions.inputsRelease, withdraw);
+    const putBack = undoInput(goalsActions.inputsRelease, goalsActions.inputsRestore, withdrawn);
+    assert.equal((await asPerson.invoke(goalsActions.inputsRestore, putBack)).binding.state, "proposed");
+    await assert.rejects(asPerson.invoke(goalsActions.inputsRestore, putBack), { code: "actions.conflict" });
+    await asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id });
+    await assert.rejects(asPerson.invoke(goalsActions.inputsRelease, withdraw), { code: "actions.conflict", text_key: "goals.error.undo-changed" });
+    await assert.rejects(asAgent.invoke(goalsActions.inputsRestore, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id, state: "confirmed" }), { code: "actions.forbidden" });
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

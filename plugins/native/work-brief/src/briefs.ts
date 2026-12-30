@@ -151,7 +151,7 @@ function notIssue(brief: BriefRecord | null): BriefRecord | null {
   if (brief?.scope === "issue") throw workBriefErrors.invalid("An issue is not drafted or refreshed again", { key: "work-brief.error.issue-fixed" }, { brief_id: brief.brief_id });
   return brief;
 }
-async function writeBrief(ports: BriefPorts, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }): Promise<BriefSaved> {
+async function writeBrief<Saved extends BriefSaved>(ports: BriefPorts, update: (store: BriefStore) => { result: Saved; change?: "version" | "proposal" }): Promise<Saved> {
   const { result, change } = await ports.write(update);
   if (change) ports.invalidate(result.brief, change);
   return result;
@@ -323,7 +323,7 @@ type RefreshInput = typeof workBriefActions.refresh extends ActionDefinition<inf
 type EditInput = typeof workBriefActions.edit extends ActionDefinition<infer Input, unknown> ? Input : never;
 type ResolveInput = typeof workBriefActions.resolve extends ActionDefinition<infer Input, unknown> ? Input : never;
 
-async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExecutionContext): Promise<BriefSaved> {
+async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExecutionContext): Promise<BriefSaved & { change_id: string }> {
   const request = JSON.stringify([caller.actor_id, input.request_id]), at = ports.now();
   const before = ports.read(store => {
     if (store.wasAnswered(request)) return null;
@@ -331,7 +331,7 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
     if (input.new_topic && (input.brief_id || !input.title)) throw workBriefErrors.invalid("A new topic needs a title and no brief_id", { key: "work-brief.error.new-topic" });
     return { brief, current: brief && store.version(brief) };
   });
-  if (!before) return ports.write(store => store.answerOnce<BriefSaved>(request, input, () => { throw workBriefErrors.unavailable("The answer of this request is gone", { key: "common.error.conflict" }); }));
+  if (!before) return ports.write(store => store.answerOnce<BriefSaved & { change_id: string }>(request, input, () => { throw workBriefErrors.unavailable("The answer of this request is gone", { key: "common.error.conflict" }); }));
   const directory = ports.directory(), views = await directory.discover(undefined, { provider_titles: "all-locales" });
   const drafted = await checkedDraft(input.draft, before.current, views, ports, at);
   const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at, caller.execution_signal ?? caller.signal!), drafted.attention, before.current?.sources ?? []);
@@ -342,6 +342,7 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
     // The draft lands on the brief as it is now: a sentence the person changed meanwhile is measured here, in the write, so it goes to a
     // proposal instead of being laid over (WBR-05); every other version stays in the list.
     const existing = input.new_topic ? null : targetBrief(store, input.brief_id);
+    const was = existing && { title: existing.title, version: existing.current_version, proposal: store.proposal(existing.brief_id), edits: store.edits(existing.brief_id) };
     let brief = existing ?? store.create({ brief_id: ports.newId("brief"), scope: input.new_topic ? "topic" : "home", title: input.new_topic ? input.title! : input.title ?? "" }, at);
     const { conflicts, agreed } = conflictsOf(store, brief.brief_id, body.claims);
     // A proposal that still waits does not hold this draft back: the newer draft supersedes it. One that disagrees with the person takes
@@ -354,7 +355,7 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
       store.clearEdits(brief.brief_id, agreed);
     }
     change = conflicts.length ? "proposal" : "version";
-    return savedView(store, brief);
+    return { ...savedView(store, brief), change_id: store.keepUndo(brief, was, at) };
   }), ...(change ? { change } : {}) }));
 }
 
@@ -474,6 +475,10 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         ...(before && visible ? { compared: before, changes: compareBriefBodies(before, visible) } : {}) };
     }),
     bindActionHandler(workBriefActions.save, (input, caller) => saveBrief(ports, input, caller)),
+    bindActionHandler(workBriefActions.revert, async ({ change_id }) => {
+      ports.invalidate(await ports.write(store => store.revertSave(change_id, ports.now())), "version");
+      return { reverted: true as const };
+    }),
     bindActionHandler(workBriefActions.refresh, (input, caller) => refreshBrief(ports, input, caller)),
     bindActionHandler(workBriefActions.edit, (input, caller) => editBrief(ports, input, caller)),
     bindActionHandler(workBriefActions.resolve, (input, caller) => resolveBrief(ports, input, caller)),

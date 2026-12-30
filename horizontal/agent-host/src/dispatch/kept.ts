@@ -45,7 +45,7 @@ export async function keptFor(boards: AgentConversationBoardPort | undefined, ke
   let up: Promise<Lease | null | undefined> | undefined;
   try {
     const held = giver && await giver();
-    if (held === null) throw agentErrors.delegation_ended("The plugin this part is for is off", { key: "workbench.agent-host.error.grant-ended" });
+    if (held === null) throw agentErrors.work_ended("The plugin this part is for is off", { key: "workbench.agent-host.error.work-ended" });
     up = held && Promise.resolve(held);
   } catch (error) { taker?.release(); throw error; }
   const letGo = (held = up) => { if (held === up) up = undefined; void held?.then(lease => lease?.release()); };

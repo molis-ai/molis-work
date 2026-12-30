@@ -592,7 +592,7 @@ test("S-partition-wake-scope a helper that waited for its turn and starts only a
     collaboration: { boards: { handouts: { session: () => ({ rounds: [{ run_id: "first" }, { run_id: "second", pieces_of_work: FOR }] }) } } } };
   let turn = false;
   const places = { closed: false, reserved: () => turn, waiting: () => false, wait(_key: string, { grant }: { grant(): void }) { turn = true; grant(); }, forget() {}, detach() {} };
-  recoverPluginSubagents({ ...owner, assertActive() {} } as never, { adapter: () => adapter, workDelegations: () => undefined, dispatches: () => ({ onward: (_round: unknown, start: () => unknown) => start() }) } as never, Promise.resolve(), (() => ({ dispatchSlots: () => places })) as never,
+  recoverPluginSubagents({ ...owner, assertActive() {} } as never, { adapter: () => adapter, workLifetimes: () => undefined, dispatches: () => ({ onward: (_round: unknown, start: () => unknown) => start() }) } as never, Promise.resolve(), (() => ({ dispatchSlots: () => places })) as never,
     async () => ({ manifest: { roles: [{ role_id: "editor", name: "Editor", execution: "operate", prompts: ["editor"], host_tools: tools }] }, childSlot: async () => ({ reservation: "kept", enter: async () => () => {} }),
       actions: async (_runtime: unknown, round?: { pieces_of_work?: unknown }) => { asked.resolve(round?.pieces_of_work); return { discover: async () => [], invoke: async () => { throw new Error("nothing here"); } }; } }) as never);
   assert.deepEqual(await asked.promise, FOR);

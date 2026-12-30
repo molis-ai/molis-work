@@ -29,8 +29,11 @@ test("Images Runtime persists bytes, isolates projects and deduplicates concurre
   await assert.rejects(f.client("project-b").invoke(actions.image, { id: job.id, image_id: job.images[0]!.id }), { code: "images.not_found" });
   await removeImageService(f.home, model.provider_id);
   assert.equal((await client.invoke(actions.get, { id: job.id })).job.status, "succeeded");
-  await client.invoke(actions.delete, { id: job.id });
-  assert.deepEqual(f.assets(), []);
+  const { job_id, deleted_at } = await client.invoke(actions.delete, { id: job.id });
+  await assert.rejects(client.invoke(actions.image, { id: job.id, image_id: job.images[0]!.id }), { code: "images.not_found" });
+  assert.equal(f.assets().length, 1, "its file stays as long as the job can be brought back");
+  assert.deepEqual((await client.invoke(actions.restore, { id: job_id, deleted_at })).job, job);
+  assert.equal((await client.invoke(actions.image, { id: job.id, image_id: job.images[0]!.id })).base64, IMAGE_PNG);
 });
 
 test("W5-01-IMGPORT-02: two-job Home limit, cancellation and ignored late replies", async t => {

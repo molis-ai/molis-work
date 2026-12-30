@@ -319,7 +319,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   assert.equal(freshMemoryEdit.memory!.text, "新授权更新");
   // The Assistant keeps and reads memories only through its own tools, under its own switches: its gateway never offers these.
   const project_ref = await testProjectReference(host, home)(PERSONAL_SPACE_PROJECT_ID);
-  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never, () => new Set());
+  const assistant = assistantRoundActions(host, { work_id: "work-1", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never);
   const gateway = await (await assistant.actions!("prologue")).discover();
   assert.ok(gateway.length > 0);
   assert.equal(gateway.some(view => view.provider.provider_id === MEMORY_PROVIDER_ID), false);

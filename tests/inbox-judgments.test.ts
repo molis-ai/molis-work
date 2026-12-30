@@ -119,7 +119,7 @@ test("QEA-91 Inbox lets the event loop turn between two entries judged without w
   const entry = (entry_key: string) => ({ entry_key, status: "open", reason: entry_key, detail: null, subject_type: "note", subject_id: entry_key });
   const judgments = { availability: () => ({ available: true }), check: async () => {}, judge: async (input: { content: string }) => { asked.push(input.content); return { status: "ok", suggested_behavior_ids: [] }; },
     record: (input: { subject: { id: string } }) => ({ judgment_id: randomUUID(), subject: input.subject }) } as unknown as PluginJudgmentsClient;
-  const inbox = createInboxJudgments({ projectId: "project", judgments, slot: { get: () => ({ rule, enabled: true, revision: "1" }) as never, save: async () => {} },
+  const inbox = createInboxJudgments({ projectId: "project", judgments, slot: { get: () => ({ rule, enabled: true, revision: "1" }) as never, save: async () => null, restore: async () => {} },
     entry, entries: () => ["first", "second"].map(entry), content: async () => assert.fail("a note has no Feed text"),
     recordEvent: async (_caller, judgment) => { recorded.push(judgment.subject.id); if (recorded.length === 1) setImmediate(() => controller.abort(cancellation)); } });
   const caller = { actor_id: "owner", project_id: "project", audience: "user", permissions: [], signal: controller.signal, beforeEffect: async () => {} } as unknown as ActionExecutionContext;

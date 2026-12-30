@@ -39,7 +39,7 @@ export function createPagesPlugin(): PluginDefinition {
     if (!fixed) throw new ActionError("actions.unredeemed", "Fixed version service is unavailable", { text_key: "common.error.unavailable" });
     // The generation attempts this instance started (memory only); reads and writes of this instance share them.
     const attempts = new Map<string, boolean>();
-    await database.transaction(transaction => { const store = new PagesStore(transaction, partition, attempts); store.recoverExpiredGenerations(); store.sweepPictures(); });
+    await database.transaction(transaction => { const store = new PagesStore(transaction, partition, attempts); store.recoverExpiredGenerations(); store.sweep(); });
     const fixedOrdinals = (ids: readonly string[]) => new Map([...fixed.latest(PAGES_SUBJECT_KIND, ids)].map(([id, version]) => [id, version.ordinal] as const));
     const pendingChanges = new WeakMap<PagesStore, ReturnType<typeof createPagesChanges>>();
     const pendingSaves: NonNullable<PagesStores["pendingSaves"]> = new Map();

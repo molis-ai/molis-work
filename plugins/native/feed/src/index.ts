@@ -31,7 +31,7 @@ export {
 } from "./out-rules.js";
 export type { AddFeedAccountSourceInput, FeedOutRuleWrite, FeedSourceRegistration, UpdateFeedSourceInput } from "./page-schema.js";
 
-export { FeedSourceService, feedSourceCatalog } from "./source-service.js";
+export { FeedSourceService, feedSourceCatalog, sourceBefore } from "./source-service.js";
 export {
   createFeedSourceSyncGuard,
   createFeedSourceSyncLease,

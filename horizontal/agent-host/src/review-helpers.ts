@@ -9,7 +9,6 @@ import { capability, permissionScopeKey, subjectKeyOf, type PermissionCaller, ty
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
-  AgentDelegationActionChoice,
   AgentPluginOperation,
   AgentReviewBatchResult,
   AgentReviewDecisionInput,
@@ -26,7 +25,6 @@ import type {
   ReviewNotice,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ReviewDecisionControl } from "./review-decisions.js";
-import type { ExactPermission } from "./adapters/prologue-refusals.js";
 import { keptUnder, type ReviewPermission } from "./review-decisions.js";
 import { agentErrors } from "./errors.js";
 
@@ -46,8 +44,6 @@ export interface DecisionOwner {
   available?: () => Promise<() => boolean>;
   assertApprovalCurrent?: () => void;
   beforeApprovalEffect?: () => void | Promise<void>;
-  delegationChoice?: () => AgentDelegationActionChoice | undefined;
-  exactPermission?: () => ExactPermission | undefined;
   permission?: ReviewPermission;
   /** Its owner can stop asking in this conversation: a yes may say so (`remember: "conversation"`). */
   asksNoMore?: true;
@@ -630,7 +626,7 @@ export async function executeRespondOne(ctx: RespondOneContext) {
     if (committed && (receipt.delivery_error || receipt.effect_error !== null) && row.receipt.status === "approved") consumed.add(input.review_id);
     if (keptRule && committed && !receipt.delivery_error && !receipt.effect_error) {
       try { assertCurrent(); await rememberRuleGrant(ctx.permissions(), keptRule, request, input.actor_id, row.receipt.decided_at!); }
-      catch { ctx.rememberFailed(input.review_id, { code: "agent.delegation_changed", text_key: "workbench.agent-review.error.remember-changed" }); }
+      catch { ctx.rememberFailed(input.review_id, { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.remember-changed" }); }
     }
     return { receipt: ctx.receipt(input.review_id)! };
   } catch (error) {

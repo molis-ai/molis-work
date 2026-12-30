@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createDatasetActionHandlers, DATASET_DATABASE, DatasetStore, datasetActions, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import type { PresentationBlockSeries, PresentationBlockValue } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationBlockLooks, presentationBlockProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
@@ -22,7 +23,7 @@ function openStore(t: TestContext) {
   const store = new DatasetStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
-    run: (sql, params = []) => { const result = db.prepare(sql).run(...params); writes.push(`${/dataset_rows/u.test(sql) ? "rows" : "table"}:${result.changes}`); return result; },
+    run: (sql, params = []) => { const result = db.prepare(sql).run(...params); if (!sql.includes("dataset_undos")) writes.push(`${/dataset_rows/u.test(sql) ? "rows" : "table"}:${result.changes}`); return result; },
   }, "project", run => db.transaction(run).immediate());
   const table = store.importCsv(store.create({ title: "报名表" }).id, "姓名,场次,人数\n小组,夜场,6\n周宁,黄昏,2\n林夏,夜场,\n陈默,,0\n高远,夜场,0.1\n田心,黄昏,0.2");
   const [name, show, people] = table.columns.map(column => column.id) as [string, string, string];
@@ -114,6 +115,43 @@ test("what an edit takes out goes back whole: a column with every row's value, a
   store.edit(id, { read_version: again.version, restore: rows.removed! });
   assert.deepEqual(seen(store.get(id)), seen(again), "what is back is not put back twice");
   assert.equal(store.edit(id, { read_version: again.version, removed_rows: [last.id] }).removed, undefined, "an edit that does not ask is not told");
+});
+
+test("a write of a table, its creation and its deletion are taken back exactly, and refused after a later edit", t => {
+  const { store, id, name, people } = openStore(t);
+  store.append(id, { rows: [{ cells: { 姓名: "佐藤" }, key: "answer-1" }] });
+  const plain = () => { const { title, description, status, columns, rows } = datasetContent(store.get(id)); return { title, description, status, columns, rows }; };
+  const undone = (write: () => { version: number }) => {
+    const before = plain(), { version } = write();
+    assert.notDeepEqual(plain(), before);
+    store.restore(id, version);
+    assert.deepEqual(plain(), before);
+  };
+  const table = store.get(id), row = table.rows[1]!;
+  undone(() => store.edit(id, { read_version: table.version, title: "改名", rows: [{ id: row.id, cells: { [name]: "改" } }, { cells: { [name]: "新" } }], removed_rows: [table.rows[0]!.id] }).dataset);
+  undone(() => store.edit(id, { read_version: store.get(id).version, columns: table.columns.filter(column => column.id !== people) }).dataset);
+  undone(() => store.append(id, { rows: [{ cells: {}, key: "answer-2" }] }).dataset);
+  undone(() => store.importCsv(id, "x\n1"));
+
+  const first = store.update(id, { title: "一" });
+  store.edit(id, { read_version: first.version, title: "二" });
+  assert.throws(() => store.restore(id, first.version), { code: "dataset.conflict" });
+  assert.equal(store.get(id).title, "二", "the later edit stays");
+
+  const snapshot = store.saveVersion(id, "留"), before = plain(), deleted = store.delete(id);
+  assert.equal(store.list().length, 0);
+  assert.throws(() => store.restore(id, deleted - 1), { code: "dataset.conflict" }, "the write before the deletion does not bring the table back");
+  store.restore(id, deleted);
+  assert.deepEqual([plain(), store.versionPage(id, {}).items.map(item => item.id)], [before, [snapshot.id]]);
+  assert.throws(() => store.restore(id, deleted), { code: "dataset.conflict" });
+  store.discardVersion(id, snapshot.id);
+  assert.deepEqual(store.versionPage(id, {}).items, []);
+
+  const kept = store.create({}), dropped = store.create({});
+  store.update(kept.id, { title: "用了" });
+  assert.throws(() => store.restore(kept.id, kept.version), { code: "dataset.conflict" });
+  assert.equal(store.restore(dropped.id, dropped.version), undefined);
+  assert.throws(() => store.get(dropped.id), { code: "dataset.not_found" });
 });
 
 test("a downloaded table keeps its numbers, and a cell a spreadsheet would run stays guarded", t => {

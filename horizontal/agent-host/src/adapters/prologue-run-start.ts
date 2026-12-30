@@ -104,7 +104,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(execution?.goneSources ? { goneSources: execution.goneSources } : {}),
     ...(execution?.keptFromAi ? { keptFromAi: execution.keptFromAi } : {}),
     ...(execution?.delivered_questions?.length ? { delivered_questions: [...execution.delivered_questions] } : {}),
-    ...(execution?.delegation ? { delegation: structuredClone(execution.delegation) } : {}),
+    ...(execution?.work ? { work: structuredClone(execution.work) } : {}),
     disposeDispatch: execution?.disposeDispatch,
     provenance,
     session_id: request.session.session_id,

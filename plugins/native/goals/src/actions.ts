@@ -1,6 +1,6 @@
 import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type ActionUserAction, ActionError, WORK_PROGRESS_CONTINUITY_PROTOCOL, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
-import { object, count, boolean, text, enumeration, goalRecordSchema, goalAction, affectsGoalSlices, answersNoGoal, goalPolicySchema, goalRelationSchema, identifier, goalPluginActions, goalConfigSchema, goalStateSchema, goalReportEventSchema, progress, concern, decisionRequest, decision, reason, closure, agreement, goalEntryActions, goalArchiveResultSchema, goalTrashResultSchema, planningImpactSchema, planningGraphIssueSchema, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
-import { acknowledgeInput, addRelationInput, deactivateRelationInput, configureInput, reportInput, concernInput, requestDecisionInput, citeDecisionInput, agreeInput, closeInput, resumeInput, archiveInput, trashInput, eventsInput, historyInput, latestEventsInput, noteInput } from "./action-schema.js";
+import { object, count, boolean, text, enumeration, goalRecordSchema, goalAction, affectsGoalSlices, answersNoGoal, restorable, goalPolicySchema, goalRelationSchema, identifier, goalPluginActions, goalConfigSchema, goalStateSchema, goalReportEventSchema, progress, concern, decisionRequest, decision, reason, closure, agreement, goalEntryActions, goalArchiveResultSchema, goalTrashResultSchema, planningImpactSchema, planningGraphIssueSchema, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
+import { acknowledgeInput, addRelationInput, deactivateRelationInput, configureInput, reportInput, concernInput, requestDecisionInput, citeDecisionInput, agreeInput, closeInput, resumeInput, archiveInput, trashInput, restoreInput, discardInput, eventsInput, historyInput, latestEventsInput, noteInput } from "./action-schema.js";
 import type { GoalEventAcknowledgementsApi, GoalEventAcknowledgementBy, GoalEventMutationResult, GoalPolicy, GoalRelationRecord, GoalsCommandApi, GoalsQueryApi, GoalAcceptanceReading, ConfigureGoalEventsResult, ReportGoalEventsResult, GoalEventConcernResult, GoalEventDecisionRequestResult, GoalEventDecisionResult, GoalEventAgreementResult, GoalEventClosureResult, GoalEventResumeResult, GoalsLifecycleApi, GoalRecord, GoalsPlanningApi, GoalEventHistoryPage, GoalEventListPage, GoalEventTimelinePage, GoalWorkEventRecord, GoalContractView } from "./contract/goals.js";
 import { arraySchema as array, nullableSchema as nullable, objectSchema, searchEntriesPage, pageCaller, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { buildGoalsDocumentCollection, readGoalsMembership } from "./document-model.js";
@@ -38,7 +38,7 @@ const acknowledge = goalAction<GoalEventMutationResult>()("goals.events.acknowle
 
 /** Only the AI sessions that read the Goal may say how they treat it: not a page, a workflow, or an installed plugin (nothing in Goals confirms a plugin's identity). */
 export const goalsAcknowledgeActions = {
-  acknowledge: { ...acknowledge, action: { ...acknowledge.action, invalidates: ["self", "search"], audiences: ["agent", "mcp"], plugin: false } },
+  acknowledge: { ...acknowledge, action: { ...acknowledge.action, nothing_to_undo: true, invalidates: ["self", "search"], audiences: ["agent", "mcp"], plugin: false } },
 } as const;
 
 const RUNTIME_PREFIX = "runtime:";
@@ -223,13 +223,20 @@ export interface GoalsLifecycleActionPorts {
 }
 /** Keeps an action the person confirms out of generated plugins, even through an agent audience. */
 const notForPlugins = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, plugin: false } });
+/** What takes a change back is for whoever made it here: the person, and their AI. */
+const takingBack = <I, O>(definition: ActionDefinition<I, O>, subjects: Pick<ActionDefinition["action"], "input_subject" | "result_subject">): ActionDefinition<I, O> =>
+  notForPlugins({ ...definition, action: { ...definition.action, ...subjects, audiences: ["user", "agent"] } });
 export const goalsLifecycleActions = {
   active: goalEntryActions.active,
-  archive: affectsGoalSlices(goalAction<ReturnType<GoalsLifecycleApi["setArchived"]>>()("goals.archive.set", "设置目标归档状态", "Archive or restore a goal in any state. Archiving clears its active selection and preserves all facts and history.", "local_write",
-    archiveInput, goalArchiveResultSchema), "home", "search", "mainline"),
-  // Trashed Goals can be restored; it stays out of generated plugins because it needs the person's confirmation.
-  trash: affectsGoalSlices(notForPlugins(goalAction<ReturnType<GoalsLifecycleApi["setTrashed"]>>()("goals.trash.set", "移入或恢复回收站", "Move a goal to trash or restore it. Trashing deactivates links and clears active selection. Restore only links with both endpoints available and preserve the others in history.", "local_write",
-    trashInput, goalTrashResultSchema)), "home", "search", "mainline"),
+  archive: restorable(affectsGoalSlices(goalAction<ReturnType<GoalsLifecycleApi["setArchived"]>>()("goals.archive.set", "设置目标归档状态", "Archive or restore a goal in any state. Archiving clears its active selection and preserves all facts and history.", "local_write",
+    archiveInput, goalArchiveResultSchema), "home", "search", "mainline")),
+  // Trashed Goals can be restored; putting one away still stays out of generated plugins.
+  trash: restorable(affectsGoalSlices(notForPlugins(goalAction<ReturnType<GoalsLifecycleApi["setTrashed"]>>()("goals.trash.set", "移入或恢复回收站", "Move a goal to trash or restore it. Trashing deactivates links and clears active selection. Restore only links with both endpoints available and preserve the others in history.", "local_write",
+    trashInput, goalTrashResultSchema)), "home", "search", "mainline")),
+  restore: affectsGoalSlices(takingBack(goalAction<{ goal_id: string }>()("goals.restore", "撤销对目标位置的改动", "Undo one archiving, trashing, restoring or choice of the active goal, using the restore value it returned unchanged. Refused when that has changed again since.", "local_write",
+    restoreInput, object({ goal_id: identifier })), { input_subject: { id: "restore.goal_id" }, result_subject: { id: "goal_id" } }), "home", "search", "mainline"),
+  discard: affectsGoalSlices(takingBack(goalAction<{ goal_id: string; discarded: true }>()("goals.discard", "撤销新建目标", "Undo a goal that was just created by moving it to trash. relation_ids and binding_ids are the links it was made with. Refused once anything was recorded on or linked to the goal.", "local_write",
+    discardInput, object({ goal_id: identifier, discarded: { const: true } })), { result_subject: false }), "home", "search", "mainline"),
   trashed: withResultItems(goalAction<Page<GoalRecord> & { observed_event_cursor: number }>()("goals.trash.list", "读取回收站", "Lists goals in this project’s trash along with their latest record position. Read-only.", "query",
     object(pageFields, []), object({ ...pageSchema(goalRecordSchema).properties, observed_event_cursor: count })), { list: "items", id: "goal_id", title: "title" }),
 } as const;
@@ -242,6 +249,8 @@ export function createGoalsLifecycleActionHandlers(ports: GoalsLifecycleActionPo
       ports.lifecycle.setArchived(projectId, goal, { ...goalActor(caller), idempotency_key })),
     bindActionHandler(goalsLifecycleActions.trash, ({ idempotency_key, ...goal }, caller) =>
       ports.lifecycle.setTrashed(projectId, goal, { ...goalActor(caller), idempotency_key })),
+    bindActionHandler(goalsLifecycleActions.restore, ({ restore }, caller) => ports.lifecycle.restore(projectId, restore, goalActor(caller))),
+    bindActionHandler(goalsLifecycleActions.discard, (goal, caller) => ports.lifecycle.discard(projectId, goal, goalActor(caller))),
     bindActionHandler(goalsLifecycleActions.trashed, input => ({ ...ports.trashedPage(projectId, input), observed_event_cursor: ports.eventCursor() })),
   ];
 }
@@ -351,6 +360,7 @@ export const goalsActions = {
   inputsBind: goalsInputActions.bind,
   inputsAccept: goalsInputActions.accept,
   inputsRelease: goalsInputActions.release,
+  inputsRestore: goalsInputActions.restore,
   inputsReviewSource: goalEntryActions.inputsReviewSource,
   inputsReviewChange: goalEntryActions.inputsReviewChange,
   inputsList: goalsInputActions.list,
@@ -361,6 +371,7 @@ export const goalsActions = {
   attachCreate: goalsAttachActions.create,
   deliverablesAdd: goalsDeliverableActions.add,
   deliverablesRemove: goalsDeliverableActions.remove,
+  linksRestore: goalsDeliverableActions.restore,
   deliverablesList: goalsDeliverableActions.list,
   deliverablesPin: goalsDeliverableActions.pin,
   deliverablesCandidates: goalsDeliverableActions.candidates,

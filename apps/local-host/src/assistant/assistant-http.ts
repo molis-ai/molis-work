@@ -69,8 +69,6 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
-import { hasStorageBusinessFiles } from "@molis-ai/molis-work-storage";
-import { agentRuntimeDirectory } from "../agent-runtime-paths.js";
 
 // The panel's calls to platform services name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
 const materialsActions = pinProvider(materialsContract, MATERIALS_PROVIDER_ID);
@@ -204,13 +202,6 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
     setupMaterial: (work, offered, withdrawn) => assistantSetupMaterial(ports.homeDirectory, work, offered, withdrawn),
     host: async () => { await ports.agentReady(); return ports.agentHost; },
-    hostForDraftPermissions: async () => {
-      if (ports.agentHost.workDelegations(RUNTIME)) return ports.agentHost;
-      if (hasStorageBusinessFiles(agentRuntimeDirectory(ports.homeDirectory))) {
-        await ports.agentReady();
-        return ports.agentHost;
-      }
-    },
     // The platform memory, registered with this Home's Agent service (the Assistant is one of its consumers).
     memory: (...execution) => { const memory = memoryHostFor(ports.localHost); return execution.length ? memory?.withExecution(...execution) : memory?.service; },
     memoryProjects: async () => { await memoryHostFor(ports.localHost)?.refreshProjects(); },

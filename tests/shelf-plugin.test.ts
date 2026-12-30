@@ -203,7 +203,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
       admit: i => store.admit(i), admitText: (b, t, c) => store.admitText(b, t, c), captureUrl: u => store.captureUrl(u),
       claimOriginal: id => store.claimOriginal(id), admitFolder: i => store.admitFolder(i),
       readChild: (id, r) => store.readChild(id, r), seedSample: () => store.seedSample(), hide: id => store.hide(id),
-      deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), tryRecipe: i => store.tryRecipe(i), cancelJob: id => store.cancelJob(id),
+      restore: (id, editedTo) => store.restore(id, editedTo), deleteCopy: (id, asMade) => store.deleteCopy(id, asMade), runJob: i => store.runJob(i), tryRecipe: i => store.tryRecipe(i), cancelJob: id => store.cancelJob(id),
       useAsMaterial: id => store.useAsMaterial(id), addClipboard: (b, e) => store.addClipboard(b, e),
       clipboardToMaterial: id => store.clipboardToMaterial(id), deleteClipboard: id => store.deleteClipboard(id),
       writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id), openFile: id => store.openFile(id),

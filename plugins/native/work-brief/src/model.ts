@@ -87,6 +87,9 @@ export const PRIVATE_READS = ["feed:read", "sessions:history", "work-records:rea
 export type PrivateRead = (typeof PRIVATE_READS)[number];
 /** When and how the person has issues written. It stays on this computer: on another they turn on their own. */
 export interface Rhythm { rhythm_id: string; timing: RecurrenceTiming; length: IssueLength; /** The person's own words about what they want to hear of, as written; empty when they gave none. */ focus: string; enabled: boolean; created_at: string; updated_at: string }
+/** What takes a change to a rhythm back: what it was, and as the change left it. Null: it was not there. */
+export type RhythmWas = Pick<Rhythm, "timing" | "length" | "focus" | "enabled">;
+export interface RhythmUndo { rhythm_id: string; before: RhythmWas | null; after: RhythmWas | null }
 /** What an issue lacks: a source that could not be read then (`source`), or a kind of the person's content they took back (`permission`). `since`: from when on it has not been read. */
 export type IssueGap = { source: string; name: OwnedTextRef; since: string } | { permission: PrivateRead; since: string };
 /** What an issue is about, frozen as it is written. */

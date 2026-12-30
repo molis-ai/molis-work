@@ -12,40 +12,40 @@ import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 
 /** The Assistant is a Host service with a fixed built-in identity. Plugin executors keep their own installation owner. */
-export function assistantWorkPermission(work: StoredWork): AgentStartExecution["delegation"] {
+export function assistantAgentWork(work: StoredWork): AgentStartExecution["work"] {
   if (work.executor.kind !== "assistant" || work.reply_target) return undefined;
   return {
     session_owner_id: ownerOf(work),
-    subject: { kind: "work", work: { owner_id: ASSISTANT_PLUGIN_ID, id: work.work_id }, actor_id: work.actor_id,
+    subject: { work: { owner_id: ASSISTANT_PLUGIN_ID, id: work.work_id }, actor_id: work.actor_id,
       project_id: workPartition(work), executor: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
         installation_generation: ASSISTANT_INSTALL_ID, role_id: assistantRoleOf(work) } },
   };
 }
 
 export function assistantWorkEnding(host: AgentHost, work: StoredWork) {
-  const subject = assistantWorkPermission(work)?.subject, store = host.workDelegations?.(RUNTIME);
-  if (!subject || !store) return undefined;
+  const subject = assistantAgentWork(work)?.subject, lifetimes = host.workLifetimes?.(RUNTIME);
+  if (!subject || !lifetimes) return undefined;
   return {
-    read: () => store.read(subject),
-    blocked: () => store.blockedEnd(subject),
-    /** Whether the person stopped it and nothing has ended it since. */
-    mayResume: () => store.mayResume(subject),
-    /** The person goes on with what they stopped, by an act of their own that the workbench's door proved (`AssistantSendCaller.own_act`). */
-    resumeStopped: (control: AgentActionReviewControl) => store.resumeStopped(subject, control),
-    resumeStop: (epoch: string, control: AgentActionReviewControl) => store.beginEnd(subject, epoch, "stopped", control),
-    finish: (epoch: string, control: AgentActionReviewControl) => store.finishEnd(subject, epoch, control),
+    read: () => lifetimes.read(subject),
+    blocked: () => lifetimes.blockedEnd(subject),
+    /** Whether the person's next act in it goes on with it. */
+    mayResume: () => lifetimes.mayResume(subject),
+    /** The person goes on with what they stopped or brought back, by an act of their own that the workbench's door proved (`AssistantSendCaller.own_act`). */
+    resume: (control: AgentActionReviewControl) => lifetimes.resume(subject, control),
+    resumeStop: (epoch: string, control: AgentActionReviewControl) => lifetimes.beginEnd(subject, epoch, "stopped", control),
+    finish: (epoch: string, control: AgentActionReviewControl) => lifetimes.finishEnd(subject, epoch, control),
     async begin(reason: string, control: AgentActionReviewControl) {
-      const current = await store.read(subject);
-      const ending = await store.beginEnd(subject, current?.epoch ?? null, reason, control);
-      return { epoch: ending.epoch, finish: (finishControl: AgentActionReviewControl = control) => store.finishEnd(subject, ending.epoch, finishControl) };
+      const current = await lifetimes.read(subject);
+      const ending = await lifetimes.beginEnd(subject, current?.epoch ?? null, reason, control);
+      return { epoch: ending.epoch, finish: (finishControl: AgentActionReviewControl = control) => lifetimes.finishEnd(subject, ending.epoch, finishControl) };
     },
   };
 }
 
 /** Refuse before the Assistant records a new draft/send or offers input to an old Run. The runtime also checks at acceptance. */
 export async function holdAssistantWorkLifetime(host: AgentHost, work: StoredWork): Promise<(() => void) | undefined> {
-  const subject = assistantWorkPermission(work)?.subject, store = host.workDelegations?.(RUNTIME);
-  return subject && store ? store.holdWorkLifetime(subject) : undefined;
+  const subject = assistantAgentWork(work)?.subject, lifetimes = host.workLifetimes?.(RUNTIME);
+  return subject && lifetimes ? lifetimes.hold(subject) : undefined;
 }
 
 export function assertAssistantSessionSettled(host: AgentHost, work: StoredWork): void {
@@ -75,7 +75,7 @@ export async function beginAssistantWorkEnds(host: AgentHost, store: AssistantSt
       }
       return;
     }
-    // Deferred settlement runs in the background after unwinding: settle every work independently so one stale/deleted work never strands remaining child delegations in "ending".
+    // Deferred settlement runs in the background after unwinding: settle every work independently so one stale/deleted work never strands the remaining children in "ending".
     const results = await Promise.allSettled(endings.map(({ work, finish }) => finish(assistantEndControl(store, work))));
     const rejected = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
     if (rejected) throw rejected.reason;
@@ -205,7 +205,7 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   let expected = work;
   const workId = work.work_id;
   const host = group.some(member => member.session_id || member.executor.kind === "plugin" && member.executor.session_id)
-    ? await ports.host() : await ports.hostForDraftPermissions?.();
+    ? await ports.host() : undefined;
   const adapter = expected.session_id ? host!.adapter(RUNTIME) : undefined, lifecycle = adapter?.sessionLifecycle;
   const current = () => {
     caller?.assertCurrent();

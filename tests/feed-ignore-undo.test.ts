@@ -3,13 +3,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFeedItemHandlers, feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { feedContentReplicationDefinition, FeedModule, fromProjectConnection, type FeedAttentionPort } from "@molis-ai/molis-work-plugin-feed/store";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
+import { undoInput } from "./fixtures/declared-undo.js";
 import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
@@ -73,6 +74,32 @@ test("undoing 「忽略」 on a message kept only in Feed brings it back to Feed
     assert.equal(feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived").disposition, "archived");
     assert.equal((await undo(item.item_id)).item.disposition, "inbox", "Feed's own word for kept in Feed");
     assert.deepEqual(entriesOf(feed, item.item_id), []);
+  });
+});
+
+test("saving, ignoring and restoring a message are each undone to the place it was, and refused once it moved again", async () => {
+  await withFeed(async feed => {
+    const item = ingest(feed, "put-back"), id = item.item_id;
+    const act = (action: ActionDefinition, input: object) => createFeedItemHandlers(feed, DEMO_PROJECT_ID, { inboxActive: () => false }).find(binding => binding.capability_id === action.capability_id)!
+      .handle({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, input);
+    const undo = (made: ActionDefinition, output: unknown, target: ActionDefinition = feedItemActions.putBack) => act(target, undoInput(made, target, output));
+    const added = await act(feedItemActions.inbox, { item_id: id });
+    const waiting = entriesOf(feed, id);
+    const saved = await act(feedItemActions.disposition, { item_id: id, disposition: "saved" });
+    assert.deepEqual(reasonsOf(entriesOf(feed, id)), ["manual:done"]);
+    await undo(feedItemActions.disposition, saved);
+    assert.deepEqual([feed.place(DEMO_PROJECT_ID, id).disposition, entriesOf(feed, id)], ["inbox", waiting]);
+    await assert.rejects(async () => undo(feedItemActions.inbox, added, feedItemActions.leaveInbox), { code: "feed.revision_conflict" }, "its entry was closed and opened again since");
+    await act(feedItemActions.disposition, { item_id: id, disposition: "archived" });
+    const ignored = feed.place(DEMO_PROJECT_ID, id), restored = await act(feedItemActions.restore, { item_id: id });
+    await undo(feedItemActions.restore, restored);
+    assert.deepEqual(feed.place(DEMO_PROJECT_ID, id), ignored, "ignored again, with what ignoring had kept");
+    const back = await act(feedItemActions.undoIgnore, { item_id: id });
+    feed.setDisposition(DEMO_PROJECT_ID, id, "saved");
+    await assert.rejects(async () => undo(feedItemActions.undoIgnore, back), { code: "feed.revision_conflict" });
+    const other = ingest(feed, "leave-inbox").item_id;
+    await undo(feedItemActions.inbox, await act(feedItemActions.inbox, { item_id: other }), feedItemActions.leaveInbox);
+    assert.deepEqual(reasonsOf(entriesOf(feed, other)), ["manual:dismissed"]);
   });
 });
 

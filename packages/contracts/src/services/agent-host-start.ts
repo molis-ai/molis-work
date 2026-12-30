@@ -16,7 +16,6 @@ import type { SkillSelection } from "./agent-definitions.js";
 import type { AgentActionOffer, AgentOfferCard } from "./agent-host-run-view.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
 import type { AgentSessionRef } from "./agent-host-runtime.js";
-import type { AgentDelegationSubject, AgentDelegationTargetOwner } from "./agent-delegation-types.js";
 
 /** Host-owned, in-memory: authority checks, and the call number the Host gave the round (never from a Plugin payload). */
 export interface AgentStartExecution extends ActionCallOrigin {
@@ -87,13 +86,31 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
   delivered_questions?: readonly string[];
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
-  delegation?: {
-    readonly subject: Extract<AgentDelegationSubject, { kind: "work" }>;
-    /** The narrower role this one round of the conversation runs as, where it is not the subject's own (a round nobody is there for only reads). The permission stays the conversation's. */
+  work?: {
+    readonly subject: AgentWorkSubject;
+    /** The narrower role this one round of the conversation runs as, where it is not the subject's own (a round nobody is there for only reads). The lifetime stays the conversation's. */
     readonly round_role_id?: string;
     /** Runtime ownership key for a personal session, whose work project is null. */
     readonly session_owner_id: string;
   };
+}
+
+/** One piece of an Agent's work: whom it is for, who does it, and its owner's own id for it. Its owner verifies the original session on every run; a work may precede its first session. */
+export interface AgentWorkSubject {
+  readonly actor_id: string;
+  readonly project_id: string | null;
+  readonly executor: { readonly plugin_id: string; readonly install_id: string; readonly installation_generation: string; readonly role_id: string };
+  readonly work: { readonly owner_id: string; readonly id: string };
+}
+
+/** How long a work goes on: `epoch` names one stretch of it, from its beginning or the person's going on with it to its end. */
+export interface AgentWorkLifetime {
+  readonly subject: AgentWorkSubject;
+  readonly version: number;
+  readonly epoch: string;
+  readonly lifecycle: "open" | "ending" | "ended";
+  readonly ended_at: string | null;
+  readonly ended_reason: string | null;
 }
 
 /** An authorized directory. The Host resolves and verifies it; the Plugin never passes a raw path. */
@@ -838,16 +855,10 @@ export interface AgentActionReviewControl {
   beforeEffect(): void | Promise<void>; assertCurrent(): void;
 }
 
-/** The Host's original installed provider and actual target owners, resolved with the original action registration. */
+/** The Host's original installed provider, resolved with the original action registration. */
 export interface AgentActionReviewAuthority extends AgentActionReviewControl {
-  resolveDelegation?(): Promise<{
-    /** Direct MCP resolves a tool for UPS, never an action scope for the work. */
-    readonly mcp_tool: import("./agent-host-ports.js").AgentMcpToolFacts & { confirmationRequired(): boolean };
-  } | {
-    confirmationRequired(): boolean;
-    assertProviderCurrent(): void;
-    readonly target_owners: Readonly<Record<string, { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void }>>;
-  }>;
+  /** A direct MCP tool's own facts, for the permission service. Absent for every other action. */
+  mcpTool?(): Promise<import("./agent-host-ports.js").AgentMcpToolFacts & { confirmationRequired(): boolean }>;
 }
 
 /** A single report tool bound to the launching installation and run. Its input cannot name a target. */

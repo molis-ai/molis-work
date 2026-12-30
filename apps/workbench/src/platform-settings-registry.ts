@@ -31,6 +31,7 @@ const PAGE_TITLE = {
   diagnostics: "workbench.settings-renderer.diagnostics",
   history: "workbench.settings-sections.call-history",
   storage: "workbench.settings-storage.title",
+  deleted: "workbench.recent-deletions.title",
   notifications: "workbench.account-bar.notices",
   sync: "workbench.settings-renderer.sync",
   memory: "workbench.settings-renderer.memory",
@@ -70,6 +71,7 @@ const ROW_LABEL = {
   authorizations: "workbench.settings-sections.permissions-and-allowances",
   update: "workbench.settings-sections.updates-sync-storage",
   history: PAGE_TITLE.history,
+  deleted: PAGE_TITLE.deleted,
   diagnostics: PAGE_TITLE.diagnostics,
 } as const;
 
@@ -95,6 +97,7 @@ const ROW_GROUP = {
   authorizations: "workbench.settings-sections.access",
   update: "workbench.settings-sections.this-device",
   history: "workbench.settings-sections.this-device",
+  deleted: "workbench.settings-sections.this-device",
   diagnostics: "workbench.settings-sections.this-device",
 } as const;
 export const settingsGroupLabel = (id: keyof typeof ROW_GROUP) => t.text(ROW_GROUP[id]);
@@ -146,6 +149,8 @@ const SECTIONS = /* @__PURE__ */ (() => [
   { id: "update", title: PAGE_TITLE.update, row: { label: ROW_LABEL.update, icon: "system", group: ROW_GROUP.update, order: 70 } },
   { id: "sync", title: PAGE_TITLE.sync, under: "update" },
   { id: "storage", title: PAGE_TITLE.storage, under: "update" },
+  // 最近删除: what anyone deleted that can still be put back (decision 143).
+  { id: "deleted", title: PAGE_TITLE.deleted, row: { label: ROW_LABEL.deleted, icon: "trash", group: ROW_GROUP.deleted, order: 72 } },
   // 调用记录: diagnostics links to it. web-mcp-action-settings.ts reads project/q/kind for it.
   { id: "history", title: PAGE_TITLE.history, help: "call-history", query: "q kind",
     row: { label: ROW_LABEL.history, icon: "history", group: ROW_GROUP.history, order: 75 } },

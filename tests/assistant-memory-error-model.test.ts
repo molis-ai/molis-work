@@ -119,7 +119,7 @@ test("Send keeps uncoded and owner failures correctly, overrides a forged work, 
     const store = new AssistantStore(db);
     let fault: unknown = new Error("decoder lost its resource");
     service = new AssistantService(store, { personalSpace, host: async () => { if (fault) throw fault; return agent.agentHost; },
-      authority: async work => assistantRoundActions(home.host, work, () => new Set()) }, LOCAL_PERSON_ACTOR_ID);
+      authority: async work => assistantRoundActions(home.host, work) }, LOCAL_PERSON_ACTOR_ID);
     const input = { text: "保留我发送的原话", request_id: "g3-send-recovery-001" };
     await assert.rejects(service.send(input, {}), error => {
       assert.ok(error instanceof ActionError);

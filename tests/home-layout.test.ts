@@ -35,18 +35,29 @@ function databases() {
   return { first, other, close() { first.close(); other.close(); rmSync(directory, { recursive: true, force: true }); } };
 }
 
+/** The arrangement without the name of the change that made it. */
+const arrangedAs = ({ change_id: _change, ...state }: HomeLayoutState) => state;
+
 test("HOME-L1 a saved layout is in effect at once; undo goes back one step and again comes forward; 恢复默认 is the default and can be undone once", async () => {
   const { first, other, close } = databases();
   try {
     const mine = createHomeLayouts(first.db, { actor_id: "first" });
     assert.deepEqual(mine.read(), { layout: null, can_undo: false });
-    assert.deepEqual(await mine.undo(active, now), { layout: null, can_undo: false }, "with nothing to go back to an undo changes nothing");
-    assert.deepEqual(await mine.save({ layout: arranged }, active, now), { layout: arranged, can_undo: true });
-    assert.deepEqual(await mine.save({ layout: moved }, active, now), { layout: moved, can_undo: true });
-    assert.deepEqual(await mine.undo(active, now), { layout: arranged, can_undo: true }, "undo is the arrangement before the last change");
-    assert.deepEqual(await mine.undo(active, now), { layout: moved, can_undo: true }, "pressed again it comes forward to where it was");
-    assert.deepEqual(await mine.reset(active, now), { layout: null, can_undo: true });
-    assert.deepEqual(await mine.undo(active, now), { layout: moved, can_undo: true }, "恢复默认 can itself be undone");
+    assert.deepEqual(arrangedAs(await mine.undo(active, now)), { layout: null, can_undo: false }, "with nothing to go back to an undo changes nothing");
+    assert.deepEqual(arrangedAs(await mine.save({ layout: arranged }, active, now)), { layout: arranged, can_undo: true });
+    assert.deepEqual(arrangedAs(await mine.save({ layout: moved }, active, now)), { layout: moved, can_undo: true });
+    assert.deepEqual(arrangedAs(await mine.undo(active, now)), { layout: arranged, can_undo: true }, "undo is the arrangement before the last change");
+    assert.deepEqual(arrangedAs(await mine.undo(active, now)), { layout: moved, can_undo: true }, "pressed again it comes forward to where it was");
+    assert.deepEqual(arrangedAs(await mine.reset(active, now)), { layout: null, can_undo: true });
+    assert.deepEqual(arrangedAs(await mine.undo(active, now)), { layout: moved, can_undo: true }, "恢复默认 can itself be undone");
+
+    // Named by its change, only that one is taken back.
+    const { change_id } = await mine.save({ layout: arranged }, active, now);
+    await mine.save({ layout: { blocks: [] } }, active, now);
+    await assert.rejects(mine.undo(active, now, { change_id }), { code: "surfaces.layout_changed" });
+    const last = await mine.reset(active, now);
+    assert.deepEqual((await mine.undo(active, now, { change_id: last.change_id })).layout, { blocks: [] });
+    assert.equal((await mine.save({ layout: { blocks: [] } }, active, now)).change_id, undefined, "nothing changed, nothing to take back");
 
     // Another person in the same project and the same person in another project keep their own.
     for (const elsewhere of [createHomeLayouts(first.db, { actor_id: "second" }), createHomeLayouts(other.db, { actor_id: "first" })])

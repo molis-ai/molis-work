@@ -44,6 +44,8 @@ const sparkTitle = (title: string) => title || t.text("lingguang.untitled");
 const searchTitle = (title: string, raw: string) => title || searchText(raw, 80) || t.text("lingguang.untitled");
 
 const ids = { type: "array", minItems: 1, uniqueItems: true, items: id } as const;
+/** By spark, the time its discard gave it. */
+const discarded = { type: "object", minProperties: 1, additionalProperties: text } as const;
 const sparkMeta = { id, project_id: id, title: text, source_kind: { const: "manual" }, source: sourceSchema, status: { enum: ["inbox", "discarded"] }, created_at: text, updated_at: text } as const;
 const sparkRequired = ["id", "project_id", "title", "source_kind", "status", "created_at", "updated_at"] as const;
 const spark = object({ ...sparkMeta, body: text }, [...sparkRequired, "body"]);
@@ -66,7 +68,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   output: ActionSchema, permissions: readonly string[], execution?: ActionDefinition["action"]["execution"]) => {
   return createActionDefinition<InferActionInput<S>, O>(`lingguang.${name}`, operation, { title, description, ...(execution ? { execution } : {}),
     ...(operation === "query" ? {} : { invalidates: name.startsWith("conversation.") ? ["self"] : name === "material.read" || name === "source.read" ? [] : sparkTopics,
-      ...(name === "create" || name === "update" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } }
+      ...(name === "create" || name === "update" || name === "update.revert" ? { result_subject: { id: "spark.id", revision: "spark.updated_at" } }
         // It answers with a conversation about sparks, or with text read from elsewhere: neither is a spark. Discarding takes several at once.
         : name.startsWith("conversation.") || name === "material.read" || name === "source.read" || name === "discard" ? { result_subject: false as const } : {}) }),
     audiences: ["user", "workflow", "agent", "mcp"],
@@ -96,13 +98,17 @@ export const lingguangActions = {
   create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "Save an idea in this space. Retry with the same content and request_id to get the original spark. Different content under the same request_id is rejected.", "local_write",
     createInput, object({ spark }), write), { intake: LINGGUANG_INTAKE,
     undo: { capability_id: "lingguang.revert", input: { id: "spark.id", expected_updated_at: "spark.created_at" } } }),
-  update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "Edit an active spark and return its previous contents. Pass read with the body you started from, and body changes saved since then are merged: where both sides changed the same lines, both are kept. Without read, the supplied fields replace what is stored.", "local_write",
-    updateInput, object({ spark, previous: spark }), write),
-  discard: define<{ ok: true }>()("discard", "丢弃灵光", "Remove selected sparks from the active list while retaining their contents. Supply expected_updated_at by spark ID to reject the whole batch if a checked spark changed.",
-    "local_write", object({ ids, expected_updated_at: { type: "object", additionalProperties: text } }, ["ids"]), object({ ok: { const: true } }), write),
-  revert: define<{ ok: true }>()("revert", "撤销记下灵光", "Remove a newly recorded spark from the list while retaining its contents. Pass the original created_at as expected_updated_at. The action refuses to remove the spark if this value differs from its current updated_at.", "local_write",
-    object({ id, expected_updated_at: text }), object({ ok: { const: true } }), write),
-  openConversation: define<LingguangConversationState>()("conversation.open", "打开灵光对话", "Start or reopen a conversation for the selected sparks, including its history, without calling a model.", "local_write", object({ spark_ids: ids }), conversationState, [...read, ...write]),
+  update: declaring(define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "Edit an active spark and return its previous contents. Pass read with the body you started from, and body changes saved since then are merged: where both sides changed the same lines, both are kept. Without read, the supplied fields replace what is stored.", "local_write",
+    updateInput, object({ spark, previous: spark }), write), { undo: { capability_id: "lingguang.update.revert", input: { previous: "previous", expected_updated_at: "spark.updated_at" } } }),
+  revertUpdate: define<{ spark: LingguangSpark }>()("update.revert", "撤销修改灵光", "Give an edited spark its previous title and body back. Refused when it changed after that edit.", "local_write",
+    object({ previous: spark, expected_updated_at: text }), object({ spark }), write),
+  discard: declaring(define<{ ok: true; discarded?: Record<string, string> }>()("discard", "丢弃灵光", "Remove selected sparks from the active list while retaining their contents. Supply expected_updated_at by spark ID to reject the whole batch if a checked spark changed.",
+    "local_write", object({ ids, expected_updated_at: { type: "object", additionalProperties: text } }, ["ids"]), object({ ok: { const: true }, discarded }, ["ok"]), write), { undo: { capability_id: "lingguang.restore", input: { discarded: "discarded" } } }),
+  restore: declaring(define<{ ok: true }>()("restore", "恢复丢弃的灵光", "Put discarded sparks back in the list, given the discarded map of lingguang.discard unchanged. All of them or none: refused when any changed since.", "local_write",
+    object({ discarded }), object({ ok: { const: true } }), write), { result_subject: false }),
+  revert: define<{ ok: true }>()("revert", "撤销记下灵光", "Remove a newly recorded spark from the list while retaining its contents. Pass the original created_at as expected_updated_at. The action refuses to remove the spark if this value differs from its current updated_at. Without it, only a spark that is still as it was noted is removed.", "local_write",
+    object({ id, expected_updated_at: text }, ["id"]), object({ ok: { const: true } }), write),
+  openConversation: declaring(define<LingguangConversationState>()("conversation.open", "打开灵光对话", "Start or reopen a conversation for the selected sparks, including its history, without calling a model.", "local_write", object({ spark_ids: ids }), conversationState, [...read, ...write]), { nothing_to_undo: true }),
   getConversation: define<LingguangConversationState>()("conversation.get", "读取灵光对话", "Read a conversation, its associated sparks and its message history in this space.", "query", object({ id }), conversationState, read),
   message: define<LingguangConversationState & { truncated?: true }>()("conversation.message", "继续灵光对话", "Use the configured text model to continue a conversation based on the selected sparks and previous messages. A failed or cancelled call leaves no partial turn.", "local_write",
     object({ id, body: { type: "string", minLength: 1, pattern: "\\S" } }), turn, [...read, ...write, "model:invoke"], { cost: "metered" }),
@@ -116,8 +122,8 @@ export const lingguangActions = {
   placementExport: defineObjectExportAction("lingguang.placement.export", ["lingguang_spark"], "灵光", read),
   placementPut: declaring(defineObjectPutAction("lingguang.placement.put", ["lingguang_spark"], "灵光", [...read, ...write]), { invalidates: sparkTopics, result_subject: { id: "subject.id" } }),
   placementRemove: declaring(defineObjectRemoveAction("lingguang.placement.remove", ["lingguang_spark"], "灵光", [...read, ...write]), { invalidates: sparkTopics }),
-  readFile: define<LingguangMaterial>()("material.read", "读取文件内容", "Extract text from an uploaded file, including text in images, without saving a spark. Audio and video are not transcribed.", "local_write",
-    uploadInput, material, [...write, "materials:read"]),
+  readFile: declaring(define<LingguangMaterial>()("material.read", "读取文件内容", "Extract text from an uploaded file, including text in images, without saving a spark. Audio and video are not transcribed.", "local_write",
+    uploadInput, material, [...write, "materials:read"]), { nothing_to_undo: true }),
   readSource: define<LingguangMaterial>()("source.read", "读取链接内容", "Read text from a web page, a document or video captions without saving a spark. The host checks access to the submitted URL.", "local_write",
     sourceInput, material, [...write, "materials:fetch"]),
   fragmentOffers: defineFragmentOffersAction("lingguang.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记下", read, []),
@@ -194,8 +200,13 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       const spark = store.update(input.id, input);
       return { spark, previous };
     })),
-    bindActionHandler(lingguangActions.discard, (input) => ports.write(store => { store.discard(input.ids, input.expected_updated_at); return { ok: true }; })),
-    bindActionHandler(lingguangActions.revert, (input) => ports.write(store => { store.discard([input.id], { [input.id]: input.expected_updated_at }); return { ok: true }; })),
+    bindActionHandler(lingguangActions.discard, (input) => ports.write(store => {
+      const gone = store.discard(input.ids, input.expected_updated_at);
+      return { ok: true, ...(Object.keys(gone).length ? { discarded: gone } : {}) };
+    })),
+    bindActionHandler(lingguangActions.restore, (input) => ports.write(store => { store.restore(input.discarded); return { ok: true }; })),
+    bindActionHandler(lingguangActions.revertUpdate, (input) => ports.write(store => ({ spark: store.revertUpdate(input.previous, input.expected_updated_at) }))),
+    bindActionHandler(lingguangActions.revert, (input) => ports.write(store => { store.discard([input.id], { [input.id]: input.expected_updated_at ?? store.get(input.id).created_at }); return { ok: true }; })),
     bindActionHandler(lingguangActions.openConversation, (input) => ports.write(store => store.openConversation(input.spark_ids))),
     bindActionHandler(lingguangActions.getConversation, input => ports.read(store => store.conversation(input.id))),
     bindActionHandler(lingguangActions.message, async (input, caller) => {
@@ -247,7 +258,8 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
 const content = defineWorkflowContentActions({ id: "lingguang", title: "灵光", icon: "idea", create: true, subject_kind: "lingguang_spark",
   read_permissions: read, write_permissions: write });
 
-const noted = { invalidates: sparkTopics, result_subject: { id: "subject.id" } } as const;
+// The protocol answers with the id alone, so only a spark still as it was made is taken back.
+const noted = { invalidates: sparkTopics, result_subject: { id: "subject.id" }, undo: { capability_id: "lingguang.revert", input: { id: "subject.id" } } } as const;
 export const lingguangContentActions = { ...content,
   create: { ...content.create!, action: { ...content.create!.action, ...noted } },
   receive: { ...content.receive, action: { ...content.receive.action, ...noted } },

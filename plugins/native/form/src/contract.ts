@@ -68,6 +68,9 @@ export interface FormRecord {
   readonly version: number;
 }
 
+/** What a change of a form replaced, as `form.revert` puts it back. Responses are never part of it. */
+export type FormBefore = Pick<FormRecord, "title" | "description" | "questions" | "status" | "share_id">;
+
 export interface FormSubmissionRecord {
   readonly id: string;
   readonly form_id: string;

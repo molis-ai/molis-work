@@ -680,7 +680,7 @@ test("RAC-180 113 P 0b PW-6 reading a session, its rounds, reviews and subtasks,
 test("a session's own permissions are not ended while a round runs, or while nobody knows whether a write of its happened, a later round over included", async t => {
   const { owner, stands, consumer } = await roundsSetup(t), actions = consumer.actions(PROJECT), session = { runtime_id: RUNTIME, session_id: "s1" };
   owner.current = { project_id: PROJECT, plugin_id: consumer.id, install_id: consumer.context(PROJECT).install_id, actor_id: "web-user" };
-  const held = { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.archive-pending" }, over = { ...ROUND_VIEW, phase: "completed", ended_at: ROUND_VIEW.started_at } as unknown as AgentRunView;
+  const held = { code: "agent.work_changed", text_key: "workbench.agent-host.error.archive-pending" }, over = { ...ROUND_VIEW, phase: "completed", ended_at: ROUND_VIEW.started_at } as unknown as AgentRunView;
   await assert.rejects(actions.invoke(agent.endSessionWork, [session]), held);
   stands.current = { latest_run: over, unsettled_write: true };
   await assert.rejects(actions.invoke(agent.endSessionWork, [session]), held);

@@ -545,8 +545,6 @@ export interface AssistantWorkView {
   done_when?: string;
   /** 无痕 of this work's conversation. Absent: it has no such switch (a comment's reply), or this Home keeps no memory. */
   remembering?: MemoryConversation;
-  /** The restored work's grant ended on archive. Only a fresh work grant can reopen it. */
-  archived_permission_ended?: true;
   /** Receipt order is stable. The page can name a position, never an arbitrary effect. */
   handoff_checks?: AssistantHandoffCheck[];
   handoff?: AssistantHandoffFact[];

@@ -2,10 +2,10 @@ import { runImmediateTransaction } from "@molis-ai/molis-work-storage";
 import type { DatabaseSync } from "node:sqlite";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { characterErrors, selectCharacterImportSnapshot, type CharacterImportSnapshot, type CharacterImportSelection, type CharacterRecord,
-  type CharacterMemberSaveInput, type CharacterRoleContent, type CharacterState, type CharactersCommand, type CharactersQuery } from "@molis-ai/molis-work-contracts/modules/characters";
+  type CharacterChange, type CharacterMemberSaveInput, type CharacterRoleContent, type CharacterState, type CharactersCommand, type CharactersQuery } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { CharacterCreateInput, CharacterUpdateInput } from "./actions.js";
-import { normalizeCapabilities, normalizeMemberSections, optionalCapabilities, type CharacterRoles } from "./roles.js";
+import { changedSince, normalizeCapabilities, normalizeMemberSections, optionalCapabilities, type CharacterRoles } from "./roles.js";
 
 // A Character's instructions are the person's own prompt: the store the Host hands in keeps their text, the record here holds everything else.
 export const CHARACTER_TEXTS_OWNER = "system:characters";
@@ -136,6 +136,35 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   setState(id: string, state: CharacterState): CharacterRecord {
     const current = this.current(id);
     return current.state === state ? current : this.save({ ...current, state });
+  }
+
+  /** How one write changed an original, for `putBack`; nothing when it left it as it was. */
+  changeOf(before: CharacterRecord | null, after: CharacterRecord): Pick<CharacterChange, "original"> | undefined {
+    if (before?.updated_at === after.updated_at) return undefined;
+    return { original: { character_id: after.character_id, updated_at: after.updated_at, before: before && { title: before.title, instructions: before.instructions, host_tools: before.host_tools,
+      ...optionalCapabilities(before), state: before.state } } };
+  }
+
+  /** Puts back what one write changed, every part or none, and refuses once a part of it was changed again. */
+  putBack(projectId: string | null, change: CharacterChange): void {
+    this.transaction(() => {
+      if (change.member) {
+        if (!projectId) throw characterErrors.invalid("Member management requires a project or personal space", { key: "workbench.characters.error.project-required" });
+        this.roles.putBack(projectId, change.member);
+      }
+      if (change.default) this.roles.putDefaultBack(projectId, change.default);
+      if (!change.original) return;
+      const { character_id, updated_at, before } = change.original, current = this.get(character_id);
+      if (!current || current.updated_at !== updated_at) throw changedSince();
+      if (!before) {
+        // One that a project or the person's default uses by now is theirs.
+        if (this.roles.memberUse().has(character_id) || this.roles.defaults(null).personal?.character_id === character_id) throw changedSince();
+        this.save({ ...current, state: "tombstoned" });
+        return;
+      }
+      const { action_tools: _actions, skills: _skills, ...rest } = current;
+      this.save({ ...rest, ...this.content(before), state: before.state });
+    });
   }
 
   /** Disabled/deleted profiles cannot start new tasks; old frozen Runs need no lookup here. */

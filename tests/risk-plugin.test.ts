@@ -266,6 +266,39 @@ test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed wi
   assert.deepEqual(await refusal(call(riskActions.get, { risk_id: "risk-missing" })), ["risk.not_found", "risk.error.not-found"]);
 });
 
+test("a risk's changes are taken back by the undo each declares, and never over a later one", { timeout: 60_000 }, async t => {
+  const { call } = await fixture(t);
+  type Detail = { risk: RiskRecord; links: Array<{ subject: unknown }>; events: Array<{ kind: string }> };
+  const add = (title: string) => call<{ risk: RiskRecord }>(riskActions.create, { title, statement: "s", impact: "high", likelihood: "low" });
+  const made = await add("甲"), other = await add("乙"), { risk_id } = made.risk, subject = { kind: "risk", id: other.risk.risk_id };
+  const read = () => call<Detail>(riskActions.get, { risk_id });
+  // Fields: only those the update changed go back; another field changed since stays.
+  const edit = await call(riskActions.update, { risk_id, title: "改名", treatment: "找备选" }) as never;
+  await call(riskActions.update, { risk_id, owner_name: "小李" });
+  await call(riskActions.restore, undoInput(riskActions.update, riskActions.restore, edit));
+  const { risk } = await read();
+  assert.deepEqual([risk.title, risk.treatment, risk.owner_name], ["甲", "", "小李"]);
+  const later = await call(riskActions.update, { risk_id, title: "再改" }) as never;
+  await call(riskActions.update, { risk_id, title: "最后一次" });
+  assert.deepEqual(await refusal(call(riskActions.restore, undoInput(riskActions.update, riskActions.restore, later))), ["risk.changed", "risk.error.undo-changed"]);
+  // A link made and one taken off; a link made again since is not the one to take back.
+  const linked = await call(riskActions.addLink, { risk_id, subject }) as never, unlink = undoInput(riskActions.addLink, riskActions.removeLink, linked);
+  const removed = await call(riskActions.removeLink, unlink) as never;
+  assert.deepEqual((await read()).links, []);
+  await call(riskActions.addLink, undoInput(riskActions.removeLink, riskActions.addLink, removed));
+  assert.deepEqual((await read()).links.map(link => link.subject), [subject]);
+  assert.equal(await code(call(riskActions.removeLink, unlink)), "risk.changed");
+  // A note, once.
+  const note = undoInput(riskActions.addNote, riskActions.discardNote, await call(riskActions.addNote, { risk_id, text: "记一笔" }) as never);
+  await call(riskActions.discardNote, note);
+  assert.equal((await read()).events.some(event => event.kind === "note"), false);
+  assert.equal(await code(call(riskActions.discardNote, note)), "risk.undo_missing");
+  // The risk itself: gone while untouched, kept once changed.
+  await call(riskActions.discard, undoInput(riskActions.create, riskActions.discard, other as never));
+  assert.equal(await code(call(riskActions.get, { risk_id: other.risk.risk_id })), "risk.not_found");
+  assert.equal(await code(call(riskActions.discard, undoInput(riskActions.create, riskActions.discard, made as never))), "risk.changed");
+});
+
 test("RISK-02 the overview lists open risks by default, filters, and pages by cursor", { timeout: 60_000 }, async t => {
   const { call, caller } = await fixture(t);
   const made: RiskRecord[] = [];
@@ -429,9 +462,16 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   // Schedule at all, so the risk says the review is unavailable rather than reaching around the caller.
   assert.equal(await code(call(riskReviewActions.schedule, { risk_id: risk.risk_id, at })), "risk.review_unavailable");
 
-  assert.equal(riskReviewActions.cancel.action.effect, "destructive", "cancelling a review permanently deletes the Schedule task (C-08)");
-  assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: true });
+  // A cancelled review is put back as it was by the undo it declares, and a review that changed since is left alone.
+  const before = await as<{ review: RiskReview }>(riskReviewActions.get, { risk_id: risk.risk_id });
+  const cancelled = await as(riskReviewActions.cancel, { risk_id: risk.risk_id }) as never;
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
+  await as(riskReviewActions.revert, undoInput(riskReviewActions.cancel, riskReviewActions.revert, cancelled));
+  assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), before);
+  const paused = await as(riskReviewActions.enabled, { risk_id: risk.risk_id, enabled: false }) as never;
+  await as(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
+  assert.equal(await code(as(riskReviewActions.revert, undoInput(riskReviewActions.enabled, riskReviewActions.revert, paused))), "schedule.conflict");
+  assert.equal((await as<{ cancelled: boolean }>(riskReviewActions.cancel, { risk_id: risk.risk_id })).cancelled, true);
   assert.equal(await code(as(scheduleActions.subject, { subject_id: review.task_id })), "schedule.not_found", "cancelling a review deletes the Schedule task");
   assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: false });
 
@@ -465,7 +505,7 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.equal(await code(call(riskReviewActions.cancel, target)), "risk.review_unavailable");
   await call(riskActions.setStatus, { ...target, status: "closed" });
   assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: scheduled.review }, "closing again cannot gain access");
-  assert.deepEqual(await as(riskReviewActions.cancel, target), { ...target, cancelled: true });
+  assert.equal((await as<{ cancelled: boolean }>(riskReviewActions.cancel, target)).cancelled, true);
   assert.deepEqual(await as(riskReviewActions.get, target), { state: "ok", review: null });
   await as(riskActions.setStatus, { ...target, status: "open" });
   const retry = await as<{ review: RiskReview }>(riskReviewActions.schedule, { ...target, at });
@@ -586,7 +626,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
   const deletedIds: string[] = [];
   let seq = 0;
 
-  const scheduleView = (def: typeof scheduleActions.list | typeof scheduleActions.create | typeof scheduleActions.setEnabled | typeof scheduleActions.remove): ActionView => ({
+  const scheduleView = (def: typeof scheduleActions.list | typeof scheduleActions.create | typeof scheduleActions.setEnabled | typeof scheduleActions.remove | typeof scheduleActions.revert): ActionView => ({
     capability_id: def.capability_id,
     provider_id: "schedule-stub",
     operation: def.operation,
@@ -646,6 +686,8 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
           return { item };
         },
       },
+      // Named as the undo of the ones above: a plugin offers both or neither.
+      { view: scheduleView(scheduleActions.revert), invoke: () => ({ reverted: true as const }) },
       {
         view: scheduleView(scheduleActions.remove),
         invoke: (raw) => {
@@ -661,6 +703,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
         id: RISK_PLUGIN_ID,
         actions: [
           makeView(riskActions.create),
+          makeView(riskActions.discard),
           makeView(riskPresentationActions[0]),
           makeView(riskActions.setStatus),
           // `setStatus` names it as its undo: as in the app, a plugin offers both or neither.
@@ -668,6 +711,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
           makeView(riskReviewActions.get),
           makeView(riskReviewActions.schedule),
           makeView(riskReviewActions.cancel),
+          makeView(riskReviewActions.revert),
         ],
         invoke: (reference, input, caller) => {
           const handler = riskActionsMap.get(`${reference.capability_id}`);
@@ -706,7 +750,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
 
   assert.ok(started);
   riskActionsMap = new Map(started.actions!.map(binding => [`${binding.capability_id}`, binding.handle]));
-  assert.equal(riskReviewActions.cancel.action.effect, "destructive");
+  assert.equal(riskReviewActions.cancel.action.effect, "local_write");
   assert.equal(riskActions.setStatus.action.effect, "local_write");
 
   const { risk } = await harness.boundActions.invoke(riskActions.create, {
@@ -748,7 +792,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
   assert.ok([...long.title].length > 80);
 });
 
-test("RISK-07 C-08 closing a risk can be taken back, so other callers do it without asking; only deleting its review still asks", { timeout: 60_000 }, async t => {
+test("RISK-07 C-08 closing a risk and cancelling its review can be taken back, so other callers do both without asking", { timeout: 60_000 }, async t => {
   const { call, here, host } = await fixture(t);
   const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
   const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
@@ -757,7 +801,7 @@ test("RISK-07 C-08 closing a risk can be taken back, so other callers do it with
   const statusSetView = views.find(view => view.capability_id === riskActions.setStatus.capability_id);
   const cancelView = views.find(view => view.capability_id === riskReviewActions.cancel.capability_id);
   assert.equal(statusSetView?.action.effect, "local_write", "live Host exposes risk.status.set as a change that can be undone");
-  assert.equal(cancelView?.action.effect, "destructive");
+  assert.equal(cancelView?.action.effect, "local_write");
 
   const { risk } = await as<{ risk: RiskRecord }>(riskActions.create, {
     title: "生产证书临期",
@@ -770,13 +814,12 @@ test("RISK-07 C-08 closing a risk can be taken back, so other callers do it with
 
   const review = async () => (await as<{ review: RiskReview | null }>(riskReviewActions.get, { risk_id: risk.risk_id })).review;
 
-  // 1. A bare workflow caller closes the risk; deleting its review is refused by kernel's workflowIrreversibleRefusal (C-08).
+  // 1. A bare workflow caller changes the status.
   const workflowCaller: ActionCallContext = { ...scheduler, audience: "workflow", principal: simulatedPrincipal("workflow") };
   assert.equal((await call<RiskStatusSet>(riskActions.setStatus, { risk_id: risk.risk_id, status: "mitigating" }, workflowCaller)).risk.status, "mitigating");
-  assert.equal(await code(call(riskReviewActions.cancel, { risk_id: risk.risk_id }, workflowCaller)), "actions.unavailable");
   assert.deepEqual([(await review())?.task_id, (await review())?.state], [scheduled.review.task_id, "scheduled"]);
 
-  // 2. UnifiedPermissionService lets an enabled peer plugin or an assistant close it under scope_default, and still asks before the deletion.
+  // 2. UnifiedPermissionService lets an enabled peer plugin or an assistant close it under scope_default, and cancel its review.
   const scope = { kind: "partition" as const, partitionId: here.project_id };
   const permissions = host.permissions!.service;
   for (const principal of [
@@ -787,7 +830,7 @@ test("RISK-07 C-08 closing a risk can be taken back, so other callers do it with
     const caller = { principal, project_id: here.project_id };
     const verdict = (view: ActionView) => permissions.check({ scope, subject, caller, capability: capability.action(view.capability_id), effect: view.action.effect }).verdict;
     assert.equal(verdict(statusSetView), "allow", `${principal.kind} changes the status without asking`);
-    assert.equal(verdict(cancelView), "prompt", `${principal.kind} must ask before the irreversible risk.review.cancel (C-08)`);
+    assert.equal(verdict(cancelView), "allow", `${principal.kind} cancels a review that can be put back`);
   }
 
   // 3. The close keeps the Schedule task and only pauses it.

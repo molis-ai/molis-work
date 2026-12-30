@@ -17,7 +17,7 @@ import {
   completeItem, completeObject, convertItem, createItem, decideBackgroundTask, decideRelation, detachItem, editGroups, findRelations,
   holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, openObject, placeTask,
   readAutomatic, readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
-  removeItem, renameItem, restoreItem, runBackgroundTaskCommand, setFirst, stopAutomatic, switchItem, suggestRelation, undoRelation, withdrawRelation, workLineContains,
+  removeItem, renameItem, restoreItem, revertMainline, runBackgroundTaskCommand, setFirst, stopAutomatic, switchItem, suggestRelation, undoRelation, withdrawRelation, workLineContains,
   type ItemDeclaration, type MainlineItemPorts, type RelationPorts, type TaskReviewPorts, type WorkEventSliceReader,
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
@@ -99,6 +99,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(mainlineItemActions.complete, (input, caller) => completeItem(caller, items, input)),
     bindActionHandler(mainlineItemActions.remove, (input, caller) => removeItem(caller, items, input)),
     bindActionHandler(mainlineItemActions.restore, (input, caller) => restoreItem(caller, items, input)),
+    bindActionHandler(mainlineItemActions.revert, (input, caller) => revertMainline(caller, clientFor(caller), items, input)),
     bindActionHandler(mainlineItemActions.groups, (input, caller) => editGroups(caller, items, input)),
     bindActionHandler(mainlineItemActions.switch, (input, caller) => switchItem(caller, items, input)),
     bindActionHandler(mainlineItemActions.contents, (input, caller) => readContents(caller, clientFor(caller), items, input)),

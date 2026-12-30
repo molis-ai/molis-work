@@ -14,7 +14,8 @@ import { readPagesText as localized, safePagesImageSrc } from "./schema-attrs.js
 const content = defineWorkflowContentActions({ id: "pages", title: "Pages", icon: "note", create: { title: "文档", title_text: { key: "pages.create.kind-title" } }, subject_kind: PAGES_SUBJECT_KIND, pictures: true,
   read_permissions: ["pages:read"], write_permissions: ["pages:write"] });
 // The write itself reports the documents it committed (`createPagesChanges`).
-const made = { invalidates: [], result_subject: { id: "subject.id" } } as const;
+// The protocol answers with the id alone, so only a document still as it was made is taken back.
+const made = { invalidates: [], result_subject: { id: "subject.id" }, undo: { capability_id: "pages.content.discard", input: { id: "subject.id" } } } as const;
 export const pagesContentActions = { ...content, receive: { ...content.receive, action: { ...content.receive.action, ...made } },
   create: { ...content.create!, action: { ...content.create!.action, ...made } } };
 

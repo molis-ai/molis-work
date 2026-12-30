@@ -20,7 +20,7 @@ import { agentActionToolName, pinnedMaterialRevisions, prologueActionTools, SUGG
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
 import type { RunDeps } from "./prologue-node-port.js";
 import type { RoundMcp } from "./prologue-mcp-dispatch.js";
-import { actionWorkVerdict, callIsHeld, handedTo, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
+import { callIsHeld, handedTo, type PrologueWork } from "./prologue-work-lifetimes.js";
 import type { PrologueStartInput } from "./prologue.js";
 
 /** L5: how much of a search is kept with its step: enough of the words for a line, and the first of what it found. */
@@ -36,7 +36,7 @@ export function roundGateway(
   input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "beforeDispatch" | "text_materials" | "informChild" | "memory_lookup" | "childSlot" | "subagents"> & Partial<Pick<PrologueStartInput, "provenance">>,
   bare: boolean,
   stopping: () => boolean,
-  work: PrologueWorkDelegation | undefined,
+  work: PrologueWork | undefined,
   mcp: RoundMcp | undefined,
   extensions: readonly RoundExtension[] = [],
   /** For a subtask's own gateway: the round that started it, which its calls are recorded under. */
@@ -143,8 +143,7 @@ export function roundGateway(
   const client = input.action_gateway && networked(input.action_gateway.client);
   const actions = input.actions && { ...input.actions, client: networked(input.actions.client) };
   const suggests = input.character.tools.includes(SUGGEST_HOST_TOOL);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note, answered, helpers: Boolean(input.childSlot && input.subagents?.length),
-    client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, suggests, note, answered, helpers: Boolean(input.childSlot && input.subagents?.length), client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
   const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
     // Large reads keep only their names and identities beside the SDK ledger. The ledger owns success or failure.
@@ -226,8 +225,6 @@ export function roundGateway(
             await recordRefusal(context.origin, { reason: "not-authorized", code: "actions.forbidden" });
             return { kind: "deny" as const, why: feedback("memoryEraseUnasked") };
           }
-          const verdict = changes ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback, trustedRead);
-          if (verdict?.kind === "deny") return verdict;
           // Before the person is asked to approve it: a link in what is saved leads where the source is, or the model says it means another.
           const slips = changes || isGatewayChange(context.toolName) ? sourceLinksOf(state, sessionId).slips(context.input) : [];
           if (slips.length) {
@@ -239,7 +236,7 @@ export function roundGateway(
           const problem = directory ? await gatewayProblem(directory, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;
           if (problem) { await recordRefusal(context.origin, { reason, code: problem.code, ...(problem.fields ? { fields: problem.fields } : {}) }); return { kind: "deny" as const, why: problem.why }; }
           if (actionTools && "prepareReview" in actionTools) await actionTools.prepareReview(context.origin, context.toolName, context.input);
-          return verdict ?? { kind: "allow" as const };
+          return { kind: "allow" as const };
         } catch (error) {
           await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
             ...(error instanceof ActionError ? { ...refusalOf(error), ...(refusedFields(error)?.length ? { fields: refusedFields(error) } : {}) } : {}) });

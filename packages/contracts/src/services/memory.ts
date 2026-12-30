@@ -641,7 +641,9 @@ export const memoryActions = {
         required: ["kind", "id"] } }, required: ["text"] }),
     output_schema: { type: "object", properties: { outcome: { enum: ["written", "replaced", "duplicate", "candidate", "refused"] }, reason: text, applies_text: text,
       memory: { anyOf: [{ type: "null" }, itemSchema] }, candidate: { anyOf: [{ type: "null" }, candidateSchema] }, change_id: nullableText },
-      required: ["outcome", "reason", "applies_text", "memory", "candidate", "change_id"] } } } as ActionDefinition<MemoryWriteRequest, MemoryWriteResult>,
+      required: ["outcome", "reason", "applies_text", "memory", "candidate", "change_id"] },
+    // An Agent's is only suggested: nothing is remembered until the person accepts it, and they turn it down where they are asked.
+    nothing_to_undo: true } } as ActionDefinition<MemoryWriteRequest, MemoryWriteResult>,
   change: { capability_id: "memory.change", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "Edit or disable a memory", description: "Change text, category or context, disable without deleting, re-enable, restore an earlier revision or, for the person only, change the spaces it is used in or have every round given it. Use memory.remove for deletion.",
     input_schema: inputSchemaFor<MemoryChangeActionInput>()({ type: "object", properties: { memory_id: memoryId, action: { enum: ["renew", "reclassify", "update", "disable", "enable", "restore", "spaces", "always"] }, text: memoryText, kind: formalKindSchema, classification: classificationSchema,

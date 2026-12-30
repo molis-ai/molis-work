@@ -884,7 +884,7 @@ test("P1-05 ai-01: AgentReviewQueue, AgentHost and createPrologueNodeAdapter ref
       storageRoot: unusedRoot,
       modelConfiguration: async () => null,
     }]),
-    { code: "agent.delegation_invalid" },
+    { code: "agent.work_invalid" },
   );
   assert.equal(existsSync(unusedRoot), false, "refusal happens before touching storageRoot on disk");
 });

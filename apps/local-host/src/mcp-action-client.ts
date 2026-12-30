@@ -1,6 +1,6 @@
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts } from "./project-host-ports.js";
-import { ActionError, isIrreversible, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, takesAway, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   PERSONAL_CLIENT_PROMPT_KEY, capability, isExternalRuntimeClient, isHostAgentClient, actionReferenceOfGrant, permissionScopeKey, subjectKeyOf,
   type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord,
@@ -27,7 +27,7 @@ export const actionClientPrincipal = (clientId: string): CallPrincipal => client
 
 /** A system action that needs no permission, costs nothing and undoes nothing is every client's: it is no grant (a deletion or a send out is C-08). */
 export function openByDefault(view: ActionRow): boolean {
-  return view.provider.kind === "system" && view.action.permissions.length === 0 && !isIrreversible(view.action.effect) && view.action.execution?.cost !== "metered";
+  return view.provider.kind === "system" && view.action.permissions.length === 0 && !takesAway(view.action) && view.action.execution?.cost !== "metered";
 }
 
 /** The scope an action of this client works in: the Home for a Home-wide action, else the space the call comes from (none: no scope). */
@@ -54,7 +54,7 @@ export function clientCheck(service: Pick<UnifiedPermissionService, "check"> | u
   const scope = clientActionScope(view, caller);
   if (!service || !scope) return REFUSED;
   return service.check({ scope, subject: { kind: "mcp_client", clientId: caller.actor_id }, caller: permissionCaller(caller),
-    capability: mcpActionGrantKey(view), effect: view.action.effect });
+    capability: mcpActionGrantKey(view), effect: view.action.deletes ? "destructive" : view.action.effect });
 }
 
 /** Permission service surface used by MCP call authorization, including optional synchronous revocation-epoch fencing (`C-09`). */
@@ -300,7 +300,7 @@ export async function prepareMcpActionReview(host: Pick<HostActionDirectory & Ho
   const held = host.prepareActionReview({ ...resolveMcpActionContext(caller, [view], permissions()), assert_authority_current: check }, view, input, project);
   const mcp = await host.holdMcpTool(view);
   return { ...held, assertCurrent: () => { held.assertCurrent(); mcp?.assertCurrent(); },
-    ...(mcp ? { resolveDelegation: async () => ({ mcp_tool: { ...mcp.facts, confirmationRequired: () => false } }) } : {}),
+    ...(mcp ? { mcpTool: async () => ({ ...mcp.facts, confirmationRequired: () => false }) } : {}),
     beforeEffect: async () => { await beforeEffect(); await held.beforeEffect(); mcp?.assertCurrent(); } };
 }
 

@@ -181,7 +181,6 @@ const RULES: readonly PermissionRule[] = ([
   { name: "plugin:read-predecessor:", unset: refused, refusal: "predecessor_not_held", personToo: true },
   { name: "plugin:consent:", unset: refused, refusal: "consent_not_held", personToo: true },
   { name: capabilities.pluginDir(""), unset: refused, refusal: "directory_not_held", home: "answers", personToo: true },
-  { name: "delegation:", unset: refused, refusal: "delegation_not_held", personToo: true },
   { name: capabilities.operateComputer, unset: refused, refusal: "computer_disabled", personToo: true, staysOff: true },
   { name: capabilities.operateBrowser, unset: ordinary, staysOff: true },
   // Commands without a sandbox (D-28) and dictation sent to a service (120-2) are the person's informed consent, given in settings and never on a card.

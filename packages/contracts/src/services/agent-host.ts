@@ -2,18 +2,12 @@ import type { AgentRuntimeAdapter, AgentRuntimeDescriptor, AgentRuntimeCapabilit
 import type { AgentReviewQueueApi } from "./agent-host-reviews.js";
 
 export type { AgentOriginalInputRef, AgentOriginalInputDraft, AgentOriginalInput } from "./agent-inputs.js";
-export type { ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionRecord, ReviewNotice } from "../platform/placement-review-types.js";
+export type { ReviewReference, ReviewDecisionSource, ReviewDecisionRecord, ReviewNotice } from "../platform/placement-review-types.js";
 export { readReviewNotice } from "../platform/placement-review-types.js";
-export type { AgentDelegationMode, AgentDelegationExecutor, AgentDelegationSubject, AgentDelegationTargetOwner, AgentDelegationOperationScope,
-  AgentActionDelegationScope, AgentExactDelegationScope, AgentDelegationScope, AgentDelegationSelection, AgentDelegationState } from "./agent-delegation-types.js";
-export { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions } from "./agent-delegation-types.js";
-export { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_OWNERS, agentAuthorizationActions } from "./agent-delegation-types.js";
-export type { AuthorizationOwner, AuthorizationStatus, AuthorizationChangeKind, AuthorizationKey, AuthorizationFilter, AuthorizationEntry,
-  AuthorizationDetail, AuthorizationChange, AuthorizationList } from "./agent-delegation-types.js";
-export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelegationWorkChoice, AgentDelegationProposal, AgentDelegationGrantInput,
-  AgentDelegationNarrowInput, AgentDelegationUpdateInput, AgentDelegationModeInput, AgentDelegationToken, AgentDelegationProjection,
-  AgentDelegationPreparation } from "./agent-delegation-types.js";
-export type {AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-delegation-types.js';
+export { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_DEFAULTS, AUTHORIZATION_OWNERS, agentAuthorizationActions } from "./agent-authorizations.js";
+export type { AuthorizationOwner, AuthorizationKey, AuthorizationFilter, AuthorizationEntry, AuthorizationDefault, AuthorizationDefaultKind,
+  AuthorizationChange, AuthorizationList } from "./agent-authorizations.js";
+export type { AgentSavedHistoryRun, AgentSavedHistoryView } from "./agent-host-run-view.js";
 export type { AgentBoardDoneWhen, AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
   AgentConversationBoardCapability, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
@@ -209,7 +203,7 @@ export type {
   AgentScheduleCapability,
   AgentRecoveryCapability,
 } from "./agent-host-ports.js";
-export type { AgentStartExecution, AgentRunCodeIntelligence, AgentRunInstructions } from "./agent-host-start.js";
+export type { AgentStartExecution, AgentWorkSubject, AgentWorkLifetime, AgentRunCodeIntelligence, AgentRunInstructions } from "./agent-host-start.js";
 export type { AgentMemoryFormationSlot, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryExtractionUsage,
   AgentMemoryFormationResult, AgentMemoryDraftNote, AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "./agent-host-memory.js";
 export { agentOfferActions, type AgentActionOffer, type AgentOfferCard, type AgentOfferItem, type AgentOfferRunRequest, type AgentRunOffer } from "./agent-host-run-view.js";

@@ -63,6 +63,16 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
   });
 }
 
+/** 设置 › 最近删除: its program (`browser/settings/deleted/entry.ts`) asks for the list with the page. */
+export function renderDeletedSettings(): string {
+  return `<section class="settings-document" data-deleted-settings aria-labelledby="settings-title">
+    <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.recent-deletions.title")}</h1><p>${uiText("workbench.recent-deletions.lead")}</p></header>
+    <p class="settings-form-error" role="alert" data-deleted-error hidden></p>
+    <ul class="up-perm-card deleted-rows" data-deleted-rows aria-busy="true"></ul>
+    <div class="mw-empty up-empty-dashed" data-deleted-empty hidden><strong class="mw-empty__title">${uiText("workbench.recent-deletions.empty")}</strong><p class="mw-empty__body">${uiText("workbench.recent-deletions.empty-body")}</p></div>
+  </section>`;
+}
+
 /**
  * 设置 › 存储占用 (batch 111-3a). Nothing is measured to draw it: its program (`browser/settings/storage/entry.ts`), loaded with the page, asks for
  * the sizes when the page is on screen. It frees nothing itself and only says where that is done.

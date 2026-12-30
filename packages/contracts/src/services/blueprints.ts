@@ -20,6 +20,8 @@ export const blueprintsErrors = /* @__PURE__ */ defineErrorCodes("blueprints", {
   part_unsupported: "invalid",
   step_conflict: "conflict",
   dependency_unmet: "unavailable",
+  /** The draft was saved again after the save that is to be taken back. */
+  draft_changed: "conflict",
 });
 
 type DraftSource = Extract<BlueprintSource, { kind: "draft" }>;
@@ -28,15 +30,16 @@ export type BlueprintSavedSource = Extract<BlueprintSource, { kind: "saved" }>;
 export type BlueprintDraftSaveInput<Body = Blueprint> = {
   blueprint: Body;
   draft_id?: string;
-  /** Informational only (D6): local draft saves succeed last-write-wins and return `previous` for undo. */
+  /** Informational only (D6): local draft saves succeed last-write-wins and say how the save is taken back (`undo`). */
   expected_revision?: number | null;
 };
 export interface BlueprintDraftReadInput { draft_id: string }
 export interface BlueprintDraftSnapshot { source: DraftSource; blueprint: Blueprint; locale: string }
+export interface BlueprintDraftUndo { draft_id: string; revision: number; previous?: BlueprintDraftSnapshot }
 export interface BlueprintDraftResult {
   draft: BlueprintDraftSnapshot;
-  /** Previous draft snapshot replaced by an update, enabling one-click undo (D6). */
-  previous?: BlueprintDraftSnapshot;
+  /** What `blueprints.drafts.restore` takes back: this save, with the draft it replaced; a new one had none. */
+  undo: BlueprintDraftUndo;
   /** Non-blocking blueprint inspection warnings saved with an incomplete draft (`data-03`); enforced on adoption preview. */
   warnings?: readonly PluginDeclarationProblem[];
 }
@@ -238,11 +241,9 @@ const draftSnapshot = objectSchema({
 const draftWarning = objectSchema({
   skill_id: { type: "string" }, path: { type: "string" }, reason: { type: "string" },
 }, ["reason"]);
-const draftResult = objectSchema({
-  draft: draftSnapshot,
-  previous: draftSnapshot,
-  warnings: items(draftWarning),
-}, ["draft"]);
+const draftUndo = objectSchema({ draft_id: token, revision: version, previous: draftSnapshot }, ["draft_id", "revision"]);
+const draftSaved = objectSchema({ draft: draftSnapshot, undo: draftUndo, warnings: items(draftWarning) }, ["draft", "undo"]);
+const draftResult = objectSchema({ draft: draftSnapshot });
 
 const personalTarget = objectSchema({ kind: { const: "personal" } });
 const previewTarget = { oneOf: [
@@ -364,7 +365,8 @@ const libraryOutput = objectSchema({
 export const blueprintActions: {
   library: ActionDefinition<BlueprintLibraryInput, BlueprintLibraryResult>;
   draftSave: ActionDefinition<BlueprintDraftSaveInput, BlueprintDraftResult>;
-  draftRead: ActionDefinition<BlueprintDraftReadInput, BlueprintDraftResult>;
+  draftRestore: ActionDefinition<{ change: BlueprintDraftUndo }, { restored: true }>;
+  draftRead: ActionDefinition<BlueprintDraftReadInput, Pick<BlueprintDraftResult, "draft">>;
   preview: ActionDefinition<BlueprintAdoptionPreviewInput, BlueprintAdoptionPreviewResult>;
   apply: ActionDefinition<BlueprintAdoptionApplyInput, BlueprintAdoptionApplyResult>;
   read: ActionDefinition<BlueprintAdoptionReadInput, BlueprintAdoptionReadResult>;
@@ -376,7 +378,10 @@ export const blueprintActions: {
   setupDelete: ActionDefinition<BlueprintSetupInput, BlueprintSetup>;
 } = {
   library: blueprintAction("blueprints.library.read", "View scenario drafts and adoption history", "List the scenes available on this computer, and the drafts and previous adoptions in the current scope so the person can resume one.", "query", person, libraryInput, libraryOutput, false),
-  draftSave: blueprintAction("blueprints.drafts.save", "Save scenario draft", "Save a new scenario draft or update an existing one. The last write wins. The response includes the previous version for undo.", "command", drafting, saveDraftInput, draftResult, false),
+  draftSave: blueprintAction("blueprints.drafts.save", "Save scenario draft", "Save a new scenario draft or update an existing one. The last write wins. blueprints.drafts.restore takes it back.", "command", drafting, saveDraftInput, draftSaved, false, "home",
+    { undo: { capability_id: "blueprints.drafts.restore", input: { change: "undo" } } }),
+  draftRestore: blueprintAction("blueprints.drafts.restore", "Take back a scenario draft change", "Take back one blueprints.drafts.save: put back the draft it replaced, or remove the one it made. Refused once the draft was saved again.", "command", drafting,
+    objectSchema({ change: draftUndo }), objectSchema({ restored: { const: true } }), false),
   draftRead: blueprintAction("blueprints.drafts.read", "Read scenario draft", "Read the scenario draft and its pinned current revision.", "query", drafting, draftReadInput, draftResult, false),
   preview: blueprintAction("blueprints.adoption.preview", "Preview scenario adoption", "Check selected parts and their owners. Return a short-lived preview and its impact.", "command", person, previewInput, previewResult),
   apply: blueprintAction("blueprints.adoption.apply", "Adopt a scenario", "Apply the selected parts of the preview confirmed by the person. Read back each owner's result.", "command", person, applyInput, applyResult),
@@ -390,12 +395,12 @@ export const blueprintActions: {
 };
 
 function blueprintAction<Input, Output>(capability_id: string, title: string, description: string,
-  operation: "query" | "command", audiences: readonly ActionAudience[], input_schema: ActionSchema, output_schema: ActionSchema, concurrent = true, scope: "home" | "project" = "home",
+  operation: "query" | "command", audiences: readonly ActionAudience[], input_schema: ActionSchema, output_schema: ActionSchema, concurrent = true, scope: "home" | "project" = "home", more: Partial<ActionDefinition["action"]> = {},
 ): ActionDefinition<Input, Output> {
   return { capability_id, operation, action: {
     title, description, audiences, input_schema, output_schema, scope, permissions: [], subject_kinds: [],
     kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
     ...(audiences.includes("agent") && !audiences.includes("plugin") ? { plugin: false as const } : {}),
-    ...(concurrent ? { scheduling: "concurrent" } : {}),
+    ...(concurrent ? { scheduling: "concurrent" } : {}), ...more,
   } };
 }

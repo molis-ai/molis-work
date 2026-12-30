@@ -10,13 +10,14 @@ import type {
 } from "../contract.js";
 import { clipInput, id, jobInput, tryInput, type ShelfClipboardOptions } from "../action-schema.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
-import { isHttpUrl, ITEM_KINDS, METHOD_RECIPES, shelfErrors, shelfFileTooLarge } from "../index.js";
+import { sha256 } from "../copy-tree.js";
+import { isEditableShelfItem, isHttpUrl, ITEM_KINDS, METHOD_RECIPES, shelfErrors, shelfFileTooLarge } from "../index.js";
 import { assertSensitiveReadable, createShelfSearchHandlers, isDirectShelfHuman, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction, shelfTextMaterial } from "./search.js";
 
 const text = { type: "string" } as const;
 // Records are owned by the Shelf store; the contract names what callers rely on without freezing every display field.
 const record = (required: readonly string[]) => ({ type: "object", required });
-const item = { ...record(["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"]), properties: { item_id: id } };
+const item = { ...record(["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"]), properties: { item_id: id, origin_hash: text } };
 const job = record(["job_id", "recipe", "status", "item_ids", "created_at"]);
 const listed = { ...item, properties: { item_id: id, name: text } };
 const itemId = object({ item_id: id });
@@ -38,6 +39,8 @@ const ACTION_TEXT = {
   "sample.seed": ["shelf.action.sample-seed.title", "shelf.action.sample-seed.description"],
   "items.hide": ["shelf.action.items-hide.title", "shelf.action.items-hide.description"],
   "items.delete": ["shelf.action.items-delete.title", "shelf.action.items-delete.description"],
+  "items.restore": ["shelf.action.items-restore.title", "shelf.action.items-restore.description"],
+  "items.discard": ["shelf.action.items-discard.title", "shelf.action.items-discard.description"],
   "items.use-material": ["shelf.action.items-use-material.title", "shelf.action.items-use-material.description"],
   "items.edit": ["shelf.action.items-edit.title", "shelf.action.items-edit.description"],
   "jobs.generate": ["shelf.action.jobs-generate.title", "shelf.action.jobs-generate.description"],
@@ -60,7 +63,7 @@ type ShelfNamed = Pick<ActionDefinition["action"], "input_subject" | "result_sub
 /** Which item each command makes or acts on. No version is told, so an item's own edits are not taken for somebody else's. */
 const NAMED: Partial<Record<keyof typeof ACTION_TEXT, ShelfNamed>> = {
   "items.admit-folder": MAKES, "items.capture": MAKES, "sample.seed": MAKES, "clipboard.material": MAKES, "items.use-material": { ...MAKES, ...OF_ONE },
-  "items.original": OF_ONE, "items.edit": OF_ONE, "items.hide": { ...OF_ONE, ...NO_ITEM }, "items.delete": { ...OF_ONE, ...NO_ITEM },
+  "items.original": OF_ONE, "items.edit": OF_ONE, "items.hide": { ...OF_ONE, ...NO_ITEM }, "items.delete": { ...OF_ONE, ...NO_ITEM }, "items.restore": { ...OF_ONE, ...NO_ITEM }, "items.discard": { ...OF_ONE, ...NO_ITEM },
   "jobs.generate": { ...OF_ONE, result_subject: { id: "result.item_id" } }, "jobs.extract": { ...OF_ONE, result_subject: { id: "result.item_id" } },
   "jobs.cancel": NO_ITEM, "clipboard.add": NO_ITEM, "clipboard.delete": NO_ITEM, "material.save": { ...OF_ONE, ...NO_ITEM },
 };
@@ -75,6 +78,15 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
     // The shelf is the person's one Home-wide store, not a space's: a plugin working in a space never reads or changes it (batch 113 P3).
     space: "home" });
 };
+
+type ShelfUndo = NonNullable<ActionDefinition["action"]["undo"]>;
+const undoable = <Input, Output>(definition: ActionDefinition<Input, Output>, capability: "restore" | "discard", input: ShelfUndo["input"]): ActionDefinition<Input, Output> =>
+  ({ ...definition, action: { ...definition.action, undo: { capability_id: `shelf.items.${capability}`, input } } });
+/** The materials stay, and the same job can be started again. */
+const startsAgain = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, nothing_to_undo: true } });
+/** A copy just made still has the content it came with. */
+const MADE = { item_id: "item.item_id", content_hash: "item.origin_hash" } as const;
+const contentHash = { type: "string", pattern: "^[a-f0-9]{64}$" } as const;
 
 const metered = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
   ({ ...definition, action: { ...definition.action, execution: { cost: "metered" } } });
@@ -109,24 +121,28 @@ export const shelfActions = {
     object({ name: { type: "string", minLength: 1 }, entries: { type: "array", minItems: 1, items: object({ relative: { type: "string", minLength: 1, maxLength: 1000 },
       bytes_base64: text, mime: { type: "string", maxLength: 200 } }, ["relative", "bytes_base64"]) }, sensitive: { type: "boolean" } }, ["name", "entries"]),
     object({ item }), write, LOCAL),
-  capture: define<ShelfWebsiteReceipt>()("items.capture", "Save web page to Shelf",
+  capture: undoable(define<ShelfWebsiteReceipt>()("items.capture", "Save web page to Shelf",
     "Save web page content as a material. Workbench links can point to the local computer or intranet. Keep the link if the site returns no usable content.", "local_write",
-    object({ url: { type: "string", minLength: 1, maxLength: 4096 } }), object({ item, status: { type: "integer" } }, ["item"]), [...write, "materials:fetch", "materials:fetch_local"], SHARED),
+    object({ url: { type: "string", minLength: 1, maxLength: 4096 } }), object({ item, status: { type: "integer" } }, ["item"]), [...write, "materials:fetch", "materials:fetch_local"], SHARED), "discard", MADE),
   original: define<{ registered: true }>()("items.original", "Register original file",
     "Register the file added from the local UI as the original for this copy so changes are checked before processing; only the platform stores the path.", "local_write",
     itemId, object({ registered: { const: true } }), [...read, "materials:original"], LOCAL),
   sample: define<{ item: ShelfItemRecord }>()("sample.seed", "Add sample material", "Add a sample material to the Shelf.", "local_write", object({}), object({ item }), write, LOCAL),
-  hide: define<{ hidden: true }>()("items.hide", "Hide from Shelf", "Hide an item from the list. Its copy remains available for later intake.", "local_write", itemId, object({ hidden: { const: true } }), write, SHARED),
+  hide: undoable(define<{ hidden: true; item_id?: string }>()("items.hide", "Hide from Shelf", "Hide an item from the list. Its copy remains available for later intake.", "local_write", itemId, object({ hidden: { const: true }, item_id: id }, ["hidden"]), write, SHARED), "restore", { item_id: "item_id" }),
+  restore: define<{ restored: true }>()("items.restore", "Put back on Shelf", "Show an item that shelf.items.hide hid, or with edited_to put back the text an Agent's shelf.items.edit replaced. Refused once the item changed again.", "local_write",
+    object({ item_id: id, edited_to: contentHash }, ["item_id"]), object({ restored: { const: true } }), write, SHARED),
+  discard: define<{ discarded: true }>()("items.discard", "Take back a new Shelf copy", "Remove a copy that was just put on the Shelf, using the origin_hash it came with. Refused once the copy was edited or hidden, or while a job uses it. The original stays intact.", "local_write",
+    object({ item_id: id, content_hash: contentHash }), object({ discarded: { const: true } }), [...write, "materials:original"], SHARED),
   delete: define<{ deleted: true }>()("items.delete", "Delete Shelf copy", "Delete a Shelf copy. The original stays intact. A copy in use by a running job cannot be deleted.", "destructive", itemId, object({ deleted: { const: true } }), [...write, "materials:original"], SHARED),
-  useAsMaterial: define<{ item: ShelfItemRecord }>()("items.use-material", "Use result as material", "Copy a result into a new material for another processing step.", "local_write", itemId, object({ item }), write, SHARED),
-  edit: define<{ item: ShelfItemRecord; content_hash: string }>()("items.edit", "Edit Shelf text", "Edit the text copy without changing the original. Previous bytes are retained. The optional expected_content_hash is advisory and cannot prevent an intervening edit.", "local_write",
-    object({ item_id: id, text, expected_content_hash: { type: "string", pattern: "^[a-f0-9]{64}$" } }, ["item_id", "text"]), object({ item, content_hash: text }), write, SHARED),
+  useAsMaterial: undoable(define<{ item: ShelfItemRecord }>()("items.use-material", "Use result as material", "Copy a result into a new material for another processing step.", "local_write", itemId, object({ item }), write, SHARED), "discard", MADE),
+  edit: undoable(define<{ item: ShelfItemRecord; content_hash: string; edited_to?: string }>()("items.edit", "Edit Shelf text", "Edit the text copy without changing the original. Previous bytes are retained. The optional expected_content_hash is advisory and cannot prevent an intervening edit.", "local_write",
+    object({ item_id: id, text, expected_content_hash: { type: "string", pattern: "^[a-f0-9]{64}$" } }, ["item_id", "text"]), object({ item, content_hash: text, edited_to: contentHash }, ["item", "content_hash"]), write, SHARED), "restore", { item_id: "item.item_id", edited_to: "edited_to" }),
   generate: jobDefinition("jobs.generate", "Process Shelf materials with AI", "Process Shelf materials with the configured model. This may incur model costs. No terminal command is run.", jobInput(AI_RECIPES), "metered", [...write, "model:invoke", "materials:read", "materials:original"]),
-  extract: jobDefinition("jobs.extract", "Extract Shelf text locally", "Extract text from a PDF, image, Office file or web page file locally, without network access or a model call.", jobInput(["extract_text"]), "none", [...write, "materials:read", "materials:original"]),
+  extract: undoable(jobDefinition("jobs.extract", "Extract Shelf text locally", "Extract text from a PDF, image, Office file or web page file locally, without network access or a model call.", jobInput(["extract_text"]), "none", [...write, "materials:read", "materials:original"]), "discard", { item_id: "result.item_id", content_hash: "result.origin_hash" }),
   tryRecipe: metered(define<ShelfRecipeTrial>()("recipe.try", "Test quick action with materials", "Run the instructions being edited on the selected materials and show the result only in the local UI without creating an item or job record; invokes the model.", "query",
     tryInput(ITEM_KINDS, METHOD_RECIPES), object({ text, material_use: { type: "array", items: record(["item_id", "source", "used"]) }, output_truncated: { const: true } }, ["text", "material_use"]),
     [...read, "model:invoke", "materials:read", "materials:original"], LOCAL)),
-  cancelJob: define<{ job: ShelfJobRecord }>()("jobs.cancel", "Cancel Shelf job", "Stop a running job and mark it canceled. Return an already finished job unchanged.", "local_write", object({ job_id: id }), object({ job }), write, SHARED),
+  cancelJob: startsAgain(define<{ job: ShelfJobRecord }>()("jobs.cancel", "Cancel Shelf job", "Stop a running job and mark it canceled. Return an already finished job unchanged.", "local_write", object({ job_id: id }), object({ job }), write, SHARED)),
   settings: define<ShelfDeviceSettings>()("settings.read", "Read Shelf settings", "Read local shortcuts, quick action order, and model selection.", "query", object({}), { type: "object" }, read, LOCAL),
   clip: define<{ clip: ShelfClipboardRecord | null }>()("clipboard.add", "Record clipboard entry",
     "Record the local clipboard; items marked concealed such as passwords are not saved.", "local_write",
@@ -167,7 +183,9 @@ export interface ShelfActionPorts {
   readChild(itemId: string, relative: string): { name: string; mime: string; bytes: Buffer };
   seedSample(): ShelfItemRecord | Promise<ShelfItemRecord>;
   hide(itemId: string): void | Promise<void>;
-  deleteCopy(itemId: string): void | Promise<void>;
+  restore(itemId: string, editedTo?: string): void | Promise<void>;
+  /** `asMade`: only while it still has that content. */
+  deleteCopy(itemId: string, asMade?: string): void | Promise<void>;
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome>;
   tryRecipe(input: ShelfTryRecipeInput, control?: ShelfExecutionControl): Promise<ShelfRecipeTrial>;
   cancelJob(jobId: string, control?: ShelfExecutionControl): ShelfJobRecord | Promise<ShelfJobRecord>;
@@ -175,7 +193,8 @@ export interface ShelfActionPorts {
   addClipboard(body: string, extra?: ShelfClipboardOptions): ShelfClipboardRecord | null | Promise<ShelfClipboardRecord | null>;
   clipboardToMaterial(clipId: string, control?: ShelfCaptureControl): Promise<ShelfItemRecord>;
   deleteClipboard(clipId: string): void | Promise<void>;
-  writeCopy(itemId: string, text: string, expectedContentHash?: string): ShelfItemRecord | Promise<ShelfItemRecord>;
+  /** `undoable`: the text it replaces is kept for `restore`. */
+  writeCopy(itemId: string, text: string, expectedContentHash?: string, undoable?: boolean): ShelfItemRecord | Promise<ShelfItemRecord>;
   findItem?(itemId: string): ShelfItemRecord | undefined;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
   openFile: import("../service.js").ShelfService["openFile"];
@@ -292,16 +311,25 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     }),
     bindActionHandler(shelfActions.original, async input => { await ports.claimOriginal(input.item_id); return { registered: true as const }; }),
     bindActionHandler(shelfActions.sample, async () => ({ item: await ports.seedSample() })),
-    bindActionHandler(shelfActions.hide, async input => { await ports.hide(input.item_id); return { hidden: true as const }; }),
+    bindActionHandler(shelfActions.hide, async ({ item_id }) => {
+      const before = await resolveItem(ports, item_id);
+      await ports.hide(item_id);
+      return { hidden: true as const, ...(before && !before.hidden ? { item_id } : {}) };
+    }),
+    bindActionHandler(shelfActions.restore, async input => { await ports.restore(input.item_id, input.edited_to); return { restored: true as const }; }),
+    bindActionHandler(shelfActions.discard, async input => { await ports.deleteCopy(input.item_id, input.content_hash); return { discarded: true as const }; }),
     bindActionHandler(shelfActions.delete, async input => { await ports.deleteCopy(input.item_id); return { deleted: true as const }; }),
     bindActionHandler(shelfActions.useAsMaterial, async (input, caller) => {
       assertSensitiveReadable(await resolveItem(ports, input.item_id), caller);
       return { item: await ports.useAsMaterial(input.item_id) };
     }),
     bindActionHandler(shelfActions.edit, async (input, caller) => {
-      assertSensitiveReadable(await resolveItem(ports, input.item_id), caller);
-      const edited = await ports.writeCopy(input.item_id, input.text, input.expected_content_hash);
-      return { item: edited, content_hash: shelfTextMaterial(ports.readFile(input.item_id)).payload.content_hash };
+      const current = await resolveItem(ports, input.item_id), written = Buffer.from(input.text, "utf8");
+      assertSensitiveReadable(current, caller);
+      // Only an Agent's edit runs without the person seeing it first, so only that one keeps what it replaced.
+      const undoable = caller.audience === "agent" && !!current?.relative_path && isEditableShelfItem(current) && !written.equals(ports.readFile(input.item_id).bytes);
+      const edited = await ports.writeCopy(input.item_id, input.text, input.expected_content_hash, undoable);
+      return { item: edited, content_hash: shelfTextMaterial(ports.readFile(input.item_id)).payload.content_hash, ...(undoable ? { edited_to: sha256(written) } : {}) };
     }),
     bindActionHandler(shelfActions.generate, runJob, aiReady),
     bindActionHandler(shelfActions.tryRecipe, async (input, caller) => {

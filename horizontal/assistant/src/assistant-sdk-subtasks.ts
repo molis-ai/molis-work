@@ -29,7 +29,7 @@ import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { type AssistantServicePorts, conversationOf, ownerOf, sessionRef, workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { holdSubtask } from "./assistant-subtask-hold.js";
-import { assistantWorkPermission } from "./assistant-work-permissions.js";
+import { assistantAgentWork } from "./assistant-work-lifetimes.js";
 
 const resultNoticeKey = (parent: AgentRunRef, childId: string, attemptId: string) =>
   `sdk-subtask-result:${JSON.stringify([parent.session_id, parent.run_id, childId, attemptId])}`;
@@ -166,7 +166,7 @@ async function collectPendingSdkSubtasks(env: SdkSubtaskEnv) {
       const authority = await env.ports.authority(work), parent = await adapter.read(run!);
       const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: env.actorId, project_id: ownerOf(work) });
       await port.resumeQueued(run!, item.subagent_id, item.child_run, { actor_id: env.actorId, execution: { ...execution,
-        delegation: assistantWorkPermission(work), childSlot: async () => slot,
+        work: assistantAgentWork(work), childSlot: async () => slot,
         assertBeforeStart: () => { execution.assertBeforeStart?.(); fence(); check(); },
       } });
       env.watchSubagent?.(run!, work.work_id);
@@ -410,7 +410,7 @@ export class AssistantSdkSubtasks {
       if (proof && proof.reservation !== await port.admission?.(run!, input.child_run)) {
         throw assistantErrors.stale("Question authority changed", { key: "workbench.agent-host.error.handout-question" });
       }
-      const outcome = await port.command(run!, childId, input, { actor_id: this.env.actorId, original_text: text, ...(fromParent && { fromParent }), execution: { ...execution, delegation: assistantWorkPermission(work),
+      const outcome = await port.command(run!, childId, input, { actor_id: this.env.actorId, original_text: text, ...(fromParent && { fromParent }), execution: { ...execution, work: assistantAgentWork(work),
         childSlot: session => this.env.delegations.dispatches.helperSlot(conversationOf(work), session, () => assertWorkCurrent(this.env, work)),
         beforeStart: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); assertInput(); },
         assertBeforeStart: () => { proof?.assertCurrent(); requireSynchronous(caller.assertCurrent(), "Final authority check must be synchronous"); execution.assertBeforeStart?.(); assertInput(); },

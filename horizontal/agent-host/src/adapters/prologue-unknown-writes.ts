@@ -8,7 +8,7 @@ import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import type { AgentReviewQueue } from "../reviews.js";
 import { inspectReviewEffect } from "./prologue-checkpoints.js";
-import { handedTo, type HandedTo } from "./prologue-delegations.js";
+import { handedTo, type HandedTo } from "./prologue-work-lifetimes.js";
 import type { RoundState, SettledStep } from "./prologue-node-kit.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 

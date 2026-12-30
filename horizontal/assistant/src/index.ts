@@ -25,7 +25,7 @@ export { assistantReviewDisplay, shownInQueue, stateOf, stopWords, titleIn } fro
 export { purgeAssistantWorks, type AssistantProjectLive } from "./assistant-purge.js";
 export { AssistantRelations, identity, type OpenRelationsLedger } from "./assistant-relations.js";
 export {
-  assistantActionContext, assistantActionOwners, assistantActionRows, assistantActionScope, assistantContributions,
+  assistantActionContext, assistantActionRows, assistantActionScope, assistantContributions,
   assistantRefused, assistantRoundActions, mayBeGiven,
 } from "./assistant-round-actions.js";
 export { assistantSetupMaterial } from "./assistant-round-materials.js";
@@ -52,7 +52,7 @@ export {
   assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, type WorkAccounts,
 } from "./assistant-work-connections.js";
 export { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, assistantWorkLineRegistration, matterEvidence, onlyOpenHolder, readPersonPath } from "./assistant-work-line.js";
-export { assistantPermissionCaller, assistantWorkPermission, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-permissions.js";
+export { assistantPermissionCaller, assistantAgentWork, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-lifetimes.js";
 export { readChildList, type AssistantRunSource } from "./assistant-work-reads.js";
 export { checkAssistantOwner } from "./assistant-work-subtasks.js";
 export {

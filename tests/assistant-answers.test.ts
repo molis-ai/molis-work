@@ -74,7 +74,7 @@ for (const path of ["question card", "chat pending receipt", "chat disconnected"
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "帮我写一条笔记", request_id: "req-answers-1" }, { project_ref: project });
     const asking = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "waiting-input" ? view : undefined; }, "question");
@@ -579,7 +579,7 @@ async function assistantJourney(t: import("node:test").TestContext, script: Arra
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:")), gone = new Set<string>();
   const defaultFolder = (partition: string) => { const held = holdRoundFolder(() => [{ workspace_id: "own", name: "Own", access: "read_write", canonical_path: root }], partition, "own"); return { ...held, folder: { ...held.folder, default: true as const } }; };
-  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目",
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work), projectTitle: async () => "项目",
     ...(inDefault ? { defaultFolder, chosenFolder: (partition: string, id: string) => gone.has(id) ? undefined : holdRoundFolder(() => [{ workspace_id: id, name: "Venue", access: "read", canonical_path: root }], partition, id) } : {}) }, "web-user");
   const completed = (id: string) => until(async () => {
     const view = await service.read(id);

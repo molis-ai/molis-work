@@ -28,6 +28,8 @@ const ACTION_TEXT = {
   "form.create": ["form.cap.create.title", "form.cap.create.description"],
   "form.update": ["form.cap.update.title", "form.cap.update.description"],
   "form.publish": ["form.cap.publish.title", "form.cap.publish.description"],
+  "form.revert": ["form.cap.revert.title", "form.cap.revert.description"],
+  "form.discard": ["form.cap.discard.title", "form.cap.discard.description"],
   "form.delete": ["form.cap.delete.title", "form.cap.delete.description"],
   "form.questions.add": ["form.cap.questions-add.title", "form.cap.questions-add.description"],
   "form.questions.draft": ["form.cap.questions-draft.title", "form.cap.questions-draft.description"],

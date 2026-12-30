@@ -61,6 +61,7 @@
     "issues.error.title-invalid": "Enter a title for the issue.",
     "issues.error.undo-edited": "This issue was edited after saving and can’t be undone. Delete it from the details view instead.",
     "issues.error.undo-token-invalid": "Couldn’t undo creation. Check the list to confirm whether the issue is still there.",
+    "issues.error.restore-changed": "This issue has changed since, so this can’t be undone.",
     "issues.error.update-empty": "Specify at least one field to update.",
     "issues.error.scope-other-user": "This issue belongs to another user.",
     "issues.error.sync-image-encoding": "The issue screenshot encoding is invalid.",
@@ -183,6 +184,8 @@
     "issues.actions.update.title": "Update issue",
     "issues.actions.update.description": "Update only the submitted fields of this issue. If the same field is edited multiple times, the last saved value takes precedence.",
     "issues.actions.delete.title": "Delete issue",
-    "issues.actions.delete.description": "Permanently delete this issue and its screenshots, including any changes saved since you opened it."
+    "issues.actions.delete.description": "Delete this issue and its screenshots, including any changes saved since you opened it. Can be undone for 30 days.",
+    "issues.actions.restore.title": "Undo issue change or deletion",
+    "issues.actions.restore.description": "Undo one change or deletion and bring back what was there before. Later edits to the same content are never overwritten."
   }
 }

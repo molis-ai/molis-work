@@ -1,5 +1,6 @@
 import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { undoInput } from "./fixtures/declared-undo.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -179,6 +180,51 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
       assert.deepEqual(await restarted.withProject(ref, r => boardSnapshot(r.store, project.project_id)), final, "replaying a historical receipt must not trash a restored Goal again");
     } finally { await restarted.close(); }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("where a goal is kept, which one is active and a new goal are taken back by their undo, never over a later change", async t => {
+  const home = await mkdtemp(join(tmpdir(), "goals-restore-"));
+  const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Restore", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
+  const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  const permissions = ["goals:read", "goals:write"], project_id = project.project_id;
+  const agent = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:restore", project_id, audience: "agent", principal: { kind: "assistant" }, permissions }));
+  const person = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions }));
+  const board = () => host.withProject(ref, r => boardSnapshot(r.store, project_id));
+  const goal = async (goal_id: string) => (await board()).goals.find(item => item.goal_id === goal_id)!;
+  const create = (goal_id: string, more: object = {}) => agent.invoke(goalsActions.create, { goal_id, title: goal_id, idempotency_key: "create-" + goal_id, ...more });
+  await create("A"); await create("B");
+  const key = () => ({ idempotency_key: randomUUID() });
+
+  // Which goal is active: back to the one before, and to none.
+  const first = await agent.invoke(goalsActions.active, { goal_id: "A", ...key() }), second = await agent.invoke(goalsActions.active, { goal_id: "B", ...key() });
+  const firstBack = undoInput(goalsActions.active, goalsActions.restore, first);
+  await assert.rejects(person.invoke(goalsActions.restore, firstBack), { code: "goals.goal.changed_since", text_key: "goals.error.undo-changed" });
+  await person.invoke(goalsActions.restore, undoInput(goalsActions.active, goalsActions.restore, second));
+  assert.equal((await board()).board.active_goal_id, "A");
+  await person.invoke(goalsActions.restore, firstBack);
+  assert.equal((await board()).board.active_goal_id, null);
+
+  // Archive and trash give the goal its place and the active mark back; a second undo, or one after a later change, is refused.
+  await agent.invoke(goalsActions.active, { goal_id: "A", ...key() });
+  const archived = undoInput(goalsActions.archive, goalsActions.restore, await agent.invoke(goalsActions.archive, { goal_id: "A", archived: true, ...key() }));
+  await person.invoke(goalsActions.restore, archived);
+  assert.deepEqual([(await goal("A")).archived_at, (await board()).board.active_goal_id], [null, "A"]);
+  await assert.rejects(person.invoke(goalsActions.restore, archived), { code: "goals.goal.changed_since" });
+  const trashed = undoInput(goalsActions.trash, goalsActions.restore, await agent.invoke(goalsActions.trash, { goal_id: "A", trashed: true, ...key() }));
+  await person.invoke(goalsActions.restore, trashed);
+  assert.deepEqual([(await goal("A")).trashed_at, (await board()).board.active_goal_id], [null, "A"]);
+
+  // A new goal goes to the trash with the links it was made with, unless something was recorded on it since.
+  await person.invoke(goalsActions.discard, undoInput(goalsActions.create, goalsActions.discard, await create("C", { parent_goal_id: "B" })));
+  assert.ok((await goal("C")).trashed_at);
+  const kept = undoInput(goalsActions.create, goalsActions.discard, await create("D"));
+  await person.invoke(goalsActions.note, { goal_id: "D", body: "Started on this", ...key() });
+  await assert.rejects(person.invoke(goalsActions.discard, kept), { code: "goals.goal.changed_since" });
+  const parent = undoInput(goalsActions.create, goalsActions.discard, await create("E"));
+  await create("F", { parent_goal_id: "E" });
+  await assert.rejects(person.invoke(goalsActions.discard, parent), { code: "goals.goal.changed_since" });
 });
 
 test("Web lifecycle routes obey live policy and the user's confirmation", async () => {

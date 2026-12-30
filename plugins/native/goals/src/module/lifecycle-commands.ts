@@ -1,4 +1,4 @@
-import type { ArchiveGoalInput, TrashGoalInput } from "../action-schema.js";
+import type { ArchiveGoalInput, GoalRestore, TrashGoalInput } from "../action-schema.js";
 import { goalErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import type { GoalArchiveResult, GoalRecord, GoalTrashResult, GoalsActorWrite, GoalsLifecycleApi } from "../contract/goals.js";
@@ -49,7 +49,54 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
     }
     return { restoredRelationIds, pendingRelationIds };
   }
-  return {
+  const changedSince = () => goalErrors["goals.goal.changed_since"]("Goal changed since the change to take back", { key: "goals.error.undo-changed" });
+  /** The goal as a change of its place left it, and how that change is taken back. */
+  function placed(before: GoalRecord, active: boolean): { goal: GoalRecord; restore: GoalRestore } {
+    const goal = context.requireGoal(before.project_id, before.goal_id);
+    return { goal, restore: { kind: "place", goal_id: goal.goal_id, archived_at: goal.archived_at, trashed_at: goal.trashed_at,
+      archived: Boolean(before.archived_at), trashed: Boolean(before.trashed_at), active } };
+  }
+  function pointActive(projectId: string, aboutGoalId: string, activeGoalId: string | null, actorId: string): void {
+    const at = context.now().toISOString();
+    context.repository.setActiveGoal(activeGoalId, at);
+    context.repository.appendEvent({ eventId: randomUUID(), projectId, actorId, type: "board.active_goal_changed", objectType: "goal", objectId: activeGoalId ?? aboutGoalId,
+      reason: "", payload: activeGoalId ? {} : { cleared: true }, at });
+  }
+  /** An undo runs once by what it finds, so its key is only this point of the journal. */
+  const once = (projectId: string, write: Pick<GoalsActorWrite, "actor_id" | "actor_kind">): GoalsActorWrite =>
+    ({ ...write, idempotency_key: `undo::${context.repository.eventCursor(projectId)}` });
+  const self: GoalsLifecycleApi = {
+    restore(projectId, change, write) {
+      return context.repository.immediate(() => {
+        const goal = context.requireGoal(projectId, change.goal_id), active = () => context.repository.getBoard(projectId)!.active_goal_id;
+        if (change.kind === "active") {
+          if (active() !== goal.goal_id) throw changedSince();
+          const previous = change.previous_goal_id === null ? null : context.requireGoal(projectId, change.previous_goal_id);
+          if (previous && (previous.trashed_at || previous.archived_at || previous.fulfillment_state === "satisfied")) throw changedSince();
+          pointActive(projectId, goal.goal_id, change.previous_goal_id, write.actor_id);
+          return { goal_id: goal.goal_id };
+        }
+        if (goal.archived_at !== change.archived_at || goal.trashed_at !== change.trashed_at) throw changedSince();
+        if (Boolean(goal.trashed_at) !== change.trashed) self.setTrashed(projectId, { goal_id: goal.goal_id, trashed: change.trashed }, once(projectId, write));
+        if (Boolean(goal.archived_at) !== change.archived) self.setArchived(projectId, { goal_id: goal.goal_id, archived: change.archived }, once(projectId, write));
+        if (change.active && active() === null) pointActive(projectId, goal.goal_id, goal.goal_id, write.actor_id);
+        return { goal_id: goal.goal_id };
+      });
+    },
+    discard(projectId, input, write) {
+      return context.repository.immediate(() => {
+        const goal = context.requireGoal(projectId, input.goal_id), { db } = context.repository;
+        const ids = (sql: string, ...params: string[]) => (db.prepare(sql).all(...params) as { id: unknown }[]).map(row => rowText(row.id));
+        const same = (found: string[], made: readonly string[] = []) => found.length === made.length && found.every(id => made.includes(id));
+        const later = db.prepare("SELECT 1 FROM goal_work_events WHERE goal_id = ? AND NOT (kind = 'system' AND json_extract(payload_json, '$.operation') = 'intent_created') LIMIT 1").get(goal.goal_id);
+        if (goal.trashed_at || goal.archived_at || later || context.repository.getBoard(projectId)!.active_goal_id === goal.goal_id
+          || !same(ids("SELECT relation_id AS id FROM goal_relations WHERE state <> 'inactive' AND (from_goal_id = ? OR to_goal_id = ?)", goal.goal_id, goal.goal_id), input.relation_ids)
+          || !same(ids("SELECT binding_id AS id FROM input_bindings WHERE state <> 'inactive' AND goal_id = ?", goal.goal_id), input.binding_ids)
+          || context.deliverables?.(projectId, goal.goal_id).length) throw changedSince();
+        self.setTrashed(projectId, { goal_id: goal.goal_id, trashed: true }, once(projectId, write));
+        return { goal_id: goal.goal_id, discarded: true };
+      });
+    },
     setArchived(projectId: string, input: ArchiveGoalInput, write: GoalsActorWrite): GoalArchiveResult {
     const reasonText = input.reason?.trim() ?? "";
     const hash = requestHash({ project_id: projectId, ...input, reason: reasonText });
@@ -88,7 +135,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
         at: now,
       });
       const outcome = {
-        goal: context.requireGoal(projectId, input.goal_id),
+        ...placed(goal, activeGoalCleared),
         active_goal_cleared: activeGoalCleared,
         observed_event_cursor: cursor,
       };
@@ -189,7 +236,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
         });
         const outcome = {
           status: "trashed" as const,
-          goal: context.requireGoal(projectId, input.goal_id),
+          ...placed(goal, activeGoalCleared),
           active_goal_cleared: activeGoalCleared,
           deactivated_relation_ids: deactivatedRelationIds,
           restored_relation_ids: [],
@@ -235,7 +282,7 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
       });
       const outcome = {
         status: "restored" as const,
-        goal: context.requireGoal(projectId, input.goal_id),
+        ...placed(goal, false),
         active_goal_cleared: false,
         deactivated_relation_ids: [],
         restored_relation_ids: restoredRelationIds,
@@ -251,5 +298,6 @@ export function createGoalArchiveCommands(context: GoalsCommandContext, hooks: G
     return context.repository.listTrashedGoals(projectId);
   },
   };
+  return self;
 }
 export type GoalArchiveCommands = ReturnType<typeof createGoalArchiveCommands>;

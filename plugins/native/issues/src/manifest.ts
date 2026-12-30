@@ -20,6 +20,7 @@ const ACTION_TEXT = {
   "issues.create": ["issues.actions.create.title", "issues.actions.create.description"],
   "issues.update": ["issues.actions.update.title", "issues.actions.update.description"],
   "issues.delete": ["issues.actions.delete.title", "issues.actions.delete.description"],
+  "issues.restore": ["issues.actions.restore.title", "issues.actions.restore.description"],
 } as const;
 
 /** Everything Issues tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */

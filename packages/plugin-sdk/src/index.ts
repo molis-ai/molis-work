@@ -54,7 +54,6 @@ export { createSyncConflictIndex } from './sync-document.js';
 export type { PluginSyncDeclaration, PluginSyncCollection, PluginSyncIdentity, PluginSyncSnapshot, PluginSyncSnapshotAdapter, PluginSyncBinding, PluginSyncContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { codePackageFiles, parsePluginPackageManifest } from "./content-package.js";
 export { inspectActionDeclarations, isProjectReadQuery } from "./action-declarations.js";
-export { extractActionDelegation } from "./actions.js";
 export { inspectActionCrossReferences } from "./action-cross-references.js";
 /** Bounded line comparison. Its result and row types are in the contracts (modules/workspace-artifacts). */
 export { reviewTextChange, type ReviewTextChange } from "./text-diff.js";

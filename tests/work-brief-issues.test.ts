@@ -338,3 +338,24 @@ test("the first issue begins at the time the rule last came up, whatever its sta
   assert.equal(timeBefore({ rule: { unit: "month", every: 1, day: { on: "date", date: 1 }, count: 3 }, start: "2027-01-01", time: "09:00", time_zone: zone }, at("2027-01-01T01:00:00.000Z")), "2026-12-01T01:00:00.000Z");
   assert.equal(timeBefore({ rule: { unit: "week", every: 2, weekdays: [1] }, start: "2026-12-21", time: "08:30", time_zone: zone }, at(morning(21))), morning(7));
 });
+
+test("S-agent-undo each change to a time briefs are written at is taken back, and refused once it changed since", async t => {
+  const b = await briefIssueBench(t), restore = (undo: unknown) => b.call(issueActions.restore, { undo });
+  const rhythms = async () => (await b.view()).rhythms.map(({ length, focus, enabled, next_at }) => ({ length, focus, enabled, next_at }));
+  const made = await b.call<{ rhythm: { rhythm_id: string }; undo: unknown }>(issueActions.save, { repeat: weekdays(), length: "three", focus: "报名" }), { rhythm_id } = made.rhythm;
+  const first = await rhythms();
+  const changed = await b.call<{ undo: unknown }>(issueActions.save, { rhythm_id, length: "page", focus: "钱" });
+  const off = await b.call<{ undo: unknown }>(issueActions.setEnabled, { rhythm_id, enabled: false });
+  assert.equal((await b.call<{ undo?: unknown }>(issueActions.setEnabled, { rhythm_id, enabled: false })).undo, undefined, "nothing changed");
+  await assert.rejects(restore(changed.undo), code("work_brief.conflict"));
+  await restore(off.undo);
+  await restore(changed.undo);
+  assert.deepEqual(await rhythms(), first);
+  const gone = await b.call<{ undo: unknown }>(issueActions.remove, { rhythm_id });
+  assert.deepEqual(await rhythms(), []);
+  await restore(gone.undo);
+  assert.deepEqual(await rhythms(), first);
+  await assert.rejects(restore(gone.undo), code("work_brief.conflict"));
+  await restore(made.undo);
+  assert.deepEqual(await rhythms(), []);
+});

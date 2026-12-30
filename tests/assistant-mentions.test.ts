@@ -65,7 +65,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
   agentHost.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => agentHost,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")),
+    authority: async work => assistantRoundActions(local, work),
     // The person's own authority in the work's scope, as the web Host gives it.
     scopeActions: async work => {
       const ref = work.project_ref;

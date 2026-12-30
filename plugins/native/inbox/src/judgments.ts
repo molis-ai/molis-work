@@ -7,7 +7,7 @@ import type { PartitionPluginDatabaseDeclaration, PluginJudgmentsClient } from "
 import { askForRecord, ruleStillServes, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID, INBOX_COMPOSE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_USE_ID, INBOX_PLUGIN_ID, INBOX_VERIFY_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "./identity.js";
-import { inboxActions, type InboxActionPorts, type InboxJudgment } from "./actions.js";
+import { inboxActions, inboxErrors, type InboxActionPorts, type InboxJudgment } from "./actions.js";
 import { isActiveInboxStatus } from "./projection.js";
 
 /** Which judgment rule Inbox uses in each partition, one row for its one slot. */
@@ -56,6 +56,17 @@ export function saveInboxJudgmentSlot(sql: InboxSql, { rule, enabled }: Pick<Inb
     ON CONFLICT(slot_id) DO UPDATE SET rule_json = excluded.rule_json, enabled = excluded.enabled, revision = excluded.revision, updated_at = excluded.updated_at`,
   INBOX_NEXT_USE_ID, JSON.stringify({ capability_id: rule.capability_id, provider_id: rule.provider_id }), enabled ? 1 : 0, randomUUID(), new Date().toISOString());
   return true;
+}
+
+/** One change of the slot: what it was before (null: no rule had been chosen) and the revision the change made. */
+export interface InboxSlotChange { readonly revision: string; readonly before: InboxJudgmentSlot | null }
+
+/** Puts back what a change replaced, its revision with it, so the suggestions made for that rule hold again. Refused if the slot changed since. */
+export function restoreInboxJudgmentSlot(sql: InboxSql, { revision, before }: InboxSlotChange): void {
+  if (readInboxJudgmentSlot(sql)?.revision !== revision) throw inboxErrors.conflict("Inbox judgment rule changed after the change being undone", { key: "inbox.error.undo-changed" });
+  if (!before) sql.run("DELETE FROM inbox_judgment_slots WHERE slot_id = ?", INBOX_NEXT_USE_ID);
+  else sql.run("UPDATE inbox_judgment_slots SET rule_json = ?, enabled = ?, revision = ?, updated_at = ? WHERE slot_id = ?",
+    JSON.stringify({ capability_id: before.rule.capability_id, provider_id: before.rule.provider_id }), before.enabled ? 1 : 0, before.revision, new Date().toISOString(), INBOX_NEXT_USE_ID);
 }
 
 const INBOX_NEXT_MODEL_TITLE = "Inbox next steps";
@@ -128,8 +139,9 @@ export function judgmentContent(entry: InboxJudgmentEntry, item: InboxFeedConten
 export interface InboxJudgmentOptions {
   readonly projectId: string;
   readonly judgments: PluginJudgmentsClient;
-  /** Inbox's own row for its slot (`inbox_judgment_slots`); saving waits for the caller's last check before it writes. */
-  readonly slot: { get(): InboxJudgmentSlot | null; save(caller: ActionExecutionContext, slot: Pick<InboxJudgmentSlot, "rule" | "enabled">): Promise<void> };
+  /** Inbox's own row for its slot (`inbox_judgment_slots`); a write waits for the caller's last check. Saving answers null when nothing changed. */
+  readonly slot: { get(): InboxJudgmentSlot | null; save(caller: ActionExecutionContext, slot: Pick<InboxJudgmentSlot, "rule" | "enabled">): Promise<InboxSlotChange | null>;
+    restore(caller: ActionExecutionContext, change: InboxSlotChange): Promise<void> };
   /** Reads the entry from Attention by Inbox's key for it; throws `inbox.entry_not_found`. */
   entry(entryKey: string): InboxJudgmentEntry;
   /** All waiting entries at once, for reading several. */
@@ -140,7 +152,7 @@ export interface InboxJudgmentOptions {
   recordEvent(caller: ActionCallContext, judgment: JudgmentRecord): Promise<void>;
 }
 
-type InboxJudgmentPorts = Required<Pick<InboxActionPorts, "readJudgment" | "writeJudgment" | "judgmentSlots" | "changeJudgmentSlot" | "evaluateJudgment" | "judgmentAvailability" | "recommendations">>;
+type InboxJudgmentPorts = Required<Pick<InboxActionPorts, "readJudgment" | "writeJudgment" | "restoreJudgment" | "judgmentSlots" | "changeJudgmentSlot" | "evaluateJudgment" | "judgmentAvailability" | "recommendations">>;
 
 /** What a judgment read: the content alone. A new revision or status of the entry does not make a judgment of the same content an old one. */
 const subjectRevision = (content: string) => sha256Json(content);
@@ -187,7 +199,8 @@ export function createInboxJudgments(options: InboxJudgmentOptions): InboxJudgme
     const rule = asked ?? options.slot.get()?.rule;
     if (!rule) throw ruleRequired();
     if (enabled) await judgments.check(INBOX_NEXT_USE_ID, rule);
-    await options.slot.save(caller, { rule, enabled });
+    const change = await options.slot.save(caller, { rule, enabled });
+    return change ? { change } : {};
   };
   /**
    * One entry from start to end: its text, the rule's answer, the record of it. An entry changed while the model answered does not throw
@@ -212,17 +225,19 @@ export function createInboxJudgments(options: InboxJudgmentOptions): InboxJudgme
     judgmentSlots: listSlots,
     changeJudgmentSlot: async (change, caller) => {
       if (change.slot_id !== INBOX_NEXT_USE_ID) throw new ActionError("actions.binding_missing", "Not a place Inbox uses a judgment", { text_key: "common.error.invalid" });
-      await changeSlot(caller, change);
-      return listSlots(caller);
+      const changed = await changeSlot(caller, change);
+      return { ...listSlots(caller), ...changed };
     },
     writeJudgment: async (key, caller) => {
-      if (!key) { if (options.slot.get()) await changeSlot(caller, { enabled: false }); }
-      else {
-        const rule: ActionReference | undefined = (await judgments.rules(INBOX_NEXT_USE_ID)).find(item => item.function_key === key)?.reference;
-        if (!rule) throw ruleRequired();
-        await changeSlot(caller, { rule: rule as ExactActionReference, enabled: true });
-      }
-      return { function_key: key };
+      if (!key) return { function_key: key, ...(options.slot.get() ? await changeSlot(caller, { enabled: false }) : {}) };
+      const rule: ActionReference | undefined = (await judgments.rules(INBOX_NEXT_USE_ID)).find(item => item.function_key === key)?.reference;
+      if (!rule) throw ruleRequired();
+      return { function_key: key, ...await changeSlot(caller, { rule: rule as ExactActionReference, enabled: true }) };
+    },
+    restoreJudgment: async (change, caller) => {
+      if (change.before?.enabled) await judgments.check(INBOX_NEXT_USE_ID, change.before.rule);
+      await options.slot.restore(caller, change);
+      return listSlots(caller);
     },
     judgmentAvailability: () => {
       const slot = options.slot.get();

@@ -43,6 +43,41 @@ const CHART: PptChart = { title: "各场人数", points: [{ label: "黄昏", val
 /** The same chart where it no longer knows its table. */
 const DETACHED: PptChart = { ...CHART, source: { group: CHART.source.group, value: CHART.source.value } };
 
+test("a write of a deck, its creation and its deletion are taken back with their pictures, and refused after a later edit", t => {
+  const { store, pictures } = openStore(t), { id } = store.create({ title: "放映介绍" });
+  const deck = store.update(id, { slides: [{ title: "一" }, { title: "二" }] }), [one, two] = deck.slides.map(slide => slide.id) as [string, string];
+  store.addPicture(id, one, PNG, "月色");
+  const seen = () => ({ deck: store.fixed(id), slides: store.get(id).slides.map(slide => [slide.id, slide.image?.id]) });
+  const undone = (write: () => { version: number }) => {
+    const before = seen(), { version } = write();
+    assert.notDeepEqual(seen(), before);
+    store.restore(id, version);
+    assert.deepEqual(seen(), before);
+  };
+  undone(() => store.addPicture(id, one, GIF, "新图"));
+  undone(() => store.setCharts(id, new Map([[two, { chart: CHART }]])));
+  undone(() => store.update(id, { color_text: "#000000", slides: [{ id: two, title: "只剩这页" }] }));
+  assert.equal(pictures().length, 1);
+
+  const first = store.update(id, { title: "改一次" });
+  store.update(id, { title: "又改" });
+  assert.throws(() => store.restore(id, first.version), { code: "ppt.conflict" });
+  assert.equal(store.get(id).title, "又改", "the later edit stays");
+
+  const before = seen(), deleted = store.delete(id);
+  assert.deepEqual([store.list(), pictures()], [[], []]);
+  store.restore(id, deleted);
+  assert.deepEqual(seen(), before);
+  assert.throws(() => store.restore(id, deleted), { code: "ppt.conflict" });
+
+  const blank = store.create({});
+  assert.equal(store.restore(blank.id, blank.version), undefined);
+  const received = store.receive("delivery", "收到", [{ title: "一" }]);
+  assert.throws(() => store.restore(id), { code: "ppt.conflict" }, "without a version only a creation is taken back");
+  assert.equal(store.restore(received.id), undefined);
+  assert.throws(() => store.get(blank.id), { code: "ppt.not_found" });
+});
+
 test("a picture is kept with its deck once, stays through edits that do not name it, and goes when no slide shows it", t => {
   const { store, pictures } = openStore(t);
   const deck = store.create({ title: "放映介绍" }), slide = deck.slides[0]!.id;

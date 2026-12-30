@@ -61,6 +61,7 @@
     "issues.error.title-invalid": "Issue のタイトルを入力してください。",
     "issues.error.undo-edited": "記録後に編集されたため、取り消せません。削除するには Issue の詳細画面を開いてください。",
     "issues.error.undo-token-invalid": "取り消せませんでした。一覧で Issue が残っているか確認してください。",
+    "issues.error.restore-changed": "この Issue はその後変更されたため、取り消せません。",
     "issues.error.update-empty": "変更する項目を指定してください。",
     "issues.error.scope-other-user": "この Issue は別のユーザーのものです。",
     "issues.error.sync-image-encoding": "Issue のスクリーンショットのエンコードが無効です。",
@@ -175,6 +176,8 @@
     "issues.actions.update.title": "Issue を編集",
     "issues.actions.update.description": "送信した項目のみを更新します。同じ項目を複数回編集した場合は、最後に保存した内容が優先されます。",
     "issues.actions.delete.title": "Issue を削除",
-    "issues.actions.delete.description": "開いた後に保存された変更も含め、この Issue とスクリーンショットを完全に削除します。"
+    "issues.actions.delete.description": "開いた後に保存された変更も含め、この Issue とスクリーンショットを削除します。30 日以内は取り消せます。",
+    "issues.actions.restore.title": "Issue の変更・削除を取り消す",
+    "issues.actions.restore.description": "変更または削除を取り消し、以前の内容に戻します。同じ項目がその後変更されている場合は上書きしません。"
   }
 }

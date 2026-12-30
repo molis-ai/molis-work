@@ -129,16 +129,27 @@ test("S12 Images publishes the changed job subjects only after recovery commits"
   assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline", "home"], subjects: [{ kind: "image_job", id: "blocked" }] }]);
 });
 
-test("S12 Images reports a committed deletion even if removing its image file fails afterwards", async t => {
+test("Images brings back a deleted job until its time is over or its place is taken", async t => {
   const { database, notices, service, add } = localGenerations(t);
   add("gone");
   const images = [{ id: "picture", filename: "picture.png", mime_type: "image/png", byte_length: 10 }];
   database.raw.prepare("UPDATE jobs SET status = 'succeeded', images_json = ?, finished_at = created_at WHERE id = ?").run(JSON.stringify(images), "gone");
-  const control = { beforeEffect: async () => {} };
-  await assert.rejects(service.deleteJob("p", "gone", control), { message: "image file cleanup failed" });
+  const control = { beforeEffect: async () => {} }, before = service.getJob("p", "gone");
+  // The file writer of this fixture refuses every write: a deletion leaves the files where they are.
+  const first = await service.deleteJob("p", "gone", control);
   assert.deepEqual(service.historyPage("p", {}), { items: [], next_cursor: null });
   await assert.rejects(service.deleteJob("p", "gone", control), { code: "images.not_found" });
+  assert.deepEqual(await service.restoreJob("p", "gone", first.deleted_at, control), before);
+  assert.deepEqual(service.getJob("p", "gone"), before);
   assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline", "home"], subjects: [{ kind: "image_job", id: "gone" }] }]);
+  await assert.rejects(service.restoreJob("p", "gone", first.deleted_at, control), { code: "images.request_conflict" });
+
+  const second = await service.deleteJob("p", "gone", control);
+  add("gone");
+  await assert.rejects(service.restoreJob("p", "gone", second.deleted_at, control), { code: "images.request_conflict" });
+  database.raw.exec("DELETE FROM jobs; UPDATE deleted_jobs SET deleted_at = 1");
+  await service.recover(control);
+  assert.deepEqual(database.all("SELECT id FROM deleted_jobs"), []);
 });
 
 test("Saved images and prompts never schedule a generation, and only a committed copy enters history", async t => {
@@ -230,7 +241,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
     const authority = aiReadingAuthority(cards, agent, edit, input)!;
     assert.throws(() => authority.assertCurrent(), { code: "knowledge.excluded" });
   }
-  const edited = await harness.actions.invoke(agent, { capability_id: edit.capability_id }, input);
+  const edited = await harness.actions.invoke(agent, { capability_id: edit.capability_id }, input) as { update?: { previous: { prompt: string; revision: string } } };
   const { subject, revision } = await call.invoke(imagesActions.subject, { subject_id: draft.id });
   assert.deepEqual(actionInputSubject(edit.action, input), subject);
   assert.deepEqual(actionResultSubject(edit.action, input, edited), { subject, revision });
@@ -243,6 +254,10 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.deepEqual(records.round([edit, input, same]), []);
   assert.equal(actionResultSubject(edit.action, input, same), null);
   assert.deepEqual(changedObjects(edit, input, same), []);
+  const { previous } = edited.update!;
+  assert.equal((await call.invoke(imagesActions.restore, { id: draft.id, previous })).job.prompt, "雪山");
+  await assert.rejects(call.invoke(imagesActions.restore, { id: draft.id, previous }), { code: "images.request_conflict" });
+  await call.invoke(edit, input);
   assert.equal((await copy(recipe)).open.id, draft.id);
   assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "雪山日出");
   // Reusing a settled request_id for a different version (across picture/recipe kinds) must reject with 409 conflict.

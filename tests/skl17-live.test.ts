@@ -154,7 +154,7 @@ async function setup(t: TestContext, position: 2 | 30, endpoint: string) {
 
   // Exercise refusals by exact reference independently of whether the model tries to use a hidden Skill.
   const work = store.create({ actor_id: person.actor_id, scope: h.reference.project_id, project_ref: h.reference, title: "设置检查", origin: null });
-  const client = await assistantRoundActions(h.host, work, () => new Set()).actions!("prologue");
+  const client = await assistantRoundActions(h.host, work).actions!("prologue");
   client.budgetSkills!(skillAutoChars(200_000));
   const answer = await client.invoke({ capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID },
     { refs: [controls.manual, controls.disabled] }) as SkillBodyReadAnswer;

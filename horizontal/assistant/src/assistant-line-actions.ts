@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { refusedAsUnreadable } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { ASSISTANT_WORK_KIND, callingWork, workPartition, decideInput, type ReviewDecision, addFollowUpInput, roleInput, relatedInput, type RelatedInput, startThreadInput, threadId as id, threadTarget as target } from "./assistant-service-shared.js";
@@ -19,7 +20,7 @@ import { promptReadResult } from "@molis-ai/molis-work-service-agent-host";
 import { createActionDefinition, type ActionShape, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { checkedRoleSelection } from "./assistant-attachments.js";
 import type { AssistantService } from "./assistant-service.js";
-import { assistantPermissionCaller } from "./assistant-work-permissions.js";
+import { assistantPermissionCaller } from "./assistant-work-lifetimes.js";
 import type { AssistantThreads } from "./assistant-threads.js";
 
 /**
@@ -47,6 +48,16 @@ const own = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =
 
 const stopInput = { type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["work_id"] } as const;
 
+const SERVED = { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"] } as const;
+/** What a task is done for, as it is kept on it. */
+const placement = { type: "object", properties: { serves: { type: "array", items: SERVED }, line_event: { type: "boolean" } }, required: ["serves", "line_event"] } as const;
+const servesUndo = { type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 }, before: placement, after: placement }, required: ["work_id", "before", "after"] } as const;
+type ServesChanged = TaskServesResult & { undo?: InferActionInput<typeof servesUndo> };
+/** Changing it says how that is put back, beside what every task's owner answers. */
+const placing = <I>({ action, ...definition }: ActionDefinition<I, TaskServesResult>): ActionDefinition<I, ServesChanged> => ({ ...definition, provider_id: PROVIDER, action: { ...action,
+  output_schema: { type: "object", properties: { serves: { type: "array", items: SERVED }, undo: servesUndo }, required: ["serves"] },
+  undo: { capability_id: "assistant.serves.restore", input: { work_id: "undo.work_id", before: "undo.before", after: "undo.after" } } } });
+
 export const ASSISTANT_LINE_ACTIONS = {
   events: own(defineWorkEventsAction("assistant.events", [ASSISTANT_WORK_KIND], "Assistant events", [], ["work-finished"])),
   tasks: own(defineBackgroundTasksAction("assistant.background.tasks", [ASSISTANT_WORK_KIND], "Assistant background tasks", [])),
@@ -60,9 +71,12 @@ export const ASSISTANT_LINE_ACTIONS = {
     input_schema: decideInput,
     output_schema: { type: "object", properties: { decided: { enum: ["approve", "reject"] } }, required: ["decided"] } } }),
   servesList: own(defineTaskServesAction("list", "assistant.serves.list", [ASSISTANT_WORK_KIND], "What an Assistant task is done for", [])),
-  servesBind: own(defineTaskServesAction("bind", "assistant.serves.bind", [ASSISTANT_WORK_KIND], "Attach an Assistant task to a work item", [])),
-  servesRelease: own(defineTaskServesAction("release", "assistant.serves.release", [ASSISTANT_WORK_KIND], "Detach an Assistant task from a work item", [])),
-  servesCreate: own(defineTaskServesAction("create", "assistant.serves.create", [ASSISTANT_WORK_KIND], "Register an Assistant task as a work item", [])),
+  servesBind: placing(defineTaskServesAction("bind", "assistant.serves.bind", [ASSISTANT_WORK_KIND], "Attach an Assistant task to a work item", [])),
+  servesRelease: placing(defineTaskServesAction("release", "assistant.serves.release", [ASSISTANT_WORK_KIND], "Detach an Assistant task from a work item", [])),
+  servesRestore: own<InferActionInput<typeof servesUndo>, TaskServesResult>({ capability_id: "assistant.serves.restore", operation: "command", action: { title: "Put an Assistant task back where it was",
+    description: "Take back one change of what an Assistant task is done for, with the undo it returned. Refused once the task was attached elsewhere.", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent"], permissions: [],
+    subject_kinds: [ASSISTANT_WORK_KIND], input_schema: servesUndo, output_schema: { type: "object", properties: { serves: { type: "array", items: SERVED } }, required: ["serves"] } } }),
+  servesCreate: placing(defineTaskServesAction("create", "assistant.serves.create", [ASSISTANT_WORK_KIND], "Register an Assistant task as a work item", [])),
 } as const;
 
 /**
@@ -243,8 +257,13 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
     return work;
   };
   const answer = (work: StoredWork): TaskServesResult => ({ serves: servesOf(work) });
+  const placed = (work: StoredWork) => ({ serves: (work.serves ?? []).map(({ kind, id }) => ({ kind, id })), line_event: work.line_event === true });
+  const place = (work: StoredWork, to: Parameters<AssistantLineSource["place"]>[1]): ServesChanged => {
+    const before = placed(work), moved = source().place(work.work_id, to), after = placed(moved);
+    return { ...answer(moved), ...(isDeepStrictEqual(before, after) ? {} : { undo: { work_id: work.work_id, before, after } }) };
+  };
   const A = ASSISTANT_LINE_ACTIONS;
-  const definitions: ActionDefinition[] = [A.events, A.tasks, ASSISTANT_TASK_TABLE_ACTION, A.stop, A.decide, A.servesList, A.servesBind, A.servesRelease, A.servesCreate];
+  const definitions: ActionDefinition[] = [A.events, A.tasks, ASSISTANT_TASK_TABLE_ACTION, A.stop, A.decide, A.servesList, A.servesBind, A.servesRelease, A.servesCreate, A.servesRestore];
   return { definitions, handlers: [
     bindActionHandler(A.events, async (window, caller): Promise<WorkEventCollection> => {
       assertWorkEventWindow(window);
@@ -281,19 +300,25 @@ export function assistantLineRegistration(source: () => AssistantLineSource): { 
       const work = await task(caller, input.task);
       if (input.event.kind === ASSISTANT_WORK_KIND && input.event.id === work.work_id) throw assistantErrors.invalid("Work cannot link to itself", { key: "workbench.assistant.error.link-self" });
       await caller.beforeEffect(); caller.signal?.throwIfAborted();
-      return answer(source().place(work.work_id, { serves: [{ kind: input.event.kind, id: input.event.id }], line_event: false }));
+      return place(work, { serves: [{ kind: input.event.kind, id: input.event.id }], line_event: false });
     }),
     bindActionHandler(A.servesRelease, async (input, caller) => {
       const work = movable(await task(caller, input.task));
       // Only a task the Assistant sent out can belong to no event: a work the person started, off its event, is an event itself.
       if (!work.delegated_by) throw assistantErrors.invalid("Independent work must become an event", { key: "workbench.assistant.error.new-event" });
       await caller.beforeEffect(); caller.signal?.throwIfAborted();
-      return answer(source().place(work.work_id, { serves: [], line_event: false }));
+      return place(work, { serves: [], line_event: false });
     }),
     bindActionHandler(A.servesCreate, async (input, caller) => {
       const work = movable(await task(caller, input.task));
       await caller.beforeEffect(); caller.signal?.throwIfAborted();
-      return answer(source().place(work.work_id, { serves: [], line_event: Boolean(work.delegated_by) }));
+      return place(work, { serves: [], line_event: Boolean(work.delegated_by) });
+    }),
+    bindActionHandler(A.servesRestore, async ({ work_id, before, after }, caller) => {
+      await caller.beforeEffect(); caller.signal?.throwIfAborted();
+      const work = await task(caller, { kind: ASSISTANT_WORK_KIND, id: work_id });
+      if (!isDeepStrictEqual(placed(work), after)) throw assistantErrors.conflict("The task was attached elsewhere since", { key: "common.error.conflict" });
+      return answer(source().place(work_id, before));
     }),
   ] };
 }
@@ -414,12 +439,12 @@ export const ASSISTANT_RULES_PROVIDER = "system.assistant.rules";
 const define = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, description: string, input: S, output: ActionSchema) => ({ ...createActionDefinition<InferActionInput<S>>(capability, operation, { title, description, scope: "home", space: "personal", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output }), provider_id: ASSISTANT_RULES_PROVIDER });
 
-const followUpsOutput: ActionSchema = { type: "object", properties: { asks_then: { type: "array", title: "Plugins the person may still be asked about when the turn needs one: not let for good yet, or with several folders to choose from", items: { type: "string" } }, followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
+const followUpsOutput: ActionSchema = { type: "object", properties: { undo: { type: "object", properties: { followup_id: { type: "string" }, next_at: { type: "string" } }, required: ["followup_id"] }, asks_then: { type: "array", title: "Plugins the person may still be asked about when the turn needs one: not let for good yet, or with several folders to choose from", items: { type: "string" } }, followups: { type: "array", title: "Scheduled turns for this work", items: { type: "object" } } }, required: ["followups"] };
 
 /** `title_key`: what the person is asked to approve, in their language. */
-const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, title_key: string, description: string, input: S) => {
+const defineFollowUp = <const S extends ActionSchema>(capability: string, operation: ActionShape, title: string, title_key: string, description: string, input: S, undo?: ActionDefinition["action"]["undo"]) => {
   const made = define(capability, operation, title, description, input, followUpsOutput);
-  return { ...made, action: { ...made.action, title_text: { key: title_key } } };
+  return { ...made, action: { ...made.action, title_text: { key: title_key }, ...(undo ? { undo } : {}) } };
 };
 
 /** Timed rounds of a work: “每天六点汇总今天的工作”. They run only while Molis Work runs here; missed times are not replayed. */
@@ -427,8 +452,11 @@ export const ASSISTANT_FOLLOW_UP_ACTIONS = {
   list: defineFollowUp("assistant.followups.list", "query", "List scheduled turns", "workbench.capability-library.system-assistant-rules--assistant-followups-list.title", "List scheduled turns for this work, their instructions, next run and previous outcome (started, missed, skipped or failed).", { type: "object", properties: {} }),
   add: defineFollowUp("assistant.followups.add", "local_write", "Schedule a follow-up in this conversation", "workbench.capability-library.system-assistant-rules--assistant-followups-add.title",
     `Remind the person or resume work in this conversation. At the person's request, send text as the next turn here. A to-do reminder sends a notification and a scheduled task opens a separate conversation. For a delay, use after_seconds from when the reminder is saved. For a clock time, use at with its time zone offset and optionally repeat by day, week, month, quarter or year at that local time. Molis Work must be running here for an on-time turn. It can start up to ${RUN_MISSED_GRACE_MS / 60_000} minutes late. Beyond that the turn is reported as missed and never replayed automatically. Use the person’s wording for label.`,
-    addFollowUpInput),
-  remove: defineFollowUp("assistant.followups.remove", "local_write", "Cancel scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-remove.title", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list.",
+    addFollowUpInput, { capability_id: "assistant.followups.remove", input: { followup_id: "undo.followup_id", next_at: "undo.next_at" } }),
+  remove: defineFollowUp("assistant.followups.remove", "local_write", "Cancel scheduled turn", "workbench.capability-library.system-assistant-rules--assistant-followups-remove.title", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list. Give next_at to cancel it only while that is still its next run.",
+    { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "Follow-up ID" }, next_at: { type: "string", title: "Next run" } } },
+    { capability_id: "assistant.followups.restore", input: { followup_id: "undo.followup_id" } }),
+  restore: defineFollowUp("assistant.followups.restore", "local_write", "Put a canceled turn back", "workbench.capability-library.system-assistant-rules--assistant-followups-restore.title", "Put back a scheduled turn that assistant.followups.remove canceled. Refused once its only time has passed.",
     { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "Follow-up ID" } } }),
 } as const;
 
@@ -451,10 +479,10 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
       if (!work) throw assistantErrors.invalid("Scheduled follow-up requires a work", { key: "workbench.assistant.error.schedule-work" });
       const { text, label, at, after_seconds, repeat, hands_to = [] } = value;
       const ask = hands_to.length ? await service().delegations.letAhead(work, { title: label, brief: text }, hands_to, context.signal) : undefined;
-      await service().followUps.save({ work_id: work, text, label, at, after_seconds, repeat }, assistantPermissionCaller(context));
+      const { followup_id, next_at } = await service().followUps.save({ work_id: work, text, label, at, after_seconds, repeat }, assistantPermissionCaller(context));
       // It is set whatever they say, also when they never do: what they do not let for good is asked for when it comes due.
       const asks_then = await ask?.() ?? [];
-      return { followups: service().followUps.shown(work), ...(asks_then.length ? { asks_then } : {}) };
+      return { followups: service().followUps.shown(work), undo: { followup_id, next_at }, ...(asks_then.length ? { asks_then } : {}) };
     }),
     bindActionHandler(ASSISTANT_METHOD_ACTIONS.read, async (input, context) => {
       const work = callingWork(context);
@@ -469,8 +497,15 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.remove, async (input, context) => {
       const id = input.followup_id, work = callingWork(context);
       if (work && !service().followUps.list(work).some(item => item.followup_id === id)) throw assistantErrors.not_found("Follow-up missing from work", { key: "workbench.assistant.error.schedule-gone" });
-      await service().followUps.remove(id);
-      return { followups: service().followUps.shown(work ?? undefined) };
+      const removed = await service().followUps.remove(id, input.next_at);
+      return { followups: service().followUps.shown(work ?? undefined), ...(removed ? { undo: { followup_id: id } } : {}) };
+    }),
+    bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.restore, async ({ followup_id }, context) => {
+      const { followUps } = service(), work = callingWork(context);
+      if (work && followUps.removed(followup_id)?.work_id !== work) throw assistantErrors.not_found("Follow-up missing from work", { key: "workbench.assistant.error.schedule-gone" });
+      await context.beforeEffect(); assertCallerCurrent(context);
+      followUps.restore(followup_id);
+      return { followups: followUps.shown(work ?? undefined) };
     }),
   ];
   return registry.registerProvider({ provider: { provider_id: ASSISTANT_RULES_PROVIDER, title: "Assistant", title_text: { owner: "workbench", key: "workbench.provider.assistant" }, kind: "system" },

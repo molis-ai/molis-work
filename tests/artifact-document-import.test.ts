@@ -32,6 +32,8 @@ import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const controlToken = "artifact-import-test-control-token-0123456789";
+/** What the same import answers again: it made no version, so there is none to take back. */
+const reusing = <T extends { reused: boolean; made_version_uuid?: string }>({ made_version_uuid: _made, ...result }: T) => ({ ...result, reused: true });
 const markdown = "# 导入验收\n\n保留中文正文和 **Markdown**。\n\n<script>importAttack()</script>\n";
 
 /** `pages`: the project is a catalog project that enables Pages (batch 107: a database with no project list runs no per-partition plugin). */
@@ -136,7 +138,7 @@ test("document file HTTP import registers, previews, exports, reuses and survive
   await replay.text();
   const duplicate = await post(file);
   assert.equal(duplicate.status, 200);
-  assert.deepEqual(await duplicate.json(), { ...imported, reused: true });
+  assert.deepEqual(await duplicate.json(), reusing(imported));
   assert.equal(library.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, 1);
 
   await restart();
@@ -146,7 +148,7 @@ test("document file HTTP import registers, previews, exports, reuses and survive
   assert.match(await (await get(imported.url)).text(), /保留中文正文和 \*\*Markdown\*\*/);
   const importedAgain = await post(file);
   assert.equal(importedAgain.status, 200);
-  assert.deepEqual(await importedAgain.json(), { ...imported, reused: true });
+  assert.deepEqual(await importedAgain.json(), reusing(imported));
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
   for (const field of ["goals", "evidence", "runs", "reviews"] as const) assert.deepEqual((after as unknown as Record<string, unknown>)[field], (before as unknown as Record<string, unknown>)[field]);
 });
@@ -229,7 +231,7 @@ test("QEA-80: schema 1 imports stay exact through restart, download and continue
   assert.equal(saved.schema_version, 1);
   const repeated = await post(input);
   assert.equal(repeated.status, 200);
-  assert.deepEqual(await repeated.json(), { ...current, reused: true });
+  assert.deepEqual(await repeated.json(), reusing(current));
 
   const path = artifactVersionPath(saved);
   const page = await (await get(path)).text();
@@ -362,10 +364,10 @@ test("external document snapshots preserve exact old versions and isolate the sa
   assert.ok(first.url.startsWith("/projects/current/artifacts/"));
   assert.deepEqual(observed, [input]);
   assert.equal((original.metadata as Record<string, unknown>).source_url, document.source_url);
-  assert.deepEqual(await importArtifactDocument(input, ports), { ...first, reused: true });
+  assert.deepEqual(await importArtifactDocument(input, ports), reusing(first));
   document = { ...document, source_url: "https://www.notion.so/renamed-page-a1b2c3-source?share=copy" };
   const alias = await importArtifactDocument({ ...input, url: document.source_url }, ports);
-  assert.deepEqual(alias, { ...first, reused: true }, "a different URL for the same source and content must reuse the saved snapshot");
+  assert.deepEqual(alias, reusing(first), "a different URL for the same source and content must reuse the saved snapshot");
   assert.equal(library.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, 1);
   assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, first), original, "alias imports must preserve the original version and provenance");
   const originalPath = `/artifacts/versions/${first.version_uuid}`;
@@ -440,8 +442,8 @@ test("a declared document source named file keeps its snapshot separate from an 
   const uploaded = await importArtifactDocument(local, ports);
   const remote = await importArtifactDocument({ source, url }, ports);
   assert.notEqual(remote.artifact_id, uploaded.artifact_id);
-  assert.deepEqual(await importArtifactDocument(local, ports), { ...uploaded, reused: true });
-  assert.deepEqual(await importArtifactDocument({ source, url }, ports), { ...remote, reused: true });
+  assert.deepEqual(await importArtifactDocument(local, ports), reusing(uploaded));
+  assert.deepEqual(await importArtifactDocument({ source, url }, ports), reusing(remote));
 });
 
 test("different local files with the same filename never overwrite the earlier snapshot", async t => {
@@ -542,7 +544,7 @@ test("catalog project HTTP imports keep independent snapshots and all read paths
     const response = await post(own.prefix);
     assert.equal(response.status, 200);
     const { prefix: _prefix, ...result } = own;
-    assert.deepEqual(await response.json(), { ...result, reused: true });
+    assert.deepEqual(await response.json(), reusing(result));
   }
 });
 

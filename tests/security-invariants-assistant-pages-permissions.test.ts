@@ -6,7 +6,6 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -14,19 +13,14 @@ import { assistantBackgroundTasks, assistantServiceFor, ensureSystemAgentService
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentDelegationActions, type AgentDelegationActionChoice } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
-import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { watchSettlements } from "./fixtures/settlements.js";
-import { largeDelegation } from "./fixtures/large-delegation.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import m_assistant_related_assert from "node:assert/strict";
 import m_assistant_related_test from "node:test";
@@ -36,6 +30,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { cogniaManifest } from "@molis-ai/molis-work-plugin-cognia";
+import { assistantLifetime } from "./fixtures/work-lifetimes.js";
 
 installHostUiText();
 
@@ -105,281 +100,9 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
     reopen: async () => { await local?.close(); return open(); } };
 }
 
-const objectChoice = (id: string): AgentDelegationActionChoice =>
-  ({ kind: "objects", action: update, operations: [{ key: "edit", targets: [{ key: "document", ids: [id] }] }] });
-
 function createWork(f: Awaited<ReturnType<typeof fixture>>, title: string) {
   return f.store.create({ actor_id: person, title, scope: f.projectId, origin: null, project_ref: f.reference });
 }
-
-async function grantWork(f: Pick<Awaited<ReturnType<typeof fixture>>, "person">, workId: string, ids: readonly string[]) {
-  const choice = { work_id: workId, lifetime: "work" as const, choices: ids.map(objectChoice) };
-  const preview = await f.person.invoke(agentDelegationActions.prepare, choice);
-  return f.person.invoke(agentDelegationActions.grant, { ...choice, expected_version: preview.storage_version, candidate_digest: preview.candidate_digest, mode: "automatic", expires_at: null });
-}
-
-test("APR-11: a never-run draft ends its stored grant across restart and ordinary restore", { timeout: 45_000 }, async t => runWithLocale("en", async () => {
-  const f = await fixture(t);
-  const { document } = await f.person.invoke(pagesActions.create, { title: "Unsent draft scope", markdown: "Original" });
-  const work = createWork(f, "Unsent draft");
-  const choice = { work_id: work.work_id, lifetime: "work" as const, choices: [objectChoice(document.id)] };
-  const preview = await f.person.invoke(agentDelegationActions.prepare, choice);
-  const grant = { ...choice, expected_version: preview.storage_version, candidate_digest: preview.candidate_digest, mode: "automatic" as const, expires_at: null };
-  await f.person.invoke(agentDelegationActions.grant, grant);
-
-  const next = await f.reopen();
-  assert.equal(next.agents.agentHost.workDelegations("prologue"), undefined);
-  assert.equal((await next.service.archive(work.work_id, true)).archived, true);
-  assert.equal((await next.service.archive(work.work_id, false)).archived, false);
-  assert.equal(next.store.get(person, work.work_id).session_id, null);
-  const restored = await next.person.invoke(agentDelegationActions.prepare, choice);
-  assert.equal(restored.lifecycle, "ended");
-  assert.ok(restored.selection?.revoked_at);
-  await assert.rejects(next.person.invoke(agentDelegationActions.grant, grant), { code: "actions.conflict" });
-  await assert.rejects(next.service.send({ work_id: work.work_id, text: "Continue on the old grant", request_id: "archived-draft-old-send" },
-    { project_ref: f.reference }), { code: "agent.delegation_ended" });
-  assert.deepEqual((await next.person.invoke(pagesActions.get, { id: document.id })).document, document);
-  assert.equal(next.store.get(person, work.work_id).session_id, null);
-}));
-
-// ASC-52 is proven by the restart and revoke interleavings here.
-test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and restart, with durable sources and actual refusal after revoke", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
-  const f = await fixture(t);
-  const { document } = await f.person.invoke(pagesActions.create, { title: "Minutes", markdown: "Original content" });
-  const work = createWork(f, "Edit minutes");
-  const choice = { work_id: work.work_id, lifetime: "work" as const, choices: [objectChoice(document.id)] };
-  const prepared = await f.person.invoke(agentDelegationActions.prepare, choice);
-  assert.equal(prepared.candidates[0]?.operations?.[0]?.targets[0]?.values[0]?.label, "Minutes", JSON.stringify(prepared.candidates));
-  const grant = { ...choice, expected_version: prepared.storage_version, candidate_digest: prepared.candidate_digest, mode: "automatic" as const, expires_at: null };
-  await assert.rejects(f.actions.invoke({ ...f.caller, audience: "agent", principal: { kind: "assistant" } }, agentDelegationActions.grant, grant), { code: "actions.forbidden" });
-  // 113 4C-P Ruling A (C-05): the person's bare page call via the general action channel (no Host-stamped user_action) is still refused.
-  await assert.rejects(f.actions.invoke({ ...f.caller, user_action: undefined }, agentDelegationActions.prepare, choice), { code: "assistant.scope" });
-  await assert.rejects(f.actions.invoke({ ...f.caller, user_action: undefined }, agentDelegationActions.grant, grant), { code: "assistant.scope" });
-  const saved = await f.person.invoke(agentDelegationActions.grant, grant);
-  assert.ok(saved.selection);
-  await assert.rejects(f.person.invoke(agentDelegationActions.grant, grant), { code: "actions.conflict" });
-
-  const first = { id: document.id, markdown: "A new body within the approved scope" };
-  f.steps.push(updateReply(first));
-  const sent = await f.service.send({ work_id: work.work_id, request_id: "scope-round-0001", text: "Edit the minutes" }, { project_ref: f.reference });
-  await until("first round completed", async () => (await f.service.read(work.work_id)).work.state === "completed" ? true : undefined);
-  await f.agents.agentHost.reviews.refresh(f.projectId);
-  const settled = f.reviews().find(row => row.source?.kind === "delegation");
-  assert.ok(settled?.effect_settled, JSON.stringify(f.reviews()));
-  assert.equal(settled.source?.kind, "delegation");
-  if (settled.source?.kind !== "delegation") assert.fail("delegation source");
-  const originalEpoch = settled.source.delegation.work_epoch;
-  assert.deepEqual(settled.source.delegation, { id: saved.selection.id, revision: saved.selection.revision, grantor_id: person, work_epoch: originalEpoch });
-  const committed = (await f.person.invoke(pagesActions.get, { id: document.id })).document;
-  assert.equal(committed.version, document.version + 1);
-  assert.deepEqual(pagesBodyContent(committed.body), body(first.markdown));
-
-  const next = await f.reopen();
-  const seen = await next.person.invoke(agentDelegationActions.prepare, choice);
-  assert.deepEqual(seen.selection, saved.selection);
-  await next.agents.agentHost.reviews.refresh(f.projectId);
-  assert.ok(next.reviews().some(row => row.review_id === settled.review_id && row.source?.kind === "delegation" && row.source.delegation.work_epoch === originalEpoch));
-  const second = { id: document.id, markdown: "Second body after Home restart" };
-  f.steps.push(updateReply(second));
-  const secondRound = await next.service.send({ work_id: work.work_id, request_id: "scope-round-0002", text: "Continue the minutes" }, { project_ref: f.reference });
-  assert.notEqual(secondRound.run_id, sent.run_id);
-  await until("second round completed", async () => (await next.service.read(work.work_id)).work.state === "completed" ? true : undefined);
-  await next.agents.agentHost.reviews.refresh(f.projectId);
-  assert.ok(next.reviews().some(row => row.review_id !== settled.review_id && row.source?.kind === "delegation"
-    && row.source.delegation.id === saved.selection!.id && row.source.delegation.work_epoch === originalEpoch && row.effect_settled));
-  const edited = (await next.person.invoke(pagesActions.get, { id: document.id })).document;
-  assert.deepEqual(pagesBodyContent(edited.body), body(second.markdown));
-
-  const { folder } = await next.person.invoke(pagesActions.createFolder, { title: "Unapproved move" });
-  f.steps.push(updateReply({ id: document.id, folder_id: folder.id, markdown: "Must not move" }));
-  await next.service.send({ work_id: work.work_id, request_id: "scope-round-0003", text: "Change and move the minutes" }, { project_ref: f.reference });
-  const held = await until("combined edit and move needs a person", () => next.reviews().find(row => row.status === "pending"));
-  assert.equal(held.source, undefined);
-  assert.deepEqual((await next.person.invoke(pagesActions.get, { id: document.id })).document, edited);
-  const revoked = await next.person.invoke(agentDelegationActions.revoke, { work_id: work.work_id, lifetime: "work", expected_version: seen.storage_version,
-    id: saved.selection.id, revision: saved.selection.revision });
-  assert.equal(revoked.selection?.mode, "confirm");
-  assert.ok(revoked.selection?.revoked_at);
-  assert.notEqual(next.agents.agentHost.reviews.receipt(held.review_id)?.status, "approved");
-  assert.deepEqual((await next.person.invoke(pagesActions.get, { id: document.id })).document, edited);
-}));
-
-function pagesRows(home: string, projectId: string): Record<string, string[]> {
-  const db = new DatabaseSync(partitionLibraryFile(home, projectId, PAGES_PLUGIN_ID), { readOnly: true });
-  try {
-    const names = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(row => String(row.name));
-    return Object.fromEntries(names.map(name => [name, db.prepare('SELECT * FROM "' + name.replaceAll('"', '""') + '"').all().map(row => JSON.stringify(row)).sort()]));
-  } finally { db.close(); }
-}
-
-test("APR-07/11/13 ASC-51/52: a saved delegation withdrawn while the real Pages write waits leaves no business rows", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
-  const f = await fixture(t);
-  const { document } = await f.person.invoke(pagesActions.create, { title: "Protected minutes", markdown: "Do not change" });
-  const work = createWork(f, "Edit minutes");
-  const choice = { work_id: work.work_id, lifetime: "work" as const, choices: [objectChoice(document.id)] };
-  const saved = await grantWork(f, work.work_id, [document.id]);
-  assert.ok(saved.selection);
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const guard = { checks: 0 };
-  const seen = watchSettlements(f.host);
-  f.setPolicy(async (caller, view) => {
-    if (caller.audience !== "agent" || view.capability_id !== update.capability_id || !caller.signal || !caller.allowed_actions) return;
-    if (++guard.checks !== 2) return;
-    entered.resolve();
-    await release.promise;
-  });
-  const before = pagesRows(f.home, f.projectId);
-  f.steps.push(updateReply({ id: document.id, markdown: "Never committed" }));
-  await f.service.send({ work_id: work.work_id, request_id: "scope-late-revoke", text: "Edit the protected minutes" }, { project_ref: f.reference });
-  try {
-    await until("Pages' check after admission", () => guard.checks === 2 ? true : undefined);
-    await entered.promise;
-    assert.ok(f.reviews().some(row => row.status === "approved" && row.source?.kind === "delegation"));
-    assert.equal(seen.some(row => row.capability_id === update.capability_id && row.audience === "agent"), false);
-    assert.deepEqual(pagesRows(f.home, f.projectId), before);
-    const revoked = f.person.invoke(agentDelegationActions.revoke, { work_id: work.work_id, lifetime: "work", expected_version: saved.storage_version,
-      id: saved.selection.id, revision: saved.selection.revision }).then(value => ({ value }), (error: unknown) => ({ error }));
-    // The store invalidates first and commits the CAS before waiting for its original Run to finish cancelling.
-    const result = await until("persisted revocation", async () => {
-      const current = await f.person.invoke(agentDelegationActions.prepare, { ...choice, choices: [] });
-      return current.selection?.revoked_at ? current : undefined;
-    });
-    assert.equal(result.selection?.mode, "confirm");
-    release.resolve();
-    assert.deepEqual(await revoked, { value: { storage_version: result.storage_version, lifecycle: result.lifecycle, cancellation_pending: false, selection: result.selection } });
-    const refusal = await until("Pages refusal", () => seen.find(row => row.capability_id === update.capability_id && row.audience === "agent"));
-    assert.deepEqual(pagesRows(f.home, f.projectId), before);
-    assert.equal(refusal.ok, false, JSON.stringify(seen.filter(row => row.capability_id === update.capability_id)));
-  } finally { release.resolve(); }
-}));
-
-test("APR-11 ASC-51/52: stopping the original work closes its permission across restart until a person explicitly grants again", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
-  const f = await fixture(t), work = createWork(f, "Stopped minutes");
-  const { document } = await f.person.invoke(pagesActions.create, { title: "Stopped minutes" });
-  const edit = updateReply({ id: document.id, markdown: "Original round edit" });
-  const chosen = await grantWork(f, work.work_id, [document.id]);
-  // A request outside the original scope is left at a real SDK wait.
-  const { folder } = await f.person.invoke(pagesActions.createFolder, { title: "Move requires approval" });
-  f.steps.push(updateReply({ id: document.id, folder_id: folder.id, markdown: "Do not move" }));
-  await f.service.send({ work_id: work.work_id, text: "Move these minutes", request_id: "scope-stop-0001" }, { project_ref: f.reference });
-  const pending = await until("original pending", () => f.reviews().find(row => row.status === "pending"));
-  const stopped = await f.service.control(work.work_id, { kind: "stop" });
-  assert.equal(stopped.work.state, "stopped");
-  await f.agents.agentHost.reviews.refresh(f.projectId);
-  const originalReceipt = f.agents.agentHost.reviews.receipt(pending.review_id);
-  assert.equal(originalReceipt?.status, "cancelled");
-  assert.equal(originalReceipt?.source, undefined);
-  const next = await f.reopen();
-  await next.agents.ready;
-  await next.agents.agentHost.reviews.refresh(f.projectId);
-  const recoveredReceipt = next.agents.agentHost.reviews.receipt(pending.review_id);
-  // The decision store is the only record of a decision (105-1a); a cancellation is none, so the restart shows it closed, never approved.
-  assert.equal(recoveredReceipt?.status, "cancelled", "the original closed review stays closed across a Home restart");
-  assert.equal(recoveredReceipt?.source, undefined); assert.equal(recoveredReceipt?.decided_by, null);
-  assert.equal((await next.agents.agentHost.reviews.decisions(pending.review_id)).approve.available, false);
-  const where = { work_id: work.work_id, lifetime: "work" as const, choices: [] };
-  assert.equal((await next.person.invoke(agentDelegationActions.prepare, where)).lifecycle, "ended");
-  await assert.rejects(next.service.send({ work_id: work.work_id, text: "Continue without reopening", request_id: "scope-stop-0002" }, { project_ref: f.reference }),
-    { code: "agent.delegation_ended" });
-  assert.deepEqual((await next.person.invoke(pagesActions.get, { id: document.id })).document, document);
-  const reopened = await grantWork(next, work.work_id, [document.id]);
-  assert.equal(reopened.lifecycle, "open");
-  assert.notEqual(reopened.selection?.id, chosen.selection?.id);
-  f.steps.push(edit);
-  await next.service.send({ work_id: work.work_id, text: "Edit the minutes", request_id: "scope-stop-0003" }, { project_ref: f.reference });
-  await until("reopened write", async () => (await next.person.invoke(pagesActions.get, { id: document.id })).document.version === document.version + 1 ? true : undefined);
-  assert.ok(next.reviews().some(row => row.source?.kind === "delegation" && row.source.delegation.id === reopened.selection?.id));
-}));
-
-test("APR-08/11 H1: a revoked grant with an unacknowledged stop can only be settled by its current human management entry", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
-  const f = await fixture(t), work = createWork(f, "Retry original stop");
-  const { document } = await f.person.invoke(pagesActions.create, { title: "Stop receipt" });
-  const saved = await grantWork(f, work.work_id, [document.id]);
-  assert.ok(saved.selection);
-  await f.agents.ready;
-  const owner = f.agents.agentHost.workDelegations("prologue");
-  assert.ok(owner);
-  let settlements = 0;
-  const unbind = owner.subscribe(change => change.reason === "selection" ? { settle: async () => {
-    if (++settlements === 1) throw new Error("First stop acknowledgement unavailable");
-  } } : undefined);
-  try {
-    const scope = { work_id: work.work_id, lifetime: "work" as const };
-    const token = { ...scope, expected_version: saved.storage_version, id: saved.selection.id, revision: saved.selection.revision };
-    await assert.rejects(f.person.invoke(agentDelegationActions.revoke, token), { code: "agent.delegation_cancellation_pending" });
-    const current = await f.person.invoke(agentDelegationActions.prepare, { ...scope, choices: [] });
-    assert.equal(current.cancellation_pending, true);
-    assert.ok(current.selection?.revoked_at);
-    assert.equal(current.selection.mode, "confirm");
-    const retry = { ...token, expected_version: current.storage_version, revision: current.selection.revision };
-    // Non-human callers are still forbidden from settling, and stale `grant` still conflicts (Decision 88 / P1-06).
-    await assert.rejects(f.actions.invoke({ ...f.caller, audience: "agent", principal: { kind: "assistant" } }, agentDelegationActions.settle, retry), { code: "actions.forbidden" });
-    await assert.rejects(f.person.invoke(agentDelegationActions.grant, { ...scope, choices: [], mode: "confirm", expected_version: saved.storage_version, candidate_digest: current.candidate_digest, expires_at: null }), { code: "actions.conflict" });
-    assert.equal(settlements, 1);
-    // Person settling with a stale storage_version / revision token succeeds directly without CAS bounce (C-09 / P1-06).
-    const settled = await f.person.invoke(agentDelegationActions.settle, token);
-    assert.deepEqual(settled, { storage_version: current.storage_version, lifecycle: "open", cancellation_pending: false, selection: current.selection });
-    assert.equal(settlements, 2);
-  } finally { unbind(); }
-}));
-
-test("H4: a person can keep a later scope and operation with every target, and cannot add an undisplayed ID", async t => {
-  const { client, proposal, grant, original, ids } = await largeDelegation(t);
-  const first = proposal.choices[0]!;
-  assert.ok(first.kind === "exact");
-  const changed = { ...first, input: { ...original, notes: original.notes + "!" } };
-  await assert.rejects(client.invoke(agentDelegationActions.grant, { ...grant, choices: [changed, ...proposal.choices.slice(1)] }), { code: "actions.conflict" });
-  const secret = await client.invoke(agentDelegationActions.prepare, { ...proposal, choices: [{ ...first, input: { ...original, notes: original.notes + " password=demo-only" } }] });
-  assert.equal(secret.candidates[0]?.state, "unavailable");
-  assert.equal(secret.candidates[0]?.exact_parameters, undefined);
-  const saved = await client.invoke(agentDelegationActions.grant, grant);
-  const last = proposal.choices.at(-1)!;
-  assert.ok(last.kind === "objects" && saved.selection);
-  const keep = (idsToKeep: string[]) => [{ scope_index: 24, operations: [{ row_index: 24,
-    targets: last.operations[24]!.targets.map((target, i) => i === 16 ? { ...target, ids: idsToKeep } : target),
-  }] }];
-  const narrow = { work_id: proposal.work_id, lifetime: proposal.lifetime, mode: "automatic" as const, expires_at: null, id: saved.selection.id };
-  await assert.rejects(client.invoke(agentDelegationActions.narrow, { ...narrow, keep: keep([...ids, "unreviewed"]) }),
-    { code: "agent.delegation_invalid" });
-  const result = await client.invoke(agentDelegationActions.narrow, { ...narrow, keep: keep(ids) });
-  assert.equal(result.selection?.mode, "automatic");
-  assert.ok(result.storage_version > saved.storage_version);
-});
-
-test("APR-07/12/13: exact parameters are previewed, and an original reversible change records policy before a real Todo write", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
-  const f = await fixture(t), work = createWork(f, "Follow-up for minutes");
-  const action = { capability_id: todoActions.create.capability_id, provider_id: TODO_PLUGIN_ID };
-  const input = { title: "Follow up on the approved minutes" };
-  const preview = (params: Record<string, unknown>) => f.person.invoke(agentDelegationActions.prepare, {
-    work_id: work.work_id, lifetime: "work", choices: [{ action, kind: "exact", input: params }],
-  });
-  const prepared = await preview(input);
-  assert.equal(prepared.candidates[0]?.state, "ready", JSON.stringify(prepared.candidates));
-  assert.equal(prepared.candidates[0]?.exact_parameters, JSON.stringify(input));
-  const sensitive = await preview({ title: "Public text ".repeat(1100) + "password=demo-only" });
-  assert.equal(sensitive.candidates[0]?.state, "unavailable");
-  assert.equal(sensitive.candidates[0]?.exact_parameters, undefined);
-
-  let sourceAtDispatch = false;
-  f.setPolicy((caller, view) => {
-    if (caller.audience === "agent" && caller.signal && view.capability_id === action.capability_id) {
-      sourceAtDispatch ||= f.reviews().some(row => row.source?.kind === "policy" && row.status === "approved");
-    }
-  });
-  f.steps.push(() => reply({ name: "change-reversible", input: { ...action, input } }));
-  await f.service.send({ work_id: work.work_id, text: input.title, request_id: "permission-original-reversible" }, { project_ref: f.reference });
-  await until("original policy write", async () => (await f.person.invoke(todoActions.list, { view: "all" })).items.find(row => row.title === input.title));
-  await until("reversible work completed", async () => (await f.service.read(work.work_id)).work.state === "completed" ? true : undefined);
-  await f.agents.agentHost.reviews.refresh(f.projectId);
-  const receipt = f.reviews().find(row => row.source?.kind === "policy");
-  assert.ok(receipt?.effect_settled && receipt.source?.kind === "policy");
-  assert.equal(receipt.source.owner, "agent.reversible");
-  assert.equal(sourceAtDispatch, true);
-  const next = await f.reopen();
-  await next.agents.ready;
-  await next.agents.agentHost.reviews.refresh(f.projectId);
-  assert.deepEqual(next.reviews().find(row => row.review_id === receipt.review_id)?.source, receipt.source);
-}));
 
 test("APR-11: a late live answer cannot become input after the original work stops", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
   const f = await fixture(t), work = createWork(f, "Waiting for a date");
@@ -401,11 +124,10 @@ test("APR-11: a late live answer cannot become input after the original work sto
   assert.ok(round.turns.every(turn => !turn.text?.includes("14 November")));
 }));
 
-test("APR-11: a Send held in the Pages owner cannot use permission granted after its original work stopped", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
+test("APR-11: a Send held in the Pages owner never arrives once its original work stopped", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
   const f = await fixture(t);
   const { document } = await f.person.invoke(pagesActions.create, { title: "Read while sending", markdown: "The original page" });
   const work = createWork(f, "Wait for the original person");
-  await grantWork(f, work.work_id, [document.id]);
   f.steps.push(() => reply({ name: "ask-user", input: { why: "Which date?", questions: [{ id: "date", type: "text", prompt: "Enter a date" }] } }));
   const first = await f.service.send({ work_id: work.work_id, text: "Ask me which date", request_id: "permission-send-original" }, { project_ref: f.reference });
   await until("original round awaits an answer", async () => (await f.service.read(work.work_id)).rounds[0]?.awaiting_input[0]);
@@ -423,7 +145,6 @@ test("APR-11: a Send held in the Pages owner cannot use permission granted after
   try {
     await Promise.race([entered.promise, sending.then(() => assert.fail("the original Send should remain held"), error => { throw error; })]);
     assert.equal((await f.service.control(work.work_id, { kind: "stop" })).work.state, "stopped");
-    await grantWork(f, work.work_id, [document.id]);
     stopped = f.store.get(person, work.work_id);
   } finally { release.resolve(); }
   await rejected;
@@ -433,101 +154,6 @@ test("APR-11: a Send held in the Pages owner cannot use permission granted after
   assert.ok(latest.rounds[0]!.turns.every(turn => !turn.text?.includes("This input should never arrive")));
   assert.ok(latest.objects.every(object => object.subject.id !== document.id), "a late input leaves no material link");
   assert.equal(f.store.requests.read(person, request).state, "not-sent");
-}));
-
-test("APR-07/08/11 H1: the actual permission picker uses the live original Pages proposal, and saves for later without approving it", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
-  const f = await fixture(t);
-  const browser = await serveTestHost(t, { home: f.home, host: f.host });
-  const { document } = await f.person.invoke(pagesActions.create, { title: "Choose by real title", markdown: "Original" });
-  const { folder } = await f.person.invoke(pagesActions.createFolder, { title: "Other project folder" });
-  const work = createWork(f, "Change the minutes");
-  f.steps.push(updateReply({ id: document.id, markdown: "Do not run this old request", folder_id: folder.id }));
-  await f.service.send({ work_id: work.work_id, request_id: "choice-original-pending", text: "Change and move the page" }, { project_ref: f.reference });
-  const review = await until("original Pages decision with scoped choices", async () => (await f.service.read(work.work_id)).reviews.find(row => row.permission_available));
-  const ref = { review_id: review.review_id, version: review.version, lifetime: "work" };
-  const path = `/projects/${f.projectId}/api/assistant/works/${work.work_id}/permission`;
-  const preview = await browser.web.post<{ preview: { candidate_digest: string; storage_version: number; candidates: Array<{ operations: Array<{ key: string; targets: Array<{ values: Array<{ label: string }> }> }> }> } }>(
-    path, { ...ref, kind: "preview", selected: ["edit"] });
-  assert.deepEqual(preview.preview.candidates[0]?.operations.map(operation => [operation.key, operation.targets[0]?.values[0]?.label]), [["edit", "Choose by real title"]]);
-  const picked = { ...ref, mode: "automatic", selected: ["edit"], expected_version: preview.preview.storage_version, candidate_digest: preview.preview.candidate_digest };
-  await assert.rejects(browser.web.post(path, { ...picked, choices: [objectChoice(document.id)] }), { code: "assistant.invalid" });
-  await assert.rejects(browser.web.post(path, { ...picked, selected: ["move"] }), { code: "actions.conflict" });
-  const before = (await f.person.invoke(pagesActions.get, { id: document.id })).document;
-  const saved = await browser.web.post<{ selection: { id: string } }>(path, picked);
-  assert.ok(saved.selection.id);
-  await f.agents.agentHost.reviews.refresh(f.projectId);
-  assert.notEqual(f.agents.agentHost.reviews.receipt(review.review_id)?.status, "approved");
-  assert.deepEqual((await f.person.invoke(pagesActions.get, { id: document.id })).document, before);
-  await assert.rejects(browser.web.post(path, picked), { code: "agent.review_already_decided" });
-  f.steps.push(updateReply({ id: document.id, markdown: "Next round only" }));
-  await f.service.send({ work_id: work.work_id, request_id: "choice-following-round", text: "Only edit the page" }, { project_ref: f.reference });
-  await until("real update from new permission", async () => (await f.person.invoke(pagesActions.get, { id: document.id })).document.version > before.version ? true : undefined);
-  assert.deepEqual(pagesBodyContent((await f.person.invoke(pagesActions.get, { id: document.id })).document.body), body("Next round only"));
-  await until("delegation review settled", async () => {
-    await f.agents.agentHost.reviews.refresh(f.projectId);
-    return f.reviews().find(row => row.source?.kind === "delegation" && row.source.delegation.id === saved.selection.id && row.effect_settled);
-  });
-}));
-
-test("APR-11: an empty target needs a label from its own provider before it can be granted", { timeout: 45_000 }, async t => runWithLocale("en", async () => {
-  const pluginId = "4c7cf133-5f08-4fd4-847c-a1d4cde12065";
-  const action: ActionDefinition = { capability_id: "fixture.permission_location.move", operation: "command", action: {
-    title: "Move a note", description: "Set the note's folder or collection", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent"],
-    permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } } },
-    delegation: {
-      targets: [
-        { key: "folder", field: "folder", kind: "fixture-folder", title: "Folder", empty_title: { key: `${pluginId}.scope.root` } },
-        { key: "collection", field: "collection", kind: "fixture-collection", title: "Collection",
-          empty_title: { key: `${pluginId}.scope.collection`, fallback: "No collection" } },
-      ],
-      operations: [
-        { key: "folder", title: "Choose folder", fields: ["folder"], targets: ["folder"], when: ["folder"] },
-        { key: "collection", title: "Choose collection", fields: ["collection"], targets: ["collection"], when: ["collection"] },
-      ],
-      control_fields: [],
-    },
-  } };
-  const plugin: PluginDefinition = {
-    manifest: { plugin_uuid: pluginId, name: "Note location",
-      publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, permissions: [], ui: { contributions: [] }, actions: [action] },
-    async start() { return { actions: [{ ...action, handle: () => assert.fail("declaring a scope does not run the action") }] }; },
-  };
-  // The plugin runs in the project's partition (batch 109-3); the work and its grant are that project's.
-  const f = await fixture(t, [plugin]);
-  const work = createWork(f, "Move a note");
-  const client = f.person;
-  const view = (await client.discover()).find(row => row.capability_id === action.capability_id);
-  assert.ok(view?.availability.available && view.provider.plugin_id === pluginId, JSON.stringify(view));
-  const proposal = (key: "folder" | "collection") => ({ work_id: work.work_id, lifetime: "work" as const, choices: [{
-    kind: "objects" as const, action: { capability_id: action.capability_id, provider_id: view.provider.provider_id },
-    operations: [{ key, targets: [{ key, ids: [""] }] }],
-  }] });
-  const unnamed = proposal("folder"), preview = await client.invoke(agentDelegationActions.prepare, unnamed);
-  assert.equal(preview.candidates[0]?.state, "unavailable");
-  assert.equal(preview.candidates[0]?.operations, undefined);
-  await assert.rejects(client.invoke(agentDelegationActions.grant, { ...unnamed, mode: "automatic",
-    expires_at: null, expected_version: preview.storage_version, candidate_digest: preview.candidate_digest }), { code: "assistant.invalid" });
-  const named = proposal("collection"), available = await client.invoke(agentDelegationActions.prepare, named);
-  assert.equal(available.storage_version, preview.storage_version);
-  assert.equal(available.selection, null);
-  assert.equal(available.candidates[0]?.state, "ready");
-  assert.deepEqual(available.candidates[0]?.operations?.[0]?.targets[0]?.values, [{ id: "", label: "No collection" }]);
-  const saved = await client.invoke(agentDelegationActions.grant, { ...named, mode: "automatic", expires_at: null,
-    expected_version: available.storage_version, candidate_digest: available.candidate_digest });
-  assert.equal(saved.selection?.mode, "automatic");
-
-  const pages = { work_id: createWork(f, "File a page").work_id, lifetime: "work" as const, choices: [{
-    kind: "objects" as const, action: { capability_id: pagesActions.create.capability_id, provider_id: PAGES_PLUGIN_ID },
-    operations: [{ key: "create", targets: [{ key: "folder", ids: [""] }, { key: "goal", ids: [""] }] }],
-  }] };
-  const labels = (candidate: typeof available) => candidate.candidates[0]?.operations?.[0]?.targets.map(target => target.values[0]?.label);
-  const english = await f.person.invoke(agentDelegationActions.prepare, pages);
-  const chinese = await runWithLocale("zh", () => f.person.invoke(agentDelegationActions.prepare, pages));
-  assert.deepEqual(labels(english), ["Unfiled", "No goal"]);
-  assert.deepEqual(labels(chinese), ["未分类", "不关联目标"]);
-  assert.equal(english.candidate_digest, chinese.candidate_digest);
 }));
 
 test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool across restart and refuses changed account, input and dispatch authority", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
@@ -664,10 +290,9 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
   const stored = next.store.get(f.caller.actor_id, work.work_id), offers = (one: typeof stored) => assistantBackgroundTasks([{ work: one, state: unresolved.work.state }]).flatMap(row => row.commands.map(({ role }) => role));
   assert.deepEqual(offers(stored), ["stop"]);
   assert.deepEqual(offers({ ...stored, executor: { kind: "plugin", plugin_id: "coding", title: "Coding" } as typeof stored.executor }), [], "what a plugin did of it is over there: nothing to stop");
-  // Ending the grant must not close, repeat, or retarget the already dispatched remote effect.
+  // Ending the work must not close, repeat, or retarget the already dispatched remote effect.
   await next.service.control(work.work_id, { kind: "stop" });
-  const closed = await next.person.invoke(agentDelegationActions.prepare, { work_id: work.work_id, lifetime: "work", choices: [] });
-  assert.equal(closed.lifecycle, "ended");
+  assert.equal((await assistantLifetime(next.agents.agentHost, next.store.get(f.caller.actor_id, work.work_id)))?.lifecycle, "ended");
   const restarted = await f.reopen();
   const afterRestart = await restarted.service.read(work.work_id);
   assert.equal(afterRestart.rounds.at(-1)?.phase, "reconcile-required");
@@ -677,7 +302,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
   assert.ok(recovered?.effect_uncertain);
   assert.deepEqual(recovered.source, unknown.source);
   await assert.rejects(restarted.service.send({ work_id: work.work_id, text: "Continue", request_id: "mcp-after-stop-01" }, { project_ref: f.reference }),
-    { code: "agent.delegation_ended" });
+    { code: "agent.work_ended" });
   assert.deepEqual(writes, [...allowed, allowed[0]], "an uncertain tool request is not replayed");
 }));
 

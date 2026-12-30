@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { CharacterChange } from "@molis-ai/molis-work-contracts/modules/characters";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CHARACTERS_ACTIONS, charactersActions as c } from "@molis-ai/molis-work-module-characters";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -46,14 +47,33 @@ test("Character management is redeemed by the project Runtime and bound to the p
     assert.deepEqual((await bound.invoke(c.rolesList, {})).members, []);
     const joined = await bound.invoke(c.memberAdd, { character_id: character.character_id });
     assert.equal((await bound.invoke(c.rolesList, {})).members.length, 1);
+    const press = bindActionClient(client, () => ({ ...owner, user_action: { source: "web", conversation_ref: "roles", message_ref: "remove" } }));
+    const removal = { member_id: joined.role.current.member_id, state: "removed" as const };
+    // Each change is put back by the undo it gives, and refused once the role was changed again.
+    const undo = async (change: { undo?: CharacterChange }) => bound.invoke(c.restore, { change: change.undo! });
+    const now = async () => (await bound.invoke(c.rolesList, {}));
+    const removed = await press.invoke(c.memberState, removal);
+    assert.equal(removed.role, null);
+    await undo(removed);
+    assert.equal((await now()).members.length, 1);
+    const own = await bound.invoke(c.memberSave, { member_id: removal.member_id, work_style: { instructions: "本项目的写法" } });
+    const followed = await bound.invoke(c.memberSection, { member_id: removal.member_id, section: "work_style", to: "follow" });
+    await assert.rejects(undo(own), { code: "characters.conflict" });
+    await undo(followed);
+    assert.equal((await bound.invoke(c.content, { role: { kind: "project", member_id: removal.member_id } })).instructions, "本项目的写法");
+    const chosen = await bound.invoke(c.defaults, { layer: "personal", selection: role });
+    await undo(chosen);
+    assert.equal((await now()).defaults.personal, null);
+    const later = await bound.invoke(c.update, { id: character.character_id, title: "核对员二", instructions: "改过", host_tools: null });
+    await undo(later);
+    assert.deepEqual([(await now()).originals[0]!.title, (await bound.invoke(c.content, { role })).instructions], ["核对员", edited.character.instructions]);
+    await assert.rejects(undo(later), { code: "characters.conflict" });
+    const fresh = await bound.invoke(c.create, { title: "临时", instructions: "", host_tools: null });
+    await undo(fresh);
+    assert.equal((await now()).originals.length, 1);
     // A direct caller without a protected action can edit, but cannot redeem a destructive state change.
     await assert.rejects(bound.invoke(c.delete, { id: character.character_id }), { code: "actions.forbidden" });
     assert.equal((await bound.invoke(c.content, { role })).instructions, edited.character.instructions);
-    const press = bindActionClient(client, () => ({ ...owner, user_action: { source: "web", conversation_ref: "roles", message_ref: "remove" } }));
-    const removal = { member_id: joined.role.current.member_id, state: "removed" as const };
-    await assert.rejects(bound.invoke(c.memberState, removal), { code: "actions.forbidden" });
-    assert.equal((await bound.invoke(c.rolesList, {})).members.length, 1);
-    assert.equal((await press.invoke(c.memberState, removal)).role, null);
     assert.equal((await press.invoke(c.delete, { id: character.character_id })).character.state, "tombstoned");
 
     // Another identity sees the directory rows but cannot use them: the drafts and publications are this person's.

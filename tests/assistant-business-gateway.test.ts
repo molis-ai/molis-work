@@ -18,6 +18,7 @@ import { ensureProjectRoot } from "./fixtures/goals-board.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { toolField } from "./fixtures/connector-assistant-model.js";
 import assert from "node:assert/strict";
+import { assistantAgentWork } from "@molis-ai/molis-work-service-assistant";
 import test, { type TestContext } from "node:test";
 
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
@@ -1163,7 +1164,7 @@ test("PREP-108-04: a change the stop reaches before it is sent never runs, and t
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "completed");
     const work = f.store.get("web-user", sent.work.work_id);
     const tracked: Array<[string, Promise<unknown>]> = [];
-    const authority = assistantRoundActions(f.local, work, () => new Set(), undefined, undefined, undefined, (view, call) => { tracked.push([view.capability_id, call]); f.service.dispatcher.trackUnsettled(work, view, call); });
+    const authority = assistantRoundActions(f.local, work, undefined, undefined, undefined, (view, call) => { tracked.push([view.capability_id, call]); f.service.dispatcher.trackUnsettled(work, view, call); });
     const client = await authority.actions!("prologue");
     const stopped = new AbortController(); stopped.abort();
     await assert.rejects(client.invoke({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }, { text: "late" }, stopped.signal), { code: "actions.cancelled" });
@@ -1251,7 +1252,7 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     const reviewId = held.reviews[0]!.review_id;
     await f.queue.refresh(f.project.project_id);
     assert.ok(f.queue.receipt(reviewId)?.effect_uncertain);
-    const ended = (await f.adapter.delegations.list()).find(row => row.subject.kind === "work" && row.subject.work.id === sent.work.work_id)!;
+    const lifetime = () => f.adapter.workLifetimes.read(assistantAgentWork(f.store.get("web-user", sent.work.work_id))!.subject), ended = (await lifetime())!;
     assert.equal(ended.lifecycle, "ended");
     const original = { session_id: originalRun.session_id, runtime_id: "prologue" };
     const lifecycle = f.adapter.sessionLifecycle!;
@@ -1395,12 +1396,10 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     assert.equal(refreshed.facts.some(item => item.kind === "unknown"), false);
     assert.equal(refreshed.busy, false, "a settled receipt is no longer a handoff blocker");
     const nextRequest = { work_id: sent.work.work_id, text: "继续", request_id: "req-00000023" };
-    await assert.rejects(f.service.send(nextRequest, {}), { code: "agent.delegation_ended" });
+    await assert.rejects(f.service.send(nextRequest, {}), { code: "agent.work_ended" });
     assert.equal(f.requests.length, 1);
-    const access = await f.adapter.delegations.reopen(ended.subject, { expected_version: ended.storage_version, mode: "confirm", expires_at: null, scopes: [] },
-      { async beforeEffect() {}, assertCurrent() {} });
-    assert.equal(access.lifecycle, "open");
-    await f.service.send(nextRequest, {});
+    await f.service.send(nextRequest, { own_act: true });
+    assert.equal((await lifetime())!.lifecycle, "open");
     const next = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed" ? v : undefined; }, "next round");
     assert.equal(next.unsettled, undefined, "told, so no longer listed");
     assert.equal(next.rounds.find(round => round.run_id === sent.run_id)!.activity.find(item => item.verb === "change")!.settled, "completed", "the step keeps its owner's answer after another round");
@@ -2485,7 +2484,7 @@ test("the initial directory groups only equal providers, effects and confirmatio
   const send: ActionDefinition = { ...write, action: { ...write.action, effect: "external_send" } };
   const offered = [offer("first", count, "notes.read"), offer("first", write, "notes.undo"), offer("first", count, "notes.count"),
     offer("first", reversible, "notes.edit"), offer("second", reversible, "notes.edit"), offer("first", send, "notes.send")];
-  const { available } = JSON.parse(capabilityDirectory(offered, [], view => directEligible(view, offered, new Set())));
+  const { available } = JSON.parse(capabilityDirectory(offered, [], view => directEligible(view, offered, () => true)));
   assert.deepEqual(available, [
     { provider_id: "first", name: "Notes", effect: "read", irreversible: false, reads: { "notes.read": "How many notes there are", "notes.count": "How many notes there are" } },
     { provider_id: "first", name: "Notes", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.undo"] },
@@ -3669,7 +3668,7 @@ test("assistantRoundActions discoverOne, check and validate_authority avoid full
     inspectActionsCalls++; return origInspectActions.apply(this, args);
   });
   try {
-    const actions = await assistantRoundActions(local, work, () => store.disabledActions("web-user")).actions!("prologue", { validate: () => {} });
+    const actions = await assistantRoundActions(local, work).actions!("prologue", { validate: () => {} });
     const writeRef = { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
     const countRef = { capability_id: count.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" };
 
@@ -3733,18 +3732,16 @@ test("decision 61: erase-from-memory runs the person's own memory erase at once,
   assert.equal(erased.length, 1);
 });
 
-test("erase-from-memory where the person did not start the round is refused before anybody is asked to approve it, in work that has each change confirmed too", { timeout: 60_000 }, async t => {
+test("erase-from-memory where the person did not start the round is refused before anybody is asked to approve it", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [() => reply(undefined, "Hello."), () => reply({ name: "erase-from-memory", input: { memory_id: "m-router", passage: "Tr0ub4dor" } }), () => reply(undefined, "Nothing was erased.")]);
   try {
-    const authority = f.ports.authority, effect = { async beforeEffect() {}, assertCurrent() {} };
+    const authority = f.ports.authority;
     f.ports.authority = async (...scope) => {
       const original = await authority(...scope);
       return { ...original, actions: async (...runtime) => ({ ...await original.actions!(...runtime), memory: { list: async () => ({ items: [] }), forget: async () => ({ forgotten: true }), erase_unasked: true as const } }) };
     };
     const { work } = await f.service.send({ text: "Hello", request_id: "erase-unasked-1" }, { project_ref: f.project });
     await until(async () => (await f.service.read(work.work_id)).work.state === "completed", "the first round");
-    const row = (await f.adapter.delegations.list()).find(({ subject }) => subject.kind === "work" && subject.work.id === work.work_id)!;
-    await f.adapter.delegations.grant(row.subject, { expected_version: row.storage_version, mode: "confirm", expires_at: null, scopes: [] }, effect);
     await f.service.send({ work_id: work.work_id, text: "Go on", request_id: "erase-unasked-2" }, {});
     await until(async () => { const view = await f.service.read(work.work_id); assert.deepEqual(view.reviews, [], "nobody is asked about it"); return view.rounds.length === 2 && view.work.state === "completed"; }, "the second round");
     assert.ok(JSON.stringify(f.requests.at(-1)).includes("Nothing was erased. This round did not begin with a message the person typed"));

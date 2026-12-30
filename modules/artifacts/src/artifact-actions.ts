@@ -21,7 +21,8 @@ export type { ArtifactExternalImport, ArtifactFileImport } from "./action-schema
 const selection = { selected: nullable(record), requested: nullable(reference), compatibility: nullable(object({ artifact: reference,
   consumable: { type: "boolean" }, reason: { enum: ["compatible_consumer", "consumer_missing", "artifact_unavailable", "artifact_archived"] } })) };
 const browser = object({ versions: array(record), ...selection });
-const imported = object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid, artifact_id: id, version, title: text, reused: { type: "boolean" }, url: text, warnings: array(OWNED_TEXT_REF_SCHEMA), text_available: { type: "boolean" } });
+const imported = object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid, artifact_id: id, version, title: text, reused: { type: "boolean" }, url: text, warnings: array(OWNED_TEXT_REF_SCHEMA), text_available: { type: "boolean" }, made_version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid },
+  ["version_uuid", "artifact_id", "version", "title", "reused", "url", "warnings", "text_available"]);
 const read = ["artifacts:read"], write = [...read, "artifacts:write"];
 const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SUBJECT_KIND, "pinned artifact", read);
 
@@ -29,6 +30,8 @@ export interface ArtifactImportResult {
   version_uuid: string; artifact_id: string; version: number; title: string; reused: boolean; url: string; warnings: OwnedTextRef[];
   /** Whether the saved or reused version contains readable text. Saving an original alone does not imply successful extraction. */
   text_available: boolean;
+  /** The version this import made, which `artifacts.import.discard` takes back; absent when an identical one was reused. */
+  made_version_uuid?: string;
 }
 
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S,
@@ -39,6 +42,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   });
 /** It reads the one version its `reference` names. */
 const ofVersion = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, input_subject: { id: "reference.version_uuid" } } });
+const discardable = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, undo: { capability_id: "artifacts.import.discard", input: { version_uuid: "made_version_uuid" } } } });
 const onlyPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user"] } });
 
 /** A plugin input port that takes this version's type and what it reads now. */
@@ -76,10 +80,12 @@ export const artifactsActions = {
     object({ reference, supported_types: consumerTypes, with_content: { type: "boolean" }, bytes_up_to: { type: "integer", minimum: 0 } }, ["reference"]),
     object({ ...selection, content_base64: text, original_base64: text, withheld_bytes: { type: "integer", minimum: 0 } }, ["selected", "requested", "compatibility"]))),
   export: ofVersion(define<{ filename: string; mime: string; content: string }>()("export", "导出成果版本", "Export the original artifact record as JSON. Leave versions and publication status unchanged.", "query", object({ reference }), object({ filename: text, mime: text, content: text }))),
-  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactImportResult>()("import.file", "导入本地文件", "Save a local file as a personal artifact. Extract text from Markdown, TXT and HTML. Keep other files intact. Inline attachments are limited to 6 MB. Originals handed to the host have no such request limit. Reuse the original version for identical content.", "local_write",
-    fileImportInput, imported, write, "concurrent") },
-  importExternal: define<ArtifactImportResult>()("import.external", "导入外部文档", "Read a link through a document account connected to this Home and save a personal snapshot. No writeback or automatic sync.", "local_write",
-    externalImportInput, imported, [...write, "connectors:document:read", PLUGIN_CONNECTIONS_PERMISSION], "concurrent"),
+  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...discardable(define<ArtifactImportResult>()("import.file", "导入本地文件", "Save a local file as a personal artifact. Extract text from Markdown, TXT and HTML. Keep other files intact. Inline attachments are limited to 6 MB. Originals handed to the host have no such request limit. Reuse the original version for identical content.", "local_write",
+    fileImportInput, imported, write, "concurrent")) },
+  importExternal: discardable(define<ArtifactImportResult>()("import.external", "导入外部文档", "Read a link through a document account connected to this Home and save a personal snapshot. No writeback or automatic sync.", "local_write",
+    externalImportInput, imported, [...write, "connectors:document:read", PLUGIN_CONNECTIONS_PERMISSION], "concurrent")),
+  discardImport: define<{ version_uuid: string }>()("import.discard", "撤销导入", "Take back an import with the made_version_uuid it returned: that version is archived and no longer offered. Refused when a newer version replaced it or something links to it.", "local_write",
+    object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid }), object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid }), write),
   importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "Check connection status for supported document import sources without returning credentials.", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA, problem: object({ code: text, text_key: text, reason: text }) }, ["source", "service_id", "plugin_id", "label_ref"])), connections: array({ type: "object", additionalProperties: true }) })),
   subjectEmbeds: onlyPeople(define<{ embeds: SubjectArtifactEmbed[] }>()("subject.embeds", "读取对象的成果引用", "Read explicit artifact ledger links for the plugin object, including input, output and pinned versions. proposal marks a link the person has not confirmed. Retain invalid references and never infer links.", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
     object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, proposal: { type: "boolean" }, view: browser })) }))),
@@ -278,6 +284,18 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     }),
     bindActionHandler(artifactsActions.importFile, (input, caller) => ports.importDocument(input, caller)),
     bindActionHandler(artifactsActions.importExternal, (input, caller) => ports.importDocument(input, caller)),
+    bindActionHandler(artifactsActions.discardImport, ({ version_uuid }, caller) => {
+      const artifact = requireUsable(ports, { version_uuid });
+      if (artifact.artifact_type_id !== DOCUMENT_ARTIFACT_TYPE) throw new ActionError("actions.input_invalid", "The version was not imported", { text_key: "common.error.invalid" });
+      const linked = ports.ledger.list({ actor_id: caller.actor_id, scope: { kind: "personal", id: ports.projectId } })
+        .some(edge => edge.state === "active" && edge.target.module === "artifacts" && edge.target.id === version_uuid);
+      if (linked || ports.artifacts.query.latestArtifactVersion(ports.projectId, artifact.artifact_id)?.version_uuid !== version_uuid) {
+        throw artifactsErrors.import_changed("The imported version was replaced or is linked", { key: "workbench.artifacts.error.import-changed" });
+      }
+      // Every personal version of the library is its owner's, whichever AI imported it for them.
+      ports.artifacts.commands.archiveVersion({ project_id: ports.projectId, actor_id: artifact.owner_actor_id, version_uuid });
+      return { version_uuid };
+    }),
     bindActionHandler(artifactsActions.importSources, async (_input, caller) => ({ sources: await ports.importSources(), offered: (await ports.importOffered?.(caller)) ?? [], connections: (await ports.importConnections?.()) ?? [] })),
     bindActionHandler(artifactsActions.subjectEmbeds, async (input, caller) => ({ embeds: await Promise.all(readSubjectArtifactEmbeds({ projectId: ports.projectId,
       subjectId: input.subject_id, artifacts: ports.artifacts.query, ledger: ports.ledger, linkKinds: ports.linkKinds, supportedTypes: input.supported_types })

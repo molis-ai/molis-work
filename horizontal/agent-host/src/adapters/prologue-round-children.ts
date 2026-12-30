@@ -10,7 +10,7 @@ import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
 import { sameRef, prologueToolName, stageInstructions, type RoundState } from "./prologue-node-kit.js";
 import { watchReplyIds } from "./prologue-reply-ids.js";
 import { watchSourceLinks } from "./prologue-source-links.js";
-import type { PrologueWorkDelegation } from "./prologue-delegations.js";
+import type { PrologueWork } from "./prologue-work-lifetimes.js";
 import type { RunDeps, ChildMaterials, ChildDispatches } from "./prologue-node-port.js";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { feedbackFor, GATEWAY_TOOLS, MEMORY_TOOLS, TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
@@ -18,7 +18,7 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prologue-model-switch.js";
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
-import { AGENT_TOOLS, assertChildRoleTools, resultReaders, worksInFolder } from "../tool-catalog.js";
+import { assertChildRoleTools, resultReaders, worksInFolder } from "../tool-catalog.js";
 import { childGatewayTools } from "./prologue-action-gateway.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { roundTextReader } from "./prologue-common.js";
@@ -59,7 +59,7 @@ export function observeChildSlot(state: RunDeps["state"], session: string, child
  * when it has operations to review, recorded under its own index and bridged to the Host's review queue.
  */
 export function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, attemptIndex: number, children: {
-  readonly work?: PrologueWorkDelegation;
+  readonly work?: PrologueWork;
   readonly roles: Map<string, ChildRole>;
   readonly materials: ChildMaterials;
   readonly dispatches: ChildDispatches;
@@ -96,7 +96,6 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     });
     // Every child's run hears what its neighbours on the task graph send it (letters are handed over by the Host).
     state.sessionRuns.add(observed.run.ref.id); state.liveSessions.set(observed.childSession.ref.id, observed.run.ref.id);
-    const parentWork = children.work;
     const assertAuthority = () => {
       if (children.isRevoked() || children.revocationSignal?.aborted || input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
       requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
@@ -105,7 +104,6 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     // withdrawing one stops it.
     state.activeRuns.set(observed.run.ref.id, { selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
       stop: () => stopSdkRun(observed.run), usePolicy: children.usePolicy,
-      ...(parentWork ? { work: parentWork, workSelection: parentWork.permission.mode !== "original" } : {}),
       assertAuthority, steer: steerNotice(deps.index, input.session_id, observed.control, assertAuthority) });
     let endedDone = false;
     let unsubEnded: (() => void) | undefined;
@@ -164,7 +162,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
       observeChildSlot(state, observed.childSession.ref.id, observed, slot, children.revocationSignal ?? input.revocationSignal);
       const permit = slot.enter();
       if (slot.waiting()) {
-        // Track the child under work-delegation selection changes only once admitted to run, so a deferred/queued
+        // Follow the child with the work's lifetime only once admitted to run, so a deferred/queued
         // helper preserves its restart/reconcile-required contract while still fenced synchronously by `fence()`.
         // The SDK invokes the deferred check twice around clearing the queued mark, so guard against double-follow.
         let followed = false;
@@ -343,13 +341,12 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
 }
 
 /** The round's fixed child roles, each a registered Character, and what the round is told of them. */
-export async function childSetup(deps: RunDeps, input: PrologueStartInput, actionNames: readonly string[], work?: PrologueWorkDelegation) {
+export async function childSetup(deps: RunDeps, input: PrologueStartInput, actionNames: readonly string[]) {
   const { runtime } = deps;
   const childRoles = new Map<string, ChildRole>();
   const childMaterials = new Map<ChildRole, ReturnType<typeof childPromptDelivery>>();
   let helper: { tools: readonly string[]; instructions: string } | undefined;
   const prepared = await Promise.all((input.subagents ?? []).map(async role => {
-    if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) return;
     assertChildRoleTools(role.execution, role.host_tools, { tools: input.character.tools, execution: input.provenance.frozen.execution, folder: input.root_path !== undefined });
     // Through the gateway a child changes nothing its parent may not change (C-11). What it suggests is shown only
     // where the caller keeps suggestions (`offer`): the ones a run keeps itself are read from the parent's run alone.
@@ -448,7 +445,7 @@ export function keepHelpersOnStep(runtime: Runtime, session: string, why: () => 
 
 /** Bind a gateway round's child Session to a gateway of its own before its first model dispatch. */
 export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" | "options" | "index" | "network" | "heldByGroup">, ref: ExactRef<"session">,
-  role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; parentRun: string; work?: PrologueWorkDelegation; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {
+  role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; parentRun: string; work?: PrologueWork; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {
   // The child is a round of its own on the parent's model: it gets that window's text budget for the Skills it picks (D-15), counted
   // apart from the parent's. Without a known window there is no budget, and the child reads no Skill of its own choice.
   if (authority.windowTokens) gateway.client.budgetSkills?.(skillAutoChars(authority.windowTokens));

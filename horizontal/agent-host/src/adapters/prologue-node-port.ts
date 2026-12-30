@@ -14,7 +14,7 @@ import { type PrologueSurfaces, surfaceRules } from "./prologue-surfaces.js";
 import type { PrologueStartInput, PrologueRuntimePort } from "./prologue.js";
 import { type DispatchGuards, type PrologueNodeAdapterOptions, type RoundState, type NodeHost, readResource, stageTextResource, unexecutedApprovalCallOf } from "./prologue-node-kit.js";
 import { type SessionIndexStore, sameSessionOwner, type SessionIndex } from "./prologue-session-index.js";
-import type { WorkDelegationStore } from "../delegations.js";
+import type { WorkLifetimes } from "../work-lifetimes.js";
 import type { RoundResourceExpiry } from "./prologue-round-setup.js";
 import type { AgentRunRef, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type ContinuationStarts, createCollaborationHost, type DispatchChecks } from "./prologue-collaboration.js";
@@ -66,7 +66,7 @@ export interface RunDeps {
   /** The person's checks of the folders rounds work in; none where no permission service or folder owner is given. */
   readonly folderChecks: import("./prologue-checks.js").RoundChecks | undefined;
   /** Whether a round may write nothing now because of a write of its group (`heldByGroup`). */
-  readonly heldByGroup: (session: string, run: string | undefined, to?: import("./prologue-delegations.js").HandedTo) => Promise<boolean>;
+  readonly heldByGroup: (session: string, run: string | undefined, to?: import("./prologue-work-lifetimes.js").HandedTo) => Promise<boolean>;
   readonly mcpLibrary: ReturnType<typeof createPrologueMcpLibrary>;
   readonly platformMemory: ReturnType<typeof createPrologueMemory>;
   readonly credentials: PrologueCredentialBridge;
@@ -78,7 +78,7 @@ export interface RunDeps {
   readonly waitsPort: ReturnType<typeof createPrologueWaits>;
   readonly checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
   readonly approvals: PrologueApprovalBridge | undefined;
-  readonly delegations: WorkDelegationStore;
+  readonly workLifetimes: WorkLifetimes;
   /** A round's large tool outputs go back to the pool a while after the round ends. */
   readonly roundResources: RoundResourceExpiry;
   /** Tracks ephemeral compaction model runs so `assertDirectoriesIdle` never flags them as ownerless writes (P1-14). */

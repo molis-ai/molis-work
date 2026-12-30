@@ -71,7 +71,7 @@ export async function assistantGateway(t: TestContext, script: Array<(body: any,
   let { host, adapter, queue } = await open();
   const store = new AssistantStore(options.database ?? new DatabaseSync(":memory:"));
   const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
+    authority: async work => assistantRoundActions(local, work, (offer, views) => service.offers.recordOffer(work, offer, views),
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, undefined, step), undefined,
       (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" };

@@ -130,7 +130,7 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       const blueprint = sceneOf(input, plugins, away);
       await caller.beforeEffect(); assertCurrent(caller);
       const record = host.current(caller), previous = record.proposal?.source;
-      const { draft, previous: before } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id },
+      const { draft, undo: { previous: before } } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id },
         { blueprint, ...(previous?.kind === "draft" ? { draft_id: previous.draft_id } : {}) }, caller.locale ?? host.locale());
       const proposal: ArrangementProposal = { source: draft.source, understanding, title, first_task, plugins: pluginsOpened(blueprint),
         put_away: away.map(plugin => plugin.plugin_uuid),

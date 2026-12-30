@@ -67,7 +67,7 @@ test("Todo compares the last update with local midnight fourteen days before TOD
   assert.deepEqual((await f.me.invoke(actions.get, { id: boundary.item.id })).flags, []);
 });
 
-test("manifest parses, every action runs in its partition and delete is the only irreversible one", () => {
+test("manifest parses, every action runs in its partition and none is irreversible", () => {
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(todoManifest)));
   assert.equal(manifest.plugin_uuid, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(manifest.databases?.partition?.schema, TODO_DATABASE.schema);
@@ -81,7 +81,7 @@ test("manifest parses, every action runs in its partition and delete is the only
   assert.deepEqual(actions.remove.action.invalidates, ["self", "search"]);
   for (const definition of todoManifest.actions!) assert.equal(definition.action.scope, "project", definition.capability_id);
   const irreversible = todoManifest.actions!.filter(definition => isIrreversible(definition.action.effect)).map(definition => definition.capability_id);
-  assert.deepEqual(irreversible, ["todo.items.delete"]);
+  assert.deepEqual(irreversible, []);
   assert.deepEqual(actions.create.action.result_subject, { id: "item.id", revision: "item.revision" });
 });
 
@@ -665,9 +665,9 @@ test("placement carries a todo between partitions: a move keeps its id, dates an
   await assert.rejects(f.agent.invoke(actions.placementExport, { subject }), { code: "actions.forbidden" });
 });
 
-test("every change the Assistant may make without asking says how it is undone, from its own output; delete stays confirmed each time", () => {
+test("every change the Assistant may make without asking says how it is undone, from its own output", () => {
   const byId = new Map(TODO_ALL_ACTIONS.map(definition => [definition.capability_id, definition]));
-  const reversible = ["todo.items.create", "todo.items.update", "todo.items.status", "todo.items.archive", "todo.items.batch", "todo.items.link", "todo.organize.extract", "todo.organize.apply"];
+  const reversible = ["todo.items.create", "todo.items.update", "todo.items.status", "todo.items.archive", "todo.items.batch", "todo.items.link", "todo.items.delete", "todo.organize.extract", "todo.organize.apply", "todo.organize.close", "todo.work-item.create", "todo.work-item.complete"];
   for (const id of reversible) {
     const definition = byId.get(id)!;
     const undo = definition.action.undo;
@@ -679,8 +679,33 @@ test("every change the Assistant may make without asking says how it is undone, 
       assert.ok(next ? properties[head!]?.properties?.[next] : properties[head!], `${id}: ${String(path)}`);
     }
   }
-  assert.equal(byId.get("todo.items.delete")!.action.undo, undefined);
-  assert.equal(byId.get("todo.items.delete")!.action.effect, "destructive");
+});
+
+test("S-agent-undo a deleted to-do comes back once, with its history, and a change made before can still be undone", async t => {
+  const f = fixture(t), { item } = await f.me.invoke(actions.create, { title: "订场地", notes: "三十人", remind_at: "2026-09-28T02:00:00.000Z", request_id: "keep-1" });
+  const renamed = await f.agent.invoke(actions.update, { id: item.id, title: "订会场" });
+  const before = await f.me.invoke(actions.get, { id: item.id }), { removal_id } = await f.agent.invoke(actions.remove, { id: item.id });
+  await assert.rejects(f.me.invoke(actions.get, { id: item.id }), { code: "todo.not_found" });
+  await f.me.invoke(actions.restore, { removal_id });
+  assert.deepEqual(await f.me.invoke(actions.get, { id: item.id }), before);
+  await assert.rejects(f.me.invoke(actions.restore, { removal_id }), { code: "todo.not_found" });
+  await f.me.invoke(actions.revert, { change_id: renamed.change_id! });
+  assert.equal((await f.me.invoke(actions.create, { title: "订场地", notes: "三十人", request_id: "keep-1" })).replayed, true);
+  assert.equal((await f.me.invoke(actions.get, { id: item.id })).item.title, "订场地");
+});
+
+test("S-agent-undo what the Assistant makes, finishes or opens again from a work item names the change that undoes it", async t => {
+  const f = fixture(t), action = (id: string) => TODO_ALL_ACTIONS.find(one => one.capability_id === id)! as never;
+  const made = await f.agent.invoke(action("todo.work-item.create"), { name: "订场地", request_id: "r-1" } as never) as { subject: { kind: string; id: string }; change_id: string };
+  const mark = (completed: boolean) => f.agent.invoke(action("todo.work-item.complete"), { subject: made.subject, completed } as never) as Promise<{ change_id: string | null }>;
+  const status = async () => (await f.me.invoke(actions.get, { id: made.subject.id })).item.status;
+  await mark(true);
+  const reopened = await mark(false);
+  assert.equal(await status(), "open");
+  await f.me.invoke(actions.revert, { change_id: reopened.change_id! });
+  assert.equal(await status(), "done");
+  assert.equal((await mark(true)).change_id, null, "nothing changed, nothing to undo");
+  await assert.rejects(f.me.invoke(actions.revert, { change_id: made.change_id }), { code: "todo.conflict" });
 });
 
 test("UPP-31 a todo's reminder is its overview row: the platform reads it into the due registry and a fallen-due entry names the todo while it still stands", async t => {

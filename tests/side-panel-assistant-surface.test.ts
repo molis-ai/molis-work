@@ -119,7 +119,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const takeBack = (scope: string) => { for (const row of permissions.listGrantsSync({ scopeKey: "home", subjectKey: site(scope).subjectKey, capabilityPrefix: capability.operateSurface })) permissions.applySync(PERSON, [{ kind: "revoke", grantId: row.grantId }]); };
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
+    authority: async work => assistantRoundActions(local, work, (offer, views) => service.offers.recordOffer(work, offer, views),
       (view, input, output) => service.outcomes.recordResult(work, view, input, output), undefined,
       (view, call, step) => service.dispatcher.trackUnsettled(work, view, call, step), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");

@@ -98,7 +98,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
+    authority: async work => assistantRoundActions(local, work, undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
       undefined, undefined, undefined, () => store.confirmAlways("web-user")),
     // The person's own actions, for taking a change back by their click.
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
@@ -206,7 +206,7 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     stepWords: async work => { wordReads.push(work.work_id); return capabilityStepReader({ homeDirectory: home }); },
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
+    authority: async work => assistantRoundActions(local, work, undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
       undefined, undefined, undefined, () => store.confirmAlways("web-user")),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),

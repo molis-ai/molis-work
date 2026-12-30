@@ -432,7 +432,7 @@ test("Goals keeps a Goal's materials: bind once, list both ways, release keeps h
     { code: "goals.not_found", text_key: "goals.error.not-found" });
   const listed = await handlers.get(goalsInputActions.list.capability_id)!.handle(caller, { subject: { kind: "presentation", id: "d1" } }) as { items: unknown[] };
   assert.equal(listed.items.length, 1);
-  assert.deepEqual(handlers.get(goalsInputActions.release.capability_id)!.handle(caller, { goal_id: "g1", binding_id: bound.binding.binding_id }), { released: true });
+  assert.deepEqual(handlers.get(goalsInputActions.release.capability_id)!.handle(caller, { goal_id: "g1", binding_id: bound.binding.binding_id }), { released: true, ended: { goal_id: "g1", binding_id: bound.binding.binding_id, state: "confirmed" } });
   assert.equal((await handlers.get(goalsInputActions.list.capability_id)!.handle(caller, {}) as { items: unknown[] }).items.length, 0);
   assert.equal(records.length, 1, "the receipt stays as history");
 });

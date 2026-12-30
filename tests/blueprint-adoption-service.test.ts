@@ -61,10 +61,18 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     const staleOverwrite = await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, expected_revision: draft.source.revision + 9, blueprint: edited });
     assert.equal(staleOverwrite.draft.source.revision, draft.source.revision + 1);
     assert.deepEqual(staleOverwrite.draft.blueprint, edited);
-    assert.deepEqual(staleOverwrite.previous, draft, "overwritten draft is returned for one-click undo");
-    const restoredDraft = await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, blueprint: staleOverwrite.previous!.blueprint });
+    assert.deepEqual(staleOverwrite.undo.previous, draft, "overwritten draft is returned for one-click undo");
+    const restoredDraft = await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, blueprint: staleOverwrite.undo.previous!.blueprint });
     assert.equal(restoredDraft.draft.source.revision, staleOverwrite.draft.source.revision + 1);
     assert.deepEqual(restoredDraft.draft.blueprint, body);
+    // Taken back by name, a save is undone only while it is the last one; a draft it made goes.
+    await assert.rejects(user.invoke(a.draftRestore, { change: staleOverwrite.undo }), { code: "blueprints.draft_changed" });
+    await user.invoke(a.draftRestore, { change: restoredDraft.undo });
+    assert.deepEqual((await user.invoke(a.draftRead, { draft_id: draft.source.draft_id })).draft.blueprint, edited);
+    await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, blueprint: body });
+    const spare = await user.invoke(a.draftSave, { blueprint: body });
+    await user.invoke(a.draftRestore, { change: spare.undo });
+    await assert.rejects(user.invoke(a.draftRead, { draft_id: spare.draft.source.draft_id }), { code: "actions.missing" });
     // data-03: incomplete blueprint drafts save with non-blocking check warnings, while adoption preview still enforces validity.
     const incompleteBody = { ...body, steps: [] } as unknown as Blueprint;
     const savedIncomplete = await user.invoke(a.draftSave, { blueprint: incompleteBody });

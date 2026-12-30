@@ -1,7 +1,7 @@
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AgentRoundOrigin } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isTerminalEventType, type DynamicTool, type ExactRef, type Run } from "@prologue/sdk";
+import { isTerminalEventType, type DynamicTool, type Run } from "@prologue/sdk";
 import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentExecutionReminders } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
@@ -9,7 +9,6 @@ import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
 import { feedbackFor, MEMORY_TOOLS } from "../gateway-prompts.js";
 import { markDispatchRefusal } from "../inference.js";
-import type { ReviewDecisionControl } from "../review-decisions.js";
 import { OPENING, materialOpening } from "../rounds/going-on.js";
 import { CHILD_MEMORY, OPENING_NONE, ROLE_POINTER } from "../run-prompts.js";
 import { isSkillSource } from "../start-materials.js";
@@ -17,7 +16,7 @@ import { worksOnBoard } from "../tool-catalog.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
 import { goingOnFrom, heldByStop, stillThere } from "./prologue-collaboration.js";
 import { roundTextReader, stopControl, stopSdkRun } from "./prologue-common.js";
-import type { PrologueWorkDelegation } from "./prologue-delegations.js";
+import type { PrologueWork } from "./prologue-work-lifetimes.js";
 import { earlierStepReader } from "./prologue-earlier-steps.js";
 import { remindersOn, queuedForLater } from "./prologue-execution-reminders.js";
 import { roundMcp } from "./prologue-mcp-dispatch.js";
@@ -98,7 +97,6 @@ export interface RoundFences {
   readonly combinedRevocation?: AbortSignal;
   readonly assertCallerCurrent: () => void;
   readonly appliedPolicies: Map<string, () => void>;
-  readonly exactPermissions: Map<string, { ref: ExactRef<"effect">; control: ReviewDecisionControl }>;
   readonly stoppingChild: () => boolean;
   readonly assertDispatchCurrent: () => void;
   readonly assertChild: () => void;
@@ -112,7 +110,7 @@ export function createRoundFences(
   deps: RunDeps,
   input: PrologueStartInput,
   index: SessionIndex,
-  work: PrologueWorkDelegation | undefined,
+  work: PrologueWork | undefined,
   ownerRevocation: (done: AbortSignal) => AbortSignal | undefined,
 ): RoundFences {
   const { runtime, state } = deps;
@@ -185,20 +183,11 @@ export function createRoundFences(
     requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   };
   const appliedPolicies = new Map<string, () => void>();
-  const exactPermissions = new Map<string, { ref: ExactRef<"effect">; control: ReviewDecisionControl }>();
-  const activeExact = () => {
-    for (const [id, { ref }] of exactPermissions) {
-      const effectState = runtime.effects.get(ref)?.state;
-      if (effectState !== "awaiting-approval" && effectState !== "authorized" && effectState !== "dispatching") exactPermissions.delete(id);
-    }
-    return exactPermissions.values();
-  };
   // A child keeps the original policy and project checks. Only the reply's stop flag is local to the foreground.
   const stoppingChild = () => revoked || (!stopping.replyOnly && (stopping.current !== undefined || aborted));
   const assertDispatch = (child: boolean) => {
     if (child ? stoppingChild() : stopping.current !== undefined || aborted) throw agentErrors.review_not_permitted("Run is stopping", { key: "workbench.prologue.error.round-stopping" });
     for (const check of appliedPolicies.values()) check();
-    for (const { control } of activeExact()) control.assertCurrent();
     requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   };
   const assertDispatchCurrent = () => assertDispatch(false);
@@ -208,7 +197,6 @@ export function createRoundFences(
     const original = await input.beforeDispatch?.();
     if (input.mcp_tools?.length) await deps.mcpLibrary.validate(index.owner, input.mcp_tools);
     if (input.mcp_sources?.length) await deps.mcpLibrary.validateSources(index.owner, input.mcp_sources);
-    for (const { control } of activeExact()) await control.beforeEffect();
     return () => { requireSynchronous(original?.()); check(); };
   };
   const prepareDispatch = () => prepare(assertDispatchCurrent);
@@ -216,7 +204,7 @@ export function createRoundFences(
     cleanup, stopping, goingOn, assertStillThere, runDone, allDone,
     isAborted: () => aborted, isRevoked: () => revoked, onAborted,
     activeHelpers, holds, over, combinedRevocation, assertCallerCurrent,
-    appliedPolicies, exactPermissions, stoppingChild, assertDispatchCurrent, assertChild,
+    appliedPolicies, stoppingChild, assertDispatchCurrent, assertChild,
     prepare, prepareDispatch, openings,
   };
 }
@@ -386,7 +374,7 @@ export async function prepareRoundResources(
   input: PrologueStartInput,
   index: SessionIndex,
   reach: RoundReach,
-  work: PrologueWorkDelegation | undefined,
+  work: PrologueWork | undefined,
   fences: RoundFences,
   modelIdleMs: number | undefined,
 ) {
@@ -437,7 +425,7 @@ export async function prepareRoundResources(
     : await conversationRoot(runtime, index, input.root_path, input.provenance.frozen.execution === "read-only" || input.provenance.frozen.directory?.read_only === true);
   // Admission binds the reader before the SDK starts the child. Its observer must use the same
   // selection, even if several children were given the same role and frozen documents.
-  const { childRoles, childInstructions, childMaterials, helper } = await childSetup(deps, input, actionTools?.names ?? [], work);
+  const { childRoles, childInstructions, childMaterials, helper } = await childSetup(deps, input, actionTools?.names ?? []);
   if (helper) limitHelperTools(runtime, input.session_id, helper.tools, fences.runDone.signal);
   if (input.provenance.frozen.one_call) keepWithinCall(runtime, input.session_id, feedbackFor(input.selectPrompt)("oneCall"), fences.runDone.signal);
   else if (childRoles.size && input.character.tools.includes("board-open")) keepHelpersOnStep(runtime, input.session_id, () => feedbackFor(input.selectPrompt)("delegateStep"), fences.runDone.signal);
@@ -495,7 +483,7 @@ export async function finalizeStartedRound(
   deps: RunDeps,
   input: PrologueStartInput,
   index: SessionIndex,
-  work: PrologueWorkDelegation | undefined,
+  work: PrologueWork | undefined,
   fences: RoundFences,
   res: PreparedRoundResources,
   started: Started,
@@ -511,7 +499,7 @@ export async function finalizeStartedRound(
   const { mcp, gateway, codeReadiness, childDispatches, labels, session, root, childRoles, childMaterials, helper, plan, materials, surface, windowTokens } = res;
   if (input.queued_wait_id) deps.conversationBoards.project.queueStarted(session.ref.id);
   if (fences.isRevoked()) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
-  work?.accept(started.run);
+  work?.assertCurrent();
   const reminders = root && remindersOn(switches) ? roundReminders(deps, input, switches, started, session, root) : undefined;
   const lifecycle = watchRoundLifecycle(deps, input, {
     started, session, compactionConnection, projectDirectory: materials.projectDirectory, attemptIndex,
@@ -569,7 +557,7 @@ export async function finalizeStartedRound(
 
   await attachStartedRound(deps, input, {
     started, session, root, attemptIndex, actionController: gateway.actionController, surface,
-    appliedPolicies: fences.appliedPolicies, exactPermissions: fences.exactPermissions, work, mcp,
+    appliedPolicies: fences.appliedPolicies, mcp,
     hasActions: Boolean(gateway.actionTools?.names.length), projectDirectory: materials.projectDirectory,
     plan, stepBoard: materials.stepBoard, stopping: () => fences.stopping.current !== undefined || fences.isAborted(),
   });

@@ -107,7 +107,6 @@ export class AssistantSubtasks {
     const { child_run, queued, queue_unconfirmed, budget, role_id, role_name } = child, ended = !queued && child.state !== "running";
     const reviews = child_run ? (await this.link.reviews(work, child_run.session_id)).filter(review => review.run_id === child_run.run_id) : [];
     // The permissions the person sets for it are the conversation's, and are opened there.
-    for (const review of reviews) delete review.permission_available;
     const task = child.task || say("common.conversation.notice.task-unavailable");
     // Its record begins with what it was asked, once it has begun and that can still be read there.
     const opened = messages[0]?.kind === "notice" && messages[0].text.trim() === child.task.trim() && child.task.trim() !== "";

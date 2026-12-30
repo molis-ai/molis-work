@@ -1,7 +1,7 @@
 import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes, type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "../platform/actions.js";
-import { REVIEW_REFERENCE_SCHEMA, type ReviewReference, definePlacementRelationAction } from "../platform/placement-review-types.js";
+import { REVIEW_REFERENCE_SCHEMA, type PlacementRelationResult, type ReviewReference, definePlacementRelationAction } from "../platform/placement-review-types.js";
 import type { StateRingState } from "../platform/ui-core-types.js";
 import { defineSubjectContextAction } from "../platform/action-presentation.js";
 import { SELF_RUNNING_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, type SelfRunning, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
@@ -144,7 +144,7 @@ export interface TaskPlaceRequest {
    */
   item?: { kind: "item" | "none"; item_id?: string };
 }
-export interface TaskPlaceResult { task: ActionSubject; serves: ActionSubject[]; items?: ActionSubject[] }
+export interface TaskPlaceResult { task: ActionSubject; serves: ActionSubject[]; items?: ActionSubject[]; undo?: MainlineChange[] }
 
 /** The service's refusals. */
 /** `objects.open@1`: where an object opens on the workbench, as its owner's reader says to this caller; `target` is null when it has no page of its own. */
@@ -257,8 +257,35 @@ export interface MainlineItemCreateRequest {
    */
   request_id?: string;
 }
-export interface MainlineItemResult { mainline: Mainline; item: WorkItem }
-export interface MainlineResult { mainline: Mainline }
+/** Where an unfinished item stands: its place in the group as listed. */
+export interface MainlineItemPlace { group_id: string; index: number; pinned: boolean }
+/** What one write changed, with what stood before and what it left, so `mainline.revert` puts back exactly that and refuses once it stands otherwise. */
+export type MainlineChange =
+  /** An item made just now, with what it held from the start. */
+  | { of: "made"; item_id: string; group_id: string; held: ActionSubject[] }
+  | { of: "name"; item_id: string; before: string; after: string }
+  /** Turned back from `source` into a light item called `name`; `held`: the source was in it only since then. */
+  | { of: "source"; item_id: string; source: ActionSubject; name: string; held: boolean }
+  | { of: "place"; item_id: string; before: MainlineItemPlace; after: MainlineItemPlace }
+  /** Marked done. `recent`: its place among the recent ones, -1 when it was not there. */
+  | { of: "done"; item_id: string; before: MainlineItemPlace; current: boolean; recent: number }
+  | { of: "reopened"; item_id: string; from: string; index: number; after: MainlineItemPlace }
+  | { of: "first"; before: ActionSubject | null; after: ActionSubject | null }
+  | { of: "current"; before: string | null; after: string | null; recent: string[] }
+  | { of: "group_added"; group_id: string; name: string }
+  | { of: "group_renamed"; group_id: string; before: string | null; after: string }
+  /** `into`: the group that took its items; `completed`: the done ones that would have come back to it. */
+  | { of: "group_deleted"; group: MainlineGroup; index: number; into: string; completed: string[] }
+  | { of: "group_moved"; group_id: string; before: number; after: number }
+  /** Which items hold one object. */
+  | { of: "holds"; subject: ActionSubject; before: MainlineHold[]; after: MainlineHold[] }
+  /** Which events a background task is done for, as its owner keeps it. */
+  | { of: "serves"; task: ActionSubject; before: ActionSubject[]; after: ActionSubject[] };
+export interface MainlineHold { item_id: string; added_at: string }
+export interface MainlineRevertRequest { changes: MainlineChange[] }
+/** `undo`: what `mainline.revert` takes to put this back; absent when nothing changed. */
+export interface MainlineItemResult { mainline: Mainline; item: WorkItem; undo?: MainlineChange[] }
+export interface MainlineResult { mainline: Mainline; undo?: MainlineChange[] }
 export interface MainlineItemConvertRequest { item_id: string; kind: string; /** As `create_as.date`. */ date?: string; /** As `MainlineItemCreateRequest.request_id`. */ request_id?: string }
 export interface MainlineItemDetachRequest { item_id: string }
 export interface MainlineFirstRequest { subject: ActionSubject | null }
@@ -309,6 +336,33 @@ export type WorkLineReadRequest = WorkEventWindow & { item?: string; source_plug
 export interface WorkLineContainsRequest { subject: ActionSubject; window: WorkEventWindow }
 const WORK_LINE_READ_SCHEMA = { ...WORK_EVENT_WINDOW_SCHEMA, properties: { ...WORK_EVENT_WINDOW_SCHEMA.properties, item: ITEM_ID_SCHEMA, source_plugin_uuid: { type: "string" }, source_partition_id: { type: ["string", "null"] } } } as const;
 
+const itemName = { type: "string", minLength: 1 } as const;
+const position = { type: "integer", minimum: 0 } as const;
+const GROUP_SCHEMA = { type: "object", properties: { group_id: ITEM_ID_SCHEMA, default: { enum: ["now", "next", "waiting"] }, name: itemName,
+  items: { type: "array", items: { type: "object", properties: { item_id: ITEM_ID_SCHEMA, pinned: { type: "boolean" } }, required: ["item_id", "pinned"] } } },
+  required: ["group_id", "items"] } as const;
+const itemPlace = { type: "object", properties: { group_id: ITEM_ID_SCHEMA, index: position, pinned: { type: "boolean" } }, required: ["group_id", "index", "pinned"] } as const;
+const heldIn = { type: "array", items: { type: "object", properties: { item_id: ITEM_ID_SCHEMA, added_at: { type: "string", minLength: 1, maxLength: 64 } }, required: ["item_id", "added_at"] } } as const;
+const subjects = { type: "array", items: ACTION_SUBJECT_SCHEMA } as const, noSubject = { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] } as const, noItem = { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] } as const;
+const CHANGES_SCHEMA = { type: "array", minItems: 1, items: { oneOf: [
+  { type: "object", properties: { of: { const: "made" }, item_id: ITEM_ID_SCHEMA, group_id: ITEM_ID_SCHEMA, held: subjects }, required: ["of", "item_id", "group_id", "held"] },
+  { type: "object", properties: { of: { const: "name" }, item_id: ITEM_ID_SCHEMA, before: itemName, after: itemName }, required: ["of", "item_id", "before", "after"] },
+  { type: "object", properties: { of: { const: "source" }, item_id: ITEM_ID_SCHEMA, source: ACTION_SUBJECT_SCHEMA, name: itemName, held: { type: "boolean" } }, required: ["of", "item_id", "source", "name", "held"] },
+  { type: "object", properties: { of: { const: "place" }, item_id: ITEM_ID_SCHEMA, before: itemPlace, after: itemPlace }, required: ["of", "item_id", "before", "after"] },
+  { type: "object", properties: { of: { const: "done" }, item_id: ITEM_ID_SCHEMA, before: itemPlace, current: { type: "boolean" }, recent: { type: "integer", minimum: -1 } }, required: ["of", "item_id", "before", "current", "recent"] },
+  { type: "object", properties: { of: { const: "reopened" }, item_id: ITEM_ID_SCHEMA, from: ITEM_ID_SCHEMA, index: position, after: itemPlace }, required: ["of", "item_id", "from", "index", "after"] },
+  { type: "object", properties: { of: { const: "first" }, before: noSubject, after: noSubject }, required: ["of", "before", "after"] },
+  { type: "object", properties: { of: { const: "current" }, before: noItem, after: noItem, recent: { type: "array", items: ITEM_ID_SCHEMA } }, required: ["of", "before", "after", "recent"] },
+  { type: "object", properties: { of: { const: "group_added" }, group_id: ITEM_ID_SCHEMA, name: itemName }, required: ["of", "group_id", "name"] },
+  { type: "object", properties: { of: { const: "group_renamed" }, group_id: ITEM_ID_SCHEMA, before: { anyOf: [{ type: "null" }, itemName] }, after: itemName }, required: ["of", "group_id", "before", "after"] },
+  { type: "object", properties: { of: { const: "group_deleted" }, group: GROUP_SCHEMA, index: position, into: ITEM_ID_SCHEMA, completed: { type: "array", items: ITEM_ID_SCHEMA } }, required: ["of", "group", "index", "into", "completed"] },
+  { type: "object", properties: { of: { const: "group_moved" }, group_id: ITEM_ID_SCHEMA, before: position, after: position }, required: ["of", "group_id", "before", "after"] },
+  { type: "object", properties: { of: { const: "holds" }, subject: ACTION_SUBJECT_SCHEMA, before: heldIn, after: heldIn }, required: ["of", "subject", "before", "after"] },
+  { type: "object", properties: { of: { const: "serves" }, task: ACTION_SUBJECT_SCHEMA, before: subjects, after: subjects }, required: ["of", "task", "before", "after"] },
+] } } as const;
+/** Every arranging write gives `undo` for this one command. */
+const revertUndo = { capability_id: "mainline.revert", input: { changes: "undo" } } as const;
+
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
 const TASK_TABLE_SCHEMA = { type: "object", properties: { tasks: { type: "array", items: BACKGROUND_TASK_ROW_SCHEMA }, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["tasks", "issues"] } as const;
 
@@ -354,7 +408,8 @@ export const mainlineActions = {
       to: { type: "object", properties: { kind: { enum: ["event", "new_event", "none"] }, subject: ACTION_SUBJECT_SCHEMA }, required: ["kind"] }, window: WORK_EVENT_WINDOW_SCHEMA,
       item: { type: "object", properties: { kind: { enum: ["item", "none"] }, item_id: ITEM_ID_SCHEMA }, required: ["kind"] } },
       required: ["task"] } as const),
-    output_schema: { type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, serves: { type: "array", items: ACTION_SUBJECT_SCHEMA }, items: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["task", "serves"] } } } as ActionDefinition<TaskPlaceRequest, TaskPlaceResult>,
+    output_schema: { type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, serves: { type: "array", items: ACTION_SUBJECT_SCHEMA }, items: { type: "array", items: ACTION_SUBJECT_SCHEMA }, undo: CHANGES_SCHEMA }, required: ["task", "serves"] },
+    undo: revertUndo } } as ActionDefinition<TaskPlaceRequest, TaskPlaceResult>,
   /** The task panel's read: every provider of the table in this project, asked once each in parallel through the caller's client. */
   tasks: { capability_id: "background.tasks.read", operation: "query", action: { ...metadata,
     title: "View background tasks", description: "Read active tasks and tasks awaiting the person from authorized project providers. Retain each object and provider identity without running any action.",
@@ -394,13 +449,9 @@ export const mainlineActions = {
     output_schema: { type: "object", properties: { role: { enum: ["approve", "revise", "reject"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskDecideRequest, BackgroundTaskDecideResult>,
 };
 
-const itemName = { type: "string", minLength: 1 } as const;
 const revision = { type: "string", minLength: 1, maxLength: 200 } as const;
 const WORK_ITEM_SCHEMA = { type: "object", properties: { item_id: ITEM_ID_SCHEMA, name: itemName, source: ACTION_SUBJECT_SCHEMA, was: ACTION_SUBJECT_SCHEMA, created_at: { type: "string", minLength: 1, maxLength: 64 } },
   required: ["item_id", "created_at"] } as const;
-const GROUP_SCHEMA = { type: "object", properties: { group_id: ITEM_ID_SCHEMA, default: { enum: ["now", "next", "waiting"] }, name: itemName,
-  items: { type: "array", items: { type: "object", properties: { item_id: ITEM_ID_SCHEMA, pinned: { type: "boolean" } }, required: ["item_id", "pinned"] } } },
-  required: ["group_id", "items"] } as const;
 export const MAINLINE_SCHEMA = { type: "object", properties: { revision, items: { type: "array", items: WORK_ITEM_SCHEMA }, groups: { type: "array", items: GROUP_SCHEMA },
   completed: { type: "array", items: ITEM_ID_SCHEMA }, completed_total: count, current: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] },
   recent: { type: "array", items: ITEM_ID_SCHEMA }, first: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] },
@@ -411,8 +462,8 @@ const tally = { type: "object", additionalProperties: { type: "object", properti
 const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { kind: id, owner: id, create: { type: "boolean" }, next: { type: "boolean" }, complete: { type: "boolean" }, date: { enum: ["optional", "required"] } },
   required: ["kind", "owner", "create", "next", "complete"] } } as const;
 const SUBJECT_ITEMS_SCHEMA = { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, item_id: { type: "string" } }, required: ["subject", "item_id"] } } as const;
-const MAINLINE_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA }, required: ["mainline"] } as const;
-const ITEM_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA, item: WORK_ITEM_SCHEMA }, required: ["mainline", "item"] } as const;
+const MAINLINE_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA, undo: CHANGES_SCHEMA }, required: ["mainline"] } as const;
+const ITEM_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA, item: WORK_ITEM_SCHEMA, undo: CHANGES_SCHEMA }, required: ["mainline", "item"] } as const;
 const arranged = <const P extends Record<string, unknown>, const R extends readonly (keyof P & string)[]>(properties: P, required: R) =>
   ({ type: "object", properties: { item_id: ITEM_ID_SCHEMA, ...properties }, required: ["item_id", ...required] } as const);
 
@@ -420,6 +471,9 @@ const reads = { ...metadata, kind: "query" as const, effect: "read" as const, au
 /** The person, an Agent and MCP arrange the same way (MLN-13); a workflow only reads. */
 const writes = { ...metadata, kind: "operation" as const, effect: "local_write" as const, audiences: ["user" as const, "agent" as const, "mcp" as const], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 const holds = { kinds: [], permissions: [MAINLINE_ARRANGE_PERMISSION] };
+/** A part of the relation that changes it says how that is put back, beside what every relation answers. */
+const heldChange = <I>({ action, ...definition }: ActionDefinition<I, PlacementRelationResult>): ActionDefinition<I, PlacementRelationResult & { undo?: MainlineChange[] }> => ({ ...definition,
+  action: { ...action, undo: revertUndo, output_schema: { type: "object", properties: { targets: subjects, undo: CHANGES_SCHEMA }, required: ["targets"] } } });
 
 /** One thing the project does by itself (`SelfRunning`), with whose it is. */
 export interface AutomaticRow extends SelfRunning { source: Required<ActionReference>; origin: { title: string; plugin_id?: string; icon?: string } }
@@ -471,35 +525,35 @@ export const mainlineItemActions = {
       required: ["mainline", "sources"] } } } as ActionDefinition<MainlineReadRequest, MainlineReadResult>,
   subject: defineSubjectContextAction("mainline.subject.read", WORK_ITEM_KIND, "work item", [MAINLINE_READ_PERMISSION]),
   create: { capability_id: "mainline.items.create", operation: "command", action: { ...writes,
-    title: "Create a work item", description: "Create a lightweight item (name), bind a readable object (from), or create one through its plugin (create_as). Defaults to the end of the first group. Access is checked as the caller. Reuse request_id on create_as retries. Duplicate sources, limit violations and unreadable objects are refused.",
+    title: "Create a work item", description: "Create a lightweight item (name), bind a readable object (from), or create one through its plugin (create_as). Defaults to the end of the first group. Access is checked as the caller. Reuse request_id on create_as retries. An Agent creates the item first and then uses mainline.items.convert instead of create_as. Duplicate sources, limit violations and unreadable objects are refused.",
     input_schema: inputSchemaFor<MainlineItemCreateRequest>()({ type: "object", properties: { name: itemName, from: ACTION_SUBJECT_SCHEMA,
       create_as: { type: "object", properties: { kind: id, name: itemName, date: localDay }, required: ["kind", "name"] }, group_id: ITEM_ID_SCHEMA,
       request_id: id } } as const),
-    output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCreateRequest, MainlineItemResult>,
+    output_schema: ITEM_RESULT_SCHEMA, undo: revertUndo } } as ActionDefinition<MainlineItemCreateRequest, MainlineItemResult>,
   convert: { capability_id: "mainline.items.convert", operation: "command", action: { ...writes,
     title: "Convert a work item", description: "Create an object of kind in the source plugin and bind it to this lightweight item. Keep its contents and use the source name. If the item was that kind before mainline.items.detach, bind the same object again. Give date only when the person named a day. Reuse request_id for retries. Already bound or missing items and unavailable sources are refused.",
     input_schema: inputSchemaFor<MainlineItemConvertRequest>()(arranged({ kind: id, date: localDay, request_id: id }, ["kind"])), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemConvertRequest, MainlineItemResult>,
   detach: { capability_id: "mainline.items.detach", operation: "command", action: { ...writes,
     title: "Turn a work item back into a lightweight one", description: "Unbind the item from its source object. The item keeps the name and still holds the object, which its plugin leaves unchanged. Lightweight, missing or unreadable items are refused.",
-    input_schema: inputSchemaFor<MainlineItemDetachRequest>()(arranged({}, [])), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemDetachRequest, MainlineItemResult>,
+    input_schema: inputSchemaFor<MainlineItemDetachRequest>()(arranged({}, [])), output_schema: ITEM_RESULT_SCHEMA, undo: revertUndo } } as ActionDefinition<MainlineItemDetachRequest, MainlineItemResult>,
   first: { capability_id: "mainline.first.set", operation: "command", action: { ...writes,
     title: "Choose what to do first", description: "Put one thing the work line shows before everything else, or pass null to go back to the usual order. Use only when the person asks for it.",
     input_schema: inputSchemaFor<MainlineFirstRequest>()({ type: "object", properties: { subject: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] } }, required: ["subject"] } as const),
-    output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineFirstRequest, MainlineResult>,
+    output_schema: MAINLINE_RESULT_SCHEMA, undo: revertUndo } } as ActionDefinition<MainlineFirstRequest, MainlineResult>,
   completeObject: { capability_id: "mainline.objects.complete", operation: "command", action: { ...writes, permissions: [MAINLINE_CONTROL_PERMISSION],
     title: "Mark something on the work line done", description: "Ask the plugin that owns the object to mark it done, or open again with completed false. Refused for kinds whose plugin does not offer it. Use only when the person says it is done.",
     input_schema: inputSchemaFor<MainlineObjectCompleteRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, completed: { type: "boolean" } }, required: ["subject", "completed"] } as const),
     output_schema: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } } } as ActionDefinition<MainlineObjectCompleteRequest, MainlineObjectCompleteResult>,
   rename: { capability_id: "mainline.items.rename", operation: "command", action: { ...writes,
     title: "Rename a work item", description: "Rename a lightweight item on the mainline only. Reject missing items and items named by a linked source plugin.",
-    input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,
+    input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"])), output_schema: MAINLINE_RESULT_SCHEMA, undo: revertUndo } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,
   move: { capability_id: "mainline.items.move", operation: "command", action: { ...writes,
     title: "Move a work item", description: "Move an unfinished item to index in group_id (its place in the group as listed; pinned items stay ahead) and optionally set pinned. Do not modify its source object. Missing items or groups are refused.",
     input_schema: inputSchemaFor<MainlineItemMoveRequest>()(arranged({ group_id: ITEM_ID_SCHEMA, index: count, pinned: { type: "boolean" } }, ["group_id", "index"])),
-    output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemMoveRequest, MainlineResult>,
+    output_schema: MAINLINE_RESULT_SCHEMA, undo: revertUndo } } as ActionDefinition<MainlineItemMoveRequest, MainlineResult>,
   complete: { capability_id: "mainline.items.complete", operation: "command", action: { ...writes,
     title: "Complete or reopen a work item", description: "Mark an item complete and move it to Completed, or undo completion and restore its original group. This only changes the mainline. Source and contained objects keep their states. Missing items are refused.",
-    input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
+    input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"])), output_schema: MAINLINE_RESULT_SCHEMA, undo: revertUndo } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
   remove: { capability_id: "mainline.items.remove", operation: "command", action: { ...writes,
     title: "Remove a work item", description: "Remove the item and its containment links from the person's mainline. Keep its source and every contained object intact. It can be put back with mainline.items.restore. Missing items are refused.",
     input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, [])),
@@ -508,15 +562,19 @@ export const mainlineItemActions = {
   restore: { capability_id: "mainline.items.restore", operation: "command", action: { ...writes,
     title: "Put a work item back", description: "Put back an item removed in the last 30 days, in its former group and with the objects it contained. Refused when its source is another item by now, or the removal expired.",
     input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, [])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
+  revert: { capability_id: "mainline.revert", operation: "command", action: { ...writes,
+    title: "Take back a mainline change", description: "Put back what one mainline command changed. Pass the undo it returned. Refused once what it changed stands otherwise.",
+    input_schema: inputSchemaFor<MainlineRevertRequest>()({ type: "object", properties: { changes: CHANGES_SCHEMA }, required: ["changes"] } as const),
+    output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA }, required: ["mainline"] } } } as ActionDefinition<MainlineRevertRequest, { mainline: Mainline }>,
   groups: { capability_id: "mainline.groups.edit", operation: "command", action: { ...writes,
     title: "Edit groups", description: "Use op to add, rename, remove or move a mainline group. Removing it merges its items into an adjacent group without losing objects. Reject missing groups, exceeding the group limit or removing the last group.",
     input_schema: inputSchemaFor<FlatUnion<MainlineGroupEditRequest>>()({ type: "object", properties: { op: { enum: ["add", "rename", "delete", "move"] },
       group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["op"] } as const),
-    output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineGroupEditRequest, MainlineResult>,
+    output_schema: MAINLINE_RESULT_SCHEMA, undo: revertUndo } } as ActionDefinition<MainlineGroupEditRequest, MainlineResult>,
   switch: { capability_id: "mainline.switch", operation: "command", action: { ...writes,
     title: "Switch the current item", description: "Set the person's current item for this project using item_id, or pass null to clear it. Record the switch in recent history without changing object content. Missing or completed items are refused.",
     input_schema: inputSchemaFor<MainlineSwitchRequest>()({ type: "object", properties: { item_id: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] } }, required: ["item_id"] } as const),
-    output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineSwitchRequest, MainlineResult>,
+    output_schema: MAINLINE_RESULT_SCHEMA, undo: revertUndo } } as ActionDefinition<MainlineSwitchRequest, MainlineResult>,
   contents: { capability_id: "mainline.items.contents", operation: "query", action: { ...reads,
     title: "View linked objects", description: "List references to objects held in this item and objects the source plugin reports as related. The composition service supplies titles and presentation separately.",
     result_items: { list: "held", id: ["kind", "id"] },
@@ -527,12 +585,12 @@ export const mainlineItemActions = {
   /** 「装进事项」 as placement's relation (§3): an object may be in several items; it is read as the caller before it goes in. */
   holdsList: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "list", "mainline.holds.list", { ...holds, permissions: [MAINLINE_READ_PERMISSION],
     title: "Find containing items", description: "List the person's mainline items containing this object. A missing or unassigned object returns an empty list. Neither objects nor items change.", target: { kind: WORK_ITEM_KIND, noun: "Work item", noun_text: { key: "workbench.placement.noun.work-item" } } }),
-  holdsBind: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "bind", "mainline.holds.bind", { ...holds,
-    title: "Add to a work item", description: "Link an object to a mainline item without moving or copying it. It can be linked to multiple items. Check readability as caller first. Reject unreadable objects, missing items or a full item." }),
-  holdsRelease: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "release", "mainline.holds.release", { ...holds,
-    title: "Remove from a work item", description: "Unlink an object from one mainline item. Do not delete or modify it. A missing link or item may return an idempotent result or a missing-item error." }),
+  holdsBind: heldChange(definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "bind", "mainline.holds.bind", { ...holds,
+    title: "Add to a work item", description: "Link an object to a mainline item without moving or copying it. It can be linked to multiple items. Check readability as caller first. Reject unreadable objects, missing items or a full item." })),
+  holdsRelease: heldChange(definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "release", "mainline.holds.release", { ...holds,
+    title: "Remove from a work item", description: "Unlink an object from one mainline item. Do not delete or modify it. A missing link or item may return an idempotent result or a missing-item error." })),
   holdsCandidates: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "candidates", "mainline.holds.candidates", { ...holds, permissions: [MAINLINE_READ_PERMISSION],
     title: "Find available work items", description: "List unfinished mainline items in the current project as possible targets for an object, with the current item first." }),
-  holdsCreate: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "create", "mainline.holds.create", { ...holds,
-    title: "Create an item and add the object", description: "Create a lightweight mainline item and link the object immediately without moving or copying it. Check readability as the caller. Unreadable objects and exceeding the item limit are refused." }),
+  holdsCreate: heldChange(definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "create", "mainline.holds.create", { ...holds,
+    title: "Create an item and add the object", description: "Create a lightweight mainline item and link the object immediately without moving or copying it. Check readability as the caller. Unreadable objects and exceeding the item limit are refused." })),
 };

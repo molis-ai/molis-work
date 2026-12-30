@@ -144,7 +144,7 @@ test("S-13 memory, page context and Feed, Jelly and Cognia materials reach the m
   t.after(() => local.close());
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)), memory: () => service.memory.memoryForRound(work) }),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, undefined, undefined, service.memory.memoryTools(work)), memory: () => service.memory.memoryForRound(work) }),
     projectTitle: async id => id, timeZone: "Asia/Shanghai", memory: () => memory, learnFromRound: () => undefined }, LOCAL_PERSON_ACTOR_ID);
 
   // The person keeps a memory whose text is an attack; the page, the object and the materials carry attacks as well.

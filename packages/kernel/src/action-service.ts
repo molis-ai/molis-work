@@ -1,6 +1,6 @@
 import type {
   ActionAvailability, ActionCallContext, ActionClient, ActionProviderRegistration, ActionReference,
-  ActionRegistryPort, ActionView, EffectClass, ExactActionReference,
+  ActionRegistryPort, ActionView, ActionMetadata, ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerSees, captureActionRegistration } from "./action-execution-context.js";
 import { outsideDirectoryPass } from "./action-resolution.js";
@@ -33,8 +33,10 @@ function humanInitiatedDelegatedCall(context: ActionCallContext): boolean {
  * Why a workflow cannot run this action yet, or undefined when it can. Non-human and bare workflow-audience calls cannot invoke
  * `destructive` or `external_send` actions without explicit per-step approval (`C-08`, `S-irreversible-callers`).
  */
-function workflowIrreversibleRefusal(effect: EffectClass): ActionAvailability | undefined {
-  if (effect === "destructive") return { available: false, code: "actions.unavailable", reason: "Workflow cannot automate deletion", text_key: "workbench.kernel.error.workflow-delete" };
+function workflowIrreversibleRefusal(context: ActionCallContext, { effect, deletes }: Pick<ActionMetadata, "effect" | "deletes">): ActionAvailability | undefined {
+  // One that can be got back is an ordinary change of an AI in the person's conversation, also where a plugin does it for that AI (decision 143).
+  const got_back = deletes && context.delegated_by !== undefined && context.delegated_audience === "agent" && context.judgment_use === undefined;
+  if (effect === "destructive" || deletes && !got_back) return { available: false, code: "actions.unavailable", reason: "Workflow cannot automate deletion", text_key: "workbench.kernel.error.workflow-delete" };
   if (effect === "external_send") return { available: false, code: "actions.person_required", reason: "A workflow does not send by itself", text_key: "workbench.kernel.error.workflow-send" };
   return undefined;
 }
@@ -81,9 +83,9 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   }
 
   registerProvider(registration: ActionProviderRegistration): () => void {
-    return registerActionProvider(this.state, registration, (context, effect) =>
+    return registerActionProvider(this.state, registration, (context, action) =>
       context.audience === "workflow" && !humanInitiatedDelegatedCall(context)
-        ? workflowIrreversibleRefusal(effect) : undefined);
+        ? workflowIrreversibleRefusal(context, action) : undefined);
   }
 
   discover(context: ActionCallContext): ActionView[] {

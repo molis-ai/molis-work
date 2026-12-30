@@ -41,7 +41,7 @@ import { createConnectionWatch, FEED_RECONCILE_ACTOR, keepFeedReconcile } from "
 
 const idOf = (value: { capability_id: string }) => `${value.capability_id}`;
 /** The source actions after which an account source holds no account any more. */
-const RELEASES_ACCOUNT = [feedSourceActions.disconnect, feedSourceActions.delete];
+const RELEASES_ACCOUNT = [feedSourceActions.disconnect, feedSourceActions.delete, feedSourceActions.discard];
 /** Commands whose writes can change whether or when a Feed source needs an automatic scheduled wakeup. */
 const WAKE_SENSITIVE = new Set([
   feedSourceActions.register.capability_id,

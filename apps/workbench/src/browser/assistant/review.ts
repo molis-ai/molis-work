@@ -11,7 +11,6 @@ interface ReviewControl<T> {
   error(error: unknown): void;
   /** What a text says that the card only names, read from its owner now. */
   text?(reviewId: string, at: string): Promise<string>;
-  permission?(trigger: HTMLElement, reviewId: string, version: string): void;
 }
 interface Options {
   kit: ReturnType<typeof createSideKit>;
@@ -39,6 +38,29 @@ export function createReview({ kit, bindReviewCode }: Options) {
       }
     }
   };
+  type ReadText = (reviewId: string, at: string) => Promise<string>;
+  /** What was read stands there as long as the card does. One that could not be read says so, and is asked for again as it is opened again. */
+  const readsOnOpening = (box: HTMLDetailsElement, reviewId: () => string, text: ReadText | undefined) => box.addEventListener("toggle", async () => {
+    const place = box.querySelector<HTMLElement>(".agent-review-text__body")!;
+    if (!box.open || !text || box.dataset.read !== undefined) return;
+    box.dataset.read = "asked";
+    place.textContent = globalThis.t.text("workbench.assistant-source.loading");
+    try {
+      place.textContent = await text(reviewId(), box.dataset.reviewReads!);
+      // Said once that it is there; a long text is not read out whole.
+      place.removeAttribute("role");
+    } catch (error) {
+      delete box.dataset.read;
+      place.textContent = window.molisWorkRequest.text(error, globalThis.t.text("workbench.assistant-source.failed"));
+    }
+  });
+  /** A drawn card's fields come alive: its glyph, its words in the page's language, its code and the texts it only names. */
+  const bindDrawn = (root: HTMLElement, reviewId: () => string, text?: ReadText) => {
+    root.querySelectorAll<HTMLElement>("[data-assistant-review-glyph]").forEach((node) => node.replaceWith(kit.glyph(node.dataset.assistantReviewGlyph!)));
+    retitleReviewText(root);
+    bindReviewCode(root);
+    root.querySelectorAll<HTMLDetailsElement>("[data-review-reads]").forEach((box) => readsOnOpening(box, reviewId, text));
+  };
   const mountWorkReview = <T>(card: HTMLElement, initial: Review, control: ReviewControl<T>) => {
     let review = initial;
     let alive = true;
@@ -62,52 +84,32 @@ export function createReview({ kit, bindReviewCode }: Options) {
     };
     const numbered = () => buttons().forEach((button, index) => button.setAttribute("aria-keyshortcuts", String(index + 1)));
     const answer = (button: HTMLElement) => { if (current() && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision, button.dataset.assistantRemember as AgentReviewRemember | undefined); };
-    /** What was read stands there as long as the card does. One that could not be read says so, and is asked for again as it is opened again. */
-    const readsOnOpening = (box: HTMLDetailsElement) => box.addEventListener("toggle", async () => {
-      const place = box.querySelector<HTMLElement>(".agent-review-text__body")!;
-      if (!box.open || !control.text || box.dataset.read !== undefined) return;
-      box.dataset.read = "asked";
-      place.textContent = globalThis.t.text("workbench.assistant-source.loading");
-      try {
-        place.textContent = await control.text(review.review_id, box.dataset.reviewReads!);
-        // Said once that it is there; a long text is not read out whole.
-        place.removeAttribute("role");
-      } catch (error) {
-        delete box.dataset.read;
-        place.textContent = window.molisWorkRequest.text(error, globalThis.t.text("workbench.assistant-source.failed"));
-      }
-    });
     const paint = (next: Review) => {
       review = next;
-      const decisions = JSON.stringify([review.decisions, review.permission_available]);
+      const decisions = JSON.stringify(review.decisions);
       const sameVersion = card.dataset.reviewVersion === review.version;
       if (card.dataset.painted && sameVersion && card.dataset.reviewDecisions === decisions) return;
       card.dataset.reviewDecisions = decisions; card.dataset.reviewVersion = review.version;
       if (card.dataset.painted && sameVersion) {
         const row = card.querySelector<HTMLElement>('.assistant-card-actions')!, active = row.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-        const focused = active?.dataset.assistantDecision, permissionFocused = active?.hasAttribute('data-assistant-permission-open');
+        const focused = active?.dataset.assistantDecision;
         const updated = document.createElement('template'); updated.innerHTML = review.html;
         row.innerHTML = updated.content.querySelector<HTMLElement>('.assistant-card-actions')!.innerHTML;
         card.querySelector<HTMLElement>('.assistant-card-hint')!.replaceWith(updated.content.querySelector<HTMLElement>('.assistant-card-hint')!);
         numbered();
         if (row.ariaBusy === 'true') row.querySelectorAll<HTMLElement>('[data-assistant-decision]').forEach(button => { button.ariaDisabled = 'true'; });
         retitleReviewText(card);
-        if (active) { let next = permissionFocused ? row.querySelector<HTMLElement>('[data-assistant-permission-open]') : focused ? row.querySelector<HTMLElement>('[data-assistant-decision="' + focused + '"]') : null; if (!next) { next = card.querySelector<HTMLElement>('.assistant-card-title')!; next.tabIndex = -1; } next.focus({ preventScroll: true }); }
+        if (active) { let next = focused ? row.querySelector<HTMLElement>('[data-assistant-decision="' + focused + '"]') : null; if (!next) { next = card.querySelector<HTMLElement>('.assistant-card-title')!; next.tabIndex = -1; } next.focus({ preventScroll: true }); }
         return;
       }
       card.dataset.painted = '1';
       card.innerHTML = review.html;
-      card.querySelectorAll<HTMLElement>("[data-assistant-review-glyph]").forEach((node) => node.replaceWith(kit.glyph(node.dataset.assistantReviewGlyph!)));
-      retitleReviewText(card);
-      bindReviewCode(card);
-      card.querySelectorAll<HTMLDetailsElement>("[data-review-reads]").forEach(readsOnOpening);
+      bindDrawn(card, () => review.review_id, control.text);
       numbered();
       row().addEventListener("click", event => {
         if (!event.isTrusted || !current()) return;
         const button = (event.target as Element).closest<HTMLElement>('[data-assistant-decision]');
         if (button) answer(button);
-        const permission = (event.target as Element).closest<HTMLElement>('[data-assistant-permission-open]');
-        if (permission) control.permission?.(permission, review.review_id, review.version);
       });
     };
     // As on a page's own cards: 1 to 9 answer the card the person is in, in the order its buttons stand.
@@ -123,5 +125,5 @@ export function createReview({ kit, bindReviewCode }: Options) {
     return { update: paint, destroy() { alive = false; } };
   };
 
-  return { mountWorkReview, setReviewWord };
+  return { mountWorkReview, bindDrawn, setReviewWord };
 }

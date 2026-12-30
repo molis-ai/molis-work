@@ -1,3 +1,4 @@
+import { undoInput } from "./fixtures/declared-undo.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -67,19 +68,35 @@ test("deliverables from anyone but the person are proposals the person confirms 
       .filter(item => item.reference.version_uuid === secondId).map(({ proposed, reason }) => ({ proposed, reason }));
     await actions.invoke(assistant, role.add, target);
     assert.deepEqual(await visible(), [{ proposed: true, reason: null }]);
-    assert.deepEqual(await actions.invoke(assistant, role.remove, target), { removed: true });
+    assert.equal((await actions.invoke(assistant, role.remove, target) as { removed: boolean }).removed, true);
     assert.deepEqual(await visible(), []);
     await actions.invoke(assistant, role.add, { ...target, reason: "Check this version" });
     assert.deepEqual(await visible(), [{ proposed: true, reason: "Check this version" }]);
-    assert.deepEqual(await actions.invoke(assistant, role.remove, target), { removed: true });
+    assert.equal((await actions.invoke(assistant, role.remove, target) as { removed: boolean }).removed, true);
     assert.deepEqual(await visible(), []);
     await actions.invoke(person, role.add, target);
     await assert.rejects(actions.invoke(assistant, role.remove, target),
       { code: role === goalsDeliverableActions ? "goals.deliverable_confirmed" : "goals.artifact_input_confirmed" });
     assert.deepEqual(await visible(), [{ proposed: false, reason: null }]);
-    assert.deepEqual(await actions.invoke(person, role.remove, target), { removed: true });
+    assert.equal((await actions.invoke(person, role.remove, target) as { removed: boolean }).removed, true);
     assert.deepEqual(await visible(), []);
   }
   assert.deepEqual(await list(), [[firstId, false, null]]);
+
+  // Each is taken back by the undo it declares: a proposal, its withdrawal, and nothing the person settled since.
+  for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) {
+    const visible = async () => (await actions.invoke(person, role.list, { goal_id: "G1" }) as Page<GoalDeliverable>).items
+      .filter(item => item.reference.version_uuid === secondId).map(({ proposed, reason }) => ({ proposed, reason }));
+    const withdraw = undoInput(role.add as typeof goalsDeliverableActions.add, role.remove, await actions.invoke(assistant, role.add, { ...target, reason: "Look here" }) as never);
+    const putBack = undoInput(role.remove, goalsDeliverableActions.restore, await actions.invoke(person, role.remove, withdraw) as never);
+    assert.deepEqual(await visible(), []);
+    assert.deepEqual(await actions.invoke(person, goalsDeliverableActions.restore, putBack), { restored: 1 });
+    assert.deepEqual(await visible(), [{ proposed: true, reason: "Look here" }]);
+    await assert.rejects(actions.invoke(person, goalsDeliverableActions.restore, putBack), { code: "actions.conflict" });
+    await new Promise(resolve => setTimeout(resolve, 2));
+    await actions.invoke(person, role.add, target);
+    await assert.rejects(actions.invoke(person, role.remove, withdraw), { code: "actions.conflict", text_key: "goals.error.undo-changed" });
+    assert.deepEqual(await visible(), [{ proposed: false, reason: null }]);
+  }
   db.close();
 });

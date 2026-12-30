@@ -34,7 +34,7 @@ function arrange({ host, home, project }: Served, target: "project" | "new_proje
   return { id, work, store };
 }
 const roundOf = async ({ host }: Served, work: ReturnType<typeof arrange>["work"]): Promise<AgentActionClient> =>
-  (await assistantRoundActions(host, work, () => new Set()).actions!("prologue"));
+  (await assistantRoundActions(host, work).actions!("prologue"));
 const call = <I, O>(round: AgentActionClient, tool: ActionDefinition<I, O>, input: I) =>
   round.invoke({ capability_id: tool.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, input) as Promise<O>;
 const code = (expected: string) => (error: unknown) => (error as { code?: string }).code === expected;

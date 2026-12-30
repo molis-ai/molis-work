@@ -20,7 +20,7 @@ import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { threadReplyMaterials } from "./assistant-threads.js";
 import { assertSubtaskRun } from "./assistant-work-control.js";
-import { assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assistantAgentWork, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 
 /** A due request or accepted answer may only start its own turn. Neither can steer another run. */
 function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ended_at"> | null | undefined, intent?: SendIntent) {
@@ -353,9 +353,9 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
     handle = await link.delegations.dispatches.placeRound(conversationOf(work), inputEffect, async () => {
       assertSendCurrent(stillCurrent);
       dispatchHanded = true;
-      const permission = (!intent?.report_only || chosen) && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
-      // The permission is the conversation's, whichever narrower role this one round runs as.
-      const delegation = permission && chosen ? { ...permission, round_role_id: role } : permission;
+      const whole = (!intent?.report_only || chosen) && host.workLifetimes?.(RUNTIME) ? assistantAgentWork(work) : undefined;
+      // The work is the conversation's, whichever narrower role this one round runs as.
+      const agentWork = whole && chosen ? { ...whole, round_role_id: role } : whole;
       const event = inputEvent(intent, text);
       const directives = [...ready.instructions ?? []];
       // What a round is held to goes with its own rules and is gone with it: a report only reads, and the person's next round does not. What to
@@ -369,7 +369,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
         ...((intent?.subtask || intent?.parent_answer) && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] }
           : intent?.event?.source === "delegation" || intent?.event?.source === "handback" || intent?.resume_wait === "subtask-update" ? { queued: "leave" as const } : {}),
         ...(intent?.report_only ? { report_only: true as const } : {}) }),
-        { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(intent?.report_only && !intent.schedule_label ? { startedBy: "telling" as const } : {}), ...(roundGetsSidePanel(work, intent?.report_only || chosen !== undefined) ? { sidePanel: () => true } : {}),
+        { ...authority, ...intent?.folder?.authority, ...(agentWork ? { work: agentWork } : {}), ...(intent?.report_only && !intent.schedule_label ? { startedBy: "telling" as const } : {}), ...(roundGetsSidePanel(work, intent?.report_only || chosen !== undefined) ? { sidePanel: () => true } : {}),
           ...(ready.handedBack ? { delivered_questions: askedNow(ready.handedBack) } : {}),
           round_instructions: directives, ...(event && !intent?.report_only ? { task_instruction: event.prompt } : {}), prompt_materials: work.thread_round ? undefined : intent?.roles,
           handing: () => intent?.handed?.() });

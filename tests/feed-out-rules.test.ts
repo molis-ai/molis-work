@@ -12,7 +12,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
@@ -24,6 +24,7 @@ import {
 import { FEED_CAPTURE_USE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
+import { undoInput } from "./fixtures/declared-undo.js";
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 
 const TOKEN = "feed-out-rules-test-token-0123456789012345";
@@ -387,6 +388,33 @@ test("Feed rule preview matches recent source messages without writes or backfil
   } finally { close(data); }
 });
 
+test("a capture rule's creation, edit and deletion are each undone to the exact rule, and refused after a later edit", async () => {
+  const data = await harness();
+  try {
+    const service = new ActionService(), rules = data.feed.outRules, get = (id: string) => rules.list(DEMO_PROJECT_ID).find(rule => rule.rule_id === id);
+    service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
+      definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item) });
+    const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
+    const undo = (made: ActionDefinition, output: unknown) => {
+      const target = Object.values(feedRuleActions).find(one => one.capability_id === made.action.undo!.capability_id)! as ActionDefinition;
+      return client.invoke(target, undoInput(made, target, output));
+    };
+    const created = await client.invoke(feedRuleActions.create, { name: "发布", match: { contains: "launch" } }), id = created.rule.rule_id;
+    const edited = await client.invoke(feedRuleActions.update, { rule_id: id, patch: { name: "改名", match: { contains: "release" } } });
+    await assert.rejects(undo(feedRuleActions.create, created), { code: "feed.revision_conflict" });
+    await undo(feedRuleActions.update, edited);
+    assert.deepEqual(get(id), created.rule);
+    const removed = await client.invoke(feedRuleActions.delete, { rule_id: id });
+    await undo(feedRuleActions.delete, removed);
+    assert.deepEqual(get(id), created.rule);
+    await assert.rejects(undo(feedRuleActions.delete, removed), { code: "feed.revision_conflict" }, "it is already back");
+    const again = await client.invoke(feedRuleActions.update, { rule_id: id, patch: { enabled: false } });
+    rules.update(DEMO_PROJECT_ID, id, { name: "又改了" });
+    await assert.rejects(undo(feedRuleActions.update, again), { code: "feed.revision_conflict" });
+    assert.equal(get(id)!.name, "又改了");
+  } finally { close(data); }
+});
+
 test("Feed rule saves the fields it gives and keeps a field edited elsewhere while its selected capability was being checked", async () => {
   const data = await harness();
   try {
@@ -398,7 +426,7 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
         catalog: async () => ({ choices: [], uses: [] }), recommendations: async () => ({ recommendations: [] }),
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
-        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => ({ use_id: "feed.capture", slots: [] }),
+        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => { throw new Error("unused"); },
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
@@ -425,7 +453,7 @@ test("Feed rule save checks what it writes after the wait: no field it did not g
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
         catalog: async () => ({ choices: [], uses: [] }), recommendations: async () => ({ recommendations: [] }),
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
-        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => ({ use_id: "feed.capture", slots: [] }),
+        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => { throw new Error("unused"); },
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));

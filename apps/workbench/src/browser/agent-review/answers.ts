@@ -1,5 +1,5 @@
 import { agentReviewDeckDecisions, type DeckChoice, type ReviewDecision } from "./decisions.js";
-import { all, cardId, choiceWord, deckCards, deckRun, focusOn, keyboardIn, labelOf, noteOf, type ReviewDecks } from "./deck.js";
+import { all, cardId, choiceWord, deckCards, deckRun, focusOn, keyboardIn, labelOf, membersOf, noteOf, versionOf, type ReviewDecks } from "./deck.js";
 import type { ReviewMemory } from "./memory.js";
 import { isAbort, type ReviewRequests, type ReviewResult } from "./requests.js";
 import type { AgentReviewHost, ReviewList } from "./entry.js";
@@ -34,15 +34,15 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
   const submit = async (deck: HTMLElement) => {
     const run = deckRun(deck), cards = deckCards(deck);
     if (decks.submitting.has(run)) return;
-    const answers = () => cards.map(card => {
-      const choice = decks.chosen(card);
-      return { review_id: cardId(card), version: card.dataset.agentReviewVersion!, choice, folder: card.querySelector<HTMLSelectElement>("[data-deck-folder]")?.value,
+    const answers = () => cards.flatMap(card => decks.answersOf(card).map(({ review_id, version, choice }) => {
+      return { review_id, version, choice, folder: card.querySelector<HTMLSelectElement>("[data-deck-folder]")?.value,
         note: choice === "fix" ? card.querySelector<HTMLElement>("[data-deck-choice=fix]")?.dataset.agentReviewNote ?? "" : noteOf(card) };
-    });
-    const picks = answers(), plan = agentReviewDeckDecisions(picks, cards.length > 1 && !host.decide), sending = [...plan.items, ...plan.singles];
+    }));
+    const picks = answers(), plan = agentReviewDeckDecisions(picks, picks.length > 1 && !host.decide), sending = [...plan.items, ...plan.singles];
     if (!sending.length) return;
-    const cardOf = (id: string) => cards.find(card => cardId(card) === id);
-    const lines = sending.map(({ review_id }) => { const card = cardOf(review_id)!; return choiceWord(decks.chosen(card)!) + " · " + labelOf(card); });
+    const cardOf = (id: string) => cards.find(card => membersOf(card).some(({ review_id }) => review_id === id));
+    const thing = (card: HTMLElement, id: string) => card.querySelector(`[data-deck-member="${CSS.escape(id)}"]`)?.closest("label")?.textContent?.trim();
+    const lines = sending.map(({ review_id }) => { const card = cardOf(review_id)!, name = thing(card, review_id); return choiceWord(picks.find(pick => pick.review_id === review_id)!.choice!) + " · " + labelOf(card) + (name ? " · " + name : ""); });
     if (!await host.confirm(t.text("workbench.agent-review.deck-confirm", { n: sending.length }) + "\n" + lines.join("\n"))) {
       if (cards.length === 1) memory.saveChoice(cardId(cards[0]!), null);
       if (deck.isConnected) decks.hydrate(deck);
@@ -74,7 +74,7 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
     for (const result of results) {
       const id = result.review_id, input = sending.find(item => item.review_id === id), card = cardOf(id);
       if (!input || !card || !result.receipt && memory.submission(input)) continue;
-      memory.saveChoice(id, null);
+      memory.saveChoice(cardId(card), null);
       if (result.receipt) { saved++; memory.saveFolder(id, null); decks.returned.delete(id); if (!result.receipt.delivery_error) memory.saveNote(id, ""); }
       else { back.push(id); decks.returned.set(id, { version: input.version, label: labelOf(card), code: result.code, reason: reasonText(result.reason) }); }
     }
@@ -95,7 +95,7 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
   /** Where the keyboard lands on what a submission left: the first card handed back, else the first answer's result. */
   const landing = (run: string, back: string | undefined, failed: boolean, first: string): HTMLElement | null | undefined => {
     if (back) {
-      const card = all(container, "[data-deck-card]").find(item => cardId(item) === back);
+      const card = all(container, "[data-deck-card]").find(item => membersOf(item).some(({ review_id }) => review_id === back));
       return card && !card.hidden ? card.querySelector<HTMLElement>(".agent-review-op.is-default:not([disabled])") ?? card : null;
     }
     if (failed) return deckOf(run)?.querySelector<HTMLElement>("[data-deck-submit]:not([disabled]),[data-deck-card]:not([hidden])");
@@ -106,7 +106,7 @@ export function deckAnswers({ host, memory, requests, decks, busy }: Parts, list
   const choose = async (deck: HTMLElement, card: HTMLElement | null | undefined, choice: DeckChoice) => {
     if (!card || decks.submitting.has(deckRun(deck)) || busy.has(cardId(card))) return;
     if (choice !== "later" && (choice === "note") !== Boolean(noteOf(card).trim())) return;
-    memory.saveChoice(cardId(card), { version: card.dataset.agentReviewVersion!, choice });
+    memory.saveChoice(cardId(card), { version: versionOf(card), choice });
     decks.returned.delete(cardId(card)); decks.status.delete(deckRun(deck));
     if (deckCards(deck).length > 1) { decks.advance(deck, card); return; }
     // One card: the answer is the submission. 「稍后处理」 only leaves it pending.

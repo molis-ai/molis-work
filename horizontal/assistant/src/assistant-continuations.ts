@@ -6,7 +6,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkState, ass
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { stateOf } from "./assistant-present.js";
 import { reaskBusy, whenThere, handoffBlocked, roundLimit, savedFailure } from "./assistant-errors.js";
-import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { CONNECTOR_SETUP_CHECKER } from "@molis-ai/molis-work-service-connectors";
 import type { AssistantDelegations } from "./assistant-delegation.js";

@@ -26,7 +26,7 @@ async function fixture(t: TestContext) {
       undo: { capability_id: "note.remove", input: { id: "id" } } },
   };
   const remove: ActionView = { ...make, capability_id: "note.remove", action: { ...make.action, title: "Remove", undo: undefined } };
-  const changes = new RoundChanges(home, "p", "child", () => new Set());
+  const changes = new RoundChanges(home, "p", "child", () => true);
   changes.all([make, remove]);
   const run = { ref: { session_id: "parent", run_id: "r" },
     activity: [{ call_id: "a", name: "subagent", child_run: { session_id: "child", run_id: "r1" } }] } as unknown as AgentRunView;
@@ -105,7 +105,7 @@ test("P2-8② takeBack formats the returned undo title using the supplied locali
     },
   };
   const remove: ActionView = { ...make, capability_id: "ext.notes.remove", action: { ...make.action, title: "Remove", undo: undefined } };
-  const changes = new RoundChanges(home, "p", "child", () => new Set());
+  const changes = new RoundChanges(home, "p", "child", () => true);
   changes.all([make, remove]);
   changes.made(make, {}, { id: "n1", title: "Item 1" }, { run_id: "r1", call_id: "c1" });
   const run = {

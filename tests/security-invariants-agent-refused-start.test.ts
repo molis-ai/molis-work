@@ -339,7 +339,7 @@ test("S-18 C-09 the Runtime is given only the effects' own host: the bare Node h
     assert.throws(
       () => createNodeRuntime({ app } as never, wrong, async () => {}, none, { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never,
         new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const }), none as never),
-      { code: "agent.delegation_invalid", message: /prologueEffects/ },
+      { code: "agent.work_invalid", message: /prologueEffects/ },
     );
   }
   effects.close();

@@ -11,7 +11,6 @@ import { accountTransition } from "./account-transition.js";
 import { beforeSendFailure, questionDraft, savedDraft } from "./assistant/drafts.js";
 import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { pageDraftStore } from "./browser-utils.js";
-import { openReviewPermission } from "./plugin-frame/review-permission.js";
 import type { FrameScope } from "./plugin-frame/types.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
 
@@ -19,8 +18,7 @@ export type AssistantSubtaskRequest = <T>(path: string, body?: unknown, signal?:
 
 type DrawnReview = AssistantSubtaskView["reviews"][number] & { html: string };
 export interface AssistantWorkReviewMount {
-  mount(root: HTMLElement, review: DrawnReview, control: { current(): boolean; decide(decision: "approve" | "reject", version: string, more: Pick<AssistantSubtaskReview, "remember" | "folder">): Promise<unknown>; refresh(): void; error(error: unknown): void; permission?(trigger: HTMLElement, reviewId: string, version: string): void }): { update(review: DrawnReview): void; destroy(): void };
-  permission?(trigger: HTMLElement, work: AssistantWorkView["work"], review: DrawnReview, signal: AbortSignal): Promise<boolean>;
+  mount(root: HTMLElement, review: DrawnReview, control: { current(): boolean; decide(decision: "approve" | "reject", version: string, more: Pick<AssistantSubtaskReview, "remember" | "folder">): Promise<unknown>; refresh(): void; error(error: unknown): void }): { update(review: DrawnReview): void; destroy(): void };
 }
 type MountPluginClient = (root: HTMLElement) => FrameScope | null;
 
@@ -94,13 +92,7 @@ export function assistantSubtaskReviews(ports: { mountPluginClient: MountPluginC
     const mounted = ports.work.mount(content, review, { current: up, refresh: () => ports.refresh(), error,
       decide: (decision, version, more) => ports.api(subtaskPath(target) + "/reviews/" + encodeURIComponent(review.review_id),
         { decision, version, ...more, child_run: JSON.parse(binding), ...(view.part?.binding ? { part: view.part.binding } : {}) }, lifetime.signal),
-      // A part is a conversation with permissions of its own; a helper works under those of the one that sent it off, asked for by the card.
-      permission: (trigger, reviewId, version) => {
-        const now = find();
-        if (now?.review_id !== reviewId || now.version !== version) return;
-        if (view.part) void ports.work.permission?.(trigger, view.part.work, now, lifetime.signal).then(changed => { if (changed && up()) ports.refresh(); }).catch(error);
-        else openReviewPermission(trigger, reviewId, version, lifetime, path => "/projects/" + encodeURIComponent(view.project_id) + path, () => ({}));
-      } });
+    });
     lifetime.own(() => mounted.destroy());
     return { update: () => { const now = lifetime.alive && find(); if (now) mounted.update(now); }, destroy: () => lifetime.dispose() };
   };

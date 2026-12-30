@@ -54,7 +54,8 @@ function inboxJudgments(over: Service & { slot?: InboxJudgmentSlot | null; entry
   const service = judgmentService(INBOX_NEXT_USE_ID, over), events: JudgmentRecord[] = [], saved: Array<Pick<InboxJudgmentSlot, "rule" | "enabled">> = [];
   let slot = over.slot === undefined ? { rule: RULE, enabled: true, revision: "r1" } : over.slot;
   const ports = createInboxJudgments({ projectId: PROJECT, judgments: service.client,
-    slot: { get: () => slot, save: async (from, next) => { await from.beforeEffect(); saved.push(next); slot = { ...next, revision: `r${saved.length + 1}` }; } },
+    slot: { get: () => slot, save: async (from, next) => { await from.beforeEffect(); const before = slot; saved.push(next); slot = { ...next, revision: `r${saved.length + 1}` }; return { before, revision: slot.revision }; },
+      restore: async (_from, change) => { slot = change.before; } },
     entry: over.entry ?? (() => entry()), entries: () => [], content: over.content ?? (async () => { throw new Error("these entries point at no Feed item"); }),
     recordEvent: async (_caller, judgment) => { events.push(judgment); } });
   return { ...ports, ...service, events, saved, use: (next: InboxJudgmentSlot | null) => { slot = next; } };

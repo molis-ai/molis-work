@@ -2,6 +2,7 @@ import { toldNow } from "./fixtures/told-now.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
+import { assistantAgentWork } from "@molis-ai/molis-work-service-assistant";
 import test from "node:test";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -18,6 +19,7 @@ import { handbackFixture as fixture } from "./fixtures/assistant-handback.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { persistedTestPermissions, withTestPermissions } from "./fixtures/test-permissions.js";
+import { assistantLifetime, stopAndGoOn } from "./fixtures/work-lifetimes.js";
 
 installHostUiText();
 
@@ -233,15 +235,12 @@ test("APR-11: no automatic hand-back after stop; the next round with a renewed p
   assert.equal(later.length, 0);
   assert.equal((await root()).continuation?.state, "cancelled");
   const next = { work_id: parentId, text: "子任务做得怎么样？", request_id: "req-stopped-ask" };
-  await assert.rejects(service.send(next, {}), { code: "agent.delegation_ended" });
+  await assert.rejects(service.send(next, {}), { code: "agent.work_ended" });
   assert.equal(rounds().length, 1);
-  const ended = (await adapter.delegations.list()).find(row => row.subject.kind === "work" && row.subject.work.id === parentId);
-  assert.ok(ended && ended.lifecycle === "ended");
-  // This fixture holds the owner port. The protected person grant is exercised by APR-11's Pages journey.
-  const renewed = await adapter.delegations.reopen(ended.subject, { expected_version: ended.storage_version, mode: "confirm", scopes: [], expires_at: null },
-    { async beforeEffect() {}, assertCurrent() {} });
-  assert.notEqual(renewed.epoch, ended.epoch);
-  await service.send(next, {});
+  const lifetime = () => assistantLifetime(host, store.get("web-user", parentId)), ended = await lifetime();
+  assert.equal(ended?.lifecycle, "ended");
+  await service.send(next, { own_act: true });
+  assert.notEqual((await lifetime())!.epoch, ended.epoch);
   await until(async () => (await service.read(parentId)).work.state === "completed" && rounds().length === 2, "the person's round");
   assert.match(later[0]!, /handed-back/);
   const results = roundMaterial(later[0]!, "handed-back").results;
@@ -346,20 +345,14 @@ for (const replaced of [false, true]) test(replaced
   host.register(adapter);
   const store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); });
   const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.boards!.read(parent.taskboard_id!);
   // Until the work owner attaches, the runtime has no current grant for this other session.
   assert.equal((await graph()).find(node => node.parent === "work")?.ended_at, undefined);
   assert.equal(store.rounds(parent.work_id).length, 1);
   if (replaced) {
-    const owner = adapter.delegations, control = { beforeEffect() {}, assertCurrent() {} };
-    const original = (await owner.list()).find(row => row.subject.kind === "work" && row.subject.work.id === parent.work_id);
-    assert.ok(original);
-    const change = { mode: "confirm" as const, scopes: [], expires_at: null };
-    const grant = await owner.grant(original.subject, { ...change, expected_version: original.storage_version }, control);
-    const revoked = await owner.revoke(original.subject, { id: grant.selection_id!, expected_version: grant.storage_version }, control);
-    await owner.grant(original.subject, { ...change, expected_version: revoked.storage_version }, control);
+    await stopAndGoOn(adapter.workLifetimes, assistantAgentWork(parent)!.subject);
     const before = await graph();
     assert.equal(await service.notices.attachSchedule(), true);
     await attachedAgain(service, parent.work_id);

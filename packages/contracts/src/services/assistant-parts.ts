@@ -262,10 +262,10 @@ export interface AssistantPendingReview {
   reference?: ReviewReference;
   /** The original execution owner determines which decisions this pending can still accept. */
   decisions: AgentReviewDecisions;
-  /** The original live approval can offer a separate permission for future rounds. */
-  permission_available?: true;
   /** It asks whether a part may go to another plugin, and into which folder where more than one could be meant. */
   hand_over?: Pick<AgentToolOperationReviewDocument, "folders" | "lasting_only">;
+  /** The same action, asked for several things at once, is one card (`AgentReviewRequest.alike`). */
+  alike?: string;
   /** Which other files a yes kept for `files` lets the same command take. */
   same_files?: AgentCommandReviewDocument["same_files"];
   /** What is held: a business change, a file edit, a command, an MCP call… The fields read accordingly. */

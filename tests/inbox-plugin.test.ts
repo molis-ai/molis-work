@@ -1,3 +1,4 @@
+import { undoInput } from "./fixtures/declared-undo.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
@@ -328,6 +329,14 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.ok(internal.items.every(entry => entry.project_id === project.project_id));
   const visible = await (await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json();
   assert.deepEqual(visible, internal, "MCP writes must be visible through the actual HTTP entry");
+
+  const statusOf = async () => (await inbox.invoke(inboxActions.list, {})).items.find(entry => entry.entry_key === entryKey)?.status;
+  const working = await inbox.invoke(inboxActions.setStatus, { entry_key: entryKey, status: "in_progress" });
+  const finished = await inbox.invoke(inboxActions.setStatus, { entry_key: entryKey, status: "done" });
+  await assert.rejects(inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, working)), { code: "inbox.conflict" });
+  assert.equal(await statusOf(), "done", "a later handling is kept");
+  await inbox.invoke(inboxActions.undoStatus, undoInput(inboxActions.setStatus, inboxActions.undoStatus, finished));
+  assert.equal(await statusOf(), "in_progress");
 
   await withCatalog({ homeDirectory }, catalog => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" }));
   // Decision 92 ②: removing Inbox withdraws its offer while callers holding the reference get the disabled answer.

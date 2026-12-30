@@ -11,7 +11,7 @@ import { scheduleCollection } from "./replication.js";
 import { ScheduleRuntime, authorityOf } from "./runtime.js";
 import { scheduleSentenceHandler } from "./sentence.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, assertProject, scheduleErrors, timingOf, type ScheduleHand, type ScheduleListRequest, type ScheduleTiming } from "./shared.js";
-import { insertTask, latestRuns, listTasks, mustTask, saveTask, type ScheduleRun, type ScheduleTask } from "./store.js";
+import { changeToRevert, insertTask, keepChange, latestRuns, listTasks, mustTask, revertChange, saveTask, type ScheduleRun, type ScheduleTask } from "./store.js";
 
 /** "Every Monday, 09:00" or one time, in the reader's language: for search and for whoever asks when it runs. */
 export function whenText(timing: ScheduleTiming): string {
@@ -60,7 +60,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
    * change keeps its plugin only where whoever changes them may choose one. An Agent's call asks the person at once whether work may go there; the page does by
    * itself (`schedule.tasks.let`), as nothing is to be kept waiting there.
    */
-  async function arrange(task: ScheduleTask, before: Pick<ScheduleItem, "instructions" | "hand_to"> | null, wanted: ScheduleHand | null | undefined, caller: ActionExecutionContext): Promise<{ lets?: boolean }> {
+  async function arrange(task: Pick<ScheduleTask, "task_id" | "title" | "instructions">, before: Pick<ScheduleItem, "instructions" | "hand_to"> | null, wanted: ScheduleHand | null | undefined, caller: ActionExecutionContext): Promise<{ lets?: boolean }> {
     const hand_to = wanted === undefined ? before?.hand_to ?? null : wanted, authority = authorityOf(caller), line = task.task_id;
     if (wanted === undefined && (!hand_to || before!.instructions === task.instructions)) return {};
     if (!hand_to) { if (before?.hand_to) await runtime.assistant(assistantScheduledActions.arrange, { line, text: task.instructions, hand_to: null }, authority); return {}; }
@@ -104,12 +104,12 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const task = await runtime.write(caller, (tx, touched) => {
         const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
         touched(made.task_id);
-        return made;
+        return { ...made, change_id: keepChange(tx, { task_id: made.task_id, before: null, after: made, hand_to: null }, nowIso()) };
       });
       let lets: { lets?: boolean };
       // One that cannot be handed on as it was asked for is not kept as one that only looks.
       try { lets = await arrange(task, null, input.hand_to, caller); } catch (error) { await runtime.remove(task.task_id, caller); throw error; }
-      return { ...await one(task.task_id, caller), ...lets };
+      return { ...await one(task.task_id, caller), ...lets, change_id: task.change_id };
     }),
     bind(scheduleActions.update, async (input, caller) => {
       const timing = timingOf(input, runtime.clock()), { item: before } = await one(input.task_id, caller);
@@ -120,37 +120,49 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
         await runtime.assistant(assistantScheduledActions.arrange, { line: input.task_id, text: words, hand_to: null }, authorityOf(caller));
         return {};
       });
-      await runtime.write(caller, (tx, touched) => {
+      const change_id = await runtime.write(caller, (tx, touched) => {
         const kept = mustTask(tx, input.task_id);
-        saveTask(tx, { ...kept, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
+        const saved = saveTask(tx, { ...kept, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
           ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: true } : {}) }, nowIso());
         touched(kept.task_id);
+        return keepChange(tx, { task_id: kept.task_id, before: kept, after: saved, hand_to: before.hand_to }, nowIso());
       });
-      return { ...await one(input.task_id, caller), ...lets };
+      return { ...await one(input.task_id, caller), ...lets, change_id };
     }),
     bind(scheduleActions.let, async (input, caller) => {
       const { title } = mustTask(runtime.db, input.id), { lets } = await runtime.assistant(assistantScheduledActions.let, { line: input.id, title }, authorityOf(caller));
       return { ...await one(input.id, caller), lets };
     }),
     bind(scheduleActions.setEnabled, async (input, caller) => {
-      await runtime.write(caller, (tx, touched) => {
+      const { hand_to } = (await one(input.id, caller)).item;
+      const change_id = await runtime.write(caller, (tx, touched) => {
         const task = mustTask(tx, input.id);
         if (input.enabled && !task.enabled && !runtime.next({ ...task, enabled: true })) throw scheduleErrors.invalid("Its time has passed", { key: "schedule.error.time-past" });
-        saveTask(tx, { ...task, enabled: input.enabled }, nowIso());
+        const saved = saveTask(tx, { ...task, enabled: input.enabled }, nowIso());
         touched(input.id);
+        return task.enabled === input.enabled ? undefined : keepChange(tx, { task_id: input.id, before: task, after: saved, hand_to }, nowIso());
       });
-      return one(input.id, caller);
+      return { ...await one(input.id, caller), ...(change_id ? { change_id } : {}) };
     }),
     bind(scheduleActions.run, async (input, caller) => {
       await runtime.runNow(mustTask(runtime.db, input.id), authorityOf(caller));
       return one(input.id, caller);
     }),
     bind(scheduleActions.remove, async (input, caller) => {
-      const { task_id, instructions } = mustTask(runtime.db, input.id);
-      await runtime.remove(task_id, caller);
+      const { task_id, instructions } = mustTask(runtime.db, input.id), { hand_to, title } = (await one(input.id, caller)).item;
+      const change_id = await runtime.remove(task_id, caller, hand_to);
       // Nobody is chosen for a task that is gone. Its times came to an end with it, whatever becomes of this.
       await runtime.assistant(assistantScheduledActions.arrange, { line: task_id, text: instructions, hand_to: null }, authorityOf(caller)).catch(() => undefined);
-      return { deleted: true as const };
+      return { deleted: true as const, change_id, title };
+    }),
+    bind(scheduleActions.revert, async (input, caller) => {
+      const { task_id, before, after, hand_to } = changeToRevert(runtime.db, input.change_id);
+      const now = after && (await one(task_id, caller)).item;
+      // As with an edit, whom the person chose goes back first: refused, the task stays as it is.
+      if (before) await arrange(before, now, hand_to, caller);
+      await runtime.write(caller, (tx, touched) => { revertChange(tx, input.change_id, nowIso()); touched(task_id); });
+      if (!before && now?.hand_to) await arrange({ ...now, task_id }, now, null, caller).catch(() => undefined);
+      return { reverted: true as const };
     }),
     bindSearchEntriesHandler(scheduleActions.entries, caller => {
       assertProject(caller, projectId);

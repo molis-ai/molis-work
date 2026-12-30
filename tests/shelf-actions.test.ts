@@ -11,6 +11,7 @@ import { createExtractablePdf, isShelfFailure } from "@molis-ai/molis-work-modul
 import { extractMaterial } from "@molis-ai/molis-work-service-materials";
 import { shelfStorePorts, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
+import { undoInput } from "./fixtures/declared-undo.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
@@ -55,6 +56,33 @@ test("a long article put on the Shelf from its card arrives whole, though the li
   };
   assert.equal(await put({ source: event.source, event_id: event.event_id, address: "https://here" }), `长文章\n${body}\nhttps://here`);
   for (const other of [{ source: event.source, event_id: "gone" }, { source: { ...event.source, capability_id: "feed.items.list" }, event_id: event.event_id }]) assert.equal(await put(other), "长文章\n一句话\nhttps://here");
+});
+
+test("what an Agent puts on the Shelf, hides or edits is taken back by the undo it gives, and kept once it was changed again", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shelf-undo-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const store = openTestShelfStore(home, { extract: extractMaterial });
+  const provider = shelfStoreProvider(() => store), actions = new ActionService();
+  actions.registerProvider(provider);
+  const agent = bindActionClient(actions, () => ({ actor_id: "person", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: SHELF_ACTION_PERMISSIONS } as ActionCallContext));
+  const text = (item_id: string) => store.readFile(item_id).bytes.toString("utf8");
+  const made = await agent.invoke(a.admit, { text: "一稿", title: "稿子" }), { item_id } = made.item;
+  await agent.invoke(a.edit, { item_id, text: "二稿" });
+  await assert.rejects(agent.invoke(a.discard, undoInput(a.admit, a.discard, made)), { code: "shelf.conflict" });
+  const edited = await agent.invoke(a.edit, { item_id, text: "三稿" });
+  await store.collectGarbage();
+  await agent.invoke(a.restore, undoInput(a.edit, a.restore, edited));
+  assert.equal(text(item_id), "二稿");
+  const again = await agent.invoke(a.edit, { item_id, text: "四稿" });
+  await store.writeCopy(item_id, "本人改的");
+  await assert.rejects(agent.invoke(a.restore, undoInput(a.edit, a.restore, again)), { code: "shelf.conflict" });
+  assert.equal(text(item_id), "本人改的");
+  await agent.invoke(a.restore, undoInput(a.hide, a.restore, await agent.invoke(a.hide, { item_id })));
+  assert.ok(store.snapshot().materials.some(row => row.item_id === item_id));
+  await assert.rejects(agent.invoke(a.restore, { item_id }), { code: "shelf.conflict" }, "nothing is hidden");
+  const fresh = await agent.invoke(a.admit, { text: "多余的" });
+  await agent.invoke(a.discard, undoInput(a.admit, a.discard, fresh));
+  assert.equal(store.findItem(fresh.item.item_id), undefined);
 });
 
 test("C-03: Shelf checks the current caller on both item reads and search, including nested calls", async t => {

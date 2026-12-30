@@ -4,7 +4,6 @@ import type { MemoryConversation } from "@molis-ai/molis-work-contracts/services
 import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
-import type { createPermissions } from "./permissions.js";
 import type { createDoneWhen } from "./done-when.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, moveFocusByArrow, placer, setText, subjectKey, typeableOrCap } from "./stage.js";
@@ -40,7 +39,6 @@ interface InfoOptions {
   stripPending: () => { kind: AssistantMaterial["kind"]; title: string }[];
   layout: ReturnType<typeof createLayout>; setPanel: (open: boolean) => void;
   getWork: () => AssistantWork | null; titleEl: HTMLElement;
-  permissions: ReturnType<typeof createPermissions>;
   workLabel: (work: AssistantWork) => string; ringState: (state: string) => string;
   stateEl: HTMLElement; nowEl: HTMLElement; island: HTMLElement;
   stripPanel: ReturnType<typeof createStrip>;
@@ -58,7 +56,7 @@ const metaRow = (label: string, ...content: (string | Node)[]) => {
 };
 
 export function createInfo({
-  eventOf, host, stripPending, layout, setPanel, getWork, titleEl, permissions, workLabel, ringState,
+  eventOf, host, stripPending, layout, setPanel, getWork, titleEl, workLabel, ringState,
   stateEl, nowEl, island, stripPanel, scopeLabel, isLive,
   kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, doneWhen,
 }: InfoOptions) {
@@ -86,12 +84,11 @@ export function createInfo({
   };
   const paintContext = (work: AssistantWork | null) => {
     if (!contextCard) return;
-    const leave = island.querySelector<HTMLElement>("[data-assistant-permission-summary]");
     // The Assistant answers for its own conversations; a part says whose it is.
     const who = work?.executor.kind === "plugin" ? work.executor.title : work?.delegated_by ? work.character?.title ?? readText("workbench.common.assistant") : "";
     const carried = stripPending().map((one) => one.title || ("name" in one ? String(one.name) : "") || "").filter(Boolean);
     const place = work ? scopeLabel(work.scope, work.scope_title) : targeting.nextScope === "personal" ? readText("workbench.assistant-island.personal") : session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal");
-    const values = { who, way: leave && !leave.hidden ? leave.textContent.trim() : "", carry: carried.length ? globalThis.format.list.text(carried) : readText("workbench.work-line.context-carry-none"), place };
+    const values = { who, carry: carried.length ? globalThis.format.list.text(carried) : readText("workbench.work-line.context-carry-none"), place };
     for (const row of contextCard.querySelectorAll<HTMLElement>("[data-context-row]")) {
       const value = values[row.dataset.contextRow as keyof typeof values] || "", cell = row.querySelector<HTMLElement>("[data-context-value]")!;
       row.hidden = !value; if (cell.textContent !== value) { cell.textContent = value; cell.title = value; }
@@ -146,7 +143,7 @@ export function createInfo({
   function paintSum() {
     const work = session.view && session.view.work.work_id === session.curId ? session.view.work : getWork();
     titleEl.textContent = work ? work.title : readText("workbench.assistant-island.new-work");
-    permissions.paintPermissionSummary(work);
+    paintAutomation(island, work ? work.scope.project_id : choices.selectedPartition());
     stateEl.textContent = work ? workLabel(work) : "";
     stateEl.dataset.state = work ? work.state : ""; if (work) stateEl.dataset.mwState = ringState(work.state); else stateEl.removeAttribute("data-mw-state");
     const summary = island.querySelector<HTMLElement>(".assistant-summary");
@@ -316,6 +313,12 @@ function createHeadBar(options: Pick<Options, "display" | "island" | "readText" 
     host.lineFocus?.(session.curEvent ? eventOf()?.subject || null : session.curId ? { kind: WORK_KIND, id: session.curId! } : null);
   };
   return { drawHead };
+}
+
+/** The way into a project's automations stands where a project does: the personal space has none. */
+export function paintAutomation(island: HTMLElement, at: string | null | undefined) {
+  const suggestion = island.querySelector<HTMLElement>("[data-assistant-automation]"), available = Boolean(at) && at !== personalSpaceId;
+  if (suggestion) { suggestion.dataset.automationOpen = available ? at! : ""; suggestion.hidden = !available; }
 }
 
 export function createHead(options: Options) {

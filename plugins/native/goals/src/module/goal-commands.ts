@@ -2,7 +2,7 @@ import { goalErrors, relationGraphError } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import { type ConfirmedRelationBatch, type GoalsActorWrite as ActorWrite, goalDecisionMethods, goalDecompositionReviewStatuses, type AddGoalRelationInput, type CreateGoalInput, type GoalRecord, type GoalRelationRecord, type GoalsActorWrite } from "../contract/goals.js";
 import { GoalsCommandContext, requestHash } from "./command-support.js";
-import type { InitializeBoardInput, SetActiveGoalInput, DeactivateGoalRelationInput } from "../action-schema.js";
+import type { GoalRestore, InitializeBoardInput, SetActiveGoalInput, DeactivateGoalRelationInput } from "../action-schema.js";
 import { insertInitialGoalContract } from "./command-support.js";
 
 /** Relation facts for an already-authorized proposal batch. */
@@ -100,11 +100,11 @@ export function createMolisWorkCommands(context: GoalsCommandContext) {
       return { ...outcome, replayed: false };
     });
   },
-    setActiveGoal(projectId: string, input: SetActiveGoalInput, write: ActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number } {
+    setActiveGoal(projectId: string, input: SetActiveGoalInput, write: ActorWrite): { active_goal_id: string; replayed: boolean; observed_event_cursor: number; restore?: GoalRestore } {
     const reasonText = input.reason?.trim() ?? "";
     const hash = requestHash({ project_id: projectId, ...input, reason: reasonText });
     return context.repository.immediate(() => {
-      const replay = context.replay<{ active_goal_id: string; observed_event_cursor: number }>(
+      const replay = context.replay<{ active_goal_id: string; observed_event_cursor: number; restore?: GoalRestore }>(
         projectId,
         write.actor_id,
         "set_active_goal",
@@ -123,6 +123,7 @@ export function createMolisWorkCommands(context: GoalsCommandContext) {
         throw goalErrors["goals.goal.already_satisfied"]("A completed goal cannot be current", { key: "goals.error.goal.already-satisfied" });
       }
       const now = context.now().toISOString();
+      const previous = context.repository.getBoard(projectId)!.active_goal_id;
       context.repository.setActiveGoal(input.goal_id, now);
       const cursor = context.repository.appendEvent({
         eventId: randomUUID(),
@@ -135,7 +136,8 @@ export function createMolisWorkCommands(context: GoalsCommandContext) {
         payload: {},
         at: now,
       });
-      const outcome = { active_goal_id: input.goal_id, observed_event_cursor: cursor };
+      const outcome = { active_goal_id: input.goal_id, observed_event_cursor: cursor,
+        ...(previous === input.goal_id ? {} : { restore: { kind: "active" as const, goal_id: input.goal_id, previous_goal_id: previous } }) };
       context.remember(projectId, write.actor_id, "set_active_goal", write.idempotency_key, hash, outcome, now);
       return { ...outcome, replayed: false };
     });

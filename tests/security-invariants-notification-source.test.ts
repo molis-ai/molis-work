@@ -50,7 +50,7 @@ test("S-notification-source a quiet time the Assistant adds or takes away waits 
   const offered = Object.values(QUIET_ACTIONS).filter(({ operation }) => operation === "command").map(definition => ({ ...definition, provider: { provider_id: definition.provider_id }, availability: { available: true } }) as unknown as ActionView);
   assert.deepEqual(offered.map(view => view.capability_id).sort(), ["notifications.quiet.add", "notifications.quiet.remove"]);
   // What the Assistant's round does without asking is only what says how it is undone; neither of these does.
-  for (const view of offered) assert.equal(directEligible(view, offered, new Set()), false, view.capability_id);
+  for (const view of offered) assert.equal(directEligible(view, offered, () => true), false, view.capability_id);
 });
 
 test("S-notification-source no Agent, plugin or outside client finds or calls what sets a level or what was seen", async t => {

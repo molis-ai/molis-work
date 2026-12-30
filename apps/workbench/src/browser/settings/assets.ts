@@ -13,6 +13,7 @@ export const settingsEntries = {
   crossSpace: "cross-space",
   sync: "sync/entry",
   storage: "storage/entry",
+  deleted: "deleted/entry",
   usage: "usage/entry",
   subscription: "subscription/entry",
   notifications: "notifications/entry",

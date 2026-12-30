@@ -72,12 +72,13 @@ export function wholePictures(db: PictureSql, body: PagesBody, missing?: () => n
   });
 }
 
-/** Every kept picture some body in the library still shows, counting what an edit replaced and can still be put back. */
+/** Every kept picture some body in the library still shows, counting what an edit replaced or a deletion took out and can still be put back. */
 function usedPictures(db: PictureSql): Set<string> {
   const used = new Set<string>();
   const note = (body: unknown) => { for (const src of pictureSources(body)) if (isPictureRef(src)) used.add(pictureDigest(src)); };
   for (const row of db.all("SELECT body_json FROM pages WHERE instr(body_json, 'picture:') > 0")) note(JSON.parse(String(row.body_json)));
   for (const row of db.all("SELECT before_json FROM page_changes WHERE instr(before_json, 'picture:') > 0")) note((JSON.parse(String(row.before_json)) as { body?: unknown }).body);
+  for (const row of db.all("SELECT row_json FROM page_removals WHERE instr(row_json, 'picture:') > 0")) note(JSON.parse((JSON.parse(String(row.row_json)) as { body_json: string }).body_json));
   return used;
 }
 

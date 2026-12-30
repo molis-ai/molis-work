@@ -228,6 +228,8 @@ export interface AgentReviewRequest {
   kind: AgentReviewKind;
   document: AgentReviewDocument;
   requested_at: string;
+  /** What the same action of the same owner asks has the same value: those a round waits with at once are put to the person as one card (decision 143). */
+  alike?: string;
 }
 
 export const AGENT_REVIEW_REMEMBER = ["permanent", "files", "conversation"] as const;
@@ -309,8 +311,6 @@ export interface AgentReviewRow {
   /** Present when the queue read or committed the original immutable decision. */
   decision?: ReviewDecisionReference;
   decisions: AgentReviewDecisions;
-  /** The Host can offer a choice for later rounds from this exact live proposal. This does not approve it. */
-  work_permission_available?: true;
 }
 
 /** What the kind's reconcile action answered about the place an uncertain operation was to change (`PluginReviewReconcileAnswer`). */

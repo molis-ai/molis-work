@@ -12,6 +12,8 @@ const ACTION_TEXT = {
   "inbox.actions.prepare": ["inbox.actions.actions-prepare.title", "inbox.actions.actions-prepare.description"],
   "inbox.list": ["inbox.actions.list.title", "inbox.actions.list.description"],
   "inbox.entry.status": ["inbox.actions.entry-status.title", "inbox.actions.entry-status.description"],
+  "inbox.entry.status.undo": ["inbox.actions.entry-status-undo.title", "inbox.actions.entry-status-undo.description"],
+  "inbox.judgment.restore": ["inbox.actions.judgment-restore.title", "inbox.actions.judgment-restore.description"],
   "inbox.pages.results": ["inbox.actions.pages-results.title", "inbox.actions.pages-results.description"],
   "inbox.pages.generate": ["inbox.actions.pages-generate.title", "inbox.actions.pages-generate.description"],
   "inbox.judgment.read": ["inbox.actions.judgment-read.title", "inbox.actions.judgment-read.description"],

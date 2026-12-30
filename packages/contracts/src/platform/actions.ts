@@ -1,6 +1,6 @@
 import { isNonBlankText, isRecord } from "./json.js";
 import { JUDGMENT_MISMATCHES, judgmentMismatchTextKey, type JudgmentUse, type JudgmentUseReference } from "./judgment-uses.js";
-import type { ActionSchema, ActionExecutionPolicy, ActionDelegationDeclaration, ActionDelegationSource, ActionPersonEntry, ActionResultView, SubjectOfferChoice } from "./action-types-meta.js";
+import type { ActionSchema, ActionExecutionPolicy, ActionDelegationSource, ActionPersonEntry, ActionResultView, SubjectOfferChoice } from "./action-types-meta.js";
 import type { EffectClass, CallPrincipal } from "./permissions.js";
 import { ACTION_ERROR_KINDS, ACTION_ERROR_TEXT_KEYS as errorTextKeys, ActionError, requireSynchronous, type ActionErrorKind } from "./action-errors-and-client.js";
 import type { OwnedTextRef, TextArgs, TextRef, UiLanguageTag } from "./ui-surface-types.js";
@@ -21,7 +21,6 @@ export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionI
 export { actionFieldChild, actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
 export { assertCallerCurrent, errorCode, type CallerCurrentCheck, requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
-export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
 export { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_KINDS, ACTION_RECOVERY_NAMES, ACTION_RECOVERY_SETTINGS, ActionError, type ActionErrorKind, type ActionErrorOptions, type ActionErrorText, type ActionRecovery, asActionError, defineErrorCodes, type ErrorCodeRaisers, isActionErrorKind, isActionRecovery, PLATFORM_REFUSAL_REF, platformErrorKind, platformErrorRecovery } from "./action-errors-and-client.js";
 export { delegationPersonEntry } from "./action-types-meta.js";
 export { BACKGROUND_TASK_COLLECTION_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_DONE_STATES, BACKGROUND_TASK_SCHEMA, BACKGROUND_TASKS_INPUT_TYPE, BACKGROUND_TASKS_OUTPUT_TYPE, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskExecutor, type BackgroundTaskPhrase, defineBackgroundTasksAction, defineSelfRunningAction, defineTaskServesAction, SELF_RUNNING_COLLECTION_SCHEMA, SELF_RUNNING_INPUT_TYPE, SELF_RUNNING_OUTPUT_TYPE, SELF_RUNNING_SCHEMA, SELF_RUNNING_STATES, type SelfRunning, type SelfRunningCollection, TASK_SERVES_RELATION, type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type TaskServesRole } from "./work-schedule-types.js";
@@ -548,8 +547,6 @@ export interface ActionMetadata {
   readonly subject_kinds: readonly string[];
   /** Manifest work-event source: event kinds this source contributes to Home's Recent list. No declaration means no Recent events. */
   readonly recent_event_kinds?: readonly string[];
-  /** Finite input targets and operations, or an explicit refusal of reusable automatic delegation. Unset keeps the original policy. */
-  readonly delegation?: ActionDelegationDeclaration | "confirmation-only";
   /** This project command can execute only with the platform's proof for one original person decision. */
   readonly requires_trusted_decision?: true;
   /** Same-provider query that projects the exact request and prepares its option inputs. */
@@ -636,6 +633,12 @@ export interface ActionMetadata {
    * object (`services.due.watch`) is told that it is gone. One that deletes something of the object, such as a comment on it, leaves this out.
    */
   readonly removes_subject?: true;
+  /**
+   * A command that deletes something of the person's and gives it back by its own `undo` for some days (decision 143). An AI in a conversation does it
+   * without asking, as any change that can be taken back; to everyone else it is a deletion like one for good (`takesAway`), since nothing they do is
+   * offered to be undone. What was deleted, by anyone, stands in 「最近删除」 by the `title` its output gives until it is put back or its days are over.
+   */
+  readonly deletes?: true;
   /**
    * It answers out of what other plugins of the project keep, read as its caller through their own reading actions (a search, a chart drawn from a
    * table). Work with nobody there (`services.unattended`) sees only the actions of its grant and is refused a listing inside such an action. With
@@ -785,14 +788,16 @@ export type ActionAvailability = { readonly available: true } | {
 
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
+/** What only the person, or an AI in a conversation of theirs, does without having been let: sending out, and deleting even where it can be got back. */
+export const takesAway = (action: Pick<ActionMetadata, "effect" | "deletes">): boolean => isIrreversible(action.effect) || action.deletes === true;
 /**
  * Whether an action is offered to a caller of this audience. Generated plugins reach every action already offered to
  * agents unless it cannot be undone or opts out. Being offered is not being allowed: whether a plugin may call one is the Host's one
  * permission service's answer, asked when the call is admitted and again before each effect.
  */
-export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean {
-  if (action.audiences.includes(audience)) return audience !== "plugin" || !isIrreversible(action.effect);
-  return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && !isIrreversible(action.effect);
+export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "deletes" | "plugin" | "audiences">, audience: ActionAudience): boolean {
+  if (action.audiences.includes(audience)) return audience !== "plugin" || !takesAway(action);
+  return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && !takesAway(action);
 }
 
 /** Whether an Agent's call is in the kind of conversation the action belongs to (`agent_session`). Other callers are not in one. */

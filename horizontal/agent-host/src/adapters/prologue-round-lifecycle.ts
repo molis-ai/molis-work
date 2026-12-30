@@ -22,8 +22,7 @@ import type { SurfaceAttachment } from "./prologue-surfaces.js";
 import { prologuePhaseOf, type PrologueEvent, type PrologueUsageReceipt } from "./prologue-stream.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
 import type { RoundMcp } from "./prologue-mcp-dispatch.js";
-import type { PrologueWorkDelegation } from "./prologue-delegations.js";
-import type { ReviewDecisionControl } from "../review-decisions.js";
+import type { PrologueWork } from "./prologue-work-lifetimes.js";
 import type { RunDeps, Started, Session } from "./prologue-node-port.js";
 import { roundMaterials } from "./prologue-round-setup.js";
 import { writeForWaiting } from "./prologue-wakes.js";
@@ -139,8 +138,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   readonly started: Started; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly attemptIndex: number;
   readonly actionController: AbortController; readonly surface: SurfaceAttachment; readonly hasActions: boolean; readonly projectDirectory?: string;
   readonly plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"]; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly stopping: () => boolean;
-  readonly work?: PrologueWorkDelegation; readonly appliedPolicies: Map<string, () => void>;
-  readonly exactPermissions: Map<string, { ref: ExactRef<"effect">; control: ReviewDecisionControl }>; readonly mcp?: RoundMcp;
+  readonly appliedPolicies: Map<string, () => void>; readonly mcp?: RoundMcp;
 }): Promise<void> {
   const { state } = deps;
   const { started, session } = at;
@@ -156,12 +154,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   };
   state.activeRuns.set(started.run.ref.id, { selectPrompt: input.selectPrompt, live: () => ["prepared", "running"].includes(started.run.state), policy: started.policy,
     stop: () => stopSdkRun(started.run), compact: () => { assertAuthority(); started.control.compact(); }, usePolicy: (id, assert) => { at.appliedPolicies.set(id, assert); },
-    ...(at.work ? { work: at.work, workSelection: at.work.permission.mode !== "original",
-      useExact: (id: string, control: ReviewDecisionControl) => {
-        const ref = state.reviewEffects.get(`prologue:${id}`);
-        if (!ref) throw agentErrors.review_not_permitted("Original authorized operation unavailable", { key: "workbench.agent-review.owner-unreadable" });
-        at.exactPermissions.set(id, { ref, control });
-      } } : {}), mcp: at.mcp, signal: at.actionController.signal, ...(input.goal_check ? { checkGoal: input.goal_check } : {}),
+    mcp: at.mcp, signal: at.actionController.signal, ...(input.goal_check ? { checkGoal: input.goal_check } : {}),
     ables: goalAbles(input.provenance.frozen.execution, input.character.tools),
     asked: input.original_input?.written_by === "person",
     assertAuthority, steer: steerNotice(deps.index, input.session_id, started.control, assertAuthority) });
@@ -239,11 +232,11 @@ interface RoundLifecycle {
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
   readonly extensions?: { close(): Promise<void> };
   readonly codeIntelligence?: { close(): Promise<void> };
-  readonly work?: PrologueWorkDelegation;
+  readonly work?: PrologueWork;
   readonly assertCallerCurrent: () => void;
   /**
    * Passes only for a round whose work the person ended while its caller stayed current: not revoked (its revocation signal or
-   * the plugin's own), its work's permission not withdrawn or changed, and the original caller's own check still passing.
+   * the plugin's own), and the original caller's own check still passing.
    */
   readonly stoppedByPerson?: () => void;
   readonly onSettled?: () => void;

@@ -1,17 +1,14 @@
-import { reusableInput } from "./prologue-refusals.js";
 import type { Effect, EffectOrigin, PolicySnapshot } from "@prologue/sdk";
 import { refusalOf, type GatewayRefusalRecorder } from "./prologue-action-gateway.js";
 import { actionReads } from "./prologue-action-invocation.js";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
-import type { AgentMcpToolFacts, AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { extractActionDelegation, isRecord, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
+import type { AgentMcpToolFacts, AgentActionClient, AgentActionReviewControl, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import { reviewProposalVersion } from "../review-decisions.js";
-import type { WorkDelegationPermission } from "../delegations.js";
-import type { WorkDelegationStore } from "../delegations.js";
 
-type AutomaticSource = Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>;
+type AutomaticSource = Extract<ReviewDecisionSource, { kind: "policy" }>;
 
 interface HeldActionReview {
   readonly mcp_tool?: AgentMcpToolFacts & { confirmationRequired(): boolean };
@@ -19,19 +16,7 @@ interface HeldActionReview {
   readonly args: string;
   readonly view: ActionView;
   readonly control: AgentActionReviewControl;
-  readonly choice?: AgentDelegationActionChoice;
-  readonly assertChoiceCurrent: () => void;
   automatic(policy: PolicySnapshot): { source: AutomaticSource; assertCurrent(): void; activate(): void } | undefined;
-}
-
-function choiceFor(view: ActionView, input: unknown): AgentDelegationActionChoice | undefined {
-  const action = actionReferenceOf(view);
-  const result = extractActionDelegation(view.action, input);
-  if (result.state === "resolved") return { kind: "objects", action, operations: result.operations.map(row => ({ key: row.key,
-    targets: Object.entries(row.targets).map(([key, id]) => ({ key, ids: [id] })) })) };
-  if (result.reason !== "undeclared" || !isRecord(input)) return undefined;
-  if (!reusableInput(input)) return undefined;
-  return { kind: "exact", action, input: structuredClone(input) };
 }
 
 /** One Run's original SDK tool calls. Neither a tool argument nor a later page can supply this identity. */
@@ -41,8 +26,7 @@ export class PrologueActionReviews {
   #run?: string;
   #assertRunCurrent?: () => void;
   constructor(readonly session: string, assertRunCurrent: () => void,
-    private readonly refused: GatewayRefusalRecorder, private readonly delegation?: { store: WorkDelegationStore; permission: WorkDelegationPermission },
-    private readonly resume?: () => Promise<void>) { this.#assertRunCurrent = assertRunCurrent; }
+    private readonly refused: GatewayRefusalRecorder, private readonly work?: { assertCurrent(): void }, private readonly resume?: () => Promise<void>) { this.#assertRunCurrent = assertRunCurrent; }
 
   /** An approval releases its waiter before the next model dispatch. Re-enter at the executor, outside the decision lock. */
   beforeExecution(id?: string): Promise<void> | undefined {
@@ -79,12 +63,12 @@ export class PrologueActionReviews {
         throw new ActionError("actions.gateway_mismatch", "Review does not match the gateway", { text_key: "common.error.invalid" });
       }
     }
-    const assertCurrent = () => { this.#assertRun(); original.assertCurrent(); this.delegation?.permission.assertCurrent(); };
+    const assertCurrent = () => { this.#assertRun(); original.assertCurrent(); this.work?.assertCurrent(); };
     const control = { assertCurrent, beforeEffect: async () => { assertCurrent(); await original.beforeEffect(); assertCurrent(); } };
     // Only the registered provider identifies the resolver. The original Host supplies the facts, never the model.
     const mcpProvider = view.provider.kind === "mcp" || view.provider.kind === "system" && view.provider.provider_id.startsWith(CONNECTOR_MCP_PROVIDER_PREFIX);
-    const resolved = mcpProvider ? await original.resolveDelegation?.() : undefined;
-    const automaticReview = mcpProvider || view.action.account || view.action.agent_scenario?.review ? undefined : reversible ? this.#reversible(view, client, control) : await this.#automatic(original, view, input, control);
+    const mcpTool = mcpProvider ? await original.mcpTool?.() : undefined;
+    const automaticReview = !reversible || mcpProvider || view.action.account || view.action.agent_scenario?.review ? undefined : this.#reversible(view, client, control);
     let usedAutomatic = false;
     const assertAutomatic = () => {
       if (!automaticReview) throw agentErrors.review_not_permitted("The action requires personal confirmation", { key: "workbench.authorization.candidate.confirmation-required" });
@@ -97,10 +81,8 @@ export class PrologueActionReviews {
     };
     control.assertCurrent();
     if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("A proposal is already bound to this tool call", { key: "common.error.conflict" });
-    const choice = view.action.account || mcpProvider ? undefined : choiceFor(view, input);
     this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), view: structuredClone(view), control: heldControl,
-      ...(resolved && "mcp_tool" in resolved ? resolved : {}),
-      ...(choice ? { choice } : {}), assertChoiceCurrent: original.assertCurrent,
+      ...(mcpTool ? { mcp_tool: mcpTool } : {}),
       automatic: policy => automaticReview ? {
         source: automaticReview.source(policy), assertCurrent: assertAutomatic,
         activate: () => { assertAutomatic(); usedAutomatic = true; },
@@ -116,23 +98,6 @@ export class PrologueActionReviews {
     return { source: (policy: PolicySnapshot): AutomaticSource => ({ kind: "policy", owner: "agent.reversible", id: policy.ref.id,
       revision: policy.ref.revision, set_by: "molis-work", set_at: new Date(policy.takenAtMs).toISOString() }),
     assertCurrent, beforeEffect: async () => { assertCurrent(); await control.beforeEffect(); assertCurrent(); } };
-  }
-
-  async #automatic(original: Awaited<ReturnType<NonNullable<AgentActionClient["prepareReview"]>>>, view: ActionView, input: unknown, control: AgentActionReviewControl) {
-    const work = this.delegation;
-    if (work?.permission.mode !== "automatic" || !work.permission.automatic || !original.resolveDelegation) return undefined;
-    const facts = await original.resolveDelegation();
-    if ("mcp_tool" in facts || facts.confirmationRequired()) return undefined;
-    const decided = await work.store.actionDecision(work.permission.subject, {
-      work_epoch: work.permission.work_epoch, view, input,
-      confirmation_required: false, target_owners: facts.target_owners,
-    }, control, work.permission);
-    if (decided.decision.state !== "delegation") return undefined;
-    const source = decided.decision.source;
-    return { source: () => source, beforeEffect: decided.beforeEffect, assertCurrent: () => {
-      decided.assertCurrent(); facts.assertProviderCurrent();
-      if (facts.confirmationRequired()) throw agentErrors.review_not_permitted("The action now requires personal confirmation", { key: "workbench.authorization.candidate.confirmation-required" });
-    } };
   }
 
   // The SDK gives broker executors a callId, without origin. This instance belongs to that Run's executor closure.

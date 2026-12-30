@@ -18,7 +18,7 @@ import type { AssistantService } from "./assistant-service.js";
 import { assertSendCurrent, assertStoredCharacter, catalogChoice, checkText, roleKey, RUNTIME, sentOriginal, storedCharacter, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { assertSubtaskWork } from "./assistant-work-control.js";
-import { assistantEndControl, assistantWorkEnding, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
+import { assistantEndControl, assistantWorkEnding, holdAssistantWorkLifetime } from "./assistant-work-lifetimes.js";
 import type { AssistantWorkSubtasks } from "./assistant-work-subtasks.js";
 
 export type CreateWorkFn = (
@@ -38,7 +38,7 @@ export interface SendDeps {
   background: AbortController;
   materials: AssistantRoundMaterials;
   createWork: CreateWorkFn;
-  stoppedByPerson: (existing: StoredWork) => Promise<boolean>;
+  goesOnByAct: (existing: StoredWork) => Promise<boolean>;
 }
 
 function checkContext(value: unknown): AssistantContextSnapshot | null {
@@ -148,7 +148,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     if (existing) originalInput = store.permissionTransitions.holdWorkInput(existing.work_id);
     if (input.subtask) assignment = await service.workSubtasks.observe(input.subtask.binding);
     const lives = existing?.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run";
-    const goesOn = lives && caller.own_act === true && await deps.stoppedByPerson(existing);
+    const goesOn = lives && caller.own_act === true && await deps.goesOnByAct(existing);
     let assertLifetime = lives && !goesOn ? await holdExistingWorkLifetime(ports, existing) : undefined;
     const partition = existing ? workReference(existing) : await service.partitionOf(caller.project_ref, input.scope);
     const own = caller.holdFolder && original_input && !author && !caller.thread_context && !input.subtask
@@ -230,7 +230,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     if (goesOn) {
       // Only now, with all this Send needs at hand: open again as it was before the stop, and held from here on like any other.
       const ending = assistantWorkEnding(await ports.host(), work), last = () => store.rounds(workId, 1).at(-1)?.run_id, before = last();
-      await ending?.resumeStopped({ beforeEffect: async () => { await caller.beforeStart?.(); assertInput!(); }, assertCurrent: assertInput });
+      await ending?.resume({ beforeEffect: async () => { await caller.beforeStart?.(); assertInput!(); }, assertCurrent: assertInput });
       // It is open for the round that starts now. When none does it is stopped as before, so nothing else goes on in it, unless they said something newer meanwhile.
       stopAgain = async () => { if (inputHold?.current() && last() === before) await (await ending?.begin("stopped", assistantEndControl(store, store.get(actorId, workId))))?.finish(); };
       assertLifetime = await holdExistingWorkLifetime(ports, work);

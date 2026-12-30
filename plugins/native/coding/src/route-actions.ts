@@ -78,6 +78,7 @@ const entry = <I>(definition: ActionDefinition<I>, translate: Translate<I>) => (
 const ACTION_TEXT = {
   "sessions.list": ["coding.action.sessions-list.title", "coding.action.sessions-list.description"],
   "sessions.create": ["coding.action.sessions-create.title", "coding.action.sessions-create.description"],
+  "sessions.discard": ["coding.action.sessions-discard.title", "coding.action.sessions-discard.description"],
   "sessions.binding.read": ["coding.action.sessions-binding-read.title", "coding.action.sessions-binding-read.description"],
   "subject.state": ["coding.action.subject-state.title", "coding.action.subject-state.description"],
   "worktrees.remove": ["coding.action.worktrees-remove.title", "coding.action.worktrees-remove.description"],
@@ -162,9 +163,14 @@ export const codingCreateSessionAction = { ...createSession, action: { ...create
     created_at: { type: "string", format: "date-time" }, updated_at: { type: "string", format: "date-time" },
   }) }), // No version: a session goes on, so what it says later is not somebody else's change to what was made.
   result_subject: { id: "session.session_id" },
+  undo: { capability_id: "coding.sessions.discard", input: { session_id: "session.session_id", updated_at: "session.updated_at" } },
   // The overview's 「从哪开始」 (contract-design §2.4): a blank session, in the words the home showed for it.
   intake: { intake_id: "session", item_kind: "coding_session", title: "Coding 对话", title_text: { key: "coding.intake.session.title" }, verb: "新建 Coding 对话", describe: "一个新的 Coding 对话：在本机代码文件夹里分几轮完成编码任务",
     accepts: [], examples: [], start: { title: "新建 Coding 对话", title_text: { key: "coding.action.sessions-create.title" }, hint: "新建一个 Coding 对话；第一轮任务开始前不会调用模型", hint_text: { key: "coding.action.sessions-create.description" } } } } };
+
+const discardSession = define<unknown>()("sessions.discard", "撤销新建 Coding 对话",
+  "Take back a coding session just created, with the updated_at it was created with. Refused once anything was written, chosen or run in it.",
+  "local_write", closed({ ...session, updated_at: { type: "string" } }), ["storage:private"], READS);
 
 const sessionBinding = define<unknown>()("sessions.binding.read", "读取对话的执行绑定",
   "Read only the session's original execution reference and archive state without reading content or starting a run.",
@@ -228,6 +234,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => fromRequest(request, ["workspace_id"]), toRequest: input => ({ method: "GET", params: {}, query: query(input, ["workspace_id"]), body: {} }) }),
   "coding.create-session": entry(codingCreateSessionAction, {
     toInput: request => body(request).title === undefined ? {} : { title: body(request).title }, toRequest: input => ({ method: "POST", params: {}, query: {}, body: input }) }),
+  "coding.discard-session": entry({ ...discardSession, action: { ...discardSession.action, removes_subject: true } }, { toInput: sessionBody, toRequest: postSession }),
   "coding.read-session": entry(define<unknown>()("sessions.read", "读取 Coding 对话", "Read a session, its recent turns, and drafts, with an optional window limiting full turn details.",
       "query",
       closed({ ...session, window: { type: "integer", minimum: 1, maximum: 50 }, known: { type: "string", maxLength: 20_000 }, earlier: { type: "string", maxLength: 200 } }, ["session_id"]), ["artifact:read"], READS), {

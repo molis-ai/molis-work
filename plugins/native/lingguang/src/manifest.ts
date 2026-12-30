@@ -20,6 +20,8 @@ const ACTION_TEXT = {
   "lingguang.create": ["lingguang.cap.create.title", "lingguang.cap.create.description"],
   "lingguang.update": ["lingguang.cap.update.title", "lingguang.cap.update.description"],
   "lingguang.discard": ["lingguang.cap.discard.title", "lingguang.cap.discard.description"],
+  "lingguang.restore": ["lingguang.cap.restore.title", "lingguang.cap.restore.description"],
+  "lingguang.update.revert": ["lingguang.cap.update-revert.title", "lingguang.cap.update-revert.description"],
   "lingguang.revert": ["lingguang.cap.revert.title", "lingguang.cap.revert.description"],
   "lingguang.conversation.open": ["lingguang.cap.conversation-open.title", "lingguang.cap.conversation-open.description"],
   "lingguang.conversation.get": ["lingguang.cap.conversation-get.title", "lingguang.cap.conversation-get.description"],

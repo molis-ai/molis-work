@@ -30,7 +30,7 @@ import type { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 import { carriedBy, conversationOf, RUNTIME, sessionRef, workPartition, type AssistantServicePorts, type RelatedInput, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { UsageStats } from "./assistant-usage-ledger.js";
-import { assistantSessionLifecycleProblem, assistantWorkEnding } from "./assistant-work-permissions.js";
+import { assistantSessionLifecycleProblem } from "./assistant-work-lifetimes.js";
 
 export { readRoundChanges, roundModel, roundSkillPicks, workView } from "./assistant-round-projection.js";
 
@@ -119,7 +119,7 @@ export class AssistantWorkReads {
    */
   async partReviews(part: StoredWork, session_id: string): Promise<AssistantPendingReview[]> {
     const reviews = await this.sessionReviews(part, session_id);
-    for (const review of reviews) { delete review.permission_available; review.delegated_from = { work_id: part.work_id }; }
+    for (const review of reviews) { review.delegated_from = { work_id: part.work_id }; }
     return reviews;
   }
 
@@ -442,16 +442,9 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   if (sweepFailed) throw sweepFailed.error;
   const page = stream?.objects ? { items: stream.objects.objects, next_cursor: stream.objects.objects_next_cursor } : await link.reads.workObjectPage(work, {});
   const objects = { items: [...page.items, ...await link.reads.roundObjects(work, rounds, page.items)], next_cursor: page.next_cursor };
-  // Use the same lifetime receipt as archive, including after a reload or a grant in another window.
-  // An unreadable receipt cannot prove the ending, so keep the work view readable (needs-check).
-  const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
-    ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
-  const ending = owner && assistantWorkEnding(owner, work), grant = await ending?.read().catch(() => null);
-  // Archived after a stop, it still says that the person stopped it, and no longer goes on by a word of theirs.
-  const closed = grant?.lifecycle === "ended" && (grant.ended_reason === "archived" || grant.ended_reason === "stopped" && !work.delegated_by && !await ending!.mayResume().catch(() => true));
   const work_cards = store.workCards(work.work_id);
   const terminal = ports.terminals?.view(work), remembering = link.memory.remembering(work);
-  return { ...(terminal ? { terminal } : {}), ...await link.dispatcher.chosen(work), ...(remembering ? { remembering } : {}), ...(closed ? { archived_permission_ended: true } : {}),
+  return { ...(terminal ? { terminal } : {}), ...await link.dispatcher.chosen(work), ...(remembering ? { remembering } : {}), 
     ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
     ...(assistant?.unsettled_writes || plugin?.unsettled_writes ? { unsettled_writes: [...assistant?.unsettled_writes ?? [], ...plugin?.unsettled_writes ?? []] } : {}),
     ...(work.handoff ? { handoff: work.handoff.facts,

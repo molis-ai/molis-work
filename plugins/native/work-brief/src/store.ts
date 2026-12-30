@@ -1,5 +1,5 @@
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ACTION_SUBJECT_SCHEMA, searchRevisionOf, type ActionAudience, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_SUBJECT_SCHEMA, searchRevisionOf, type ActionAudience, type ActionMetadata, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration, type PluginDatabase, type PluginDatabaseTransaction, type PluginSqlRow, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncCollectionDefinition, SyncPortableRow, SyncTrackedTable } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -92,6 +92,8 @@ export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletio
     at TEXT NOT NULL,
     PRIMARY KEY (brief_id, option_id)
   );
+  -- What a saved draft replaced, kept a while so the person can take it back (single use).
+  CREATE TABLE brief_undos (change_id TEXT PRIMARY KEY, brief_id TEXT NOT NULL, revision INTEGER NOT NULL, proposal_id TEXT, before_json TEXT, at TEXT NOT NULL);
   CREATE TABLE brief_editor_versions (id TEXT PRIMARY KEY, version INTEGER NOT NULL);
   ${ISSUE_TABLES}
   ${OVERVIEW_TABLE_SQL}
@@ -130,13 +132,14 @@ const PEOPLE_AND_TOOLS: Audiences = ["user", "agent", "plugin", "mcp"], WRITERS:
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape,
   audiences: Audiences, input: S, output: ActionSchema,
   extra: { concurrent?: true; /** What it answers comes from the other plugins of the project. */ reads_project?: true; /** `brief`: the brief at its new revision. `refreshed`: at a new one only when it moved on. `brief_kept`, `brief_id`: which one, as it was. */
+    more?: Pick<ActionMetadata, "undo" | "nothing_to_undo" | "result_subject">;
     result?: "brief" | "refreshed" | "brief_kept" | "brief_id"; artifact?: true; invalidates?: readonly InvalidateTopic[] } = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`work-brief.${name}`, operation, {
     title, description, audiences: [...audiences], subject_kinds: [BRIEF_KIND], input_schema: input, output_schema: output,
     permissions: [...(operation === "query" ? WORK_BRIEF_READ : WORK_BRIEF_WRITE), ...(extra.artifact ? ["artifact:write"] : [])], ...(extra.concurrent ? { scheduling: "concurrent" as const } : {}), ...(extra.reads_project ? { reads_project: true as const } : {}),
     ...(extra.result ? { result_subject: extra.result === "brief_id" ? { id: "brief_id" }
       : { id: "brief.brief_id", ...(extra.result === "brief" ? { revision: "brief.revision" } : extra.result === "refreshed" ? { revision: "revision" } : {}) } } : {}),
-    ...(extra.invalidates ? { invalidates: extra.invalidates } : {}),
+    ...(extra.invalidates ? { invalidates: extra.invalidates } : {}), ...extra.more,
     ...(operation === "query" && (input.properties as Readonly<Record<string, unknown>> | undefined)?.brief_id ? { input_subject: { id: "brief_id" } } : {}),
   });
 
@@ -153,10 +156,13 @@ export interface BriefView {
   changes?: BriefChange[];
 }
 export interface BriefSaved { brief: BriefRecord; version: BriefVersion | null; proposal: BriefProposal | null }
+/** What a brief was before a draft was saved to it. */
+export interface BriefWas { title: string; version: number; proposal: BriefProposal | null; edits: BriefEdit[] }
 /** `revision`: the brief's new one, only when a version was saved. */
 export interface BriefRefreshed { brief: BriefRecord; version: BriefVersion; changed: boolean; changes: BriefChange[]; revision?: number }
 
-const savedSchema = object({ brief: briefSchema, version: nullableSchema(loose), proposal: nullableSchema(loose) });
+const savedFields = { brief: briefSchema, version: nullableSchema(loose), proposal: nullableSchema(loose) };
+const savedSchema = object(savedFields);
 
 export const workBriefActions = {
   directoryList: defineDirectoryListAction("work-brief.directory.list", WORK_BRIEF_READ),
@@ -170,7 +176,7 @@ export const workBriefActions = {
     "query", PEOPLE_AND_TOOLS, object({ brief_id: idSchema, version: revisionSchema, compare_with: revisionSchema }, []),
     object({ brief: nullableSchema(briefSchema), version: nullableSchema(loose), proposal: nullableSchema(loose), edits: array(loose), marks: array(loose),
       compared: loose, changes: changesSchema, work_id: { type: "string" } }, ["brief", "version", "proposal", "edits", "marks"]), { concurrent: true }),
-  save: define<BriefSaved>()("briefs.save", "保存简报",
+  save: define<BriefSaved & { change_id: string }>()("briefs.save", "保存简报",
     [
       "Save a draft against the current version. Omit brief_id for the main brief (created if missing). To create a topic, set new_topic to true, supply title and omit brief_id. Retry the same payload with the same request_id for the same result. Reusing it for different input is a conflict.",
       "For each sentence in draft.claims, reuse its claim_id if retained and list supporting objects (kind and id) in cites. The caller’s access determines which titles and revisions can be saved. Missing or unreadable citations are saved with gap set to gone or unreadable. For the person’s own words without a source, set supplied_by to owner and omit cites. Other uncited claims are saved with no_basis.",
@@ -178,11 +184,14 @@ export const workBriefActions = {
       "If the draft conflicts with manual edits, keep the edits and replace any pending proposal with a new one listing each conflict in proposal.conflicts. Otherwise save a new version and clear the pending proposal.",
     ].join(" "),
     "local_write", WRITERS, object({ brief_id: idSchema, new_topic: { type: "boolean" }, title: textSchema(), request_id: textSchema(BRIEF_LIMITS.request_id),
-      task: ACTION_SUBJECT_SCHEMA, draft: draftSchema }, ["request_id", "draft"]), savedSchema, { concurrent: true, result: "brief", invalidates: [] }),
+      task: ACTION_SUBJECT_SCHEMA, draft: draftSchema }, ["request_id", "draft"]), object({ ...savedFields, change_id: idSchema }), { concurrent: true, result: "brief", invalidates: [],
+      more: { undo: { capability_id: "work-brief.briefs.revert", input: { change_id: "change_id" } } } }),
+  revert: define<{ reverted: true }>()("briefs.revert", "撤销保存简报", "Take back one saved draft by its change_id: the brief says what it said before, with the person's edits and the proposal that waited, and one the draft made goes. Refused when the brief changed since.",
+    "local_write", WRITERS, object({ change_id: idSchema }), object({ reverted: { const: true } }), { invalidates: [], more: { result_subject: false } }),
   refresh: define<BriefRefreshed>()("briefs.refresh", "刷新简报",
     "Recheck source overviews and current citations as the caller without using a model. Omit brief_id for the main brief, creating it if missing. Return only differences in changes. Save a version only when something changes, otherwise return changed=false. Mark inaccessible sources as unauthorized and failed reads as stale with the last content and time or unreadable if none. A narrower agent view cannot erase previously available evidence. Preserve manual wording and pinned versions.",
     "local_write", ["user", "agent", "workflow"], object({ brief_id: idSchema, task: ACTION_SUBJECT_SCHEMA }, []),
-    object({ brief: briefSchema, version: loose, changed: { type: "boolean" }, changes: changesSchema, revision: { type: "integer", minimum: 1 } }, ["brief", "version", "changed", "changes"]), { concurrent: true, reads_project: true, result: "refreshed", invalidates: [] }),
+    object({ brief: briefSchema, version: loose, changed: { type: "boolean" }, changes: changesSchema, revision: { type: "integer", minimum: 1 } }, ["brief", "version", "changed", "changes"]), { concurrent: true, reads_project: true, result: "refreshed", invalidates: [], more: { nothing_to_undo: true } }),
   edit: define<BriefSaved>()("briefs.edit", "修改简报的一句",
     "Only the person can edit the current brief. Supply claim_id and text to replace a sentence, null text to remove it, or text without claim_id to add the person’s words. Editing a sentence removed since it was read restores it as the person’s words. Save a new version and protect manual edits from conflicting drafts.",
     "local_write", PERSON, object({ brief_id: idSchema, claim_id: idSchema, text: nullableSchema(textSchema()) },
@@ -241,6 +250,7 @@ function headOf(row: PluginSqlRow, fixed: Record<string, BriefFixed>): BriefVers
 type BriefReader = Pick<PluginDatabase, "get" | "all" | "requests">;
 /** The platform's name for what a save is, among the requests that are done once. */
 const SAVE = "save";
+const UNDO_RETENTION_DAYS = 30;
 
 /**
  * Work Brief's rows in one partition's library, read through whichever connection the caller holds (the library for a read, a transaction
@@ -405,6 +415,37 @@ export class BriefStore {
     if (mark.state === null) return;
     this.tx.run("INSERT INTO brief_next_marks (brief_id, option_id, state, card_json, actor_id, at) VALUES (?, ?, ?, ?, ?, ?)",
       [briefId, mark.option_id, mark.state, mark.card ? JSON.stringify(mark.card) : null, mark.actor_id, mark.at]);
+  }
+
+  /** Keeps what a saved draft replaced (null: it made the brief), to be taken back while the brief is as the draft left it. */
+  keepUndo(brief: BriefRecord, before: BriefWas | null, at: string): string {
+    const changeId = crypto.randomUUID();
+    this.tx.run("DELETE FROM brief_undos WHERE at < ?", [new Date(Date.parse(at) - UNDO_RETENTION_DAYS * 86_400_000).toISOString()]);
+    this.tx.run("INSERT INTO brief_undos (change_id, brief_id, revision, proposal_id, before_json, at) VALUES (?, ?, ?, ?, ?, ?)",
+      [changeId, brief.brief_id, brief.revision, this.proposal(brief.brief_id)?.proposal_id ?? null, before && JSON.stringify(before), at]);
+    return changeId;
+  }
+  /** Every version stays, so what the brief said before comes back as a version after the draft's. A brief the draft made goes, unless something was kept with it since. */
+  revertSave(changeId: string, at: string): BriefRecord {
+    const row = this.db.get("SELECT * FROM brief_undos WHERE change_id = ?", [changeId]);
+    if (!row) throw workBriefErrors.not_found("Saved draft to take back is gone", { key: "work-brief.error.change-gone" });
+    const brief = this.get(str(row.brief_id)), id = brief.brief_id, before = row.before_json === null ? null : JSON.parse(str(row.before_json)) as BriefWas;
+    if (brief.revision !== Number(row.revision) || (this.proposal(id)?.proposal_id ?? null) !== row.proposal_id || !before && (Object.keys(brief.fixed).length || this.marks(id).length))
+      throw workBriefErrors.conflict("Brief changed since the draft was saved", { key: "work-brief.error.changed-since" }, { brief_id: id });
+    this.tx.run("DELETE FROM brief_undos WHERE change_id = ?", [changeId]);
+    this.dropProposal(id);
+    this.clearEdits(id);
+    if (!before) {
+      for (const table of ["brief_next_marks", "brief_versions"]) this.tx.run(`DELETE FROM ${table} WHERE brief_id = ?`, [id]);
+      this.tx.run("DELETE FROM briefs WHERE id = ?", [id]);
+      overviewRows(this.tx).remove("brief", id);
+      return brief;
+    }
+    const was = this.version(brief, before.version), { sources, claims, attention, next } = was ?? emptyBriefBody();
+    const back = brief.current_version === before.version ? brief : this.append(brief, brief.revision, { sources, claims, attention, next }, was?.produced_by ?? { kind: "person" }, at, before.title);
+    for (const edit of before.edits) this.recordEdit(id, edit);
+    if (before.proposal) this.putProposal(id, before.proposal);
+    return back;
   }
 
   /** Whether a save asked under this key was answered. */

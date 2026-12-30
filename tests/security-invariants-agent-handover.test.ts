@@ -865,7 +865,7 @@ test("S-agent-handover S-agent-works C-09 a part for another plugin that waited 
   await w.ended(from);
   w.takeBack(); w.allow(3);
   await until(async () => (await w.subtasks().list(from))[0]?.state === "failed");
-  assert.deepEqual([w.taker.started, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [[], 0, "agent.delegation_ended"]);
+  assert.deepEqual([w.taker.started, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [[], 0, "agent.work_ended"]);
 });
 
 for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as const) test(`S-agent-handout S-agent-handover S-agent-works C-09 what ${who} did is called back only while the work it is for may go on, also after the person went on with it, and with room for it at once`, { timeout: 120_000 }, async t => {
@@ -891,7 +891,7 @@ for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as 
   w.script.parent.splice(0, Infinity, ...again.map((one, at) => at ? one : () => ({ name: "board-open", input: { id: "once-more", title: "Once more", onFailure: "block-for-human" } })), ...Array.from({ length: 6 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready."));
   await w.start("WRITE_THE_REPORT once more.");
   await until(() => Promise.resolve(codes));
-  assert.match(codes, /delegation_ended/u);
+  assert.match(codes, /work_ended/u);
   assert.equal((await w.rounds(id)).length, 3);
 });
 
@@ -1536,7 +1536,7 @@ test("S-agent-handover C-09 only a plugin that is off stops a round of its part:
   on = "off"; hear({ phase: "awaiting-review" });
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(stopped, ["one"]);
-  await assert.rejects(follows(giver), { code: "agent.delegation_ended" }, "and none of it begins");
+  await assert.rejects(follows(giver), { code: "agent.work_ended" }, "and none of it begins");
   const asked: string[] = [], there = (part: boolean) => keptFor(boards(false), async (_space, plugin_id, as) => { asked.push(`${plugin_id} ${as}`); return { release() {} }; }, "there", { space: "p", plugin_id: "taker", part });
   await assert.rejects(there(true), { code: "agent.handout_changed" }, "whose part it is cannot be told");
   (await there(false)).release();

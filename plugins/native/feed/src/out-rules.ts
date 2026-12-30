@@ -128,8 +128,18 @@ export class FeedOutRuleStore {
     return next;
   }
 
-  delete(projectId: string, ruleId: string): FeedOutRuleRecord {
+  /** Undoes one change: the rule as it was before, its revision with it. `revision` is the one the change made; without it the change deleted the rule. */
+  restore(rule: FeedOutRuleRecord, revision?: string): FeedOutRuleRecord {
+    const before = { ...rule, name: normalizeName(rule.name), match: rule.enabled ? normalizeMatch(rule.match) : rule.match };
+    if (revision !== undefined) return this.saveUpdate(before, revision);
+    if (this.db.get("SELECT 1 FROM feed_out_rules WHERE rule_id = ?", rule.rule_id)) throw feedErrors.revision_conflict("Capture rule exists again", { key: "feed.error.undo-changed" });
+    return this.saveCreate(before);
+  }
+
+  /** `revision`: only while the rule is still the one that revision names. */
+  delete(projectId: string, ruleId: string, revision?: string): FeedOutRuleRecord {
     const current = this.get(projectId, ruleId);
+    if (revision !== undefined && current.revision !== revision) throw feedErrors.revision_conflict("Capture rule changed before deletion", { key: "feed.error.undo-changed" });
     this.db.run("DELETE FROM feed_out_rules WHERE rule_id = ?", ruleId);
     this.changed(current);
     return current;

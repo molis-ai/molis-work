@@ -82,7 +82,7 @@ async function assistantFixture(t: TestContext) {
   const service: AssistantService = new AssistantService(store, {
     personalSpace,
         host: async () => host,
-    authority: async (work) => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)),
+    authority: async (work) => assistantRoundActions(local, work, undefined, undefined, service.delegation(work)),
     projectTitle: async () => "主线项目",
     scopeActions: async (caller) => ({
       discover: async () => [],

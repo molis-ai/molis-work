@@ -294,6 +294,7 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.state", method: "GET", path: "/state" },
     { route_id: "coding.list-sessions", method: "GET", path: "/sessions" },
     { route_id: "coding.create-session", method: "POST", path: "/sessions" },
+    { route_id: "coding.discard-session", method: "POST", path: "/sessions/:sessionId/discard" },
     { route_id: "coding.read-session", method: "GET", path: "/sessions/:sessionId" },
     { route_id: "coding.session-binding", method: "GET", path: "/sessions/:sessionId/binding" },
     { route_id: "coding.subject-state", method: "GET", path: "/sessions/:sessionId/subject-state" },

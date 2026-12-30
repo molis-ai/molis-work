@@ -22,7 +22,7 @@ import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { DatasetAppend, DatasetCreate, DatasetEdit, DatasetEditedCell, DatasetTaken, DatasetUpdate } from "./actions.js";
 import { datasetSnapshot } from "./contract.js";
 import { datasetErrors } from "./errors.js";
-import { DatasetRows, gather, type NewRow } from "./rows.js";
+import { DatasetRows, gather, type NewRow, type RowDb } from "./rows.js";
 
 export const pageFields = PAGE_REQUEST_PROPERTIES;
 
@@ -42,12 +42,18 @@ function clearDatasetChildren(db: DatasetSql, id: string): void {
   db.run("DELETE FROM dataset_rows WHERE dataset_id = ?", [id]);
   db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
   db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
+  db.run("DELETE FROM dataset_undos WHERE dataset_id = ?", [id]);
 }
 
-function createWith(store: DatasetStore, title: string, patch: Omit<DatasetUpdate, "id">): DatasetRecord {
-  const created = store.create({ title });
-  return store.update(created.id, patch);
-}
+/** How long a write can be taken back, and a deleted table is kept. */
+const UNDO_KEPT_MS = 30 * 24 * 60 * 60_000;
+
+type StoredRows = readonly Readonly<Record<string, DatasetSqlValue>>[];
+/** `rows`: the ones a write changed or took out, as they were; `added`: the ones it made. */
+interface ReplacedContent extends Pick<DatasetTable, "title" | "description" | "columns"> { readonly rows: readonly RowDb[]; readonly added: readonly string[] }
+/** The write made the table. */
+interface MadeTable { readonly made: true }
+interface DeletedTable { readonly deleted: DatasetTable; readonly rows: readonly RowDb[]; readonly versions: StoredRows; readonly bindings: StoredRows }
 
 type DatasetRowDb = {
   id: string;
@@ -82,6 +88,8 @@ export class DatasetStore {
   private readonly records: DatasetRows;
   /** What this write did to the tables, for whoever waits for one of them. A saved version beside a table is no change to it. */
   readonly changes = new ObjectChanges();
+  /** The version this call's write made of a table, which `restore` takes back. A call answered again wrote nothing. */
+  readonly wrote = new Map<string, number>();
 
   constructor(private readonly db: DatasetSql, readonly partition: string, private readonly atomically: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {
     this.records = new DatasetRows(db);
@@ -150,12 +158,19 @@ export class DatasetStore {
       version: 1,
     };
     this.write(record, true);
+    this.keepUndo(record.id, record.version, { made: true });
     return record;
+  }
+
+  private createWith(title: string, patch: Omit<DatasetUpdate, "id">): DatasetRecord {
+    const made = this.update(this.create({ title }).id, patch);
+    this.keepUndo(made.id, made.version, { made: true });
+    return made;
   }
 
   /** Saves whole lists: the columns and the rows as they should be. A few cells or rows go through `edit`, which leaves the rest unread. */
   update(id: string, patch: Omit<DatasetUpdate, "id">): DatasetRecord {
-    return this.atomically(() => {
+    return this.undoable(id, undefined, () => {
       const current = this.get(id);
       const version = current.version + 1;
       const edited = patch.edited || patch.edited_cells ? new Set([...patch.edited ?? [], ...(patch.edited_cells ?? []).map(cell => cell.row_id)]) : undefined;
@@ -180,11 +195,12 @@ export class DatasetStore {
    * changed. The rows not named stay as they are, whoever wrote them; a cell another writer also changed takes this edit.
    */
   edit(id: string, patch: Omit<DatasetEdit, "id">): { dataset: DatasetTable; rows: DatasetRow[]; removed?: DatasetTaken } {
-    return this.atomically(() => {
+    const sent = (patch.rows ?? []).map(row => ({ ...row, id: row.id || crypto.randomUUID() })), ids = sent.map(row => row.id);
+    // Columns taken out or put back reach every row.
+    return this.undoable(id, patch.columns || patch.restore ? undefined : [...ids, ...patch.removed_rows ?? []], () => {
       const current = this.table(id), version = current.version + 1;
       const merged = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version) : current.columns;
       const columns = patch.restore?.columns.length ? columnsBack(current.columns, merged, patch.restore.columns, version) : merged;
-      const sent = (patch.rows ?? []).map(row => ({ ...row, id: row.id || crypto.randomUUID() })), ids = sent.map(row => row.id);
       if (new Set(ids).size !== ids.length) throw invalidInput("Two dataset rows share an id");
       const rows = sent.length ? mergeRows(this.records.some(id, current.columns, ids), sent, columns, patch.read_version, new Set(ids), patch.edited_cells, version) : [];
       this.write({ ...current, title: patch.title !== undefined ? patch.title.trim() : current.title, description: patch.description ?? current.description,
@@ -280,10 +296,12 @@ export class DatasetStore {
       return true;
     });
     if (!fresh.length && columns === table.columns) return { dataset: table, row_ids: [] };
-    const version = table.version + 1;
-    this.write({ ...table, status: columns.length > 0 ? "ready" : "draft", columns: stampItems(table.columns, columns, version, sameColumn), updated_at: new Date().toISOString(), version }, false);
-    this.records.patch(table.id, columns, fresh.map(row => ({ ...row, added_at_version: version, changed_at_version: version })));
-    return { dataset: this.table(table.id), row_ids: fresh.map(row => row.id) };
+    const version = table.version + 1, row_ids = fresh.map(row => row.id);
+    return this.undoable(table.id, row_ids, () => {
+      this.write({ ...table, status: columns.length > 0 ? "ready" : "draft", columns: stampItems(table.columns, columns, version, sameColumn), updated_at: new Date().toISOString(), version }, false);
+      this.records.patch(table.id, columns, fresh.map(row => ({ ...row, added_at_version: version, changed_at_version: version })));
+      return { dataset: this.table(table.id), row_ids };
+    });
   }
 
   /** One table as the record placement carries to another partition (`placement.export`), with its rollback snapshots. The platform handles fixed versions separately. */
@@ -311,7 +329,7 @@ export class DatasetStore {
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): DatasetRecord {
     const carried = carriedDataset(record);
     if (targetId === undefined) {
-      return this.once("copy", requestId, null, () => createWith(this, carried.title, { description: carried.description, columns: carried.columns, rows: carried.rows }));
+      return this.once("copy", requestId, null, () => this.createWith(carried.title, { description: carried.description, columns: carried.columns, rows: carried.rows }));
     }
     return this.atomically(() => {
       const columns = normalizeColumns(carried.columns), rows = normalizeRows(carried.rows, columns);
@@ -353,7 +371,7 @@ export class DatasetStore {
       const table = sourceKey && csv.trimStart().startsWith("{") ? parseKeyedTable(csv) : null;
       const parsed = table ?? parseCsv(csv);
       if (parsed.columns.length === 0) throw datasetErrors.invalid("The incoming CSV has no header", { key: "dataset.error.csv-header-required" });
-      if (!sourceKey) return createWith(this, title, parsed);
+      if (!sourceKey) return this.createWith(title, parsed);
       const binding = this.db.get(`SELECT dataset_source_bindings.dataset_id FROM dataset_source_bindings
         JOIN datasets ON datasets.id = dataset_source_bindings.dataset_id
         WHERE source_key = ?`, [sourceKey]);
@@ -365,6 +383,7 @@ export class DatasetStore {
         VALUES (?, ?, ?, ?) ON CONFLICT(source_key)
         DO UPDATE SET dataset_id = excluded.dataset_id, updated_at = excluded.updated_at`,
         [sourceKey, dataset.id, now, now]);
+      if (!binding) this.keepUndo(dataset.id, dataset.version, { made: true });
       return this.get(dataset.id);
     });
   }
@@ -379,7 +398,7 @@ export class DatasetStore {
       // Each cell repeats its column key in an edit request. Keep it table-local and short, as for CSV imports.
       const columns = content.columns.map(({ name, type }, i) => ({ id: "c" + i, name, type }));
       const rows = content.rows.map(cells => ({ cells: Object.fromEntries(columns.map((column, j) => [column.id, cells[j]!])) }));
-      return createWith(this, content.title, { description: content.description, columns, rows });
+      return this.createWith(content.title, { description: content.description, columns, rows });
     };
     return this.once("continue", requestId, { version_uuid: versionUuid }, make);
   }
@@ -388,16 +407,68 @@ export class DatasetStore {
     return this.atomically(() => madeOnce(this.db.requests, { operation, key, input }, make, id => this.get(id)));
   }
 
-  delete(id: string, discardVersion?: number): void {
-    this.atomically(() => {
-      const current = this.get(id);
+  /** Runs one write of a table and keeps what it replaced, so that `restore` can take exactly it back. `ids` names the only rows it can touch. */
+  private undoable<T>(id: string, ids: readonly string[] | undefined, run: () => T): T {
+    return this.atomically(() => {
+      const { title, description, columns } = this.table(id), before = this.records.stored(id, ids);
+      const result = run();
+      const after = new Map(this.records.stored(id, ids).map(row => [row.id, row])), had = new Set(before.map(row => row.id));
+      this.keepUndo(id, this.table(id).version, { title, description, columns, added: [...after.keys()].filter(row => !had.has(row)),
+        rows: before.filter(row => { const now = after.get(row.id); return !now || (Object.keys(row) as (keyof RowDb)[]).some(key => now[key] !== row[key]); }) });
+      return result;
+    });
+  }
+
+  private keepUndo(id: string, version: number, body: ReplacedContent | MadeTable | DeletedTable): void {
+    this.db.run("DELETE FROM dataset_undos WHERE kept_at < ?", [Date.now() - UNDO_KEPT_MS]);
+    this.db.run("INSERT OR REPLACE INTO dataset_undos (dataset_id, version, kept_at, body_json) VALUES (?, ?, ?, ?)", [id, version, Date.now(), JSON.stringify(body)]);
+    this.wrote.set(id, version);
+  }
+
+  /** Takes back the write that made `version`, a deletion included, while nothing was written since. A table that write made is deleted. */
+  restore(id: string, version: number): DatasetTable | undefined {
+    return this.atomically(() => {
+      const kept = this.db.get("SELECT body_json FROM dataset_undos WHERE dataset_id = ? AND version = ?", [id, version]);
+      const body = kept && JSON.parse(String(kept.body_json)) as ReplacedContent | MadeTable | DeletedTable;
+      const stored = this.db.get("SELECT version FROM datasets WHERE id = ?", [id]);
+      if (!body || ("deleted" in body ? stored : stored?.version !== version)) throw datasetErrors.conflict("The table changed after that write", { key: "dataset.error.undo-changed" });
+      if ("made" in body) { this.delete(id, version); return undefined; }
+      this.db.run("DELETE FROM dataset_undos WHERE dataset_id = ?", [id]);
+      const next = version + 1;
+      if ("deleted" in body) {
+        const { row_count: _count, ...table } = body.deleted;
+        this.write({ ...table, version: next }, true);
+        this.records.put(id, body.rows);
+        for (const row of body.versions) this.db.run("INSERT INTO dataset_versions (id, dataset_id, note, snapshot_json, created_at) VALUES (?, ?, ?, ?, ?)", [row.id!, id, row.note!, row.snapshot_json!, row.created_at!]);
+        // A source that has since made itself another table keeps that one.
+        for (const row of body.bindings) this.db.run("INSERT OR IGNORE INTO dataset_source_bindings (source_key, dataset_id, created_at, updated_at) VALUES (?, ?, ?, ?)", [row.source_key!, id, row.created_at!, row.updated_at!]);
+        return this.table(id);
+      }
+      const table = this.table(id), here = new Set(this.records.stored(id, body.rows.map(row => row.id)).map(row => row.id));
+      this.write({ ...table, title: body.title, description: body.description, status: body.columns.length > 0 ? "ready" : "draft",
+        columns: stampItems(table.columns, body.columns, next, sameColumn), updated_at: new Date().toISOString(), version: next }, false);
+      this.records.remove(id, body.added);
+      this.records.put(id, body.rows.map(row => ({ ...row, changed_at_version: next, ...(here.has(row.id) ? {} : { added_at_version: next }) })));
+      return this.table(id);
+    });
+  }
+
+  /** Deletes a table and answers the version its deletion is taken back by. */
+  delete(id: string, discardVersion?: number): number {
+    return this.atomically(() => {
+      const current = this.table(id);
       if (discardVersion !== undefined && (current.version !== discardVersion
         || this.db.get("SELECT 1 FROM dataset_versions WHERE dataset_id = ? LIMIT 1", [id]))) {
         throw datasetErrors.conflict("Cannot discard a changed table", { key: "dataset.error.discard-changed" });
       }
+      const version = current.version + 1, deleted: DeletedTable = { deleted: current, rows: this.records.stored(id),
+        versions: this.db.all("SELECT id, note, snapshot_json, created_at FROM dataset_versions WHERE dataset_id = ? ORDER BY created_at, id", [id]) as StoredRows,
+        bindings: this.db.all("SELECT source_key, created_at, updated_at FROM dataset_source_bindings WHERE dataset_id = ?", [id]) as StoredRows };
       clearDatasetChildren(this.db, id);
       this.db.run("DELETE FROM datasets WHERE id = ?", [id]);
+      this.keepUndo(id, version, deleted);
       this.changes.gone("dataset", id);
+      return version;
     });
   }
 
@@ -448,6 +519,13 @@ export class DatasetStore {
     this.db.run("INSERT INTO dataset_versions (id, dataset_id, note, snapshot_json, created_at) VALUES (?, ?, ?, ?, ?)",
       [record.id, record.dataset_id, record.note, JSON.stringify(record.snapshot), record.created_at]);
     return record;
+  }
+
+  /** Takes back a snapshot just saved. */
+  discardVersion(id: string, versionId: string): void {
+    if (Number(this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ? AND id = ?", [id, versionId]).changes) !== 1) {
+      throw datasetErrors.not_found("Dataset snapshot not found", { key: "dataset.error.version-not-found" });
+    }
   }
 
   versionPage(id: string, page: PageRequest): Page<DatasetVersionRecord> {

@@ -1,11 +1,6 @@
-import type {
-  AgentDelegationNarrowInput,
-  AuthorizationDetail,
-} from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { AuthorizationEntry, AuthorizationOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PermissionAnswer } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { actionButton, element as el } from "../elements.js";
-import { exactParameterView as exactView } from "../exact-parameters.js";
-import { scopeViews } from "../scope.js";
 
 export { el };
 export const button = (label: string, onclick: () => void, variant = "secondary", size = "sm") => {
@@ -19,53 +14,40 @@ export const problem = (node: HTMLElement, failure: unknown) => {
   node.hidden = false;
 };
 
-interface Grant {
-  kind: string;
-  project_id: string | null;
-  every_space?: boolean;
-  owner: string;
-  status: string;
-  source?: { kind: string } | null;
+/** A row of the page: an answer of the list, or a folder of this computer, which has records of its own. */
+export interface Placed { readonly owner: AuthorizationOwner | "local-directory"; readonly project_id: string | null; readonly every_space?: boolean }
+
+const ON_THIS_DEVICE: ReadonlySet<Placed["owner"]> = new Set(["desktop-app", "browser", "unsandboxed-commands", "voice-transcription"]);
+export const scopeKindOf = (row: Placed) =>
+  row.project_id ? "space" : row.owner === "local-directory" ? (row.every_space ? "home" : "device") : ON_THIS_DEVICE.has(row.owner) ? "device" : "home";
+
+const GROUP = {
+  "local-directory": "folders", action: "ai", "mcp-tool": "ai", command: "ai", "unsandboxed-commands": "ai", "plugin-handover": "ai", plugin: "plugins", "uninstalled-plugin": "plugins",
+  "unattended-work": "time", "desktop-app": "ext", browser: "ext", "mcp-client": "ext", "voice-transcription": "ext",
+} as const satisfies Record<Placed["owner"], string>;
+export type GroupKind = typeof GROUP[Placed["owner"]];
+export const groupKindOf = (row: Placed): GroupKind => GROUP[row.owner];
+export const groupIconOf = (group: GroupKind) => ({ folders: "folder", ai: "zap", plugins: "package", ext: "link", time: "clock" })[group];
+
+export const ANSWER_WORD = {
+  allow: "workbench.authorization.answer-allow",
+  ask: "workbench.authorization.answer-ask",
+  deny: "workbench.authorization.answer-deny",
+} as const satisfies Record<PermissionAnswer, string>;
+
+/** The one control an answer is changed with: what stands, the others it can be, and `none` for having said nothing. */
+export function answerSelect(label: string, now: PermissionAnswer | null, answers: readonly PermissionAnswer[], none: string | undefined, choose: (answer: PermissionAnswer | null) => void) {
+  const node = el("select", "mw-select up-answer", null, { ariaLabel: label });
+  const add = (value: PermissionAnswer | "", words: string) => node.add(new Option(words, value, false, value === (now ?? "")));
+  // First what it is without them, where nothing is said yet; to go back to it stands last, once something is.
+  if (now === null && none !== undefined) add("", none);
+  for (const answer of now === null || answers.includes(now) ? answers : [now, ...answers]) add(answer, globalThis.t.text(ANSWER_WORD[answer]));
+  if (now !== null && none !== undefined) add("", none);
+  node.addEventListener("change", () => choose(node.value === "" ? null : node.value as PermissionAnswer));
+  return node;
 }
 
-export const isUninstalled = (entry: Pick<Grant, "owner" | "status">) =>
-  entry.owner === "uninstalled-plugin" || entry.status === "uninstalled";
-
-export const scopeKindOf = (entry: Grant) => {
-  if (entry.kind === "directory-grant") return entry.project_id ? "space" : entry.every_space ? "home" : "device";
-  if (entry.project_id) return "space";
-  if (["desktop-app", "computer", "browser", "local-directory", "unsandboxed-commands", "voice-transcription"].includes(entry.owner)) return "device";
-  return "home";
-};
-
-const isBlockedEntry = (entry: Grant) =>
-  entry.status === "denied" ||
-  entry.status === "blocked" ||
-  ((entry.owner === "desktop-app" || entry.owner === "browser") && entry.status === "restricted");
-
-export const originKindOf = (entry: Grant) => {
-  if (isBlockedEntry(entry)) return "deny";
-  if (entry.kind === "directory-grant") return "hand";
-  if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "install";
-  if (
-    entry.source?.kind === "approval" ||
-    ["work-delegation", "agent-review", "desktop-app", "command", "browser", "unattended-work", "plugin-handover"].includes(entry.owner)
-  )
-    return "approve";
-  return "hand";
-};
-
-export const groupKindOf = (entry: Grant) => {
-  if (isBlockedEntry(entry)) return "deny";
-  if (entry.kind === "directory-grant" || entry.owner === "local-directory" || entry.owner === "workspace") return "folders";
-  if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "plugins";
-  if (["work-delegation", "assistant-policy", "command", "unsandboxed-commands", "assistant", "agent", "plugin-handover"].includes(entry.owner)) return "ai";
-  if (["cross-space", "reference", "automation", "unattended-work"].includes(entry.owner)) return "time";
-  return "ext";
-};
-
-export const groupIconOf = (group: ReturnType<typeof groupKindOf>) =>
-  ({ folders: "folder", ai: "zap", plugins: "package", ext: "link", time: "clock", deny: "blocked" })[group] || "lock";
+export type Row = AuthorizationEntry;
 
 export interface CommandTierState {
   readonly partition_id: string;
@@ -274,122 +256,4 @@ export function commandTierView(
       paint();
     },
   };
-}
-
-export type Keep = NonNullable<AgentDelegationNarrowInput["keep"]>;
-
-export function narrowView(
-  detail: HTMLElement,
-  saveNarrow: (current: AuthorizationDetail, keep: Keep) => Promise<void>,
-) {
-  const ui = globalThis.t.text;
-  const word = (value: string | TextRef) => (typeof value === "string" ? value : globalThis.say.text(value as OwnedTextRef));
-  const titleOf = (item: { title: string; title_text?: TextRef }) => (item.title_text ? word(item.title_text) : item.title);
-  const { scopeList, targetId } = scopeViews(el);
-  let reportFailure: ((failure: unknown) => void) | undefined;
-
-  function paintNarrowDetail(current: AuthorizationDetail, feedback?: string) {
-    const removed = new Set<string | number>();
-    detail.hidden = false;
-    detail.replaceChildren();
-    const head = el("div", "up-detail-head");
-    head.append(
-      el("h2", "", current.title),
-      button(ui("common.control.close"), () => {
-        detail.hidden = true;
-        detail.replaceChildren();
-      }, "ghost", "sm"),
-    );
-    detail.append(head);
-    const scope = el("div", "authorization-scope");
-    const change = el("div", "authorization-actions");
-    const edits = current.changes.includes("narrow");
-    const allowed = (key: string | number) => !removed.has(key);
-    let selection: (() => Keep) | undefined;
-    let narrowBtn: HTMLButtonElement | undefined;
-    const setAllowed = (key: string | number, on: boolean) => {
-      if (on) removed.delete(key);
-      else removed.add(key);
-      if (narrowBtn) narrowBtn.disabled = !removed.size;
-    };
-    const check = (labelText: string, checked: boolean, update: (checked: boolean) => void) => {
-      const label = el("label", "settings-check");
-      label.append(el("input", "", "", { type: "checkbox", checked, disabled: !edits, onchange: (e) => update((e.currentTarget as HTMLInputElement).checked) }), labelText);
-      return label;
-    };
-    if (current.candidates?.length) {
-      const operationKey = (item: { scope_index: number }, index: number) => item.scope_index + ":" + index;
-      const valueKey = (key: string, target: { key: string }, value: { id: string }) => JSON.stringify([key, target.key, value.id]);
-      scope.append(
-        scopeList(current.candidates, (item) => {
-          const group = el("section", "authorization-candidate");
-          group.append(el("h3", "", item.title));
-          if (item.exact_parameters)
-            group.append(exactView((tag) => document.createElement(tag), item.exact_parameters, ui("workbench.authorization.exact-parameters")));
-          if (item.operations)
-            group.append(
-              scopeList(item.operations, (operation, index) => {
-                const key = operationKey(item, index);
-                const field = el("fieldset", "authorization-operation");
-                const targets = el("fieldset", "authorization-targets", null, { disabled: !allowed(key) });
-                field.append(
-                  check(titleOf(operation), allowed(key), (on) => {
-                    setAllowed(key, on);
-                    targets.disabled = !on;
-                  }),
-                  targets,
-                );
-                targets.append(
-                  scopeList(operation.targets, (target) => {
-                    const options = el("fieldset", "authorization-targets");
-                    options.append(
-                      el("legend", "", titleOf(target)),
-                      scopeList(target.values, (value) => {
-                        const name = word(value.label);
-                        if (target.values.length === 1) return value.id ? targetId(value.id, name) : muted(name);
-                        const id = valueKey(key, target, value);
-                        const row = el("div");
-                        row.append(check(name, allowed(id), (on) => setAllowed(id, on)), targetId(value.id, ui("workbench.authorization.object-id")));
-                        return row;
-                      }),
-                    );
-                    return options;
-                  }),
-                );
-                return field;
-              }),
-            );
-          return group;
-        }),
-      );
-      selection = () =>
-        current.candidates!.flatMap((item) => {
-          if (!item.operations) return allowed(item.scope_index) ? [{ scope_index: item.scope_index }] : [];
-          const operations = item.operations.flatMap((operation, index) => {
-            const key = operationKey(item, index);
-            if (!allowed(key)) return [];
-            const targets = operation.targets.map((target) => ({
-              key: target.key,
-              ids: target.values.filter((value) => allowed(valueKey(key, target, value))).map((value) => value.id),
-            }));
-            return targets.every((target) => target.ids.length) ? [{ row_index: index, targets }] : [];
-          });
-          return operations.length ? [{ scope_index: item.scope_index, operations }] : [];
-        });
-    }
-    detail.append(scope);
-    if (edits && selection) {
-      narrowBtn = button(ui("workbench.authorization.narrow"), () => void saveNarrow(current, selection!()), "secondary", "sm");
-      narrowBtn.disabled = !removed.size;
-      change.append(narrowBtn);
-    }
-    const status = muted(feedback || "");
-    status.setAttribute("role", "status");
-    status.dataset.authorizationStatus = "";
-    const err = el("p", "settings-form-error", "", { role: "alert", hidden: true });
-    detail.append(change, status, err);
-    reportFailure = (failure) => problem(err, failure);
-  }
-
-  return { paintNarrowDetail, report: (failure: unknown) => reportFailure?.(failure) };
 }

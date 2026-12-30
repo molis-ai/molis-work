@@ -22,7 +22,7 @@ import { identity } from "./assistant-relations.js";
 import { conversationOf, roleKey, RUNTIME, sessionRef, workReference } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { takeBackAssistantWork, type BoundExecutor } from "./assistant-work-control.js";
-import { assistantEndControl, assistantWorkPermission, holdAssistantWorkLifetime, stopOriginalRun } from "./assistant-work-permissions.js";
+import { assistantEndControl, assistantAgentWork, holdAssistantWorkLifetime, stopOriginalRun } from "./assistant-work-lifetimes.js";
 
 /**
  * The Assistant as a scene of the platform's hand-outs (agent-host `dispatch/`): its conversations are its works, and a part it hands out is a
@@ -92,16 +92,16 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     conversation: id => { const found = workOf(id); return found ? conversationOf(found) : undefined; },
     parentOf: part => { const parent = above(part); return parent && conversationOf(parent); },
     async permission(of, accepting) {
-      const owner = (await ports.host()).workDelegations?.(RUNTIME), subject = assistantWorkPermission(work(of))?.subject;
-      if (!owner || !subject) throw assistantErrors.stale("Delegated assignment changed", { key: "workbench.assistant-board.stale" });
-      if (accepting) await owner.ensureWork(subject, { assertCurrent: accepting, beforeEffect: accepting });
-      const grant = await owner.permission(subject);
-      return { version: grant.version, assertCurrent: () => grant.assertCurrent(), stoppedByPerson: () => grant.stoppedByPerson(),
+      const lifetimes = (await ports.host()).workLifetimes?.(RUNTIME), subject = assistantAgentWork(work(of))?.subject;
+      if (!lifetimes || !subject) throw assistantErrors.stale("Delegated assignment changed", { key: "workbench.assistant-board.stale" });
+      if (accepting) await lifetimes.ensure(subject, { assertCurrent: accepting, beforeEffect: accepting });
+      const held = await lifetimes.capture(subject);
+      return { version: held.version, assertCurrent: () => held.assertCurrent(), stoppedByPerson: () => held.stoppedByPerson(),
         assertSettled: () => store.permissionTransitions.assertWorkPermissionTransitionFree(of.id) };
     },
     async holdParent(of, round) {
       const host = await ports.host(), original = work(of), assertLifetime = await holdAssistantWorkLifetime(host, original), control = assistantEndControl(store, original);
-      const subject = assistantWorkPermission(original)?.subject, issuer = subject && original.session_id ? await host.workDelegations?.(RUNTIME)?.permission(subject) : undefined;
+      const subject = assistantAgentWork(original)?.subject, issuer = subject && original.session_id ? await host.workLifetimes?.(RUNTIME)?.capture(subject) : undefined;
       return () => {
         // The work can outlive the issuing round and start another in the same session.
         round?.throwIfAborted(); issuer?.assertCurrent();

@@ -762,3 +762,18 @@ export interface AgentSessionListed {
 }
 /** The newest change first. `incomplete`: records on this computer could not be read, and one of the caller's may be among them; never told as if there were none. */
 export interface AgentSessionList { sessions: AgentSessionListed[]; incomplete?: true }
+
+/**
+ * One round of a saved conversation as another device reads it: read from the same events by the same projection as a round of its own,
+ * with nothing that could act on it. No execution handles, grants, folders or setup.
+ */
+export interface AgentSavedHistoryRun extends Pick<AgentRunView, "ref" | "phase" | "started_at" | "ended_at" | "turns" | "activity" | "error_code" | "stop_reason" | "stop_category" | "model_failure" | "turn_changes"> {
+  /** The opening turn holds the person's own words. False: the round was not opened by words of theirs, and that turn is empty. */
+  readonly requested: boolean;
+  /** What the person sent the round with, by name; what is in them is for the model and is not in a transcript, nor is what the platform or a plugin added. */
+  readonly materials: readonly { readonly material_id: string; readonly title?: string }[];
+  /** What the person's checks came to, without what they wrote. */
+  readonly checks?: import("./agent-host-checks.js").AgentRoundChecks;
+}
+/** A passive, portable view of canonical saved SDK history. */
+export interface AgentSavedHistoryView { runs: AgentSavedHistoryRun[] }

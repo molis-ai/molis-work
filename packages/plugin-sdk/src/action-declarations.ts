@@ -1,90 +1,8 @@
-import { isActionId as isId, isWorkflowQueryRole, type ActionDelegationDeclaration, type ActionDelegationOperation, type ActionDelegationTarget, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, protocolSchemaFits, validActionExecutionPolicy, validActionResultView, type EffectClass, type WorkflowContentStation } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionId as isId, isWorkflowQueryRole, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, protocolSchemaFits, validActionExecutionPolicy, validActionResultView, type EffectClass, type WorkflowContentStation } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isNonBlankText as isText, isRecord, canonicalJsonText } from "./json-value.js";
 import { textRefProblems } from "./ui/text-lookup.js";
 import { contextDeclarationProblems, composerSourceDeclarationProblems, directoryListDeclarationProblems, fileSourceDeclarationProblems, fragmentOfferDeclarationProblems, placementDeclarationProblems, placementRelationListProblems, placementRelationProblems, searchSourceDeclarationProblems } from "./source-declarations.js";
 import { workExecutorDeclarationProblems } from "./service-declarations.js";
-
-const canonical = (value: unknown): value is string => typeof value === "string" && value === value.trim();
-
-const uniqueStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText) && new Set(value).size === value.length;
-
-const exactKeys = (value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean =>
-  required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
-
-const validWords = (value: Record<string, unknown>, keys: readonly string[]): boolean =>
-  keys.every(key => !Object.hasOwn(value, key) || textRefProblems(value[key], { literal: false }).length === 0);
-
-function targetShape(value: unknown): value is ActionDelegationTarget {
-  if (!isRecord(value) || !exactKeys(value, ["key", "title", "kind", "field"], ["default_value", "allowed_values", "title_text", "empty_title"])
-    || ![value.key, value.title, value.kind, value.field].every(isText) || !validWords(value, ["title_text", "empty_title"])) return false;
-  if (Object.hasOwn(value, "default_value") && !canonical(value.default_value)) return false;
-  if (Object.hasOwn(value, "allowed_values") && (!Array.isArray(value.allowed_values) || value.allowed_values.length === 0
-    || !value.allowed_values.every(canonical) || new Set(value.allowed_values).size !== value.allowed_values.length)) return false;
-  return !Object.hasOwn(value, "default_value") || value.allowed_values === undefined
-    || Array.isArray(value.allowed_values) && value.allowed_values.includes(value.default_value);
-}
-
-function operationShape(value: unknown): value is ActionDelegationOperation {
-  if (!isRecord(value) || !exactKeys(value, ["key", "title", "fields", "targets", "when"], ["title_text"]) || !isText(value.key) || !isText(value.title) || !validWords(value, ["title_text"])
-    || !uniqueStrings(value.fields) || !uniqueStrings(value.targets) || !value.targets.length) return false;
-  // Every effect field activates its operation; an omitted trigger must not hide a supplied effect field.
-  return value.when === "always" || uniqueStrings(value.when) && value.when.length > 0
-    && value.when.length === value.fields.length && value.when.every(field => Array.isArray(value.fields) && value.fields.includes(field));
-}
-
-function declarationShape(value: unknown): value is ActionDelegationDeclaration {
-  return isRecord(value) && exactKeys(value, ["targets", "operations", "control_fields"])
-    && Array.isArray(value.targets) && value.targets.length > 0 && value.targets.every(targetShape)
-    && new Set(value.targets.map(target => target.key)).size === value.targets.length
-    && Array.isArray(value.operations) && value.operations.length > 0 && value.operations.every(operationShape)
-    && new Set(value.operations.map(operation => operation.key)).size === value.operations.length
-    && uniqueStrings(value.control_fields);
-}
-
-function inputProperties(schema: unknown): Record<string, unknown> | undefined {
-  if (!isRecord(schema) || schema.type !== "object" || schema.additionalProperties !== undefined || !isRecord(schema.properties)) return undefined;
-  if (["$ref", "allOf", "anyOf", "oneOf", "if", "then", "else", "not", "patternProperties", "dependentSchemas", "dependentRequired"]
-    .some(key => Object.hasOwn(schema, key))) return undefined;
-  return schema.properties;
-}
-
-function targetFieldValid(target: ActionDelegationTarget, properties: Record<string, unknown>): boolean {
-  if (!Object.hasOwn(properties, target.field)) return false;
-  const field = properties[target.field];
-  return isRecord(field) && field.type === "string" && !["$ref", "allOf", "anyOf", "oneOf", "if", "not"].some(key => Object.hasOwn(field, key));
-}
-
-function classifiedFields(declaration: ActionDelegationDeclaration, properties: Record<string, unknown>): boolean {
-  const targetKeys = new Set(declaration.targets.map(target => target.key));
-  const targetFields = new Set(declaration.targets.map(target => target.field));
-  const usedTargets = new Set<string>(), effectFields = new Set<string>();
-  for (const operation of declaration.operations) {
-    for (const target of operation.targets) {
-      if (!targetKeys.has(target)) return false;
-      usedTargets.add(target);
-    }
-    for (const field of operation.fields) {
-      if (!Object.hasOwn(properties, field) || effectFields.has(field)) return false;
-      effectFields.add(field);
-    }
-  }
-  if (usedTargets.size !== targetKeys.size) return false;
-  for (const field of declaration.control_fields) {
-    if (!Object.hasOwn(properties, field) || targetFields.has(field) || effectFields.has(field)) return false;
-  }
-  return Object.keys(properties).every(field => targetFields.has(field) || effectFields.has(field) || declaration.control_fields.includes(field));
-}
-
-/** Shared by authoring, Manifest installation, registration and actual-input extraction. */
-export function actionDelegationDeclarationProblems(key: string, action: Record<string, unknown>): string[] {
-  if (action.delegation === undefined || action.delegation === "confirmation-only") return [];
-  if (!declarationShape(action.delegation)) return [`Action ${key}: delegation needs finite targets, operations and control fields without duplicates`];
-  const properties = inputProperties(action.input_schema);
-  if (!properties) return [`Action ${key}: delegation only accepts a closed top-level object input, not dynamic keys or a composed schema`];
-  if (!action.delegation.targets.every(target => targetFieldValid(target, properties))) return [`Action ${key}: a delegation target must point to a direct string input field`];
-  if (!classifiedFields(action.delegation, properties)) return [`Action ${key}: delegation must cover every input field, each business field belongs to exactly one operation, and control fields cannot choose the target`];
-  return [];
-}
 
 // The shape checks for a Manifest's `actions` and `judgment_uses`, made when a Manifest is parsed, when a plugin registers its
 // actions with the Kernel, and when an author calls `defineAction`. Moved here from the contracts package (W3-03): they run code,
@@ -137,7 +55,6 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...workflowContentProblems(key, raw.operation, action),
     ...operationKindProblems(key, raw.operation, action),
     ...contextDeclarationProblems(key, raw.operation, action),
-    ...actionDelegationDeclarationProblems(key, action),
   ];
 }
 
@@ -161,9 +78,8 @@ function trustedDecisionProblems(key: string, operation: unknown, action: Action
   if (action.requires_trusted_decision !== true) return [];
   if (reader === undefined) return [`Action ${key} must declare trusted_decision_request for the pending request`];
   if (operation === "command" && action.scope === "project" && action.effect !== "read"
-    && action.kind === "operation" && action.audiences.includes("user")
-    && (action.delegation === undefined || action.delegation === "confirmation-only")) return [];
-  return [`Action ${key} may only require a trusted decision on a user-callable project write command without automatic delegation`];
+    && action.kind === "operation" && action.audiences.includes("user")) return [];
+  return [`Action ${key} may only require a trusted decision on a user-callable project write command`];
 }
 
 export function validTrustedReviewRow(value: unknown): boolean {
@@ -399,6 +315,10 @@ function resultItemsProblems(key: string, operation: unknown, a: ActionBody): st
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {
+  if (a.deletes !== undefined && (a.deletes !== true || a.undo === undefined || operation !== "command" || a.effect !== "local_write"
+    || !isRecord(a.output_schema) || !isRecord(a.output_schema.properties) || !Object.hasOwn(a.output_schema.properties, "title"))) {
+    return [`Action ${key} deletes must be true, on a local_write command that declares its undo and answers with the title of what it deleted`];
+  }
   if (a.nothing_to_undo !== undefined && (a.nothing_to_undo !== true || a.undo !== undefined || operation !== "command" || a.effect !== "local_write")) {
     return [`Action ${key} nothing_to_undo must be true, on a local_write command that declares no undo`];
   }

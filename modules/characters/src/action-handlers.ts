@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, type ActionAvailability, type ActionCallContext,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type ActionReference, type ActionUsage,
   type ActionUsagesInput, type ActionView, type EffectClass, type SearchEntriesInput, type SubjectContextRequest, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { characterErrors, characterRefKey, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
+import { characterErrors, characterRefKey, type CharacterChange, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
   type CharacterImportRuntimeId, type CharacterImportSnapshot, type CharacterMemberAddInput, type CharacterMemberSaveInput,
   type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRecord, type CharacterRoleReadInput, type CharacterRoleResolveInput,
   type CharacterTemplateAdoptionInput, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type CharacterPluginRoleStateInput, type PersonalCharacterRef, type PluginRoleTemplateRef,
@@ -162,6 +163,11 @@ function requireProject(projectId: string): string {
 /** The person's roles (role-service-design §3): catalog, resolution, content, members, defaults and template adoption. */
 function roleHandlers(drafts: CharactersService, projectId: string, write: WriteCharacter) {
   const roles = drafts.roles;
+  /** What a write answers, with how the member it changed is put back. */
+  const changing = <T extends object>(memberId: string, change: () => T): T & { undo?: CharacterChange } => {
+    const was = roles.kept(projectId, memberId), result = change(), now = roles.kept(projectId, memberId);
+    return !was || !now || was.updated_at === now.updated_at ? result : { ...result, undo: { member: { member_id: memberId, updated_at: now.updated_at, before: was.before } } };
+  };
   return {
     rolesList: () => roles.catalog(projectId, drafts.list()),
     resolve: (input: CharacterRoleResolveInput) => roles.resolve(projectId, input.selection),
@@ -172,18 +178,31 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       return roles.readablePluginContent(projectId, role);
     },
     rolesRead: (input: CharacterRoleReadInput) => ({ results: roles.read(projectId, input.queries) }),
-    memberAdd: (input: CharacterMemberAddInput) => write(() => ({ role: roles.addMember(requireProject(projectId), input.character_id) }), input.character_id),
+    memberAdd: (input: CharacterMemberAddInput) => write(() => {
+      const role = roles.addMember(requireProject(projectId), input.character_id), member_id = role.current.member_id;
+      return { role, undo: { member: { member_id, updated_at: roles.kept(projectId, member_id)!.updated_at, before: null } } };
+    }, input.character_id),
     memberSave: (input: CharacterMemberSaveInput) => {
       const project = requireProject(projectId);
       const original = input.original ? roles.memberRole(project, input.member_id)?.current.original.character_id : undefined;
-      return write(() => drafts.saveMember(project, input), input.member_id, original);
+      return write(() => {
+        const was = original ? drafts.get(original) : null, saved = changing(input.member_id, () => drafts.saveMember(project, input)), change = was && drafts.changeOf(was, drafts.get(original!)!);
+        return change ? { ...saved, undo: { ...saved.undo, ...change } } : saved;
+      }, input.member_id, original);
     },
-    memberSection: (input: CharacterMemberSectionInput) => write(() => ({ role: roles.setSection(requireProject(projectId), input.member_id,
-      input.section, input.to) }), input.member_id),
-    memberState: (input: CharacterMemberStateInput) => write(() => ({ role: roles.setMemberState(requireProject(projectId), input.member_id,
-      input.state, input.restore) }), input.member_id),
+    memberSection: (input: CharacterMemberSectionInput) => write(() => changing(input.member_id, () => ({ role: roles.setSection(requireProject(projectId), input.member_id,
+      input.section, input.to) })), input.member_id),
+    memberState: (input: CharacterMemberStateInput) => write(() => changing(input.member_id, () => ({ role: roles.setMemberState(requireProject(projectId), input.member_id,
+      input.state, input.restore) })), input.member_id),
+    restore: ({ change }: { change: CharacterChange }) => write(() => { drafts.putBack(projectId || null, change); return { restored: true as const }; },
+      change.original?.character_id, change.member?.member_id, change.default && (change.default.layer === "personal" ? "defaults:personal" : `defaults:${projectId || "personal"}`)),
     defaults: (input: CharacterDefaultSelection) => write(
-      () => { roles.setDefault(projectId, input); return roles.defaultsWithEffective(projectId); },
+      () => {
+        const { layer } = input, before = roles.defaults(projectId)[layer];
+        roles.setDefault(projectId, input);
+        const after = roles.defaults(projectId)[layer];
+        return { ...roles.defaultsWithEffective(projectId), ...(isDeepStrictEqual(before, after) ? {} : { undo: { default: { layer, before, after } } }) };
+      },
       input.layer === "personal" ? "defaults:personal" : `defaults:${projectId || "personal"}`,
     ),
     pluginRoleState: ({ plugin_id, role_id, state }: CharacterPluginRoleStateInput) => write(
@@ -242,11 +261,15 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
       return result;
     });
   };
+  const changed = (before: CharacterRecord | null, after: CharacterRecord) => {
+    const undo = drafts.changeOf(before, after);
+    return { character: characterBrowserPreview(after), ...(undo ? { undo } : {}) };
+  };
   return {
     dispose: () => store.close(),
     ...recordHandlers(drafts),
-    create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(drafts.create(input)) }), "create"),
-    update: ({ id, ...patch }: CharacterUpdateInput) => write(() => ({ character: characterBrowserPreview(drafts.update(id, patch)) }), id),
+    create: (input: CharacterCreateInput) => write(() => changed(null, drafts.create(input)), "create"),
+    update: ({ id, ...patch }: CharacterUpdateInput) => write(() => changed(drafts.get(id), drafts.update(id, patch)), id),
     state: ({ id, state }: CharacterStateInput) => write(() => {
       const previous_state = drafts.get(id)?.state ?? "active";
       return { character: characterBrowserPreview(drafts.setState(id, state)), previous_state };
@@ -329,6 +352,7 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
     own(a.memberSection, (h, input) => h.memberSection(input)),
     own(a.memberState, (h, input) => h.memberState(input)),
     own(a.defaults, (h, input) => h.defaults(input)),
+    own(a.restore, (h, input) => h.restore(input)),
     own(a.pluginRoleState, (h, input) => h.pluginRoleState(input)),
     own(a.adoptPluginTemplate, (h, input) => h.adoptPluginTemplate(input)),
     own(a.fromTemplate, (h, input) => h.fromTemplate(input)),

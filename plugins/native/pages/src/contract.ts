@@ -28,6 +28,9 @@ export function pagesBodyContent<T>(body: T): T {
   return content as T;
 }
 
+/** What one request made, each with its one-time token, and the edit it made beside them: what `pages.batch.revert` takes back. */
+export interface PagesBatchUndo { change_id?: string; created: { id: string; creation_token: string }[] }
+
 /** What a folder's deletion took apart, as `pages.folders.delete` answers it and `pages.folders.restore` takes it back. */
 export interface PagesRemovedFolder { id: string; title: string; document_ids: string[] }
 

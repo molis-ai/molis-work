@@ -24,7 +24,7 @@ export async function selectMaterials(home: string, journeyId: string, materials
 export async function givenToRound(host: MolisWorkLocalHost, home: string, journeyId: string, projectId = PERSONAL_SPACE_PROJECT_ID): Promise<string[]> {
   const project_ref = await testProjectReference(host, home)(projectId);
   const work = host.assistantStore!().create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "整理", scope: projectId, origin: null, project_ref, arrangement: { id: journeyId } });
-  const round = await assistantRoundActions(host, work, () => new Set()).actions!("prologue");
+  const round = await assistantRoundActions(host, work).actions!("prologue");
   const call = <I, O>(tool: ActionDefinition<I, O>, input: I) => round.invoke({ capability_id: tool.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, input) as Promise<O>;
   const state = await call(tools.state, {});
   return [JSON.stringify(state), ...await Promise.all(state.materials.map(async ({ label }) => (await call(tools.material, { label })).text))];

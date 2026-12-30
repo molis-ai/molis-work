@@ -459,8 +459,8 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
  * The places whose lasting allow answers this step, the one it ends in first; none for a step that is asked every time (a file sent or saved,
  * an application opened, a page that is no site). A navigation is a step of the page it leaves too.
  */
-export function standingPlaces(subject: { readonly surface: string; readonly action: string; readonly scope: string }, kind: EffectKind, from: string | undefined, selectedWork: boolean): Extract<PermissionSubject, { kind: "desktop_app" | "browser" }>[] {
-  if (subject.surface === "desktop") return !selectedWork && reversibleAppAction(subject.action, kind) ? [{ kind: "desktop_app", bundleId: subject.scope }] : [];
+export function standingPlaces(subject: { readonly surface: string; readonly action: string; readonly scope: string }, kind: EffectKind, from: string | undefined): Extract<PermissionSubject, { kind: "desktop_app" | "browser" }>[] {
+  if (subject.surface === "desktop") return reversibleAppAction(subject.action, kind) ? [{ kind: "desktop_app", bundleId: subject.scope }] : [];
   if (subject.surface !== "browser" || !(SITE_ALLOWED_ACTIONS as readonly string[]).includes(subject.action)) return [];
   const sites = [...new Set([subject.scope, ...(from === undefined ? [] : [from])])].map(scope => surfacePermission({ ...subject, scope }, true)?.subject);
   return sites.flatMap(site => site?.kind === "browser" ? [site] : []).length === sites.length ? sites as Extract<PermissionSubject, { kind: "browser" }>[] : [];

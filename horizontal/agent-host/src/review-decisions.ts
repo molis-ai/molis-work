@@ -4,7 +4,7 @@ import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json, sha256Canonica
 import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
-import { capability, type EffectClass, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, subjectKeyOf, type EffectClass, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -63,12 +63,10 @@ const revision = (value: unknown): boolean => typeof value === "number" && Numbe
 
 const date = (value: unknown): boolean => text(value) && isIsoTimestamp(value);
 
-const delegation = (value: unknown): boolean => isRecord(value) && text(value.id) && revision(value.revision) && text(value.work_epoch) && text(value.grantor_id);
 
 function source(value: unknown): boolean {
   if (!isRecord(value)) return false;
   if (value.kind === "person") return text(value.actor_id);
-  if (value.kind === "delegation") return delegation(value.delegation);
   if (value.kind === "policy") return text(value.owner) && text(value.id) && revision(value.revision) && text(value.set_by) && date(value.set_at);
   return false;
 }
@@ -291,9 +289,8 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
   const { server, tool, scope, connection_identity: identity, annotations } = facts;
   const target = mcpToolTarget(facts);
   const effect = mcpToolEffect(annotations, trustedRead);
-  // C-08. An explicit destructive operation or outbound send still needs the person's confirmation.
-  const remember = rulesAllowed && target.resolved && effect !== "read" && effect !== "external_send"
-    && annotations?.destructiveHint !== true && annotations?.openWorldHint !== true;
+  // Sending out and deleting are asked every time until the person says "always" of this very tool (decision 143).
+  const remember = rulesAllowed && target.resolved && effect !== "read";
   return { scope, subject: reviewSubject(owner.plugin_id), capability: target.key, effect,
     mcp: { project: owner.project_id, ...(effect === "read" ? { trust: { serverId: server, identity } } : {}) },
     ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
@@ -314,6 +311,10 @@ export function actionReviewPermission(owner: { project_id: string; plugin_id: s
 /** The key a lasting allow of this is kept under: an action's names its provider, and the account it was given for. */
 export const keptUnder = ({ action, capability: name }: ReviewPermission): string =>
   action ? capability.actionOf(action.provider_id, name.slice(capability.action("").length), action.object) : name;
+
+/** One name for what may be answered with others of its kind; none for a proposal that has a review of its own, or whose owner decides it one by one. */
+export const askedAlike = (permission: ReviewPermission | undefined): string | undefined =>
+  permission?.lasting && (permission.action || permission.mcp) ? reviewProposalVersion([subjectKeyOf(permission.subject), keptUnder(permission)]) : undefined;
 
 /** A command as the runtime published it for review (the SDK's `CommandReview`), with the round's original execution root. */
 interface CommandFacts extends CommandPlanFacts {

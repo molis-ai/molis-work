@@ -1,6 +1,5 @@
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
-  AgentDelegationActionChoice,
   AgentReviewBatchInput,
   AgentReviewBatchResult,
   AgentReviewDecisionInput,
@@ -35,8 +34,6 @@ import {
   type ReviewSettlementListener,
 } from "./review-helpers.js";
 import {
-  delegationChoiceOf,
-  exactPermissionOf,
   getReviewReceipt,
   getReviewRequest,
   holdPolicyForRun,
@@ -239,7 +236,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   /**
    * Host-only dispatch to the execution owner; never exposed as a Plugin capability. An automatic answer (a standing rule, the
-   * workspace tier, a work delegation) is the owner's to find from the original proposal, through `respondAutomatically`.
+   * workspace tier) is the owner's to find from the original proposal, through `respondAutomatically`.
    */
   registerDecisionHandler(reviewId: string, handler: (input: AgentReviewDecisionInput, commit: ReviewDecisionCommit) => Promise<AgentReviewReceipt>, owner: DecisionOwner = {}): void {
     deciderRow(this.#state.rows.get(reviewId), this.#state.deciders.has(reviewId));
@@ -255,9 +252,9 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /** Only the trusted execution owner may consume a matched permission for the exact original request. */
-  respondAutomatically(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>, assertCurrent: () => void,
+  respondAutomatically(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "policy" }>, assertCurrent: () => void,
     beforeEffect?: () => void | Promise<void>): Promise<AgentReviewReceipt> {
-    return respondReview(this.#state, { review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: source.kind === "delegation" ? source.delegation.grantor_id : source.set_by },
+    return respondReview(this.#state, { review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: source.set_by },
       source, { assertCurrent, ...(beforeEffect ? { beforeEffect: async () => { await beforeEffect(); } } : {}) });
   }
 
@@ -282,18 +279,6 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   get(reviewId: string): AgentReviewRequest | null { return getReviewRequest(this.#state, reviewId); }
-
-  /** Used only after the original work owner checked the local person and the review's exact scope. */
-  delegationChoice(reviewId: string, version: string): { choice: AgentDelegationActionChoice; assertPending(): void } | undefined {
-    return delegationChoiceOf(this.#state, reviewId, version);
-  }
-
-  canProposeDelegation(reviewId: string): boolean { return Boolean(this.#state.deciders.get(reviewId)?.delegationChoice); }
-
-  /** A person can use the original pending operation as the candidate for a later round. */
-  exactPermission(reviewId: string, version: string) { return exactPermissionOf(this.#state, reviewId, version); }
-
-  hasExactPermission(reviewId: string): boolean { return Boolean(this.#state.deciders.get(reviewId)?.exactPermission); }
 
   receipt(reviewId: string): AgentReviewReceipt | null { return getReviewReceipt(this.#state, reviewId); }
 

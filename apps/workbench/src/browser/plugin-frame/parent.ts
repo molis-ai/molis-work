@@ -34,7 +34,7 @@ import { intakeReceipts, type FrameStoragePeer } from "./intake-receipts.js";
 import { pageComposerSourcePicker, pageIntake, pageNew, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
 import { pageOutput } from "./page-output.js";
 import { focusPaneOf } from "./port-rpc.js";
-import { pageProjectReview, pageReviews } from "./review-permission.js";
+import { pageProjectReview, pageReviews } from "./framed-reviews.js";
 import { pagePlacement, pageSurfaceSlots } from "./surface-slot-parent.js";
 import { frameTerminal } from "./terminal.js";
 import { pageTransfer } from "./transfer.js";

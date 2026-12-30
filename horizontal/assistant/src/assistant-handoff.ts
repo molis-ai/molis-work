@@ -3,7 +3,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assis
 import { type AgentActionReviewControl, type AgentBoardTask, type AgentBoardTaskState, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
+import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-lifetimes.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { describeReview, shownInQueue } from "./assistant-present.js";
 import type { AssistantService } from "./assistant-service.js";

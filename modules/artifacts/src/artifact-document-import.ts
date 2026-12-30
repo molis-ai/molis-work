@@ -167,7 +167,7 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
         title: document.title, media_type: document.format === "file" ? document.original_file!.mime
           : document.format === "text" ? "text/plain" : "text/markdown",
       }, { beforeCommit: () => ports.signal?.throwIfAborted() });
-      return { version_uuid: result.artifact.version_uuid, artifact_id: artifactId, version: result.artifact.version, title: result.artifact.title, reused: false,
+      return { version_uuid: result.artifact.version_uuid, artifact_id: artifactId, version: result.artifact.version, title: result.artifact.title, reused: false, made_version_uuid: result.artifact.version_uuid,
         url: ports.routePrefix + artifactVersionPath(result.artifact), warnings, ...told() };
     } catch (error) {
       if (put.length && !ports.artifacts.query.getArtifactVersion(ports.projectId, { version_uuid: record.version_uuid })) ports.assets.release(put);

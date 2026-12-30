@@ -1,9 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits, isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
-  AgentDelegationActionChoice,
   AgentReviewDecisionInput,
   AgentReviewDecisions,
   AgentReviewReceipt,
@@ -131,7 +129,7 @@ export async function keepReviewRule(state: ReviewQueueState, request: AgentRevi
   try { await rememberRuleGrant(state.permissions, permission, request, decided_by!, decided_at!); return true; }
   catch {
     const row = state.rows.get(request.review_id);
-    if (row) row.receipt.remember_error = reviewNotice({ code: "agent.delegation_changed", text_key: "workbench.agent-review.error.remember-changed" });
+    if (row) row.receipt.remember_error = reviewNotice({ code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.remember-changed" });
     return undefined;
   }
 }
@@ -182,7 +180,7 @@ export function recentReviewAuthorizationUses(state: ReviewQueueState): Map<stri
   for (const { receipt } of state.rows.values()) {
     const { source, decided_at, effect_settled, status } = receipt;
     if (status !== "approved" || !effect_settled || !decided_at || !source) continue;
-    const id = source.kind === "delegation" ? source.delegation.id : source.kind === "policy" ? source.id : undefined;
+    const id = source.kind === "policy" ? source.id : undefined;
     if (id && decided_at > (uses.get(id) ?? "")) uses.set(id, decided_at);
   }
   return uses;
@@ -221,37 +219,6 @@ export function getReviewReceipt(state: ReviewQueueState, reviewId: string): Age
   return row ? structuredClone(row.receipt) : null;
 }
 
-/** Used only after the original work owner checked the local person and the review's exact scope. */
-export function delegationChoiceOf(state: ReviewQueueState, reviewId: string, version: string): { choice: AgentDelegationActionChoice; assertPending(): void } | undefined {
-  const row = pendingReviewRow(state, reviewId), handler = state.deciders.get(reviewId);
-  if (row.request.reference.version !== version) throw agentErrors.review_version_changed("Review proposal version changed", { key: "workbench.agent-review.error.proposal-changed" });
-  if (!handler?.delegationChoice) return undefined;
-  if (state.claims.has(reviewId)) throw agentErrors.review_decision_pending("Another decision is being saved", { key: "workbench.agent-review.decision-saving" });
-  requireSynchronous(handler.assertApprovalCurrent?.());
-  const choice = handler.delegationChoice();
-  return choice && { choice: structuredClone(choice), assertPending: () => {
-    if (state.claims.has(reviewId)) throw agentErrors.review_decision_pending("Another decision is being saved", { key: "workbench.agent-review.decision-saving" });
-    if (pendingReviewRow(state, reviewId) !== row || state.deciders.get(reviewId) !== handler || handler.delegationChoice?.() !== choice) {
-      throw agentErrors.pending_not_open("Original approval request expired", { key: "workbench.agent-review.error.permission-stale" });
-    }
-  } };
-}
-
-/** A person can use the original pending operation as the candidate for a later round. */
-export function exactPermissionOf(state: ReviewQueueState, reviewId: string, version: string) {
-  const row = pendingReviewRow(state, reviewId), handler = state.deciders.get(reviewId);
-  if (row.request.reference.version !== version) throw agentErrors.review_version_changed("Review proposal version changed", { key: "workbench.agent-review.error.proposal-changed" });
-  if (state.claims.has(reviewId)) throw agentErrors.review_decision_pending("Another decision is being saved", { key: "workbench.agent-review.decision-saving" });
-  const held = handler?.exactPermission?.();
-  if (!held) return undefined;
-  return { title: held.title, scope: structuredClone(held.scope), subject: structuredClone(held.work.permission.subject),
-    beforeEffect: held.control.beforeEffect, assertCurrent: held.control.assertCurrent, assertPending: () => {
-    if (state.claims.has(reviewId)) throw agentErrors.review_decision_pending("Another decision is being saved", { key: "workbench.agent-review.decision-saving" });
-    if (pendingReviewRow(state, reviewId) !== row || state.deciders.get(reviewId) !== handler || handler?.exactPermission?.() !== held) {
-      throw agentErrors.pending_not_open("Original approval request expired", { key: "workbench.agent-review.error.permission-stale" });
-    }
-  } };
-}
 
 function canReadDocument(state: ReviewQueueState, request: AgentReviewRequest): boolean {
   const known = state.readableDocuments.get(request);

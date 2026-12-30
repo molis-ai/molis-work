@@ -104,7 +104,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   const work = store.create({ actor_id: "web-user", title: "改一处", scope: "project", origin: null, project_ref: project });
 
   // A command the assistant ran: its relation to the work fails to record, the change is still returned as made.
-  const authority = assistantRoundActions(local, work, () => new Set(), undefined, () => { throw failure("fixture.relation_store"); });
+  const authority = assistantRoundActions(local, work, undefined, () => { throw failure("fixture.relation_store"); });
   const client = await authority.actions!("prologue");
   const ran = await captured(() => client!.invoke({ capability_id: command.capability_id, provider_id: "0c1f8b2c-705b-4a0b-8af6-71cef923d6f0" }, {}));
   assert.deepEqual(ran.value, { changed: 1 });

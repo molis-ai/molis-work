@@ -13,7 +13,7 @@ import {
   assertAvailableKey, assertUseReference, buildRecord, defaultCriteria, fromRow, insertRuleRow,
   normalizeActionMap, normalizeCriteria, normalizeSampleInput, normalizeSampleLabel, normalizeUseId,
   normalizeOptionMap, normalizeSubjectKinds, pruneOptionMap, readRuleDefinitionWithExtras, uniqueKey,
-  updateRuleRow, type FreshRule, type FunctionRow, type JudgmentRuleDraftPatch, type RuleContent, type SampleInput,
+  updateRuleRow, type FreshRule, type FunctionRow, type JudgmentRuleDraftPatch, type RuleAsCreated, type RuleContent, type SampleInput,
 } from "./records.js";
 import { FUNCTIONS_HOME_TABLES } from "./store-schema.js";
 import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
@@ -212,11 +212,15 @@ export function removeRuleSample(db: DatabaseSync, id: string, sampleId: string,
 
 /**
  * Deletes a rule and returns it whole, so the page can offer to save it again under the same key (`createRuleFrom`). Slots and
- * actions find a rule by its key, so they say it was deleted until a rule under that key is saved again.
+ * actions find a rule by its key, so they say it was deleted until a rule under that key is saved again. `created` undoes a creation: a rule
+ * that is no longer as it was created stays.
  */
-export function deleteRule(db: DatabaseSync, id: string): JudgmentRuleRecord {
+export function deleteRule(db: DatabaseSync, id: string, created?: RuleAsCreated): JudgmentRuleRecord {
   return runImmediate(db, () => {
     const current = requireOwnRule(db, id);
+    if (created && (current.updated_at !== created.updated_at || !isDeepStrictEqual(current.samples, created.samples))) {
+      throw functionsErrors.conflict("Rule changed after its creation", { key: "common.error.conflict" });
+    }
     db.prepare("DELETE FROM judgment_rules WHERE id = ?").run(id);
     return current;
   });
@@ -341,10 +345,35 @@ export function listReplacements(db: DatabaseSync): RuleReplacement[] {
     .map(row => ({ function_key: row.function_key, own_id: row.own_id, in_use: row.in_use === 1 }));
 }
 
-export function setReplacement(db: DatabaseSync, { function_key, own_id, in_use }: RuleReplacement): void {
+/** The stored choice itself, by the own rule's key; `before` is null where nothing had been chosen. */
+export interface ReplacementChoice { readonly own_key: string; readonly in_use: boolean }
+export interface ReplacementChange extends ReplacementChoice { readonly function_key: string; readonly before: ReplacementChoice | null }
+
+function readChoice(db: DatabaseSync, functionKey: string): ReplacementChoice | null {
+  const row = db.prepare("SELECT own_key, in_use FROM judgment_rule_replacements WHERE function_key = ?").get(functionKey) as { own_key: string; in_use: number } | undefined;
+  return row ? { own_key: row.own_key, in_use: row.in_use === 1 } : null;
+}
+function writeChoice(db: DatabaseSync, functionKey: string, { own_key, in_use }: ReplacementChoice): void {
   db.prepare(`INSERT INTO judgment_rule_replacements (function_key, own_key, in_use, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(function_key) DO UPDATE SET own_key = excluded.own_key, in_use = excluded.in_use, updated_at = excluded.updated_at`)
-    .run(function_key, requireRule(db, own_id).function_key, in_use ? 1 : 0, new Date().toISOString());
+    .run(functionKey, own_key, in_use ? 1 : 0, new Date().toISOString());
+}
+
+export function setReplacement(db: DatabaseSync, { function_key, own_id, in_use }: RuleReplacement): ReplacementChange {
+  return runImmediate(db, () => {
+    const before = readChoice(db, function_key), choice = { own_key: requireRule(db, own_id).function_key, in_use };
+    writeChoice(db, function_key, choice);
+    return { function_key, ...choice, before };
+  });
+}
+
+/** Undoes one choice while it is still the one in effect. */
+export function restoreReplacement(db: DatabaseSync, { function_key, own_key, in_use, before }: ReplacementChange): void {
+  runImmediate(db, () => {
+    if (!isDeepStrictEqual(readChoice(db, function_key), { own_key, in_use })) throw functionsErrors.conflict("Another choice was made since", { key: "common.error.conflict" });
+    if (before) writeChoice(db, function_key, before);
+    else db.prepare("DELETE FROM judgment_rule_replacements WHERE function_key = ?").run(function_key);
+  });
 }
 
 /** The answers a rule gives, by what they stand for where the rule is used: its option keys are its own, their targets are shared. */

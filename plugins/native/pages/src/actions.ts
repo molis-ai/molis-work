@@ -16,10 +16,10 @@ import { documentMarkdown, documentText } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
 import { cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
-import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord, PagesRemovedFolder } from "./contract.js";
+import type { PagesBatchUndo, PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { readPagesText } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
-import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
+import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, id, importDocumentsInput, importInput, markdownInput, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
 import type { CreatedPagesDocument, PagesCreate, PagesImportFile, PagesUpdate } from "./action-schema.js";
 import { changedPlaces, comparePagesFixedVersions, fixedPagesContent, generatePagesFromMaterials, importOnboardingDocuments, pagesContentOf, pagesOnboardingDocuments, runPagesAi } from "./operations.js";
 import type { PagesFixedVersion, PagesVersionChoice, PagesVersionDiffResult, PublishedPagesTemplates } from "./operations.js";
@@ -43,6 +43,9 @@ const pageProperties = { id, project_id: id, title: text, body, folder_id: text,
 const page = object({ ...pageProperties, template_key: { ...text, description: "Only on a document kept as a template." } }, Object.keys(pageProperties));
 const folder = object({ id, project_id: id, title: text, created_at: text, updated_at: text });
 const removedFolder = object({ id, title: text, document_ids: array(id) });
+const batchUndo = object({ change_id: id, created: array(object({ id, creation_token: creationToken })) }, ["created"]);
+const revertBatch = { undo: { capability_id: "pages.batch.revert", input: { undo: "undo" } } } as const;
+const discardNew = { undo: { capability_id: "pages.discard", input: { id: "document.id", creation_token: "creation_token" } } } as const;
 const pagesLandingActions = definePagesLandingActions(page);
 /** L5-16: the Markdown converter buffers the source and parsed document together. */
 const MAX_MARKDOWN_CHARS = 1_000_000;
@@ -118,7 +121,7 @@ export const pagesActions = {
   /** A pinned version of a document as Markdown (artifact-positioning A4), for the 成果库 and the side panel. */
   artifactPreview: defineArtifactPreviewAction("pages.artifacts.preview", "文档", read),
   /** Pins a document's current revision on the spot: the page's own save, a Goal handing it in (A5), an agent or an outside client. */
-  artifactPin: withAction(defineArtifactPinAction("pages.artifacts.pin", PAGES_SUBJECT_KIND, "文档", [...read, ...write, "artifact:write"]), { ...afterCommit, scheduling: "concurrent", delegation: "confirmation-only" }),
+  artifactPin: withAction(defineArtifactPinAction("pages.artifacts.pin", PAGES_SUBJECT_KIND, "文档", [...read, ...write, "artifact:write"]), { ...afterCommit, scheduling: "concurrent" }),
   /** Whether a pinned version still matches the pages object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("pages.artifacts.compare", "文档", [...read]),
   artifactDiff: define<PagesVersionDiffResult>()("artifacts.diff",
@@ -143,8 +146,8 @@ export const pagesActions = {
   folders: withResultItems(withAction(define<Page<PagesFolder>>()("folders.list", "文件夹列表", "List this project's document folders by name, one page at a time. Documents are excluded.", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }), { list: "items", id: "id", title: "title" }),
   templates: withResultItems(define<PagesTemplateChoices>()("templates", "文档模板", "List templates for creating documents, one page at a time: the ones saved in this space, the ones published to this project, then the built-in ones. Pass id to pages.create as template_id. unreadable counts published documents that could not be read now and may be templates.", "query", pageInput,
     object({ items: array(object({ id, title: text, summary: text, source: { enum: ["builtin", "saved", "published"] }, template_key: id, ordinal: count, is_default: { type: "boolean" } })), next_cursor: { type: ["string", "null"] }, unreadable: count, default_missing: { type: "boolean" } }), read), { list: "items", id: "id", title: "title" }),
-  saveTemplate: define<{ document: PagesRecord }>()("templates.save", "存为模板", "Keep what a document says now as a template in this space, under its own title. Comments and block notes are left out, and the document itself does not change. Edit or delete the template like any other document.", "local_write",
-    object({ id, title: { ...text, minLength: 1, pattern: "\\S" }, request_id: { type: "string", minLength: 1, description: "Reuse it on a retry: the same request makes one template." } }, ["id", "title"]), object({ document: page }), write),
+  saveTemplate: withAction(define<CreatedPagesDocument>()("templates.save", "存为模板", "Keep what a document says now as a template in this space, under its own title. Comments and block notes are left out, and the document itself does not change. Edit or delete the template like any other document.", "local_write",
+    object({ id, title: { ...text, minLength: 1, pattern: "\\S" }, request_id: { type: "string", minLength: 1, description: "Reuse it on a retry: the same request makes one template." } }, ["id", "title"]), object({ document: page, creation_token: creationToken }, ["document"]), write), discardNew),
   /** The person's own preference: it follows them to every space, so nobody else may set it (S-person-settings-private). */
   defaultTemplate: withAction(define<{ template_key: string | null }>()("templates.default", "设置默认模板", "Choose the template the person's new documents start from, or none for a blank page.", "local_write",
     object({ template_key: { type: ["string", "null"], minLength: 1, maxLength: 80 } }), object({ template_key: { type: ["string", "null"] } }), write), { audiences: ["user"], subject_kinds: [] }),
@@ -167,28 +170,34 @@ export const pagesActions = {
   // since) and carries no `creation_token`, so the undo, which reads it, is not offered there.
   create: withAction(define<CreatedPagesDocument>()("create", "新建文档", "Create a document in this project from content or a built-in template. Pages can convert markdown. Only a fresh creation returns a one-use creation_token to undo it. A retry with the same request_id and input returns the original document without a token. Conflicting reuse is refused.", "local_write",
     createInput, object({ document: page, creation_token: creationToken }, ["document"]), write),
-    { delegation: pagesDelegations.create, intake: PAGES_INTAKE, undo: { capability_id: "pages.discard", input: { id: "document.id", creation_token: "creation_token" } } }),
+    { intake: PAGES_INTAKE, ...discardNew }),
   // Taking a document back requires the one-time creation_token returned by pages.create and removes the document only while unchanged (Decision 88 / Ruling 28 D1, C-08).
   discard: withAction(define<{ ok: true }>()("discard", "撤销新建文档", "Undo a new document with the one-use creation_token from its creation. Delete it only if unchanged since creation and free of comments. If edited, commented on, or the token is invalid or spent, keep it and explain why.", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
-    { delegation: pagesDelegations.discard, removes_subject: true }),
+    { removes_subject: true }),
   // An edit by an agent or a workflow keeps what it replaced (change_id), so the person can take it back while nothing changed since.
   update: withAction(define<{ document: PagesRecord; change_id?: string | null; changed_places?: number }>()("update", "修改文档", "Edit the current document. Pages can convert markdown. Assistant and workflow edits can be undone with pages.revert. For body edits, pass the version read as read_version and list the attrs.id of edited or added top-level blocks in edited_blocks. With concurrent changes, keep one-sided edits and other writers' new blocks. On a conflicting edit keep your block, then the other version with attrs.copy_of identifying its original. Omitting edited_blocks treats all differences from the current document as your edits. Omitting read_version replaces the entire body without merging. The supplied title is used as written.", "local_write", updateInput, { type: "object", properties: { document: page, change_id: { type: ["string", "null"] }, changed_places: { type: "integer", minimum: 0 } }, required: ["document"] }, write),
-    { delegation: pagesDelegations.update, input_subject: { id: "id", expected_revision: "read_version" }, undo: { capability_id: "pages.revert", input: { change_id: "change_id" } },
+    { input_subject: { id: "id", expected_revision: "read_version" }, undo: { capability_id: "pages.revert", input: { change_id: "change_id" } },
       change_view: { capability_id: "pages.changes.read", input: { change_id: "change_id" }, places: "changed_places" } }),
   change: withAction(define<ActionChangeText>()("changes.read", "查看一次修改", "Read what one assistant or workflow edit changed in a document, as Markdown before and after it. It is kept as long as the edit can be undone.", "query", object({ change_id: id }), ACTION_CHANGE_TEXT_SCHEMA, read), { audiences: ["user"] }),
-  revert: withAction(define<{ document: PagesRecord }>()("revert", "撤销对文档的修改", "Undo a specific assistant or workflow edit. If the document changed again, leave it intact and explain why.", "local_write", object({ change_id: id }), object({ document: page }), write), { delegation: "confirmation-only" }),
-  delete: withAction(define<{ ok: true }>()("delete", "删除文档", "Permanently delete a document from this project. This cannot be undone. Keep existing fixed artifact versions.", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete, removes_subject: true }),
-  createFolder: withAction(define<{ folder: PagesFolder }>()("folders.create", "新建文件夹", "Create and return a folder in this project with an optional name. No document content changes.", "local_write", createFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id", revision: "folder.updated_at" } }),
-  updateFolder: withAction(define<{ folder: PagesFolder }>()("folders.update", "修改文件夹", "Rename a folder in this project without moving or changing its documents.", "local_write", updateFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], result_subject: { id: "folder.id", revision: "folder.updated_at" } }),
-  deleteFolder: withAction(define<{ ok: true; removed: PagesRemovedFolder }>()("folders.delete", "删除文件夹", "Delete a folder and move its documents to the root. Keep all documents. It can be put back with pages.folders.restore.", "local_write", object({ id }), object({ ok: { const: true }, removed: removedFolder }), write),
+  revert: withAction(define<{ document: PagesRecord }>()("revert", "撤销对文档的修改", "Undo a specific assistant or workflow edit. If the document changed again, leave it intact and explain why.", "local_write", object({ change_id: id }), object({ document: page }), write), { }),
+  delete: withAction(define<{ ok: true; removal_id: string; title: string }>()("delete", "删除文档", "Delete a document and its comments from this project. pages.restore puts it back within 30 days. Keep existing fixed artifact versions.", "local_write", object({ id }), object({ ok: { const: true }, removal_id: id, title: text }), write), { removes_subject: true, deletes: true,
+    undo: { capability_id: "pages.restore", input: { removal_id: "removal_id" } } }),
+  restore: define<{ document: PagesRecord }>()("restore", "恢复删除的文档", "Put back a deleted document with its comments, by the removal_id of its deletion.", "local_write", object({ removal_id: id }), object({ document: page }), write),
+  revertBatch: withAction(define<{ ok: true }>()("batch.revert", "撤销导入或提取", "Take back what one import or extraction made, given its undo unchanged. All of it, or nothing when any of it was edited or commented on since.", "local_write", object({ undo: batchUndo }), object({ ok: { const: true } }), write), { result_subject: false }),
+  discardUntouched: withAction(define<{ ok: true }>()("content.discard", "撤销接收的文档", "Take back a document made by a workflow hand-in, while it is as it was made and free of comments.", "local_write", object({ id }), object({ ok: { const: true } }), write), { audiences: ["user", "agent"], removes_subject: true }),
+  createFolder: withAction(define<{ folder: PagesFolder }>()("folders.create", "新建文件夹", "Create and return a folder in this project with an optional name. No document content changes.", "local_write", createFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id", revision: "folder.updated_at" },
+    undo: { capability_id: "pages.folders.delete", input: { id: "folder.id", expected_updated_at: "folder.updated_at" } } }),
+  updateFolder: withAction(define<{ folder: PagesFolder; previous?: PagesRemovedFolder }>()("folders.update", "修改文件夹", "Rename a folder in this project without moving or changing its documents.", "local_write", updateFolderInput, object({ folder, previous: removedFolder }, ["folder"]), write), { subject_kinds: [PAGES_FOLDER_KIND], result_subject: { id: "folder.id", revision: "folder.updated_at" },
+    undo: { capability_id: "pages.folders.restore", input: { folder: "previous", expected_updated_at: "folder.updated_at" } } }),
+  deleteFolder: withAction(define<{ ok: true; removed: PagesRemovedFolder }>()("folders.delete", "删除文件夹", "Delete a folder and move its documents to the root. Keep all documents. It can be put back with pages.folders.restore. With expected_updated_at, only a folder unchanged since then and empty is deleted.", "local_write", object({ id, expected_updated_at: text }, ["id"]), object({ ok: { const: true }, removed: removedFolder }), write),
     { subject_kinds: [PAGES_FOLDER_KIND], undo: { capability_id: "pages.folders.restore", input: { folder: "removed" } } }),
-  restoreFolder: withAction(define<{ folder: PagesFolder }>()("folders.restore", "恢复文件夹", "Put back a deleted folder, using exactly what pages.folders.delete returned as removed. Documents that are still at the root move back into it; ones filed elsewhere or deleted since stay as they are.", "local_write", object({ folder: removedFolder }), object({ folder }), write),
+  restoreFolder: withAction(define<{ folder: PagesFolder }>()("folders.restore", "恢复文件夹", "Put back a deleted folder, using exactly what pages.folders.delete returned as removed. Documents that are still at the root move back into it; ones filed elsewhere or deleted since stay as they are. To undo a rename, pass previous and the updated_at of that pages.folders.update.", "local_write", object({ folder: removedFolder, expected_updated_at: text }, ["folder"]), object({ folder }), write),
     { subject_kinds: [PAGES_FOLDER_KIND], result_subject: { id: "folder.id", revision: "folder.updated_at" } }),
   previewImport: define<PreparedPagesImport>()("import.preview", "预览导入", "Parse an uploaded document for preview without writing to the library.", "query", object({ files }), prepared, [...read, MATERIALS_READ], undefined, "concurrent"),
-  import: define<{ documents: PagesRecord[]; warnings: string[] }>()("import", "导入文档", "Import the documents selected in the preview. Retry with the same request ID to preserve edits after import.", "local_write",
-    importInput, object({ documents: array(page), warnings: array(text) }), [...write, MATERIALS_READ], undefined, "concurrent"),
-  importDocuments: define<{ documents: PagesRecord[] }>()("documents.import", "保存材料文档", "Save parsed documents in a batch with the caller's stable request ID and digest of the confirmed intent. Retrying returns the originals and preserves later edits.", "local_write",
-    importDocumentsInput, object({ documents: array(page) }), write),
+  import: withAction(define<{ documents: PagesRecord[]; warnings: string[]; undo?: PagesBatchUndo }>()("import", "导入文档", "Import the documents selected in the preview. Retry with the same request ID to preserve edits after import.", "local_write",
+    importInput, object({ documents: array(page), warnings: array(text), undo: batchUndo }, ["documents", "warnings"]), [...write, MATERIALS_READ], undefined, "concurrent"), revertBatch),
+  importDocuments: withAction(define<{ documents: PagesRecord[]; undo?: PagesBatchUndo }>()("documents.import", "保存材料文档", "Save parsed documents in a batch with the caller's stable request ID and digest of the confirmed intent. Retrying returns the originals and preserves later edits.", "local_write",
+    importDocumentsInput, object({ documents: array(page), undo: batchUndo }, ["documents"]), write), revertBatch),
   /**
    * Markdown as a Pages body, and nothing else: no document is read or written. The person's first-run flow converts the text it
    * adopts with it, so it needs none of Pages' internals; it is offered to the person only (not to workflows, agents or MCP). The
@@ -204,7 +213,7 @@ export const pagesActions = {
   // execution.cost ("metered") and model:invoke keep it out of auto-run read queries (Decision 107 #26).
   ai: define<PagesAiResult>()("ai", "文档写作助手", "Use the configured text model to suggest text. This metered call leaves the document unchanged. A later write or the person's acceptance applies the change. Refuse if no model is available.", "query",
     aiInput, object({ text, command: text, style: text, not_shorter: { type: "boolean" }, items: array(text), json_invalid: { const: true }, truncated: { const: true } }, ["text", "command"]), [...read, "model:invoke"], { cost: "metered" }, "concurrent"),
-  extract: define<{ document: PagesRecord; cards: number; created: PagesRecord[] }>()("extract", "提取任务与知识", "Extract task cards and knowledge pages from the document. Save all results in one transaction.", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page) }), [...read, ...write]),
+  extract: withAction(define<{ document: PagesRecord; cards: number; created: PagesRecord[]; undo?: PagesBatchUndo }>()("extract", "提取任务与知识", "Extract task cards and knowledge pages from the document. Save all results in one transaction.", "local_write", object({ id }), object({ document: page, cards: { type: "integer", minimum: 0 }, created: array(page), undo: batchUndo }, ["document", "cards", "created"]), [...read, ...write]), revertBatch),
 };
 /** The body of a Markdown text: Pages' own reader, else one paragraph; never one a document could not hold. */
 function bodyFromMarkdown(markdown: string): PagesBody {
@@ -402,7 +411,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       return { items, next_cursor: start + size < all.length ? items.at(-1)!.id : null, ...facts };
     }),
     bind(pagesActions.saveTemplate, ({ request_id, ...asked }) => ports.write(store => {
-      try { return { document: createPagesDocument(store, store.templateDraft(asked.id, asked.title), request_id, asked).document }; }
+      try { return createPagesDocument(store, store.templateDraft(asked.id, asked.title), request_id, asked); }
       catch (error) {
         if (error instanceof RangeError) throw pagesErrors.unsupported("Document has content Pages cannot keep in a template", { key: "pages.note.unsupported-op" });
         throw error;
@@ -437,18 +446,21 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     })),
     bind(pagesActions.change, ({ change_id }) => ports.read(store => { const { title, before, after } = store.readChange(change_id); return { changes: [{ name: title, before, after }] }; })),
     bind(pagesActions.revert, (input) => ports.write(store => ({ document: store.revertChange(input.change_id) }))),
-    bind(pagesActions.delete, (input) => ports.write(store => {
-      store.delete(input.id);
-      return { ok: true };
-    })),
+    bind(pagesActions.delete, (input) => ports.write(store => { const { title } = store.get(input.id); return { ok: true, removal_id: store.delete(input.id), title }; })),
+    bind(pagesActions.restore, (input) => ports.write(store => ({ document: store.restore(input.removal_id) }))),
+    bind(pagesActions.revertBatch, (input) => ports.write(store => { store.revertBatch(input.undo); return { ok: true }; })),
+    bind(pagesActions.discardUntouched, (input) => ports.write(store => { store.discardUntouched(input.id); return { ok: true }; })),
     bind(pagesActions.discard, (input) => ports.write(store => {
       store.discard(input.id, input.creation_token);
       return { ok: true };
     })),
     bind(pagesActions.createFolder, (input) => ports.write(store => ({ folder: store.createFolder(input) }))),
-    bind(pagesActions.updateFolder, (input) => ports.write(store => ({ folder: store.updateFolder(input.id, input) }))),
-    bind(pagesActions.deleteFolder, (input) => ports.write(store => ({ ok: true as const, removed: store.deleteFolder(input.id) }))),
-    bind(pagesActions.restoreFolder, (input) => ports.write(store => ({ folder: store.restoreFolder(input.folder) }))),
+    bind(pagesActions.updateFolder, (input) => ports.write(store => {
+      const { id, title } = store.getFolder(input.id), folder = store.updateFolder(input.id, input);
+      return { folder, ...(folder.title === title ? {} : { previous: { id, title, document_ids: [] } }) };
+    })),
+    bind(pagesActions.deleteFolder, (input) => ports.write(store => ({ ok: true as const, removed: store.deleteFolder(input.id, input.expected_updated_at) }))),
+    bind(pagesActions.restoreFolder, (input) => ports.write(store => ({ folder: store.restoreFolder(input.folder, input.expected_updated_at) }))),
     bind(pagesActions.previewImport, async (input, caller) => {
       const { documents, warnings } = await ports.prepareImport(input.files, caller);
       return { documents: documents.map(document => ({ ...document, body: withoutPictureData(document.body) })), warnings };
@@ -460,7 +472,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const documents = prepared.documents.filter(document => input.selected_keys.includes(document.key));
       const folder_id = input.folder_id?.trim() ?? "";
       const request_hash = sha256Json({ files: input.files, selected_keys: [...input.selected_keys].sort(), folder_id });
-      return ports.write(store => ({ documents: store.importDocuments({ request_id: input.request_id.toLowerCase(), request_hash, folder_id, documents }),
+      return ports.write(store => ({ ...store.importUndoable({ request_id: input.request_id.toLowerCase(), request_hash, folder_id, documents }),
         warnings: [...new Set([...prepared.warnings, ...documents.flatMap(document => document.warnings)])] }));
     }),
     bindArtifactContinue(pagesActions.artifactContinue, [PAGES_ARTIFACT_TYPE_ID, IMPORTED_DOCUMENT_TYPE], async (artifact, caller, value, request_id) => {
@@ -482,7 +494,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       .filter(document => linksToArtifactVersion(document.body, input.reference))
       .map(document => ({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, title: pagesDisplayTitle(document), open: { surface: PAGES_PLUGIN_ID, id: document.id } })) }))),
     bind(pagesActions.bodyFromMarkdown, ({ markdown }) => ({ body: bodyFromMarkdown(markdown) })),
-    bind(pagesActions.importDocuments, (input) => ports.write(store => ({ documents: store.importDocuments(input) }))),
+    bind(pagesActions.importDocuments, (input) => ports.write(store => store.importUndoable(input))),
     bind(pagesOnboardingDocuments, (input) => importOnboardingDocuments(input, { convert: bodyFromMarkdown,
       importPart: async (request_id, request_hash, document) => (await ports.write(store => store.importDocuments({ request_id, request_hash, documents: [document] })))[0]! })),
     bind(pagesActions.generations, input => ports.read(store => store.generations(input))),

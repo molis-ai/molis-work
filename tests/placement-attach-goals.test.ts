@@ -59,7 +59,7 @@ test("PEQ-04 C1 Goals' attach parts and placement's 「挂到…」 run through 
       { subject, name: "从资料建成", request_id: "attach-create", read: { title: "一页资料", excerpt: "内容" } });
     assert.equal(made.targets[0]?.kind, "goal");
     assert.notEqual(made.targets[0]?.id, goal_id, "create makes a Goal inside the write window Goals opens, and names it first");
-    assert.deepEqual(await call(goalsActions.attachCreate.capability_id, { subject, name: "从资料建成", request_id: "attach-create", read: { title: "一页资料", excerpt: "内容" } }), made,
+    assert.deepEqual(await call(goalsActions.attachCreate.capability_id, { subject, name: "从资料建成", request_id: "attach-create", read: { title: "一页资料", excerpt: "内容" } }), { targets: made.targets },
       "the same request makes the same Goal");
 
     // Placement finds the relation by declaration and asks its owner.

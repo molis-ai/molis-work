@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { get as httpGet } from "node:http";
-import { agentAuthorizationActions, type AuthorizationDetail, type AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentAuthorizationActions, type AuthorizationChange, type AuthorizationEntry, type AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -18,6 +18,8 @@ import { desktopState, performSurface, surfaceContext } from "./fixtures/surface
 
 /** The person reading the permission list (only the person reads it, C-11). */
 const PERSON_READER = { actor_id: "local-person", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
+
+type Changed = { readonly entry: AuthorizationEntry | null };
 
 /** The settings page's own read: the Host's control token, as the workbench sends it. */
 function settingsRead<Output>(f: Awaited<ReturnType<typeof openTestHome>>, query: Record<string, string> = {}, path = "/api/settings/authorizations"): Promise<Output> {
@@ -44,18 +46,18 @@ test("C-09: the permissions page lists what an uninstalled plugin left, and only
   const told: string[] = [];
   t.after(service.onRevoked((event: PermissionRevokedEvent) => { told.push(event.subjectKey); }));
   const listed = await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" });
-  assert.deepEqual(listed.owners, [{ owner: "uninstalled-plugin", state: "complete" }]);
   // Plugins shipped with the app or installed somewhere are not listed: only the UUID that is gone.
-  assert.deepEqual(listed.entries.map(row => [row.id, row.status, row.scope.length, row.changes]), [[uuid, "active", 2, ["revoke"]]]);
+  assert.deepEqual(listed.entries.map(row => [row.id, row.answer, row.answers, row.scope.length, row.removable]), [[uuid, "allow", [], 2, true]]);
   const [entry] = listed.entries;
   for (const audience of ["agent", "mcp"] as const) {
     await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID),
-      project_id: null, permissions: [] }, agentAuthorizationActions.change, { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, kind: "revoke" }), { code: "actions.forbidden" });
+      project_id: null, permissions: [] }, agentAuthorizationActions.change, { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, answer: null }), { code: "actions.forbidden" });
   }
-  await assert.rejects(f.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: "older", kind: "revoke" }), { code: "actions.conflict" });
+  await assert.rejects(f.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: "older", answer: null }), { code: "actions.conflict" });
   assert.equal((await service.listGrants(PERSON_READER, { subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 2, "a refused revocation changes nothing (both local:network and plugin:consent live in permission_grants)");
-  const changed = await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, kind: "revoke" });
-  assert.deepEqual([changed.status, changed.changes], ["revoked", []]);
+  for (const answer of ["allow", "ask", "deny"] as const) await assert.rejects(f.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, answer }), { code: "actions.input_invalid" });
+  const changed = await f.web.post<Changed>("/api/settings/authorizations", { owner: "uninstalled-plugin", id: uuid, expected: entry!.expected, answer: null });
+  assert.deepEqual(changed, { entry: null });
   assert.deepEqual(told, [`plugin:${uuid}`, `plugin:${uuid}`], "the permission service tells every listener at once for every revoked capability");
   assert.equal((await service.listGrants(PERSON_READER, { subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 0);
   assert.ok(ledger.consents(uuid).every(row => row.revoked_at !== null));
@@ -76,8 +78,8 @@ test("C-09: the permissions page lists what an uninstalled plugin left, and only
   const withPreinstalled = await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" });
   const preinstalledEntry = withPreinstalled.entries.find(row => row.id === preinstalledUuid);
   assert.ok(preinstalledEntry, "uninstalled preinstalled plugin must be listed on uninstalled-plugin authorization page");
-  const revokedPreinstalled = await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "uninstalled-plugin", id: preinstalledUuid, expected: preinstalledEntry.expected, kind: "revoke" });
-  assert.equal(revokedPreinstalled.status, "revoked");
+  const revokedPreinstalled = await f.web.post<Changed>("/api/settings/authorizations", { owner: "uninstalled-plugin", id: preinstalledUuid, expected: preinstalledEntry.expected, answer: null });
+  assert.deepEqual(revokedPreinstalled, { entry: null });
 });
 test("H1: an old Assistant settings page cannot overwrite the person's newer confirmation choice", { timeout: 30_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Authorization settings", [builtinPluginUuid("todo")]);
@@ -97,7 +99,7 @@ test("H1: an old Assistant settings page cannot overwrite the person's newer con
   const saved = await f.web.post<{ expected: string }>(path, { ...action, expected, confirm_always: true });
   assert.notEqual(saved.expected, expected);
   assert.equal(revoked.length, 1, "P3b C-09: enabling confirm_always fires UnifiedPermissionService.onRevoked");
-  assert.equal(revoked[0]?.subjectKey, "assistant");
+  assert.equal(revoked[0]?.subjectKey, "agents", "asked each time, whichever AI does it (S-agent-undo)");
   await assert.rejects(f.web.post(path, { ...action, expected, enabled: false, confirm_always: false }), { status: 409, code: "assistant.conflict" });
   const current = await read();
   assert.deepEqual([current.expected, current.enabled, current.confirm_always], [saved.expected, true, true]);
@@ -105,8 +107,9 @@ test("H1: an old Assistant settings page cannot overwrite the person's newer con
   assert.equal(revoked.length, 2, "P3b C-09: disabling an Assistant action fires UnifiedPermissionService.onRevoked");
   const after = await read();
   assert.deepEqual([after.expected, after.enabled, after.confirm_always], [changed.expected, false, true]);
-  const storedAssistantGrants = await f.host.permissions!.service.listGrants(PERSON_READER, { scopeKey: "home", subjectKey: "assistant", effect: "deny" });
-  assert.equal(storedAssistantGrants.items.length, 2, "P3b: both disabled_actions and confirm_always live solely in UnifiedPermissionService");
+  const stored = async (subjectKey: string) => (await f.host.permissions!.service.listGrants(PERSON_READER, { scopeKey: "home", subjectKey, capabilityPrefix: permissionCapability.action("") })).items.map(row => [row.capability, row.effect]);
+  const name = permissionCapability.actionOf(provider_id, capability_id);
+  assert.deepEqual([await stored("assistant"), await stored("agents")], [[[name, "deny"]], [[name, "ask"]]], "each is one answer of the permission service, and is kept nowhere else");
   const restored = await f.web.post<{ expected: string }>(path, { ...action, expected: after.expected, enabled: true });
   assert.equal(revoked.length, 2, "P3b C-09: re-enabling (widening) does not fire onRevoked");
   assert.notEqual(restored.expected, current.expected, "the same switches do not revive an older edit");
@@ -157,37 +160,65 @@ test("H1: only the person reads the unified settings, and the MCP client owner l
   await f.host.closeProject(other.reference);
   await f.host.closeProject(project.reference);
   openedProjects.length = 0;
+  // The client's switch for a space stands or is taken back; an action it was given can have another answer.
+  const isSwitch = (row: AuthorizationEntry) => row.answers.length === 0;
   const filtered = await get<AuthorizationList>({ owner: "mcp-client", project: project.project_id });
-  assert.deepEqual(filtered.entries.map(row => [row.project_id, row.scope, row.status, row.changes]).sort(), [
-    [project.project_id, [grantKey], "active", ["revoke"]], [project.project_id, ["client:use"], "active", ["revoke"]]].sort());
-  assert.ok(filtered.entries.every(row => row.id === row.expected), "a client grant is named by its own id");
+  assert.deepEqual(filtered.entries.map(row => [row.project_id, row.title, row.answer, row.answers.length]).sort(), [
+    [project.project_id, "新建待办", "allow", 3], [project.project_id, filtered.entries.find(isSwitch)?.title, "allow", 0]].sort());
   assert.ok(!openedProjects.includes(other.project_id));
   await f.host.closeProject(project.reference);
   openedProjects.length = 0;
   const across = await get<AuthorizationList>({ owner: "mcp-client" });
-  assert.deepEqual(across.entries.filter(row => row.scope[0] !== "client:use").map(row => [row.project_id, row.title]).sort(),
+  assert.deepEqual(across.entries.filter(row => !isSwitch(row)).map(row => [row.project_id, row.title]).sort(),
     [[project.project_id, "新建待办"], [other.project_id, "新建待办"]].sort());
   assert.equal(openedProjects.length, 0);
   const listed = await get<AuthorizationList>({ project: project.project_id });
   const openProjects: LocalHostStatus["projects"] = f.host.projects();
   assert.ok(openProjects.every(row => row.project_id !== other.project_id), "listing one project leaves the other project closed");
-  assert.ok(listed.owners.every(owner => owner.state === "complete"), JSON.stringify(listed.owners));
-  assert.ok(listed.entries.some(item => item.owner === "assistant-policy"), "the person's Assistant choice is listed beside the client grants");
-  const entry = listed.entries.find(item => item.owner === "mcp-client" && item.scope[0] === grantKey)!;
+  assert.deepEqual(listed.entries.filter(item => item.owner === "action").map(row => [row.project_id, row.title, row.actor, row.answer, row.answers]),
+    [[null, "新建待办", "所有 AI", "ask", ["ask", "deny"]]], "the person's choice for every AI is listed beside the client grants");
+  assert.deepEqual(listed.defaults.map(row => [row.kind, row.answer, row.answers.includes("allow")]), [["local_write", null, true], ["external_send", null, false], ["destructive", null, false]]);
+  const entry = listed.entries.find(item => item.owner === "mcp-client" && !isSwitch(item))!;
   assert.ok(entry);
   assert.equal(entry.title, "新建待办", "the granted action carries its project plugin’s title");
-  const opened = await get<AuthorizationDetail>({ project: project.project_id, owner: entry.owner, id: entry.id });
-  assert.deepEqual([opened.id, opened.status], [entry.id, "active"]);
-  assert.ok(!("permissions" in opened));
-  const changed = await f.web.post<AuthorizationDetail>(endpoint + "?project=" + project.project_id, { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "revoke" });
-  assert.equal(changed.status, "revoked");
-  // The old allow's id is gone. The new deny and the other project's allow are independent.
-  await assert.rejects(f.web.post(endpoint, { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "revoke" }), { code: "actions.missing" });
+  const post = (change: AuthorizationChange) => f.web.post<Changed>(endpoint + "?project=" + project.project_id, change);
+  const refused = await post({ owner: entry.owner, id: entry.id, expected: entry.expected, answer: "deny" });
+  assert.deepEqual([refused.entry?.answer, refused.entry?.title, refused.entry?.project_id], ["deny", "新建待办", project.project_id]);
+  // The answer it was made from is gone: neither its id nor its version says anything any more.
+  await assert.rejects(post({ owner: entry.owner, id: entry.id, expected: entry.expected, answer: "ask" }), (error: { code?: string }) => ["actions.missing", "actions.conflict"].includes(error.code!));
   const left = (await clientGrants(f.host, "runtime:test")).filter(row => row.capability === grantKey);
   assert.deepEqual(left.map(row => [row.scope.kind === "partition" ? row.scope.partitionId : null, row.effect]).sort(),
     [[project.project_id, "deny"], [other.project_id, "allow"]].sort());
-  const untouched = (await get<AuthorizationList>({ owner: "mcp-client" })).entries.find(row => row.project_id === other.project_id && row.scope[0] !== "client:use");
-  assert.deepEqual([untouched?.id, untouched?.status, openedProjects.includes(other.project_id)], [left.find(row => row.effect === "allow")!.grantId, "active", false]);
+  // Taken away, nothing stands for it: the client is refused what nobody allowed it.
+  assert.deepEqual(await post({ owner: entry.owner, id: refused.entry!.id, expected: refused.entry!.expected, answer: null }), { entry: null });
+  assert.deepEqual((await clientGrants(f.host, "runtime:test")).filter(row => row.capability === grantKey).map(row => row.effect), ["allow"]);
+  const untouched = (await get<AuthorizationList>({ owner: "mcp-client" })).entries.find(row => row.project_id === other.project_id && !isSwitch(row));
+  assert.deepEqual([untouched?.id, untouched?.answer, openedProjects.includes(other.project_id)], [left.find(row => row.effect === "allow")!.grantId, "allow", false]);
+});
+
+test("S-authorization-settings decision 143: the list gives a row another answer, sets what goes for a whole kind, and never lets sending or deleting through as a kind", { timeout: 30_000 }, async t => {
+  const f = await openTestHome(t), service = f.host.permissions!.service, path = "/api/settings/authorizations";
+  const change = (body: AuthorizationChange) => f.web.post<Changed>(path, body);
+  const revoked: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => revoked.push(event)));
+  const tool = "mcp-tool:server-1:send_note#1", mine = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null };
+  await service.recordGrant(mine, { scope: { kind: "home" }, subjectKey: "assistant", capability: tool, origin: "explicit_grant", source: "approval_card", coverage: { server: "Notes", tool: "send_note" } });
+  const rowOf = async () => (await settingsRead<AuthorizationList>(f, { owner: "mcp-tool" })).entries;
+  const [given] = await rowOf();
+  assert.deepEqual([given?.title, given?.scope, given?.answer, given?.answers], ["send_note", ["Notes"], "allow", ["allow", "ask", "deny"]]);
+  const { entry: asked } = await change({ owner: "mcp-tool", id: given!.id, expected: given!.expected, answer: "ask" });
+  assert.deepEqual([asked?.title, asked?.scope, asked?.answer], ["send_note", ["Notes"], "ask"], "the row still says what it is about");
+  assert.equal(revoked.filter(event => event.capability === tool).length, 1, "an allow that ends is told at once (C-09)");
+  assert.deepEqual(await change({ owner: "mcp-tool", id: asked!.id, expected: asked!.expected, answer: null }), { entry: null });
+  assert.deepEqual(await rowOf(), []);
+
+  const defaults = async () => (await settingsRead<AuthorizationList>(f)).defaults.map(row => [row.kind, row.answer]);
+  for (const kind of ["external_send", "destructive"] as const) await assert.rejects(change({ default: kind, answer: "allow" }), { code: "actions.input_invalid" }, kind);
+  await change({ default: "local_write", answer: "ask" });
+  await change({ default: "destructive", answer: "deny" });
+  assert.deepEqual(await defaults(), [["local_write", "ask"], ["external_send", null], ["destructive", "deny"]]);
+  for (const kind of ["local_write", "destructive"] as const) await change({ default: kind, answer: null });
+  assert.deepEqual(await defaults(), [["local_write", null], ["external_send", null], ["destructive", null]]);
 });
 
 test("Decision 70 C-07/C-09: browser sites, desktop apps, and lasting commands live in UPS and fire onRevoked when taken back", { timeout: 30_000 }, async t => {
@@ -210,11 +241,11 @@ test("Decision 70 C-07/C-09: browser sites, desktop apps, and lasting commands l
   const listed = await settingsRead<AuthorizationList>(f);
   const siteEntry = listed.entries.find(row => row.owner === "browser" && row.title === "https://docs.example");
   const appEntry = listed.entries.find(row => row.owner === "desktop-app" && row.scope[0] === "com.apple.TextEdit");
-  assert.ok(siteEntry && siteEntry.status === "active");
-  assert.ok(appEntry && appEntry.status === "active");
+  assert.ok(siteEntry && siteEntry.answer === "allow");
+  assert.ok(appEntry && appEntry.answer === "allow");
 
   // Revoking browser site in Settings removes it from BrowserSiteDecisions and fires C-09 onRevoked.
-  await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "browser", id: siteEntry.id, expected: siteEntry.expected, kind: "revoke" });
+  await f.web.post<Changed>("/api/settings/authorizations", { owner: "browser", id: siteEntry.id, expected: siteEntry.expected, answer: null });
   assert.equal(sites.list().some(row => row.scope === "https://docs.example"), false);
   assert.ok(revoked.some(event => event.subjectKey === "browser:https://docs.example"));
 
@@ -465,8 +496,8 @@ test("65-0: only the person gives or withdraws consent to run commands without a
 
   // Withdrawn from the permissions list, under 「这台电脑」: a revocation, and the Runtime is told before the list answers.
   const entry = (await settingsRead<AuthorizationList>(f)).entries.find(row => row.owner === "unsandboxed-commands");
-  assert.ok(entry && entry.project_id === null && entry.status === "active", JSON.stringify(entry));
-  await heldWithdrawal(() => f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "unsandboxed-commands", id: entry.id, expected: entry.expected, kind: "revoke" }));
+  assert.ok(entry && entry.project_id === null && entry.answer === "allow", JSON.stringify(entry));
+  await heldWithdrawal(() => f.web.post<Changed>("/api/settings/authorizations", { owner: "unsandboxed-commands", id: entry.id, expected: entry.expected, answer: null }));
   assert.deepEqual(told, [true, false]);
   assert.equal(revoked.length, 1);
   assert.deepEqual((await read()).unsandboxed, { allowed: false, set_at: null, offered: true });

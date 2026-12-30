@@ -14,7 +14,6 @@ import type { SourceLinks } from "./prologue-source-links.js";
 import { agentTool } from "../tool-catalog.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/services/models";
@@ -186,8 +185,8 @@ export interface RoundState {
   readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void;
     /** The Host's own note at the conversation's tail, as an app input, with what people see of it instead. Answers the id the round took it under. */
     steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, facts: import("../material-instructions.js").NoteFacts): Promise<string>;
-    usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
-    stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
+    usePolicy?(id: string, assertCurrent: () => void): void;
+    stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
     /** What the round can do itself of what a goal may ask for besides its tasks (`goalAbles`). */
     readonly ables?: readonly import("./prologue-board-view.js").GoalAsk[];
@@ -448,7 +447,7 @@ export interface PrologueStartInput {
   goneSources?: AgentStartExecution["goneSources"];
   keptFromAi?: AgentStartExecution["keptFromAi"];
   delivered_questions?: AgentStartExecution["delivered_questions"];
-  delegation?: AgentStartExecution["delegation"];
+  work?: AgentStartExecution["work"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];
   subagentGateway?: AgentStartExecution["subagentGateway"];
   actions?: NonNullable<AgentStartRequest["role"]>["actions"];

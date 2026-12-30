@@ -45,6 +45,7 @@ import { RUN_HOME_STORE } from "./host-endpoint.js";
 import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES, ORIGINAL_FILES_HOME_TABLES } from "@molis-ai/molis-work-service-materials";
 import { MODEL_SETTINGS_HOME_TABLES } from "@molis-ai/molis-work-service-models";
 import { NAVIGATION_PINS_HOME_TABLES } from "./navigation-pins-store.js";
+import { RECENT_DELETIONS_HOME_TABLES } from "./recent-deletions.js";
 import { PERSON_SETTINGS_HOME_TABLES } from "./person-settings/index.js";
 import { NATIVE_SESSION_FILE } from "./personal-auth.js";
 import { TEAM_PAGE_DRAFT_TABLES, TEAM_PUBLICATION_TABLES } from "./team-page-drafts.js";
@@ -73,6 +74,7 @@ export const HOME_DATABASE_TABLES: readonly HomeTables[] = [
   ASSISTANT_HOME_TABLES,
   AGENT_WORKS_HOME_TABLES,
   CHANGE_UNDOS_HOME_TABLES,
+  RECENT_DELETIONS_HOME_TABLES,
   PAGE_LETTERS_HOME_TABLES,
   TEAM_PAGE_DRAFT_TABLES,
   TEAM_PUBLICATION_TABLES,

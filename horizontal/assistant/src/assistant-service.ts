@@ -36,7 +36,7 @@ import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
 import { createUsageStats, type UsageStats } from "./assistant-usage-ledger.js";
 import { controlAssistantWork } from "./assistant-work-control.js";
-import { assistantEndControl, assistantWorkEnding, changeAssistantSessionLifecycle, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assistantEndControl, assistantWorkEnding, changeAssistantSessionLifecycle, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 import { AssistantWorkReads, listWorkViews, readRoundChanges, readWorkView, type WorkSnapshotOptions } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantSubtaskReports, AssistantWorkSubtasks, subtaskInputSessions, type PartTakeBack } from "./assistant-work-subtasks.js";
 import { AssistantSubtasks } from "./assistant-subtasks.js";
@@ -48,8 +48,8 @@ export { titleWork, type AssistantWorkTitler, type DraftedWorkTitle } from "./as
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
 const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };
 
-/** Whether the person stopped this work and nothing has ended it since: their own act goes on with it. A part they stopped has its own way on. */
-async function stoppedByPerson(ports: Pick<AssistantServicePorts, "host">, existing: StoredWork): Promise<boolean> {
+/** Whether the person stopped this work or brought it back from the archive: their own act goes on with it. A part of another conversation has its own way on. */
+async function goesOnByAct(ports: Pick<AssistantServicePorts, "host">, existing: StoredWork): Promise<boolean> {
   if (existing.archived || existing.delegated_by) return false;
   const host = await ports.host().catch(() => null);
   return Boolean(host && await assistantWorkEnding(host, existing)?.mayResume());
@@ -294,7 +294,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     return withManagedBillingTask(() => executeAssistantSend({
       service: this, store: this.store, ports: this.ports, actorId: this.actorId, background: this.background,
       materials: this.materials, createWork: (...args) => createWork(this.store, this.ports, this.actorId, ...args),
-      stoppedByPerson: existing => stoppedByPerson(this.ports, existing),
+      goesOnByAct: existing => goesOnByAct(this.ports, existing),
     }, input, caller, writtenBy, stillCurrent));
   }
 

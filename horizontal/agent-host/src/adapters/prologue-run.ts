@@ -13,7 +13,7 @@ import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { HOST_MATERIALS, type ToldOpening } from "../rounds/going-on.js";
 import { modelIdleMsOf, protocolSupportsKnob, roundTextReader, runModelParams } from "./prologue-common.js";
-import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
+import { bindWork, type PrologueWork } from "./prologue-work-lifetimes.js";
 import { memoryTokens, observationRetention } from "./prologue-frozen.js";
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import { readerFacts } from "./prologue-memory-values.js";
@@ -99,7 +99,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly reader?: ReturnType<typeof roundTextReader>;
   readonly readOpening: ReturnType<typeof sessionOpeningReader>;
   readonly submitResult?: ReturnType<typeof resultSubmissionTool>;
-  readonly work?: PrologueWorkDelegation; readonly attemptIndex: number; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly bare: boolean; readonly credentialRef: ExactRef<"credential"> | undefined;
+  readonly work?: PrologueWork; readonly attemptIndex: number; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly bare: boolean; readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: ChildMaterials; readonly childDispatches: ChildDispatches;
   readonly runTools: string[];
   readonly isRevoked: () => boolean;
@@ -217,7 +217,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
 export async function startPrologueRun(deps: RunDeps, input: PrologueStartInput): ReturnType<PrologueRuntimePort["startAgentRun"]> {
   const index = await deps.index.read(input.session_id);
   assertRound(input, index);
-  const work = await bindWorkDelegation(deps.delegations, input, index.owner);
+  const work = await bindWork(deps.workLifetimes, input, index.owner);
   let restore: (() => void) | undefined, callerOwn: (() => void) | undefined;
   if (work) {
     const original = input;
@@ -235,7 +235,7 @@ export async function startPrologueRun(deps: RunDeps, input: PrologueStartInput)
   finally { restore?.(); }
 }
 
-/** Subscribes a live run to owner-level non-delegation revocations in `UnifiedPermissionService` (`C-09`, `ai-05`). */
+/** Subscribes a live run to the revocations of its owner in `UnifiedPermissionService` (`C-09`, `ai-05`). */
 export function pluginRevocationSignal(
   permissions: UnifiedPermissionService | undefined,
   owner: Pick<SessionIndex["owner"], "plugin_id" | "project_id">,
@@ -248,7 +248,6 @@ export function pluginRevocationSignal(
   const subjectKey = subjectKeyOf(isAssistant ? { kind: "assistant" } : { kind: "plugin", pluginUuid: owner.plugin_id });
   const partitionScope = owner.project_id ? permissionScopeKey({ kind: "partition", partitionId: owner.project_id }) : undefined;
   const unsubscribe = permissions.onRevoked(event => {
-    if (event.capability.startsWith("delegation:")) return;
     if (isAskedEachUse(event.capability)) return;
     // An answer for one action is enforced on that action (`AssistantActionPolicies.hold()`), so turning one off rejects it without aborting
     // unrelated work (`APR-07`, `APR-08`).
@@ -262,7 +261,7 @@ export function pluginRevocationSignal(
   return controller.signal;
 }
 
-async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, reach: RoundReach, work?: PrologueWorkDelegation, callerOwn?: () => void): ReturnType<PrologueRuntimePort["startAgentRun"]> {
+async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, reach: RoundReach, work?: PrologueWork, callerOwn?: () => void): ReturnType<PrologueRuntimePort["startAgentRun"]> {
   const { runtime, state } = deps;
   const modelIdleMs = modelIdleMsOf(input.provenance.frozen.budget?.max_duration_ms === undefined
     ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined);

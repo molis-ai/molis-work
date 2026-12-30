@@ -65,7 +65,7 @@ export async function pageGrantCard(context: WebRequestContext, reference: Local
     const direct = await client.discoverOne(use.action), view = !direct?.availability.available && (direct || use.action.provider_id === page.plugin_id) ? await work.discoverOne(use.action) : direct;
     if (!view?.availability.available) throw new ActionError("actions.unavailable", "An action this work uses is not available", { text_key: "workbench.unattended.error.missing" });
     // Nothing that deletes is let run by itself, and nothing asks for it each time either: the kernel refuses it to a workflow (C-08).
-    if (view.action.effect === "destructive") throw new ActionError("actions.forbidden", "Work with nobody there never deletes", { text_key: "workbench.unattended.error.deletes" });
+    if (view.action.effect === "destructive" || view.action.deletes) throw new ActionError("actions.forbidden", "Work with nobody there never deletes", { text_key: "workbench.unattended.error.deletes" });
     // Read now as the work will read it, so that one that cannot be is said here and not in the morning.
     const role = use.role && (await client.invoke(characterRoleActions.content, { role: use.role })).title;
     return { use, view, role };

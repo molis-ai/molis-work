@@ -2,7 +2,7 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver, type AgentActionReviewControl, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { assistantEndControl, assistantWorkEnding } from "./assistant-work-permissions.js";
+import { assistantEndControl, assistantWorkEnding } from "./assistant-work-lifetimes.js";
 import { type AssistantControl, type AssistantPartInLine, type AssistantSendResult, type AssistantSubtaskBinding, type AssistantSubtaskReview, type AssistantWorkView, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";

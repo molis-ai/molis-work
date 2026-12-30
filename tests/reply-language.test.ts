@@ -76,7 +76,7 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const clock = dueClock({ live: true });
   const service = new AssistantService(store, { personalSpace, host: async () => host, lastLocale: () => lastUsedLocale(home),
-    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user");
+    authority: async work => assistantRoundActions(local, work), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user");
   defer(async () => { service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); });
   const completed = async (workId: string, rounds: number): Promise<AssistantWorkView> =>
     until(async () => { const view = await service.read(workId); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, `${rounds} finished rounds`);

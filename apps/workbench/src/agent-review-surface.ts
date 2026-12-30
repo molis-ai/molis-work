@@ -206,6 +206,16 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-other textarea.agent-review-other__input:focus-visible { outline:none; }
 .agent-review-other__input::placeholder { color:var(--muted); }
 .agent-review-other > small { padding-left:25px; font-size:12px; line-height:1.5; }
+.agent-review-group { display:grid; gap:2px; max-height:min(44vh,360px); margin:0 -8px; padding:0; overflow:auto; list-style:none; }
+.agent-review-group > li { min-width:0; padding:2px 8px 4px; border-radius:var(--r-row,10px); }
+.agent-review-group > li:hover { background:var(--nav-hover); }
+.agent-review-group__item { display:flex; align-items:flex-start; gap:10px; min-height:32px; padding:5px 0; cursor:pointer; }
+.agent-review-group__item input { flex:none; margin-top:3px; }
+.agent-review-group__item span { min-width:0; overflow-wrap:anywhere; }
+.agent-review-group__item:has(input:not(:checked)) span { color:var(--muted); text-decoration:line-through; }
+.agent-review-group details { padding-left:24px; color:var(--muted); font-size:12px; }
+.agent-review-group summary { cursor:pointer; }
+.agent-review-group__count { margin:-4px 0 0; color:var(--muted); font-size:13px; }
 .agent-review-deck__foot { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; margin:2px -8px -6px; }
 .agent-review-deck__foot > .mw-btn--ghost:last-child { flex:none; margin-left:auto; }
 .agent-review-deck__foot .mw-btn[aria-pressed=true] { background:var(--nav-active); color:var(--ink); }
@@ -280,7 +290,6 @@ const SOURCE_WORD = {
   ai: "workbench.agent-review.source-ai",
   policy: "workbench.agent-review.source-policy",
   person: "workbench.agent-review.source-person",
-  delegation: "workbench.agent-review.source-delegation",
 } as const;
 const RESTORE_WORD = {
   create: "workbench.agent-review.restore-create",
@@ -355,29 +364,31 @@ const DECK_RINGS: readonly StateRingState[] = ["idle", "done", "cancelled", "pau
  */
 function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentReviewPrimitives): string {
   const items = [...rows].sort((a, b) => a.request.requested_at.localeCompare(b.request.requested_at) || a.request.review_id.localeCompare(b.request.review_id));
-  const many = items.length > 1, id = (part: string) => p.escape(`agent-review-${part}-${deck}`);
+  const groups = askedTogether(items), leads = groups.map(group => group[0]!);
+  const many = groups.length > 1, id = (part: string) => p.escape(`agent-review-${part}-${deck}`);
   const word = (key: string, values?: Record<string, string | number>) => p.escape(uiText.text(key, values));
-  const questions = new Map(items.map(row => [row.request.review_id, p.rowWords ? p.rowWords(row, () => deckQuestion(row, p)) : deckQuestion(row, p)]));
-  const cards = items.map((row, index) => p.rowWords ? p.rowWords(row, () => renderDeckCard(row, questions.get(row.request.review_id)!, index > 0, p)) : renderDeckCard(row, questions.get(row.request.review_id)!, index > 0, p)).join("");
+  const inWords = (row: AgentReviewRow, draw: () => string): string => p.rowWords ? p.rowWords(row, draw) : draw();
+  const questions = new Map(groups.map(group => [group[0]!.request.review_id, inWords(group[0]!, () => deckQuestion(group[0]!, p, group.length))]));
+  const cards = groups.map((group, index) => inWords(group[0]!, () => renderDeckCard(group[0]!, questions.get(group[0]!.request.review_id)!, index > 0, p, group.length > 1 ? group : undefined))).join("");
   const later = renderButton({ variant: "ghost", icon: "clock", label: uiText.text("workbench.agent-review.deck-later"),
     attrs: { "data-deck-choice": "later", "data-deck-key": "later", "aria-pressed": "false", title: uiText.text("workbench.agent-review.deck-later-title") } });
   const pager = many ? `<nav class="agent-review-pager" aria-label="${word("workbench.agent-review.deck-pager")}">
       ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-left", label: uiText.text("workbench.agent-review.deck-prev"), disabled: true, attrs: { "data-deck-page": "prev", "data-deck-key": "prev", "aria-keyshortcuts": "ArrowLeft" } })}
-      <span class="agent-review-pager__n" data-deck-n>${word("workbench.agent-review.deck-page", { i: 1, n: items.length })}</span>
+      <span class="agent-review-pager__n" data-deck-n>${word("workbench.agent-review.deck-page", { i: 1, n: groups.length })}</span>
       ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-right", label: uiText.text("workbench.agent-review.deck-next"), attrs: { "data-deck-page": "next", "data-deck-key": "next", "aria-keyshortcuts": "ArrowRight" } })}
-      <span class="agent-review-pager__marks">${items.map(row => `<button type="button" class="agent-review-pager__mark" data-deck-goto="${p.escape(row.request.review_id)}" data-deck-key="pip:${p.escape(row.request.review_id)}">${renderStateRing({ state: "idle" })}</button>`).join("")}</span>
+      <span class="agent-review-pager__marks">${leads.map(row => `<button type="button" class="agent-review-pager__mark" data-deck-goto="${p.escape(row.request.review_id)}" data-deck-key="pip:${p.escape(row.request.review_id)}">${renderStateRing({ state: "idle" })}</button>`).join("")}</span>
     </nav>` : "";
   const summary = many ? `<section class="agent-review-deck__sheet agent-review-sum" data-follow-head data-deck-summary data-deck-key="summary" tabindex="-1" aria-labelledby="${id("sum")}" hidden>
       <h4 class="agent-review-card__q" id="${id("sum")}">${word("workbench.agent-review.deck-sum-title")}</h4>
       <p class="agent-review-sum__hint">${word("workbench.agent-review.deck-sum-hint")}</p>
-      <div class="agent-review-sum__list" role="list">${items.map(row => `<div role="listitem"><button type="button" class="agent-review-sum__row" data-deck-goto="${p.escape(row.request.review_id)}" data-deck-key="sum:${p.escape(row.request.review_id)}"><span class="agent-review-sum__lead" data-deck-sum-ring>${renderStateRing({ state: "idle" })}</span><span class="agent-review-sum__name">${questions.get(row.request.review_id)}<small data-deck-sum-note hidden></small></span><span class="agent-review-sum__choice" data-deck-sum-choice></span></button></div>`).join("")}</div>
+      <div class="agent-review-sum__list" role="list">${leads.map(row => `<div role="listitem"><button type="button" class="agent-review-sum__row" data-deck-goto="${p.escape(row.request.review_id)}" data-deck-key="sum:${p.escape(row.request.review_id)}"><span class="agent-review-sum__lead" data-deck-sum-ring>${renderStateRing({ state: "idle" })}</span><span class="agent-review-sum__name">${questions.get(row.request.review_id)}<small data-deck-sum-note hidden></small></span><span class="agent-review-sum__choice" data-deck-sum-choice></span></button></div>`).join("")}</div>
       <p class="agent-review-sum__line" data-deck-line role="status" aria-live="polite"></p>
       <div class="agent-review-deck__foot">${renderButton({ variant: "ghost", icon: "chevron-left", label: uiText.text("workbench.agent-review.deck-back"), attrs: { "data-deck-page": "back", "data-deck-key": "back" } })}<span class="agent-review-deck__gap"></span>${renderButton({ variant: "primary", label: uiText.text("workbench.agent-review.deck-submit", { n: 0 }), key: "⌘↵", disabled: true, attrs: { "data-deck-submit": "", "data-deck-key": "submit", "aria-keyshortcuts": "Meta+Enter Control+Enter" } })}</div>
     </section>` : "";
   return `<section class="agent-review-deck" data-agent-review-deck="${p.escape(deck)}" aria-labelledby="${id("deck")}">
     <header class="agent-review-deck__head">
       <span class="agent-review-deck__mark">${renderStateRing({ state: "approval" })}</span>
-      <h3 class="agent-review-deck__title" id="${id("deck")}">${rows[0]!.request.run ? word("workbench.agent-review.deck-title", { n: items.length }) : word(rows[0]!.request.operation?.kind === "external-session" ? "workbench.sessions.control.asking" : "workbench.assistant-review.hand-over-kind")}</h3>
+      <h3 class="agent-review-deck__title" id="${id("deck")}">${rows[0]!.request.run ? word("workbench.agent-review.deck-title", { n: groups.length }) : word(rows[0]!.request.operation?.kind === "external-session" ? "workbench.sessions.control.asking" : "workbench.assistant-review.hand-over-kind")}</h3>
       <span class="agent-review-deck__chosen" data-deck-chosen hidden></span>
       <span class="agent-review-deck__gap"></span>
       ${renderButton({ variant: "ghost", iconOnly: true, icon: "chevron-up", label: uiText.text("workbench.agent-review.deck-collapse"), attrs: { "data-deck-fold": "", "data-deck-key": "fold", "aria-expanded": "true", "aria-controls": id("body"), "aria-keyshortcuts": "Escape" } })}
@@ -391,9 +402,39 @@ function renderDeck(deck: string, rows: readonly AgentReviewRow[], p: AgentRevie
   </section>`;
 }
 
-/** The card's question: the operation and its target, the target as data (a path, a command line) in its own words. */
-function deckQuestion(row: AgentReviewRow, p: AgentReviewPrimitives): string {
+/** One card for each thing a round asks; the same action asked for several things at once is one card for them all (decision 143), where the first stood. */
+function askedTogether(rows: readonly AgentReviewRow[]): AgentReviewRow[][] {
+  const together = new Map<string, AgentReviewRow[]>();
+  for (const row of rows) {
+    const { alike, document, review_id } = row.request, key = alike !== undefined && document.kind === "tool-operation" && isReviewDocumentReadable(document) && row.decisions.approve.available && row.decisions.reject.available ? "alike:" + alike : review_id;
+    together.set(key, [...together.get(key) ?? [], row]);
+  }
+  return [...together.values()];
+}
+
+/** What tells each of them from the others: the fields that differ, as they read; where none does, only its number. */
+function togetherNames(rows: readonly AgentReviewRow[], p: AgentReviewPrimitives): string[] {
+  const fields = rows.map(({ request: { document } }) => document.kind === "tool-operation" ? document.fields.filter(field => field.format === undefined)
+    .map(field => ({ key: field.key + JSON.stringify(field.label_text), label: wordsHtml(field.label_text, p.escape), value: field.value_text ? wordsHtml(field.value_text, p.escape) : p.escape(field.value) })) : []);
+  const same = (key: string, value: string) => fields.every(row => row.some(field => field.key === key && field.value === value));
+  return fields.map((row, index) => row.filter(({ key, value }) => value && !same(key, value)).slice(0, 2).map(({ label, value }) => `${label} ${value}`).join(" · ")
+    || p.escape(uiText.text("workbench.agent-review.group-nth", { n: index + 1 })));
+}
+
+/** The things one card asks about, each with a tick the person can take away and what exactly would be done to it. */
+function renderTogether(rows: readonly AgentReviewRow[], p: AgentReviewPrimitives): string {
+  const names = togetherNames(rows, p);
+  return `<ul class="agent-review-group" aria-label="${p.escape(uiText.text("workbench.agent-review.group-label"))}">${rows.map((row, index) => {
+    const id = p.escape(row.request.review_id);
+    return `<li><label class="agent-review-group__item"><input type="checkbox" checked data-deck-member="${id}" data-deck-member-version="${p.escape(row.request.reference.version)}" data-deck-key="member:${id}"><span>${names[index]}</span></label>
+      <details data-review-detail="member:${id}"><summary>${p.escape(uiText.text("workbench.agent-review.deck-more-detail"))}</summary>${renderAgentReviewDocument(row.request.document, p, undefined, { headed: true })}</details></li>`;
+  }).join("")}</ul><p class="agent-review-group__count" data-deck-group-count role="status" hidden></p>`;
+}
+
+/** The card's question: the operation and its target, the target as data (a path, a command line) in its own words; for several, how many. */
+function deckQuestion(row: AgentReviewRow, p: AgentReviewPrimitives, count = 1): string {
   const document = row.request.document;
+  if (count > 1 && document.kind === "tool-operation") return `${wordsHtml(document.action_text ?? document.summary_text, p.escape)}<span class="agent-review-card__count">${p.escape(uiText.text("workbench.agent-review.group-count", { n: count }))}</span>`;
   const code = (text: string) => `<code class="agent-review-card__code" translate="no">${p.escape(text)}</code>`;
   const verb = (key: string) => p.escape(uiText.text(key));
   if (document.kind === "text-edit") {
@@ -474,7 +515,7 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
   return { options, fallback: options.find(option => option.recommended)?.value ?? null };
 }
 
-function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, p: AgentReviewPrimitives): string {
+function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, p: AgentReviewPrimitives, together?: readonly AgentReviewRow[]): string {
   const document = row.request.document, reviewId = p.escape(row.request.review_id), key = (part: string) => `${part}:${reviewId}`;
   const change = document.kind === "text-edit" ? reviewTextChange(document) : undefined;
   const readable = isReviewDocumentReadable(document, change);
@@ -492,10 +533,8 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
   const details = readable || document.kind === "text-edit" ? renderAgentReviewDocument(document, p, change, { checks: Boolean(checks), headed: true }) : "";
   // What goes to another plugin, as whom and into which folder is what the yes is about, and so is all that another tool asks: it stands on the card, not behind it.
   const open = readable && (handsOver(document) || row.request.operation?.kind === "external-session"), folders = open && handsOver(document) ? document.folders : undefined;
-  const more = open ? "" : details ? renderButton({ variant: "ghost", icon: "chevron-down", label: uiText.text(document.kind === "text-edit" ? "workbench.agent-review.deck-more-diff" : "workbench.agent-review.deck-more-detail"),
+  const more = open || together ? "" : details ? renderButton({ variant: "ghost", icon: "chevron-down", label: uiText.text(document.kind === "text-edit" ? "workbench.agent-review.deck-more-diff" : "workbench.agent-review.deck-more-detail"),
     attrs: { "data-deck-more": "", "data-deck-key": key("more"), "aria-expanded": "false", "aria-controls": `agent-review-more-${reviewId}` } }) : "";
-  const permission = readable && row.decisions.approve.available && row.work_permission_available
-    ? renderButton({ variant: "ghost", label: uiText.text("workbench.authorization.choose"), attrs: { "data-agent-review-permission": "" } }) : "";
   const answers = options.map((option, index) => `<button type="button" class="agent-review-op${option.danger ? " is-danger" : ""}" data-deck-choice="${option.value}" data-deck-key="${key(`opt-${option.value}`)}" ${option.attrs} aria-pressed="false" aria-keyshortcuts="${index + 1}">
       <span class="agent-review-op__text"><span class="agent-review-op__title">${p.escape(option.title)}${option.recommended ? `<span class="agent-review-op__rec">${word("workbench.agent-review.deck-recommended")}</span>` : ""}</span><small>${p.escape(option.description)}</small></span>
       <kbd class="agent-review-op__key" aria-hidden="true">${index + 1}</kbd><span class="agent-review-op__on" aria-hidden="true">${p.icon("check")}</span></button>`).join("");
@@ -503,12 +542,12 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
   const other = takesNote(row) && row.decisions.reject.available ? `<div class="agent-review-other">
       <span class="agent-review-other__line">${p.icon("edit")}<textarea class="agent-review-other__input" data-fit data-mw-plain-input data-agent-review-feedback data-deck-other data-deck-key="${key("other")}" rows="1" placeholder="${word("workbench.agent-review.deck-other-label")}" aria-label="${word("workbench.agent-review.deck-other-label")}" aria-describedby="agent-review-other-${reviewId}"></textarea>${renderButton({ variant: "ghost", iconOnly: true, icon: "send", label: uiText.text("workbench.agent-review.deck-other-send"), disabled: true, attrs: { "data-deck-choice": "note", "data-deck-key": key("send") } })}</span>
       <small id="agent-review-other-${reviewId}">${word("workbench.agent-review.deck-other-hint")}</small></div>` : "";
-  return `<article class="agent-review-card" data-agent-review-item="${reviewId}" data-agent-review-version="${p.escape(row.request.reference.version)}" data-agent-review-phase="pending" data-deck-card data-deck-key="${key("card")}"${fallback ? ` data-deck-default="${fallback}"` : ""}${deletedFiles(document) ? " data-deck-deletes" : ""} tabindex="-1" aria-labelledby="agent-review-q-${reviewId}"${hidden ? " hidden" : ""}>
+  return `<article class="agent-review-card" data-agent-review-item="${reviewId}" data-agent-review-version="${p.escape(row.request.reference.version)}"${together ? ` data-deck-together="${p.escape(JSON.stringify(together.map(({ request }) => [request.review_id, request.reference.version])))}"` : ""} data-agent-review-phase="pending" data-deck-card data-deck-key="${key("card")}"${fallback ? ` data-deck-default="${fallback}"` : ""}${deletedFiles(document) ? " data-deck-deletes" : ""} tabindex="-1" aria-labelledby="agent-review-q-${reviewId}"${hidden ? " hidden" : ""}>
     ${deckScope(row, p)}
     <h4 class="agent-review-card__q" id="agent-review-q-${reviewId}">${question}</h4>
     ${checks}${blocked}${notes}
-    ${more || permission ? `<div class="agent-review-card__tools">${more}${permission}</div>` : ""}
-    ${open ? `${details}${folders ? `<label class="mw-field"><span class="mw-field__label">${word("workbench.assistant-review.field.hand-folder")}</span><select class="mw-select" data-deck-folder data-deck-key="${key("folder")}" translate="no">${folders.items.map(({ workspace_id, name }) => `<option value="${p.escape(workspace_id)}"${workspace_id === folders.chosen ? " selected" : ""}>${p.escape(name)}</option>`).join("")}</select></label>` : ""}`
+    ${more ? `<div class="agent-review-card__tools">${more}</div>` : ""}
+    ${together ? renderTogether(together, p) : open ? `${details}${folders ? `<label class="mw-field"><span class="mw-field__label">${word("workbench.assistant-review.field.hand-folder")}</span><select class="mw-select" data-deck-folder data-deck-key="${key("folder")}" translate="no">${folders.items.map(({ workspace_id, name }) => `<option value="${p.escape(workspace_id)}"${workspace_id === folders.chosen ? " selected" : ""}>${p.escape(name)}</option>`).join("")}</select></label>` : ""}`
       : `<div class="agent-review-card__more" id="agent-review-more-${reviewId}" data-deck-more-body hidden>${details}</div>`}
     <p class="agent-review-card__current" data-deck-current hidden></p>
     <div class="agent-review-card__returned" data-deck-returned role="note" hidden><p data-deck-returned-text></p><dl data-deck-returned-diff hidden><dt>${word("workbench.agent-review.deck-was")}</dt><dd translate="no" data-deck-was></dd><dt>${word("workbench.agent-review.deck-now")}</dt><dd translate="no" data-deck-now></dd></dl></div>
@@ -617,7 +656,6 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
     const fix = readable && row.request.document.kind === "text-edit" && row.request.run ? reviewChecks(row.request.document).note : undefined;
     // A round's own proposals (edits, commands, dispatches, MCP calls) of any plugin can be refused with a reason the round receives.
     return `${blocked}${row.request.run && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind) ? `<label class="mw-field agent-review-feedback"><span class="mw-field__label">${uiText("workbench.agent-review.feedback")}</span><textarea class="mw-textarea" data-slot="textarea" data-agent-review-feedback aria-label="${uiText("workbench.agent-review.feedback")}" rows="1" placeholder="${uiText("workbench.agent-review.feedback-placeholder")}"></textarea><span class="mw-field__hint">${uiText("workbench.agent-review.feedback-hint")}</span></label>` : ""}<footer class="agent-review-actions">
-      ${canApprove && row.work_permission_available ? `<button class="mw-btn mw-btn--ghost" type="button" data-agent-review-permission>${p.escape(uiText.text("workbench.authorization.choose"))}</button>` : ""}
       ${canApprove && row.request.document.kind === "command" && row.decisions.keep?.includes("permanent") ? `<label class="agent-review-remember"><input type="checkbox" data-agent-review-remember>${p.escape(uiText.text("workbench.agent-review.remember-session"))}</label>` : ""}
       ${row.decisions.reject.available ? `<button class="mw-btn${fix ? " mw-btn--primary" : ""}" type="button" data-agent-review-reject="${reviewId}"${fix ? ` data-agent-review-note="${p.escape(fix)}" data-agent-review-fix` : ""}>${p.escape(uiText.text(fix ? "workbench.agent-review.checks-fix-first" : "workbench.agent-review.reject"))}</button>` : ""}
       ${canApprove ? `<button class="mw-btn${fix ? "" : " mw-btn--primary"}" type="button" data-agent-review-approve="${reviewId}">${p.escape(uiText.text("workbench.agent-review.approve-once"))}</button>` : ""}

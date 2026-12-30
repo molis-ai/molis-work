@@ -1636,30 +1636,22 @@ Non-streaming route bytes are attachments by default. `PluginRouteResponse` can 
 
 Import the types `UiPluginClientHost`, `UiClientTranslate`, `UiClientScope` and `UiRequest` from `@molis-ai/molis-work-plugin-sdk`. Todo and Form use `Pick` to take the fields they actually use. The SDK's main entry declares the type of the global `molisWorkRequest`. A browser file that needs the page helper types on `window` uses `import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals"`. Scoped requests are cancelled on unmount, and late results are refused. The Host provides the display identity `pluginId` from the Manifest; `pluginRoute(path)` builds the current project and plugin path, and `route(path)` keeps platform path semantics. These display fields grant no permissions; the parent frame still uses the trusted installation and page grant. Source code passes DOM types as generic parameters; the contracts depend on neither the DOM nor private implementations. The existing questionnaire card returns read, error, focus and destroy operations through `UiPageInteraction`.
 
-## Work delegation declarations
+## What an AI asks the person first
 
-`action.delegation` has three cases: when it is not declared, only an exact grant on the complete arguments can be considered; a bounded declaration object can extract the object scope; `"confirmation-only"` explicitly refuses reusable automatic delegation. Preparing, granting and actual execution all check it; the marker does not disable the original call or nested calls after a person's confirmation. When an indirect call cannot fix the target of an entry, the outer action must also be marked explicitly; delegation cannot be used to change the audience and get around this.
+A person has three answers for anything an AI does: always allow, ask every time, don't allow (decision 143). Your plugin declares nothing for them; what it declares decides which answer goes where the person said nothing:
 
-An action's `action.delegation` describes the bounded targets and all side effects in the actual input; it grants no permission. Closed top-level fields must be classified completely, and changing associations or position must be listed as side effects too; only version and idempotency fields count as control. After the input is validated against the original input schema, use the public SDK's `extractActionDelegation`; every active operation must lie within the original owner's authority. An unsupported target cannot fall back to an exact-argument allow. Text references and empty-string target names resolve through the trusted action provider's dictionary; when an empty name is missing, object-level candidates cannot be prepared or granted. Target names reuse `presentation.values`, read in batches per owner, without reading bodies. Before writing, the business owner still checks the object, project, version and current permission; reading the title at grant time does not replace the final check.
+| Your command | Where the person said nothing |
+| --- | --- |
+| `local_write` with an `undo`, or `nothing_to_undo: true` | It runs, and the conversation offers to take it back |
+| `local_write` without either | It asks |
+| `external_send`, `destructive` | It asks; the person may choose "always" for that one action |
+| `requires_trusted_decision` | The person decides each one, on its own card |
 
-### Example: one call that edits content and moves it
+`nothing_to_undo: true` says that the call leaves everything of the person's as it was (a preview, a count, a request to read again). Do not write it on a command that keeps, changes, sends or pays for something.
 
-Every input field that can change an object, a destination or an outside result must state, in the action declaration, which operation it triggers and which targets it lands on. When preparing and granting, extract every effect from the validated actual input and check it target by target against ownership. Without enough facts, no automatic delegation is offered; a complete proposal that needs the person's confirmation still goes through protected review. Only fields like version and idempotency, which change neither the target nor the outcome, can be control fields. Pages' `update` splits one update into three operations:
+A delete that you can give back is `local_write` with `deletes: true`, its `undo`, and the `title` of what was deleted in its output. An AI in a conversation then does it without asking, and 「最近删除」 in Settings lists it with a button that calls your `undo` as the person. Keep the thing for 30 days, refuse the undo once something newer stands in its place, and take it out of every list, read, search and sync meanwhile. To plugins, outside MCP clients and work with nobody there it is a deletion like one for good.
 
-```ts
-{ key: "edit", fields: ["title", "body", "markdown", "starred"], targets: ["document"], when: content },
-{ key: "move", fields: ["folder_id"], targets: ["document", "folder"], when: ["folder_id"] },
-{ key: "associate", fields: ["goal_id"], targets: ["document", "goal"], when: ["goal_id"] },
-```
-
-| Actual input | Extracted operations | When only "edit document A" is granted |
-| --- | --- | --- |
-| `{ id: "A", body }` | Edit A | Covered |
-| `{ id: "A", body, folder_id: "归档" }` | Edit A; move A to `归档` | The move permission is missing: the whole call cannot run automatically, and the card points out the extra move |
-| `{ id: "B", body }` (same name as A) | Edit B | Not covered; titles take no part in matching |
-| Two existing grants, "move A to X" and "move B to Y" | Move A to Y | Not covered; the two grants cannot be split and recombined |
-
-The grant's granularity must match the execution check's: Pages' `edit` covers the title, body and star together, so the UI must not say "only edit the body"; to offer that choice, first split it into its own operation in the declaration and the execution check. Do not silently drop arguments and run on the person's behalf. For how the platform hands these operations to the Unified Permission Service, see the [Prologue AI handbook §6](PROLOGUE-AI.md#6-tools-permissions-review-budgets-usage).
+Several calls of the same action that a round makes at once are asked about on one card, each with a tick of its own; you need do nothing for it.
 
 ## Reading paged plugin results
 
@@ -1905,8 +1897,6 @@ The platform binds sync collections from the plugin’s Manifest. Home content h
 
 The rules and refusal tests for `services.connections` are in `docs/system/SECURITY-INVARIANTS.md` S-57; installed code packages go through the same checks (S-60). The rules and refusal tests for `services.directory` are in S-83.
 
-How to write work delegation declarations, and the first boundaries for Pages, are in the [work delegation contract](../../specs/agent-approval/delegation-contract-design.md). Runnable cases are in `tests/action-delegation.test.ts`.
-
 ### Implementation references
 
 - [Studio](../../horizontal/plugin-studio/README.md)
@@ -1937,4 +1927,3 @@ How to write work delegation declarations, and the first boundaries for Pages, a
 - [Pages comments](../../plugins/native/pages/src/comment-side-client.ts)
 - [Coding work events](../../plugins/native/coding/src/work-events.ts)
 - [Coding background activity](../../plugins/native/coding/src/store.ts)
-- [Pages update delegation](../../plugins/native/pages/src/action-schema.ts)

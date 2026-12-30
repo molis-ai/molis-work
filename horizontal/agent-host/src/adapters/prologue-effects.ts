@@ -105,7 +105,7 @@ type RuntimeHost = Omit<NodeHost, "storage"> & { readonly storage: JudgedStorage
 /** Runtime brand guard (S-18): refuses any host whose storage was not created directly by `prologueEffects`. */
 export function assertJudgedRuntimeHost(host: RuntimeHost | undefined): void {
   if (!host || !JUDGED_STORAGES.has(host.storage)) {
-    throw agentErrors.delegation_invalid("Runtime requires the storage created by prologueEffects", { key: "common.error.invalid" });
+    throw agentErrors.work_invalid("Runtime requires the storage created by prologueEffects", { key: "common.error.invalid" });
   }
 }
 
@@ -458,7 +458,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     return calls.run({ control: original, active: true, accepted: false, memory: true }, work);
   };
   const start = <T>(execution: AgentStartExecution | undefined, work: () => Promise<T>): Promise<T> => {
-    if (!execution?.beforeStart && !execution?.assertBeforeStart && !execution?.delegation) {
+    if (!execution?.beforeStart && !execution?.assertBeforeStart && !execution?.work) {
       const inherited = calls.getStore();
       return inherited?.active && inherited.memory ? call(inherited.control, work) : work();
     }

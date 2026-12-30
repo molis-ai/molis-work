@@ -14,6 +14,7 @@ import type { AgentRunRef, AgentSubagentView } from "@molis-ai/molis-work-contra
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { stopAndGoOn } from "./fixtures/work-lifetimes.js";
 
 installHostUiText();
 
@@ -54,12 +55,12 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   let service = open();
   const subtasks = () => service.sdkSubtasks;
   // The fixture supplies the SDK's original dispatch receipt. The version comes from the
-  // real permissions service and remains fixed even when the work is reauthorized.
-  const subject = { kind: "work" as const, work: { owner_id: ASSISTANT_PLUGIN_ID, id: parent.work_id },
+  // work's real lifetime and stays that one's after the person stopped the work and went on with it.
+  const subject = { work: { owner_id: ASSISTANT_PLUGIN_ID, id: parent.work_id },
     actor_id: owner.actor_id, project_id: owner.project_id, executor: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
       installation_generation: ASSISTANT_INSTALL_ID, role_id: "assistant" } };
   const control = { assertCurrent() {}, beforeEffect() {} };
-  await adapter.delegations.ensureWork(subject, control);
+  await adapter.workLifetimes.ensure(subject, control);
   const proof = await service.delegations.dispatches.helperSlot(service.delegations.dispatches.scene.conversation(parent.work_id)!, child.child_run!.session_id, () => {});
   const admissions = new Map<string, string>();
   t.mock.method(adapter.subagents as Required<Pick<typeof adapter.subagents, "admission">>, "admission",
@@ -75,12 +76,11 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   await subtasks().noticeResults();
   assert.equal(toldNow(store.notices).length, 0, "a new service preserves durable read state for both attempts");
   assert.equal(reads, 1, "reopened store recognizes the original dedupe keys without replay");
-  const previous = await adapter.delegations.read(subject);
-  await adapter.delegations.grant(subject, { mode: "confirm", scopes: [], expires_at: null, expected_version: previous!.storage_version }, control);
-  child.child_run = { session_id: "child-session", run_id: "old-grant" };
+  await stopAndGoOn(adapter.workLifetimes, subject);
+  child.child_run = { session_id: "child-session", run_id: "before-the-stop" };
   await subtasks().noticeResults();
   assert.equal(reads, 2);
-  assert.equal(toldNow(store.notices).length, 0, "a late result cannot use a replacement grant");
+  assert.equal(toldNow(store.notices).length, 0, "a result of before the stop is none of the lifetime after it");
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   gate = released.promise; reading = entered.resolve;
   child.child_run = { session_id: "child-session", run_id: "child-run-3" };

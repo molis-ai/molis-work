@@ -34,3 +34,5 @@ export interface JellyNote { id: string; title: string; body: string; day: strin
 export type JellyRestoreRows = { categories?: JellyCategory[]; items?: JellyItem[]; series?: JellySeries[]; notes?: JellyNote[] };
 /** Pass the receipt returned by the removing action back to restore, including checks for rows it modified in place. */
 export type JellyRestoreReceipt = JellyRestoreRows & { modified?: { kind: "item" | "series"; id: string; digest: string }[] };
+/** What a change that made or edited rows replaced. `after` names every row it wrote as it left it (null: gone); one with no row here was made by it. */
+export type JellyUndoReceipt = JellyRestoreRows & { after: { kind: "category" | "item" | "series" | "note"; id: string; digest: string | null }[] };

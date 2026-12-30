@@ -430,7 +430,37 @@ export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = objectSchema({
 
 const roleRef = { oneOf: [personalRef, projectRef, pluginRef] } as const;
 const sectionName = { enum: ["work_style", "capabilities"] } as const;
-const memberResult = objectSchema({ role: memberRoleSchema });
+/** What a member keeps of one section: it follows the original, or the person changed it, with what the original said then. */
+export type CharacterMemberSections = {
+  work_style: { mode: "follow" } | { mode: "override"; acknowledged: string };
+  capabilities: { mode: "follow" } | { mode: "override"; acknowledged: CharacterSectionCapabilities; value: CharacterSectionCapabilities };
+};
+type CharacterSectionCapabilities = Pick<CharacterRoleContent, "host_tools" | "action_tools" | "skills">;
+/** An original as one write found it. `instructions` is the member's own way of working, where it changed that section. */
+export type CharacterOriginalBefore = Pick<CharacterRecord, "title" | "instructions" | "host_tools" | "action_tools" | "skills" | "state">;
+export type CharacterMemberBefore = { state: "active" | "disabled" | "removed"; sections: CharacterMemberSections; instructions?: string };
+/**
+ * What one write of the person's roles changed, for `characters.restore`: each part it touched as it stood before (null: it was not there), and
+ * `updated_at` or `after`, how it was left. A part that stands otherwise by now is not put back.
+ */
+export type CharacterChange = {
+  original?: { character_id: string; updated_at: string; before: CharacterOriginalBefore | null };
+  member?: { member_id: string; updated_at: string; before: CharacterMemberBefore | null };
+  default?: { layer: "personal" | "project"; before: CharacterDefaults["personal"] | CharacterDefaults["project"]; after: CharacterDefaults["personal"] | CharacterDefaults["project"] };
+};
+const capabilities = objectSchema({ host_tools: hostTools, action_tools: actionTools, skills: roleSkills }, ["host_tools"]), follow = objectSchema({ mode: { const: "follow" } });
+const storedDefault = { oneOf: [personalRef, projectRef, pluginRef, assistant, nullValue] };
+export const CHARACTER_CHANGE_SCHEMA = objectSchema({
+  original: objectSchema({ character_id: nonEmptyString, updated_at: nonEmptyString, before: { oneOf: [nullValue, objectSchema({ title: roleTitle, instructions: { type: "string" }, host_tools: hostTools, action_tools: actionTools,
+    skills: roleSkills, state: { enum: ["active", "disabled"] } }, ["title", "instructions", "host_tools", "state"])] } }),
+  member: objectSchema({ member_id: nonEmptyString, updated_at: nonEmptyString, before: { oneOf: [nullValue, objectSchema({ state: { enum: ["active", "disabled", "removed"] }, instructions: { type: "string" }, sections: objectSchema({
+    work_style: { oneOf: [follow, objectSchema({ mode: { const: "override" }, acknowledged: { type: "string" } })] },
+    capabilities: { oneOf: [follow, objectSchema({ mode: { const: "override" }, acknowledged: capabilities, value: capabilities })] } }) }, ["state", "sections"])] } }),
+  default: objectSchema({ layer: { enum: ["personal", "project"] }, before: storedDefault, after: storedDefault }),
+}, []) as ActionSchema;
+/** Every write that says so in `undo` is put back by this one command. */
+export const CHARACTER_UNDO = { capability_id: "characters.restore", input: { change: "undo" } } as const;
+const memberResult = objectSchema({ role: memberRoleSchema, undo: CHARACTER_CHANGE_SCHEMA }, ["role"]);
 
 export type CharacterRoleListInput = Record<string, never>;
 export type CharacterContentReadInput = { role: CharacterChoiceRef };
@@ -470,7 +500,7 @@ export const CHARACTER_ROLE_SCHEMAS = {
     input: inputSchemaFor<CharacterMemberStateInput>()(objectSchema({
       member_id: nonEmptyString, state: { enum: ["active", "disabled", "removed"] }, restore: { type: "boolean" },
     }, ["member_id", "state"])),
-    output: objectSchema({ role: { anyOf: [memberRoleSchema, nullValue] } }) as ActionSchema,
+    output: objectSchema({ role: { anyOf: [memberRoleSchema, nullValue] }, undo: CHARACTER_CHANGE_SCHEMA }, ["role"]) as ActionSchema,
   },
   pluginRoleState: {
     input: inputSchemaFor<CharacterPluginRoleStateInput>()(objectSchema({ plugin_id: nonEmptyString, role_id: nonEmptyString, state: { enum: ["active", "disabled"] } })),
@@ -478,7 +508,7 @@ export const CHARACTER_ROLE_SCHEMAS = {
   },
   defaults: {
     input: CHARACTER_DEFAULT_SELECTION_SCHEMA,
-    output: objectSchema({ defaults: defaultsSchema, effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA }) as ActionSchema,
+    output: objectSchema({ defaults: defaultsSchema, effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA, undo: CHARACTER_CHANGE_SCHEMA }, ["defaults", "effective"]) as ActionSchema,
   },
   resolve: {
     input: inputSchemaFor<CharacterRoleResolveInput>()(objectSchema({ selection: CHARACTER_TASK_SELECTION_SCHEMA }, [])),
@@ -486,7 +516,8 @@ export const CHARACTER_ROLE_SCHEMAS = {
   },
 } as const;
 
-export type CharacterMemberResult = { role: ProjectRole };
+/** `undo`: what `characters.restore` takes; absent when nothing changed. */
+export type CharacterMemberResult = { role: ProjectRole; undo?: CharacterChange };
 
 // ── characters.ts ──
 
@@ -578,10 +609,10 @@ const CONTENT_READERS = ["user", "agent", "workflow", "mcp"] as const;
  */
 function roleAction<I, O>(capabilityId: string, operation: "query" | "command", title: string, description: string,
   audiences: readonly ("user" | "agent" | "workflow" | "mcp" | "plugin")[], schemas: { input: ActionSchema; output: ActionSchema },
-  commandEffect: "local_write" | "destructive" = "local_write"): ActionDefinition<I, O> {
+  undo?: typeof CHARACTER_UNDO): ActionDefinition<I, O> {
   return { capability_id: capabilityId, operation, action: { title, description, kind: operation === "query" ? "query" : "operation",
-    effect: operation === "query" ? "read" : commandEffect, scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
-    input_schema: schemas.input, output_schema: schemas.output } };
+    effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
+    input_schema: schemas.input, output_schema: schemas.output, ...(undo ? { undo } : {}) } };
 }
 
 /**
@@ -601,8 +632,9 @@ export const characterRoleActions: {
   memberAdd: ActionDefinition<CharacterMemberAddInput, CharacterMemberResult>;
   memberSave: ActionDefinition<CharacterMemberSaveInput, CharacterMemberResult>;
   memberSection: ActionDefinition<CharacterMemberSectionInput, CharacterMemberResult>;
-  memberState: ActionDefinition<CharacterMemberStateInput, { role: CharacterMemberResult["role"] | null }>;
-  defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
+  memberState: ActionDefinition<CharacterMemberStateInput, { role: CharacterMemberResult["role"] | null; undo?: CharacterChange }>;
+  defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection; undo?: CharacterChange }>;
+  restore: ActionDefinition<{ change: CharacterChange }, { restored: true }>;
 } = {
   pluginRoleState: roleAction("characters.plugin_roles.state", "command", "Turn a plugin's role on or off here",
     "Turn a role that a plugin brings on or off in this project only. Existing work retains the content captured at start.", ["user"], CHARACTER_ROLE_SCHEMAS.pluginRoleState),
@@ -622,15 +654,17 @@ export const characterRoleActions: {
   resolve: roleAction("characters.roles.resolve", "query", "Resolve the role for new work",
     "Resolve the role and stable selection for new work in order of explicit selection, project default, personal default and assistant itself. If an explicitly selected role is unavailable, refuse with the reason. Never silently substitute another role.", READERS, CHARACTER_ROLE_SCHEMAS.resolve),
   content: roleAction("characters.content.read", "query", "Read role content", "Read current content from the original role, its project membership or a role one of this project's plugins brings. A plugin's role that is turned off here is refused.", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
-  memberAdd: roleAction("characters.members.add", "command", "Add a role to this project", "Add a personal role to the current project with both sections following the original.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
+  memberAdd: roleAction("characters.members.add", "command", "Add a role to this project", "Add a personal role to the current project with both sections following the original.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd, CHARACTER_UNDO),
   memberSave: roleAction("characters.members.save", "command", "Save role changes",
-    "Save selected role sections. If updating the original too, make those project sections follow it again.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
+    "Save selected role sections. If updating the original too, make those project sections follow it again.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave, CHARACTER_UNDO),
   memberSection: roleAction("characters.members.section", "command", "Choose which role version to use",
-    "For the selected role section, resume following the original or keep this project's own version.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
+    "For the selected role section, resume following the original or keep this project's own version.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection, CHARACTER_UNDO),
   memberState: roleAction("characters.members.state", "command", "Manage a project role",
-    "Enable, disable or remove this role in this project only. Removal keeps the original. Existing work retains the content captured at start.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState, "destructive"),
+    "Enable, disable or remove this role in this project only. Removal keeps the original. Existing work retains the content captured at start.", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState, CHARACTER_UNDO),
   defaults: roleAction("characters.defaults.set", "command", "Set a default role",
-    "Set the personal or project default role. A project can explicitly use the assistant itself. Leaving the project default unset inherits the personal default.", WRITERS, CHARACTER_ROLE_SCHEMAS.defaults),
+    "Set the personal or project default role. A project can explicitly use the assistant itself. Leaving the project default unset inherits the personal default.", WRITERS, CHARACTER_ROLE_SCHEMAS.defaults, CHARACTER_UNDO),
+  restore: roleAction("characters.restore", "command", "Take back a role change", "Put back what one change of the person's roles replaced, with the undo it returned. Refused once the role was changed again.", WRITERS,
+    { input: objectSchema({ change: CHARACTER_CHANGE_SCHEMA }), output: objectSchema({ restored: { const: true } }) }),
 };
 
 /** The current personal original. */

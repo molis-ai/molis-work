@@ -50,8 +50,7 @@ export { fetchModelList, modelListRequest, readModelListPage, type ModelListTran
 export { waitForSubagentChange } from "./run-wait.js";
 export { actionDigest } from "./review-decisions.js";
 export { ReviewDecisionStore, reviewDecisionKey, type ReviewDecisionControl, type ReviewDecisionStorage } from "./review-decisions.js";
-export type { WorkDelegationStorage } from "./delegations.js";
-export { actionDelegationMatches, delegationScopesNarrow } from "./delegations.js";
+export type { WorkLifetimeStorage } from "./work-lifetimes.js";
 export { PrologueAgentAdapter, type PrologueControlPort, type PrologueRunPort, type PrologueRunTiming, type PrologueRuntimePort } from "./adapters/prologue.js";
 export { createCommandDispatchGuard } from "./adapters/prologue-approvals.js";
 export { observeRun, type RunObservationStart } from "./adapters/prologue-effects.js";

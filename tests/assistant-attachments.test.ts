@@ -308,7 +308,7 @@ test("a picture the person brings is kept by the platform's attachments and show
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const attachments = assistantAttachments(home);
   const ports = { personalSpace, host: async () => host, attachments, timeZone: "Asia/Shanghai",
-    authority: async (work: Parameters<typeof assistantRoundActions>[1]) => ({ ...assistantRoundActions(local, work, () => new Set()), attachmentImage: assistantAttachmentImage(attachments) }) };
+    authority: async (work: Parameters<typeof assistantRoundActions>[1]) => ({ ...assistantRoundActions(local, work), attachmentImage: assistantAttachmentImage(attachments) }) };
   const service = new AssistantService(store, ports, "web-user");
   try {
     const image = png(), bytes = image.toString("base64");
@@ -664,7 +664,7 @@ test("text the person attached earlier can be found and read in a later round; a
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:")), attachments = assistantAttachments(home);
   const service = new AssistantService(store, { personalSpace, host: async () => host, attachments, timeZone: "Asia/Shanghai",
-    authority: async (work: Parameters<typeof assistantRoundActions>[1]) => assistantRoundActions(local, work, () => new Set()) }, "web-user");
+    authority: async (work: Parameters<typeof assistantRoundActions>[1]) => assistantRoundActions(local, work) }, "web-user");
   /** Sends one round and returns the requests it made, each as the model got it. */
   const round = async (request_id: string, input: Partial<Parameters<typeof service.send>[0]>) => {
     const from = requests.length;

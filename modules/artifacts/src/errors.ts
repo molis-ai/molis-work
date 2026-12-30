@@ -37,6 +37,8 @@ export const artifactsErrors = defineErrorCodes("artifacts", {
   continue_unavailable: "invalid",
   /** A `project://` reference needs the project's workspace, and the project has none the Host can confirm. */
   workspace_unconfirmed: "conflict",
+  /** An import to be taken back was replaced by a newer version or is used by now. */
+  import_changed: "conflict",
 });
 
 /** What the plugin-facing artifact client refuses with; every one `artifacts.<reason>`, and the Host's edge turns the kind into the status. */

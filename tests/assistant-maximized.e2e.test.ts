@@ -329,7 +329,7 @@ async function archiveWork(page: SendBrowser, id: string) {
   await page.waitFor(`!one('${row(id)}') && shown('[data-archive-undo]')`);
 }
 
-test("restoring a conversation preserves both kinds of pending material and requires a fresh explicit permission", { timeout: 90_000 }, async t => {
+test("restoring a conversation preserves both kinds of pending material, and it goes on by what the person sends next", { timeout: 90_000 }, async t => {
   const setup = await conversations(t);
   if (!setup) return;
   const { page, first, second } = setup;
@@ -354,14 +354,9 @@ test("restoring a conversation preserves both kinds of pending material and requ
   await click("[data-archive-undo]");
   await waitFor("editor.value==='请核对两份资料' && shown('[data-round]')");
   assert.ok(await evaluate(both));
-  const reopen = ".mw-composer-requirement button", dialog = "[data-assistant-permission-dialog]";
-  await click(reopen);
-  await waitFor(`one('${dialog}').open`);
-  await pressKey(page, "Escape", "Escape", 27);
-  await waitFor(`!one('${dialog}').open && shown('${reopen}')`);
   assert.equal((await readWork(page, first)).rounds.length, 1);
   await click(row(second) + " a");
-  await waitFor("editor.value==='' && !shown('.mw-composer-requirement')");
+  await waitFor("editor.value===''");
   assert.equal(await evaluate("shown('[data-assistant-composer] .mw-upload') || shown('[data-assistant-context-strip]')"), false);
   await click(row(first) + " a");
   await waitFor(both);
@@ -371,16 +366,10 @@ test("restoring a conversation preserves both kinds of pending material and requ
   await click("[data-archives]");
   await waitFor("shown('.conversation-list>button')");
   await click(".conversation-list>button");
-  await waitFor(`shown('${reopen}') && editor.value==='请核对两份资料'`);
+  await waitFor("editor.value==='请核对两份资料'");
   assert.ok(await evaluate(both));
   assert.equal(page.model!.requests.length, 2);
-  await click(reopen);
-  await waitFor(`one('${dialog}').open && !one('${dialog} [data-permission-save]').disabled`);
-  assert.equal(await evaluate(`one('${dialog} [name=mode]:checked').value`), "confirm");
-  await click(dialog + " [data-permission-save]");
-  await waitFor("!shown('.mw-composer-requirement')");
-  if (await evaluate(`one('${dialog}').open`)) await click(dialog + " [data-dialog-close]");
-  assert.equal(page.model!.requests.length, 2);
+  // Brought back from the archive, it goes on by what the person sends: nothing is asked of them first.
   await click("[data-assistant-composer] [data-composer-send]");
   await waitWork(page, first, v => v.rounds.length === 2 && v.work.state === "completed");
   const round = (await readWork(page, first)).rounds[1]!;

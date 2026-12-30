@@ -1,13 +1,14 @@
 import { hasExactOwnKeys } from "@molis-ai/molis-work-contracts/platform/json";
 import { Buffer } from "node:buffer";
+import { randomBytes } from "node:crypto";
 import { ActionError, type ActionExecutionContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PartitionPluginDatabaseDeclaration, PluginDatabase, PluginDatabaseReader, PluginSqlRow, PluginSqlValue, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PartitionPluginDatabaseDeclaration, PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow, PluginSqlValue, PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginContextValue } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { createCreationTokenStore, createSyncJsonContent, definePluginSyncErrors, finishMappedPage, isIsoTimestamp, isRecord, objectSchema as object, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { createCreationTokenStore, createSyncJsonContent, definePluginSyncErrors, finishMappedPage, isIsoTimestamp, isRecord, objectSchema as object, parseJsonTupleCursor, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 export const ISSUES_PLUGIN_ID = "1af96624-4c5a-46a1-a53e-e5e5c6fdb973";
@@ -23,7 +24,9 @@ export const ISSUES_DATABASE: PartitionPluginDatabaseDeclaration = {
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL CHECK(version >= 1)
   ); CREATE INDEX issues_by_submitter_created ON issues(submitter_id,created_at DESC,id DESC); CREATE TABLE issue_editor_versions(id TEXT PRIMARY KEY,version INTEGER NOT NULL);
   -- One-time creation tokens for issues.discard (C-08, Decision 88 / Ruling 28 D1): binds discard to the exact creation call, owner, and version.
-  CREATE TABLE issue_creations (token TEXT PRIMARY KEY, issue_id TEXT NOT NULL, submitter_id TEXT NOT NULL, created_version INTEGER NOT NULL, created_at TEXT NOT NULL);`,
+  CREATE TABLE issue_creations (token TEXT PRIMARY KEY, issue_id TEXT NOT NULL, submitter_id TEXT NOT NULL, created_version INTEGER NOT NULL, created_at TEXT NOT NULL);
+  -- What an update or a delete replaced, for issues.restore: the fields as they were (the whole row after a delete), and a digest of what the update left.
+  CREATE TABLE issue_earlier (token TEXT PRIMARY KEY, issue_id TEXT NOT NULL, submitter_id TEXT NOT NULL, was_json TEXT NOT NULL, left_digest TEXT, created_at TEXT NOT NULL);`,
 };
 
 const MIB = 1024 * 1024;
@@ -107,6 +110,8 @@ export const deleteInput = object({ id });
 export type IssueDelete = InferActionInput<typeof deleteInput>;
 export const discardInput = object({ id, creation_token: creationToken });
 export type IssueDiscard = InferActionInput<typeof discardInput>;
+export const restoreInput = object({ id, restore_token: creationToken });
+export type IssueRestore = InferActionInput<typeof restoreInput>;
 
 export type IssuePage = PluginContextValue<"page">;
 export interface IssueContext {
@@ -123,6 +128,8 @@ export interface IssueSummary {
 export interface Issue extends IssueSummary { images: IssueImage[] }
 /** Returned by creation paths (`issues.create`, `issues.capture`, `issues.name_draft`); `creation_token` is present only on fresh creation, never on replay/read/list. */
 export interface CreatedIssue extends Issue { creation_token?: string }
+/** `restore_token` takes this very change back (`issues.restore`); reads and lists never return it. */
+export interface UpdatedIssue extends Issue { restore_token: string }
 export type IssueListResult = Page<IssueSummary>;
 
 function decodeRow(row: PluginSqlRow): IssueSummary {
@@ -149,6 +156,11 @@ const ISSUE_CREATION_TOKENS = createCreationTokenStore({
     edited: () => new ActionError("actions.conflict", "Issue changed since creation", { text_key: "issues.error.undo-edited" }),
   },
 });
+
+/** What an update or a delete replaced can be put back this long. */
+const EARLIER_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+const EDITED_COLUMNS = ["title", "type", "description", "images_json"] as const;
+const fieldsOf = (row: PluginSqlRow, columns: readonly string[]) => Object.fromEntries(columns.map(column => [column, row[column] ?? null]));
 
 /** Business SQL stays with Issue; this object cannot select a Home or open a database. */
 export class IssueStore {
@@ -197,14 +209,53 @@ export class IssueStore {
       return { ...this.read(issueId, db), creation_token };
     }, { before: caller.beforeEffect });
   }
-  async update(input: IssueUpdate, validate?: () => void): Promise<Issue> {
+  async update(input: IssueUpdate, validate?: () => void): Promise<UpdatedIssue> {
     checkId(input.id); checkFields(input);
     if (![input.title, input.type, input.description, input.images].some(value => value !== undefined)) throw new ActionError("actions.input_invalid", "Issue update has no changes", { text_key: "issues.error.update-empty" });
     return this.db.transaction(db => {
       validate?.();
-      const current = this.read(input.id, db);
-      db.run("UPDATE issues SET title=?,type=?,description=?,images_json=?,updated_at=?,version=version+1 WHERE id=? AND submitter_id=?",
-        [input.title ?? current.title, input.type ?? current.type, input.description ?? current.description, JSON.stringify(input.images ?? current.images), new Date().toISOString(), input.id, this.owner]);
+      const current = this.row(input.id, db);
+      const next = { title: input.title, type: input.type, description: input.description, images_json: input.images && JSON.stringify(input.images) };
+      const columns = EDITED_COLUMNS.filter(column => next[column] !== undefined);
+      this.write(db, input.id, columns, next as PluginSqlRow);
+      const restore_token = this.keepEarlier(db, input.id, fieldsOf(current, columns), sha256Json(fieldsOf(next as PluginSqlRow, columns)));
+      return { ...this.read(input.id, db), restore_token };
+    });
+  }
+  private row(issueId: string, db: PluginDatabaseReader): PluginSqlRow {
+    this.read(issueId, db);
+    return db.get(`SELECT ${SYNC_COLUMNS.join(",")} FROM issues WHERE id=? AND submitter_id=?`, [issueId, this.owner])!;
+  }
+  private write(db: PluginDatabaseTransaction, issueId: string, columns: readonly string[], values: PluginSqlRow): void {
+    db.run(`UPDATE issues SET ${columns.map(column => `${column}=?`).join(",")},updated_at=?,version=version+1 WHERE id=? AND submitter_id=?`,
+      [...columns.map(column => values[column] as PluginSqlValue), new Date().toISOString(), issueId, this.owner]);
+  }
+  private keepEarlier(db: PluginDatabaseTransaction, issueId: string, was: PluginSqlRow, left: string | null): string {
+    const now = Date.now(), token = randomBytes(32).toString("base64url");
+    db.run("DELETE FROM issue_earlier WHERE created_at < ?", [new Date(now - EARLIER_KEPT_MS).toISOString()]);
+    db.run("INSERT INTO issue_earlier (token,issue_id,submitter_id,was_json,left_digest,created_at) VALUES (?,?,?,?,?,?)",
+      [token, issueId, this.owner, JSON.stringify(was), left, new Date(now).toISOString()]);
+    return token;
+  }
+  /** Puts back what one update or delete replaced, once, and only while the fields it changed (or the absence it left) still stand. */
+  async restore(input: IssueRestore): Promise<Issue> {
+    checkId(input.id);
+    return this.db.transaction(db => {
+      const kept = db.get("SELECT was_json,left_digest FROM issue_earlier WHERE token=? AND issue_id=? AND submitter_id=?", [input.restore_token, input.id, this.owner]);
+      if (!kept) throw new ActionError("actions.missing", "Issue restore token is missing or does not match", { text_key: "issues.error.undo-token-invalid" });
+      const was = JSON.parse(String(kept.was_json)) as PluginSqlRow;
+      const changed = () => new ActionError("actions.conflict", "Issue changed since", { text_key: "issues.error.restore-changed" });
+      if (kept.left_digest === null) {
+        if (db.get("SELECT id FROM issues WHERE id=?", [input.id])) throw changed();
+        const high = db.get("SELECT version FROM issue_editor_versions WHERE id=?", [input.id]);
+        const back: PluginSqlRow = { ...was, version: Math.max(Number(was.version), Number(high?.version ?? 0)) + 1 };
+        db.run(`INSERT INTO issues (${SYNC_COLUMNS.join(",")}) VALUES (${sqlPlaceholders(SYNC_COLUMNS.length)})`, SYNC_COLUMNS.map(column => back[column] as PluginSqlValue));
+      } else {
+        const columns = Object.keys(was);
+        if (sha256Json(fieldsOf(this.row(input.id, db), columns)) !== kept.left_digest) throw changed();
+        this.write(db, input.id, columns, was);
+      }
+      db.run("DELETE FROM issue_earlier WHERE token=?", [input.restore_token]);
       return this.read(input.id, db);
     });
   }
@@ -222,13 +273,13 @@ export class IssueStore {
       return { id: input.id, discarded: true };
     });
   }
-  async delete(input: IssueDelete): Promise<{ id: string; deleted: true }> {
+  async delete(input: IssueDelete): Promise<{ id: string; deleted: true; restore_token: string; title: string }> {
     checkId(input.id);
     return this.db.transaction(db => {
-      this.read(input.id, db);
+      const kept = this.row(input.id, db), restore_token = this.keepEarlier(db, input.id, kept, null);
       ISSUE_CREATION_TOKENS.clear(db, input.id, this.owner);
       db.run("DELETE FROM issues WHERE id=? AND submitter_id=?", [input.id, this.owner]);
-      return { id: input.id, deleted: true };
+      return { id: input.id, deleted: true, restore_token, title: String(kept.title) };
     });
   }
 }

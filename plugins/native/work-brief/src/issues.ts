@@ -3,11 +3,11 @@ import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueDelivery, type PluginHostServ
 import { KNOWLEDGE_REF_PATTERN } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { actionErrorKind, collectPagesSync, nextRecurrenceTimes } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, canonicalJsonText, collectPagesSync, nextRecurrenceTimes } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_TEXT_OWNER, dateArg, listArg, say, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkedDraft, readBriefSources, withTurns, type BriefPorts } from "./briefs.js";
 import { issueActions, issueTellAction, issueWakeAction, type IssueDraft, type IssueHandedIn, type IssueLine, type IssuesView, type RhythmView, type RunLine } from "./issue-actions.js";
-import { BRIEF_KIND, PRIVATE_READS, WORK_BRIEF_PLUGIN_ID, emptyBriefBody, type BriefBody, type BriefRecord, type IssueFacts, type IssueGap, type IssueKind, type IssueProblem, type IssueRun, type PrivateRead, type Rhythm } from "./model.js";
+import { BRIEF_KIND, PRIVATE_READS, WORK_BRIEF_PLUGIN_ID, emptyBriefBody, type BriefBody, type BriefRecord, type IssueFacts, type IssueGap, type IssueKind, type IssueProblem, type IssueRun, type PrivateRead, type Rhythm, type RhythmUndo, type RhythmWas } from "./model.js";
 import { kindOf, timeBefore, timingProblem } from "./rhythm.js";
 import { workBriefErrors, type BriefStore } from "./store.js";
 
@@ -37,6 +37,8 @@ export interface IssuePorts extends BriefPorts {
 }
 
 const rhythmKey = (id: string) => `rhythm:${id}`, endKey = (id: string) => `ended:${id}`;
+const wasOf = (rhythm: Rhythm | null): RhythmWas | null => rhythm && { timing: rhythm.timing, length: rhythm.length, focus: rhythm.focus, enabled: rhythm.enabled };
+const sameRhythm = (a: RhythmWas | null, b: RhythmWas | null) => canonicalJsonText(a) === canonicalJsonText(b);
 const nameOf = (kind: IssueKind) => t.text(KIND_NAME[kind]);
 const noModel = (error: unknown) => error instanceof ActionError && (error.code === "agent.model_not_configured" || error.code === "actions.model_required");
 
@@ -102,27 +104,46 @@ export class IssueWriter {
 
   // ---- Rhythms ---------------------------------------------------------------------------------------------------------------
 
-  async save(input: Partial<Pick<Rhythm, "rhythm_id" | "length" | "focus" | "enabled">> & { repeat?: Rhythm["timing"] }, authority: IssueAuthority): Promise<RhythmView> {
+  async save(input: Partial<Pick<Rhythm, "rhythm_id" | "length" | "focus" | "enabled">> & { repeat?: Rhythm["timing"] }, authority: IssueAuthority): Promise<{ rhythm: RhythmView; undo?: RhythmUndo }> {
     if (input.repeat) {
       const problem = timingProblem(input.repeat, this.clock());
       if (problem) throw workBriefErrors.invalid("Rhythm timing cannot be used", { key: problem === "over" ? "work-brief.error.rhythm-over" : "work-brief.error.rhythm-invalid" });
     }
-    const { rhythm, dropped } = await this.ports.write(store => {
+    const { rhythm, dropped, before } = await this.ports.write(store => {
       const at = this.stamp(), before = input.rhythm_id ? store.issues.rhythm(input.rhythm_id) : null;
       if (!before && !(input.repeat && input.length)) throw input.rhythm_id ? workBriefErrors.not_found("Rhythm not found", { key: "work-brief.error.rhythm-missing" }) : workBriefErrors.invalid("A new rhythm needs repeat and length", { key: "work-brief.error.rhythm-incomplete" });
       const next: Rhythm = { rhythm_id: before?.rhythm_id ?? input.rhythm_id ?? this.ports.newId("rhythm"), timing: input.repeat ?? before!.timing, length: input.length ?? before!.length,
         focus: (input.focus ?? before?.focus ?? "").trim(), enabled: input.enabled ?? before?.enabled ?? true, created_at: before?.created_at ?? at, updated_at: at };
       store.issues.keepRhythm(next);
       // Turned off, not one that is off already: writing one now leaves its rhythm as it is.
-      return { rhythm: next, dropped: before?.enabled && !next.enabled ? store.issues.dropWriting(next.rhythm_id) : [] };
+      return { rhythm: next, before: wasOf(before), dropped: before?.enabled && !next.enabled ? store.issues.dropWriting(next.rhythm_id) : [] };
     }, { before: () => authority.beforeEffect() });
     this.#keepTimes([rhythm.rhythm_id]);
     await this.#ended(dropped, authority);
-    return this.view(rhythm);
+    const after = wasOf(rhythm);
+    return { rhythm: this.view(rhythm), ...(sameRhythm(before, after) ? {} : { undo: { rhythm_id: rhythm.rhythm_id, before, after } }) };
   }
-  async remove(id: string, authority: IssueAuthority): Promise<void> {
-    const dropped = await this.ports.write(store => { if (!store.issues.rhythm(id)) throw workBriefErrors.not_found("Rhythm not found", { key: "work-brief.error.rhythm-missing" }); store.issues.dropRhythm(id); return store.issues.dropWriting(id); }, { before: () => authority.beforeEffect() });
+  async remove(id: string, authority: IssueAuthority): Promise<RhythmUndo> {
+    const { before, dropped } = await this.ports.write(store => {
+      const before = wasOf(store.issues.rhythm(id));
+      if (!before) throw workBriefErrors.not_found("Rhythm not found", { key: "work-brief.error.rhythm-missing" });
+      store.issues.dropRhythm(id);
+      return { before, dropped: store.issues.dropWriting(id) };
+    }, { before: () => authority.beforeEffect() });
     this.#keepTimes([id]);
+    await this.#ended(dropped, authority);
+    return { rhythm_id: id, before, after: null };
+  }
+  /** One change taken back, while the rhythm is as it left it. */
+  async restore({ rhythm_id, before, after }: RhythmUndo, authority: IssueAuthority): Promise<void> {
+    if (before && timingProblem(before.timing, this.clock()) === "invalid") throw workBriefErrors.invalid("Rhythm timing cannot be used", { key: "work-brief.error.rhythm-invalid" });
+    const dropped = await this.ports.write(store => {
+      const now = store.issues.rhythm(rhythm_id), at = this.stamp();
+      if (!sameRhythm(wasOf(now), after)) throw workBriefErrors.conflict("Rhythm changed since", { key: "work-brief.error.changed-since" });
+      if (before) store.issues.keepRhythm({ ...before, rhythm_id, created_at: now?.created_at ?? at, updated_at: at }); else store.issues.dropRhythm(rhythm_id);
+      return now?.enabled && !before?.enabled ? store.issues.dropWriting(rhythm_id) : [];
+    }, { before: () => authority.beforeEffect() });
+    this.#keepTimes([rhythm_id]);
     await this.#ended(dropped, authority);
   }
 
@@ -368,9 +389,10 @@ export function createIssueHandlers(writer: IssueWriter, ports: IssuePorts): Act
         // Only their own page names the other projects.
         ...(ports.personal && caller.audience === "user" ? { joined: await writer.joined(authorityOf(caller)) } : {}) };
     }),
-    bindActionHandler(issueActions.save, async (input, caller) => ({ rhythm: await writer.save(input, authorityOf(caller)) })),
-    bindActionHandler(issueActions.setEnabled, async ({ rhythm_id, enabled }, caller) => { mustRhythm(rhythm_id); return { rhythm: await writer.save({ rhythm_id, enabled }, authorityOf(caller)) }; }),
-    bindActionHandler(issueActions.remove, async ({ rhythm_id }, caller) => { await writer.remove(rhythm_id, authorityOf(caller)); return { deleted: true as const }; }),
+    bindActionHandler(issueActions.save, (input, caller) => writer.save(input, authorityOf(caller))),
+    bindActionHandler(issueActions.setEnabled, async ({ rhythm_id, enabled }, caller) => { mustRhythm(rhythm_id); return writer.save({ rhythm_id, enabled }, authorityOf(caller)); }),
+    bindActionHandler(issueActions.remove, async ({ rhythm_id }, caller) => ({ deleted: true as const, undo: await writer.remove(rhythm_id, authorityOf(caller)) })),
+    bindActionHandler(issueActions.restore, async ({ undo }, caller) => { await writer.restore(undo, authorityOf(caller)); return { restored: true as const }; }),
     bindActionHandler(issueActions.running, () => ports.read(store => ({ items: store.issues.rhythms().filter(rhythm => rhythm.enabled).map((rhythm): SelfRunning => {
       const kind = kindOf(rhythm.timing), title = t.text("work-brief.rhythm.running", { name: nameOf(kind) }), last = store.lastIssue(rhythm.rhythm_id)?.brief.created_at, failed = store.issues.failed().find(run => run.rhythm_id === rhythm.rhythm_id), [now] = store.issues.writing(rhythm.rhythm_id);
       return { id: rhythm.rhythm_id, title, when: { rule: rhythm.timing }, next_at: writer.next(rhythm), state: "on",

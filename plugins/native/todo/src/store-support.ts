@@ -55,6 +55,10 @@ export const TODO_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
   );
   CREATE INDEX todo_changes_item ON todo_changes (item_id);
   CREATE INDEX todo_changes_batch ON todo_changes (batch_id) WHERE batch_id IS NOT NULL;
+  -- A deleted to-do with its history, kept a while so the person can put it back.
+  CREATE TABLE todo_removals (
+    removal_id TEXT PRIMARY KEY, item_id TEXT NOT NULL, item_json TEXT NOT NULL, changes_json TEXT NOT NULL, requests_json TEXT NOT NULL, at TEXT NOT NULL
+  );
   CREATE TABLE todo_requests (
     request_id TEXT PRIMARY KEY,
     item_id TEXT NOT NULL,

@@ -21,7 +21,7 @@ import { exactRevision } from "./assistant-inputs.js";
 import { settledWords, titleIn } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
-import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 import { answeredNotes, keepMade } from "./assistant-work-line.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { isAccountQuestionId } from "@molis-ai/molis-work-service-connectors";

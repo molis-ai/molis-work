@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { actionReferenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -12,7 +13,7 @@ import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts, type MainlineFirstRequest, type MainlineItemDetachRequest,
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
-  type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
+  type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineChange, type MainlineHold, type MainlineItemPlace, type MainlineResult, type MainlineRevertRequest, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import { untilCancelled } from "./sources.js";
 import { INTENTS_SCHEMA } from "./intents.js";
 import { putSuggestionsBack, type Suggestion, type SuggestionRow, SUGGESTIONS_SCHEMA, takeSuggestionsOf } from "./suggestions.js";
@@ -72,6 +73,7 @@ interface Arrangement {
 }
 interface RemovedItem { row: ItemRow & { pending_conversions: string | null; revision: number }; group_id: string; index: number; pinned: boolean; completed: boolean; held: Array<ActionSubject & { added_at: string }>; links: LinkRow[]; suggestions: SuggestionRow[]; at: string }
 const REMOVED_KEPT_MS = 30 * 24 * 3_600_000;
+type ChangeOf<K extends MainlineChange["of"]> = Extract<MainlineChange, { of: K }>;
 interface StoreScope { db: DatabaseSync; actorId: string; projectId: string; now: () => string; changed?: (projectId: string) => void }
 interface ConversionRequest extends WorkItemCreateInput { kind: string; provider_id: string }
 interface ItemRow extends Record<string, SQLOutputValue> { item_id: string; name: string | null; source_kind: string | null; source_id: string | null; created_at: string }
@@ -91,6 +93,19 @@ function nonblankName(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) throw new ActionError("actions.input_invalid", "Empty item or group name", { text_key: "workbench.mainline.error.name-required" });
   return trimmed;
+}
+/** Where an unfinished item stands, or undefined. */
+function placeOf(arrangement: Arrangement, itemId: string): MainlineItemPlace | undefined {
+  for (const { group_id, items } of arrangement.groups) {
+    const index = items.findIndex(entry => entry.item_id === itemId);
+    if (index >= 0) return { group_id, index, pinned: items[index]!.pinned };
+  }
+  return undefined;
+}
+/** `index` is a place in the group as it is shown; pinned ones stay ahead of the rest. */
+function putAt(group: MainlineGroup, itemId: string, { index, pinned }: Pick<MainlineItemPlace, "index" | "pinned">): void {
+  const pins = group.items.filter(entry => entry.pinned).length;
+  group.items.splice(pinned ? Math.min(index, pins) : Math.min(Math.max(index, pins), group.items.length), 0, { item_id: itemId, pinned });
 }
 function placeInGroup(arrangement: Arrangement, itemId: string, groupId?: string): void {
   const group = groupId === undefined ? arrangement.groups[0] : arrangement.groups.find(candidate => candidate.group_id === groupId);
@@ -175,10 +190,10 @@ export class MainlineStore {
       .all(this.actorId, this.projectId, subject.kind, subject.id) as Array<{ item_id: string }>).map(row => row.item_id);
   }
   /** `requestKey` names the request that asks: sent again, it gives the item it made the first time. */
-  createLight(name: string, groupId?: string, requestKey?: string): WorkItem {
+  createLight(name: string, groupId?: string, requestKey?: string): { item: WorkItem; created: boolean } {
     const item_id = requestKey === undefined ? randomUUID() : uuidFromDigest(sha256Json([this.actorId, this.projectId, requestKey]));
     const item: WorkItem = { item_id, name: nonblankName(name), created_at: this.now() };
-    return writeArrangement(this.scope, arrangement => { const made = this.item(item_id); if (made) return made; placeInGroup(arrangement, item.item_id, groupId); insertItemRow(this.scope, item); return item; });
+    return writeArrangement(this.scope, arrangement => { const made = this.item(item_id); if (made) return { item: made, created: false }; placeInGroup(arrangement, item.item_id, groupId); insertItemRow(this.scope, item); return { item, created: true }; });
   }
   /** Each kind can have one unanswered request. Never send its key with a new name or to a different installation. */
   beginConversion(itemId: string, target: Omit<ConversionRequest, "name">): { request: ConversionRequest; previous?: string | null; release(): void } {
@@ -237,65 +252,74 @@ export class MainlineStore {
     return before?.kind === kind ? before : undefined;
   }
   /** Only the binding goes: the item keeps the name it was shown under and holds the object it came from. */
-  detach(itemId: string, source: ActionSubject, name: string): WorkItem {
+  detach(itemId: string, source: ActionSubject, name: string): { item: WorkItem; undo: MainlineChange } {
     return writeArrangement(this.scope, arrangement => {
       const result = this.db.prepare("UPDATE mainline_items SET name = ?, source_kind = NULL, source_id = NULL, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND source_kind = ? AND source_id = ?")
         .run(nonblankName(name), this.actorId, this.projectId, itemId, source.kind, source.id);
       if (!result.changes) throw this.item(itemId) ? mainlineErrors.conflict("Item changed meanwhile", { key: "common.error.conflict" }, { current: this.read() }) : missing();
-      insertHoldRow(this, this.scope, itemId, source);
+      const held = insertHoldRow(this, this.scope, itemId, source), item = this.item(itemId)!;
       arrangement.detached = { ...arrangement.detached, [itemId]: source };
-      return this.item(itemId)!;
+      return { item, undo: { of: "source" as const, item_id: itemId, source: { kind: source.kind, id: source.id }, name: item.name!, held } };
     });
   }
-  setFirst(subject: ActionSubject | null): void {
-    writeArrangement(this.scope, arrangement => {
-      if (subject) arrangement.first = { kind: subject.kind, id: subject.id };
+  /** Each of these answers what it changed, for `revert`; nothing when it left things as they were. */
+  setFirst(subject: ActionSubject | null): MainlineChange | undefined {
+    return writeArrangement(this.scope, arrangement => {
+      const before = arrangement.first ?? null, after = subject && { kind: subject.kind, id: subject.id };
+      if (after) arrangement.first = after;
       else delete arrangement.first;
+      return isDeepStrictEqual(before, after) ? undefined : { of: "first" as const, before, after };
     });
   }
-  rename(itemId: string, name: string): void {
-    homeTransaction(this.db, () => {
+  rename(itemId: string, name: string): MainlineChange | undefined {
+    return homeTransaction(this.db, () => {
       const { revision, arrangement } = loadArrangement(this.scope);
       const item = this.item(itemId);
       if (!item) throw missing();
       if (item.source) throw new ActionError("actions.input_invalid", "Source owns the item name", { text_key: "workbench.mainline.error.rename-at-source" });
       const next = nonblankName(name);
-      if (next === item.name) return;
+      if (next === item.name) return undefined;
       checkConversionIdle(this, this.scope, itemId);
       this.db.prepare("UPDATE mainline_items SET name = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
         .run(next, this.actorId, this.projectId, itemId);
       saveArrangement(this.scope, revision, arrangement);
+      return { of: "name" as const, item_id: itemId, before: item.name!, after: next };
     });
   }
-  move(itemId: string, groupId: string, index: number, pinned?: boolean): void {
-    writeArrangement(this.scope, arrangement => {
+  move(itemId: string, groupId: string, index: number, pinned?: boolean): MainlineChange | undefined {
+    return writeArrangement(this.scope, arrangement => {
       const from = arrangement.groups.find(group => group.items.some(entry => entry.item_id === itemId));
       const to = arrangement.groups.find(group => group.group_id === groupId);
       if (!from) throw this.item(itemId) ? new ActionError("actions.input_invalid", "Cannot move a completed item", { text_key: "workbench.mainline.error.restore-first" }) : missing();
       if (!to) throw mainlineErrors.item_missing("Mainline group not found", { key: "workbench.mainline.error.group-missing" });
-      const entry = from.items.splice(from.items.findIndex(candidate => candidate.item_id === itemId), 1)[0]!;
-      const moved = { item_id: itemId, pinned: pinned ?? entry.pinned }, pins = to.items.filter(candidate => candidate.pinned).length;
-      // `index` is a place in the group as it is shown; pinned ones stay ahead of the rest.
-      to.items.splice(moved.pinned ? Math.min(index, pins) : Math.min(Math.max(index, pins), to.items.length), 0, moved);
+      const before = placeOf(arrangement, itemId)!;
+      from.items = from.items.filter(entry => entry.item_id !== itemId);
+      putAt(to, itemId, { index, pinned: pinned ?? before.pinned });
+      const after = placeOf(arrangement, itemId)!;
+      return isDeepStrictEqual(before, after) ? undefined : { of: "place" as const, item_id: itemId, before, after };
     });
   }
-  complete(itemId: string, completed: boolean): void {
-    homeTransaction(this.db, () => {
+  complete(itemId: string, completed: boolean): MainlineChange | undefined {
+    return homeTransaction(this.db, () => {
       const { revision, arrangement } = loadArrangement(this.scope);
       const group = arrangement.groups.find(candidate => candidate.items.some(entry => entry.item_id === itemId));
       const done = arrangement.completed.findIndex(entry => entry.item_id === itemId);
+      let change: MainlineChange;
       if (completed) {
-        if (!group) return;
+        if (!group) return undefined;
+        change = { of: "done", item_id: itemId, before: placeOf(arrangement, itemId)!, current: arrangement.current === itemId, recent: arrangement.recent.indexOf(itemId) };
         group.items = group.items.filter(entry => entry.item_id !== itemId);
         arrangement.completed.unshift({ item_id: itemId, from: group.group_id });
         arrangement.recent = arrangement.recent.filter(id => id !== itemId);
         if (arrangement.current === itemId) arrangement.current = null;
       } else {
-        if (done < 0) return;
+        if (done < 0) return undefined;
         const [entry] = arrangement.completed.splice(done, 1);
         placeInGroup(arrangement, itemId, arrangement.groups.some(candidate => candidate.group_id === entry!.from) ? entry!.from : undefined);
+        change = { of: "reopened", item_id: itemId, from: entry!.from, index: done, after: placeOf(arrangement, itemId)! };
       }
       saveArrangement(this.scope, revision, arrangement);
+      return change;
     });
   }
   remove(itemId: string): void {
@@ -335,34 +359,39 @@ export class MainlineStore {
       putLinksBack(this.scope, kept.links); putSuggestionsBack(this.scope, kept.suggestions);
       const group = arrangement.groups.find(candidate => candidate.group_id === kept.group_id) ?? arrangement.groups[0]!;
       if (kept.completed) arrangement.completed.splice(Math.min(kept.index, arrangement.completed.length), 0, { item_id: itemId, from: group.group_id });
-      else {
-        const pins = group.items.filter(entry => entry.pinned).length;
-        group.items.splice(kept.pinned ? Math.min(kept.index, pins) : Math.max(pins, Math.min(kept.index, group.items.length)), 0, { item_id: itemId, pinned: kept.pinned });
-      }
+      else putAt(group, itemId, kept);
     });
   }
-  editGroups(request: MainlineGroupEditRequest): void {
-    writeArrangement(this.scope, arrangement => {
+  editGroups(request: MainlineGroupEditRequest): MainlineChange | undefined {
+    return writeArrangement(this.scope, (arrangement): MainlineChange | undefined => {
       const at = "group_id" in request ? arrangement.groups.findIndex(group => group.group_id === request.group_id) : -1;
       if (request.op !== "add" && at < 0) throw mainlineErrors.item_missing("Mainline group not found", { key: "workbench.mainline.error.group-missing" });
       if (request.op === "add") {
-        arrangement.groups.splice(Math.min(request.index ?? arrangement.groups.length, arrangement.groups.length), 0, { group_id: randomUUID(), name: nonblankName(request.name), items: [] });
+        const made = { group_id: randomUUID(), name: nonblankName(request.name) };
+        arrangement.groups.splice(Math.min(request.index ?? arrangement.groups.length, arrangement.groups.length), 0, { ...made, items: [] });
+        return { of: "group_added", ...made };
       } else if (request.op === "rename") {
-        arrangement.groups[at] = { ...arrangement.groups[at]!, name: nonblankName(request.name) };
+        const group = arrangement.groups[at]!, after = nonblankName(request.name);
+        arrangement.groups[at] = { ...group, name: after };
+        return group.name === after ? undefined : { of: "group_renamed", group_id: group.group_id, before: group.name ?? null, after };
       } else if (request.op === "delete") {
         if (arrangement.groups.length === 1) throw new ActionError("actions.input_invalid", "Cannot remove the last group", { text_key: "workbench.mainline.error.last-group" });
         const [gone] = arrangement.groups.splice(at, 1), heir = arrangement.groups[Math.max(0, at - 1)]!;
         const pinnedFirst = (entries: MainlineGroup["items"]) => [...entries.filter(entry => entry.pinned), ...entries.filter(entry => !entry.pinned)];
         heir.items = pinnedFirst([...heir.items, ...gone!.items]);
-        for (const entry of arrangement.completed) if (entry.from === gone!.group_id) entry.from = heir.group_id;
+        const completed = arrangement.completed.filter(entry => entry.from === gone!.group_id);
+        for (const entry of completed) entry.from = heir.group_id;
+        return { of: "group_deleted", group: gone!, index: at, into: heir.group_id, completed: completed.map(entry => entry.item_id) };
       } else {
-        const [group] = arrangement.groups.splice(at, 1);
-        arrangement.groups.splice(Math.min(request.index, arrangement.groups.length), 0, group!);
+        const [group] = arrangement.groups.splice(at, 1), after = Math.min(request.index, arrangement.groups.length);
+        arrangement.groups.splice(after, 0, group!);
+        return after === at ? undefined : { of: "group_moved", group_id: group!.group_id, before: at, after };
       }
     });
   }
-  switchTo(itemId: string | null): void {
-    writeArrangement(this.scope, arrangement => {
+  switchTo(itemId: string | null): MainlineChange | undefined {
+    return writeArrangement(this.scope, arrangement => {
+      const { current: before, recent } = arrangement;
       if (itemId !== null) {
         if (!arrangement.groups.some(group => group.items.some(entry => entry.item_id === itemId))) {
           throw this.item(itemId) ? new ActionError("actions.input_invalid", "Cannot switch to a completed item", { text_key: "workbench.mainline.error.restore-first" }) : missing();
@@ -370,9 +399,21 @@ export class MainlineStore {
         arrangement.recent = [itemId, ...arrangement.recent.filter(id => id !== itemId)];
       }
       arrangement.current = itemId;
+      return before === itemId ? undefined : { of: "current" as const, before, after: itemId, recent };
     });
   }
-  hold(itemId: string, subject: ActionSubject): void { homeTransaction(this.db, () => { if (this.put(itemId, subject)) this.moved(); }); }
+  /** Which items hold it, since when each. */
+  private holdsOf(subject: ActionSubject): MainlineHold[] {
+    return (this.db.prepare("SELECT item_id, added_at FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? ORDER BY added_at, item_id")
+      .all(this.actorId, this.projectId, subject.kind, subject.id) as unknown as MainlineHold[]).map(row => ({ ...row }));
+  }
+  private holdsChange({ kind, id }: ActionSubject, write: () => MainlineHold[] | void): MainlineChange | undefined {
+    return homeTransaction(this.db, () => {
+      const subject = { kind, id }, before = this.holdsOf(subject), also = write() ?? [], after = this.holdsOf(subject);
+      return isDeepStrictEqual(before, after) && !also.length ? undefined : { of: "holds" as const, subject, before: [...before, ...also], after };
+    });
+  }
+  hold(itemId: string, subject: ActionSubject): MainlineChange | undefined { return this.holdsChange(subject, () => { if (this.put(itemId, subject)) this.moved(); }); }
   /** Within a write that is under way. */
   put(itemId: string, subject: ActionSubject): boolean { return insertHoldRow(this, this.scope, itemId, subject); }
   /** The same: false when it was not in there any more. */
@@ -390,23 +431,129 @@ export class MainlineStore {
     if (subject.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Cannot nest work items", { text_key: "workbench.mainline.error.nested-item-forbidden" });
     if (!this.item(itemId)) throw missing();
   }
-  placeOnly(itemId: string | null, subject: ActionSubject): ActionSubject[] {
-    return homeTransaction(this.db, () => {
+  placeOnly(itemId: string | null, subject: ActionSubject): MainlineChange | undefined {
+    return this.holdsChange(subject, () => {
       const added = itemId !== null && insertHoldRow(this, this.scope, itemId, subject);
       // Its one place is chosen now: an item removed before does not take it back when the removal is undone.
       const { revision, arrangement } = loadArrangement(this.scope), same = (held: ActionSubject) => held.kind === subject.kind && held.id === subject.id;
       const removed = arrangement.removed?.filter(entry => entry.held.some(same)) ?? [];
+      const also = removed.flatMap(entry => entry.held.filter(same).map(({ added_at }) => ({ item_id: entry.row.item_id, added_at })));
       for (const entry of removed) entry.held = entry.held.filter(held => !same(held));
       const taken = this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND (? IS NULL OR item_id != ?)")
         .run(this.actorId, this.projectId, subject.kind, subject.id, itemId, itemId).changes;
       if (removed.length || added || taken) saveArrangement(this.scope, revision, arrangement);
-      return this.holding(subject).map(id => ({ kind: WORK_ITEM_KIND, id }));
+      return also;
     });
   }
-  release(itemId: string, subject: ActionSubject): void {
-    homeTransaction(this.db, () => {
+  release(itemId: string, subject: ActionSubject): MainlineChange | undefined {
+    return this.holdsChange(subject, () => {
       if (!this.item(itemId)) throw missing();
       if (this.takeOut(itemId, subject)) this.moved();
+    });
+  }
+
+  private changedSince(): ActionError { return mainlineErrors.conflict("What this changed stands otherwise now", { key: "common.error.conflict" }, { current: this.read() }); }
+  /** Refuses a change of who holds an object that no longer stands as it was left. */
+  checkHolds(change: ChangeOf<"holds">): void { if (!isDeepStrictEqual(this.holdsOf(change.subject), change.after)) throw this.changedSince(); }
+  /** Puts back exactly what one write changed, and refuses once that stands otherwise. */
+  revert(change: Exclude<MainlineChange, ChangeOf<"serves">>): void {
+    if (change.of === "made") {
+      const kept = this.itemWithRevision(change.item_id), place = placeOf(loadArrangement(this.scope).arrangement, change.item_id);
+      if (kept?.revision !== "1" || place?.group_id !== change.group_id || place.pinned || !isDeepStrictEqual(this.held(change.item_id), change.held)) throw this.changedSince();
+      this.remove(change.item_id);
+      return;
+    }
+    if (change.of === "name") {
+      if (this.item(change.item_id)?.name !== change.after) throw this.changedSince();
+      this.rename(change.item_id, change.before);
+      return;
+    }
+    if (change.of === "source") {
+      checkConversionIdle(this, this.scope, change.item_id);
+      this.convert(change.item_id, change.source, change.name);
+      if (change.held) this.takeOut(change.item_id, change.source);
+      return;
+    }
+    writeArrangement(this.scope, arrangement => {
+      const { groups } = arrangement, groupOf = (id: string) => { const group = groups.find(one => one.group_id === id); if (!group) throw this.changedSince(); return group; };
+      const stands = (now: unknown, left: unknown) => { if (!isDeepStrictEqual(now, left)) throw this.changedSince(); };
+      const open = (id: string) => placeOf(arrangement, id) !== undefined;
+      switch (change.of) {
+        case "place": case "reopened": {
+          stands(placeOf(arrangement, change.item_id), change.after);
+          const from = groupOf(change.after.group_id), to = groupOf(change.of === "place" ? change.before.group_id : change.from);
+          from.items = from.items.filter(entry => entry.item_id !== change.item_id);
+          if (change.of === "place") putAt(to, change.item_id, change.before);
+          else {
+            arrangement.completed.splice(Math.min(change.index, arrangement.completed.length), 0, { item_id: change.item_id, from: change.from });
+            arrangement.recent = arrangement.recent.filter(id => id !== change.item_id);
+            if (arrangement.current === change.item_id) arrangement.current = null;
+          }
+          return;
+        }
+        case "done": {
+          const at = arrangement.completed.findIndex(entry => entry.item_id === change.item_id && entry.from === change.before.group_id);
+          if (at < 0) throw this.changedSince();
+          arrangement.completed.splice(at, 1);
+          putAt(groupOf(change.before.group_id), change.item_id, change.before);
+          if (change.recent >= 0) arrangement.recent.splice(Math.min(change.recent, arrangement.recent.length), 0, change.item_id);
+          if (change.current) arrangement.current ??= change.item_id;
+          return;
+        }
+        case "first":
+          stands(arrangement.first ?? null, change.after);
+          if (change.before) arrangement.first = change.before; else delete arrangement.first;
+          return;
+        case "current":
+          stands(arrangement.current, change.after);
+          if (change.before !== null && !open(change.before)) throw this.changedSince();
+          arrangement.current = change.before;
+          arrangement.recent = change.recent.filter(open);
+          return;
+        case "group_added": {
+          const group = groupOf(change.group_id);
+          stands([group.name, group.items, arrangement.completed.some(entry => entry.from === change.group_id)], [change.name, [], false]);
+          if (groups.length === 1) throw this.changedSince();
+          arrangement.groups = groups.filter(one => one !== group);
+          return;
+        }
+        case "group_renamed": {
+          const group = groupOf(change.group_id);
+          stands(group.name, change.after);
+          if (change.before === null) delete group.name; else group.name = change.before;
+          return;
+        }
+        case "group_deleted": {
+          const heir = groupOf(change.into), back = new Set(change.group.items.map(entry => entry.item_id));
+          if (groups.some(one => one.group_id === change.group.group_id)) throw this.changedSince();
+          stands(heir.items.filter(entry => back.has(entry.item_id)), change.group.items);
+          heir.items = heir.items.filter(entry => !back.has(entry.item_id));
+          for (const entry of arrangement.completed) if (entry.from === change.into && change.completed.includes(entry.item_id)) entry.from = change.group.group_id;
+          groups.splice(Math.min(change.index, groups.length), 0, change.group);
+          return;
+        }
+        case "group_moved": {
+          const group = groupOf(change.group_id);
+          stands(groups.indexOf(group), change.after);
+          groups.splice(change.after, 1);
+          groups.splice(Math.min(change.before, groups.length), 0, group);
+          return;
+        }
+        case "holds": {
+          this.checkHolds(change);
+          const { subject } = change, removed = arrangement.removed ?? [];
+          for (const { item_id } of change.after) if (!change.before.some(one => one.item_id === item_id)) this.takeOut(item_id, subject);
+          const hold = this.db.prepare("INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)");
+          for (const { item_id, added_at } of change.before) {
+            if (change.after.some(one => one.item_id === item_id)) continue;
+            // An item removed since, or before, takes it back with its own removal.
+            const gone = removed.find(entry => entry.row.item_id === item_id);
+            if (gone) gone.held.push({ ...subject, added_at });
+            else { this.checkHold(item_id, subject); hold.run(this.actorId, this.projectId, item_id, subject.kind, subject.id, added_at); }
+          }
+          return;
+        }
+      }
     });
   }
 }
@@ -616,6 +763,9 @@ async function belongingTo(caller: ActionCallContext, client: ActionClient, item
   return { groups: groups.flat().filter(group => asked.has(group.item_id) && group.subjects.length), issues };
 }
 
+const madeChange = ({ groups }: Mainline, item_id: string, held: ActionSubject[]): MainlineChange =>
+  ({ of: "made", item_id, group_id: groups.find(group => group.items.some(entry => entry.item_id === item_id))!.group_id, held });
+
 export async function createItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemCreateRequest): Promise<MainlineItemResult> {
   const given = [request.name, request.from, request.create_as].filter(value => value !== undefined).length;
   if (given !== 1) throw new ActionError("actions.input_invalid", "Item creation requires exactly one source", { text_key: "workbench.mainline.error.create-input-invalid" });
@@ -626,13 +776,15 @@ export async function createItem(caller: ActionExecutionContext, client: ActionC
     source = (await readable(caller, client, request.from, directory)).subject;
   } else if (request.create_as) {
     const { kind, name, date } = request.create_as, from = sourceOf(await itemSources(caller, client, ports), kind, "create"), day = sourceDay(from, date);
+    // Taking the item back would leave the object its plugin made: an Agent asks for that by itself (`mainline.items.convert`).
+    if (caller.audience === "agent") throw new ActionError("actions.input_invalid", "An Agent creates the item by name first, then makes it that kind with mainline.items.convert", { text_key: "common.error.invalid" });
     nonblankName(name);
     source = await makeSource(caller, client, from, name, sourceRequestId(caller, request.request_id, kind, ["name", name, ...(date ? [date] : [])]), day);
   }
   await caller.beforeEffect();
   return withMainlineStore(ports, caller, store => {
-    const item = source ? store.createFromSource(source, request.group_id).item : store.createLight(request.name!, request.group_id);
-    return { mainline: store.read(), item };
+    const { item, created } = source ? store.createFromSource(source, request.group_id) : store.createLight(request.name!, request.group_id), mainline = store.read();
+    return { mainline, item, ...(created ? { undo: [madeChange(mainline, item.item_id, [])] } : {}) };
   });
 }
 
@@ -676,7 +828,10 @@ export async function detachItem(caller: ActionExecutionContext, client: ActionC
   if (!item.source) throw new ActionError("actions.input_invalid", "Work item has no source", { text_key: "workbench.mainline.error.already-light" });
   const { source } = item, { title } = await readable(caller, client, source);
   await caller.beforeEffect();
-  return withMainlineStore(ports, caller, store => ({ item: store.detach(request.item_id, source, title), mainline: store.read() }));
+  return withMainlineStore(ports, caller, store => {
+    const { item, undo } = store.detach(request.item_id, source, title);
+    return { item, mainline: store.read(), undo: [undo] };
+  });
 }
 
 export const setFirst = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineFirstRequest) =>
@@ -693,8 +848,22 @@ export async function completeObject(caller: ActionExecutionContext, client: Act
   return { subject: request.subject };
 }
 
-const arranged = (caller: ActionExecutionContext, ports: MainlineItemPorts, change: (store: MainlineStore) => void): Promise<MainlineResult> =>
-  caller.beforeEffect().then(() => withMainlineStore(ports, caller, store => { change(store); return { mainline: store.read() }; }));
+const arranged = (caller: ActionExecutionContext, ports: MainlineItemPorts, change: (store: MainlineStore) => MainlineChange | undefined | void): Promise<MainlineResult> =>
+  caller.beforeEffect().then(() => withMainlineStore(ports, caller, store => { const undo = change(store); return { mainline: store.read(), ...(undo ? { undo: [undo] } : {}) }; }));
+
+/** Puts one write back. What a task is done for is its owner's to put back (`serves`), before anything here changes. */
+export async function revertChanges(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, { changes }: MainlineRevertRequest,
+  serves: (change: ChangeOf<"serves">) => Promise<void>): Promise<{ mainline: Mainline }> {
+  const own = changes.filter(change => change.of !== "serves");
+  for (const change of own) if (change.of === "made") {
+    const { groups, issues } = await belongingTo(caller, client, [change.item_id], await client.discover(caller));
+    if (issues.length || groups.length) throw mainlineErrors.conflict("Something was put in the item since", { key: "common.error.conflict" });
+  }
+  await caller.beforeEffect();
+  withMainlineStore(ports, caller, store => { for (const change of own) if (change.of === "holds") store.checkHolds(change); });
+  for (const change of changes) if (change.of === "serves") await serves(change);
+  return withMainlineStore(ports, caller, store => { for (const change of own) store.revert(change); return { mainline: store.read() }; });
+}
 
 export const renameItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRenameRequest) =>
   arranged(caller, ports, store => store.rename(request.item_id, request.name));
@@ -717,12 +886,14 @@ export const editGroups = (caller: ActionExecutionContext, ports: MainlineItemPo
     if (request.op === "move" && !("index" in request && Number.isInteger(request.index))) {
       throw new ActionError("actions.input_invalid", "Group destination is required", { text_key: "workbench.mainline.error.group-index-required" });
     }
-    store.editGroups(request);
+    return store.editGroups(request);
   });
 export const switchItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineSwitchRequest) =>
   arranged(caller, ports, store => store.switchTo(request.item_id));
 
 const targetsOf = (store: MainlineStore, subject: ActionSubject): PlacementRelationResult => ({ targets: store.holding(subject).map(asTarget) });
+type HeldResult = PlacementRelationResult & { undo?: MainlineChange[] };
+const heldResult = (store: MainlineStore, subject: ActionSubject, undo: MainlineChange | undefined): HeldResult => ({ ...targetsOf(store, subject), ...(undo ? { undo: [undo] } : {}) });
 function itemTarget(target: ActionSubject): string {
   if (target.kind !== WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Destination must be a work item", { text_key: "workbench.mainline.error.item-target-only" });
   return target.id;
@@ -730,15 +901,15 @@ function itemTarget(target: ActionSubject): string {
 
 export const holdsList = (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput) =>
   withMainlineStore(ports, caller, store => targetsOf(store, input.subject));
-export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<PlacementRelationResult> {
+export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<HeldResult> {
   const itemId = itemTarget(input.target), subject = (await readable(caller, client, input.subject)).subject;
   await caller.beforeEffect();
-  return withMainlineStore(ports, caller, store => { store.hold(itemId, subject); return targetsOf(store, subject); });
+  return withMainlineStore(ports, caller, store => heldResult(store, subject, store.hold(itemId, subject)));
 }
-export async function holdsRelease(caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<PlacementRelationResult> {
+export async function holdsRelease(caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<HeldResult> {
   const itemId = itemTarget(input.target);
   await caller.beforeEffect();
-  return withMainlineStore(ports, caller, store => { store.release(itemId, input.subject); return targetsOf(store, input.subject); });
+  return withMainlineStore(ports, caller, store => heldResult(store, input.subject, store.release(itemId, input.subject)));
 }
 export const holdsCandidates = async (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput & PageRequest): Promise<PlacementRelationCandidates> =>
   withMainlineStore(ports, caller, store => {
@@ -760,13 +931,13 @@ export const holdsCandidates = async (caller: ActionExecutionContext, ports: Mai
     const end = start + items.length;
     return { items, next_cursor: end < ordered.length && items.length > 0 ? cursor.encode(items[items.length - 1]!.subject.id, end) : null };
   });
-export async function holdsCreate(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationCreateInput): Promise<PlacementRelationResult> {
+export async function holdsCreate(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationCreateInput): Promise<HeldResult> {
   const subject = (await readable(caller, client, input.subject)).subject;
   await caller.beforeEffect();
   return withMainlineStore(ports, caller, store => {
-    const item = store.createLight(input.name, undefined, input.request_id === undefined ? undefined : JSON.stringify([subject.kind, subject.id, input.request_id])); store.hold(item.item_id, subject);
+    const { item, created } = store.createLight(input.name, undefined, input.request_id === undefined ? undefined : JSON.stringify([subject.kind, subject.id, input.request_id])); store.hold(item.item_id, subject);
     const made = asTarget(item.item_id), rest = targetsOf(store, subject).targets.filter(target => target.id !== made.id);
-    return { targets: [made, ...rest] };
+    return { targets: [made, ...rest], ...(created ? { undo: [madeChange(store.read(), item.item_id, [{ kind: subject.kind, id: subject.id }])] } : {}) };
   });
 }
 
@@ -778,12 +949,15 @@ export async function checkItemPlacement(caller: ActionExecutionContext, ports: 
 }
 
 export async function placeInItem(caller: ActionExecutionContext, ports: MainlineItemPorts, subject: ActionSubject,
-  item: { kind: "item" | "none"; item_id?: string }, visible: () => Promise<boolean>): Promise<ActionSubject[]> {
+  item: { kind: "item" | "none"; item_id?: string }, visible: () => Promise<boolean>): Promise<{ items: ActionSubject[]; undo: MainlineChange | undefined }> {
   await checkItemPlacement(caller, ports, subject, item, visible);
   const required = [MAINLINE_ARRANGE_PERMISSION];
   await caller.beforeEffect();
   requireSynchronous(caller.assert_authority_current?.(undefined, required));
-  return withMainlineStore(ports, caller, store => store.placeOnly(item.item_id ?? null, subject));
+  return withMainlineStore(ports, caller, store => {
+    const undo = store.placeOnly(item.item_id ?? null, subject);
+    return { items: store.holding(subject).map(asTarget), undo };
+  });
 }
 
 export interface ItemLineScope {

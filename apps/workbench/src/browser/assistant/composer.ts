@@ -12,7 +12,6 @@ import type { createChoosers } from "./choosers.js";
 import type { createDrafts, Draft } from "./drafts.js";
 import type { createHead, createInfo } from "./head.js";
 import type { createMaterials } from "./materials.js";
-import type { createPermissions } from "./permissions.js";
 import { folderPicker, namePicker } from "./question-editors.js";
 import type { createSend, Extra, ProjectOnce, SendError } from "./send.js";
 import { attr, isMacPlatform } from "./stage.js";
@@ -20,7 +19,7 @@ import type { createLayout } from "./strip.js";
 import type { Api, Display, Editor, Host, ReadText, Selection, Session, Store } from "./types.js";
 
 interface Options {
-  api: Api; permissions: ReturnType<typeof createPermissions>;
+  api: Api;
   switchTo: (id: string | null) => Promise<void>; scopeLabel: (scope: AssistantWork["scope"], title?: string) => string;
   info: ReturnType<typeof createInfo>; targeting: Selection; choices: ReturnType<typeof createChoosers>;
   openSendTo: () => void; newDraftKey: () => string; heading: ReturnType<typeof createHead>;
@@ -111,7 +110,7 @@ function bindComposerEvents(
 }
 
 export function createComposer(options: Options) {
-  const { api, permissions, switchTo, choices, openSendTo, newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, materials, panel, island, setPanel, input } = options;
+  const { api, switchTo, choices, openSendTo, newDraftKey, heading, paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, sender, starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, materials, panel, island, setPanel, input } = options;
   const mac = isMacPlatform(), words = assistantComposerLabels(readText, mac), assistantWords = assistantComposerLabels(readText, mac, "conversations");
   const canAttach = () => {
     const work = getWork();
@@ -172,7 +171,7 @@ export function createComposer(options: Options) {
       setTimeout(syncComposer, 0);
     }
   };
-  const shown = () => JSON.stringify([folders.current()?.workspace_id, permissions.needsPermission(), receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
+  const shown = () => JSON.stringify([folders.current()?.workspace_id, receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
   const assistantInputName = () => attr(input, "aria-label", words.input);
   let refreshComposerWords = assistantInputName;
   const mountPage = (target: BarReceiver) => {
@@ -203,7 +202,7 @@ export function createComposer(options: Options) {
         return [...people, ...skills, ...directories];
       }, sources: true, chip: folders.chip, receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(), near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
-      required: () => { if (getWork()?.reply_target) return readText("workbench.assistant-island.return-original-comment-continue"); if (permissions.needsPermission()) return permissions.requirement(); return !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null; },
+      required: () => { if (getWork()?.reply_target) return readText("workbench.assistant-island.return-original-comment-continue"); return !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null; },
       stop: () => {
         const work = getWork(), view = session.view;
         if (work?.executor.kind === "assistant" && !work.delegated_by) {

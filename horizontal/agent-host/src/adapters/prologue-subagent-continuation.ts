@@ -12,14 +12,14 @@ import { CHILD_MEMORY, CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-p
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf, pushUniqueReceipt } from "./prologue-common.js";
-import { isTerminalEventType, type ExactRef, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
+import { isTerminalEventType, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { personalContinuationOpenings } from "./prologue-session-index.js";
 import { bindChildGateway, childPromptDelivery, childRoleRestorer, childTail } from "./prologue-round-children.js";
 import { rolePromptReader } from "./prologue-model-switch.js";
 import { sayStopping, stopControl, stopSdkRun } from "./prologue-common.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import { bindExistingWorkDelegation } from "./prologue-delegations.js";
+import { bindOpenWork, type PrologueWork } from "./prologue-work-lifetimes.js";
 import { SUBTASK_AUTHORITY_KEYS, subagentAuthorityProblem } from "./prologue-subagents.js";
 import { answerPending, readPendingQuestion, childQuestionScope } from "./prologue-questions.js";
 import { realpath } from "node:fs/promises";
@@ -83,19 +83,14 @@ function continuationGrantGuard(deps: PortDeps, parentRun: AgentRunRef, owner: S
 
 function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullable<PrologueSubagentHooks["continueChild"]>>[0], "parentRun" | "execution">,
   role: NonNullable<SessionIndex["attempts"][number]["subagent_roles"]>[number][1],
-  work: Awaited<ReturnType<typeof bindExistingWorkDelegation>>, fallbackGuard: DispatchGuard, session: string) {
-  const { runtime, state } = deps, { parentRun, execution } = input;
+  work: PrologueWork | undefined, fallbackGuard: DispatchGuard, session: string) {
+  const { state } = deps, { parentRun, execution } = input;
   let stopped = false;
-  const policies = new Map<string, () => void>(), exact = new Map<string, { ref: ExactRef<"effect">; control: ReviewDecisionControl }>();
-  const activeExact = () => {
-    for (const [id, held] of exact) if (!["awaiting-approval", "authorized", "dispatching"].includes(runtime.effects.get(held.ref)?.state ?? "")) exact.delete(id);
-    return exact.values();
-  };
+  const policies = new Map<string, () => void>();
   const assertCurrent = () => {
     if (stopped) throw agentErrors.capability_unavailable("Original subtask run ended", { key: "workbench.prologue.error.round-ended" });
     work?.assertCurrent();
     for (const check of policies.values()) check();
-    for (const held of activeExact()) held.control.assertCurrent();
     requireSynchronous(execution?.assertBeforeDispatch?.()); execution?.assertSubagent?.(role);
   };
   let releaseBinding!: () => void, refuseBinding!: (reason: unknown) => void;
@@ -105,7 +100,6 @@ function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullabl
   const prepare = async () => {
     assertCurrent();
     const assertGrant = await fallbackGuard();
-    for (const held of activeExact()) await held.control.beforeEffect();
     const original = await state.dispatchChecks.get(parentRun.run_id)?.();
     const current = await execution?.beforeDispatch?.();
     execution?.assertSubagent?.(role);
@@ -127,11 +121,6 @@ function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullabl
   return { assertCurrent, control, bound, prepare, stopping: () => stopped,
     finish: () => { stopped = true; work?.release(); },
     usePolicy: (id: string, check: () => void) => { policies.set(id, check); },
-    useExact: (id: string, control: ReviewDecisionControl) => {
-      const ref = state.reviewEffects.get(`prologue:${id}`);
-      if (!ref) throw agentErrors.review_not_permitted("Original authorized operation unavailable", { key: "workbench.agent-review.owner-unreadable" });
-      exact.set(id, { ref, control });
-    },
   };
 }
 
@@ -242,7 +231,7 @@ async function continueSubagentAttempt(
   const { compaction } = parentAttempt.frozen, words = compaction && dispatch?.summary(compaction.prompt_id);
   // The project's own instruction files, where it was handed out with them and the person still trusts that folder's.
   const trusted = directory !== undefined && child.envelope?.context?.projectTrusted === true && await execution?.trustsInstructions?.(directory) === true;
-  const work = await bindExistingWorkDelegation(deps.delegations, execution?.delegation, parentAttempt.frozen.role_id, parentIndex.owner);
+  const work = await bindOpenWork(deps.workLifetimes, execution?.work, parentAttempt.frozen.role_id, parentIndex.owner);
   const authority = continuationAuthority(deps, { parentRun, execution }, role, work,
     continuationGrantGuard(deps, parentRun, parentIndex.owner, parentAttempt, directory, directoryProof), child.session.id);
   const { assertCurrent, control, bound } = authority;
@@ -307,14 +296,13 @@ async function continueSubagentAttempt(
     ? deps.memoryAuthority.forAttempt(parentRun.session_id, parentIndex.attempts.indexOf(parentAttempt), resume, undefined, child.session)
     : resume()).catch(error => { childCleanup.abort(); bound.reject(error); work?.release(); state.childActionControllers.get(child.session.id)?.abort(); state.childActionControllers.delete(child.session.id); throw error; });
   deps.effects.accept();
-  try { work?.accept(continued.run); } catch (error) { childCleanup.abort(); bound.reject(error); stopControl(continued.run, continued.control, "cancelled"); work?.release(); throw error; }
+  try { work?.assertCurrent(); } catch (error) { childCleanup.abort(); bound.reject(error); stopControl(continued.run, continued.control, "cancelled"); work?.release(); throw error; }
   const newRunId = continued.run.ref.id;
   const childRun = { session_id: child.session.id, run_id: newRunId };
   state.sessionRuns.add(newRunId);
   state.activeRuns.set(newRunId, {
     selectPrompt: dispatch?.select, live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
     stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
-    ...(work ? { work, workSelection: work.permission.mode !== "original", useExact: authority.useExact } : {}),
     assertAuthority: assertCurrent,
     steer: steerNotice(deps.index, parentRun.session_id, continued.control, assertCurrent),
   });

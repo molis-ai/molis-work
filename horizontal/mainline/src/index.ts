@@ -8,12 +8,12 @@ import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_E
   type TaskServesRole, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type ReviewOwner, type ReviewReference, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommandRequest, type BackgroundTaskCommandResult, type BackgroundTaskDecideRequest,
-  type BackgroundTaskDecideResult, type BackgroundTaskHeldReview, type BackgroundTaskRow, type BackgroundTasksReadResult, type MainlineIssue, type ObjectOpenRequest,
+  type BackgroundTaskDecideResult, type BackgroundTaskHeldReview, type BackgroundTaskRow, type BackgroundTasksReadResult, type MainlineIssue, type MainlineRevertRequest, type ObjectOpenRequest,
   type ObjectOpenResult, type TaskPlaceRequest, type TaskPlaceResult, type WaitingItem, type WaitingReadResult, type WorkLineContainsRequest, type WorkLineEvent,
   type WorkLineReadRequest, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { codeOf, untilCancelled } from "./sources.js";
-import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
+import { checkItemPlacement, itemLineScope, placeInItem, revertChanges, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
 import { actionReferenceOf, compareCodeUnits, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
 export { readAutomatic, stopAutomatic } from "./automatic.js";
@@ -403,8 +403,18 @@ export async function placeTask(caller: ActionExecutionContext, client: ActionCl
   if (request.to && request.item) await checkItemPlacement(caller, items!, request.task, request.item, visible);
   const placed = request.to ? await placeServes(caller, client, { ...request, to: request.to }, directory) : { task: request.task, serves: await currentServes(caller, client, request.task, directory) };
   if (!request.item) return placed;
-  return { ...placed, items: await placeInItem(caller, items!, request.task, request.item, visible) };
+  const { items: held, undo } = await placeInItem(caller, items!, request.task, request.item, visible), changes = [...placed.undo ?? [], ...(undo ? [undo] : [])];
+  return { ...placed, items: held, ...(changes.length ? { undo: changes } : {}) };
 }
+
+export const revertMainline = (caller: ActionExecutionContext, client: ActionClient, items: MainlineItemPorts, request: MainlineRevertRequest) =>
+  revertChanges(caller, client, items, request, async ({ task, before, after }) => {
+    const part = servesParts(task, await client.discover(caller)), list = part("list"), event = before[0];
+    const change = part(!event ? "release" : sameSubject(event, task) ? "create" : "bind");
+    if (!list || !change || before.length > 1) throw mainlineErrors.task_not_placeable("Task owner does not offer this placement", { key: "workbench.mainline.error.task-not-placeable" });
+    if (!isDeepStrictEqual(servesOf(await client.invoke({ ...caller, query_only: true }, list, { task })), after)) throw mainlineErrors.conflict("The task was reassigned since", { key: "common.error.conflict" });
+    await client.invoke(caller, change, event && !sameSubject(event, task) ? { task, event } : { task });
+  });
 
 async function currentServes(caller: ActionCallContext, client: ActionClient, task: ActionSubject, directory: readonly ActionView[]): Promise<ActionSubject[]> {
   const reader: ActionCallContext = { ...caller, query_only: true };
@@ -413,13 +423,17 @@ async function currentServes(caller: ActionCallContext, client: ActionClient, ta
   return list ? servesOf(await client.invoke(reader, referenceOf(list), { task })) : [];
 }
 
-async function placeServes(caller: ActionExecutionContext, client: ActionClient, request: TaskPlaceRequest & { to: NonNullable<TaskPlaceRequest["to"]> }, directory: readonly ActionView[]): Promise<TaskPlaceResult> {
-  const { task, to } = request, reader: ActionCallContext = { ...caller, query_only: true };
+/** The parts the task's one owner offers of the relation it keeps for this kind of task. */
+function servesParts(task: ActionSubject, directory: readonly ActionView[]): (role: TaskServesRole) => Required<ActionReference> | null {
   const parts = directory.filter(view => view.availability.available && view.action.placement_relation?.relation === TASK_SERVES_RELATION && view.action.subject_kinds.includes(task.kind));
   const owners = [...new Set(parts.map(view => view.provider.provider_id))];
   if (owners.length > 1) throw mainlineErrors.relation_ambiguous("Multiple owners declare this task relation", { key: "common.error.conflict" }, { owners });
-  const part = (role: TaskServesRole) => { const view = parts.find(candidate => candidate.action.placement_relation?.role === role); return view ? referenceOf(view) : null; };
-  const list = part("list"), change = part(to.kind === "event" ? "bind" : to.kind === "new_event" ? "create" : "release");
+  return role => { const view = parts.find(candidate => candidate.action.placement_relation?.role === role); return view ? referenceOf(view) : null; };
+}
+
+async function placeServes(caller: ActionExecutionContext, client: ActionClient, request: TaskPlaceRequest & { to: NonNullable<TaskPlaceRequest["to"]> }, directory: readonly ActionView[]): Promise<TaskPlaceResult> {
+  const { task, to } = request, reader: ActionCallContext = { ...caller, query_only: true };
+  const part = servesParts(task, directory), list = part("list"), change = part(to.kind === "event" ? "bind" : to.kind === "new_event" ? "create" : "release");
   if (!list || !change) throw mainlineErrors.task_not_placeable("Task owner does not offer this placement", { key: "workbench.mainline.error.task-not-placeable" });
   if (to.kind === "event" ? !to.subject || !request.window : to.subject !== undefined) throw new ActionError("actions.input_invalid", "Event placement requires an event and a time window", { text_key: "common.error.invalid" });
   const before = servesOf(await client.invoke(reader, list, { task }));
@@ -434,7 +448,7 @@ async function placeServes(caller: ActionExecutionContext, client: ActionClient,
   const serves = servesOf(await client.invoke(writer, change, to.kind === "event" ? { task, event: to.subject } : { task }));
   const done = to.kind === "event" ? serves.length === 1 && sameSubject(serves[0]!, to.subject!) : to.kind === "none" ? serves.length === 0 : serves.length === 1;
   if (!done) throw mainlineErrors.owner_answer_invalid("Task owner did not confirm placement", { key: "workbench.mainline.error.placement-unconfirmed" });
-  return { task, serves };
+  return { task, serves, ...(isDeepStrictEqual(before, serves) ? {} : { undo: [{ of: "serves", task, before, after: serves }] }) };
 }
 
 function withArrangePermission(caller: ActionCallContext): ActionCallContext {

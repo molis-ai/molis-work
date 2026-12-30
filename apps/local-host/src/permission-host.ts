@@ -293,7 +293,7 @@ export function homePermissionServiceFor(home: string): LocalPermissionService {
     },
   });
   service.onRevoked((event, waitUntil) => {
-    if (!event.capability.startsWith("delegation:")) dispatchHomePermissionRevoked(key, event, waitUntil);
+    dispatchHomePermissionRevoked(key, event, waitUntil);
   });
   service.onChanged(changes => recordGrantChanges(directory, changes));
   standaloneHomePermissions.bind(home, { service, invalidate: () => markStale?.() });
@@ -332,8 +332,6 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
   // The platform services a plugin uses only on a stored allow ask this one service at every call (`StoredServiceAllows`).
   const storedAllows = createStoredServiceAllows(service);
   const stopAborts = service.onRevoked((event, waitUntil) => {
-    // Per-session `delegation:*` transitions belong to `WorkDelegationStore`'s own `onRevoked` listener, not Host-wide aborts.
-    if (event.capability.startsWith("delegation:")) return;
     const localAccess = event.capability === capability.localFiles || event.capability === capability.localNetwork;
     if (key && localAccess) dispatchHomePermissionRevoked(key, event, waitUntil);
     try {

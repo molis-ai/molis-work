@@ -6,6 +6,7 @@ import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_PAGE_SIZE, isValidCalendarDate, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
 import {
   formContent, questionContent, type FixedForm,
+  type FormBefore,
   type FormQuestion,
   type FormQuestionInput,
   type FormQuestionType,
@@ -71,6 +72,12 @@ export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
   CREATE TABLE form_tables (form_id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, item_id TEXT NOT NULL, title TEXT NOT NULL, automatic INTEGER NOT NULL);
   CREATE TABLE form_table_answers (form_id TEXT NOT NULL, submission_id TEXT NOT NULL, PRIMARY KEY (form_id, submission_id));
 ` };
+
+/** The version a new form has until its first change. */
+export const FORM_FIRST_VERSION = 1;
+
+/** An untouched new form goes again. */
+export const discardUndo = { capability_id: "form.discard", input: { id: "form.id" } } as const;
 
 export const indexedTopics = ["self", "search"] as const;
 export const afterWrite = { invalidates: [] } as const;
@@ -205,6 +212,19 @@ export class FormStore {
     }
     if (current.status === "published" && current.share_id) return current;
     return transitionStatus(h, current, "published", current.share_id ?? crypto.randomUUID().slice(0, 12), "Form changed before collection started");
+  }
+
+  /** Undoes one change: what it replaced comes back only while the form is still the version that change made. Responses stay. */
+  revert(id: string, version: number, before: DeepReadonly<FormBefore>): FormRecord {
+    const h = handleOf(this), current = this.get(id);
+    if (current.version !== version) throw formErrors.conflict("Form changed after the change being undone", { key: "form.error.changed" });
+    const next: FormRecord = { ...current, title: normalizeTitle(before.title), description: before.description, status: before.status, share_id: before.share_id,
+      questions: stampItems(current.questions, normalizeQuestions(before.questions), version + 1, sameQuestion), updated_at: new Date().toISOString(), version: version + 1 };
+    const result = h.db.run("UPDATE forms SET title = ?, description = ?, status = ?, share_id = ?, questions_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
+      [next.title, next.description, next.status, next.share_id, JSON.stringify(next.questions), next.updated_at, next.version, id, version]);
+    if (result.changes !== 1) throw formErrors.conflict("Form changed during the undo", { key: "form.error.changed" });
+    h.changed?.(id);
+    return next;
   }
 
   received(requestId: string): (FormRecord & { truncated?: true }) | null {
@@ -410,7 +430,7 @@ function insertDraft(h: StoreHandle, content: FixedForm, sourceText?: string): F
     questions: stampItems([], normalizeQuestions(content.questions), 1, sameQuestion),
     created_at: now,
     updated_at: now,
-    version: 1,
+    version: FORM_FIRST_VERSION,
   };
   h.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [record.id, record.title, record.description, record.source_text ?? null, record.status, record.share_id,
     JSON.stringify(record.questions), record.created_at, record.updated_at, record.version]);

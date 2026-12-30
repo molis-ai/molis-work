@@ -110,8 +110,6 @@ export interface PrologueCheckPorts {
    * `no-git` when the folder is no Git repository; none when its files could not be listed.
    */
   folderState?(directory: string): Promise<ReadonlyMap<string, string> | "no-git" | undefined>;
-  /** Hold the original writable directory by owner and canonical path through the actual command. */
-  holdCommandWorkspace?(projectId: string, workspaceId: string, directory: string, worktreeId?: string): Promise<(import("../review-decisions.js").ReviewDecisionControl & { identity?: string }) | undefined>;
   /** Same project output or owned worktree, held through the accepting write or actual dispatch. */
   holdWorkspaceDirectory?(projectId: string, directory: string): Promise<(import("../review-decisions.js").ReviewDecisionControl & { identity: string }) | undefined>;
   /** Narrow, read-only owner checks whose current grants can be proven from durable domain facts. */

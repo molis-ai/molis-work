@@ -29,6 +29,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { attachWebAssistant } from "../apps/local-host/dist/web-composition.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
+import { assistantLifetime } from "./fixtures/work-lifetimes.js";
 
 async function scheduledAssistant(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "assistant-schedule-close-"));
@@ -668,10 +669,10 @@ test("P1-11: stopping a work skips recovered reconcile-required SDK helpers with
 
   await service.control(work.work_id, { kind: "stop" });
   assert.deepEqual(stopped.sort(), ["helper-live", "helper-unconfirmed-queue"], "recovered reconcile-required helper is skipped while live and queue-unconfirmed helpers stop");
-  const endedGrant = (await host.workDelegations("prologue")!.list()).find(({ subject }) => subject.kind === "work" && subject.work.id === work.work_id);
-  assert.ok(endedGrant, "work delegation transition recorded");
-  assert.equal(endedGrant.lifecycle, "ended", "stopping finishes delegation instead of sticking in ending");
-  assert.equal(endedGrant.ended_reason, "stopped");
+  const ended = await assistantLifetime(host, store.get("user", work.work_id));
+  assert.ok(ended, "the end is recorded");
+  assert.equal(ended.lifecycle, "ended", "stopping finishes the work instead of leaving it ending");
+  assert.equal(ended.ended_reason, "stopped");
 
   // 2. Regular user Stop preserves strict stop confirmation when a live helper returns not-applied or throws SUBAGENT_NOT_RUNNING.
   for (const [id, expected] of [

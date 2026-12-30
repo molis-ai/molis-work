@@ -61,6 +61,7 @@
     "issues.error.title-invalid": "请填写问题标题。",
     "issues.error.undo-edited": "这条问题在记录后有过修改，无法撤销。如需删除，请打开问题详情。",
     "issues.error.undo-token-invalid": "撤销未生效，请在列表中确认这条问题是否仍然存在。",
+    "issues.error.restore-changed": "这条问题之后又有改动，无法撤销。",
     "issues.error.update-empty": "请指定要修改的内容。",
     "issues.error.scope-other-user": "这条问题记录属于其他用户。",
     "issues.error.sync-image-encoding": "问题截图的编码无效。",
@@ -165,6 +166,8 @@
     "issues.actions.update.title": "修改问题",
     "issues.actions.update.description": "仅更新本次提交的字段。同一字段多次修改时，以最后保存的内容为准。",
     "issues.actions.delete.title": "删除问题",
-    "issues.actions.delete.description": "永久删除这条问题记录及其截图，包括打开后新保存的改动。"
+    "issues.actions.delete.description": "删除这条问题记录及其截图，包括打开后新保存的改动；30 天内可撤销。",
+    "issues.actions.restore.title": "撤销对问题的修改或删除",
+    "issues.actions.restore.description": "撤销一次修改或删除，恢复到之前的内容；相同内容之后又有改动时不会覆盖。"
   }
 }

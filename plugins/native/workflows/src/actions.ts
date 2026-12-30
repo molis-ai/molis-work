@@ -52,13 +52,17 @@ const sendInput = object({ id, step: id, item, version: { type: "integer", minim
 export const undoInput = object({ id, step: id, item, again: { type: "boolean", description: "Send the undo once more after its outcome was not known. Only after checking at the destination that nothing was taken back." } }, ["id", "step"]);
 
 type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject" | "background_job" | "job_report" | "subject_kinds"
-  | "requires_trusted_decision" | "trusted_decision_request" | "trusted_send" | "trusted_grant">>;
+  | "undo" | "nothing_to_undo" | "removes_subject" | "deletes" | "requires_trusted_decision" | "trusted_decision_request" | "trusted_send" | "trusted_grant">>;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], declared: Declared = {}) => createActionDefinition<InferActionInput<S>, O>(`workflows.${name}`, operation, { title, description, ...declared,
   // A step waits on other plugins and on a model; the store's own comparison keeps concurrent calls safe.
   scheduling: "concurrent", audiences: declared.audiences ?? ["user", "agent", "mcp"], permissions, subject_kinds: declared.subject_kinds ?? ["workflow"], input_schema: input, output_schema: output });
 
-const workflowWrite: Declared = { invalidates: ["self", "search"], result_subject: { id: "workflow.workflow_id", revision: "workflow.revision" } };
+/** What takes a change to a workflow back: what stood before an edit, that it was deleted, or neither for one that was just made. `revision` is as the change left it. */
+export interface WorkflowUndo { readonly workflow_id: string; readonly revision: number; readonly before?: Pick<Workflow, "title" | "steps" | "start">; readonly deleted?: true }
+const workflowUndo = object({ workflow_id: id, revision: { type: "integer", minimum: 1 }, before: object({ title: text, steps, start: { type: "object" } }, ["title", "steps"]), deleted: { const: true } }, ["workflow_id", "revision"]);
+const undo = { capability_id: "workflows.restore", input: { undo: "undo" } } as const;
+const workflowWrite: Declared = { undo, invalidates: ["self", "search"], result_subject: { id: "workflow.workflow_id", revision: "workflow.revision" } };
 /** A command that carries a run on answers at once; whoever started it follows the run by `workflows.runs.get`, on a task board too. */
 const carries: Declared = { invalidates: ["self"], result_subject: { id: "run.workflow_id" }, execution: { cost: "metered" }, background_job: {
   status: { capability_id: "workflows.runs.get" }, id: "run.run_id", input: "id", state: "run.state", done: ["done", "ended", "stopped"], failed: [] } };
@@ -85,13 +89,15 @@ export const workflowsActions = {
     "List the objects of one source from `workflows.abilities.list`, a page at a time.", "query", objectsInput, object({ items: { type: "array" }, next_cursor: { type: ["string", "null"] } }), read),
   judgments: define<Page<JudgeRule>>()("judgments.list", "可用的判断规则", "Page through the judgment rules a judge step can decide by, with the answers each can give.", "query",
     object(pageFields, []), object(pageOutput({ type: "object" })), read),
-  create: define<{ workflow: Workflow }>()("create", "新建工作流",
+  create: define<{ workflow: Workflow; undo: WorkflowUndo }>()("create", "新建工作流",
     "Create a workflow from ordered steps. A step is one of: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }; work has the role do it in a conversation with its tools), `judge` ({ uses, rule and pass, or test }) and `review` ({ uses }). To do different things for different answers, give a `judge` step `paths` instead of `pass`: [{ when: [answers], steps: [...] }], each answer on one path, a `test` answering \"yes\" or \"no\"; the path taken is done, then the steps below go on. An answer on no path ends the run, or with `otherwise: \"show\"` stops for the person first. Nothing outside a path can read what a step on it handed on. To do the same for each thing in a list, add `each` ({ uses: [the list], steps: [...] }) to the workflow's own steps: inside it `{ step: <its step_id>, path: \"item.<field>\" }` is the thing at hand, after it `done` and `skipped` count them. Things done by an earlier run are left out unless `all: true`. Every step has a `step_id`. A blank in `input` is { value }, { step, path } for something an earlier step handed on, or { text: [...] } mixing words and such values. Creating never runs it.",
-    "local_write", createInput, object({ workflow }), write, workflowWrite),
-  update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流",
+    "local_write", createInput, object({ workflow, undo: workflowUndo }), write, workflowWrite),
+  update: define<{ workflow: Workflow; previous?: Workflow; undo: WorkflowUndo }>()("update", "修改工作流",
     "Update the title or steps. The last save wins. Include the revision you read to get the previous workflow back when another save came between.", "local_write", updateInput,
-    object({ workflow, previous: workflow }, ["workflow"]), write, workflowWrite),
-  delete: define<{ ok: true }>()("delete", "删除工作流", "Remove a workflow from the list and keep its past runs.", "destructive", object({ id }), object({ ok: { const: true } }), write, { invalidates: ["self", "search"] }),
+    object({ workflow, previous: workflow, undo: workflowUndo }, ["workflow", "undo"]), write, workflowWrite),
+  delete: define<{ ok: true; undo: WorkflowUndo; title: string }>()("delete", "删除工作流", "Remove a workflow from the list and keep its past runs. It stops starting by itself. workflows.restore brings it back, but only the person can turn that on again.", "local_write", object({ id }), object({ ok: { const: true }, undo: workflowUndo, title: text }), write, { invalidates: ["self", "search"], removes_subject: true, deletes: true, undo }),
+  restore: define<{ ok: true }>()("restore", "撤销对工作流的改动", "Take back one creation, edit or deletion of a workflow, given its undo unchanged. Refused when the workflow changed, or a new one ran, since. Starting by itself, once off, stays off.", "local_write",
+    object({ undo: workflowUndo }), object({ ok: { const: true } }), write, { invalidates: ["self", "search"], result_subject: false }),
   runs: define<Page<RunSummary> & { total: number }>()("runs.list", "运行记录", "List a workflow's runs, newest first, with each step's state.", "query", runsInput, object({ ...pageOutput(run), total: { type: "integer" } }), read),
   run: define<RunView>()("runs.get", "读取运行详情", "Read one run: where it stands, and what each step handed on.", "query",
     object({ id, have: { type: "array", items: text, description: "Results the caller has from an earlier read, each as `<step_id>@<ended_at>`. They are left out and their steps named in `same`." } }, ["id"]),
@@ -109,7 +115,7 @@ export const workflowsActions = {
     runView, carry, { ...carries, audiences: ["user"], subject_kinds: ["workflow_run"], result_subject: { id: "run.run_id" },
       requires_trusted_decision: true, trusted_decision_request: { capability_id: sendReview.capability_id }, trusted_send: { action: "action", input: "input" } }),
   stop: define<RunView>()("runs.stop", "停止运行", "Stop a run. What earlier steps did stays; a step that waits to send is not sent.", "local_write", object({ id }),
-    runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" } }),
+    runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" }, nothing_to_undo: true }),
   item: define<{ item: RunItem }>()("runs.item", "读取单条处理进度", "Read one thing a step was done for in a run: its own steps and what they handed on.", "query", itemInput, object({ item: { type: "object" } }), read),
   undoStep: define<RunView>()("runs.undo-step", "撤销步骤", "Take back what one step did, with its own plugin's undo. Later steps are not touched.", "local_write", undoInput,
     runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" } }),

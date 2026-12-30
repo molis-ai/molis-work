@@ -9,8 +9,8 @@ import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ENTERED_VIA, ISSUE_TYPES, ISSUES_PLUGIN_ID, captureInput, createInput, creationToken, cursor, deleteInput, description,
-  discardInput, draftInput, id, images, listInput, namingInput, text, title, type, updateInput, validateIssueImages, version,
-  type CreatedIssue, type Issue, type IssueCapture, type IssueDraft, type IssueImage, type IssueListResult, type IssueNamingInput, type IssuePage, type IssueStore, type IssueType,
+  discardInput, draftInput, id, images, listInput, namingInput, restoreInput, text, title, type, updateInput, validateIssueImages, version,
+  type CreatedIssue, type Issue, type IssueCapture, type IssueDraft, type IssueImage, type IssueListResult, type IssueNamingInput, type IssuePage, type IssueStore, type IssueType, type UpdatedIssue,
 } from "./store.js";
 
 export const issueNamingErrors = defineErrorCodes("issues", { model_reply_invalid: "upstream" });
@@ -359,6 +359,7 @@ const properties = {
 };
 const issueSchema = object({ ...properties, images });
 const createdIssueSchema = object({ ...properties, images, creation_token: creationToken }, [...Object.keys(properties), "images"]);
+const updatedIssueSchema = object({ ...properties, images, restore_token: creationToken });
 const action = <Output>() => <const S extends ActionSchema>(name: string, label: string, descriptionText: string, effect: EffectClass, input_schema: S, output_schema: ActionSchema,
   audiences: ActionDefinition["action"]["audiences"] = ["user", "agent", "mcp"], extra: Partial<ActionDefinition["action"]> = {}) =>
   createActionDefinition<InferActionInput<S>, Output>(`issues.${name}`, effect === "read" ? "query" : effect, {
@@ -367,6 +368,8 @@ const action = <Output>() => <const S extends ActionSchema>(name: string, label:
   });
 // A new record can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
 const undo = { capability_id: "issues.discard", input: { id: "id", creation_token: "creation_token" } };
+// An update and a delete keep what they replaced in Issue's own library, so screenshots never travel in the answer.
+const restoreUndo = { capability_id: "issues.restore", input: { id: "id", restore_token: "restore_token" } };
 /** A draft on the page is not a record yet; giving one up leaves a record it already became as it was. */
 const aboutDraft = { result_subject: false } as const;
 const prepare = action<{ draft_id: string }>()("prepare", "准备问题草稿", "Prepare a draft in the current space with the person's original words, screenshots and reported page.", "local_write", draftInput, object({ draft_id: id }), ["user"], aboutDraft);
@@ -402,8 +405,9 @@ export const issuesActions = {
   list: action<IssueListResult>()("list", "查看问题列表", "List the person's issues in the current space. Filter by type or ID and pass next_cursor as cursor to continue. Each row includes an image count.", "read", listInput, object({ items: { type: "array", items: object(properties) }, next_cursor: cursor })),
   read: action<Issue>()("read", "查看问题详情", "Read the person's issue in this space, including its full description, screenshots and current version.", "read", object({ id }), issueSchema),
   create: action<CreatedIssue>()("create", "记录问题", "Record an issue in the current space with the person's exact words and follow-up answers, a short title and a type. A new record can be undone.", "local_write", createInput, createdIssueSchema, undefined, { undo, result_subject: issueResult, intake: ISSUE_INTAKE }),
-  update: action<Issue>()("update", "修改问题", "Update only the requested fields of an issue. Supplied fields replace the latest values, even after an intervening edit. Omitted fields are kept. An empty images list removes all screenshots.", "local_write", updateInput, issueSchema, undefined, { result_subject: issueResult }),
-  delete: action<{ id: string; deleted: true }>()("delete", "删除问题", "Permanently delete the person's issue and its screenshots, including any changes since the last read.", "destructive", deleteInput, object({ id, deleted: { const: true } }), undefined, { removes_subject: true }),
+  update: action<UpdatedIssue>()("update", "修改问题", "Update only the requested fields of an issue. Supplied fields replace the latest values, even after an intervening edit. Omitted fields are kept. An empty images list removes all screenshots. Keep restore_token to undo this change.", "local_write", updateInput, updatedIssueSchema, undefined, { undo: restoreUndo, result_subject: issueResult }),
+  delete: action<{ id: string; deleted: true; restore_token: string; title: string }>()("delete", "删除问题", "Delete the person's issue and its screenshots, including any changes since the last read. Keep restore_token to undo it within 30 days.", "local_write", deleteInput, object({ id, deleted: { const: true }, restore_token: creationToken, title: { type: "string" } }), undefined, { plugin: false, undo: restoreUndo, removes_subject: true, deletes: true }),
+  restore: action<Issue>()("restore", "撤销修改或删除问题", "Undo one update or deletion using the one-time restore_token it returned. Refused when the same fields changed again since.", "local_write", restoreInput, issueSchema, ["user", "agent"], { result_subject: issueResult }),
 };
 export const ISSUES_ACTIONS = Object.values(issuesActions);
 
@@ -441,5 +445,6 @@ export function issueActionHandlers(store: IssueStore, currentPage: () => Promis
     bindActionHandler(issuesActions.create, async (input, caller) => store.create(input, caller, await currentPage())),
     bindActionHandler(issuesActions.update, input => store.update(input)),
     bindActionHandler(issuesActions.delete, input => store.delete(input)),
+    bindActionHandler(issuesActions.restore, input => store.restore(input)),
   ];
 }

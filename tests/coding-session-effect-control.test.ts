@@ -68,6 +68,24 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test("a session just made is taken back whole, and stays once anything was written, chosen or renamed in it", async () => {
+  const h = routesOver({ agent: directory() });
+  try {
+    const make = async () => (await h.call("coding.create-session", { method: "POST", params: {}, body: {}, execution: callControl().execution })).body as { session: { session_id: string; updated_at: string } };
+    const discard = ({ session }: Awaited<ReturnType<typeof make>>) => h.call("coding.discard-session", { method: "POST", params: { sessionId: session.session_id }, body: { updated_at: session.updated_at }, execution: callControl().execution });
+    const unused = await make();
+    assert.deepEqual((await discard(unused)).body, { discarded: true });
+    assert.throws(() => h.sessions.get("board", unused.session.session_id), { code: "coding.session_unknown" });
+    for (const body of [{ draft: "先看登录" }, { title: "改过的名字" }, { materials: [] }]) {
+      const used = await make(), { session_id } = used.session;
+      const kept = await h.call("coding.update-session", { method: "PATCH", params: { sessionId: session_id }, body, execution: callControl().execution });
+      assert.equal(kept.status, 200, JSON.stringify(kept.body));
+      assert.equal(((await discard(used)).body as { code?: string }).code, "coding.session_begun", Object.keys(body)[0]);
+      assert.equal(h.sessions.get("board", session_id).session_id, session_id);
+    }
+  } finally { h.database.close(); }
+});
+
 test("W5-01-CODING-16 a write that touches several rows is one transaction, and a refused or failed one leaves none of it", async () => {
   const database = memoryPluginDatabase(CODING_DATABASE.schema, [P]), sessions = new CodingSessionStore(database);
   try {

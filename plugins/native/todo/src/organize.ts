@@ -379,6 +379,16 @@ export class TodoOrganizer {
       return this.get(batchId, access);
     });
   }
+
+  reopen(batchId: string, revision: number, access: TodoAccess): TodoBatch {
+    return this.store.inTransaction(() => {
+      this.visibleRow(batchId);
+      const changed = this.db.run("UPDATE todo_batches SET status = 'open', updated_at = ?, revision = revision + 1 WHERE batch_id = ? AND revision = ? AND status = 'done'", [this.store.clock().toISOString(), batchId, revision]);
+      if (changed.changes !== 1) throw todoErrors.conflict("To-do batch changed since it was closed", { key: "todo.error.batch-changed" });
+      this.store.batchChanged(batchId);
+      return this.get(batchId, access);
+    });
+  }
 }
 
 const defineBatch = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
@@ -466,8 +476,11 @@ export const todoOrganizeActions = {
     object({ id, decisions: { ...array(decision), minItems: 1, title: "Your decisions", title_text: { key: "todo.field.decisions" } } }, ["id", "decisions"]),
     object({ batch: batchSchema, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE, ALL_AUD,
     { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", input: { batch_id: "change_batch_id" } } }),
-  close: defineBatch<{ batch: TodoBatch }>()("organize.close", "关闭整理结果", "Closes this organize result while keeping unhandled candidates intact so you can reopen it later.", "local_write",
-    object({ id }), object({ batch: batchSchema }), WRITE, ALL_AUD, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
+  close: defineBatch<{ batch: TodoBatch; closed?: { id: string; revision: number } }>()("organize.close", "关闭整理结果", "Closes this organize result while keeping unhandled candidates intact so you can reopen it later.", "local_write",
+    object({ id }), object({ batch: batchSchema, closed: object({ id, revision: { type: "integer", minimum: 1 } }) }, ["batch"]), WRITE, ALL_AUD, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" },
+      undo: { capability_id: "todo.organize.reopen", input: { id: "closed.id", revision: "closed.revision" } } }),
+  reopen: defineBatch<{ batch: TodoBatch }>()("organize.reopen", "重新打开整理结果", "Open a closed organize result again, while it is as it was when it was closed (revision).", "local_write",
+    object({ id, revision: { type: "integer", minimum: 1 } }), object({ batch: batchSchema }), WRITE, ALL_AUD, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
   subject: { ...batchReader, action: { ...batchReader.action, description: "Reads an organize result’s current content, version, and links for accurate reference.", execution: { cost: "none" as const } } },
 };
 
@@ -624,7 +637,11 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       if (!input.decisions.every(entry => validEdits(entry.edits))) throw todoErrors.invalid("Invalid date or time in candidate edits", { key: "todo.error.date-time-invalid" });
       return value.apply(input.id, input.decisions, ports.access(caller));
     })),
-    bindActionHandler(todoOrganizeActions.close, (input, caller) => writing(value => ({ batch: value.close(input.id, ports.access(caller)) }))),
+    bindActionHandler(todoOrganizeActions.close, (input, caller) => writing(value => {
+      const access = ports.access(caller), open = value.get(input.id, access).status === "open", batch = value.close(input.id, access);
+      return { batch, ...(open ? { closed: { id: batch.batch_id, revision: batch.revision } } : {}) };
+    })),
+    bindActionHandler(todoOrganizeActions.reopen, (input, caller) => writing(value => ({ batch: value.reopen(input.id, input.revision, ports.access(caller)) }))),
     bindActionHandler(todoOrganizeActions.subject, (input, caller) => reading(value => {
       const found = value.get(input.subject_id, ports.access(caller));
       const title = found.title || (tryUiText("todo.batch.default-title", { count: found.materials.length }) ?? `Organize ${found.materials.length} materials`);

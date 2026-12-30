@@ -16,6 +16,7 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
 import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
+import { freely } from "./fixtures/work-lifetimes.js";
 
 for (const who of ["the Assistant", "Coding"] as const) test(`S-agent-handout a helper goes on through all its steps after the reply that sent it is over, and the conversation goes on with what it found: ${who}`, { timeout: 180_000 }, async t => {
   const over = Promise.withResolvers<void>(), refused: string[] = [];
@@ -212,14 +213,14 @@ test("P1-5: narrowing a work delegation after the parent round ends stops an act
   const parent = await until(async () => { const all = await runs(); return all[0]?.ended_at && helper === 1 ? all[0] : undefined; });
   assert.equal(parent.phase, "completed");
 
-  // Narrow the work delegation AFTER the parent round has ended while the helper is actively running.
-  const delegations = ensureSystemAgentService(f.host, f.home).agentHost.workDelegations?.("prologue");
-  assert.ok(delegations, "Prologue work delegation store is wired");
-  const entry = (await delegations.list()).find(item => item.subject.kind === "work" && item.subject.work.id === body.work.work_id);
-  assert.ok(entry, "Assistant work has an active delegation record");
-  await delegations.grant(entry.subject, {
-    expected_version: entry.storage_version, mode: "read-only", scopes: [], expires_at: null,
-  }, { assertCurrent() {}, beforeEffect() {} });
+  // The work ends after the parent's round is over, while the helper is still at it.
+  const { agentHost } = ensureSystemAgentService(f.host, f.home), lifetimes = agentHost.workLifetimes("prologue")!;
+  const { owner } = await adapter().readSession({ runtime_id: "prologue", session_id: session });
+  const subject = { actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id: body.work.work_id },
+    executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: owner.install_id, role_id: parent.frozen.role_id } };
+  const open = await lifetimes.read(subject);
+  assert.equal(open?.lifecycle, "open");
+  await lifetimes.beginEnd(subject, open.epoch, "stopped", freely);
 
   try {
     const stopped = await until(async () => {
@@ -227,7 +228,7 @@ test("P1-5: narrowing a work delegation after the parent round ends stops an act
       const sub = subs[0];
       return sub && !["queued", "running", "awaiting_approval", "awaiting_input"].includes(sub.state) ? sub : undefined;
     });
-    assert.notEqual(stopped.state, "completed", "work delegation narrowing must stop an actively running outliving helper");
+    assert.notEqual(stopped.state, "completed", "the end of the work must stop a helper that outlived the round");
   } finally {
     over.resolve();
   }

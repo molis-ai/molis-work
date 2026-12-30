@@ -37,7 +37,7 @@ const READ_MATERIAL = { capability_id: materialsActions.read.capability_id, prov
 const READ_PINNED = { capability_id: materialsActions.pinned.capability_id } as const;
 /** Their own windows: the artifact and the object's owner are asked outside any database window, and the rows written after. */
 const SELF_WINDOWED = new Set<string>([goalEntryActions.fragmentSplit.capability_id, "goals.deliverables.add", "goals.deliverables.remove", "goals.deliverables.list", "goals.deliverables.pin", "goals.deliverables.candidates",
-  "goals.artifact_inputs.add", "goals.artifact_inputs.remove", "goals.artifact_inputs.list", "goals.artifact_inputs.pin", "goals.inputs.bind", "goals.inputs.list", goalEntryActions.inputsReviewSource.capability_id, goalEntryActions.inputsReviewChange.capability_id]);
+  "goals.artifact_inputs.add", "goals.artifact_inputs.remove", "goals.artifact_inputs.list", "goals.artifact_inputs.pin", "goals.links.restore", "goals.inputs.bind", "goals.inputs.list", goalEntryActions.inputsReviewSource.capability_id, goalEntryActions.inputsReviewChange.capability_id]);
 
 /** What of the call's authority another plugin's action is run under (the directory runs it as this caller, never as Goals). */
 function controlOf(caller: ActionExecutionContext): PluginExecutionControl {

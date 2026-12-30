@@ -31,7 +31,7 @@ import { childPackageInstall } from "./package-install.js";
 import { childToolbarActions, surfaceOf } from "./parent-shell.js";
 import { childIntake, childNew, childMaterialsPicker, childSkillPicks, childWorkspaces } from "./pickers.js";
 import { createSvgIcon, safeBridgeKey } from "./port-rpc.js";
-import { childProjectReview } from "./review-permission.js";
+import { childProjectReview } from "./framed-reviews.js";
 import { childReviews } from "./review-slots.js";
 import { frameBoardFollower, frameRealtime, frameRunFollower, pageEventSource } from "./streams.js";
 import { childPlacement } from "./surface-slot-parent.js";

@@ -18,6 +18,12 @@ export const cardId = (card: HTMLElement) => card.dataset.agentReviewItem!;
 export const deckRun = (deck: HTMLElement) => deck.dataset.agentReviewDeck!;
 export const deckCards = (deck: HTMLElement) => all(deck, "[data-deck-card]");
 export const noteOf = (card: HTMLElement) => one<HTMLTextAreaElement>(card, "[data-deck-other]")?.value ?? "";
+/** The version an answer is given to: of a card for several things, all of theirs, so that one that joined them is asked about anew. */
+export const versionOf = (card: HTMLElement) => card.dataset.deckTogether ?? card.dataset.agentReviewVersion!;
+/** The things a card asks about: its own, or each of those it was put together from. */
+export const membersOf = (card: HTMLElement): { review_id: string; version: string }[] => card.dataset.deckTogether
+  ? (JSON.parse(card.dataset.deckTogether) as [string, string][]).map(([review_id, version]) => ({ review_id, version })) : [{ review_id: cardId(card), version: card.dataset.agentReviewVersion! }];
+const lets = (choice: DeckChoice | null) => choice === "approve" || choice === "always" || choice === "files" || choice === "no-more";
 export const labelOf = (card: HTMLElement) => one(card, ".agent-review-card__q")?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 /** The keyboard was in the deck (or nowhere, after the answered card went away): the next thing to answer takes it. */
 export const keyboardIn = (deck: HTMLElement) => !document.activeElement || document.activeElement === document.body || deck.contains(document.activeElement);
@@ -42,10 +48,12 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
   const saidErrors = new WeakMap<Element, unknown>();
   /** What was last read out for each round: a redraw writes the same words into a new line and says nothing. */
   const readOut = new Map<string, string>();
+  /** What the person took out of a card for several things, by review: a yes to the card is a no to these. */
+  const leftOut = new Set<string>();
 
   const chosen = (card: HTMLElement): DeckChoice | null => {
     const saved = memory.choice(cardId(card));
-    if (!saved || saved.version !== card.dataset.agentReviewVersion) return null;
+    if (!saved || saved.version !== versionOf(card)) return null;
     // A restored draft and answer must still agree before the summary can submit them.
     return saved.choice === "later" || (saved.choice === "note") === Boolean(noteOf(card).trim()) ? saved.choice : null;
   };
@@ -112,6 +120,12 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
       now.hidden = !choice && !busy.has(id);
       write(now, busy.has(id) ? t.text("workbench.agent-review.deck-state-saving") : choice ? t.text("workbench.agent-review.deck-current", { choice: choiceWord(choice) }) : "");
     }
+    const ticks = all<HTMLInputElement>(card, "[data-deck-member]"), out = ticks.filter(tick => leftOut.has(tick.dataset.deckMember!)).length;
+    for (const tick of ticks) { tick.checked = !leftOut.has(tick.dataset.deckMember!); tick.disabled = blocked; }
+    const count = one(card, "[data-deck-group-count]");
+    if (count) { count.hidden = !out; write(count, out ? t.text("workbench.agent-review.group-out", { n: out }) : ""); }
+    // With nothing left ticked there is nothing to say yes to.
+    if (ticks.length && out === ticks.length) for (const button of all<HTMLButtonElement>(card, ".agent-review-op")) if (lets(button.dataset.deckChoice as DeckChoice)) button.disabled = true;
     drawReturned(card);
     const more = one(card, "[data-deck-more]"), region = one(card, "[data-deck-more-body]");
     if (more) { more.setAttribute("aria-expanded", String(open.has(id))); if (region) region.hidden = !open.has(id); }
@@ -121,7 +135,7 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
     if (!place) return;
     place.hidden = !back;
     if (!back) return;
-    const changed = back.changed || back.code === "agent.review_version_changed" || back.version !== card.dataset.agentReviewVersion, label = labelOf(card);
+    const changed = back.changed || back.code === "agent.review_version_changed" || !membersOf(card).some(({ version }) => version === back.version), label = labelOf(card);
     write(one(place, "[data-deck-returned-text]"), changed ? t.text("workbench.agent-review.deck-returned-changed")
       : t.text("workbench.agent-review.deck-returned-other", { reason: back.reason ?? "" }));
     const diff = one(place, "[data-deck-returned-diff]");
@@ -154,7 +168,8 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
       const note = one(row, "[data-deck-sum-note]"), said = choice === "note" ? noteOf(card).trim() : "";
       if (note) { note.hidden = !said; write(note, said ? t.text("workbench.agent-review.deck-quote", { text: said }) : ""); }
       row.disabled = locked;
-      if (choice === "approve" || choice === "always" || choice === "files" || choice === "no-more") approve++; else if (choice === "later") later++; else if (choice) skip++;
+      const things = membersOf(card), out = lets(choice) ? things.filter(({ review_id }) => leftOut.has(review_id)).length : things.length;
+      if (choice === "later") later += things.length; else if (choice) { approve += things.length - out; skip += out; }
       deletes ||= danger;
     }
     const count = approve + skip, line = one(summary, "[data-deck-line]");
@@ -182,12 +197,12 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
     // An answer given to another version of the card is not carried over: the card says it changed and asks again.
     for (const card of cards) {
       const id = cardId(card), saved = memory.choice(id);
-      if (!saved || saved.version === card.dataset.agentReviewVersion) continue;
+      if (!saved || saved.version === versionOf(card)) continue;
       memory.saveChoice(id, null);
       if (!returned.has(id)) returned.set(id, { version: saved.version, label: "", changed: true });
     }
     const page = pageOf(deck), sheet = one(deck, "[data-deck-sheet]"), summary = one(deck, "[data-deck-summary]");
-    const unknown = cards.some(card => { const choice = chosen(card); return choice && choice !== "later" && memory.submission({ review_id: cardId(card), version: card.dataset.agentReviewVersion! }); });
+    const unknown = cards.some(card => { const choice = chosen(card); return choice && choice !== "later" && membersOf(card).some(memory.submission); });
     deck.setAttribute("aria-busy", String(locked));
     drawHead(deck, cards); drawStatus(deck, unknown);
     if (sheet) sheet.hidden = page === "summary";
@@ -215,6 +230,14 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
   const submitOf = (summary: HTMLElement) => one(summary, "[data-deck-submit]:not([disabled])") ?? summary;
   return {
     chosen, pageOf, hydrate, submitting, returned, status,
+    /** What is answered for each thing on a card: what the person took out of a yes is skipped. */
+    answersOf: (card: HTMLElement) => { const choice = chosen(card); return membersOf(card).map(member => ({ ...member, choice: lets(choice) && leftOut.has(member.review_id) ? "skip" as const : choice })); },
+    /** Taking the last one out again of a card that was let through leaves it unanswered. */
+    tick(deck: HTMLElement, card: HTMLElement, id: string, on: boolean) {
+      if (on) leftOut.delete(id); else leftOut.add(id);
+      if (lets(chosen(card)) && membersOf(card).every(({ review_id }) => leftOut.has(review_id))) memory.saveChoice(cardId(card), null);
+      hydrate(deck);
+    },
     folded: (deck: HTMLElement) => folded.has(deckRun(deck)),
     /** The page to show next: a card handed back, or `null` for the first one still to answer. */
     setPage(run: string, page: string | null) { if (page) pages.set(run, page); else pages.delete(run); },

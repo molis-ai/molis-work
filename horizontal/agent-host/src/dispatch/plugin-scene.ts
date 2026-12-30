@@ -67,13 +67,13 @@ function buildDispatchScene(state: PluginSceneState): DispatchScene {
     conversation: id => conversationOf(state, id),
     parentOf: part => { const id = part.handed_on && handouts.conversationOf(part.handed_on); return id ? conversationOf(state, id) : undefined; },
     permission: async (of, accepting) => {
-      const grants = host.workDelegations(RUNTIME), generation = (await ports.authorize()).sessionInstallation?.generation, role_id = await roleOfConversation(state, of);
-      if (!grants || !generation || !role_id) throw handoutChanged();
-      const subject = { kind: "work" as const, actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id: of.id },
+      const lifetimes = host.workLifetimes(RUNTIME), generation = (await ports.authorize()).sessionInstallation?.generation, role_id = await roleOfConversation(state, of);
+      if (!lifetimes || !generation || !role_id) throw handoutChanged();
+      const subject = { actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id: of.id },
         executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: generation, role_id } };
-      if (accepting) await grants.ensureWork(subject, { assertCurrent: accepting, beforeEffect: accepting });
-      const grant = await grants.permission(subject);
-      return { version: grant.version, assertCurrent: () => { ports.assertActive(); grant.assertCurrent(); }, stoppedByPerson: () => grant.stoppedByPerson() };
+      if (accepting) await lifetimes.ensure(subject, { assertCurrent: accepting, beforeEffect: accepting });
+      const held = await lifetimes.capture(subject);
+      return { version: held.version, assertCurrent: () => { ports.assertActive(); held.assertCurrent(); }, stoppedByPerson: () => held.stoppedByPerson() };
     },
     holdParent: async (parent, round) => {
       const issuer = await state.dispatches.scene.permission(parent);

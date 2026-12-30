@@ -54,7 +54,7 @@ test("a round that finishes while the person is elsewhere raises one notice, onc
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-1" }, { project_ref: project });
     await service.list();
@@ -81,7 +81,7 @@ test("a new work whose round fails at once, before anything looked, still raises
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work), projectTitle: async () => "项目" }, "web-user");
   try {
     const sent = await service.send({ text: "整理一下", request_id: "req-attention-fail" }, { project_ref: project });
     // Nothing reads the list while it runs; the first look finds it already failed.

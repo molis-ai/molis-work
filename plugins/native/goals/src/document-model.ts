@@ -23,7 +23,7 @@ export interface GoalsDocumentReadPorts {
   snapshot(projectId: string): BoardSnapshot;
   events(projectId: string): GoalsDecisionEvent[];
   goals: Pick<GoalReadApplication, "listWorkEventGoalLinks" | "getResolvedGoalPolicy" | "listTrashedGoals">;
-  inputs: Pick<GoalInputBindingsApi, "list" | "register" | "deactivate" | "accept">;
+  inputs: Pick<GoalInputBindingsApi, "list" | "register" | "deactivate" | "reactivate" | "accept">;
   eventWork: Pick<GoalEventApplication, "readState">;
   batchReader?: GoalsPresentationBatchReader;
   listActivePolicyBindings?(projectId: string): GoalPolicyBindingRecord[];

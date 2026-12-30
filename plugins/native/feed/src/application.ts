@@ -3,7 +3,7 @@ import type { AttentionEntryRecord, AttentionReason as ModuleAttentionReason, At
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PAGE_SIZE, FEED_PLUGIN_ID, FEED_SOURCE_RUN_PAGE_SIZE } from "./constants.js";
-import { feedErrors, type FeedAttentionReason, type FeedItemPage } from "./contract/feed.js";
+import { feedErrors, type FeedAttentionReason, type FeedItemPage, type FeedItemPlace } from "./contract/feed.js";
 import { feedSourceMatches, feedSourceUiKind } from "./helpers.js";
 import { pageOf, pageSize } from "./page-schema.js";
 import { feedCaptureFailure, feedOutRuleMatches } from "./out-rules.js";
@@ -220,6 +220,29 @@ export class FeedApplication {
 
   undoIgnore(projectId: string, itemId: string): FeedItemRecord {
     return feedItemRecord(this.ports.feed.commands.undoIgnore(projectId, itemId));
+  }
+
+  place(projectId: string, itemId: string): FeedItemPlace {
+    return this.ports.feed.query.place(projectId, itemId);
+  }
+
+  putBack(projectId: string, itemId: string, revision: number, before: FeedItemPlace): FeedItemRecord {
+    return feedItemRecord(this.ports.feed.commands.putBack(projectId, itemId, revision, before));
+  }
+
+  /** The person's own add-to-Inbox entry of an item, as they see it now. */
+  manualEntry(projectId: string, itemId: string): InboxEntryRecord | undefined {
+    return this.ports.attention.query.seenForSubject(projectId, "feed_item", itemId).find(entry => entry.reason === "manual");
+  }
+
+  /** Undoes adding an item to the Inbox: its entry is closed as `status` says, only while it waits as adding left it. */
+  leaveInbox(projectId: string, itemId: string, added: { entry_id: string; revision: number; status: "done" | "dismissed" }): FeedItemRecord {
+    const entry = this.manualEntry(projectId, itemId);
+    if (entry?.entry_id !== added.entry_id || entry.revision !== added.revision || entry.status !== "open") {
+      throw feedErrors.revision_conflict("Inbox entry changed after the change being undone", { key: "feed.error.undo-changed" });
+    }
+    this.setInboxEntryStatus(projectId, added.entry_id, added.status);
+    return this.getFeedItem(projectId, itemId);
   }
 
   markRead(projectId: string, itemId: string): FeedItemRecord {

@@ -58,6 +58,7 @@ const ACTION_TEXT = {
   "cognia.draft.get": ["cognia.cap.draft-get.title", "cognia.cap.draft-get.description"],
   "cognia.draft.save": ["cognia.cap.draft-save.title", "cognia.cap.draft-save.description"],
   "cognia.draft.archive": ["cognia.cap.draft-archive.title", "cognia.cap.draft-archive.description"],
+  "cognia.restore": ["cognia.cap.restore.title", "cognia.cap.restore.description"],
   "cognia.recheck.list": ["cognia.cap.recheck-list.title", "cognia.cap.recheck-list.description"],
   "cognia.recheck.settle": ["cognia.cap.recheck-settle.title", "cognia.cap.recheck-settle.description"],
   "cognia.search.entries": ["cognia.cap.search-entries.title", "cognia.cap.search-entries.description"],

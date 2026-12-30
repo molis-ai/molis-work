@@ -69,7 +69,7 @@ export const WAITS_FOR_PARTS = "Waiting for delegated subtasks to return before 
 export const handoutChanged = (message = "Delegated assignment changed") => agentErrors.handout_changed(message, { key: "workbench.prologue.error.subtask-changed" });
 
 /** The refusals after which a hand-out brings nothing: what others brought can still be handed over. */
-export const NO_LONGER_HANDED: readonly string[] = ["agent.handout_changed", "agent.delegation_ended", "agent.delegation_changed"];
+export const NO_LONGER_HANDED: readonly string[] = ["agent.handout_changed", "agent.work_ended", "agent.work_changed"];
 
 export async function boardsOf(scene: Pick<DispatchScene, "host">): Promise<{ adapter: AgentRuntimeAdapter; boards: AgentConversationBoardPort }> {
   const adapter = (await scene.host()).adapter("prologue"), boards = adapter.collaboration?.boards;

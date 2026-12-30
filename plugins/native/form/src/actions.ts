@@ -21,12 +21,12 @@ import {
   type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability,
   type ArtifactPinInput, type ArtifactPinResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormQuestionInput, type FormQuestionType, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
+import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormBefore, type FormQuestionInput, type FormQuestionType, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import { formMarkdown } from "./content-actions.js";
 import { formFillPageFilename, formFillPageHtml, formResultsCsv, formResultsCsvFilename, formResultsTable } from "./fillpage.js";
 import { createFormTables, type FormTable, type FormTableNotices, type FormTableStatus } from "./tables.js";
 import { pageFields, pageResult, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
-import { afterWrite, appendFormQuestion, formErrors, formTitle, indexedTopics, notify, notifyingWrite, readFixedForm, readSubmissionPage, refreshMetadata, type FormStores } from "./store.js";
+import { afterWrite, appendFormQuestion, discardUndo, FORM_FIRST_VERSION, formErrors, formTitle, indexedTopics, notify, notifyingWrite, readFixedForm, readSubmissionPage, refreshMetadata, type FormStore, type FormStores } from "./store.js";
 
 const text = { type: "string" } as const, id = { ...text, minLength: 1, pattern: "\\S" } as const, version = { type: "integer", minimum: 1 } as const;
 const identity = { id } as const;
@@ -233,6 +233,12 @@ const firstAnswer = ({ questions, answers: given }: FormSubmissionRecord): strin
 const answered = ({ questions, answers: given }: FormSubmissionRecord): string => questions.filter(({ id: asked }) => given[asked]?.trim()).map(({ id: asked, title }) => uiText.text("form.results.answer-line", { question: title, answer: given[asked]! })).join("\n");
 const count = { type: "integer", minimum: 0 };
 const changed = object({ form: record });
+const before = object({ title: text, description: text, questions: array(question), status: recordFields.status, share_id: recordFields.share_id });
+/** `before` is what the change replaced; a call that changed nothing has none. */
+const replaced = object({ form: record, before }, ["form"]);
+interface FormReplaced { form: FormRecord; before?: FormBefore }
+const revertUndo = { capability_id: "form.revert", input: { id: "form.id", version: "form.version", before: "before" } } as const;
+const UNDOS: Readonly<Record<string, ActionDefinition["action"]["undo"]>> = { create: discardUndo, update: revertUndo, publish: revertUndo, close: revertUndo, "questions.add": revertUndo };
 const read = ["form:read"], write = ["form:read", "form:write"];
 const tableFields = { provider_id: id, item_id: id, title: text };
 const tableStatus = object({ link: { anyOf: [{ type: "null" }, object({ ...tableFields, automatic: { type: "boolean" }, state: { enum: ["ready", "stopped", "missing"] } })] }, waiting: count,
@@ -240,7 +246,7 @@ const tableStatus = object({ link: { anyOf: [{ type: "null" }, object({ ...table
 const formResult = { result_subject: { id: "form.id", revision: "form.version" } } as const;
 const recordChange = { invalidates: indexedTopics, ...formResult };
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
-  create: recordChange, "questions.add": recordChange,
+  create: recordChange, "questions.add": recordChange, revert: { ...afterWrite, ...formResult }, discard: afterWrite,
   update: { ...afterWrite, ...formResult }, publish: { ...afterWrite, ...formResult }, close: { ...afterWrite, ...formResult }, "questions.draft": { ...afterWrite, ...formResult },
   // An answer names the form it is for. The form itself stays as it was.
   submit: { ...afterWrite, result_subject: { id: "submission.form_id" } }, delete: afterWrite, "answers.import": afterWrite, "table.link": afterWrite, "table.new": afterWrite, "table.fill": afterWrite,
@@ -248,7 +254,7 @@ const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "
 /** These wait for a model or another plugin after saving, so they do not hold up the project's other work. */
 const WAITS_FOR_OTHERS: ReadonlySet<string> = new Set(["questions.draft", "submit", "answers.import", "table.link", "table.new", "table.fill"]);
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema, permissions: readonly string[] = operation === "query" ? read : write, execution?: ActionDefinition["action"]["execution"]) =>
-  createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(name === "delete" ? { removes_subject: true as const } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(WAITS_FOR_OTHERS.has(name) ? { scheduling: "concurrent" as const } : {}) });
+  createActionDefinition<InferActionInput<S>, O>(`form.${name}`, operation, { title, description, ...commandRefresh[name], ...(name === "delete" || name === "discard" ? { removes_subject: true as const } : {}), ...(UNDOS[name] ? { undo: UNDOS[name] } : {}), ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["form"], input_schema: input, output_schema: output, permissions, ...(WAITS_FOR_OTHERS.has(name) ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("form.artifacts.pin", "form", "问卷", [...write, "artifact:write"]);
 const searchEntriesBase = defineSearchEntriesAction("form.search.entries", [{ kind: "form", title: "Form", title_text: { key: "form.create.kind-title" }, surface: FORM_PLUGIN_ID, glyph: "note", watchable: true }], "forms", read);
 const subjectReaderBase = defineSubjectContextAction("form.subject.read", "form", "form", read);
@@ -266,10 +272,12 @@ export const formActions = {
     object({ items: array(object({ ...recordFields, source_text: text, fixed_ordinal: count }, [...Object.keys(recordFields), "fixed_ordinal"])), ...pageResult, ai_available: { type: "boolean" }, ai_unavailable_reason: { type: ["string", "null"] } })), { list: "items", id: "id", title: "title" }),
   get: define<{ form: FormRecord; fixed_ordinal: number }>()("get", "读取问卷", "Read the form with its questions, options, collection status and current edit version. The separate fixed_ordinal is its latest fixed version number or 0 if none.", "query", object({ id }), object({ form: record, fixed_ordinal: count })),
   create: define<{ form: FormRecord }>()("create", "新建问卷", "Create and return a draft form in this project, optionally with a title. Use form.update to add questions. This does not pin an Artifact.", "local_write", createInput, changed),
-  update: define<{ form: FormRecord }>()("update", "编辑问卷", "Replace selected fields or the question list. Send read_version and edited question IDs to retain concurrent changes. If both sides edited one question, both versions are kept. With read_version alone, all differences count as edits.", "local_write", updateInput, changed),
-  publish: define<{ form: FormRecord }>()("publish", "开始收集答卷", "Start collecting responses locally. While collecting, the fill page, assistant, workflows, plugins and MCP can submit responses or import response files. This creates no public link or Artifact.", "local_write", object(identity, ["id"]), changed),
+  update: define<FormReplaced>()("update", "编辑问卷", "Replace selected fields or the question list. Send read_version and edited question IDs to retain concurrent changes. If both sides edited one question, both versions are kept. With read_version alone, all differences count as edits.", "local_write", updateInput, replaced),
+  publish: define<FormReplaced>()("publish", "开始收集答卷", "Start collecting responses locally. While collecting, the fill page, assistant, workflows, plugins and MCP can submit responses or import response files. This creates no public link or Artifact.", "local_write", object(identity, ["id"]), replaced),
+  revert: define<{ form: FormRecord }>()("revert", "撤销问卷改动", "Undo one change of a form with the version and before that change returned. Restores the title, description, questions and collection status, and keeps every response. Refused if the form changed since.", "local_write", object({ id, version, before }), changed),
+  discard: define<{ ok: true }>()("discard", "撤销新建问卷", "Undo the creation of a form. Refused once the form was edited, received a response or was linked to a table.", "local_write", object({ id }), object({ ok: { const: true } })),
   delete: define<{ ok: true }>()("delete", "删除问卷", "Permanently delete the form and its responses. Previously fixed versions of the questions remain available. For a new form, pass discard_version from creation to refuse deletion after changes.", "destructive", object({ ...identity, discard_version: version }, ["id"]), object({ ok: { const: true } })),
-  generate: define<{ form: FormRecord }>()("questions.add", "手动添加题目", "Append one short-answer question using the supplied text. This is a local operation without a model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), changed),
+  generate: define<FormReplaced>()("questions.add", "手动添加题目", "Append one short-answer question using the supplied text. This is a local operation without a model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), replaced),
   /** 「AI 生成题目」(S1): several questions from the request, or first the few things it needs to know, asked in the shared question card. */
   draft: define<FormDraftResult>()("questions.draft", "AI 生成题目", "Ask the configured text model to draft questions. For needs_input, keep the original prompt and return the person's answers in interaction. After a temporary save failure, resubmit the same card and answers to retry the write. Changing answers requests a new generation. Append to the latest form even if it changed during drafting. If a follow-up returns actions.configuration_changed, stop and ask before starting a new paid request. A failed model request adds no questions. A nonempty reply outside the expected format is kept as a single editable text question and returned in raw_reply.",
     "local_write", FORM_DRAFT_INPUT_SCHEMA, formDraftOutputSchema(record), [...write, "model:invoke"], { cost: "metered" }),
@@ -278,7 +286,7 @@ export const formActions = {
     object({ id, ...pageFields }, ["id"]), object({ items: array(object({ ...submission.properties, submitted_at: { ...text, title: "Submitted", title_text: { key: "form.csv.submitted-at" } }, title: text,
       answered: { ...text, title: "Answers", title_text: { key: "form.results.answered" } } }, [...submission.required, "title", "answered"])), ...pageResult, analysis: object({ form_id: id, submission_count: count,
       statistics: object({ sources: array(object({ source: text, count })), answers: array(object({ question_id: id, type: questionFields.type, title: text, value: text, count })) }) }, ["form_id", "submission_count"]) })), { list: "items", id: "id", title: "title" }),
-  close: define<{ form: FormRecord }>()("close", "停止收集答卷", "Stop collecting responses and keep existing ones. The local user can still test the form or import files. Collection can resume later.", "local_write", object(identity, ["id"]), changed),
+  close: define<FormReplaced>()("close", "停止收集答卷", "Stop collecting responses and keep existing ones. The local user can still test the form or import files. Collection can resume later.", "local_write", object(identity, ["id"]), replaced),
   importAnswers: define<{ imported: number; skipped: number; rejected: { name: string; reason: string }[] }>()("answers.import", "导入答卷文件",
     "Import response files from exported fill pages. Count duplicates once, report invalid or unrelated files and record file as the source. Outside collection, only the local user can import files. Other callers receive form.closed without writes.", "local_write",
     importAnswersInput,
@@ -342,6 +350,10 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     return { artifact: { version_uuid: fixedVersion.version_uuid }, ordinal: fixedVersion.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports), answerWrite = notifyingWrite(ports, ["self"]);
+  const replacing = (run: (store: FormStore) => FormRecord, id: string) => (store: FormStore): FormReplaced => {
+    const { version: from, title, description, questions, status, share_id } = store.get(id), form = run(store);
+    return { form, ...(form.version === from ? {} : { before: { title, description, questions, status, share_id } }) };
+  };
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const,
     reason: "Cannot pin a form without the fixed version service", text_key: "form.error.fixed-unavailable" };
   const tables = createFormTables(ports, ports.directory, ports.notices);
@@ -363,14 +375,16 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     })),
     bindActionHandler(formActions.get, input => ({ form: read(store => store.get(input.id)), fixed_ordinal: fixed?.latest("form", [input.id]).get(input.id)?.ordinal ?? 0 })),
     bindActionHandler(formActions.create, (input) => write(store => ({ form: store.create(input) }))),
-    bindActionHandler(formActions.update, (input) => changedWrite(store => ({ form: store.update(input.id, input) }))),
-    bindActionHandler(formActions.publish, (input) => changedWrite(store => ({ form: store.publish(input.id) }))),
+    bindActionHandler(formActions.update, (input) => changedWrite(replacing(store => store.update(input.id, input), input.id))),
+    bindActionHandler(formActions.publish, (input) => changedWrite(replacing(store => store.publish(input.id), input.id))),
+    bindActionHandler(formActions.revert, input => changedWrite(store => ({ form: store.revert(input.id, input.version, input.before as FormBefore) }))),
+    bindActionHandler(formActions.discard, input => changedWrite(store => { store.delete(input.id, FORM_FIRST_VERSION); return { ok: true as const }; })),
     bindActionHandler(formActions.delete, async (input) => {
       const deleted = await changedWrite(store => { store.delete(input.id, input.discard_version); return { ok: true as const }; });
       await ports.notices?.over(input.id);
       return deleted;
     }),
-    bindActionHandler(formActions.generate, (input) => write(store => ({ form: appendFormQuestion(store, input.id, input.prompt) }))),
+    bindActionHandler(formActions.generate, (input) => write(replacing(store => appendFormQuestion(store, input.id, input.prompt), input.id))),
     bindActionHandler(formActions.draft, async (input, caller) => {
       const current = read(store => store.get(input.id));
       if (!drafting) throw new ActionError("actions.model_required", "No text model for drafting questions", { text_key: "common.error.model-required" });
@@ -400,7 +414,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindActionHandler(formActions.linkTable, async (input, caller) => { await tables.link(input.id, input.target, input.automatic ?? false, caller); return tables.status(input.id, caller); }),
     bindActionHandler(formActions.makeTable, (input, caller) => tables.make(input.id, input, caller)),
     bindActionHandler(formActions.fillTable, input => tables.fill(input.id)),
-    bindActionHandler(formActions.close, (input) => changedWrite(store => ({ form: store.closeCollection(input.id) }))),
+    bindActionHandler(formActions.close, (input) => changedWrite(replacing(store => store.closeCollection(input.id), input.id))),
     bindActionHandler(formActions.importAnswers, async (input, caller) => {
       const result = await answerWrite(store => store.importAnswers(input.id, input.files, { source: submissionSource(caller) }));
       if (result.imported) await tables.follow(input.id);

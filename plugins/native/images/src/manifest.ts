@@ -20,6 +20,7 @@ const ACTION_TEXT = {
   "images.jobs.get": ["images.cap.jobs-get.title", "images.cap.jobs-get.description"],
   "images.jobs.start": ["images.cap.jobs-start.title", "images.cap.jobs-start.description"],
   "images.jobs.cancel": ["images.cap.jobs-cancel.title", "images.cap.jobs-cancel.description"],
+  "images.jobs.restore": ["images.cap.jobs-restore.title", "images.cap.jobs-restore.description"],
   "images.jobs.delete": ["images.cap.jobs-delete.title", "images.cap.jobs-delete.description"],
   "images.images.read": ["images.cap.images-read.title", "images.cap.images-read.description"],
   "images.images.save_copy": ["images.cap.images-save-copy.title", "images.cap.images-save-copy.description"],

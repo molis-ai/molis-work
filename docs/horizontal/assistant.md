@@ -17,4 +17,4 @@ Running a round and its sub-tasks ([Agent Host](agent-host.md)), memory ([Memory
 
 ## Current source and requirements
 
-Who answers for a conversation is [decision 129](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-129). What must be refused: [S-62](../system/security-invariants/S-62.md), [S-agent-handover](../system/security-invariants/S-agent-handover.md), [S-delegation-actions](../system/security-invariants/S-delegation-actions.md), [S-assistant-round-folder](../system/security-invariants/S-assistant-round-folder.md), [S-assistant-terminal](../system/security-invariants/S-assistant-terminal.md).
+Who answers for a conversation is [decision 129](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-129). What must be refused: [S-62](../system/security-invariants/S-62.md), [S-agent-handover](../system/security-invariants/S-agent-handover.md), [S-work-lifetimes](../system/security-invariants/S-work-lifetimes.md), [S-assistant-round-folder](../system/security-invariants/S-assistant-round-folder.md), [S-assistant-terminal](../system/security-invariants/S-assistant-terminal.md).

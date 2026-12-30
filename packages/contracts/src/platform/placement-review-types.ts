@@ -436,18 +436,9 @@ export interface ReviewReference<Owner extends ReviewOwner = AgentReviewOwner> {
   readonly version: string;
 }
 
-/** A finite delegation version and work lifetime, as read by its owner at the decision boundary. */
-export interface ReviewDelegationReference {
-  readonly id: string;
-  readonly revision: number;
-  readonly work_epoch: string;
-  readonly grantor_id: string;
-}
-
 /** Host-produced facts. A page, model or plugin cannot select a source by submitting this shape. */
 export type ReviewDecisionSource =
   | { readonly kind: "person"; readonly actor_id: string; readonly handoff?: true }
-  | { readonly kind: "delegation"; readonly delegation: ReviewDelegationReference }
   | { readonly kind: "policy"; readonly owner: string; readonly id: string; readonly revision: number;
       readonly set_by: string; readonly set_at: string };
 

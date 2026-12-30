@@ -496,7 +496,6 @@ test("matrix-13 what each kind of permission answers while the person said nothi
     [cap.readPredecessor(PLUGIN_B), "read", "predecessor_not_held", "predecessor_not_held"],
     [cap.pluginDir("/somewhere"), "read", "directory_not_held", "directory_not_held"],
     ["plugin:consent:one", "read", "consent_not_held", "consent_not_held"],
-    ["delegation:one", "read", "delegation_not_held", "delegation_not_held"],
     [cap.operateComputer, "read", "computer_disabled", "computer_disabled"],
   ];
   for (const [name, effect, toPlugin, toPerson] of answers) {

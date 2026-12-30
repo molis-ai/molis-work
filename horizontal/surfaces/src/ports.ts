@@ -16,6 +16,8 @@ export const surfaceErrors = defineErrorCodes("surfaces", {
   compose_failed: "internal",
   slot_unknown: "not_found",
   mount_not_declared: "not_found",
+  /** The home layout changed again after the change that is to be taken back. */
+  layout_changed: "conflict",
 });
 
 export interface SurfacePlugin {

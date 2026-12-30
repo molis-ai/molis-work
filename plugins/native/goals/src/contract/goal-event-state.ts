@@ -548,6 +548,8 @@ export interface GoalInputBindingsApi {
   register(input: GoalInputBindingRecord): void;
   /** Ends a binding; the receipt stays in history as `inactive`. Returns false when it was already inactive. */
   deactivate?(bindingId: string): boolean;
+  /** Puts an ended binding back as it was. Returns false when it is not `inactive`. */
+  reactivate?(bindingId: string, state: "proposed" | "confirmed"): boolean;
   /** Atomically adopts a new digest, or deactivates with a null next digest, while the reviewed digest is current. */
   acknowledgeSourceChange?(bindingId: string, expectedOldDigest: string, nextDigest: string | null, reason: string): boolean;
   /** The person accepts an input that was only proposed: `proposed` becomes `confirmed`. Returns false when the binding is not `proposed`. */

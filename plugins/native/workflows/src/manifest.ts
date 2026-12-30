@@ -26,6 +26,7 @@ const ACTION_TEXT = {
   "workflows.get": ["workflows.actions.get.title", "workflows.actions.get.description"],
   "workflows.create": ["workflows.actions.create.title", "workflows.actions.create.description"],
   "workflows.update": ["workflows.actions.update.title", "workflows.actions.update.description"],
+  "workflows.restore": ["workflows.actions.restore.title", "workflows.actions.restore.description"],
   "workflows.delete": ["workflows.actions.delete.title", "workflows.actions.delete.description"],
   "workflows.abilities.list": ["workflows.actions.abilities-list.title", "workflows.actions.abilities-list.description"],
   "workflows.objects.list": ["workflows.actions.objects-list.title", "workflows.actions.objects-list.description"],

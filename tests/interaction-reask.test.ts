@@ -3,6 +3,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { assistantAgentWork } from "@molis-ai/molis-work-service-assistant";
 
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
@@ -69,7 +70,7 @@ async function assistant(t: import("node:test").TestContext, name: string) {
   };
   let current = await open();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, host: async () => current.host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const service = new AssistantService(store, { personalSpace, host: async () => current.host, authority: async work => assistantRoundActions(local, work), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await current.adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
   const asked = async () => {
     const sent = await service.send({ text: "帮我约一个复盘会", request_id: `req-${name}` }, { project_ref: project });
@@ -187,19 +188,16 @@ test("D37: a closed card cannot feed its unconfirmed draft into a different acti
   assert.ok(!f.bodies.some(body => body.includes(draft.n0)));
   assert.deepEqual(f.store.get("web-user", workId).question_drafts?.[pending.pending_id], draft);
 
-  // Only the re-authorized, accepted turn can supersede a stop. It owns no composer draft.
+  // Only the person's own act there goes on after a stop. It owns no composer draft.
   const stopped = await f.service.control(workId, { kind: "stop" });
   assert.equal(stopped.work.state, "stopped");
   f.store.update("web-user", workId, null, { draft: "書きかけ" }, false);
-  const ended = (await f.adapter.delegations.list()).find(row => row.subject.kind === "work" && row.subject.work.id === workId)!;
-  assert.equal(ended.lifecycle, "ended");
+  assert.equal((await f.adapter.workLifetimes.read(assistantAgentWork(f.store.get("web-user", workId))!.subject))?.lifecycle, "ended");
   const again = { ...reask, request_id: randomUUID() };
-  await assert.rejects(f.service.send(again, { project_ref: project }), { code: "agent.delegation_ended" });
+  await assert.rejects(f.service.send(again, { project_ref: project }), { code: "agent.work_ended" });
   assert.equal((await f.service.read(workId)).work.state, "stopped");
-  await f.adapter.delegations.reopen(ended.subject, { expected_version: ended.storage_version, mode: "confirm", expires_at: null, scopes: [] },
-    { async beforeEffect() {}, assertCurrent() {} });
   f.askNext();
-  const newTurn = await f.service.send(again, { project_ref: project });
+  const newTurn = await f.service.send(again, { project_ref: project, own_act: true });
   assert.equal(newTurn.outcome, "started");
   const current = await until(async () => {
     const view = await f.service.read(workId);

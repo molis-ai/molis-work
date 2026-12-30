@@ -89,18 +89,19 @@ export const PERSONAL_CROSS_SPACE_STYLES = `
 `;
 
 const OWNER_WORD = {
-  "work-delegation": "workbench.authorization.work-delegation",
-  "desktop-app": "workbench.authorization.desktop-app",
+  action: "workbench.authorization.action",
+  "mcp-tool": "workbench.authorization.mcp-tool",
   command: "workbench.authorization.command",
+  "plugin-handover": "workbench.authorization.plugin-handover",
+  "unattended-work": "workbench.authorization.unattended-work",
+  "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
+  "desktop-app": "workbench.authorization.desktop-app",
   browser: "workbench.authorization.browser",
   "mcp-client": "workbench.authorization.mcp-client",
-  "assistant-policy": "workbench.authorization.assistant-policy",
-  "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
-  "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
   "voice-transcription": "workbench.authorization.voice-transcription",
-  "unattended-work": "workbench.authorization.unattended-work",
-  "plugin-handover": "workbench.authorization.plugin-handover",
-} as const;
+  plugin: "workbench.authorization.plugin",
+  "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
+} as const satisfies Record<typeof AUTHORIZATION_OWNERS[number], string>;
 
 /**
  * 「命令执行」 (batch 105, the person's decision of 2026-12-15 ②, specimen 甲 in docs/design/batch-review-105-1b): the selected space's
@@ -210,17 +211,18 @@ export function renderAuthorizationSettings(
         ${projects.map(project => option(project.project_id, project.display_name, initialScope === "space" && project.project_id === activeProject)).join("")}
       </select>
     </div>
+    <div class="up-tier-section">${renderSettingsSection({ title: uiText.text("workbench.authorization.defaults-title"), id: "authorization-defaults-title",
+      body: `<div class="up-perm-card" data-authorization-defaults></div>` })}</div>
     ${renderCommandTierSection()}
     ${renderPluginContextSection()}
     <div class="up-sum" data-authorization-summary aria-live="polite"></div>
     <div class="authorization-tools up-tools">
       ${renderInput({ type: "search", placeholder: uiText.text("workbench.authorization.search-perm"), attrs: { "aria-label": uiText.text("workbench.authorization.search-perm"), "data-authorization-search": true } })}
-      <select class="mw-select up-origin-filter" data-authorization-origin aria-label="${escapeHtml(uiText.text("workbench.authorization.filter-origin-label"))}">
-        ${option("", uiText.text("workbench.authorization.filter-origin-all"), true)}
-        ${option("hand", uiText.text("workbench.authorization.origin-hand"))}
-        ${option("install", uiText.text("workbench.authorization.origin-install"))}
-        ${option("approve", uiText.text("workbench.authorization.origin-approve"))}
-        ${option("deny", uiText.text("workbench.authorization.origin-deny"))}
+      <select class="mw-select" data-authorization-answer aria-label="${escapeHtml(uiText.text("workbench.authorization.filter-answer-label"))}">
+        ${option("", uiText.text("workbench.authorization.filter-answer-all"), true)}
+        ${option("allow", uiText.text("workbench.authorization.answer-allow"))}
+        ${option("ask", uiText.text("workbench.authorization.answer-ask"))}
+        ${option("deny", uiText.text("workbench.authorization.answer-deny"))}
       </select>
       <select class="mw-select authorization-owner-select" data-authorization-owner aria-label="${escapeHtml(uiText.text("workbench.authorization.owner"))}">${option("", uiText.text("workbench.authorization.all-owners"))}${AUTHORIZATION_OWNERS.map(owner => option(owner, uiText.text(OWNER_WORD[owner]))).join("")}</select>
       <select class="mw-select authorization-client" data-authorization-client aria-label="${escapeHtml(uiText.text("workbench.authorization.client"))}">${option("", uiText.text("workbench.authorization.all-clients"))}</select>
@@ -235,7 +237,6 @@ export function renderAuthorizationSettings(
         <strong class="mw-empty__title">${escapeHtml(uiText.text("workbench.authorization.empty-title"))}</strong>
         <p class="mw-empty__body">${escapeHtml(uiText.text("workbench.authorization.empty-body"))}</p>
       </div>
-      <section class="authorization-detail up-detail-panel" data-authorization-detail tabindex="-1" aria-label="${escapeHtml(uiText.text("workbench.authorization.details"))}" hidden></section>
       <div class="up-rules-section" data-authorization-rules-section hidden>
         ${renderSettingsSection({
           title: uiText.text("workbench.authorization.ask-me-first"),
@@ -319,9 +320,9 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .authorization-tools>:is(select,.mw-select-picker){flex:0 1 auto;width:auto;max-width:min(200px,100%);min-width:0}
 .up-perm-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
 .up-perm-card{display:grid;grid-template-columns:minmax(0,1fr);gap:0;min-width:0}
+.deleted-rows{margin:0;padding:0;list-style:none}
 .up-grant{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 14px;border-bottom:1px solid var(--line);min-width:0}
 .up-grant:last-of-type{border-bottom:0}
-.up-grant[data-revoked]{opacity:.6}
 .up-grant-tile{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:var(--r-control);background:var(--surface-soft);color:var(--muted)}
 .up-grant-copy{flex:1 1 200px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
 .up-grant-copy strong{font-size:var(--type-control-size,13px);font-weight:var(--weight-control);color:var(--ink);overflow-wrap:anywhere}
@@ -331,16 +332,9 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
 .local-directory-reads{margin-top:4px;font-size:var(--type-note-size,12px);color:var(--muted)}
 .local-directory-reads summary{cursor:pointer}
 .up-away-tag{margin-inline-start:6px;padding:1px 6px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--muted);font-style:normal;font-size:var(--type-note-size,12px);font-weight:400}
-.up-origin{flex:none;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface-soft);color:var(--muted);font-size:var(--type-note-size,12px);white-space:nowrap}
-.up-origin-inline{display:none}
+.up-answer{flex:none;width:auto;max-width:100%}
 .up-grant-actions{flex:none;display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto}
 .up-grant-note{margin:0;padding:8px 14px 10px;font-size:var(--type-note-size,12px);line-height:var(--type-note-line-height,1.5);color:var(--muted);border-top:1px solid var(--line);background:var(--surface-soft)}
-.up-detail-panel{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface)}
-.up-detail-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
-.up-detail-head h2{margin:0;font-size:var(--type-section-size,15px)}
-.authorization-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.authorization-operation,.authorization-targets{min-width:0;border:0;padding:0;margin:4px 0}
-.authorization-targets{padding-inline-start:12px}
 .up-rules-section{margin-top:18px}
 .up-rule-form-foot{padding:0 14px 8px}
 .up-rule-form-foot p{margin:4px 0 0;font-size:var(--type-note-size,12px)}
@@ -366,7 +360,5 @@ export const AUTHORIZATION_SETTINGS_STYLES = PERSONAL_CROSS_SPACE_STYLES + `
   .authorization-tools>:is(select,.mw-select-picker){flex:1 1 140px;max-width:100%;min-width:0}
   .up-grant{flex-wrap:wrap;gap:8px 10px;padding:10px 12px}
   .up-grant-actions{margin-inline-start:auto}
-  .up-origin{display:none}
-  .up-origin-inline{display:inline}
 }
 `;

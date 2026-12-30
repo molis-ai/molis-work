@@ -351,7 +351,8 @@ export function createMemoryWrites(given: MemoryWritesPorts) {
     const card = ports.cards.chosen(caller, input.card_id);
     const result = await saveMemory(ports, duplicates, caller, { ...input, card_id: card?.card_id ?? null }), memory = result.memory;
     // What was there already stays on its cards; one that was on none takes the one named now.
-    if (!card || !memory || result.outcome === "duplicate" && memory.cards.length) return result;
+    // An Agent whose words nobody checked only suggests, so it puts nothing the person has kept on a card.
+    if (!card || !memory || result.outcome === "duplicate" && (memory.cards.length || input.said !== undefined && !caller.person && !input.originals)) return result;
     ports.cards.file(caller.actor_id, card.card_id, [memory.memory_id]);
     return { ...result, memory: { ...memory, cards: [...new Set([...memory.cards, card.card_id])] } };
   };

@@ -1,11 +1,11 @@
-import { savedRefusal, type ExactPermission } from "./prologue-refusals.js";
+import { savedRefusal } from "./prologue-refusals.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentReviewDocument, AgentDelegationActionChoice, AgentReviewKind, AgentReviewReceipt, AgentReviewRequest, AgentRunRef, AgentReviewDecisionInput, ReviewReference, AgentActionReviewControl, ReviewDecisionSource, AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewDocument, AgentReviewKind, AgentReviewReceipt, AgentReviewRequest, AgentRunRef, AgentReviewDecisionInput, ReviewReference, AgentActionReviewControl, ReviewDecisionSource, AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MANAGED_CREDENTIAL_REF } from "@molis-ai/molis-work-contracts/services/models";
 import { AgentReviewQueue } from "../reviews.js";
 import type { ReviewDecisionCommit } from "../review-helpers.js";
-import type { ReviewPermission } from "../review-decisions.js";
+import { askedAlike, type ReviewPermission } from "../review-decisions.js";
 import type { CommandDispatchContext, CommandDispatchGuard } from "@prologue/sdk/node";
 import type { DispatchControl, DispatchGuards, CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 import type { PrologueCredentialInput } from "../inference.js";
@@ -60,12 +60,9 @@ export interface ProloguePendingPort {
 
 type PrologueApprovalControl = AgentActionReviewControl & {
   beforeAnswer?(): void;
-  delegationChoice?(): AgentDelegationActionChoice | undefined;
-  exactPermission?(): ExactPermission | undefined;
   /** What a decision here allows, from the original proposal (105-1a). */
   readonly permission?: ReviewPermission;
-  readonly workSelection?: boolean;
-  readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void; /** It did not answer: what is left is the person's to answer. */ toPerson?(): void };
+  readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void; /** It did not answer: what is left is the person's to answer. */ toPerson?(): void };
 };
 
 interface PrologueApprovalBridgeOptions {
@@ -145,6 +142,7 @@ export class PrologueApprovalBridge {
     if (previousRef && (previousRef.kind !== input.pending.ref.kind || previousRef.revision !== input.pending.ref.revision)) {
       throw agentErrors.pending_unknown("Cannot rebind a review to another pending revision", { key: "common.error.invalid" });
     }
+    const alike = askedAlike(input.approval.permission);
     const request = this.#queue.request({
       review_id: reviewId,
       reference: input.reference,
@@ -154,6 +152,7 @@ export class PrologueApprovalBridge {
       kind: input.kind,
       document: input.document,
       requested_at: new Date(input.pending.preparedAtMs).toISOString(),
+      ...(alike === undefined ? {} : { alike }),
     }, undefined, undefined, input.approval.automatic !== undefined);
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };
@@ -169,8 +168,7 @@ export class PrologueApprovalBridge {
           this.#queue.cancel(request.review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
           return false;
         };
-      }, assertApprovalCurrent: approval.assertCurrent, beforeApprovalEffect: approval.beforeEffect, delegationChoice: approval.delegationChoice,
-      exactPermission: approval.exactPermission, permission: approval.permission });
+      }, assertApprovalCurrent: approval.assertCurrent, beforeApprovalEffect: approval.beforeEffect, permission: approval.permission });
       this.#pendingByReview.set(request.review_id, pendingRef);
     }
     return request;
@@ -294,7 +292,7 @@ export class PrologueApprovalBridge {
         if (input.decision === "approve") {
           requireSynchronous(approval?.beforeAnswer?.());
           if (hold) { hold.activate(); activated = true; }
-          else if (receipt.source?.kind === "delegation" || receipt.source?.kind === "policy" && receipt.source.owner === "agent.reversible") {
+          else if (receipt.source?.kind === "policy" && receipt.source.owner === "agent.reversible") {
             if (!approval?.automatic) throw agentErrors.review_not_permitted("The original automatic permission is unavailable", { key: "workbench.agent-review.authority-ended" });
             approval.automatic.activate();
           }

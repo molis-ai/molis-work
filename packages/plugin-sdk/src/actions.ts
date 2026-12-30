@@ -1,45 +1,11 @@
 import { sha256Hex } from "./digest.js";
-import { type ActionDelegationEffect, type ActionDelegationExtraction, type ActionMetadata, ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionView, type EffectClass, type ExactActionReference, type InferActionInput, ACCOUNT_READ_AUDIENCES, SERVICE_REFUSAL_KEYS, defineErrorCodes, serviceOutcomeUnknown, type ActionAccount, type ActionAccountClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionMetadata, ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionView, type EffectClass, type ExactActionReference, type InferActionInput, ACCOUNT_READ_AUDIENCES, SERVICE_REFUSAL_KEYS, defineErrorCodes, serviceOutcomeUnknown, type ActionAccount, type ActionAccountClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UiPageContribution, UiSlotDescriptor, UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionDelegationDeclarationProblems, inspectActionDeclarations } from "./action-declarations.js";
-import { canonicalJsonText, isRecord } from "./json-value.js";
+import { inspectActionDeclarations } from "./action-declarations.js";
+import { canonicalJsonText } from "./json-value.js";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { assertJsonMatches, assertJsonSchema } from "./json-schema.js";
-
-const requiresConfirmation = (reason: Extract<ActionDelegationExtraction, { state: "confirmation-required" }>["reason"]): ActionDelegationExtraction =>
-  ({ state: "confirmation-required", reason });
-
-/** Extract only finite targets/effects. The caller must first validate the input with the original action schema.
- * A resolved result is not authority: current project, target owner, installation, mode and every grant row still apply.
- * A declared-but-unsupported input must not fall back to complete-parameter authorization. */
-export function extractActionDelegation(action: Pick<ActionMetadata, "input_schema" | "delegation">, input: unknown): ActionDelegationExtraction {
-  const declaration = action.delegation;
-  if (declaration === undefined) return requiresConfirmation("undeclared");
-  if (declaration === "confirmation-only") return requiresConfirmation("confirmation-only");
-  if (actionDelegationDeclarationProblems("selected", action).length) return requiresConfirmation("invalid-declaration");
-  const properties = action.input_schema.properties;
-  if (!isRecord(input) || !isRecord(properties)
-    || Object.keys(input).some(field => !Object.hasOwn(properties, field))) return requiresConfirmation("invalid-input");
-  const active = declaration.operations.filter(operation => operation.when === "always" || operation.when.some(field => Object.hasOwn(input, field)));
-  if (!active.length) return requiresConfirmation("no-operation");
-  const fields = new Set(active.flatMap(operation => operation.fields));
-  if (declaration.operations.some(operation => operation.fields.some(field => Object.hasOwn(input, field) && !fields.has(field)))) return requiresConfirmation("invalid-input");
-  const targets = new Map(declaration.targets.map(target => [target.key, target]));
-  const operations: ActionDelegationEffect[] = [];
-  for (const operation of active) {
-    const resolved: Array<[string, string]> = [];
-    for (const key of operation.targets) {
-      const target = targets.get(key)!;
-      const value = Object.hasOwn(input, target.field) ? input[target.field] : target.default_value;
-      if (value === undefined) return requiresConfirmation("target-missing");
-      if (typeof value !== "string" || value !== value.trim() || target.allowed_values && !target.allowed_values.includes(value)) return requiresConfirmation("target-unsupported");
-      resolved.push([key, value]);
-    }
-    operations.push({ key: operation.key, targets: Object.fromEntries(resolved) });
-  }
-  return { state: "resolved", operations };
-}
 
 // Generic only so an action's input type can be read from its schema: the values are what they always were.
 
@@ -176,7 +142,7 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
   const definition = createActionDefinition<InferActionInput<ServiceSchema<S>>, O>(id, write ? effect : "query", {
     ...metadata, scheduling: "concurrent", permissions: [PLUGIN_CONNECTIONS_PERMISSION], subject_kinds: ["connector"],
     // What a write answers with is the service's own message, task or file, never a connector: nothing here keeps or opens it by that id.
-    ...(write ? { result_subject: false, external: true, delegation: "confirmation-only", audiences: ["user", "agent", "workflow"] as const }
+    ...(write ? { result_subject: false, external: true, audiences: ["user", "agent", "workflow"] as const }
       : { audiences: ACCOUNT_READ_AUDIENCES }),
     input_schema: { ...input, properties: { ...input.properties as object, ...selector }, additionalProperties: false },
     output_schema: output,

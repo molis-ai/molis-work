@@ -104,7 +104,7 @@ test("an Assistant round on the real Host finds the capability, searches unopene
   agentHost.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => agentHost,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")),
+    authority: async work => assistantRoundActions(local, work),
     projectTitle: async () => project.display_name, timeZone: "Asia/Shanghai" }, "web-user");
   try {
     const sent = await service.send({ text: "帮我找一下哪里提到了营业执照", request_id: "req-search-0001" }, { project_ref: reference });

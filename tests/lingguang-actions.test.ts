@@ -703,6 +703,31 @@ test("LG-REVERT-01 lingguang.revert refuses a spark changed since it was noted a
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "discarded", "the record is kept");
   });
 });
+test("S-agent-undo an edit, a discard and a spark a workflow handed in are taken back, and refused once the spark changed since", async () => {
+  await fixture(async ({ bound }) => {
+    const conflict = { code: "lingguang.conflict" };
+    const { spark } = await bound.invoke(actions.create, { title: "原题", body: "原文" });
+    const edited = await bound.invoke(actions.update, { id: spark.id, title: "改题", body: "改文" });
+    const undoEdit = { previous: edited.previous, expected_updated_at: edited.spark.updated_at };
+    const back = (await bound.invoke(actions.revertUpdate, undoEdit)).spark;
+    assert.deepEqual([back.title, back.body], ["原题", "原文"]);
+    await assert.rejects(bound.invoke(actions.revertUpdate, undoEdit), conflict);
+
+    const other = (await bound.invoke(actions.create, { body: "另一个" })).spark;
+    const { discarded } = await bound.invoke(actions.discard, { ids: [spark.id, other.id] });
+    await bound.invoke(actions.restore, { discarded: discarded! });
+    assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id).sort(), [spark.id, other.id].sort());
+    await assert.rejects(bound.invoke(actions.restore, { discarded: discarded! }), conflict);
+    await bound.invoke(actions.discard, { ids: [spark.id, other.id] });
+    assert.deepEqual(await bound.invoke(actions.discard, { ids: [other.id] }), { ok: true }, "nothing to take back");
+
+    const kept = await bound.invoke(content.receive, { title: "一", body: "一", request_id: "undo-1" }), taken = await bound.invoke(content.receive, { title: "二", body: "二", request_id: "undo-2" });
+    await bound.invoke(actions.update, { id: kept.subject.id, body: "接着写" });
+    await assert.rejects(bound.invoke(actions.revert, { id: kept.subject.id }), conflict);
+    await bound.invoke(actions.revert, { id: taken.subject.id });
+    assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [kept.subject.id]);
+  });
+});
 test("RAC-1620: 灵光 keeps a spark's title and body exactly as given, however long (decision 91)", async () => {
   // One 🟢 is one character but two UTF-16 units.
   await fixture(async ({ bound }) => {

@@ -195,7 +195,7 @@ test("a proposed input shows on the Goal as pending with 认可; the person's ac
   // Remove: the proposal is off the Goal, kept only as history.
   const removed = await post({ binding_id: "binding-feed-b", action: "remove" });
   assert.equal(removed.status, 200, await removed.clone().text());
-  assert.deepEqual(await removed.json(), { released: true });
+  assert.equal((await removed.json() as { released: boolean }).released, true);
   const settled = await page();
   assert.equal(rowOf(settled, "binding-feed-b"), "");
   assert.match(settled, /data-goal-materials-entry><span>输入<\/span><span>2 份<\/span>/);

@@ -79,6 +79,7 @@ interface Clients {
   crossSpace: typeof import("./cross-space.js");
   sync: typeof import("./sync/entry.js");
   storage: typeof import("./storage/entry.js");
+  deleted: typeof import("./deleted/entry.js");
   usage: typeof import("./usage/entry.js");
   subscription: typeof import("./subscription/entry.js");
   notifications: typeof import("./notifications/entry.js");

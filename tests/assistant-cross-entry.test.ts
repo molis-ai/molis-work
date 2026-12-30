@@ -45,7 +45,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => agent,
-    authority: async work => assistantRoundActions(home.host, work, () => store.disabledActions("web-user")),
+    authority: async work => assistantRoundActions(home.host, work),
     projectTitle: async () => project.display_name }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
   const input = subject.input("同一个真实任务", new Date(Date.now() + 12 * 60 * 60_000));
@@ -136,7 +136,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service = new AssistantService(store, { personalSpace, host: async () => agent,
-    authority: async work => assistantRoundActions(home.host, work, () => new Set()), projectTitle: async () => project.display_name }, "web-user");
+    authority: async work => assistantRoundActions(home.host, work), projectTitle: async () => project.display_name }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
   const requests: unknown[] = [];
   const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {

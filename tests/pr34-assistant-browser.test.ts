@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPermissions } from "../apps/workbench/src/browser/assistant/permissions.js";
-import { createHead } from "../apps/workbench/src/browser/assistant/head.js";
+import { createHead, paintAutomation } from "../apps/workbench/src/browser/assistant/head.js";
 
 class FakeEl {
   tagName: string;
@@ -152,37 +151,10 @@ test("P1-40 S3-2-P1-03: automation button hides in personal space and empty canv
     suggestion.setAttribute("data-automation-open", "");
     island.append(suggestion);
 
-    let partition = "personal";
-    const permissions = createPermissions({
-      readText: (key) => key,
-      reload: async () => {},
-      getWork: () => null,
-      session: { view: null } as never,
-      choices: { selectedPartition: () => partition } as never,
-      island: island as unknown as HTMLElement,
-    });
-
-    permissions.paintPermissionSummary(null);
-    assert.equal(suggestion.hidden, true);
-    assert.equal(suggestion.dataset.automationOpen, "");
-
-    partition = "proj-alpha";
-    permissions.paintPermissionSummary(null);
-    assert.equal(suggestion.hidden, false);
-    assert.equal(suggestion.dataset.automationOpen, "proj-alpha");
-
-    partition = "";
-    permissions.paintPermissionSummary(null);
-    assert.equal(suggestion.hidden, true);
-    assert.equal(suggestion.dataset.automationOpen, "");
-
-    permissions.paintPermissionSummary({ scope: { project_id: "personal" }, executor: { kind: "assistant" }, archived: false } as never);
-    assert.equal(suggestion.hidden, true);
-    assert.equal(suggestion.dataset.automationOpen, "");
-
-    permissions.paintPermissionSummary({ scope: { project_id: "proj-beta" }, executor: { kind: "assistant" }, archived: false } as never);
-    assert.equal(suggestion.hidden, false);
-    assert.equal(suggestion.dataset.automationOpen, "proj-beta");
+    for (const [at, shown] of [["personal", ""], ["proj-alpha", "proj-alpha"], ["", ""], [null, ""], ["proj-beta", "proj-beta"]] as const) {
+      paintAutomation(island as unknown as HTMLElement, at);
+      assert.deepEqual([suggestion.hidden, suggestion.dataset.automationOpen], [!shown, shown], String(at));
+    }
 
     for (const id of ["personal", "proj-alpha"]) {
       const headIsland = new FakeEl("div");

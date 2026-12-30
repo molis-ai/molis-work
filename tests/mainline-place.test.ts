@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type TaskPlaceRequest, type TaskPlaceResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 
@@ -39,7 +39,8 @@ test("SUP-09 the placement output contract accepts every item reference in a tas
 
 test("WLN-32, WLN-34 mainline.place hangs a task on an event, moves it, registers it as a new event and takes it off, through the owner's own declared parts; the page and the Assistant call the same action", { timeout: 60_000 }, async t => {
   const { plugin, client, projectId } = await rigged(t), me = person(projectId);
-  const place = (to: unknown, caller = me) => client.invoke(caller, mainlineActions.place, { task: T1, to, window: WINDOW } as never);
+  const changed = (to: unknown, caller = me) => client.invoke(caller, mainlineActions.place, { task: T1, to, window: WINDOW } as TaskPlaceRequest) as Promise<TaskPlaceResult>;
+  const place = async (to: unknown, caller = me) => { const { undo: _undo, ...placed } = await changed(to, caller); return placed; };
 
   assert.deepEqual(await place({ kind: "event", subject: E1 }), { task: T1, serves: [E1] });
   assert.deepEqual(plugin.state.servesCalls.map(call => [call.role, call.event]), [["list", undefined], ["bind", "e1"]], "the owner is asked what it serves, then told once");
@@ -51,11 +52,19 @@ test("WLN-32, WLN-34 mainline.place hangs a task on an event, moves it, register
   assert.deepEqual(plugin.state.serves.get("t1"), [E2]);
   // The Assistant places through the same action, as itself.
   const agent = person(projectId, undefined, { audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:test" });
-  assert.deepEqual(await client.invoke(agent, mainlineActions.place, { task: T1, to: { kind: "none" } }), { task: T1, serves: [] });
+  assert.deepEqual(await place({ kind: "none" }, agent), { task: T1, serves: [] });
   assert.equal(plugin.state.servesCalls.at(-1)!.audience, "agent");
   assert.deepEqual(await client.invoke(agent, mainlineActions.place, { task: T1, to: { kind: "none" } }), { task: T1, serves: [] }, "already nowhere: nothing to do");
   assert.equal(plugin.state.servesCalls.at(-1)!.role, "list");
-  assert.deepEqual(await client.invoke(me, mainlineActions.place, { task: T1, to: { kind: "new_event" } }), { task: T1, serves: [{ kind: "homebg_item", id: "from-t1" }] });
+  assert.deepEqual(await place({ kind: "new_event" }), { task: T1, serves: [{ kind: "homebg_item", id: "from-t1" }] });
+  // Put back through the owner's own parts, and only while the task still stands where this change left it.
+  const { undo } = await changed({ kind: "event", subject: E1 }, agent), later = person(projectId, undefined, { permissions: [...me.permissions, MAINLINE_ARRANGE_PERMISSION] });
+  await place({ kind: "none" });
+  await assert.rejects(client.invoke(later, mainlineItemActions.revert, { changes: undo! }), { code: "mainline.conflict" });
+  await place({ kind: "event", subject: E2 });
+  const { undo: taken } = await changed({ kind: "none" }, agent);
+  await client.invoke(later, mainlineItemActions.revert, { changes: taken! });
+  assert.deepEqual(plugin.state.serves.get("t1"), [E2]);
 });
 
 test("WLN-34 mainline.place refuses what the caller cannot read or the owner does not offer, and changes nothing: an event no registrant reports, a task its owner does not know, a kind nobody keeps, a wrong answer, a caller without the permission", { timeout: 60_000 }, async t => {

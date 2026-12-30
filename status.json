@@ -1,11 +1,11 @@
 {
-  "revision": "0d242fcef800fa59297c5603ae6411ca28c0cf2a",
-  "generatedAt": "2026-12-30T01:04:24Z",
+  "revision": "1e03ab0a2f92872afb3af85de4856692b9744367",
+  "generatedAt": "2026-12-30T01:06:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 6,
-    "ready": 2,
+    "active": 5,
+    "next": 7,
+    "ready": 1,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -15,7 +15,8 @@
       "114-2",
       "115-3",
       "116-4",
-      "117-4"
+      "117-4",
+      "122-3"
     ],
     "next": [
       "114-4",
@@ -23,11 +24,11 @@
       "115-12",
       "116-5",
       "117-5",
-      "118-5"
+      "118-5",
+      "122-4"
     ],
     "ready": [
-      "114-3",
-      "122-3"
+      "114-3"
     ],
     "design": [],
     "check": [],
@@ -7256,15 +7257,19 @@
       "batch": "122",
       "title": "主线建议和跨项目个人视图",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4661"
+      ],
+      "openPrs": [
+        "4661"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4661 lane/122-3-goes-along",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8672,7 +8677,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 122-3",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -9078,7 +9083,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0d242fcef800fa59297c5603ae6411ca28c0cf2a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1e03ab0a2f92872afb3af85de4856692b9744367/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10145,10 +10150,6 @@
       "title": "117-2 审查整改：核对过才说「已办到」，排队的说清在等什么"
     },
     {
-      "number": 4657,
-      "title": "122-3 ⑦：常一起打开的两样东西，可以放进同一件事项"
-    },
-    {
       "number": 4662,
       "title": "事项新建表单分别检查窄窗鼠标操作和 44px 触屏目标"
     },
@@ -10163,6 +10164,10 @@
     {
       "number": 4668,
       "title": "团队讨论分别验证项目授权、发言权限和只读打开"
+    },
+    {
+      "number": 4669,
+      "title": "灵光：统一想法阅读与头脑风暴，逐条保留草稿和转出去向"
     }
   ]
 }

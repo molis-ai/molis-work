@@ -15,12 +15,14 @@ export function renderChecksCardSection(): string {
   const types: AgentCheckRow = { check_id: "specimen-types", display_name: uiText.text("workbench.checks.suggest.types"), when: "after-changes", pace: "batch", command: "pnpm typecheck", origin: "repository", on: false, unseen: true };
   const guard: AgentCheckRow = { check_id: "specimen-guard", display_name: uiText.text("workbench.checks-card-specimens.guard"), when: "before-step", steps: "edit", command: "bash .molis/hooks/guard.sh", origin: "repository", on: false, unseen: true,
     scripts: [{ path: ".molis/hooks/guard.sh", text: "case \"$file\" in\n  deploy/*) exit 2 ;;\nesac" }] };
-  const changed: AgentCheckRow = { ...types, was: "pnpm lint", command: "pnpm lint --fix", display_name: uiText.text("workbench.checks.suggest.lint") };
+  const changed: AgentCheckRow = { ...types, was: { display_name: "", when: "after-changes", pace: "batch", command: "pnpm lint" }, command: "pnpm lint --fix", display_name: uiText.text("workbench.checks.suggest.lint") };
+  const wider: AgentCheckRow = { ...guard, steps: "all", was: { display_name: guard.display_name, when: "before-step", steps: "edit", command: guard.command } };
   const held: AgentHeldCheck = { check_id: guard.check_id, display_name: guard.display_name, command: guard.command, reason: "program-missing", output: "guard.sh: line 2: jq: command not found" };
   const states: ReadonlyArray<readonly [name: string, caption: string, html: string]> = [
-    ["new", uiText.text("workbench.checks-card-specimens.first-seen"), renderRepositoryAsk({ rows: [types, guard], busy: false })],
-    ["scripts", uiText.text("workbench.checks-card-specimens.script-open"), renderRepositoryAsk({ rows: [guard], scripts: guard.check_id, busy: false })],
-    ["changed", uiText.text("workbench.checks-card-specimens.changed"), renderRepositoryAsk({ rows: [changed], busy: false })],
+    ["new", uiText.text("workbench.checks-card-specimens.first-seen"), renderRepositoryAsk({ rows: [types, guard], busy: false, look: true })],
+    ["scripts", uiText.text("workbench.checks-card-specimens.script-open"), renderRepositoryAsk({ rows: [guard], scripts: guard.check_id, busy: false, look: true })],
+    ["changed", uiText.text("workbench.checks-card-specimens.changed"), renderRepositoryAsk({ rows: [changed], busy: false, look: true })],
+    ["changed-steps", uiText.text("workbench.checks-card-specimens.changed-steps"), renderRepositoryAsk({ rows: [wider], busy: false, look: true })],
     ["held", uiText.text("workbench.checks-card-specimens.held"), renderHeldStep(held, { busy: false })],
     ["catching-up", uiText.text("workbench.checks-card-specimens.catching-up"), renderCatchingUp()],
   ];

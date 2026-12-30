@@ -442,6 +442,11 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       if (!approvals || !saved) throw agentErrors.capability_unavailable("No review owner for a check's command", { key: "common.error.unavailable" });
       return approvals.mirrorPending({ pendingRef, owner: saved.owner, run: { session_id, run_id } });
     },
+    refuse: async pendingRef => {
+      await runtime.effects.answer(pendingRef, { kind: "effect-approval", answer: "deny" });
+      const review_id = `prologue:${pendingRef.id}`;
+      if (options.reviewQueue?.get(review_id)) options.reviewQueue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
+    },
     dispatch: (assertCurrent, work) => dispatchGuards.run({ assertCurrent, beforeEffect: async () => { assertCurrent(); } }, work) });
   const closeRoundChecks = onFailureClose(() => roundChecks.close());
   // Bound to the runtime once it exists; nothing is looked at before a wait is registered.

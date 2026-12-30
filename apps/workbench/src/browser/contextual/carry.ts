@@ -1,6 +1,7 @@
 import {
   CONTEXTUAL_REQUEST_BYTES, SURFACE_LANDING_AT_EVENT, type ContextualCandidate, type SurfaceFocus, type SurfaceLanding, type SurfaceLandingAt,
 } from "@molis-ai/molis-work-contracts/services/contextual";
+import { conversationKey, projectId } from "../side-tools/discussion/room-state.js";
 import { assistantBox, discussionBox, DOCK, messageBox, type MessageBox } from "./carry-box.js";
 import { nameOf, offShelf, reasonOf, several, shelvedNow, whole, type Carried } from "./carry-held.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
@@ -99,6 +100,33 @@ const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: Carry
 const withoutText = (why: string | undefined): Choice[] => why ? [{ title: globalThis.t.text("workbench.carry.way-in", { title: globalThis.t.text("workbench.carry.as-text"), way: why }), refused: true, run: () => undefined }] : [];
 const focusOn = (element: Element | null) => { if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }); };
 
+/** The preview and the discussion share one rail. Keep the source visible until the person actually drops the passage. */
+function discussionBehind(focus: SurfaceFocus, ports: CarryPorts, changed: (place: LightPlace) => void) {
+  if (focus.place !== "side" || focus.activity !== "selecting" || !focus.selection_text || whole(focus)) return null;
+  const room = globalThis.molisWorkDiscussion, block = document.querySelector<HTMLElement>("[data-side-block=discussion][hidden]");
+  if (!block || !room) return null;
+  const { state } = room.intake, key = conversationKey(state), unavailable = globalThis.t.text("workbench.carry.nowhere");
+  const here = () => block.isConnected && room === globalThis.molisWorkDiscussion && state.booted && !!state.member
+    && !!state.room && !state.note && state.projectId === projectId() && conversationKey(state) === key;
+  if (!here()) return null;
+  return theBox(focus, ports, changed, ASIDE, () => {
+    const box = discussionBox(focus, ports), ready = here();
+    return {
+      ...box, current: () => here() === ready,
+      refuses: async () => ready ? box.refuses() : unavailable,
+      async put() {
+        if (!here()) return ports.refused(unavailable, "");
+        // A successful hover check is cached. Ask again before leaving the source, including for a keyboard choice.
+        const target = discussionBox(focus, ports), why = await target.refuses();
+        if (why || !here()) return ports.refused(why || unavailable, "");
+        if (block.hidden) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
+        if (!here() || !target.current() || !block.querySelector("[data-discussion-input]")?.checkVisibility()) return ports.refused(unavailable, "");
+        await target.put();
+      },
+    };
+  });
+}
+
 function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, picture?: Promise<File>) {
   style();
   const chip = document.createElement("div"), name = document.createElement("b"), hint = document.createElement("span");
@@ -114,9 +142,9 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
   const carried: Carried = picture ? "files" : focus;
   const changed = (box: LightPlace) => { if (!held) return; row.change(box); if (place?.kind === "light" && place.place.id === box.id) place = { ...place, place: box }; say(); };
   const boxes = theBox(carried, ports, changed), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
+  let aside = picture ? null : discussionBehind(focus, ports, changed);
   const row = picture ? placesRow(filePlaces(ports, boxes.places()), pluginFilePlaces(ports), ports, choose)
-    : placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], whole(focus) && !offShelf(focus) ? null : pluginPlaces(focus, ports), ports, choose);
-  let aside: ReturnType<typeof theBox> | null = null;
+    : placesRow([...boxes.places(), ...(aside ? [aside.now()] : []), ...placesAtOnce(focus, ports, choose)], whole(focus) && !offShelf(focus) ? null : pluginPlaces(focus, ports), ports, choose);
   const placeAt = (x: number, y: number): Place | null => {
     const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]"), dock = hit?.closest<HTMLElement>(DOCK);
     // Let go in the panel it was dragged out of, it stays where it was.
@@ -345,7 +373,11 @@ function theBox(carried: Carried, ports: CarryPorts, changed: (place: LightPlace
     async settled(): Promise<LightPlace[]> { this.end(); no = await box.refuses() ?? ""; asking = false; return [now(), ...(box.assistant ? [] : [await assistantPlace(carried, ports).settled()])]; },
   };
 }
-const asidePlace = async (focus: SurfaceFocus, ports: CarryPorts) => document.querySelector(DOCK)?.checkVisibility() ? (await theBox(focus, ports, () => undefined, ASIDE, discussionBox).settled()).slice(0, 1) : [];
+const asidePlace = async (focus: SurfaceFocus, ports: CarryPorts) => {
+  const aside = document.querySelector(DOCK)?.checkVisibility() ? theBox(focus, ports, () => undefined, ASIDE, discussionBox)
+    : discussionBehind(focus, ports, () => undefined);
+  return aside ? (await aside.settled()).slice(0, 1) : [];
+};
 const assistantPlace = (carried: Carried, ports: CarryPorts) => {
   const { title, checks, refuses, put } = assistantBox(carried, ports), place: LightPlace = { id: "assistant", title, face: glyph("sparkles"), put: (_at, given) => put(given?.map(one => one.file)) };
   return { place, async settled(): Promise<LightPlace> { const why = checks ? await refuses() : null; return why ? { ...place, refused: why, note: globalThis.t.text("workbench.carry.nowhere") } : place; } };

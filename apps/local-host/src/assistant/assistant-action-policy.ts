@@ -1,4 +1,4 @@
-import { type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
+import { callingWork, pressedByPerson, type SetBy, type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
 import { HostAssistantStore, relationsLedger } from "./assistant-host-store.js";
 import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
@@ -143,6 +143,17 @@ interface ExecutorDelivery {
   supplement?: { text: string; roles: readonly PromptUse[] };
   relayed?: RelayedWords;
   tells?: ExecutorHanded["tells"];
+}
+
+/**
+ * Who set off the plugin's action that is running and asks for this: the person on that plugin's own page, or their Assistant in a conversation. Nobody the platform
+ * would take for them where another plugin, its Agent, an external tool, a workflow or a time that came stands behind it (C-11).
+ */
+export function whoSetIt(): SetBy | undefined {
+  const caller = currentPluginInvocation()?.caller;
+  if (!caller || caller.delegated_by !== undefined || caller.enclosing_plugins?.length || caller.answers_plugins?.length || caller.judgment_use) return undefined;
+  const work_id = caller.principal?.kind === "assistant" ? callingWork(caller) : null;
+  return work_id !== null ? { work_id } : pressedByPerson(caller) && caller.audience === "user" ? "person" : undefined;
 }
 
 type ExecutorCaller = ActionCallContext & { [delivery]?: ExecutorDelivery };

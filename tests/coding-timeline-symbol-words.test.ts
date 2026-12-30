@@ -68,7 +68,7 @@ test("the execution report says of the person's checks what the conversation say
     const checked = said([ran("passed", { exit_code: 0 })], [receipt]);
     assert.match(checked, /检查都过了 · 类型检查/); assert.doesNotMatch(checked, /没有再跑过命令/);
     assert.doesNotMatch(checked, /共记录 \d+ 条命令/, "a check's receipt is never counted as a command of the AI's");
-    for (const commands of [[receipt], []]) { const failed = said([ran("failed", { exit_code: 1 })], commands); assert.match(failed, /类型检查没过/); assert.doesNotMatch(failed, /未记录验证命令/); }
+    for (const commands of [[receipt], []]) { const failed = said([ran("failed", { exit_code: 1 })], commands); assert.match(failed, /「类型检查」没过/); assert.doesNotMatch(failed, /未记录验证命令/); }
     assert.match(said([], [], { unseen: 2 }), /仓库的 2 条检查没跑 · 这一轮时还没开启/);
   });
 });

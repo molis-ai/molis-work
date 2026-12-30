@@ -37,6 +37,12 @@ const until = async <T>(read: () => T | Promise<T>, what: string, limit = 400): 
 export const PERSON = { actor_id: "user", project_id: OWNER.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["projects:settings"], beforeEffect: async () => {} } as unknown as ActionExecutionContext;
 
 export async function afterWriteRound(t: TestContext, setup: { readonly checks?: readonly AgentCheckInput[]; readonly tier?: "cautious" | "efficient"; /** Files the folder has before the round, by path. */ readonly files?: Readonly<Record<string, string>>; readonly git?: boolean; readonly turns: readonly (Turn | Reading)[];
+  /** A folder inside the round's own that is linked to the project too. */
+  readonly inner?: string;
+  /** The Host starts again once `checks` are kept and the repository's are turned on: it holds nothing of them in hand. */
+  readonly restarted?: true;
+  /** Waited for whenever the folder is gone through. */
+  readonly listing?: () => Promise<void>;
   /** The conversation has the person see every change, as the Assistant's do. */
   readonly each?: true;
   /** The round's own check before anything leaves for it (its plugin instance, its Character), as the Host gives it to `start`; absent, nothing is checked. */
@@ -69,14 +75,23 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
   });
   let listed = 0;
   const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: setup.tier === "efficient" ? [] : ["board"] }) });
-  let authorized = true;
-  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  let authorized = true, failing = 0;
+  const open = (queue: AgentReviewQueue) => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only",
-    checks: { workspaceAt: async (projectId, path) => authorized && (projectId === OWNER.project_id || projectId === NEIGHBOUR) && path === project ? "app" : undefined, folderState: folder => { listed += 1; return folderState(folder); } } });
-  t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
+    checks: { foldersOf: async () => [{ workspace_id: "app", canonical_path: project }, ...(setup.inner ? [{ workspace_id: "inner", canonical_path: join(project, setup.inner) }] : [])],
+      workspaceAt: async (projectId, path) => { if (failing > 0) { failing -= 1; throw new Error("database is locked"); } return authorized && (projectId === OWNER.project_id || projectId === NEIGHBOUR) && path === project ? "app" : undefined; }, folderState: async folder => { listed += 1; await setup.listing?.(); return folderState(folder); } } });
   const at = { project_id: OWNER.project_id, workspace_id: "app", folder: project, read_only: false };
+  if (setup.restarted) {
+    const before = await open(new AgentReviewQueue({ permissions: queue.permissions })), desk = before.checks!;
+    for (const check of setup.checks ?? []) await desk.change(at, PERSON, { save: check, shared: false });
+    const shown = (await desk.read(at)).checks.filter(row => row.unseen).map(row => row.check_id);
+    if (shown.length) await desk.change(at, PERSON, { decide: shown, shown });
+    await before.close();
+  }
+  const adapter = await open(queue);
+  t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const change = (what: AgentChecksChange) => adapter.checks!.change(at, PERSON, what);
-  for (const check of setup.checks ?? []) await change({ save: check, shared: false });
+  if (!setup.restarted) for (const check of setup.checks ?? []) await change({ save: check, shared: false });
   const directory = { canonical_path: project, realpath_verified: true };
   const directories = setup.each ? { directories: { review_each_change: true as const, directories_revision: "r1", default: "app", read_write: ["app"], read: [], execution: { kind: "folder" as const, workspace_id: "app" } } } : {};
   const session = await adapter.createSession({ ...OWNER, title: "after-write checks" });
@@ -94,6 +109,13 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
   const prompts = homePrompts(root);
   return {
     project, queue, adapter, requests, session, result, prompts, at, change,
+    /** The Host stopped and started again, with a queue that holds nothing of what was asked before. */
+    async again() {
+      await adapter.close();
+      const fresh = new AgentReviewQueue({ permissions: queue.permissions }), next = await open(fresh);
+      t.after(() => next.close());
+      return { adapter: next, queue: fresh };
+    },
     /** How often the whole folder was gone through. */
     listings: () => listed,
     /** Another conversation of the same project. */
@@ -102,6 +124,8 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checks?:
     checks: () => adapter.checks!.read(at),
     /** What the checks of a round did, by its own record. */
     ran: async (ref: Parameters<typeof adapter.read>[0]) => (await adapter.read(ref)).checks?.runs ?? [],
+    /** The next times the project is asked for its folder, it cannot say. */
+    fail(times: number) { failing = times; },
     /** Takes the project's authorization of the workspace back (or gives it again). */
     authorize(value: boolean) { authorized = value; },
     /** Starts a round; `turns` raises the round's tool turns above the default of 8. */

@@ -40,8 +40,8 @@ async function fixture(t: { after(work: () => Promise<void>): void }) {
     return done.body.directories.find(item => item.default)!.workspace_id;
   };
   return { project: project.project_id, neighbour: neighbour.project_id, request, link, directories,
-    enable: async (id: string, plugin_id: string) => {
-      const response = await fetch(`${origin}/api/settings/projects/${id}/plugins`, { method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": `enable-${++key}`, "x-molis-work-control-token": TOKEN },
+    enable: async (id: string, plugin_id: string, off = false) => {
+      const response = await fetch(`${origin}/api/settings/projects/${id}/plugins`, { method: off ? "DELETE" : "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": `enable-${++key}`, "x-molis-work-control-token": TOKEN },
         body: JSON.stringify({ plugin_id, expected_revision: await projectPluginRevisionAt(origin, id) }) });
       assert.equal(response.status, 200, await response.text());
     },
@@ -103,8 +103,8 @@ test("only the person's own workbench reaches them: not without its token, and n
   const f = await fixture(t);
   await f.link(f.project, "app");
   for (const body of [undefined, { save: TYPES, shared: false }]) {
-    assert.ok((await f.request(f.project, ROUTE, body, {}, null)).status >= 400, "no control token");
-    assert.ok((await f.request(f.project, ROUTE, body, { "x-molis-plugin-page": "page-of-a-plugin" })).status >= 400, "a page's own request");
+    assert.ok([401, 403].includes((await f.request(f.project, ROUTE, body, {}, null)).status), "no control token");
+    assert.ok([401, 403].includes((await f.request(f.project, ROUTE, body, { "x-molis-plugin-page": "page-of-a-plugin" })).status), "a page's own request");
   }
   assert.deepEqual((await f.request<AgentChecksView>(f.project, ROUTE)).body.checks, []);
 });
@@ -124,6 +124,35 @@ test("Coding's settings page has the platform's list above its own page, drawn o
   assert.match(page.text, /检查与 Hooks/);
   // Opened from a conversation, it begins with that conversation's folder.
   assert.match((await f.page(`/settings/${CODING_PLUGIN_ID}?project=${f.project}&checks_folder=second%22%3E`)).text, /data-folder="second&quot;&gt;"/);
+  assert.match((await f.page(`/settings/${CODING_PLUGIN_ID}?project=${f.project}&checks_open=one%22%3E`)).text, /data-open="one&quot;&gt;"/, "and with the check it came to see");
   assert.match((await f.page(`/settings/${CODING_PLUGIN_ID}?project=${f.project}`, { cookie: "molis_work_locale=en" })).text, /Checks and hooks/);
   assert.doesNotMatch((await f.request(f.project, "/settings/workspaces")).text, /<section[^>]*data-checks|写后检查器/, "the folders page no longer has them");
+});
+
+test("the list stays where it is while the plugin that gives it a place is off, for its checks go on; and the card is told of a page only while there is one", { timeout: 120_000 }, async t => {
+  const f = await fixture(t);
+  await f.link(f.project, "app");
+  await f.enable(f.project, CODING_PLUGIN_ID);
+  assert.equal((await f.request<AgentChecksView>(f.project, ROUTE)).body.settings_page, CODING_PLUGIN_ID);
+  await f.request(f.project, ROUTE, { save: TYPES, shared: false });
+  await f.enable(f.project, CODING_PLUGIN_ID, true);
+  const page = await f.page(`/settings/${CODING_PLUGIN_ID}?project=${f.project}`), list = (await f.request<AgentChecksView>(f.project, ROUTE)).body;
+  assert.equal((page.text.match(/<section\b[^>]*\sdata-checks(?=[\s>])/g) ?? []).length, 1, page.text.slice(0, 300));
+  assert.deepEqual([list.settings_page, list.checks.map(row => row.on)], [undefined, [true]]);
+});
+
+test("turning a check off in one project leaves the same one on in another project of the same folder", { timeout: 120_000 }, async t => {
+  const f = await fixture(t);
+  for (const id of [f.project, f.neighbour]) { await f.link(id, "app"); await f.request(id, ROUTE, { save: TYPES, shared: false }); }
+  const on = async (id: string) => (await f.request<AgentChecksView>(id, ROUTE)).body.checks.map(row => row.on), [check] = (await f.request<AgentChecksView>(f.neighbour, ROUTE)).body.checks;
+  await f.request(f.neighbour, ROUTE, { turn: check!.check_id, on: false });
+  assert.deepEqual([await on(f.project), await on(f.neighbour)], [[true], [false]]);
+});
+
+test("a command that would run a file's name is refused in the person's words, and so is a whole file name where an ending is asked for", { timeout: 120_000 }, async t => {
+  const f = await fixture(t);
+  await f.link(f.project, "app");
+  const refused = async (more: object) => { const { status, body: { error } } = await f.request(f.project, ROUTE, { save: { ...TYPES, ...more }, shared: false }); return [status, error]; };
+  assert.deepEqual(await refused({ pace: "file", command: "bash -c 'eslint {file}'" }), [400, "文件名会被当成命令执行。别把 {file} 写进 bash -c 这类引号里，单独写成一个参数。"]);
+  assert.deepEqual(await refused({ files: ["package.json"] }), [400, "「package.json」不是文件后缀，写成 .ts 这样。"]);
 });

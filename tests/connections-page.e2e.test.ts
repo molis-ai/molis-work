@@ -890,20 +890,25 @@ test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings 
   const browser = await openPage(t); if (!browser) return;
   const { page, open, exceptions } = browser;
   await open("gitlab");
-  const advanced = "document.querySelector('[data-connector-detail=gitlab] [data-connector-advanced]')";
+  const section = "[data-connector-detail=gitlab] [data-connector-advanced]", advanced = `document.querySelector('${section}')`;
+  const address = `${section} [data-protocol-field="setting:base_url"]`, name = `${section} [data-connector-new-name]`;
+  const values = () => page.evaluate(`[document.querySelector('${address}').value, document.querySelector('${name}').value]`);
+  const fillAddress = async (value: string) => {
+    await page.click(`${section} > summary`);
+    await page.click(`${section} [data-method-choice] > summary`);
+    await page.fill(address, value);
+  };
+  const note = "[data-connector-detail=gitlab] [data-connector-draft]", draft = `document.querySelector('${note}')`;
+  const reopen = async () => { await open("gitlab"); await page.wait(draft); };
   assert.equal(await page.evaluate(`${advanced}.open`), false, "folded until asked for");
   assert.equal(await page.evaluate(`${advanced} === document.querySelector('[data-connector-detail=gitlab]').lastElementChild`), true, "at the foot of the service");
   assert.equal(await page.evaluate(`Boolean(${advanced}.querySelector('.settings-connection-manage [data-connection-manage=remove]'))`), true, "an account's own settings are there");
-  await page.click("[data-connector-detail=gitlab] [data-connector-advanced] > summary");
-  await page.click("[data-connector-detail=gitlab] [data-connector-advanced] [data-method-choice] > summary");
   // An address with a key in its query or fragment is kept only up to its path.
-  await page.fill("[data-connector-detail=gitlab] [data-connector-advanced] [data-protocol-field='setting:base_url']", "https://gitlab.example.test/group?token=fixture-only-url-token#fixture-only-fragment");
-  const secret = "[data-connector-detail=gitlab] [data-connector-advanced] [data-protocol-field='client_secret']";
+  await fillAddress("https://gitlab.example.test/group?token=fixture-only-url-token#fixture-only-fragment");
+  const secret = `${section} [data-protocol-field='client_secret']`;
   assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(secret)}).type`), "password", "the own app asks for its secret");
   await page.fill(secret, "fixture-only-app-secret");
-  await open("gitlab");
-  const draft = "document.querySelector('[data-connector-detail=gitlab] [data-connector-draft]')";
-  await page.wait(draft);
+  await reopen();
   assert.match(await text(page, draft), /「高级」中有未保存的更改.*密钥不会保留，需重新填写/);
   const stored = await page.evaluate<string>("sessionStorage.getItem('molis-connectors-draft:gitlab') || ''");
   assert.match(stored, /https:\/\/gitlab\.example\.test\/group"/);
@@ -911,11 +916,27 @@ test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings 
   assert.doesNotMatch(stored, /token|fixture-only-url-token|fixture-only-fragment/, "nor an address's query or fragment");
   // The two answers are buttons under the alert, not inside it.
   assert.equal(await page.evaluate(`${draft}.querySelector('[data-slot=alert] .mw-btn')`), null);
-  await page.click("[data-connector-detail=gitlab] [data-connector-draft] [data-draft-resume]");
+  await page.click(`${note} [data-draft-resume]`);
   assert.equal(await page.evaluate(`${advanced}.open`), true);
-  assert.equal(await page.evaluate("document.querySelector(\"[data-connector-detail=gitlab] [data-connector-advanced] [data-protocol-field='setting:base_url']\").value"), "https://gitlab.example.test/group");
+  assert.deepEqual(await values(), ["https://gitlab.example.test/group", ""]);
   assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(secret)}).value`), "");
   assert.equal(await page.evaluate(draft), null, "the note goes once taken up");
+
+  // Bypass the note and edit one field. Its two actions still apply to the untouched name.
+  await page.fill(name, "Release  QA");
+  await reopen();
+  await fillAddress("https://gitlab.example.test/docs");
+  await page.click(`${note} [data-draft-resume]`);
+  assert.deepEqual(await values(), ["https://gitlab.example.test/docs", "Release  QA"]);
+  await reopen();
+  await fillAddress("https://gitlab.example.test/reviews");
+  await page.click(`${note} [data-draft-drop]`);
+  await reopen();
+  await page.click(`${note} [data-draft-resume]`);
+  assert.deepEqual(await values(), ["https://gitlab.example.test/reviews", ""], "discarding the old name kept the new address");
+  await reopen();
+  await fillAddress("https://gitlab.example.test/team");
+  assert.equal(await page.evaluate(draft), null, "no choice left after replacing the only old field");
   assert.deepEqual(exceptions, []);
 });
 

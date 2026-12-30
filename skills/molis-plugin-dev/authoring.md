@@ -24,14 +24,14 @@ molis-work plugin pack notes notes.json
 - `dev` imports the Manifest's local entry directly. `pack` bundles `index.mjs` and optional `client.mjs` separately for the worker and browser, including the public code they import. If an entry is missing, `pack` looks for `src/index.ts` or `src/client.ts` respectively. The page's own stylesheet is `client.css` beside the Manifest; it is packed as written and is not imported. The package excludes `node_modules`. Choose a new output path for each run.
 - To try the sample, start an isolated Home with `./Start.sh --env dev` or `--env test`, sign in once in the browser and point `MOLIS_WORK_HOME` at it. Installing is refused while nobody is signed in. Review the permissions before running `molis-work plugin install notes.json personal`. The command confirms installation of this plugin. Open the workbench to [exercise the view](ui.md#exercise-the-result). Omitting the target also selects `personal`. A Manifest with `runtime: { scope: "home" }` activates the plugin across projects by default and requires the extension process. Use `pack` and install for that scope.
 - Packages with `entrypoints: []` declare methods with shipped bodies or a blueprint and run no code. Only these may declare a blueprint.
-- **No versions, no schema lock on replacement**: Packages have no `version` and no cryptographic signature. Keep the same `plugin_uuid` when updating in place: identical bytes reuse the install; changed bytes ask the person to confirm replacement once. Same-UUID replacement does **not** lock the `databases.partition` schema: plugins add incremental columns and tables on open, while breaking upgrades may still ship as a new plugin with a new UUID (`supersedes`).
+- **No versions, no schema lock on replacement**: Packages have no `version` and no cryptographic signature. Keep the same `plugin_uuid` when updating in place: identical bytes reuse the install; changed bytes ask the person to confirm replacement once. Same-UUID replacement does **not** lock the `databases.partition` schema, but a table that is there stays as it is ([keeping data over a change](elements.md#keeping-data-over-a-change)), while breaking upgrades may still ship as a new plugin with a new UUID (`supersedes`).
 - **Three-state install source**: Install cards display strictly **Created by you**, **Built into Molis Work**, or **Installed from package** (package publisher labels stay secondary text, never a trust badge).
 - For service tests use an isolated Home and script the network response. Exercise the registered worker, the selected account and the returned data together.
 - **Locale checks**: Attach each action's title and description keys with `localizeManifestActions(ACTIONS, ACTION_TEXT)` and keep every declared language file in lockstep ([text-and-appearance.md](text-and-appearance.md)).
 
 ## One Complete Plugin
 
-A small plugin with data and a page: a reading list that adds a title and shows the newest first. Start from the parts yours needs and drop the rest: a plugin with actions alone has no `ui.contributions`, no `ui.views`, no `views` in `start` and no `client.ts`. Keep the `plugin_uuid` your draft already has. In Studio, use the four files below. Edit `manifest.json` directly and import it from `src/index.ts`.
+A small plugin with data and a page: a reading list that adds a title and shows the newest first. Start from the parts yours needs and drop the rest: a plugin without a page of its own keeps the standard one, three lines of `client.ts` ([parts.md](parts.md#the-page-a-tool-has-by-itself)). Keep the `plugin_uuid` your draft already has. In Studio, use the four files below. Edit `manifest.json` directly and import it from `src/index.ts`.
 
 `manifest.json`
 
@@ -143,33 +143,27 @@ export default definePlugin({
 `src/client.ts` draws the page in `host.root`. `host.view.initial.data` is what the `stage_data` action answered. `host.onRefresh` runs after an action that `invalidates` this view, whoever called it.
 
 ```ts
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderButton, renderEmpty, renderField, renderInput, renderObjectRow, renderPageHead, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
 
 type List = { books: { id: string; title: string }[]; next_cursor: string | null };
 
 export default function mount(host: UiPluginClientHost<HTMLElement>) {
   const { root, scope, view } = host;
+  // Every part is the workbench's own (parts.md); the page's styles only place them.
   root.innerHTML = `<style>
     .page { display: grid; gap: 16px; max-width: 640px; margin: 0 auto; padding: 24px 16px; }
-    form { display: flex; flex-wrap: wrap; gap: 8px; }
-    input { flex: 1 1 200px; min-width: 0; }
-    ul { list-style: none; margin: 0; padding: 0; }
-    li { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-    .empty { color: var(--muted); }
+    form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+    form > :first-child { flex: 1 1 200px; min-width: 0; }
   </style>
-  <main class="page"><h1></h1><form><input name="title" required><button type="submit"></button></form><p role="alert" hidden></p><p class="empty" hidden></p><ul></ul></main>`;
+  ${renderPageHead({ title: t.text("reading.name") })}
+  <main class="page"><form>${renderField({ label: t.text("reading.title"), control: renderInput({ name: "title", required: true }) })}${renderButton({ label: t.text("reading.add"), type: "submit" })}</form><p role="alert" hidden></p><div data-books></div></main>`;
   const find = <E extends HTMLElement>(selector: string) => root.querySelector<E>(selector)!;
-  const form = find<HTMLFormElement>("form"), field = find<HTMLInputElement>("input"), add = find<HTMLButtonElement>("button");
-  const problem = find("[role=alert]"), empty = find(".empty"), list = find("ul");
-  find("h1").textContent = t.text("reading.name");
-  add.textContent = t.text("reading.add");
-  field.setAttribute("aria-label", t.text("reading.title"));
-  empty.textContent = t.text("reading.empty");
+  const form = find<HTMLFormElement>("form"), field = find<HTMLInputElement>("[name=title]"), add = find<HTMLButtonElement>("[type=submit]");
+  const problem = find("[role=alert]"), list = find("[data-books]");
 
   const draw = ({ books }: List) => {
-    empty.hidden = books.length > 0;
-    list.replaceChildren(...books.map(({ title }) => Object.assign(document.createElement("li"), { textContent: title })));
+    list.innerHTML = books.length ? books.map(({ title }) => renderObjectRow({ name: title })).join("") : renderEmpty({ title: t.text("reading.empty"), body: "" });
   };
   let revision = 0;
   const read = async (initial?: List) => {

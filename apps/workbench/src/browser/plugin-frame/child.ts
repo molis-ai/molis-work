@@ -35,6 +35,7 @@ import { childProjectReview } from "./review-permission.js";
 import { childReviews } from "./review-slots.js";
 import { frameBoardFollower, frameRealtime, frameRunFollower, pageEventSource } from "./streams.js";
 import { childPlacement } from "./surface-slot-parent.js";
+import { answerSketches } from "./sketch.js";
 import { childTerminal } from "./terminal.js";
 import { childTransfer } from "./transfer.js";
 import { createPageDirectory } from "./directory-page.js";
@@ -111,6 +112,7 @@ function startStaticChild(port: MessagePort, config: FrameConfig, settingsSlot: 
     mountSettingsForm(root, config.settingsForm, port, scope, credentials.take, view.show);
   }
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
+  answerSketches(scope);
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
     if (message.type === "state") {
@@ -308,7 +310,7 @@ function createChildHost(ctx: {
     openView: (selection: UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope),
     drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
-    reviews: childReviews(port, scope), network: childNetwork(port, scope), memory: childMemory(port, scope), view: childView(port, scope, config.task, config.initial), workspaces: childWorkspaces(port, scope, takeCredential),
+    reviews: childReviews(port, scope), network: childNetwork(port, scope), memory: childMemory(port, scope), view: childView(port, scope, config.task, config.initial, takeCredential), workspaces: childWorkspaces(port, scope, takeCredential),
     returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),
@@ -379,6 +381,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const bridgeCalls = installSurfaceBridge(config.bridge, scope, send);
   const bridgeEvents = new Set(config.bridge?.events ?? []);
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
+  answerSketches(scope);
   childComposer(port, scope, config.bar, wallet.take); childVoice(port, scope, wallet.take);
   childIntake(port, scope, wallet.take); childNew(port, scope, wallet.take); childMaterialsPicker(port, scope, wallet.take); childSkillPicks(port, scope, wallet.take);
   childContext(port, scope, root, wallet.take, config.recordRow ?? config.searchRow, config.origin); ui.surfaceFocus({ surfaceOnly: true });

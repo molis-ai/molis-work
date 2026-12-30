@@ -152,6 +152,7 @@ export {
   localizeActionErrorResponse,
   localizeWebErrorBody,
   localizeWebErrorMessage,
+  ownRefusalWords,
   pluginRefusalWords,
   readErrorWord,
   readSyncReason,

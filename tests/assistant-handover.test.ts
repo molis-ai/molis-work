@@ -739,3 +739,14 @@ test("a time that handed work on says it waits for the person while the part ask
   await b.ended(work_id, 2);
   assert.equal(await stands(), "succeeded");
 });
+
+test("a conversation the person wanted without automatic Skills stays without them in the round it goes on with once the part is back, until they write again", { timeout: 90_000 }, async t => {
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "按钮蓝了。", () => "不客气。"], maker: [() => "蓝色好了。"] });
+  const id = await b.send("把按钮改成蓝色", { auto_skills: false });
+  await b.allow(id);
+  await b.ended(id, 2);
+  await b.say("谢谢", id);
+  const { work, rounds } = await b.ended(id, 3);
+  const picks = await Promise.all(rounds.map(async round => (await b.adapter.read({ session_id: work.session_id!, run_id: round.run_id! })).frozen.auto_skills));
+  assert.deepEqual(picks.map(auto => auto !== false), [false, false, true]);
+});

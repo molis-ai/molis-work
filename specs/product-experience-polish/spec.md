@@ -81,6 +81,15 @@
 - 当天可直接写随手记，展开后按来源返回到原日或原列表。支持独立标题、关联日期、Markdown 编辑与预览、列表内翻篇。切换保留编辑选区，自动保存遇到失败可重试，中文输入、合并冲突与刷新不夺走草稿。
 - 验证用 `pnpm --filter @molis-ai/molis-work-plugin-jelly run build`、`pnpm test:run tests/jelly-actions.test.ts tests/jelly-calendar.test.ts tests/jelly-repeat-change.test.ts tests/jelly-directory-list.test.ts`、`pnpm t1` 和 CI 的 Jelly 页面用例。检查宽窗、600px、390px、深浅色、跨期返回、保存失败与重试。截图注明数据来源。
 
+## 2026-12-30 目标列表、画布、看板与详情
+
+一骏确认「冬日器物展」的目标样稿。原详情把下一步操作埋在摘要里，要求和关联目标要离开正文才能查看。只改目标插件、三语词条和对应测试。沿用全局目录、目标事件和平台验收，不改工作框、授权规则、存储协议、设置或智能简报。
+
+- 顶栏保留返回来源、顺序切换、添加记录、当前主操作和更多。标题下读状态、已满足要求数、更新时间和预期结果。时间线、完成要求、关联目标和说明同栏切换。保留原有深链、草稿、输入、交付物、讨论、前后翻阅及早期记录。
+- 普通待决定请求用原有方案名称和影响说明对齐比较。选择只带入决定表单，提交前可修改，失败保留输入。没有独立的报价或到达时间字段时不拆解原话。变更约定仍须单独批准或拒绝，选择方案不代替授权。逐项验收仍由平台负责，收尾始终是单独动作。
+- 同一批目标可搜索、筛选和切换列表、画布与看板。保留层级、前置关系、归档和回收站。同一行的依赖线跨过中间一列时走行间，箭头与相邻目标的连线分开。返回时保留来源和位置，数字只显示已读取的事实。窄窗收起次要工具，主操作保持可达。
+- 用 `pnpm --filter @molis-ai/molis-work-plugin-goals run build`、`pnpm test:run tests/goals-document-ui.test.ts tests/goals-tree-ui.test.ts tests/goals-kanban-ui.test.ts tests/goals-momentum-ui.test.ts`、`pnpm t1` 和 CI 的 Goals 页面用例验证。检查宽窗、600、390 和 320 像素、深浅色及三语，截图标清数据来源。
+
 ## 1. 目标与边界分工
 
 基于 `origin/main`（`f5efe316a2`，已含 `#2110` P0 急救、`#2120` 词包治理、`#2127` 设置页 P5 第一段、`#2132` 决定 53、`#2134` 助理代码重绘与 `#2135` 第 91 批立项）的全仓 38 个产品表面深度走查，Molis Work 已具备扎实的 Soft Workbench 设计底座，但存在三类跨表面系统性体验债：

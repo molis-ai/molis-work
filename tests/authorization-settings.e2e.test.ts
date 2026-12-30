@@ -193,14 +193,14 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   const choose = (selector: string, value: string) => page.evaluate<string>(`(() => { const select = document.querySelector(${JSON.stringify(selector)}); select.value = ${JSON.stringify(value)};
     const name = select.closest('.up-grant').querySelector('strong').textContent; select.dispatchEvent(new Event('change', { bubbles: true })); return name; })()`);
   const told = (name: string, answer: string) => page.wait(`document.querySelector('.mw-toast.is-visible')?.textContent === t.text('workbench.authorization.answered-toast', { title: ${JSON.stringify(name)}, answer: t.text('workbench.authorization.answer-${answer}') })`);
-  await told(await choose(client + " .up-answer", "deny"), "deny");
+  await told(await choose(client + " select.up-answer", "deny"), "deny");
   const stored = (await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === permissionCapability.actionOf(provider_id, capability_id));
   assert.deepEqual(stored.map(row => row.effect), ["deny"], "the answer it had is replaced by this one");
   // Beside it stands what goes for a whole kind of what an AI does: changes may be let through, sending and deleting may not.
-  const kinds = await page.evaluate<string[][]>("[...document.querySelectorAll('[data-authorization-default]')].map(select => [select.dataset.authorizationDefault, ...[...select.options].map(option => option.value)])");
+  const kinds = await page.evaluate<string[][]>("[...document.querySelectorAll('select[data-authorization-default]')].map(select => [select.dataset.authorizationDefault, ...[...select.options].map(option => option.value)])");
   assert.deepEqual(kinds, [["local_write", "", "allow", "ask", "deny"], ["external_send", "ask", "deny"], ["destructive", "ask", "deny"]]);
-  await told(await choose("[data-authorization-default=external_send]", "deny"), "deny");
-  await told(await choose("[data-authorization-default=external_send]", "ask"), "ask");
+  await told(await choose("select[data-authorization-default=external_send]", "deny"), "deny");
+  await told(await choose("select[data-authorization-default=external_send]", "ask"), "ask");
   assert.deepEqual(f.host.permissions!.service.listGrantsSync({ scopeKey: "home", subjectKey: "agents" }), [], "back to what it was, nothing is stored");
 
   // What already went to another plugin goes on there, so taking that permission back promises no stop.
@@ -257,7 +257,7 @@ test("decision 143: asked for every change, an AI's edit waits for the person; �
   await settled();
   assert.match(written(), /不用问就改好/u);
 
-  await answer("[data-authorization-default=local_write]", "ask");
+  await answer("select[data-authorization-default=local_write]", "ask");
   await send("再改一次", "先问再改");
   await waitFor(`!!document.querySelector(${JSON.stringify(approve)})`, 15_000);
   assert.doesNotMatch(written(), /先问再改/u, "nothing is written before the person answers");
@@ -268,7 +268,7 @@ test("decision 143: asked for every change, an AI's edit waits for the person; �
   await settled();
   assert.match(written(), /以后都行/u, "what is always allowed is not asked again, though every other change is");
 
-  const row = "[data-authorization-row^='[\"action\",'][data-answer=allow] .up-answer";
+  const row = "[data-authorization-row^='[\"action\",'][data-answer=allow] select.up-answer";
   await answer(row, "ask");
   await send("又改一次", "又要先问");
   await waitFor(`!!document.querySelector(${JSON.stringify(approve)})`, 15_000);

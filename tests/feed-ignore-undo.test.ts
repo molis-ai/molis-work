@@ -82,7 +82,8 @@ test("saving, ignoring and restoring a message are each undone to the place it w
   await withFeed(async feed => {
     const item = ingest(feed, "put-back"), id = item.item_id;
     const act = (action: ActionDefinition, input: object) => createFeedItemHandlers(feed, DEMO_PROJECT_ID, { inboxActive: () => false }).find(binding => binding.capability_id === action.capability_id)!
-      .handle({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} }, input);
+      .handle({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {},
+        current_action: { capability_id: action.capability_id, provider_id: feedManifest.plugin_uuid } }, input);
     const undo = (made: ActionDefinition, output: unknown, target: ActionDefinition = feedItemActions.putBack) => act(target, undoInput(made, target, output));
     const added = await act(feedItemActions.inbox, { item_id: id });
     const waiting = entriesOf(feed, id);

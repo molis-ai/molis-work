@@ -390,6 +390,7 @@ export interface Workspace {
   state: WorkspaceState;
   readonly windowStorageKey: string;
   currentWorkItemId: string | null;
+  readonly readLayout: (item: string | null) => { state?: unknown; openingSource?: boolean; openRecords?: unknown; history?: unknown } | undefined;
   readonly readItemLayouts: () => Record<string, SavedItemLayout>;
   openingSource: boolean;
   openRecords: Record<string, string>;
@@ -606,13 +607,17 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
   const windowStorageKey = storageKey + ":window";
   const recordsKey = "molis-work-plugin-records:" + (projectId || "board");
   const historyKey = "molis-work-tab-history:" + (projectId || "board");
+  function read(get: () => string | null): unknown {
+    try { return JSON.parse(get() || "null"); } catch { return null; }
+  }
   const readItemLayouts = (): Record<string, SavedItemLayout> => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(itemsStorageKey) || "{}");
-      return isRecord(parsed) ? parsed as Record<string, SavedItemLayout> : {};
-    } catch {
-      return {};
-    }
+    const parsed = read(() => localStorage.getItem(itemsStorageKey));
+    return isRecord(parsed) ? parsed as Record<string, SavedItemLayout> : {};
+  };
+  const readLayout: Workspace["readLayout"] = id => id ? readItemLayouts()[id] : {
+    state: read(() => localStorage.getItem(storageKey)),
+    openRecords: read(() => localStorage.getItem(recordsKey)),
+    history: read(() => sessionStorage.getItem(historyKey)),
   };
   const windowLayout = (() => {
     try {
@@ -635,16 +640,13 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
           return null;
         }
       })();
-  const item = currentWorkItemId ? readItemLayouts()[currentWorkItemId] : undefined;
+  const layout = readLayout(currentWorkItemId);
   const tabHistory: Workspace["tabHistory"] = new Map();
-  let openRecords: Record<string, string> = {};
-  try {
-    openRecords = savedOpenRecords(currentWorkItemId ? item?.openRecords : JSON.parse(localStorage.getItem(recordsKey) || "{}"));
-  } catch { /* Ignore unavailable or corrupt open-record storage. */ }
-  try {
-    restoreTabHistory(tabHistory, currentWorkItemId ? item?.history : JSON.parse(sessionStorage.getItem(historyKey) || "null"), historyLimit);
-  } catch { /* Ignore unavailable or corrupt session tab history. */ }
+  const openRecords = savedOpenRecords(layout?.openRecords);
+  restoreTabHistory(tabHistory, layout?.history, historyLimit);
   return {
+    readLayout,
+    layout,
     storageKey,
     itemsStorageKey,
     activeItemStorageKey,

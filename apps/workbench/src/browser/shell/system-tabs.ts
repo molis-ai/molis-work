@@ -385,8 +385,7 @@ type WorkItemLayoutWorkspace = Pick<
   | "host"
   | "currentWorkItemId"
   | "openingSource"
-  | "readItemLayouts"
-  | "storageKey"
+  | "readLayout"
   | "tabHistory"
   | "HISTORY_LIMIT"
   | "openRecords"
@@ -443,20 +442,11 @@ function restoreWorkItemLayout(
   } catch {
     /* ignore */
   }
-  const savedEntry = nextId ? workspace.readItemLayouts()[nextId] : null;
+  const savedEntry = workspace.readLayout(nextId);
   workspace.openingSource = Boolean(savedEntry?.openingSource);
-  const savedState = nextId
-    ? savedEntry?.state
-    : (() => {
-        try {
-          return JSON.parse(localStorage.getItem(workspace.storageKey) || "null");
-        } catch {
-          return null;
-        }
-      })();
   restoreTabHistory(workspace.tabHistory, savedEntry?.history, workspace.HISTORY_LIMIT);
   workspace.openRecords = savedOpenRecords(savedEntry?.openRecords);
-  const saved = workspace.panes.readSaved(savedState);
+  const saved = workspace.panes.readSaved(savedEntry?.state);
   if (saved) {
     workspace.state = workspace.ops.normalizeLayout(saved);
     workspace.panes.apply();
@@ -582,42 +572,20 @@ function bindShellWindowEvents(page: Shell, refs: ShellRestoreRefs) {
   });
 }
 
-function readStoredShellUi(page: Shell, uiStorageKey: string) {
-  let restoredUi = false,
-    restoredMobileView = "",
-    resetTabLayout = false;
-  for (const key of [uiStorageKey, ...["current", "archive", "trash"].map((view) => uiStorageKey + ":" + view)]) {
-    try {
-      const ui = JSON.parse(sessionStorage.getItem(key) || "null");
-      if (
-        ui &&
-        (Object.hasOwn(ui, "feedTask") ||
-          Object.values(ui.feedPresets || {}).some((preset) => preset && Object.hasOwn(preset, "task")))
-      ) {
-        sessionStorage.removeItem(key);
-        resetTabLayout = true;
-      }
-    } catch {
-      /* Unreadable caches are ignored by the existing restore below. */
-    }
-  }
+function readStoredShellUi(page: Shell) {
+  let restoredUi = false, restoredMobileView = "";
   try {
-    const stored = JSON.parse(
-      sessionStorage.getItem(page.storageKey) ||
-        (page.uiScope === "current" ? sessionStorage.getItem(uiStorageKey) : null) ||
-        "null",
-    );
+    const stored = JSON.parse(sessionStorage.getItem(page.storageKey) || "null");
     if (stored) {
       page.documents.applyUiState(stored);
       restoredUi = true;
       restoredMobileView = stored.mobileView === "document" || stored.mobileView === "tree" ? stored.mobileView : "";
-      sessionStorage.setItem(page.storageKey, JSON.stringify(stored));
     }
   } catch {
     /* Fall back to default view when persisted UI state is unreadable. */
   }
   if (!restoredUi) page.documents.openDefaultView();
-  return { restoredUi, restoredMobileView, resetTabLayout };
+  return { restoredUi, restoredMobileView };
 }
 
 function handleShellQueryParams(page: Shell) {
@@ -655,12 +623,12 @@ function handleShellQueryParams(page: Shell) {
   }
 }
 
-export function restoreShellSession(page: Shell, refs: ShellRestoreRefs, uiStorageKey: string) {
+export function restoreShellSession(page: Shell, refs: ShellRestoreRefs) {
   const { treePane, route, readText, project, navigation, editing, documents, tabWorkspace: tw } = page;
   const sd = refs.settingsDirectory;
   bindShellWindowEvents(page, refs);
   documents.setTreeWidth(treePane.getBoundingClientRect().width, false);
-  const { restoredUi, restoredMobileView, resetTabLayout } = readStoredShellUi(page, uiStorageKey);
+  const { restoredUi, restoredMobileView } = readStoredShellUi(page);
   refs.immersiveNavigation?.sync();
   const navigationType = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type;
   const restoredNavigation = restoredUi && ["reload", "back_forward"].includes(navigationType);
@@ -676,7 +644,7 @@ export function restoreShellSession(page: Shell, refs: ShellRestoreRefs, uiStora
         }
       : null;
   const pageOwnsAddress = document.body.dataset.pageOwnsAddress === "true";
-  tw?.restore(addressItem && !restoredNavigation ? addressItem : null, resetTabLayout);
+  tw?.restore(addressItem && !restoredNavigation ? addressItem : null);
   const restoredExclusive = tw?.state?.()?.exclusive;
   const settingsKind =
     restoredExclusive === "settings" || restoredExclusive === "project-settings"

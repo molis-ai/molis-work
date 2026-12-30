@@ -1050,10 +1050,10 @@ test("tab-workspace openSource clears openingSource on failure or empty target a
 });
 
 test("a saved layout from another version opens with its tabs, and the page keeps the session history; one without its panes starts empty", () => {
-  const tabs = [{ id: "t1", plugin: "notes", kind: "plugin", title: "Notes" }, { id: "t2", plugin: "notes", kind: "item", itemId: "a", title: "A" }];
+  const tabs = [{ id: "list", plugin: "notes", kind: "plugin", title: "Notes" }, { id: "t1", plugin: "notes", kind: "item", itemId: "b", title: "B" }, { id: "t2", plugin: "notes", kind: "item", itemId: "a", title: "A" }];
   const layout = (panes: unknown) => ({ panes, layout: { direction: "row", sizes: [1], tree: { paneId: "p" } }, focusedPaneId: "p", exclusive: null, solo: null, side: { id: "side", blocks: [], recent: [], open: false, width: null }, density: "compact" });
   const history = JSON.stringify({ p: { stack: ["t1", "t2"], index: 1 } });
-  const open = (saved: unknown) => {
+  const open = (saved: unknown, switchItem = false) => {
     const document = new FakeDocument();
     for (const [tag, name] of [["div", "data-tab-workspace"], ["div", "data-tab-panes"], ["div", "data-surface-pool"]] as const) {
       const node = document.createElement(tag);
@@ -1064,16 +1064,24 @@ test("a saved layout from another version opens with its tabs, and the page keep
     const local = realm.localStorage as FakeStorage, session = realm.sessionStorage as FakeStorage;
     local.setItem("molis-work-tab-workspace:p1", JSON.stringify(saved));
     session.setItem("molis-work-tab-history:p1", history);
-    const mod = browserModule("shell/tab-workspace", realm) as { createTabWorkspace: (host: Record<string, unknown>) => { state(): { panes: { tabs: { id: string }[] }[] }; restore(): void } };
+    const mod = browserModule("shell/tab-workspace", realm) as { createTabWorkspace: (host: Record<string, unknown>) => { state(): { panes: { tabs: { id: string }[]; activeTabId?: string }[] }; restore(): void; goHistory(delta: number): void } };
     const workspace = mod.createTabWorkspace({
       prepareSurface() {}, mountMaterialsClone: () => null, mountHomeClone: () => undefined, returned() {}, discussionObjects: { ensure() {}, refresh() {} }, showToast() {},
       route: (p: string) => "/projects/p1" + p, translate: readText, getSurface: () => "home", setWorkSurface() {}, setDirectory() {}, setWorkspaceMode() {}, setMobileView() {}, getProjectId: () => "p1", openEntry() {},
     });
     workspace.restore();
+    if (switchItem) {
+      const change = (id: string | null) => document.dispatchEvent(new FakeEvent("molis-work:work-item-changed", { detail: { item_id: id } }));
+      change("travel");
+      assert.equal(session.getItem("molis-work-tab-history:p1"), history, "a matter has its own history");
+      change(null);
+      workspace.goHistory(-1);
+      assert.equal(workspace.state().panes[0]?.activeTabId, "t1", "Back still returns to the previous project tab");
+    }
     return { shown: workspace.state().panes.flatMap(pane => pane.tabs.map(tab => tab.id)), history: session.getItem("molis-work-tab-history:p1"), saved: JSON.parse(local.getItem("molis-work-tab-workspace:p1")!) as Record<string, unknown> };
   };
-  const kept = open(layout([{ id: "p", tabs, activeTabId: "t2", groups: [], viewPlugin: "notes", pinnedRow: 2 }]));
-  assert.equal(kept.shown.join(), "t1,t2");
+  const kept = open(layout([{ id: "p", tabs, activeTabId: "t2", groups: [], viewPlugin: "notes", pinnedRow: 2 }]), true);
+  assert.equal(kept.shown.join(), "list,t1,t2");
   assert.ok(kept.history?.includes("t2"));
   assert.equal("density" in kept.saved, false, "the next save writes only what this version knows");
   const broken = open(layout([{ id: "p", activeTabId: null, groups: [], viewPlugin: null }]));

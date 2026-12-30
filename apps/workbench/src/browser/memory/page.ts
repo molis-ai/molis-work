@@ -1,5 +1,5 @@
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { MEMORY_FOLDED_AFTER_DAYS, type MemoryBoard, type MemoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_FOLDED_AFTER_DAYS, type MemoryBoard, type MemoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory-cards";
 import { renderEmpty, renderSelectionBar, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { askHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";

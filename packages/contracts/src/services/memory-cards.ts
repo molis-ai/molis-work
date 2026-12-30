@@ -4,6 +4,9 @@
  * open it, never what is on it.
  */
 
+/** 近期未使用: not looked at for this long, a memory is folded away on the page; an AI is still given it. */
+export const MEMORY_FOLDED_AFTER_DAYS = 14;
+
 /** What says what a card is for, and what goes for memories newly put on it. A category's are where a card added to it starts. */
 export interface MemoryCardGuide {
   name: string;

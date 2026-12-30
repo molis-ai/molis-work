@@ -62,24 +62,22 @@ export function sideOpeners(placeOf: Workspace["placeOf"], pane: () => Workspace
 function restoreWorkspaceLayout(
   workspace: Workspace,
   paneParams: URLSearchParams,
-  windowLayout: { state?: unknown; item?: unknown } | null,
+  layout: ReturnType<Workspace["readLayout"]>,
   historyKey: string,
   offeredPlugin: (plugin: string) => boolean,
   requested: { plugin: string; itemId: string } | null = null,
-  resetLayout = false,
 ) {
   const { ops, panes, places, plugins, placeOf, setDirectory } = workspace;
   try {
-    const item = workspace.currentWorkItemId ? workspace.readItemLayouts()[workspace.currentWorkItemId] : undefined;
-    workspace.openingSource = Boolean(item?.openingSource);
-    const stored = windowLayout?.state ?? (workspace.currentWorkItemId ? item?.state : JSON.parse(localStorage.getItem(workspace.storageKey) || "null"));
-    const saved = resetLayout ? null : panes.readSaved(stored);
+    workspace.openingSource = Boolean(layout?.openingSource);
+    const stored = layout?.state;
+    const saved = panes.readSaved(stored);
     if (saved) {
       workspace.state = ops.normalizeLayout(saved);
-    } else if (stored || resetLayout) {
+    } else if (stored) {
       workspace.state = ops.create();
       workspace.tabHistory.clear();
-      sessionStorage.removeItem(historyKey);
+      if (!workspace.currentWorkItemId) sessionStorage.removeItem(historyKey);
     }
     // A project just made from a saved setup stands as that one did, once; from then on it is the person's own layout (118-4).
     const opening = saved || workspace.currentWorkItemId ? null : takeOpening(workspace.host.getProjectId());
@@ -305,8 +303,10 @@ function createWorkspacePersistenceAndWatchers(
   return {
     tabMenu,
     saveRecords() {
+      const ws = getWorkspace();
+      if (ws.currentWorkItemId) return;
       try {
-        localStorage.setItem(saved.recordsKey, JSON.stringify(getWorkspace().openRecords));
+        localStorage.setItem(saved.recordsKey, JSON.stringify(ws.openRecords));
       } catch {
         /* Ignore storage quota or private-mode write failure. */
       }
@@ -315,6 +315,7 @@ function createWorkspacePersistenceAndWatchers(
       const ws = getWorkspace();
       for (const paneId of ws.tabHistory.keys())
         if (!ws.state.panes.some((pane) => pane.id === paneId)) ws.tabHistory.delete(paneId);
+      if (ws.currentWorkItemId) return;
       try {
         sessionStorage.setItem(saved.historyKey, JSON.stringify(Object.fromEntries(ws.tabHistory)));
       } catch {
@@ -464,6 +465,7 @@ function buildTabWorkspaceCore(
     openRecords: saved.openRecords,
     tabHistory: saved.tabHistory,
     readItemLayouts: saved.readItemLayouts,
+    readLayout: saved.readLayout,
     storageKey: saved.storageKey,
     itemsStorageKey: saved.itemsStorageKey,
     windowStorageKey: saved.windowStorageKey,
@@ -523,7 +525,7 @@ function buildTabWorkspaceApi(
   drag: ReturnType<typeof createDrag>,
   fileHandlers: ReturnType<typeof createFileHandlers>,
   paneParams: URLSearchParams,
-  windowLayout: { state?: unknown; item?: unknown } | null,
+  layout: ReturnType<Workspace["readLayout"]>,
   historyKey: string,
   offeredPlugin: (plugin: string) => boolean,
 ) {
@@ -558,8 +560,8 @@ function buildTabWorkspaceApi(
     setItemView: plugins.setItemView,
     closeItem: plugins.closeItem,
     setExclusive: places.setExclusive,
-    restore: (requested: { plugin: string; itemId: string } | null = null, resetLayout = false) =>
-      restoreWorkspaceLayout(workspace, paneParams, windowLayout, historyKey, offeredPlugin, requested, resetLayout),
+    restore: (requested: { plugin: string; itemId: string } | null = null) =>
+      restoreWorkspaceLayout(workspace, paneParams, layout, historyKey, offeredPlugin, requested),
     landAtProjectRoot: panes.landAtProjectRoot,
     matchFileHandlers: fileHandlers.matchFileHandlers,
     openFileWithHandler: fileHandlers.openFileWithHandler,
@@ -786,7 +788,7 @@ export function createTabWorkspace(host: TabHost): TabWorkspaceHandle {
     drag,
     fileHandlers,
     paneParams,
-    saved.windowLayout,
+    saved.windowLayout?.state ? { ...saved.layout, state: saved.windowLayout.state } : saved.layout,
     saved.historyKey,
     offeredPlugin,
   );

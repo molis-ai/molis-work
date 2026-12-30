@@ -20,7 +20,7 @@ export { isMemoryPluginScene, isMemoryScene, isMemorySessionBindingAction, isMem
 export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-parts.js";
 
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
-export { MEMORY_UNFILED } from "./memory-cards.js";
+export { MEMORY_UNFILED, MEMORY_FOLDED_AFTER_DAYS } from "./memory-cards.js";
 export type {
   MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryKeptHere, MemoryRound, MemoryTidied,
 } from "./memory-cards.js";
@@ -170,8 +170,6 @@ export interface MemoryItem {
   looked_at: string | null;
 }
 
-/** 近期未使用: not looked at for this long, a memory is folded away on the page; an AI is still given it. */
-export const MEMORY_FOLDED_AFTER_DAYS = 14;
 /** Not looked at for this long, it comes after the others on its card. */
 export const MEMORY_LAST_AFTER_DAYS = 90;
 

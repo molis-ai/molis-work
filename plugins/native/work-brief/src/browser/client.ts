@@ -5,6 +5,7 @@ import { mountReadingIndex } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_SLOTS, WORK_BRIEF_VIEW_ID } from "../model.js";
 import type { BriefRefreshed, BriefSaved } from "../store.js";
 import { loadingLine, renderBrief, type BriefPage, type BriefPageState, type BriefVersionHead, type BriefView, type NextMark, type WorkBriefHost } from "./brief.js";
+import { issuesPart, type IssuesPart } from "./issues.js";
 import { patch } from "./patch.js";
 
 const uiText = globalThis.t;
@@ -22,10 +23,16 @@ const ALLOWED_ACTIONS = new Set([
   "work-brief.versions.fix",
   "work-brief.next.run",
   "work-brief.next.set",
+  "work-brief.issues.list",
+  "work-brief.issues.write",
+  "work-brief.issues.stop",
+  "work-brief.rhythms.save",
+  "work-brief.rhythms.enabled",
+  "work-brief.rhythms.delete",
 ]);
 
 const initialState = (): BriefPageState => ({
-  loading: true, briefId: null, error: null, head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
+  mode: "issues", loading: true, briefId: null, error: null, head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
   old: null, thenNow: "then", pop: "", editing: "", picks: {}, delta: null, busy: "",
 });
 
@@ -175,8 +182,10 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
   }
 }
 
-async function refreshView(page: BriefPage, { signal, target }: RefreshEvent): Promise<void> {
+async function refreshView(page: BriefPage, issues: IssuesPart, { signal, target }: RefreshEvent): Promise<void> {
   if (target?.topics && !target.topics.some(topic => topic === "self" || topic === `view:${WORK_BRIEF_VIEW_ID}`)) return;
+  // While a sentence is being changed nothing is drawn over it: leaving it reads everything again.
+  if (page.state.mode === "issues") { if (!issues.editing()) await issues.load({ signal }); return; }
   const briefId = page.state.briefId ?? page.state.head?.brief?.brief_id;
   if (target?.subjects && !target.subjects.some(subject => subject.kind === BRIEF_KIND && (!briefId || subject.id === briefId))) return;
   await page.whenIdle(signal);
@@ -189,8 +198,9 @@ interface Drawn {
   /** Only the current brief's editor. Historical versions never render the draft. */
   draft?: { claim: string; text: string; start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"] };
   placed: Map<HTMLElement, ReturnType<WorkBriefHost["view"]["surfaceSlot"]>>;
-  outline?: ReturnType<typeof mountReadingIndex>;
-  rows?: ReturnType<typeof watchRows>;
+  outline?: ReturnType<typeof mountReadingIndex> | undefined;
+  rows?: ReturnType<typeof watchRows> | undefined;
+  mode?: BriefPageState["mode"];
 }
 
 /** The shell draws rows above the frame. A clipped row must never cover the fixed header or the open outline. */
@@ -225,20 +235,22 @@ function watchRows(page: BriefPage, panel: HTMLElement, popup: HTMLElement) {
   };
 }
 
-function draw(page: BriefPage, drawn: Drawn): void {
-  if (page.scope.signal.aborted) return;
+function draw(page: BriefPage, drawn: Drawn, issues: IssuesPart): void {
+  if (page.scope.signal.aborted || page.state.mode === "issues" && issues.editing()) return;
   const { state, body } = page, { placed } = drawn;
+  // The two have nothing in common to keep, and the reading index belongs to the brief alone.
+  if (drawn.mode !== state.mode) { drawn.outline?.destroy(); body.innerHTML = ""; Object.assign(drawn, { mode: state.mode, markup: "", outline: undefined, rows: undefined }); }
   const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
   const field = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
   if (drawn.draft?.claim !== state.editing) drawn.draft = undefined;
   if (state.old && field && field.form?.dataset.wbValue === state.editing) {
     drawn.draft = { claim: state.editing, text: field.value, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection };
   }
-  const markup = renderBrief(page);
+  const markup = state.mode === "issues" ? issues.render(loadingLine()) : renderBrief(page), failed = state.mode === "issues" ? issues.state.error : state.error;
   // A repaint (a background refresh, an answer arriving) changes only what differs: the head's buttons, the field in hand and the place stay.
   // Compared with what was drawn, not with the page: the platform adds to the marks it finds there. A failure's words are added below.
-  if (!body.querySelector(".wb-frame")) body.innerHTML = markup;
-  else if (markup !== drawn.markup || state.error !== null) {
+  if (!body.querySelector(".wb-frame, .wi")) body.innerHTML = markup;
+  else if (markup !== drawn.markup || failed !== null) {
     const next = document.createElement("template");
     next.innerHTML = markup;
     patch(body, next.content);
@@ -256,11 +268,11 @@ function draw(page: BriefPage, drawn: Drawn): void {
   }
   drawn.outline?.update([...sections].map(target => ({ target, title: target.textContent })));
   const failure = body.querySelector<HTMLElement>("[data-wb-failure]");
-  if (failure && state.error !== null) {
+  if (failure && failed !== null) {
     const words = document.createElement("p");
     failure.append(words);
-    const retry = () => { if (!state.loading) page.run(() => loadHead(page)); };
-    molisWorkRequest.show(words, state.error, uiText.text("work-brief.error.failed"), { retry, check_result: retry });
+    const retry = () => { if (state.mode === "issues") page.run(() => issues.load()); else if (!state.loading) page.run(() => loadHead(page)); };
+    molisWorkRequest.show(words, failed, uiText.text("work-brief.error.failed"), { retry, check_result: retry });
   }
   const references = new Set(body.querySelectorAll<HTMLElement>("[data-wb-slot]"));
   for (const [element, slot] of placed) if (!references.has(element)) { drawn.rows?.remove(element); placed.delete(element); slot.dispose(); }
@@ -287,6 +299,7 @@ function draw(page: BriefPage, drawn: Drawn): void {
     editor.focus();
     editor.setSelectionRange(draft?.start ?? editor.value.length, draft?.end ?? editor.value.length, draft?.direction);
   }
+  if (state.mode === "issues") issues.drawn();
   if (!active || document.activeElement === active) return;
   if (active.isConnected) active.focus({ preventScroll: true });
   else if (active.dataset.wbFocus) body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(active.dataset.wbFocus)}"]`)?.focus({ preventScroll: true });
@@ -332,6 +345,7 @@ async function refresh(page: BriefPage): Promise<void> {
 async function openBrief(page: BriefPage, briefId: string | null, signal?: AbortSignal): Promise<boolean> {
   const { state } = page;
   const nextId = briefId && briefId.trim() ? briefId.trim() : null;
+  state.mode = "brief";
   if (state.briefId !== nextId) {
     state.historyRead++;
     Object.assign(state, { briefId: nextId, old: null, pop: "", editing: "", picks: {}, delta: null, history: null, error: null });
@@ -466,11 +480,20 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
 export function mountWorkBrief(host: WorkBriefHost): void {
   host.bindDirectoryPage?.({ capability_id: "work-brief.directory.list", title: globalThis.t.text("work-brief.directory.name") });
   const drawn: Drawn = { markup: "", placed: new Map() };
-  const page = briefPage(host, view => draw(view, drawn));
+  let issues: IssuesPart | undefined;
+  const page = briefPage(host, view => { if (issues) draw(view, drawn, issues); });
   if (!page) return;
+  const scheduled = issues = issuesPart(page, () => openBrief(page, null));
+  /** An issue, one that was not written and a rhythm are named by the ids Work Brief gave them; any other id is one of the other briefs. */
+  const openAny = async (id: string | null, signal?: AbortSignal): Promise<boolean> => {
+    if (id !== null && !/^(?:issue|rhythm)-/u.test(id)) return openBrief(page, id, signal);
+    Object.assign(page.state, { mode: "issues", old: null, pop: "", editing: "", busy: "" });
+    page.render();
+    return scheduled.load({ ...(signal ? { signal } : {}), ...(id === null ? {} : { show: id }) });
+  };
   const { scope, body, state } = page;
   // Not quiet: a check that cannot read says so, with its own retry, rather than leaving the old view as if checked.
-  page.recheck = () => loadHead(page, { finishWrite: true });
+  page.recheck = () => state.mode === "issues" ? scheduled.load() : loadHead(page, { finishWrite: true });
   scope.listen(body, "click", event => {
     const target = event.target as Element;
     const button = target.closest<HTMLElement>("[data-wb-act]");
@@ -478,7 +501,8 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       if (button.matches("button[type=submit]")) return;
       event.preventDefault();
       if (button.getAttribute("aria-disabled") === "true" || (button as HTMLButtonElement).disabled) return;
-      page.run(() => onAct(page, button.dataset.wbAct ?? "", button.dataset.wbValue ?? ""));
+      const action = button.dataset.wbAct ?? "", value = button.dataset.wbValue ?? "";
+      page.run(() => action === "issues" ? openAny(null) : state.mode === "issues" ? scheduled.act(action, value) : onAct(page, action, value));
       return;
     }
   });
@@ -504,7 +528,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     page.run(() => saveClaim(page, form.dataset.wbValue ?? "+", typeof value === "string" ? value : ""));
   });
   scope.own(() => { for (const slot of drawn.placed.values()) slot.dispose(); drawn.placed.clear(); });
-  scope.own(host.onRefresh(event => refreshView(page, event)));
+  scope.own(host.onRefresh(event => refreshView(page, scheduled, event)));
   const notifyUnreadable = (itemId: string) => {
     if (typeof page.root.dispatchEvent === "function") {
       page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
@@ -513,7 +537,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   const unbindRecord = host.onOpenRecord?.(async (request, recordSignal) => {
     const id = typeof request.id === "string" && request.id.trim() ? request.id.trim() : null;
     if (!id) return false;
-    const shown = await openBrief(page, id, recordSignal);
+    const shown = await openAny(id, recordSignal);
     if (!shown && !recordSignal?.aborted && !scope.signal.aborted) notifyUnreadable(id);
     return shown;
   });
@@ -526,8 +550,8 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       if (state.busy) return;
       const nextId = typeof detail.itemId === "string" && detail.itemId.trim() ? detail.itemId.trim() : null;
       const quiet = detail.quiet === true;
-      const currentId = state.briefId ?? state.head?.brief?.brief_id ?? null;
-      const same = nextId === null ? state.briefId === null : currentId === nextId;
+      const currentId = state.mode === "issues" ? scheduled.state.shown : state.briefId ?? state.head?.brief?.brief_id ?? null;
+      const same = nextId === null ? state.mode === "issues" : currentId === nextId;
       const editing = Boolean(state.editing) || Object.keys(state.picks).length > 0;
       const activeLayer = editing || Boolean(state.pop);
       if ((quiet || same) && activeLayer) return;
@@ -544,11 +568,11 @@ export function mountWorkBrief(host: WorkBriefHost): void {
             : false;
           if (!leave || scope.signal.aborted || state.busy) return;
         }
-        const shown = await openBrief(page, nextId);
+        const shown = await openAny(nextId);
         if (nextId && !shown && !scope.signal.aborted) notifyUnreadable(nextId);
       });
     });
   }
   // Opening the page reads what is saved and nothing else: no model, no refresh of the sources, no task (WBR-24).
-  page.run(() => loadHead(page));
+  page.run(() => scheduled.load());
 }

@@ -304,3 +304,16 @@ test("R-46 what Schedule runs by itself says when, how it went and whether it wa
   bench.works.get("work-1")!.state = "waiting";
   assert.deepEqual((await running()).map(row => [row.state, row.last]), [["waiting", { at: "2026-12-14T15:00:00.000Z", state: "waiting" }]]);
 });
+
+test("a task is kept and read where no Assistant runs, and how a run went is never made up there", async t => {
+  const bench = await scheduleBench(t), { world } = bench;
+  world.noAssistant = true;
+  const { id } = await bench.create({ repeat: daily() });
+  assert.deepEqual((await bench.list()).items.map(item => [item.id, item.hand_to, item.runs]), [[id, null, []]], "written once, and nobody was chosen for it");
+  await assert.rejects(bench.create({ repeat: daily(), hand_to: { plugin_id: "coder" } }), { code: "actions.dependency_missing" });
+  assert.equal((await bench.list()).items.length, 1, "one that asked for more than looking is not kept as one that only looks");
+  world.noAssistant = false;
+  await bench.at((await bench.item(id)).next_at!);
+  world.noAssistant = true;
+  await assert.rejects(bench.item(id), { code: "actions.dependency_missing" });
+});

@@ -54,8 +54,9 @@ export interface HostReviewSettledPayload {
  * links). It goes, in the work's partition and while they run, only to:
  * - the installation that owns an object the work relates to, by the same rule `assistant.works.related` uses: the one whose subject reader
  *   declares `subject.kind`. `subject` is that object.
- * - the plugin whose time opened the work (`assistant.scheduled.run`), by the same rule `assistant.scheduled.read` uses, for the work itself
- *   and for the parts it handed out. `work_id` is the work that plugin opened, and there is no `subject`.
+ * - the plugin whose time opened the work (`assistant.scheduled.run`), once `assistant.scheduled.read` answers another state than before; the parts it
+ *   handed out count there. `work_id` is the work that plugin opened, and there is no `subject`. It is for its open pages: what the plugin does
+ *   about such a change it is woken for (`services.due.watch` on `ASSISTANT_SCHEDULED_KIND`).
  * The payload never carries a title, state or conversation; a view that declares this type in its `refresh.triggers` rereads what it shows.
  */
 export interface HostAssistantWorkChangedPayload {

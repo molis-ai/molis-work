@@ -1,5 +1,5 @@
 /* 117-1 个人助理：从 12-14 的初版接着细化（改了什么、为什么写在 README「117-1 怎么做」）。
-   助理团、每步先问我、一直办到完、在别处继续、认识你、定时简报、主动帮手、安静准备。终端在 b-terminal-117.js。全部是模拟数据。 */
+   助理团、每步先问我、一直办到完、在别处继续、认识你、主动帮手、安静准备。终端在 b-terminal-117.js。全部是模拟数据。 */
 
 /* ---- 每步先问我：和别处的待确认是同一种卡；框里的状态圆也算它，任务板上那一件是橙点 ---- */
 DEC.push({
@@ -81,24 +81,7 @@ A.know = v => { F()["ka" + (F().kn || 0)] = v || ""; F().kn = +(F().kn || 0) + 1
 /* 在「认识你」那一页，按 1～4 直接选 */
 document.addEventListener("keydown", e => { if (e.target.closest?.("input,textarea,[contenteditable=true]") || e.metaKey || e.ctrlKey || e.altKey) return; const p = S.p[S.fp]?.cur, n = +(F().kn || 0); if (p !== "set:know" || n >= 3) return; const o = KQ()[n][1][+e.key - 1]; if (o) { e.preventDefault(); A.know(o); } });
 
-/* ---- 定时简报：默认没有，一句话定节奏；范围、从哪里看、到点提醒；错过不补 ---- */
-SET.brief = () => {
-  const me = F().bs === "me", off = F().brief ? "" : "opacity:.45;pointer-events:none", src = me
-    ? [[L("灵光", "Ideas", "ひらめき"), st("ok")], ["Pages", st("ok")], [L("待办", "To-dos", "ToDo"), st("ok")]]
-    : [[L("日历", "Calendar", "カレンダー"), st("ok")], [L("待办", "To-dos", "ToDo"), st("ok")], [L("云端资料", "Cloud files", "クラウドの資料"), F().cloud ? st("ok") : `<span style="color:var(--bad)" class="sm">${L("授权过期", "expired", "期限切れ")}</span>${bt(L("重新连接", "Reconnect", "再接続"), "cloud", "", "s")}`], ["Goals", `<span class="low sm">${L("没装，不读", "not installed", "未導入")}</span>`]];
-  return `<div class="set">${line(L("你开了才有，平时不会出现", "It only exists if you turn it on", "オンにしたときだけ届きます"), SW("brief", L("定时简报", "Scheduled brief", "定時ブリーフ")))}</div><div style="${off}"><p class="say" style="margin:24px 0">${L(`每个${tok("b1", ["工作日", "星期一", "月初"])} ${tok("b2", ["08:30", "18:00", "21:00"])}，把${tok("b3", ["我选的几件事", "待确认的", "所有的变化"])}写成${tok("b4", ["三句话", "一页", "一段语音稿"])}，放在${tok("b5", ["简报页", "置物架", "项目首页"])}。`, `Every ${tok("b1", ["weekday", "Monday", "month"])} at ${tok("b2", ["08:30", "18:00", "21:00"])}, put ${tok("b3", ["the matters I chose", "what needs confirming", "everything that changed"])} into ${tok("b4", ["three sentences", "one page", "a voice script"])} on ${tok("b5", ["the brief page", "the Shelf", "the project home"])}.`, `${tok("b1", ["平日", "毎週月曜", "毎月初め"])}の ${tok("b2", ["08:30", "18:00", "21:00"])} に、${tok("b3", ["選んだ件", "確認待ちのもの", "変わったこと全部"])}を${tok("b4", ["3 文", "1 ページ", "読み上げ原稿"])}にまとめて、${tok("b5", ["ブリーフページ", "シェルフ", "プロジェクトホーム"])}に置く。`)}</p>
-    <div class="h2">${L("范围", "Scope", "範囲")}<span class="sp"></span>${seg(me ? "me" : "", [["", L("这个项目", "This project", "このプロジェクト")], ["me", L("个人空间", "Personal space", "個人スペース")]], "bs")}</div>${me ? `<div class="set">${line(L("纸船工作室的概况", "Paper Boat Studio overview", "紙舟スタジオの概要"), SW("bp1", L("纸船工作室", "Paper Boat Studio", "紙舟スタジオ")))}${line(L("河岸放映会的概况", "Riverside screening overview", "川辺の上映会の概要"), SW("bp2", L("河岸放映会", "Riverside screening", "川辺の上映会")))}</div><p class="low sm" style="margin-top:10px">${L("只看概况，不读正文。在个人空间的设置里也能改。", "Overviews only, never the contents. Also in the personal space's settings.", "概要だけで、本文は読みません。個人スペースの設定でも変えられます。")}</p>` : ""}
-    <div class="h2">${L("从哪里看", "Reads from", "読む場所")}</div><div class="set">${src.map(([a, b]) => line(a, b)).join("")}</div>
-    <div class="h2">${L("写好以后", "When it's ready", "できたら")}</div><div class="set">${line(L("在通知里说一声", "Tell me in notifications", "通知で知らせる"), SW("bn", L("在通知里说一声", "Tell me in notifications", "通知で知らせる")))}</div>
-    <p class="low sm" style="margin-top:12px">${L("断开的那段空着。电脑没开就跳过，不补写，下一次照常。", "A disconnected part stays empty. If the computer is off, that one is skipped, not made up later, and the next one comes as usual.", "つながらない部分は空けます。パソコンが切れていた回は飛ばし、あとから作りません。次回はいつもどおりです。")}</p></div>`;
-};
-A.bs = v => { F().bs = v; draw(); };
-REG["doc:brief"] = {
-  meta: () => ({ t: L("工作日简报", "Weekday brief", "平日のブリーフ"), i: "doc", sub: L("周五 08:30 · 在简报页", "Friday 08:30 · on the brief page", "金曜 08:30 · ブリーフページ") }),
-  render: id => `${hd(id, bt(I("gear") + L("改节奏", "Change it", "頻度を変える"), "open", "set:brief", "s q"))}<div class="sc"><article class="doc"><h1>${L("工作日简报", "Weekday brief", "平日のブリーフ")}</h1>${F().bq
-    ? `<p>${L("周四 08:30 以来，你选的几件事都没有变化。", "Nothing changed in the matters you chose since Thursday 08:30.", "木曜 08:30 以降、選んだ件に変化はありません。")}</p></article>${rw({ i: "doc", n: L("上一份：周四的简报", "Previous: Thursday's brief", "前回：木曜のブリーフ"), a: "toast", v: none() })}`
-    : `<p>${L("场地把开门提前到 18:30，从东门进。", "The venue moved doors to 18:30, by the east gate.", "会場は開場を 18:30 に早め、東門からの入場になりました。")}${src(1, "src:venue")}</p><p>${L("报名到了 206 人，黄昏场只剩 12 个位子。", "Signups reached 206, and the dusk show has 12 seats left.", "申込は 206 人に達し、夕暮れの回は残り 12 席です。")}</p><p>${L("露台借用还没回信，第 3 天了。", "No reply yet on the terrace booking, day 3.", "テラスの借用はまだ返事がなく、3 日目です。")}</p><p class="low" style="font-size:14px"><span style="color:var(--bad)">${L("云端资料没读到，", "Cloud files couldn't be read, ", "クラウドの資料が読めなかったので、")}</span>${L("这一段空着。", "so that part is empty.", "この段は空けています。")} <button class="tok" style="font-weight:500;color:var(--ink)" data-a="open" data-v="set:links">${L("重新连接", "Reconnect", "再接続")}</button></p></article><div class="h2">${L("能接着办的", "You could pick up", "続きから進められること")}</div>${[[L("催一下场地方", "Nudge the venue", "会場に催促する"), "todos"], [L("确认入场指引", "Confirm the entry guide", "入場案内を確認する"), "doc:guide"]].map(([n, v]) => rw({ i: meta(v).i, n, v })).join("")}`}</div>`
-};
+/* 定时简报改在简报页里设，画在 b-brief-117-4.js */
 
 /* ---- 主动帮手：默认关；五样各自能关；每天几件、自己接着办几次、模型用多少都有上限；能先停一天 ---- */
 const HK = () => [
@@ -156,10 +139,6 @@ batch("117-1", () => ({ n: L("个人助理", "The assistant", "アシスタン�
   ["dock", L("放进分屏", "In a split", "分割画面に置く"), L("要长聊就放旁边", "Beside the page for longer talks", "長く話すときは横に置く"), () => { as7(); S.conv = false; at([[["home", "doc:guide", "data:signup"], "doc:guide"], [["chat"], "chat"]], { ratio: .58, f: wide() ? 0 : 1 }); }],
   ["intro", L("认识你", "About you", "あなたについて"), L("三问，按数字就选，随时跳过", "Three questions. Press a number, skip any time", "3 つの質問。数字キーで選べ、いつでも飛ばせる"), () => { F().kn = 0; [0, 1, 2].forEach(i => { F()["ka" + i] = ""; }); one("set:know"); }],
   ["intro-done", L("答完了", "Answered", "回答済み"), L("变成三条记忆；每周问一句近况另开", "Three memories. A weekly check-in is a separate switch", "3 件の記憶に。毎週の近況確認は別スイッチ"), () => { F().kn = 3; ["ka0", "ka1", "ka2"].forEach((k, i) => { F()[k] = KQ()[i][1][0]; }); one("set:know"); }],
-  ["briefing", L("定时简报", "Scheduled brief", "定時ブリーフ"), L("默认没有，一句话定节奏；没装的写清楚", "Off by default. One sentence sets it", "初期はオフ。1 文で頻度を決める"), () => { Object.assign(F(), { brief: true, bs: "", cloud: false }); one("set:brief"); }],
-  ["brief-me", L("个人空间的简报", "A personal brief", "個人スペースのブリーフ"), L("勾了的项目只看概况", "Only overviews of the projects you tick", "選んだプロジェクトは概要だけ"), () => { Object.assign(F(), { brief: true, bs: "me", bp1: true }); one("set:brief", { m: "p:me" }); }],
-  ["brief-page", L("简报的样子", "A brief", "ブリーフの見た目"), L("三句话，断了的那段空着，最多三个能接着办的", "Three sentences, gaps left empty, three next steps at most", "3 文、欠けた段は空けたまま、続きは最大 3 件"), () => { F().bq = ""; one("doc:brief"); }],
-  ["brief-quiet", L("没什么变化", "Nothing changed", "変化なし"), L("一句话说没变，不硬凑", "One line says so, nothing padded", "変化がないと 1 行で伝え、水増ししない"), () => { F().bq = 1; one("doc:brief"); }],
   ["helper", L("主动帮手", "Proactive help", "先回りの手伝い"), L("默认关；五样各自能关，都有上限", "Off by default. Five kinds, each with limits", "初期はオフ。5 種類それぞれに上限"), () => { Object.assign(F(), { help: true, hp: "", hf: "" }); one("set:helper"); }],
   ["helper-pause", L("先停一天", "Paused for today", "今日は停止"), L("一下就停，明天照常", "One tap, back tomorrow", "ワンタップで止まり、明日から再開"), () => { Object.assign(F(), { help: true, hp: 1, hf: "" }); one("set:helper"); }],
   ["helper-full", L("今天用完了", "Used up today", "今日の分は終了"), L("停到明天，不补做", "Stops until tomorrow, nothing made up", "明日まで止め、あとから補わない"), () => { Object.assign(F(), { help: true, hp: "", hf: 1 }); one("set:helper"); }],

@@ -1,6 +1,6 @@
-import { ActionError, answersModel, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, subjectContext, type ActionSubjectContext, answersModel, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { elsewhereActions, type ElsewhereLine, type ElsewhereProject, type ElsewhereReadRequest, type ElsewhereReadResult, type ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
+import { elsewhereActions, PROJECT_KIND, type JoinedProjectNames, type ElsewhereLine, type ElsewhereProject, type ElsewhereReadRequest, type ElsewhereReadResult, type ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 import { projectLineNow } from "@molis-ai/molis-work-app-workbench";
 import { excludedKnowledgeCards, isOrPart } from "@molis-ai/molis-work-service-knowledge";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
@@ -73,4 +73,22 @@ export async function readElsewhere(ports: ElsewherePorts, caller: ActionCallCon
   const last = (id: string) => Date.parse(kept[id]?.last_opened_at ?? "") || 0;
   return { everything: settings.enabled && settings.all_projects, projects: projects.sort((a, b) => last(b.project_id) - last(a.project_id)),
     ...(reader === "person" ? { others: settings.projects.length - joined.size } : {}) };
+}
+
+/**
+ * The names of the joined projects, for what works in the personal space: a plugin there whose rounds read their overviews, and the person's own
+ * calls through it. What is in them stays with `readElsewhere` and the overview, neither of which a plugin may call.
+ */
+const inPersonalSpace = (caller: ActionCallContext) => caller.project_id === PERSONAL_SPACE_PROJECT_ID;
+export const joinedNamesAvailability = (caller: ActionCallContext) => inPersonalSpace(caller) ? { available: true } as const : { available: false, code: "actions.forbidden", reason: "Joined projects are named in the personal space only", text_key: "common.error.forbidden" } as const;
+export async function readJoinedNames(ports: JoinedPorts, caller: ActionCallContext): Promise<JoinedProjectNames> {
+  const { settings, joined } = await joinedNow(ports, caller, "assistant");
+  caller.signal?.throwIfAborted();
+  requireSynchronous(caller.assert_authority_current?.());
+  return { projects: settings.projects.filter(({ project_id }) => joined.has(project_id)).map(({ project_id, display_name }) => ({ project_id, title: display_name })) };
+}
+export async function readJoinedProject(ports: JoinedPorts, caller: ActionCallContext, id: string): Promise<ActionSubjectContext> {
+  const found = (await readJoinedNames(ports, caller)).projects.find(({ project_id }) => project_id === id);
+  if (!found) throw new ActionError("actions.missing", "This project is not joined to the personal space", { text_key: "common.error.not-found" });
+  return subjectContext({ subject: { kind: PROJECT_KIND, id }, revision: found.title, title: found.title, content: "" });
 }

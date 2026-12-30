@@ -9,7 +9,8 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { arraySchema as array, createActionDefinition, defineErrorCodes, finishCursorPage, finishMappedPage, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, nullableSchema, objectSchema as object, overviewRows, parseJson, parseJsonTupleCursor, setOwnProperty, splitFields, sqlPlaceholders, type ActionShape, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BRIEF_KIND, BRIEF_LIMITS, WORK_BRIEF_PLUGIN_ID, briefFixed, emptyBriefBody, type BriefBody, type BriefChange, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead, type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
+import { ISSUE_TABLES, IssueRows } from "./issue-store.js";
+import { BRIEF_KIND, BRIEF_LIMITS, ISSUE_KINDS, ISSUE_LENGTHS, PRIVATE_READS, WORK_BRIEF_PLUGIN_ID, briefFixed, emptyBriefBody, type BriefBody, type BriefChange, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead, type IssueFacts, type NextMark, type NextMarkState, type ProducedBy, type ProposalConflict } from "./model.js";
 
 /** Work Brief's own error codes, every one `work_brief.<reason>`; the kind decides the status at the Host's edge (SDK `actionHttpStatus`). */
 export const workBriefErrors = defineErrorCodes("work_brief", {
@@ -19,6 +20,8 @@ export const workBriefErrors = defineErrorCodes("work_brief", {
   conflict: "conflict",
   /** The input's shape is wrong: a sentence told by the person that carries cites, an unknown choice. */
   invalid: "invalid",
+  /** A handed-in issue names a source by the short name knowledge has for it. The code is all the round reads of a refusal, so it says what to give. */
+  give_the_subject_not_its_knowledge_ref: "invalid",
   /** The object of a next step moved on, or its action is no longer offered: the old card does not run. */
   option_stale: "conflict",
   /** The service this needs (the Home library, the artifact store, the action directory) is not given here. */
@@ -29,7 +32,8 @@ export const workBriefErrors = defineErrorCodes("work_brief", {
  * Work Brief's library in each partition it is enabled in, the personal space as well as each project (`databases.partition`,
  * specs/unified-partition-plugins §5, batch 109): `<partition>/libraries/<plugin_uuid>.db`, so no row names its partition and deleting a project
  * takes the whole file. Only this plugin reads and writes these tables. Versions are append-only; a brief's `version` is its row revision
- * for editing. Fixed editions belong to the platform version store. A stable sync key lets two devices reconcile a home
+ * for editing. An issue is a brief of its own (`scope` 'issue'); when issues are written and how one that is being written stands are this
+ * computer's (`issue-store.ts`) and are not synced. Fixed editions belong to the platform version store. A stable sync key lets two devices reconcile a home
  * brief while the published object keeps a random identity. The partition's brief stays in the overview.
  */
 export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "work-brief.project-deletion.data" }, order: 45 },
@@ -38,13 +42,14 @@ export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletio
   schema: `
   CREATE TABLE briefs (
     id TEXT PRIMARY KEY,
-    scope TEXT NOT NULL CHECK (scope IN ('home', 'topic')),
+    scope TEXT NOT NULL CHECK (scope IN ('home', 'topic', 'issue')),
     title TEXT NOT NULL,
     current_version INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 1,
     sync_id TEXT NOT NULL UNIQUE,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    issue_json TEXT CHECK ((issue_json IS NOT NULL) = (scope = 'issue'))
   );
   CREATE UNIQUE INDEX briefs_home ON briefs (scope) WHERE scope = 'home';
   CREATE INDEX briefs_updated ON briefs (scope, updated_at DESC, id);
@@ -88,6 +93,7 @@ export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { deletio
     PRIMARY KEY (brief_id, option_id)
   );
   CREATE TABLE brief_editor_versions (id TEXT PRIMARY KEY, version INTEGER NOT NULL);
+  ${ISSUE_TABLES}
   ${OVERVIEW_TABLE_SQL}
 ` };
 
@@ -110,8 +116,8 @@ const draftSchema = object({
 
 const stampSchema = { type: "string" } as const;
 /** The brief's head: `brief_id` and `revision` are what a command's result points at. */
-const briefSchema = object({ brief_id: idSchema, project_id: { type: "string" }, scope: { enum: ["home", "topic"] }, title: { type: "string" }, current_version: { type: "integer", minimum: 0 },
-  revision: revisionSchema, created_at: stampSchema, updated_at: stampSchema, fixed: loose });
+const briefSchema = object({ brief_id: idSchema, project_id: { type: "string" }, scope: { enum: ["home", "topic", "issue"] }, title: { type: "string" }, current_version: { type: "integer", minimum: 0 },
+  revision: revisionSchema, created_at: stampSchema, updated_at: stampSchema, fixed: loose, issue: loose }, ["brief_id", "project_id", "scope", "title", "current_version", "revision", "created_at", "updated_at", "fixed"]);
 const changesSchema = array(loose);
 const cursorSchema = nullableSchema({ type: "string" } as const);
 const pageFields = { cursor: cursorSchema, page_size: { type: "integer", minimum: 1 } } as const satisfies Record<keyof PageRequest, ActionSchema>;
@@ -140,6 +146,8 @@ export interface BriefView {
   proposal: BriefProposal | null;
   edits: BriefEdit[];
   marks: NextMark[];
+  /** Of an issue, for the person: the conversation that wrote it, where that was on this computer. */
+  work_id?: string;
   /** With `compare_with`: that version, and what differs from it to `version`. */
   compared?: BriefVersion;
   changes?: BriefChange[];
@@ -153,7 +161,7 @@ const savedSchema = object({ brief: briefSchema, version: nullableSchema(loose),
 export const workBriefActions = {
   directoryList: defineDirectoryListAction("work-brief.directory.list", WORK_BRIEF_READ),
   list: define<Page<BriefRecord>>()("briefs.list", "简报列表",
-    "List briefs and current version numbers in this partition, one page at a time. The main brief comes first, then topic briefs by most recent update.", "query", PEOPLE_AND_TOOLS, object(pageFields, []), pageOf(briefSchema)),
+    "List briefs and current version numbers in this partition, one page at a time. The main brief comes first, then topic briefs by most recent update. Briefs written at a set time are listed by work-brief.issues.list.", "query", PEOPLE_AND_TOOLS, object(pageFields, []), pageOf(briefSchema)),
   versions: define<Page<BriefVersionHead>>()("versions.list", "简报版本列表",
     "List versions of a brief in pages, newest first, with authors and pin status. Omit brief_id for this partition’s main brief.", "query", PEOPLE_AND_TOOLS,
     object({ brief_id: idSchema, ...pageFields }, []), pageOf(loose)),
@@ -161,7 +169,7 @@ export const workBriefActions = {
     "Read a brief. Omit brief_id for the main brief and version for the current version. Return source status, claims and citations, attention items, next steps, manual edits, a pending proposal and step decisions. With compare_with, include that version and the differences. Recheck citations with the caller’s current access. Unreadable citations show gaps without their old titles. If there is no main brief, return brief=null.",
     "query", PEOPLE_AND_TOOLS, object({ brief_id: idSchema, version: revisionSchema, compare_with: revisionSchema }, []),
     object({ brief: nullableSchema(briefSchema), version: nullableSchema(loose), proposal: nullableSchema(loose), edits: array(loose), marks: array(loose),
-      compared: loose, changes: changesSchema }, ["brief", "version", "proposal", "edits", "marks"]), { concurrent: true }),
+      compared: loose, changes: changesSchema, work_id: { type: "string" } }, ["brief", "version", "proposal", "edits", "marks"]), { concurrent: true }),
   save: define<BriefSaved>()("briefs.save", "保存简报",
     [
       "Save a draft against the current version. Omit brief_id for the main brief (created if missing). To create a topic, set new_topic to true, supply title and omit brief_id. Retry the same payload with the same request_id for the same result. Reusing it for different input is a conflict.",
@@ -242,6 +250,9 @@ const SAVE = "save";
 export class BriefStore {
   constructor(private readonly db: BriefReader | PluginDatabaseTransaction, private readonly partitionId: string, private readonly fixed?: PluginFixedVersionsClient) {}
 
+  /** The rhythms and the issues under way on this computer, in the same transaction. */
+  get issues(): IssueRows { return new IssueRows(this.db, () => this.tx); }
+
   private get tx(): PluginDatabaseTransaction {
     if (!("run" in this.db)) throw workBriefErrors.unavailable("Cannot write through a brief reader", { key: "common.error.conflict" });
     return this.db;
@@ -260,22 +271,44 @@ export class BriefStore {
       }
     }
     return { brief_id: id, project_id: this.partitionId, scope: str(row.scope) as BriefScope, title: str(row.title), current_version: Number(row.current_version),
-      revision: Number(row.version), created_at: str(row.created_at), updated_at: str(row.updated_at), fixed };
+      revision: Number(row.version), created_at: str(row.created_at), updated_at: str(row.updated_at), fixed,
+      ...(row.issue_json === null ? {} : { issue: parseJson<IssueFacts>(row.issue_json, undefined!) }) };
   }
 
   /** The partition's briefs, newest change first; its own (home) brief leads. */
   list(request: PageRequest): Page<BriefRecord> {
     const size = pageSize(request);
     const after = briefPosition(request.cursor);
-    const where = after ? "WHERE scope > ? OR (scope = ? AND (updated_at < ? OR (updated_at = ? AND id > ?)))" : "";
+    const where = `WHERE scope <> 'issue'${after ? " AND (scope > ? OR (scope = ? AND (updated_at < ? OR (updated_at = ? AND id > ?))))" : ""}`;
     const parameters = after ? [after[0], after[0], after[1], after[1], after[2]] : [];
     const rows = this.db.all(`SELECT * FROM briefs ${where} ORDER BY scope, updated_at DESC, id LIMIT ?`, [...parameters, size + 1]);
     return finishMappedPage(rows, size, row => [str(row.scope), str(row.updated_at), str(row.id)], row => this.briefOf(row));
   }
-  /** Counts cover every brief; every topic is listed, and the overview's caller pages through them. */
+  /** The issues, the newest first; of one rhythm when it is named. */
+  issueList(request: PageRequest & { readonly rhythm_id?: string | undefined }): Page<BriefRecord> {
+    const size = pageSize(request), after = request.cursor == null ? null : parseJsonTupleCursor(request.cursor, value => Array.isArray(value) && value.length === 2 && value.every(one => typeof one === "string") ? value as [string, string] : null,
+      () => { throw workBriefErrors.invalid("Invalid issue list cursor", { key: "common.error.invalid" }); });
+    const rows = this.db.all(`SELECT * FROM briefs WHERE scope = 'issue' ${request.rhythm_id ? "AND json_extract(issue_json, '$.rhythm_id') = ?" : ""} ${after ? "AND (created_at < ? OR (created_at = ? AND id > ?))" : ""}
+      ORDER BY created_at DESC, id LIMIT ?`, [...request.rhythm_id ? [request.rhythm_id] : [], ...after ? [after[0], after[0], after[1]] : [], size + 1]);
+    return finishMappedPage(rows, size, row => [str(row.created_at), str(row.id)], row => this.briefOf(row));
+  }
+  /** The newest issue of each rhythm that has one, the newest first. */
+  latestIssues(): BriefRecord[] {
+    return this.db.all(`SELECT * FROM briefs AS one WHERE scope = 'issue' AND NOT EXISTS (SELECT 1 FROM briefs AS later WHERE later.scope = 'issue'
+      AND json_extract(later.issue_json, '$.rhythm_id') = json_extract(one.issue_json, '$.rhythm_id') AND (later.created_at > one.created_at OR (later.created_at = one.created_at AND later.id < one.id))) ORDER BY created_at DESC, id`).map(row => this.briefOf(row));
+  }
+  /** What the newest issue of a rhythm told of, and which sources it was read from. */
+  lastIssue(rhythmId: string): { readonly brief: BriefRecord; readonly version: BriefVersion } | null {
+    const [brief] = this.issueList({ rhythm_id: rhythmId, page_size: 1 }).items, version = brief && this.version(brief, 1);
+    return brief && version ? { brief, version } : null;
+  }
+  /**
+   * Counts cover the main brief and the topics, and every topic is listed: the overview's caller pages through them. Of the issues only the newest
+   * is there, so that one a day never fills a page or adds up.
+   */
   overviewSummary() {
     const counts = this.db.get(`SELECT COUNT(*) AS briefs, SUM(json_array_length(v.body_json, '$.attention')) AS waiting
-      FROM briefs b LEFT JOIN brief_versions v ON v.brief_id = b.id AND v.version = b.current_version`);
+      FROM briefs b LEFT JOIN brief_versions v ON v.brief_id = b.id AND v.version = b.current_version WHERE b.scope <> 'issue'`);
     const topics = this.db.all("SELECT id FROM briefs WHERE scope = 'topic' ORDER BY updated_at DESC, id");
     return { count: Number(counts?.briefs ?? 0), waiting: Number(counts?.waiting ?? 0), topics: topics.map(row => str(row.id)) };
   }
@@ -302,9 +335,9 @@ export class BriefStore {
     return row ? this.briefOf(row) : null;
   }
 
-  create(input: { brief_id: string; scope: BriefScope; title: string }, at: string): BriefRecord {
-    this.tx.run("INSERT INTO briefs (id, sync_id, scope, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-      [input.brief_id, briefSyncId(input.scope, input.brief_id), input.scope, input.title, at, at]);
+  create(input: { brief_id: string; scope: BriefScope; title: string; issue?: IssueFacts }, at: string): BriefRecord {
+    this.tx.run("INSERT INTO briefs (id, sync_id, scope, title, created_at, updated_at, issue_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [input.brief_id, briefSyncId(input.scope, input.brief_id), input.scope, input.title, at, at, input.issue ? JSON.stringify(input.issue) : null]);
     return this.get(input.brief_id);
   }
 
@@ -446,7 +479,8 @@ function portableBody(raw: unknown, fromLocal: boolean): string {
   for (const value of syncList(body.claims)) {
     const row = syncObject(value, ["claim_id", "text", "cites"]);
     requireBriefSync(isId(row.claim_id) && isText(row.text) && (row.supplied_by === undefined || row.supplied_by === "owner")
-      && (row.no_basis === undefined || row.no_basis === true) && (row.edited === undefined || row.edited === true));
+      && (row.no_basis === undefined || row.no_basis === true) && (row.edited === undefined || row.edited === true)
+      && (row.section === undefined || isText(row.section)) && (row.catch_up === undefined || row.catch_up === true));
     for (const item of syncList(row.cites)) {
       const cite = syncObject(item, ["subject", "owner_plugin_id", "revision", "title", "read_at"]);
       checkSubject(cite.subject);
@@ -470,7 +504,19 @@ function portableBody(raw: unknown, fromLocal: boolean): string {
   return JSON.stringify(body);
 }
 
-const SYNC_ROOT = ["id", "scope", "title", "current_version", "created_at", "updated_at"];
+/** An issue's facts as another device may hand them over: every field this one shows is there and reads. */
+function portableIssue(raw: unknown): string {
+  const facts = syncObject(parseSyncJson(raw), ["rhythm_id", "kind", "length", "from", "to", "gaps", "behind"]);
+  requireBriefSync(isId(facts.rhythm_id) && (ISSUE_KINDS as readonly unknown[]).includes(facts.kind) && (ISSUE_LENGTHS as readonly unknown[]).includes(facts.length) && isStamp(facts.from) && isStamp(facts.to)
+    && (["first", "quiet", "raw"] as const).every(flag => facts[flag] === undefined || facts[flag] === true) && (facts.missed === undefined || isVersion(facts.missed)));
+  for (const [list, sources] of [[facts.gaps, false], [facts.behind, true]] as const) for (const value of syncList(list)) {
+    const gap = syncObject(value, ["since"]);
+    requireBriefSync(isStamp(gap.since) && (gap.permission === undefined ? isId(gap.source) && textRefProblems(gap.name, { owned: true }).length === 0 : !sources && (PRIVATE_READS as readonly unknown[]).includes(gap.permission)));
+  }
+  return JSON.stringify(facts);
+}
+
+const SYNC_ROOT = ["id", "scope", "title", "current_version", "created_at", "updated_at", "issue_json"];
 const SYNC_CHILDREN = {
   brief_versions: ["version", "edition_id", "base_version", "as_of", "created_at", "produced_by_json", "body_json"],
   brief_edits: ["id", "claim_id", "text", "base_version", "actor_id", "at"],
@@ -504,7 +550,7 @@ type BriefExtras = {
   children?: Record<string, unknown>;
   rows?: Partial<Record<keyof typeof SYNC_CHILDREN, Record<string, Record<string, unknown>>>>;
 };
-const inScope = (row: Record<string, unknown>) => row.scope === "topic" || row.scope === "home";
+const inScope = (row: Record<string, unknown>) => row.scope === "topic" || row.scope === "home" || row.scope === "issue";
 function withExtras(
   value: { spaceId: string; brief: Record<string, unknown>; children: Record<keyof typeof SYNC_CHILDREN, Record<string, unknown>[]> },
   extras: BriefExtras | undefined,
@@ -528,8 +574,8 @@ function portableRoot(value: unknown, key: BriefKey) {
   const { fields: row, rest } = splitObject(value, SYNC_ROOT);
   requireBriefSync(isId(row.id) && row.id !== "home" && inScope(row) && isText(row.title)
     && briefSyncId(String(row.scope), row.id) === key.briefId
-    && isVersion(row.current_version, 0) && isStamp(row.created_at) && isStamp(row.updated_at));
-  return { row: row as SyncPortableRow, rest };
+    && isVersion(row.current_version, 0) && isStamp(row.created_at) && isStamp(row.updated_at) && (row.issue_json === null) === (row.scope !== "issue"));
+  return { row: { ...row, issue_json: row.issue_json === null ? null : portableIssue(row.issue_json) } as SyncPortableRow, rest };
 }
 
 function portableChildren(value: unknown, fromLocal: boolean) {

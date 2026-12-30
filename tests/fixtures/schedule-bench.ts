@@ -30,6 +30,8 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     /** What asking the Assistant to open a conversation does. */
     open: async (_input: Record<string, unknown>): Promise<void> => {},
     modelReady: true,
+    /** A Host that runs no Assistant. */
+    noAssistant: false,
     /** What the text model answers about a sentence, and what it was given. */
     sentence: async (_materials: Record<string, unknown>): Promise<{ value?: unknown; json_invalid?: true }> => { throw new Error("no stand-in for the model"); },
     /** Whether the caller may still act: thrown right before a write. */
@@ -46,6 +48,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
   Date.now = () => clock.now;
   const read = { get: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).get(...values) as never ?? null, all: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).all(...values) as never };
   const invoke = async (definition: ActionDefinition, input: Record<string, unknown>) => {
+    if (world.noAssistant && definition.capability_id.startsWith("assistant.")) throw new ActionError("actions.dependency_missing", "Action or version not registered in the project", { text_key: "common.error.unavailable" });
     const lets = (line: string) => world.takers.some(one => one.lets && one.plugin_id === world.hands.get(line)?.hand_to.plugin_id);
     if (definition.capability_id === assistantScheduledActions.takers.capability_id) return { takers: world.takers };
     if (definition.capability_id === assistantScheduledActions.arrange.capability_id) {

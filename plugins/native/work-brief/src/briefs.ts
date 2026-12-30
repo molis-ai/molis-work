@@ -1,7 +1,7 @@
 import { ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, actionViewFor, bindActionHandler, findSubjectReader, isSharedRefusalTextKey,
   type ActionDefinition, type ActionErrorText, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginActionDirectory, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -103,7 +103,7 @@ const SOURCE_SUBJECTS = 20;
  * version before knew, marked `stale` with that read's time; one never read is `unreadable`; one this caller may not read is
  * `unauthorized`. Nothing is made up for a source that gave nothing. `turn` is filled by the caller, which knows the brief's content.
  */
-async function readBriefSources(directory: BriefDirectory, views: readonly ActionView[], before: readonly SourceRow[], at: string, signal: AbortSignal): Promise<SourceRow[]> {
+export async function readBriefSources(directory: BriefDirectory, views: readonly ActionView[], before: readonly SourceRow[], at: string, signal: AbortSignal): Promise<SourceRow[]> {
   const known = new Map(before.map(row => [row.plugin_id, row]));
   const readers = [...overviewReaders(views)].sort(([a], [b]) => compareCodeUnits(a, b));
   return mapLimited(readers, async ([pluginId, matches]): Promise<SourceRow> => {
@@ -130,7 +130,7 @@ async function readBriefSources(directory: BriefDirectory, views: readonly Actio
 /** What the brief actions need of the project half's start: its store, one transaction per write, the caller's directory, the clock. */
 export interface BriefPorts {
   read<T>(run: (store: BriefStore) => T): T;
-  write<T>(run: (store: BriefStore) => T): Promise<T>;
+  write<T>(run: (store: BriefStore) => T, options?: PluginWriteOptions): Promise<T>;
   /** The directory as the running action's caller; absent when the installation does not hold `actions:delegate`. */
   directory(): BriefDirectory;
   invalidate(brief: BriefRecord, change: "version" | "proposal" | "pin"): void;
@@ -146,6 +146,11 @@ function savedView(store: BriefStore, brief: BriefRecord): BriefSaved {
   return { brief, version: version && body(version), proposal: proposal && { ...proposal, body: body(proposal.body) } };
 }
 const targetBrief = (store: BriefStore, briefId: string | undefined) => briefId ? store.get(briefId) : store.home();
+/** An issue tells of its own time. Only the person changes its sentences; a draft or a refresh would make it tell of another. */
+function notIssue(brief: BriefRecord | null): BriefRecord | null {
+  if (brief?.scope === "issue") throw workBriefErrors.invalid("An issue is not drafted or refreshed again", { key: "work-brief.error.issue-fixed" }, { brief_id: brief.brief_id });
+  return brief;
+}
 async function writeBrief(ports: BriefPorts, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }): Promise<BriefSaved> {
   const { result, change } = await ports.write(update);
   if (change) ports.invalidate(result.brief, change);
@@ -167,7 +172,7 @@ function producedBy(caller: ActionExecutionContext, task: ActionSubject | undefi
   return person ? { kind: "person" } : { kind: "assistant" };
 }
 
-function withTurns(sources: readonly SourceRow[], attention: readonly AttentionItem[], before: readonly SourceRow[]): SourceRow[] {
+export function withTurns(sources: readonly SourceRow[], attention: readonly AttentionItem[], before: readonly SourceRow[]): SourceRow[] {
   const was = new Map(before.map(row => [row.plugin_id, row]));
   return sources.map(row => ({ ...row, turn: sourceTurn(row, attention, was.get(row.plugin_id)) }));
 }
@@ -175,14 +180,14 @@ function withTurns(sources: readonly SourceRow[], attention: readonly AttentionI
 const frozen = (subject: ActionSubject, read: Extract<SubjectRead, { state: "ok" }>, at: string): Cite =>
   ({ subject: copyBriefSubject(subject), owner_plugin_id: read.owner_plugin_id, revision: read.context.revision, title: read.context.title, read_at: at });
 
-type Draft = (typeof workBriefActions.save extends ActionDefinition<infer Input, unknown> ? Input : never)["draft"];
+export type Draft = (typeof workBriefActions.save extends ActionDefinition<infer Input, unknown> ? Input : never)["draft"];
 
 /**
  * Every cite, attention object and action of the draft, read as the caller. Nothing refuses the save (WBR-03): a sentence with no basis
  * is marked `no_basis`, a basis that cannot be read keeps its gap (`gone` or `unreadable`), an action that is not available is an
  * `unavailable` step. Each mark is stored with the version and shown where the sentence or the step is.
  */
-async function checkedDraft(draft: Draft, current: BriefVersion | null, views: readonly ActionView[], ports: BriefPorts, at: string): Promise<Omit<BriefBody, "sources">> {
+export async function checkedDraft(draft: Draft, current: BriefVersion | null, views: readonly ActionView[], ports: BriefPorts, at: string): Promise<Omit<BriefBody, "sources">> {
   const directory = ports.directory();
   for (const [index, claim] of draft.claims.entries()) {
     if (claim.supplied_by === "owner" && claim.cites?.length) throw workBriefErrors.invalid("An owner-supplied claim cannot have citations", { key: "work-brief.error.owner-citations" }, { claim: index });
@@ -322,7 +327,7 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
   const request = JSON.stringify([caller.actor_id, input.request_id]), at = ports.now();
   const before = ports.read(store => {
     if (store.wasAnswered(request)) return null;
-    const brief = input.new_topic ? null : targetBrief(store, input.brief_id);
+    const brief = input.new_topic ? null : notIssue(targetBrief(store, input.brief_id));
     if (input.new_topic && (input.brief_id || !input.title)) throw workBriefErrors.invalid("A new topic needs a title and no brief_id", { key: "work-brief.error.new-topic" });
     return { brief, current: brief && store.version(brief) };
   });
@@ -355,7 +360,7 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
 
 async function refreshBrief(ports: BriefPorts, { brief_id, task }: RefreshInput, caller: ActionExecutionContext) {
   const at = ports.now(), person = isDirectBriefHuman(caller);
-  const before = ports.read(store => { const brief = targetBrief(store, brief_id); return { brief, current: brief && store.version(brief) }; });
+  const before = ports.read(store => { const brief = notIssue(targetBrief(store, brief_id)); return { brief, current: brief && store.version(brief) }; });
   const directory = ports.directory(), views = await directory.discover(undefined, { provider_titles: "all-locales" }), current = before.current;
   const reads = await readBriefSubjects(directory, views, [...current ? subjectsOf(current) : [], ...task ? [task] : []]);
   // What this caller gets back is what it may see (contract-design §5), whatever is stored.
@@ -452,20 +457,20 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       const brief = targetBrief(store, brief_id);
       return brief ? store.versions(brief, page) : { items: [], next_cursor: null };
     })),
-    bindActionHandler(workBriefActions.get, async ({ brief_id, version, compare_with }): Promise<BriefView> => {
+    bindActionHandler(workBriefActions.get, async ({ brief_id, version, compare_with }, caller): Promise<BriefView> => {
       const stored = ports.read(store => {
         const brief = targetBrief(store, brief_id);
         if (!brief) return null;
         const shown = store.version(brief, version ?? brief.current_version), compared = compare_with ? store.version(brief, compare_with) : null;
         if (version && !shown || compare_with && !compared) throw workBriefErrors.not_found("Brief version not found", { key: "work-brief.error.version-not-found" }, { brief_id: brief.brief_id, version: shown ? compare_with : version });
-        return { brief, shown, compared, proposal: store.proposal(brief.brief_id), edits: store.edits(brief.brief_id), marks: settledMarks(brief.brief_id, store.marks(brief.brief_id)) };
+        return { brief, shown, compared, work_id: brief.issue && isDirectBriefHuman(caller) ? store.issues.run(brief.brief_id)?.work_id : undefined, proposal: store.proposal(brief.brief_id), edits: store.edits(brief.brief_id), marks: settledMarks(brief.brief_id, store.marks(brief.brief_id)) };
       });
       if (!stored) return { brief: null, version: null, proposal: null, edits: [], marks: [] };
-      const { brief, shown, compared, proposal, edits, marks } = stored;
+      const { brief, shown, compared, work_id, proposal, edits, marks } = stored;
       const visibleToCaller = await briefViewReader(ports.directory(), [shown, compared, proposal?.body], marks);
       const visible = shown && visibleToCaller.body(shown), before = compared && visibleToCaller.body(compared);
       return { brief, version: visible, edits, marks: visibleToCaller.marks(marks, shown?.next),
-        proposal: proposal && { ...proposal, body: visibleToCaller.body(proposal.body) },
+        proposal: proposal && { ...proposal, body: visibleToCaller.body(proposal.body) }, ...(work_id ? { work_id } : {}),
         ...(before && visible ? { compared: before, changes: compareBriefBodies(before, visible) } : {}) };
     }),
     bindActionHandler(workBriefActions.save, (input, caller) => saveBrief(ports, input, caller)),

@@ -18,7 +18,7 @@ import { currentPluginAction, ledBy, PluginHostEvents, type PluginHostEventsLife
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { announceAssistantWorkChanged } from "../apps/local-host/dist/assistant/assistant-work-tellings.js";
+import { scheduledTellings } from "../apps/local-host/dist/assistant/assistant-work-tellings.js";
 import { noteProjectOpened, noteProjectReleased } from "../apps/local-host/dist/periodic-tasks.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -629,7 +629,7 @@ test("P1-10 PluginHostEvents.close() waits for an active onEvent callback to set
   assert.equal(handlerFinished, true);
 });
 
-test("117-2 S-54 a conversation a plugin's time opened is told to that plugin alone when it or a part it handed out changes, naming only the conversation", async t => {
+test("117-2 S-54 a conversation a plugin's time opened is told to that plugin alone once it stands otherwise, also by a part it handed out, naming only the conversation", async t => {
   const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", home = "/home-of-scheduled-works";
   const hears = { event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }, keeper = probe(KEEPER, [hears]), other = probe(OTHER, [hears]);
   const { running, settled, installOf } = await platform(t, [keeper, other]);
@@ -637,23 +637,24 @@ test("117-2 S-54 a conversation a plugin's time opened is told to that plugin al
   noteProjectOpened(project); t.after(() => { noteProjectReleased(project); });
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db); t.after(() => { db.close(); });
   const open = (more: object, scope = DEMO_PROJECT_ID) => store.create({ actor_id: "person", title: "每晚检查", scope, origin: null, project_ref: { project_id: scope, database_path: "" } as never, ...more }).work_id;
-  /** What the two plugins hear of a change of that conversation. */
-  const told = async (work: string, subtasks?: boolean) => {
+  let state: "running" | "waiting" | "succeeded" = "running";
+  const asked: string[] = [], tell = scheduledTellings(home, store, "person", async id => { asked.push(id); return state; });
+  /** What the two plugins hear once `work` changed while the conversation stands like that. */
+  const told = async (work: string, now: typeof state) => {
     const from = [keeper.heard().length, other.heard().length] as const;
-    await announceAssistantWorkChanged(home, store, "person", work, subtasks);
-    await settled();
+    state = now; tell(work);
+    await new Promise(resolve => setImmediate(resolve)); await settled();
     return { keeper: keeper.heard().slice(from[0]).map(record => record.payload), other: other.heard().slice(from[1]).map(record => record.payload) };
   };
-  const work_id = open({ scheduled_by: KEEPER });
-  assert.deepEqual(await told(work_id), { keeper: [{ work_id }], other: [] }, "no title, state or words");
-  assert.deepEqual(await told(work_id, true), { keeper: [{ work_id }], other: [] }, "a sub-task of it that asks is how that time stands");
+  const work_id = open({ scheduled_by: KEEPER }), nobody = { keeper: [], other: [] }, theirs = { keeper: [{ work_id }], other: [] };
+  assert.deepEqual([await told(work_id, "running"), await told(work_id, "waiting"), await told(work_id, "waiting"), await told(work_id, "running")], [nobody, theirs, nobody, theirs], "no title, state or words, and nothing where it stands as before");
   store.update("person", work_id, null, { taskboard_id: "board" });
   const part = open({ delegated_by: { taskboard_id: "board", node_id: "part", title: "每晚检查", acceptance: "" } });
-  assert.deepEqual(await told(part), { keeper: [{ work_id }], other: [] }, "a part is told of as the conversation that plugin opened");
-  const nobody = { keeper: [], other: [] };
-  assert.deepEqual(await told(open({ origin: { surface: KEEPER, plugin_id: KEEPER } })), nobody, "one the person began on the plugin's page is theirs");
-  assert.deepEqual(await told(open({ scheduled_by: KEEPER }, "another-project")), nobody, "the plugin runs here, and the conversation is elsewhere");
+  assert.deepEqual([await told(part, "waiting"), asked.at(-1)], [theirs, work_id], "a part is looked at as the conversation that plugin opened");
+  asked.length = 0;
+  assert.deepEqual([await told(open({ origin: { surface: KEEPER, plugin_id: KEEPER } }), "succeeded"), asked], [nobody, []], "one the person began on the plugin's page is theirs");
+  assert.deepEqual(await told(open({ scheduled_by: KEEPER }, "another-project"), "succeeded"), nobody, "the plugin runs here, and the conversation is elsewhere");
   const { starts } = keeper.state;
   await running.runtime.stop(installOf(KEEPER).install_id);
-  assert.deepEqual([await told(work_id), keeper.state.starts], [nobody, starts], "a stopped plugin is not started for it");
+  assert.deepEqual([await told(work_id, "succeeded"), keeper.state.starts], [nobody, starts], "a stopped plugin is not started for it");
 });

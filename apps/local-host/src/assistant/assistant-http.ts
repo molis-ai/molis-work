@@ -21,7 +21,7 @@ import { putOffWaiting } from "../notifications/http.js";
 import { waitingPlace } from "@molis-ai/molis-work-service-agent-host";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { platformChanged } from "../platform-sync-catalog.js";
-import { announceAssistantWorkChanged, recordAssistantWorkStep } from "./assistant-work-tellings.js";
+import { announceAssistantWorkChanged, recordAssistantWorkStep, scheduledTellings } from "./assistant-work-tellings.js";
 import { executorInputActions, assistantPersonActions, purgeAssistantProject, whoSetIt } from "./assistant-action-policy.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -50,6 +50,7 @@ import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
 import { assertNotInTheWay, assertPersonSaid } from "../relation-gate.js";
 import { registerWorkAuthority } from "../agent-continuation-starts.js";
+import { scheduledRoundReport, stillReadsBy } from "../agent-host-start-authority.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract } from "@molis-ai/molis-work-contracts/services/skills";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
@@ -182,7 +183,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       if (!progressClosed) platformChanged(ports.homeDirectory, "assistant");
     }, 50);
   };
-  let threads: AssistantThreads;
+  let threads: AssistantThreads, tellScheduled: (workId: string) => void = () => {};
   const terminals = new AssistantTerminals(loginTerminals(ports.homeDirectory), store, WEB_ACTOR), accounts = workAccounts(ports.homeDirectory);
   const holdNamed = (project: string, id: string) => holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
   const chosenFolder = (project: string, id: string) => ports.localHost.assistantFolders(project, id)[0]?.access ? holdNamed(project, id) : undefined;
@@ -198,7 +199,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const servicePorts: AssistantServicePorts = {
     terminals,
     due: { ...platformDueEntries(ports.homeDirectory, ASSISTANT_DUE_OWNER), attach: owner => attachPlatformDue(ports.homeDirectory, ASSISTANT_DUE_OWNER, owner) },
-    onProgress: notifyAssistantChanged,
+    onProgress: notifyAssistantChanged, roundOver: workId => tellScheduled(workId),
     lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory), workTitle: hostWorkTitler(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
     setupMaterial: (work, offered, withdrawn) => assistantSetupMaterial(ports.homeDirectory, work, offered, withdrawn),
@@ -220,6 +221,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         .catch(error => hostLog.warn("memory", "learning_not_queued", error));
     },
     defaultFolder, chosenFolder,
+    scheduledReport: { reportTo: (asking, project, report) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
       const work = asHanded(store, given, { host: origin?.source === "host", goes_on_from: origin?.goes_on_from });
@@ -317,11 +319,12 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   });
   // A plugin can join after the conversation started. Read the task providers with the person's current grants on each table read.
   const taskTable = personTaskTable(ports.projectReference, freshPersonClient);
-  // Each object a work relates to, and the plugin whose time opened it, hears that the work changed, through the declared refresh trigger (`host.assistant.work.changed`),
+  // Each object a work relates to hears that the work changed, and the plugin whose time opened it once it stands otherwise, through the declared refresh trigger (`host.assistant.work.changed`),
   // and open workbench pages hear it on the single `/api/events` SSE stream (`platform` topic `"assistant"`).
   existing?.workChanges(); existing?.terminals.close();
   const stopLearned = onPluginLearned(ports.localHost, sessionId => { const work = store.carriedIn(WEB_ACTOR, sessionId); if (work) store.workChanged(work.work_id); });
-  const stopStoreChanges = store.onChange((workId, reason) => { notifyAssistantChanged(); if (reason !== "removed" && reason !== "draft") void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId, reason === "subtasks"); });
+  tellScheduled = scheduledTellings(ports.homeDirectory, store, WEB_ACTOR, async (id, project, plugin) => (await service.scheduled.read([id], project, plugin)).works[0]!.state);
+  const stopStoreChanges = store.onChange((workId, reason) => { notifyAssistantChanged(); if (reason !== "draft") tellScheduled(workId); if (reason !== "removed" && reason !== "draft" && reason !== "subtasks") void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
   // What a sub-task asks the person's yes for stands in the conversation that handed it out too, and no round of that one tells of it.
   const askedBelow = ({ run, review_id }: AgentReviewRequest) => {
     try {

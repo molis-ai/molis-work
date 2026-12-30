@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
-import { onAttentionChange } from "@molis-ai/molis-work-service-attention";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentStartInput, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -263,7 +263,7 @@ test("a letter of a part Coding does is said to be unknown on the Assistant's bo
   const waits = async () => (await f.call<{ tasks: { tasks: { waiting: boolean; source: { capability_id: string } }[] } }>(project, "/api/attention")).body.tasks.tasks.flatMap(task => task.waiting ? [task.source.capability_id] : []).sort();
   assert.deepEqual(await waits(), ["assistant.background.tasks", "coding.background.tasks"]);
   let heard = 0;
-  t.after(onAttentionChange(project, () => heard++));
+  t.after(onAttentionChangeOf(changed => { if (changed === null || changed === project) heard++; }));
   assert.equal((await f.call(project, "/api/agent/reviews/recovery", { review_id: held[0]!.request.review_id, action: "happened" })).status, 200);
   assert.deepEqual(await waits(), [], "it goes with the answer, not once each has looked again");
   assert.ok(heard > 0, "and the pages that say so are told");

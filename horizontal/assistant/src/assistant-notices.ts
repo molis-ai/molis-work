@@ -18,12 +18,13 @@ import { NEWS, type StoredNotice } from "@molis-ai/molis-work-service-notificati
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
 import { actionSubjectKey as subjectKey, findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
+import type { ScheduledWorks } from "./assistant-scheduled.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 /** Whether it waits for the person until they have done something about it. */
 export const newsWaits = (news: WorkExecutorNews | null): boolean => news !== null && NEWS[news.what][0] === "confirm";
 
-export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches"> };
+export type AssistantNoticesLinks = { scheduled: Pick<ScheduledWorks, "lost"> } & Pick<AssistantWorkReads, "assistantPart" | "news" | "phases" | "rewinding" | "stateSafely" | "workObjects"> & { continuations: Pick<AssistantContinuations, "attach" | "pending" | "fromParts">; followUps: Pick<AssistantFollowUps<StoredWork>, "pending" | "attach">; jobs: Pick<AssistantJobs, "attach">; delegations: Pick<AssistantDelegations, "attach" | "dispatches"> };
 
 /**
  * What a conversation has to tell the person: its change of state, new material elsewhere (one look at a time), and the timed work the Host attaches to when it starts. Only its ports reach the Host; the
@@ -122,7 +123,8 @@ export class AssistantNotices {
     // What the plugin that had this done tells of it itself, until the person goes on here.
     if (work.caller_tells && callerTells({ what }, work.caller_tells) && stillHosted(this.store, work.work_id)) return false;
     // The plugin whose time opened this conversation is who tells how that ended, also where the Host went on from what was handed on.
-    const { notices } = this.store, [kind, words] = NEWS[what], partition = workPartition(work), notice = { work_id: work.work_id, text: assistantWords(words, { title: work.title }) };
+    // Nothing is kept of what a plugin had written meanwhile when it was turned off or what it reads by was taken back.
+    const { notices } = this.store, [kind, words] = NEWS[what === "done" && work.hands_in && this.link.scheduled.lost(work) ? "unfinished" : what], partition = workPartition(work), notice = { work_id: work.work_id, text: assistantWords(words, { title: work.title }) };
     if (kind === "confirm") return notices.raise(kind, partition, notice, once);
     const asked = work.told_as && stillHosted(this.store, work.work_id) ? work.told_as : undefined;
     if (!asked) return !notices.told(partition, once) && notices.raise(kind, partition, notice, once);

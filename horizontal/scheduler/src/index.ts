@@ -7,7 +7,7 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord, DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { canonicalJsonText, isTimeZone, nextRecurrenceTimes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
 import {
-  openHomeBlockDatabase, readSqliteKeysetPage, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult,
+  openHomeBlockDatabase, readSqliteKeysetPage, homeTransaction, type HomeTables, type HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
 
 export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
@@ -94,7 +94,6 @@ CREATE TABLE IF NOT EXISTS due_watch_change_works (
   PRIMARY KEY (seq, plugin_uuid, work)
 ) WITHOUT ROWID;
 `;
-export const DUE_REGISTRY_BASELINE: SqliteBaseline = { version: 1, schema: DUE_REGISTRY_SCHEMA };
 export const DUE_REGISTRY_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/scheduler", schema: DUE_REGISTRY_SCHEMA };
 // Times are normalized to UTC. The remaining columns distinguish every owner, source and entry at that time.
 /** How long a plugin's own missed times stay readable (`services.due.missed`). */

@@ -77,7 +77,7 @@ import { pathPattern } from "./glob.js";
 import { knowledgeCardSource, type KnowledgeSource, type KnowledgeSourceState } from "./organize.js";
 import { afterLines, grepLines, lineAt, lineStarts, outlineOf, rangeOf, RELATED_POOL, relatedCards, relatedFirst } from "./text.js";
 
-export { knowledgeErrors, knowledgeReader, knowledgeRef, namedSubject, namedSubjects, RoundBudget, type KnowledgeAccess, type KnowledgeErrorCode } from "./context.js";
+export { knowledgeErrors, knowledgeReader, knowledgeRef, namedSubject, namedSubjects, RoundBudget, type KnowledgeAccess } from "./context.js";
 export { aiReadingAuthority, isKept, isOrPart } from "./ai-reading.js";
 export { grepLines, lineAt, lineStarts, outlineOf, rangeOf, PLAIN_SECTION_CHARS } from "./text.js";
 export { KnowledgeCards, KnowledgeOrganizer, knowledgeCatalog, knowledgeCutPieces, ORGANIZE_TEXT_CHARS, OUTLINE_MIN_CHARS, cardFor, cardOrganized, cardSeen, draftInput,

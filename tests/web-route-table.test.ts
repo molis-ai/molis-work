@@ -54,7 +54,6 @@ const HOME_PROBES: Probe[] = [
   { method: "GET", path: "/api/agent/reviews" },
   { method: "POST", path: "/api/agent/reviews/decide", body: {} },
   { method: "GET", path: "/api/projects" },
-  { method: "GET", path: "/api/search/status" },
   // The unified input's sources and draft sweep (specs/unified-input-voice §3.3/§3.4), the skill and kit pages, and the person's
   // own status: the answers are pinned by their keys (or error code), so a moved handler shows up here.
   { method: "POST", path: "/api/composer/sources", body: { layer: "ai" } },
@@ -96,13 +95,11 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/sessions" },
   { method: "GET", path: "/settings/general", html: true },
   { method: "GET", path: "/health" },
-  { method: "GET", path: "/api/runtime-availability" },
   { method: "GET", path: "/desktop/pty-client.js" },
   { method: "GET", path: "/api/board/cursor" },
   { method: "GET", path: "/api/agent/reviews" },
   { method: "POST", path: "/api/agent/reviews/decide", body: {} },
   { method: "GET", path: "/api/board" },
-  { method: "GET", path: "/api/search/status" },
   { method: "POST", path: "/api/search/query", body: {} },
   { method: "POST", path: "/api/placement/describe", body: {} },
   { method: "POST", path: "/api/publishing/preview", body: { subjects: [] } },
@@ -153,8 +150,6 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/no-such", refusalOwner: "workflows" },
   { method: "GET", path: "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries" },
   { method: "GET", path: `/api/stage/${builtinPluginUuid("inbox")}` },
-  { method: "GET", path: "/api/home/dock-judgment" },
-  { method: "GET", path: "/api/home/actions/choices" },
   { method: "GET", path: "/api/feed" },
   // Feed's positive paths are its Runtime route and the shell's stage (FI-7); the short route above is only the removed edge.
   { method: "GET", path: "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot" },

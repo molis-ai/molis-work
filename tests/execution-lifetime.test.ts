@@ -219,15 +219,25 @@ test("a canonical digest ignores key order and keeps each treatment of an unsupp
   assert.throws(() => sha256CanonicalJson(undefined, "omit"), TypeError);
 });
 
-test("a bounded body is read whole up to its limit, and past it the source is told to stop", async () => {
+test("a bounded body is read whole up to its limit, releases its reader lock, and awaits cancel past the limit", async () => {
   const tooLarge = new Error("too large");
   let cancelled = false;
+  let cancelResolved = false;
   const answer = (parts: readonly string[]) => new Response(new ReadableStream<Uint8Array>({
     start(controller) { for (const part of parts) controller.enqueue(new TextEncoder().encode(part)); if (parts.length < 3) controller.close(); },
-    cancel() { cancelled = true; },
+    async cancel() {
+      cancelled = true;
+      await Promise.resolve();
+      cancelResolved = true;
+    },
   }));
-  assert.equal(Buffer.from(await readBoundedBody(answer(["abc", "de"]), 5, () => tooLarge)).toString(), "abcde");
+  const normal = answer(["abc", "de"]);
+  assert.equal(Buffer.from(await readBoundedBody(normal, 5, () => tooLarge)).toString(), "abcde");
+  assert.equal(normal.body?.locked, false, "normal read must release the stream reader lock");
   assert.equal((await readBoundedBody(new Response(null, { status: 204 }), 5, () => tooLarge)).byteLength, 0);
-  await assert.rejects(readBoundedBody(answer(["abc", "de", "f"]), 5, () => tooLarge), error => error === tooLarge);
-  assert.ok(cancelled);
+  const oversized = answer(["abc", "de", "f"]);
+  await assert.rejects(readBoundedBody(oversized, 5, () => tooLarge), error => error === tooLarge);
+  assert.equal(cancelled, true);
+  assert.equal(cancelResolved, true, "overflow must await reader.cancel() before rejecting");
+  assert.equal(oversized.body?.locked, false, "overflow must release the stream reader lock");
 });

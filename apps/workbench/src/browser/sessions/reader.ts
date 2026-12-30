@@ -1,5 +1,6 @@
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import {
+  EXTERNAL_SESSION_HISTORY_MAX,
   EXTERNAL_SESSION_LIST_DEFAULT,
   type ExternalSessionAttributionInput,
   type ExternalSessionHistoryOutput,
@@ -65,7 +66,10 @@ export async function showEntry(ctx: Reader, position: string | null): Promise<s
 }
 
 export async function readHistory(key: string, query: string, current: () => boolean) {
-  const history = await sessionsApi.history({ session_key: key, ...(query ? { query } : {}) });
+  let history = await sessionsApi.history({ session_key: key, ...(query ? { query } : {}) });
+  const from = query ? null : history.session.news?.new_from;
+  // More is new than one page holds: as much of it as one read gives, so the person can begin where they left off.
+  if (from && current() && !history.entries.some(entry => entry.position === from)) history = await sessionsApi.history({ session_key: key, limit: EXTERNAL_SESSION_HISTORY_MAX });
   const cursors = new Set<string>();
   while (current() && query && history.search?.next_cursor && !cursors.has(history.search.next_cursor)) {
     const after = history.search.next_cursor;

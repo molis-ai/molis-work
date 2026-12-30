@@ -60,7 +60,7 @@
 
 ### 4. 保护桌面操作的独立安全边界
 
-按 `specs/computer-use/spec.md` 与 `C-07`、`S-25` 核查。六重防线、人在场抢占、Socket 断连退出和高版本/损坏配置不静默覆盖（`S-upgrade-too-new-untouched`）的回归均按 P0/P1 处理。已登记的系统能力限制与待真机验证项单独标明。
+按 `specs/archive/computer-use/spec.md` 与 `C-07`、`S-25` 核查。六重防线、人在场抢占、Socket 断连退出和高版本/损坏配置不静默覆盖（`S-upgrade-too-new-untouched`）的回归均按 P0/P1 处理。已登记的系统能力限制与待真机验证项单独标明。
 
 ## 下半部：GUI 式操作（Computer Use 桌面操控与侧栏浏览器 Surface）
 

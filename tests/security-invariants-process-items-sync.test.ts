@@ -4,7 +4,7 @@ import test, { type TestContext } from 'node:test';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {
   ArtifactsModule, ProcessItemsModule, createArtifactsSchema,
-  createProcessItemReplication, validateProcessItemReplication, installProcessItemReplicationJournal, type ArtifactsSqliteDatabase, type PortableProcessItem,
+  createProcessItemReplication, processItemReplicationJournalSql, splitFixedVersionBundle, type ArtifactsSqliteDatabase, type PortableProcessItem,
 } from '@molis-ai/molis-work-module-artifacts';
 import {
   createSqliteReplica,
@@ -12,7 +12,6 @@ import {
   namespacedReplicaDatabase,
   replicaMarkSql,
   replicaSchemaSql,
-  queueReplicaChange,
   type ReplicaDatabase,
   type ReplicaInputValue,
   type ReplicaOutputValue
@@ -89,7 +88,7 @@ test('S-140 PCSYNC-01 tampered, foreign, library-shaped and incomplete process b
   b.replication.apply(snapshot);
   const before = b.replication.read('coding-plan:session:1');
   const short = structuredClone(snapshot); short.versions.pop();
-  assert.deepEqual(validateProcessItemReplication(short, b.context), short);
+  assert.deepEqual(splitFixedVersionBundle(short, b.context, false).bundle, short);
   assert.throws(() => b.replication.apply(short), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "workbench.artifacts.error.history-incomplete" }); assert.deepEqual(b.replication.read('coding-plan:session:1'), before);
   const other = fixture(t); other.publish(1, 'different');
   assert.throws(() => other.replication.apply(snapshot), { code: "artifacts.artifact.version_conflict", kind: "invalid", text_key: "workbench.artifacts.error.version-conflict", details: { artifact_id: "coding-plan:session:1", version: 1 } });
@@ -110,7 +109,11 @@ test('process journal freezes a per-item prefix and cascading deletion has no nu
   const db: ReplicaDatabase = { exec: sql => f.db.exec(sql), prepare: sql => f.db.prepare<ReplicaInputValue[], Record<string, ReplicaOutputValue>>(sql) };
   f.db.exec(replicaSchemaSql('process_items'));
   const ledger = namespacedReplicaDatabase(db, 'process_items'); initializeReplica(ledger);
-  const install = () => installProcessItemReplicationJournal(f.borrowed, key => replicaMarkSql(key).replace(/\breplica_/g, 'process_items_replica_'), (project, id) => queueReplicaChange(ledger, JSON.stringify([project, 'process_item', id])));
+  const install = () => {
+    if (!f.db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='process_items_sync_identity_insert'").get()) {
+      f.db.exec(processItemReplicationJournalSql(key => replicaMarkSql(key).replace(/\breplica_/g, 'process_items_replica_')));
+    }
+  };
   install(); install(); f.publish();
   const key = JSON.stringify([f.context.projectId, 'process_item', 'coding-plan:session:1']);
   const replica = createSqliteReplica(ledger, { authorize: f.context.authorize, conflictState: createSyncConflictState,
@@ -137,7 +140,7 @@ test('S-140 PCSYNC-01 a process id owned by another project cannot be rebound', 
     content: { kind: 'inline', payload: { text: 'belongs to another project' } } });
   const before = b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid });
   const incoming = a.replication.read('coding-plan:session:1')!;
-  assert.deepEqual(validateProcessItemReplication(incoming, b.context), incoming);
+  assert.deepEqual(splitFixedVersionBundle(incoming, b.context, false).bundle, incoming);
   assert.throws(() => b.replication.apply(incoming), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "common.error.invalid" });
   assert.equal(b.replication.read('coding-plan:session:1'), null);
   assert.deepEqual(b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid }), before);
@@ -145,8 +148,8 @@ test('S-140 PCSYNC-01 a process id owned by another project cannot be rebound', 
 
 test('S-140 PCSYNC-14 pure validation rejects incomplete bodies before any target project can be created', t => {
   const source = fixture(t); source.publish(); const snapshot = source.replication.read('coding-plan:session:1')!;
-  assert.deepEqual(validateProcessItemReplication(snapshot, source.context), snapshot);
+  assert.deepEqual(splitFixedVersionBundle(snapshot, source.context, false).bundle, snapshot);
   const bad = structuredClone(snapshot); bad.versions[0]!.payload = { tampered: true };
-  assert.throws(() => validateProcessItemReplication(bad, source.context), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "common.error.invalid" });
-  source.revoke(); assert.throws(() => validateProcessItemReplication(snapshot, source.context), /REVOKED/);
+  assert.throws(() => splitFixedVersionBundle(bad, source.context, false), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "common.error.invalid" });
+  source.revoke(); assert.throws(() => source.replication.apply(snapshot), /REVOKED/);
 });

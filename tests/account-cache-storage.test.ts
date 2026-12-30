@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { composerDraftKey } from "@molis-ai/molis-work-design-system";
 import { keepFirstTask, ONBOARDING_ADOPTING_PREFIX, readFirstTask } from "../apps/workbench/src/browser/first-task.js";
-import { installAccountCache, isAccountDraftKey, isAccountStorageOwned, ONBOARDING_UPLOADS_DB } from "../apps/workbench/src/browser/account-transition.js";
+import { installAccountCache, isAccountStorageOwned, ONBOARDING_UPLOADS_DB } from "../apps/workbench/src/browser/account-transition.js";
 
 function installFakeBrowserStorage(t: test.TestContext) {
   class FakeStorage {
@@ -105,7 +105,6 @@ test("ui-01 single draft/state table detects assistant composer drafts in hasDra
   local.setItem("molis.assistant.current:proj-1", "work-123");
   local.setItem("molis.assistant.tabs:proj-1", JSON.stringify(["work-123"]));
   assert.equal(isAccountStorageOwned("molis.assistant.current:proj-1"), true);
-  assert.equal(isAccountDraftKey("molis.assistant.current:proj-1"), false);
   assert.equal(await owner.hasDrafts(), false, "non-draft assistant state must not report unsaved drafts");
 
   for (const draftKey of [
@@ -116,7 +115,6 @@ test("ui-01 single draft/state table detects assistant composer drafts in hasDra
     "molis.assistant.unsent:proj-1:new",
   ]) {
     assert.equal(isAccountStorageOwned(draftKey), true, `${draftKey} must be owned`);
-    assert.equal(isAccountDraftKey(draftKey), true, `${draftKey} must be registered with kind:'draft'`);
     local.setItem(draftKey, "half-typed requirement");
     assert.equal(await owner.hasDrafts(), true, `${draftKey} must be detected by hasDrafts() before account leave`);
     local.removeItem(draftKey);
@@ -141,18 +139,18 @@ test("C-11 an unsent reply, the page's own or a framed plugin's, is asked about 
   const { local, session } = installFakeBrowserStorage(t), openPage = pageOpener();
   const first = installAccountCache("scope-1", "alice");
   for (const key of [REPLY, FRAMED_REPLY]) {
-    assert.equal(isAccountDraftKey(key), true, key);
     local.setItem(key, TYPED);
     assert.equal(await first.hasDrafts(), true, key);
     local.removeItem(key);
     assert.equal(await first.hasDrafts(), false, key);
   }
+  local.setItem("molis-plugin-page:home:install-2:proj-1:view", "list");
+  assert.equal(await first.hasDrafts(), false, "what else a plugin keeps is its state");
   local.setItem(REPLY, TYPED);
   local.setItem(FRAMED_REPLY, TYPED);
   keepFirstTask("proj-1", "write the report");
   local.setItem(ONBOARDING_ADOPTING_PREFIX + "j1", "1");
   assert.equal(readFirstTask("proj-1"), "write the report");
-  assert.equal(isAccountDraftKey("molis-plugin-page:home:install-2:proj-1:view"), false, "what else a plugin keeps is its state");
   openPage();
   installAccountCache("scope-2", "bob");
   assert.deepEqual([local.getItem(REPLY), local.getItem(FRAMED_REPLY), readFirstTask("proj-1")], [null, null, null], "another account reads none of it");
@@ -194,7 +192,6 @@ test("ui-02 C-11 installAccountCache partitions and clears SSE cursor keys and o
   const sseCursorKey = JSON.stringify(["molis-work-events", "a".repeat(32), "/api/events"]);
   local.setItem(sseCursorKey, "epoch-1:42");
   assert.equal(isAccountStorageOwned(sseCursorKey), true);
-  assert.equal(isAccountDraftKey(sseCursorKey), false);
   assert.equal(await owner.hasDrafts(), false, "SSE cursor key is account state, not an unsaved draft");
   assert.ok(Object.keys(local).includes(`molis-account-cache:acct-a:${sseCursorKey}`), "SSE cursor key is partitioned under account A");
 
@@ -240,11 +237,9 @@ test("PR-35 P1-43 installAccountCache owns 105-1b review keys and retains RETIRE
   const submissionKey = 'molis-review-submission:["/projects/p1/api/agent/reviews","rev-1","v1"]';
 
   assert.equal(isAccountStorageOwned(choiceKey), true, "molis-review-choice: must be account-owned");
-  assert.equal(isAccountDraftKey(choiceKey), true, "molis-review-choice: must warn as an unsaved draft");
   const folderKey = "molis-review-folder:/projects/p1/api/agent/reviews:rev-1";
-  assert.equal(isAccountDraftKey(folderKey), true, "molis-review-folder: must be account-owned, and warn as an unsaved draft");
+  assert.equal(isAccountStorageOwned(folderKey), true, "molis-review-folder: must be account-owned");
   assert.equal(isAccountStorageOwned(submissionKey), true, "molis-review-submission: must be account-owned");
-  assert.equal(isAccountDraftKey(submissionKey), false, "molis-review-submission: is account state, not user draft");
 
   // 1) Blocked deleteDatabase must keep RETIRED tombstone intact.
   const origDelete = fakeIndexedDB.deleteDatabase;
@@ -254,8 +249,12 @@ test("PR-35 P1-43 installAccountCache owns 105-1b review keys and retains RETIRE
     return req;
   };
   const ownerA = installAccountCache("acct-blocked");
-  session.setItem(choiceKey, JSON.stringify({ version: "v1", choice: "approve" }));
   session.setItem(submissionKey, JSON.stringify("sub-1"));
+  assert.equal(await ownerA.hasDrafts(), false, "molis-review-submission: is account state, not user draft");
+  session.setItem(folderKey, JSON.stringify("/tmp/folder"));
+  assert.equal(await ownerA.hasDrafts(), true, "molis-review-folder: must warn as an unsaved draft");
+  session.removeItem(folderKey);
+  session.setItem(choiceKey, JSON.stringify({ version: "v1", choice: "approve" }));
   assert.equal(await ownerA.hasDrafts(), true);
   assert.ok(Object.keys(session).some(k => k.startsWith("molis-account-cache:acct-blocked:") && k.endsWith(choiceKey)));
   assert.ok(Object.keys(session).some(k => k.startsWith("molis-account-cache:acct-blocked:") && k.endsWith(submissionKey)));
@@ -293,7 +292,6 @@ test("P1-8 C-11 installAccountCache owns, partitions, fences, and clears molis.a
 
   assert.equal(isAccountStorageOwned(key), true, "molis.acceptance-side:<projectId> must be account-owned");
   assert.equal(isAccountStorageOwned(emptyProjectKey), true, "molis.acceptance-side: with empty projectId must be account-owned");
-  assert.equal(isAccountDraftKey(key), false, "molis.acceptance-side: is UI state, not an unsaved user draft");
 
   const ownerA = installAccountCache("acct-a");
   session.setItem(key, stored);
@@ -335,7 +333,6 @@ test("P1-3 C-11 installAccountCache owns, partitions, fences, and clears molis.m
 
   for (const key of [besideKey, positionKey]) {
     assert.equal(isAccountStorageOwned(key), true, `${key} must be account-owned`);
-    assert.equal(isAccountDraftKey(key), false, `${key} is UI state, not an unsaved user draft`);
   }
 
   const ownerA = installAccountCache("acct-a");
@@ -367,5 +364,37 @@ test("P1-3 C-11 installAccountCache owns, partitions, fences, and clears molis.m
     Object.keys(session).some(k => k.includes("molis.matters.")),
     false,
     "revoked account page must fence out late pagehide writes to molis.matters.*",
+  );
+});
+
+test("P1-10 C-11 installAccountCache owns, partitions, fences, and clears molis-memory-side across account leave", async t => {
+  const { session } = installFakeBrowserStorage(t), openPage = pageOpener();
+  const key = "molis-memory-side";
+  const value = JSON.stringify({ view: "one", id: "mem-secret-1" });
+
+  assert.equal(isAccountStorageOwned(key), true, `${key} must be registered in exactStateKeys`);
+
+  const ownerA = installAccountCache("acct-a");
+  session.setItem(key, value);
+  assert.equal(await ownerA.hasDrafts(), false, "memory-side UI state must not trigger unsaved-draft prompts");
+  assert.ok(Object.keys(session).includes(`molis-account-cache:acct-a:${key}`));
+  assert.equal(Object.hasOwn(session, key), false, "molis-memory-side must never be written unprefixed");
+
+  openPage();
+  const ownerB = installAccountCache("acct-b");
+  assert.equal(session.getItem(key), null, "account B must not read account A's last opened memory target");
+  await ownerB.clear();
+
+  openPage();
+  const ownerA2 = installAccountCache("acct-a");
+  assert.equal(session.getItem(key), value);
+  await ownerA2.clear();
+  assert.equal(session.getItem(key), null, "account A's memory-side target must be cleared on leave");
+  assert.equal(Object.keys(session).some(k => k.includes(key)), false);
+  session.setItem(key, value);
+  assert.equal(
+    Object.keys(session).some(k => k.includes(key)),
+    false,
+    "revoked account page must fence out late writes to molis-memory-side",
   );
 });

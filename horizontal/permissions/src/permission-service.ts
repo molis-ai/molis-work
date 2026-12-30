@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, errorMessage, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ALL_MCP_CLIENTS_SUBJECT_KEY, capability as capabilities, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type AssetPublishingGrants, type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
@@ -104,8 +104,8 @@ export type LocalPermissionService = UnifiedPermissionService & {
   onChanged(listener: (changes: readonly PermissionChange[]) => void): () => void;
   /** Monotonic revocation counter bumped on every committed revocation (`C-09`), so in-flight calls reject same-value regrants without leaking listeners. */
   revocationEpoch(): number;
-  /** Whether `(scopeKey, subjectKey, capability)` saw any committed revocation strictly after `epoch`. */
-  revokedSince(epoch: number, scopeKey: PermissionScopeKey, subjectKey: string, capability: string): boolean;
+  /** Whether `(scopeKey, subjectKey, capability)` saw any committed revocation strictly after `epoch`; with `prefix`, whether any capability that begins so did. */
+  revokedSince(epoch: number, scopeKey: PermissionScopeKey, subjectKey: string, capability: string | { readonly prefix: string }): boolean;
 };
 
 /**
@@ -266,7 +266,7 @@ function emitRevocations(state: GrantState, rows: readonly RevokedGrant[], pendi
   for (const error of listenerFailures) listenerFailed("onRevoked", error);
 }
 
-const listenerFailed = (which: string, error: unknown) => process.emitWarning(`a listener of ${which} failed: ${error instanceof Error ? error.message : String(error)}`,
+const listenerFailed = (which: string, error: unknown) => process.emitWarning(`a listener of ${which} failed: ${errorMessage(error)}`,
   { code: REVOKE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
 
 function emitChanges(state: GrantState, by: PermissionChange["by"], granted: readonly PermissionGrantRecord[], revoked: readonly PermissionGrantRecord[]): void {
@@ -700,7 +700,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     }),
     onChanged: listener => { state.changeListeners.add(listener); return () => { state.changeListeners.delete(listener); }; },
     revocationEpoch: () => state.revocationSeq,
-    revokedSince: (epoch, scopeKey, subjectKey, capability) => (state.lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch,
+    revokedSince: (epoch, scopeKey, subjectKey, capability) => typeof capability === "string" ? (state.lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch
+      : [...state.lastRevokedAt].some(([key, at]) => at > epoch && key.startsWith(keyOf(scopeKey, subjectKey, capability.prefix))),
     patchToggle: (caller, input) => confirmWithdrawal(pending => patchToggleSync(caller, input, pending)),
     revoke: (caller, grantId) => confirmWithdrawal(pending => revokeSync(caller, grantId, pending)),
     onRevoked: (listener) => {

@@ -21,7 +21,7 @@ import { TOOL_PROMPTS, toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js
 import { unconstrainedTextQuestions, answerPending, questionReader } from "./prologue-questions.js";
 import { createPrologueSavedHistory, type PrologueSavedHistoryPort, createPrologueRecovery } from "./prologue-recovery.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { errorMessage, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
@@ -133,6 +133,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
   const waitsPort = createPrologueWaits(runtime, {
     project: async sessionId => (await index.read(sessionId).catch(() => undefined))?.owner.project_id,
     title: async sessionId => (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId,
+    toolOf: key => state.toldSessions.get(key)?.tool,
     async projectTitle(boardId, sessionId) {
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;
@@ -550,7 +551,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Board events live only in the process: each conversation board is matched with its project cell again.
   const boardFailures = await conversationBoards.resync();
   // From here on each conversation board's changes carry its project cell along.
-  const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: error instanceof Error ? error.message : String(error) }); });
+  const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: errorMessage(error) }); });
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   if (options.reviewQueue) registerStepPause({ runtime, index, conversationBoards, state, queue: options.reviewQueue });
   registerStepResume({ runtime, index, conversationBoards, state });

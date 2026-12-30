@@ -3,8 +3,6 @@
  * page's one subscription (`GET /api/events`) says so, and the page reads `GET /api/attention` once again. Nothing is
  * polled. `null` is a change that belongs to no one project (the Assistant's store, which holds personal and project works): every page hears it.
  */
-type Listener = () => void;
-const PROJECTS = new Map<string, Set<Listener>>(), HOME = new Set<Listener>();
 const pending = new Set<string | null>();
 const EACH = new Set<(projectId: string | null) => void>();
 let scheduled = false;
@@ -12,13 +10,8 @@ let scheduled = false;
 const flush = () => {
   scheduled = false;
   const changed = [...pending]; pending.clear();
-  const told = new Set<Listener>();
-  const tell = (listeners: Iterable<Listener>) => { for (const listener of listeners) if (!told.has(listener)) { told.add(listener); try { listener(); } catch { /* one page's fault stays its own */ } } };
   for (const projectId of changed) {
-    if (projectId === null) { for (const listeners of PROJECTS.values()) tell(listeners); }
-    else tell(PROJECTS.get(projectId) ?? []);
-    tell(HOME);
-    for (const listener of EACH) try { listener(projectId); } catch { /* the same */ }
+    for (const listener of EACH) try { listener(projectId); } catch { /* one listener's fault stays its own */ }
   }
 };
 
@@ -26,17 +19,6 @@ const flush = () => {
 export function attentionChanged(projectId: string | null): void {
   pending.add(projectId);
   if (!scheduled) { scheduled = true; setImmediate(flush); }
-}
-
-/**
- * Hear the changes a page shows: a project page those of its project (and of no one project), the Home page (`projectId` null)
- * those of every project, since it lists the background tasks of every open one. The returned function stops it.
- */
-export function onAttentionChange(projectId: string | null, listener: Listener): () => void {
-  const listeners = projectId === null ? HOME : PROJECTS.get(projectId) ?? new Set<Listener>();
-  if (projectId !== null) PROJECTS.set(projectId, listeners);
-  listeners.add(listener);
-  return () => { listeners.delete(listener); if (projectId !== null && !listeners.size && PROJECTS.get(projectId) === listeners) PROJECTS.delete(projectId); };
 }
 
 /**

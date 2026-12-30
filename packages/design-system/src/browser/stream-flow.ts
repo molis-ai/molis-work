@@ -15,11 +15,30 @@ function finish(piece: HTMLElement) {
   parent.normalize();
 }
 
+type FrameVisibility = { frameShown: boolean; changes: EventTarget };
+const FRAME_VISIBLE_KEY = Symbol.for("molis:frame-visible");
+function frameVisibility(): FrameVisibility | null {
+  if (typeof window === "undefined" || !window.parent || window.parent === window) return null;
+  const host = window as unknown as Record<symbol, FrameVisibility | undefined>;
+  if (!host[FRAME_VISIBLE_KEY]) {
+    const state: FrameVisibility = { frameShown: true, changes: new EventTarget() };
+    window.addEventListener("message", ({ source, origin, data }) => {
+      if (source !== window.parent || (typeof location !== "undefined" && origin !== location.origin)
+        || data?.type !== "molis:frame-visible" || typeof data.visible !== "boolean" || data.visible === state.frameShown) return;
+      state.frameShown = data.visible;
+      state.changes.dispatchEvent(new Event("change"));
+    });
+    host[FRAME_VISIBLE_KEY] = state;
+  }
+  return host[FRAME_VISIBLE_KEY]!;
+}
+
 type Piece = { span: HTMLElement; start: InkStart; received?: number; born?: number };
 type Flow = { pieces: Piece[]; frame: number; last: number; previous: number; rate: number; settle: () => void };
 const flows = new WeakMap<HTMLElement, Flow>();
 let reduced: MediaQueryList | undefined;
-export const canReveal = () => !document.hidden && !(reduced ??= matchMedia("(prefers-reduced-motion: reduce)")).matches;
+export const canReveal = () => !document.hidden && (frameVisibility()?.frameShown ?? true)
+  && !(reduced ??= matchMedia("(prefers-reduced-motion: reduce)")).matches;
 
 export function hasInk(container: HTMLElement, parent: Node) {
   return flows.get(container)?.pieces.some(piece => piece.span.parentNode === parent);
@@ -37,6 +56,7 @@ export function finishInk(container: HTMLElement, target?: Node, direct = false)
   if (!flow.pieces.length) {
     if (flow.frame) cancelAnimationFrame(flow.frame);
     document.removeEventListener("visibilitychange", flow.settle);
+    frameVisibility()?.changes.removeEventListener("change", flow.settle);
     flows.delete(container);
   }
 }
@@ -128,9 +148,10 @@ export function startInk(container: HTMLElement, texts: Text[]) {
   if (!flow) {
     // The motion specimen can slow its clock. Never measure layout to read the rate.
     const rate = container.style.getPropertyValue("--mw-ink-rate") === "0.25" ? 0.25 : 1;
-    flow = { pieces: [], frame: 0, last: -Infinity, previous: performance.now() * rate, rate, settle: () => finishInk(container) };
+    flow = { pieces: [], frame: 0, last: -Infinity, previous: performance.now() * rate, rate, settle: () => { if (!canReveal()) finishInk(container); } };
     flows.set(container, flow);
     document.addEventListener("visibilitychange", flow.settle);
+    frameVisibility()?.changes.addEventListener("change", flow.settle);
   }
   const now = performance.now() * flow.rate;
   for (const text of texts) {

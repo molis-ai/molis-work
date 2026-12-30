@@ -46,7 +46,7 @@ test("renaming the Assistant's or Coding's conversation says what its name goes 
   await frame.waitFor(`document.querySelector("[data-coding-title]")?.textContent === "我自己起的" && !document.querySelector(".coding-title-field") && document.querySelector('[data-coding-session="${id}"]')?.innerText.includes("我自己起的")`, 15_000);
   await page.wait(`!document.querySelector("[data-host-memory-slot]")`, { timeoutMs: 10_000 });
   await frame.click("[data-coding-rename]");
-  await new Promise(done => setTimeout(done, 1_000));
+  await page.wait(`document.querySelector("[data-host-memory-slot] [data-memory-named-checked]")?.dataset.memoryNamedChecked === "none"`, { timeoutMs: 10_000 });
   assert.equal(await page.evaluate(`document.querySelectorAll(${JSON.stringify(SLOT)}).length`), 0, "a name of their own goes by nothing");
 
   // The Assistant's, in the dialog it is renamed in.

@@ -173,23 +173,24 @@ export function renderWorkLine(line: { readonly slot: string; readonly before?: 
     + `</div>${line.after ?? ""}</div></div>`;
 }
 
-/** The circle's glyph and words: how many wait, else how many are under way; `checking` is said after them while the line is being read again. */
-export function workState(waiting: number, running: number, checking = ""): { state: "wait" | "run" | "idle"; glyph: PluginIconName; label: string } {
-  const label = waiting ? uiText.text("workbench.work-line.your-turn-n", { n: waiting }) : running ? uiText.text("workbench.work-line.state-running", { n: running }) : uiText.text("workbench.work-line.state-idle");
-  return { state: waiting ? "wait" : running ? "run" : "idle", glyph: waiting ? "clipboard" : "clock", label: [label, checking].filter(Boolean).join(" · ") };
+/** The circle's glyph and words: how many wait, else how many are under way; what the Assistant suggests is named and changes nothing else; `checking` is said after them while the line is being read again. */
+export function workState(waiting: number, running: number, checking = "", suggested = 0): { state: "wait" | "run" | "idle"; glyph: PluginIconName; label: string } {
+  const said = suggested ? uiText.text("workbench.suggestions.count", { n: suggested }) : "";
+  const label = waiting ? uiText.text("workbench.work-line.your-turn-n", { n: waiting }) : running ? uiText.text("workbench.work-line.state-running", { n: running }) : said ? "" : uiText.text("workbench.work-line.state-idle");
+  return { state: waiting ? "wait" : running ? "run" : "idle", glyph: waiting ? "clipboard" : "clock", label: [label, said, checking].filter(Boolean).join(" · ") };
 }
 
 /**
  * What stands under what waits: what is under way and what comes next, each thing a row that opens where it is, and what is done, folded
  * behind its count until asked for. A group with none is left out; `alone`: nothing waits either, so an empty list says so.
  */
-export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly issues: string; readonly alone: boolean; readonly done: boolean; readonly later?: string; readonly relation?: string }): string {
+export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly issues: string; readonly alone: boolean; readonly done: boolean; readonly later?: string; readonly suggestions?: string }): string {
   const shown = groups.filter(group => group.rows);
-  const later = under.later ?? "", relation = under.relation ? `<section class="work-pop-group" data-work-relation><h3>${uiText("workbench.work-line.relation")}</h3>${under.relation}</section>` : "";
-  return `${under.issues}${relation}${shown.map(({ id, n, rows }) => id === "done"
+  const later = under.later ?? "", suggestions = under.suggestions ? `<section class="work-pop-group" data-work-suggestions><h3>${uiText("workbench.suggestions.title")}</h3>${under.suggestions}</section>` : "";
+  return `${under.issues}${suggestions}${shown.map(({ id, n, rows }) => id === "done"
     ? `<section class="work-pop-group"><button type="button" class="work-pop-all" data-work-overview-open aria-expanded="${under.done}">${escapeHtml(workListName(id))}<small>${n}</small>${icon("chevron-right")}</button>${under.done ? `<div class="work-list">${rows}</div>` : ""}</section>`
     : `<section class="work-pop-group"><h3>${escapeHtml(workListName(id))}</h3>${rows}</section>`).join("")}${later}${
-    shown.length || later || relation || !under.alone ? "" : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
+    shown.length || later || suggestions || !under.alone ? "" : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
 }
 
 /** What the person put off from the stack, with when each comes back; pressing one brings it back now. */

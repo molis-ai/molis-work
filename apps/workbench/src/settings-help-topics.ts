@@ -84,6 +84,10 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.notifications.title", what: "workbench.settings-help.notifications.what",
     how: "workbench.settings-help.notifications.how", scope: "workbench.settings-help.notifications.scope",
   },
+  proactive: {
+    title: "workbench.settings-help.proactive.title", what: "workbench.settings-help.proactive.what",
+    how: "workbench.settings-help.proactive.how", scope: "workbench.settings-help.proactive.scope",
+  },
   capabilities: {
     title: "workbench.settings-help.capabilities.title", what: "workbench.settings-help.capabilities.what",
     how: "workbench.settings-help.capabilities.how", scope: "workbench.settings-help.capabilities.scope",

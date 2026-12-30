@@ -17,10 +17,13 @@ export const settingsEntries = {
   subscription: "subscription/entry",
   notifications: "notifications/entry",
   checks: "checks/entry",
+  proactive: "proactive/entry",
   // The list, the banner and 以后再说 of a workbench page (browser/notifications/loader.ts), served the same way.
   notices: "../notifications/entry",
   // The matters page and the line beside a page it leads to (browser/matters/loader.ts).
   matters: "../matters/entry",
+  // What the Assistant says by itself: one opened in the circle's list and the line that speaks up (browser/suggestions/loader.ts).
+  suggestions: "../suggestions/entry",
 } as const;
 export type SettingsEntry = keyof typeof settingsEntries;
 export const settingsPath = (entry: SettingsEntry) => "/assets/molis-work-settings-" + entry + ".js";

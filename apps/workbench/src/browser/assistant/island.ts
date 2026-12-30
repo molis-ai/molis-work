@@ -477,6 +477,7 @@ export function createAssistant(host: Host) {
       return !!sent && sent.consumed;
     },
     openEvent: mounted.heading.openEvent,
+    openWork: (id: string) => { mounted.composer.askAssistant(); void mounted.switchTo(id).then(() => mounted.setPanel(true)); },
     dialog: (open: boolean) => mounted.setPanel(open),
     parked: (subject: Subject) => { if (subject.kind === WORK_KIND) { if (session.curId === subject.id) void mounted.switchTo(null); } else mounted.heading.closeEvent(mounted.heading.eventKey(subject)); mounted.setPanel(false); },
     attention: () => mounted.attention.subjects,

@@ -83,8 +83,10 @@ interface Clients {
   subscription: typeof import("./subscription/entry.js");
   notifications: typeof import("./notifications/entry.js");
   checks: typeof import("./checks/entry.js");
+  proactive: typeof import("./proactive/entry.js");
   notices: typeof import("../notifications/entry.js");
   matters: typeof import("../matters/entry.js");
+  suggestions: typeof import("../suggestions/entry.js");
 }
 
 // Keep the synchronous path for an already opened section. Concurrent requests share

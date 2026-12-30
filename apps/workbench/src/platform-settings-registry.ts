@@ -39,6 +39,7 @@ const PAGE_TITLE = {
   subscription: "workbench.subscription.title",
   models: "workbench.settings-renderer.models",
   assistant: "workbench.settings-renderer.assistant",
+  proactive: "workbench.proactive.title",
   prompts: "workbench.settings-renderer.prompts",
   library: "workbench.kit.all-capabilities",
   "judgment-rules": "workbench.ui.judgment-rule",
@@ -55,6 +56,7 @@ const ROW_LABEL = {
   appearance: "workbench.settings-sections.appearance-and-language",
   "work-records": "workbench.settings-sections.work-records",
   assistant: "workbench.settings-sections.assistant",
+  proactive: PAGE_TITLE.proactive,
   characters: "workbench.settings-sections.characters",
   scenes: "workbench.kit.scenes",
   kit: "workbench.kit.title",
@@ -80,6 +82,7 @@ const ROW_GROUP = {
   appearance: "workbench.settings-sections.personal",
   "work-records": "workbench.settings-sections.personal",
   assistant: "workbench.settings-sections.ai",
+  proactive: "workbench.settings-sections.ai",
   characters: "workbench.settings-sections.ai",
   scenes: "workbench.settings-sections.ai",
   kit: "workbench.settings-sections.ai",
@@ -111,6 +114,8 @@ const SECTIONS = /* @__PURE__ */ (() => [
   { id: "work-records", title: PAGE_TITLE["work-records"],
     row: { label: ROW_LABEL["work-records"], icon: "database", group: ROW_GROUP["work-records"], order: 13 } },
   { id: "assistant", title: PAGE_TITLE.assistant, hash: "#contributions", row: { label: ROW_LABEL.assistant, icon: "message", group: ROW_GROUP.assistant, order: 30 } },
+  // 主动帮手 (117-5, decision 141): the page reads and changes it itself (browser/settings/proactive/entry.ts).
+  { id: "proactive", title: PAGE_TITLE.proactive, row: { label: ROW_LABEL.proactive, icon: "zap", group: ROW_GROUP.proactive, order: 32 } },
   // 用量 has no row: the Assistant's page says what it used today and leads there.
   { id: "usage", title: PAGE_TITLE.usage, under: "assistant" },
   { id: "characters", row: { label: ROW_LABEL.characters, icon: "user", group: ROW_GROUP.characters, order: 35 } },

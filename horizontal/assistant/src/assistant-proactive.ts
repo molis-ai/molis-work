@@ -61,11 +61,6 @@ export class ProactiveGate {
   leaveOut(project: string, out: boolean): void { this.settings.set(this.actorId, leftOutKey(project), out ? "1" : ""); }
   leftOut(project: string): boolean { return this.settings.get(this.actorId, leftOutKey(project)) === "1"; }
 
-  /** Every project the person left out. */
-  everyLeftOut(): string[] {
-    return this.db.prepare("SELECT key FROM assistant_settings WHERE actor_id=? AND value='1' AND substr(key,1,?)=? ORDER BY key").all(this.actorId, leftOutKey("").length, leftOutKey("")).map(({ key }) => String(key).slice(leftOutKey("").length));
-  }
-
   private looksOf(project: string, day: string): ProactiveLook[] {
     return this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks WHERE actor_id=? AND project_id=? AND day=? ORDER BY nth`).all(this.actorId, project, day) as unknown as ProactiveLook[];
   }

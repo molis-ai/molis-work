@@ -29,13 +29,13 @@ export async function readProactive(ports: AssistantHttpPorts, { service }: Assi
 }
 
 export async function proactiveStatus(ports: AssistantHttpPorts, { service, store }: Assistant, control: Control): Promise<ProactiveStatus> {
-  const { gate } = service, places = new Map((await ports.localHost.partitions()).map(place => [place.project_id, spaceName(place)]));
+  const { gate } = service, places = await ports.localHost.partitions();
   await service.usage.today();
   const { projects, tokens } = gate.used();
   return { today: { projects, said: gate.said(), tokens }, per_look: gate.perLook(), paused_until: gate.pausedUntil(), stopped: gate.spent(store.preferences.proactive(LOCAL_PERSON_ACTOR_ID)),
     model: hostHasTextModel({ homeDirectory: ports.homeDirectory }),
     kinds: (await kindsFor(ports, undefined, control)).map(({ ref, name, description, state }) => ({ install_id: ref.install_id, skill_id: ref.skill_id, name, description, on: state === "auto" })),
-    left_out: gate.everyLeftOut().flatMap(project_id => { const title = places.get(project_id); return title === undefined ? [] : [{ project_id, title }]; }) };
+    places: places.map(place => ({ project_id: place.project_id, title: spaceName(place), out: gate.leftOut(place.project_id) })) };
 }
 
 /** The end of today where the person is: until then it neither looks nor says anything. */

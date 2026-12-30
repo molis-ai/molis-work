@@ -48,6 +48,10 @@ function bindChecks(container: SettingsContainer = document) {
   const root = findPage(container, "[data-checks]");
   if (root) load("checks", root, (client) => client.mount(root));
 }
+function bindProactive(container: SettingsContainer = document) {
+  const root = findPage(container, "[data-proactive-settings]");
+  if (root) load("proactive", root, (client) => client.mount(root));
+}
 globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
   const selector = "[data-plugin-trust-settings]";
   const roots =
@@ -92,6 +96,7 @@ document.addEventListener("molis-work:settings-embed", event => {
   bindUsage(root);
   bindNotifications(root);
   bindChecks(root);
+  bindProactive(root);
 });
 const start = () => {
   globalThis.molisWorkBindPluginTrustSettings();
@@ -99,6 +104,7 @@ const start = () => {
   bindUsage();
   bindNotifications();
   bindChecks();
+  bindProactive();
 };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
 else start();

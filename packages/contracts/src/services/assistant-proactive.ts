@@ -92,7 +92,8 @@ export interface ProactiveStatus {
   /** Whether there is a model it can look with. */
   readonly model: boolean;
   readonly kinds: readonly ProactiveKind[];
-  readonly left_out: readonly { readonly project_id: string; readonly title: string }[];
+  /** Every project and the personal space, and which of them the person left out. */
+  readonly places: readonly { readonly project_id: string; readonly title: string; readonly out: boolean }[];
 }
 
 /** What the person does about it in the page, one at a time. */

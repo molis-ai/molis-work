@@ -260,6 +260,11 @@ export function workPartition(work: Pick<StoredWork, "scope">): PartitionId {
   return work.scope.project_id;
 }
 
+/** What every call of a conversation carries of whom its answers go to besides the person: the plugin that opened it, those it did that for, and what nothing is read by there. */
+export type GivenWith = Pick<ActionCallContext, "answers_plugins" | "reads_without">;
+export const givenWith = ({ opened_by, opened_with }: Pick<StoredWork, "opened_by" | "opened_with">): GivenWith => ({
+  ...(opened_by ? { answers_plugins: [opened_by, ...(opened_with?.plugins ?? [])] } : {}), ...(opened_with?.without?.length ? { reads_without: opened_with.without } : {}) });
+
 /** Resolve actions and files through the reference bound when the Host created the work. */
 export function workReference(work: StoredWork): LocalHostProjectReference {
   if (!work.project_ref || work.project_ref.project_id !== workPartition(work)) throw assistantErrors.scope("Cannot resolve work partition", { key: "common.error.forbidden" });

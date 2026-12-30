@@ -197,6 +197,8 @@ export interface DomEventDeclaration {
   readonly summary: string;
 }
 
+export const ASSISTANT_WENT_ON_EVENT = "molis:assistant-went-on";
+
 /**
  * Every page event, in name order. Who dispatches and who listens is not written down here: search the sources for the
  * name, so the answer cannot go stale.
@@ -479,6 +481,11 @@ export const DOM_EVENTS = [
     name: "molis:assistant-surface-changed", kind: "request", owner: "assistant", on: "window",
     detail: "{ plugin_id, object: { kind, id } }; ASSISTANT_SURFACE_CHANGED_EVENT (services/assistant)",
     summary: "A surface changed an object the Assistant may be showing (Coding's session settings); the Assistant reads its Work again.",
+  },
+  {
+    name: ASSISTANT_WENT_ON_EVENT, kind: "request", owner: "assistant", on: "window",
+    detail: "{ work_id: string }; ASSISTANT_WENT_ON_EVENT (platform/dom-events)",
+    summary: "Another part of the page sent a continuation turn to an Assistant Work via /api/assistant/send; the Assistant reloads and polls if that Work is currently open.",
   },
   {
     name: "molis:authorization-changed", kind: "request", owner: "settings-directory", on: "window",

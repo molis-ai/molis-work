@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
+import { createKeptCards, readFigureBlocks, type KeptCardPort } from "../apps/workbench/src/browser/home/kept-card.js";
+import type { WorkCardPort } from "../apps/workbench/src/browser/home/work-card.js";
 import { surfaceTextState } from "../apps/workbench/src/browser/language-entry.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
@@ -76,4 +78,52 @@ test("work-cards loads cross-project figure surface_text from the work partition
   const answer = await mountedPort.figures([{ id: "f1", block: { plugin_id: "plugin-ext", block_id: "b1" } }], new AbortController().signal);
   assert.deepEqual(keptCalls, [{ address: "/projects/project-other/api/ui/locales", grants }]);
   assert.deepEqual(structuredClone(answer), { figures: { f1: { state: "ok" } } }, "surface_text is stripped so callers do not double-consume the once-grant");
+});
+
+test("P1-16 kept Home work cards consume figure surface_text through keepWords via the shared readFigureBlocks helper", async () => {
+  const grants = [{ ref: "g-kept-1", owner: "plugin-ext", positions: [], partition_id: "project-1" }];
+  const keptWords: unknown[] = [];
+  let mountedPort: WorkCardPort | undefined;
+  const fakeSlot = {
+    dataset: { homeCardSlot: "blk-1" } as Record<string, string | undefined>,
+    isConnected: true,
+    ownerDocument: {
+      createElement: () => ({ addEventListener() {} }),
+    },
+    replaceChildren() {},
+    closest: (selector: string) => selector === "[data-home-card-piece]" ? { dataset: { homeCardPiece: "piece-1" } } : null,
+  };
+  const cards = createKeptCards({
+    mount: (_body, port) => {
+      mountedPort = port;
+      return { update() {}, refresh() {}, close() {}, redraw() {}, destroy() {} };
+    },
+    objects: () => undefined,
+    read: async <Output>() => ({ figures: { f1: { state: "ok" } }, surface_text: grants }) as unknown as Output,
+    keepWords: async text => { keptWords.push(text); },
+    address: path => path,
+    put() {},
+    reason: String,
+    failed() {},
+  } satisfies KeptCardPort);
+  cards.sync(
+    { querySelectorAll: () => [fakeSlot] } as unknown as HTMLElement,
+    () => ({ kind: "card", items: [{ kind: "figure", plugin_id: "plugin-ext", block_id: "b1" }] }),
+  );
+  assert.ok(mountedPort);
+  const answer = await mountedPort.figures([{ id: "f1", block: { plugin_id: "plugin-ext", block_id: "b1" } }], new AbortController().signal);
+  assert.deepEqual(keptWords, [grants], "kept card figures must consume one-shot surface_text grants through keepWords");
+  assert.deepEqual(answer, { figures: { f1: { state: "ok" } } }, "surface_text must be stripped after consumption");
+
+  // Direct shared helper check used by both kept cards and regular Home figure blocks.
+  const directKept: unknown[] = [];
+  const direct = await readFigureBlocks(
+    async () => ({ figures: { f2: { state: "ok" } }, surface_text: grants }) as never,
+    async text => { directKept.push(text); },
+    [{ id: "f2", block: { plugin_id: "plugin-ext", block_id: "b2" } }],
+    new AbortController().signal,
+  );
+  assert.deepEqual(directKept, [grants]);
+  assert.deepEqual(direct, { figures: { f2: { state: "ok" } } });
+  cards.dispose();
 });

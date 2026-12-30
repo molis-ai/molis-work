@@ -23,6 +23,7 @@ async function shot(take: () => Promise<{ data: string }>, name: string) {
   await writeFile(join(EVIDENCE, name + ".png"), Buffer.from((await take()).data, "base64"));
 }
 const LINE = `[data-reading-key="noted"]`, said = (within: string) => `(document.querySelector(${JSON.stringify(`${within} ${LINE} summary`)})?.innerText.replace(/\\s+/g," ").trim() ?? null)`;
+const coverSettled = (selector: string) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && el.getAttribute("data-cover-settled") === [b.left, b.top, b.width, b.height].map(Math.round).join(","); })()`;
 /** How high its words stand: on a touch screen the line around them is higher than one row. */
 const high = (within: string) => `document.querySelector(${JSON.stringify(`${within} ${LINE} summary .mw-process__text`)}).getBoundingClientRect().height`;
 
@@ -107,27 +108,26 @@ test("Coding's page keeps the place and the shell says it there; the page learns
   await shot(take, "coding-noted-open");
   // A press right as it comes is not taken for one of the person's; it stands still for a moment first. So it is too when the page has cut its
   // place away and brings it back right where it was, under a press meant for what the page showed there.
-  await new Promise(resolve => setTimeout(resolve, 900));
+  await page.wait(coverSettled(`${SLOT} .memory-noted`), { timeoutMs: 5_000 });
   const cut = (away: boolean) => frame.evaluate(`(() => { const kept = document.querySelector("[data-coding-kept]"), block = kept.parentElement, high = kept.getBoundingClientRect().height;
     block.style.cssText = ${away} ? "overflow:hidden;box-sizing:border-box;height:" + (kept.getBoundingClientRect().top - block.getBoundingClientRect().top) + "px;margin-bottom:" + (high + (block.getBoundingClientRect().bottom - kept.getBoundingClientRect().bottom)) + "px" : ""; })()`);
   const undoAt = () => page.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector(${JSON.stringify(`${SLOT} [data-memory-noted="undo"]`)}).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
   const stood = await undoAt();
-  await cut(true); await page.wait(`(() => { const slot = document.querySelector(${JSON.stringify(SLOT)}), box = slot.getBoundingClientRect(); return getComputedStyle(slot).visibility === "hidden" || box.height < 1; })()`, { timeoutMs: 5_000 });
-  await new Promise(resolve => setTimeout(resolve, 300));
+  await cut(true); await page.wait(`(() => { const slot = document.querySelector(${JSON.stringify(SLOT)}), box = slot.getBoundingClientRect(); return (getComputedStyle(slot).visibility === "hidden" || box.height < 1) && !document.querySelector(${JSON.stringify(`${SLOT} .memory-noted[data-cover-settled]`)}); })()`, { timeoutMs: 5_000 });
   await cut(false); await page.wait(`${where}.shown`, { timeoutMs: 5_000 });
   const back = await undoAt();
   assert.ok(Math.abs(back.x - stood.x) < 1 && Math.abs(back.y - stood.y) < 1, `back where it was: ${JSON.stringify([stood, back])}`);
   await page.click(`${SLOT} [data-memory-noted="undo"]`);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal((await home.web.get<MemoryBoard>("/api/memory/board")).rows.length, 1, "brought back under the press, it is not pressed");
-  await new Promise(resolve => setTimeout(resolve, 900));
+  await page.wait(coverSettled(`${SLOT} .memory-noted`), { timeoutMs: 5_000 });
   await page.click(`${SLOT} [data-memory-noted="undo"]`);
   await page.wait(`${said(SLOT)} === "已撤销，没有记录"`, { timeoutMs: 15_000 });
   assert.deepEqual((await home.web.get<MemoryBoard>("/api/memory/board")).rows, []);
   await page.evaluate(`document.querySelector(${JSON.stringify(`${SLOT} [data-memory-noted="again"]`)}).click()`);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal((await home.web.get<MemoryBoard>("/api/memory/board")).rows.length, 0, "a click no person made does nothing");
-  await new Promise(resolve => setTimeout(resolve, 900));
+  await page.wait(`!!document.querySelector(${JSON.stringify(`${SLOT} [data-memory-noted="again"]`)}) && ${coverSettled(`${SLOT} .memory-noted`)}`, { timeoutMs: 5_000 });
   await page.click(`${SLOT} [data-memory-noted="again"]`);
   await page.wait(`${said(SLOT)}?.startsWith("已记录")`, { timeoutMs: 15_000 });
   await page.viewport(390, 844); await page.wait(`${high(SLOT)} <= 24`, { timeoutMs: 5_000 }); await shot(take, "coding-noted-390"); await page.viewport(1440, 900);

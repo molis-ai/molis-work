@@ -52,6 +52,17 @@ export const mattersOf = (caller: ActionCallContext, ports: MainlineItemPorts): 
     things: new Map(items.map(item => [item.item_id, [...store.held(item.item_id), ...(item.source ? [item.source] : [])]])) };
 });
 
+/**
+ * The open matters that their own plugins have not called done either: used before building holders or accepting a suggestion, so a plugin-done
+ * matter never stops an open matter from being the sole holder of a thing or accepts a suggestion that would immediately render stale.
+ */
+export async function activeMatters(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, matters = mattersOf(caller, ports), only?: Iterable<string>): Promise<Matters> {
+  const candidates = only ? [...new Set(only)].filter(id => matters.open.has(id)) : [...matters.open];
+  const { done } = await calledDone(caller, client, ports, candidates.flatMap(id => matters.items.get(id) ?? []));
+  if (!done.size) return matters;
+  return { ...matters, open: new Set([...matters.open].filter(id => !done.has(id))) };
+}
+
 /** One of the person's own calls or their Assistant's, never one with a plugin behind it: what the person is doing is not told to a plugin here (S-plugin-context). */
 export function assertNoPlugin(caller: ActionCallContext): void {
   if (pluginBehind(caller)) throw new ActionError("actions.forbidden", "Relations between work items are not given to plugins", { text_key: "common.error.forbidden" });
@@ -98,7 +109,7 @@ export function namesFor(caller: ActionExecutionContext, client: ActionClient, {
 }
 
 /** What stands in one matter, as far as an AI may have it. `unread`: something of it could not be read now, or is not given to a model. */
-export interface MatterText { readonly item_id: string; /** Absent when it could not be read just now. */ readonly title?: string; readonly project?: RelationProject; readonly things: readonly { readonly subject: ActionSubject; readonly title: string; readonly content: string }[]; readonly unread: boolean }
+export interface MatterText { readonly item_id: string; /** Absent when it could not be read just now. */ readonly title?: string; /** The bound source object when this matter is one itself, so a check can re-check `kept_from_ai` even when its body is empty. */ readonly source?: ActionSubject; readonly project?: RelationProject; readonly things: readonly { readonly subject: ActionSubject; readonly title: string; readonly content: string }[]; readonly unread: boolean }
 
 /**
  * Every open matter of a project, to be read one after the other with the text of what is in it, as far as the person lets an AI have it. `caller`
@@ -107,16 +118,18 @@ export interface MatterText { readonly item_id: string; /** Absent when it could
  */
 export async function matterReader(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: Pick<RelationPorts, "conversations">, keptFromAi: (subject: ActionSubject) => boolean, project?: RelationProject): Promise<{ readonly item_ids: readonly string[]; read(item_id: string): Promise<MatterText | undefined> }> {
   assertNoPlugin(caller);
-  const matters = mattersOf(caller, ports), { done } = await calledDone(caller, client, ports, [...matters.open].flatMap(id => matters.items.get(id) ?? [])), { kinds } = await relations.conversations(caller, []);
+  const [matters, { kinds }] = await Promise.all([activeMatters(caller, client, ports), relations.conversations(caller, [])]);
   return {
-    item_ids: [...matters.open].filter(id => !done.has(id) && !(matters.items.get(id)!.source && keptFromAi(matters.items.get(id)!.source!))),
+    item_ids: [...matters.open].filter(id => !(matters.items.get(id)!.source && keptFromAi(matters.items.get(id)!.source!))),
     async read(item_id) {
       caller.signal?.throwIfAborted();
+      const item = matters.items.get(item_id);
+      if (item?.source && keptFromAi(item.source)) return undefined;
       const names = namesFor(caller, client, matters);
       const title = await names.matter(item_id), things = await Promise.all((matters.things.get(item_id) ?? []).filter(subject => !keptFromAi(subject) && subject.kind !== WORK_ITEM_KIND && !kinds.has(subject.kind)).map(names.whole));
       // It is the person who is told: also of what is there and not given to a model.
       const unread = names.failed() || names.refused();
-      return title === undefined && !unread ? undefined : { item_id, ...(title === undefined ? {} : { title }), ...(project ? { project } : {}), unread, things: things.flatMap(thing => thing?.content.trim() ? [{ subject: thing.subject, title: thing.title, content: thing.content }] : []) };
+      return title === undefined && !unread ? undefined : { item_id, ...(title === undefined ? {} : { title }), ...(item?.source ? { source: item.source } : {}), ...(project ? { project } : {}), unread, things: things.flatMap(thing => thing?.content.trim() ? [{ subject: thing.subject, title: thing.title, content: thing.content }] : []) };
     },
   };
 }

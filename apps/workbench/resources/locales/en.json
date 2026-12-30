@@ -807,7 +807,7 @@
     "workbench.assistant.error.work-inaccessible": "The work is missing or you don’t have access to it.",
     "workbench.assistant.error.work-permissions-changed": "The work or its permissions changed while you waited. Check them again.",
     "workbench.assistant.error.work-state": "Can’t check the status of this work right now. Try again later.",
-    "workbench.assistant.scheduled.taken-back": "A permission it needed was taken back while it was writing, so nothing was kept.",
+    "workbench.assistant.scheduled.taken-back": "It was turned off, or a permission it needed was taken back, while it was writing, so nothing was kept.",
     "workbench.assistant.error.work-unavailable": "The original work is no longer available.",
     "workbench.action-gateway.error.disconnected": "Can’t reach the local service. Make sure the matching Workbench is running.",
     "workbench.action-gateway.error.replaced": "The service restarted and the original request wasn’t resent. Check the outcome first.",
@@ -5154,7 +5154,13 @@
     "workbench.checks.change": "Edit",
     "workbench.checks.see-script": "See script",
     "workbench.checks.hide-script": "Hide script",
-    "workbench.checks.script-omitted": {"plural_arg": "count", "forms": {"one": "{count} more character is not shown. Open the file to read all of it.", "other": "{count} more characters are not shown. Open the file to read all of it."}},
+    "workbench.checks.script-omitted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more character is not shown. Open the file to read all of it.",
+        "other": "{count} more characters are not shown. Open the file to read all of it."
+      }
+    },
     "workbench.checks.loose": "Could not lock {files}, so the AI can still make changes there",
     "workbench.checks.whole": "{files} is a linked folder: the AI can't change anything in it, or it could swap the script",
     "workbench.checks.detail.only": "{steps}, only {matcher}",
@@ -14997,6 +15003,8 @@
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-let.description": "Nobody is there when the task runs, so you decide in advance whether the Assistant may hand work to the chosen plugin.",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.title": "Check scheduled conversation status",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.description": "Check the status of tasks scheduled by this plugin and optionally read each reply. Later conversation messages are excluded.",
+    "workbench.capability-library.system-assistant-rules--assistant-scheduled-behind.title": "See who a schedule is for",
+    "workbench.capability-library.system-assistant-rules--assistant-scheduled-behind.description": "Names the other plugins behind this call. They get what is written, so that turn reads only what they may read too.",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.title": "Stop a scheduled conversation",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.description": "Stop the turn this plugin started on schedule, if it is still running. Anything you went on to say there is not affected.",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.title": "View related Assistant tasks",
@@ -16239,7 +16247,13 @@
     "workbench.sharing.reinstate-confirm": "{name} will regain lead access once they accept.",
     "workbench.sharing.reinstate-self": "You’ll regain project lead access.",
     "workbench.sharing.blank": "No plugins are preset. Start with a blank project and ask an administrator to configure plugins.",
-    "workbench.sharing.plugins": "The new project will use the team's {count} preset plugins.",
+    "workbench.sharing.plugins": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The new project will use the team's {count} preset plugin.",
+        "other": "The new project will use the team's {count} preset plugins."
+      }
+    },
     "workbench.sharing.private": "Private AI summary",
     "workbench.sharing.cost": "Selected material goes to the team model and uses team credits. Only you can see the answer.",
     "workbench.sharing.question": "For example, summarize decisions and next steps",
@@ -18118,6 +18132,15 @@
     "workbench.kit.no-assignments": "No roles or scenes use this skill yet.",
     "workbench.kit.discard-prompt": "Leaving will discard your changes to this prompt.",
     "workbench.kit.all": "All",
-    "workbench.settings-help.scenes.scope": "You can choose skills for this space or restore the global selection. Adding a skill grants no tool permissions."
+    "workbench.settings-help.scenes.scope": "You can choose skills for this space or restore the global selection. Adding a skill grants no tool permissions.",
+    "workbench.side-panel-files.page-unavailable": "This page is no longer available",
+    "workbench.memory-page.naming-empty": "No naming habits yet. You can just tell the Assistant, for example “Name conversations Topic | point from now on”.",
+    "workbench.memory-page.always-usage-notice": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} memory is set to “Use every time”. Sending all of them with every turn can increase model usage.",
+        "other": "{count} memories are set to “Use every time”. Sending all of them with every turn can increase model usage."
+      }
+    }
   }
 }

@@ -2,7 +2,7 @@
 
 [阶段一总表](report.md)　·　以下记录对应报告中的固定版本（原始离线包取回与校验见总表）。
 
-[回总表](report.md)　[全部证据](evidence.tsv)　下一检出行号（包内 `evidence-delta.tsv`）　[实施条件](pr-sequence.tsv)
+[回总表](report.md)　全部证据（`evidence.tsv`，原始明细表已移出工作树）　下一检出行号（包内 `evidence-delta.tsv`）　[实施条件](pr-sequence.tsv)
 
 Work 的代码定位以 V 为准，Prologue 为 P。首版行为对照实跑于 W 或 P，增量实跑范围详见总表。X07 仅保留复核轨迹，已退出实施顺序。K01 至 K03 是互补职责举证。
 

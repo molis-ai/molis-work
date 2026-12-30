@@ -20,17 +20,18 @@ export function projectAccessFor(home?: string) {
   const space = readStorageSpace(home);
   if (space?.kind !== "team") return undefined;
   return (request: PermissionCheckRequest) => {
-    const target = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
-    const ids = [target, request.assetPartition].filter((id): id is string => !!id && id !== PERSONAL_SPACE_PROJECT_ID);
-    if (!ids.length) return true;
     const binding = catalogAuthorities.get(home);
     try {
       binding?.assertCurrent();
       const status = binding?.currentStatus?.();
       if (!status || status.teamId !== space.teamId) return false;
+      if (request.effect !== "read" && status.readOnly) return false;
+      const target = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
+      const ids = [target, request.assetPartition].filter((id): id is string => !!id && id !== PERSONAL_SPACE_PROJECT_ID);
+      if (!ids.length) return true;
       return ids.every(id => {
         const project = status.projectAccess.find(p => p.projectId === id && !p.deleted);
-        return !!project && (request.effect === "read" || !status.readOnly && project.role !== "viewer");
+        return !!project && (request.effect === "read" || project.role !== "viewer");
       });
     } catch { return false; }
   };

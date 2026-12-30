@@ -15,7 +15,7 @@ import { assistantErrors, controlRefused, delegationError, reaskBusy } from "./a
 import { carriesPrivateSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence, type MethodHandoff } from "./assistant-external-sessions.js";
 import { asHanded, chosenAt } from "./assistant-hosted.js";
 import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAssistantInput, inputEvent, inputsOf, pageEventOf, relaysWords, type SendIntent } from "./assistant-inputs.js";
-import { assertSendCurrent, assertStoredCharacter, conversationOf, ownerOf, recoveryAction, roundGetsSidePanel, roundStartInput, RUNTIME, sessionRef, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
+import { assertSendCurrent, assertStoredCharacter, conversationOf, givenWith, ownerOf, recoveryAction, roundGetsSidePanel, roundStartInput, RUNTIME, sessionRef, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { threadReplyMaterials } from "./assistant-threads.js";
@@ -123,7 +123,7 @@ export async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const own_words = intent?.byHost && !resume && text.trim() ? text : undefined;
   const executor = await deps.executorOf(work, { pageInstruction: page?.prompt ?? (handed && PERSON_SAID), original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
-    pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for, answers_plugins: work.opened_by ? [work.opened_by] : undefined,
+    pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for, given: work.opened_by ? givenWith(work) : undefined,
     tells: tellsOf(!intent?.byHost),
     control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
       assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });

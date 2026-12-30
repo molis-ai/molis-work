@@ -1,6 +1,6 @@
 {
-  "revision": "c48325b8faf0644c68bd346a3d83ce55e86f3946",
-  "generatedAt": "2026-12-30T06:00:26Z",
+  "revision": "27cc34bfe9d24a0d7fd5e52881c0fc40bf05c2ab",
+  "generatedAt": "2026-12-30T06:26:23Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -7289,12 +7289,10 @@
         "4701",
         "4704"
       ],
-      "openPrs": [
-        "4704"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "①～⑦ 都已合入；⑦ 是 #4657「常一起打开」和本 PR「常一起修改」。真实模型、桌面版、触屏、读屏没走，整项验收归 122-4。；#4701 「检查事项关联」的结果和途中的读取不再留在工作记录里；其余复审修正在下一个 PR。 另有对应的开放 PR。",
+      "note": "①～⑦ 都已合入；⑦ 是 #4657「常一起打开」和本 PR「常一起修改」。真实模型、桌面版、触屏、读屏没走，整项验收归 122-4。；#4701 「检查事项关联」的结果和途中的读取不再留在工作记录里；其余复审修正在下一个 PR。；#4704 合入后复审查出的问题：一对事项一个先后、办完的不再问、撤销可重试、三语句子和触屏尺寸。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9105,7 +9103,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c48325b8faf0644c68bd346a3d83ce55e86f3946/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/27cc34bfe9d24a0d7fd5e52881c0fc40bf05c2ab/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10127,12 +10125,8 @@
       "title": "汇总本轮审查修复，在同一分支继续验证和交接"
     },
     {
-      "number": 4622,
-      "title": "逐包精简 15 · 共用权限范围、认证复查和输入校验"
-    },
-    {
-      "number": 4624,
-      "title": "逐包精简 16 · 共用审核刷新、模型偏好存取和会话失败词条"
+      "number": 4625,
+      "title": "逐包精简 17 · 复用 Coding 路由转换和 Goals 仓库读取"
     },
     {
       "number": 4629,
@@ -10157,10 +10151,6 @@
     {
       "number": 4650,
       "title": "117-2 审查整改：核对过才说「已办到」，排队的说清在等什么"
-    },
-    {
-      "number": 4662,
-      "title": "事项新建表单分别检查窄窗鼠标操作和 44px 触屏目标"
     },
     {
       "number": 4666,

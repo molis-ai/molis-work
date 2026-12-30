@@ -1,6 +1,6 @@
 {
-  "revision": "e5c4a68d336f6e5676faf06159764350777dacae",
-  "generatedAt": "2026-12-30T18:12:54Z",
+  "revision": "8b06f22e7506d22c5231a214e0ca5ce5dbcf6141",
+  "generatedAt": "2026-12-30T18:25:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -9091,7 +9091,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e5c4a68d336f6e5676faf06159764350777dacae/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8b06f22e7506d22c5231a214e0ca5ce5dbcf6141/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10182,10 +10182,6 @@
       "title": "测试：删掉只查样式文字的用例，两条真行为改在浏览器里按一遍"
     },
     {
-      "number": 4737,
-      "title": "补上执行链路的三处缺口：Coding 能调整步骤，插件的后台任务上任务板，等待后记住「不用技能」"
-    },
-    {
       "number": 4741,
       "title": "风险插件 · 统一列表、详情和复查布局，分开进展与变更记录"
     },
@@ -10196,6 +10192,10 @@
     {
       "number": 4744,
       "title": "外部会话：连不上时保留已显示的内容和正在写的交接说明"
+    },
+    {
+      "number": 4745,
+      "title": "清理无用测试、死代码、过期脚本与冗余依赖"
     }
   ]
 }

@@ -122,6 +122,8 @@ test("Coding's settings page has the platform's list above its own page, drawn o
   assert.match(section, /\sdata-slot="settings-section"/);
   assert.ok(section.includes(` data-prefix="/projects/${f.project}"`), "the section reads the current project's checks");
   assert.match(page.text, /检查与 Hooks/);
+  // Opened from a conversation, it begins with that conversation's folder.
+  assert.match((await f.page(`/settings/${CODING_PLUGIN_ID}?project=${f.project}&checks_folder=second%22%3E`)).text, /data-folder="second&quot;&gt;"/);
   assert.match((await f.page(`/settings/${CODING_PLUGIN_ID}?project=${f.project}`, { cookie: "molis_work_locale=en" })).text, /Checks and hooks/);
   assert.doesNotMatch((await f.request(f.project, "/settings/workspaces")).text, /<section[^>]*data-checks|写后检查器/, "the folders page no longer has them");
 });

@@ -1,5 +1,5 @@
 import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCheckRow, AgentHeldCheck } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CHECKS_STYLES, renderCatchingUp, renderHeldStep, renderRepositoryAsk } from "@molis-ai/molis-work-app-workbench/board-parts";
 
 /**
@@ -16,7 +16,7 @@ export function renderChecksCardSection(): string {
   const guard: AgentCheckRow = { check_id: "specimen-guard", display_name: uiText.text("workbench.checks-card-specimens.guard"), when: "before-step", steps: "edit", command: "bash .molis/hooks/guard.sh", origin: "repository", on: false, unseen: true,
     scripts: [{ path: ".molis/hooks/guard.sh", text: "case \"$file\" in\n  deploy/*) exit 2 ;;\nesac" }] };
   const changed: AgentCheckRow = { ...types, was: "pnpm lint", command: "pnpm lint --fix", display_name: uiText.text("workbench.checks.suggest.lint") };
-  const held: AgentCheckRow = { ...guard, on: true, last: { state: "not-run", reason: "program-missing", at: "2026-01-01T00:00:00.000Z", output: "guard.sh: line 2: jq: command not found", files: 1 } };
+  const held: AgentHeldCheck = { check_id: guard.check_id, display_name: guard.display_name, command: guard.command, reason: "program-missing", output: "guard.sh: line 2: jq: command not found" };
   const states: ReadonlyArray<readonly [name: string, caption: string, html: string]> = [
     ["new", uiText.text("workbench.checks-card-specimens.first-seen"), renderRepositoryAsk({ rows: [types, guard], busy: false })],
     ["scripts", uiText.text("workbench.checks-card-specimens.script-open"), renderRepositoryAsk({ rows: [guard], scripts: guard.check_id, busy: false })],

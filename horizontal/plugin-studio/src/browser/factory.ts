@@ -243,6 +243,7 @@ function studioPage(host: StudioHost): void {
       ...(one ? { stop: () => stop(one) } : {}),
       submit,
     });
+    if (one?.facts) composer?.setRunning(working(one.facts, one.following.live));
     const files = aside.get(id), box = composer;
     aside.delete(id);
     if (files) void box?.ready().then(() => { box.attach(files); }, () => { if (!aside.has(id)) aside.set(id, files); });

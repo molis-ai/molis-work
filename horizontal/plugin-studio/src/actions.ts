@@ -922,7 +922,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         if (same && gone.length) left_out.push({ sheet: named, reason: `The latest build has no ${gone.join(", ")}: put it in by itself with the actions the build has for it, or leave it out if the plugin is no longer to keep it` });
         return same && !gone.length ? [{ sheet: same, table: tableOf(same, { take, progress, remove }), place: undefined, stands: import_id === importIdOf(input.file, same, take) }] : [];
       });
-      for (const name of new Set(all.flatMap(one => one.past && one.heir === undefined && one.file === input.file && one.sheet !== sheet.name ? [one.sheet] : []))) {
+      for (const name of new Set(all.flatMap(one => one.past && one.heir === undefined && one.file === input.file && one.sheet !== sheet.name && one.sheet !== input.instead_of ? [one.sheet] : []))) {
         if (sheets!.some(one => one.name === name)) left_out.push({ sheet: name, reason: "It was gone from the file and is in it again, and is not put to use: put it in as well, or what it had in the plugin goes" });
       }
       const into = (where: SandboxDraftRef) => orThrow((capability_id, given) => sandbox().invoke(where, { capability_id, input: given }, caller.signal));

@@ -575,10 +575,12 @@ test("114-2 the person can stop the members while the assistant's own turn is ov
   await frame.waitFor("document.querySelectorAll('.as-drafts [data-act=open]').length === 1", WAIT_MS);
   await frame.click("[data-act=open]");
   const STOP = "[data-composer-stop]", SWAP = "[data-act=swap-tables]";
-  await frame.waitFor(`document.querySelector(${JSON.stringify(STOP)})?.checkVisibility()`, WAIT_MS);
+  // The box is the workbench's own bar, outside the page's frame.
+  await browser.waitFor(`document.querySelector(${JSON.stringify(STOP)})?.checkVisibility()`, WAIT_MS);
   assert.equal(await frame.evaluate(`!!document.querySelector(${JSON.stringify(SWAP)})`), false, "nothing is swapped under a team at work");
-  await frame.click(STOP);
-  await frame.waitFor(`!document.querySelector(${JSON.stringify(STOP)}) && document.querySelector(${JSON.stringify(SWAP)})?.checkVisibility()`, WAIT_MS);
+  await browser.click(STOP);
+  await browser.waitFor(`!document.querySelector(${JSON.stringify(STOP)})`, WAIT_MS);
+  await frame.waitFor(`document.querySelector(${JSON.stringify(SWAP)})?.checkVisibility()`, WAIT_MS);
   assert.deepEqual(of("plugin_builder.session.control"), [{ build_uuid: draft.build_uuid, run_id: "r", control: { kind: "stop-waiting" } }]);
   assert.match(String(await frame.evaluate(`document.querySelector(${JSON.stringify(SWAP)}).closest(".as-look").innerText`)), /november\.csv/u);
   assert.deepEqual(of("plugin_builder.tables.move"), []);

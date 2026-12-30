@@ -1,6 +1,6 @@
 {
-  "revision": "818402802245341401efda0464ceffd2fdc30bd9",
-  "generatedAt": "2026-12-30T13:24:49Z",
+  "revision": "544524a05c6cca98f2adb2ea1f5689cbaf05850f",
+  "generatedAt": "2026-12-30T13:30:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -9156,7 +9156,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/818402802245341401efda0464ceffd2fdc30bd9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/544524a05c6cca98f2adb2ea1f5689cbaf05850f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10142,16 +10142,8 @@
       "title": "预装插件打包时复用现有词条前缀压缩，回到资源预算内"
     },
     {
-      "number": 4694,
-      "title": "模型偏好测试区分未登录与已登录，核实本人保存的设置"
-    },
-    {
       "number": 4713,
       "title": "统一工作台与设置页布局，消除工作台及预装插件资源超额"
-    },
-    {
-      "number": 4715,
-      "title": "四个用例跟上目标页和「以前的对话」的已合改动，main 整轮测试回绿"
     },
     {
       "number": 4720,

@@ -135,21 +135,16 @@ export interface WebRequestContext {
   readonly agentReady: () => Promise<void>;
 }
 
-export function projectNavigation(project: MolisWorkProjectRecord): WebProjectNavigation {
+export function projectNavigation(project: MolisWorkProjectRecord) {
   return {
     project_id: project.project_id,
     display_name: isPersonalSpace(project) ? uiText.text("workbench.project-presentation.personal-space") : project.display_name,
     database_path: project.database_path,
-  };
+  } satisfies WebProjectNavigation;
 }
 
 export function settingsProject(project: MolisWorkProjectRecord): WebSettingsProject {
-  return {
-    project_id: project.project_id,
-    display_name: isPersonalSpace(project) ? uiText.text("workbench.project-presentation.personal-space") : project.display_name,
-    database_path: project.database_path,
-    created_at: project.created_at,
-  };
+  return { ...projectNavigation(project), created_at: project.created_at };
 }
 
 export function installationDiagnostics(homeDirectory: string | undefined, projectCount: number): WebInstallationDiagnostics {

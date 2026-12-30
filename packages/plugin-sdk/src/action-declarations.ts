@@ -1,14 +1,12 @@
-import { isWorkflowQueryRole, type ActionDelegationDeclaration, type ActionDelegationOperation, type ActionDelegationTarget, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, protocolSchemaFits, validActionExecutionPolicy, validActionResultView, type EffectClass, type WorkflowContentStation } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isRecord, canonicalJsonText } from "./json-value.js";
+import { isActionId as isId, isWorkflowQueryRole, type ActionDelegationDeclaration, type ActionDelegationOperation, type ActionDelegationTarget, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, protocolSchemaFits, validActionExecutionPolicy, validActionResultView, type EffectClass, type WorkflowContentStation } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isNonBlankText as isText, isRecord, canonicalJsonText } from "./json-value.js";
 import { textRefProblems } from "./ui/text-lookup.js";
 import { contextDeclarationProblems, composerSourceDeclarationProblems, directoryListDeclarationProblems, fileSourceDeclarationProblems, fragmentOfferDeclarationProblems, placementDeclarationProblems, placementRelationListProblems, placementRelationProblems, searchSourceDeclarationProblems } from "./source-declarations.js";
 import { workExecutorDeclarationProblems } from "./service-declarations.js";
 
-const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
-
 const canonical = (value: unknown): value is string => typeof value === "string" && value === value.trim();
 
-const uniqueStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(text) && new Set(value).size === value.length;
+const uniqueStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(isText) && new Set(value).size === value.length;
 
 const exactKeys = (value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean =>
   required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
@@ -18,7 +16,7 @@ const validWords = (value: Record<string, unknown>, keys: readonly string[]): bo
 
 function targetShape(value: unknown): value is ActionDelegationTarget {
   if (!isRecord(value) || !exactKeys(value, ["key", "title", "kind", "field"], ["default_value", "allowed_values", "title_text", "empty_title"])
-    || ![value.key, value.title, value.kind, value.field].every(text) || !validWords(value, ["title_text", "empty_title"])) return false;
+    || ![value.key, value.title, value.kind, value.field].every(isText) || !validWords(value, ["title_text", "empty_title"])) return false;
   if (Object.hasOwn(value, "default_value") && !canonical(value.default_value)) return false;
   if (Object.hasOwn(value, "allowed_values") && (!Array.isArray(value.allowed_values) || value.allowed_values.length === 0
     || !value.allowed_values.every(canonical) || new Set(value.allowed_values).size !== value.allowed_values.length)) return false;
@@ -27,7 +25,7 @@ function targetShape(value: unknown): value is ActionDelegationTarget {
 }
 
 function operationShape(value: unknown): value is ActionDelegationOperation {
-  if (!isRecord(value) || !exactKeys(value, ["key", "title", "fields", "targets", "when"], ["title_text"]) || !text(value.key) || !text(value.title) || !validWords(value, ["title_text"])
+  if (!isRecord(value) || !exactKeys(value, ["key", "title", "fields", "targets", "when"], ["title_text"]) || !isText(value.key) || !isText(value.title) || !validWords(value, ["title_text"])
     || !uniqueStrings(value.fields) || !uniqueStrings(value.targets) || !value.targets.length) return false;
   // Every effect field activates its operation; an omitted trigger must not hide a supplied effect field.
   return value.when === "always" || uniqueStrings(value.when) && value.when.length > 0
@@ -511,9 +509,5 @@ function defaultRuleProblems(u: Record<string, unknown>, optionKeys: ReadonlySet
 function canonicalSchema(value: unknown): string {
   return canonicalJsonText(value)!;
 }
-
-export function isText(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0; }
-
-export function isId(v: unknown): v is string { return isText(v) && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(v); }
 
 function isStrings(v: unknown): v is string[] { return Array.isArray(v) && v.every(isText); }

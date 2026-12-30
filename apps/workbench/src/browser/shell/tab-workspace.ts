@@ -43,9 +43,9 @@ export { placeLayoutMenu };
 
 export function sideOpeners(placeOf: Workspace["placeOf"], pane: () => Workspace["sidePane"]) {
   // A plugin whose only place is a side view (the directory's `side`) opens there: the right side is a pane of this workspace.
-  const openInSide = (plugin: string, item?: string, title?: string) => {
+  const openInSide = (plugin: string, item?: string, title?: string, page?: number) => {
     const key = placeOf(plugin)?.side;
-    if (key) pane()?.open(key, item ? { item, title } : null);
+    if (key) pane()?.open(key, item ? { item, title, ...(page && { page }) } : null);
     return Boolean(key);
   };
   // An open that names an item of a plugin with an item side view (`opens_items`) lands in that view first, unless it comes from

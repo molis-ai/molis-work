@@ -95,7 +95,7 @@ export interface PlacementHost {
   projectTitle: string;
   itemTabs?: string[];
   openItem: OpenItem;
-  openPluginRecord(plugin: string, id: string): void;
+  openPluginRecord(plugin: string, id: string, page?: number): void;
   openItemView?(plugin: string, view?: string): void;
   closeItem?(plugin: string, id: string): void;
   /** Publishing from the personal space, where this page is it. */
@@ -450,7 +450,7 @@ export interface Workspace {
   readonly shellCollapse: Set<string>;
   readonly collapsePluginStage: (plugin: string) => void;
   cancelRecordJump: (() => void) | null;
-  readonly openInSide: (plugin: string, item?: string, title?: string) => boolean;
+  readonly openInSide: (plugin: string, item?: string, title?: string, page?: number) => boolean;
   readonly setMobileView: TabHost["setMobileView"];
   readonly searchRowOf: (plugin: string) => string[] | null;
   readonly openItemInSide: (plugin: string, item: string, title?: string, origin?: string) => boolean;

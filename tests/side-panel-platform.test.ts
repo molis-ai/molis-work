@@ -32,7 +32,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pluginSideTab, renderSidePanel, renderSideTools } from "../apps/workbench/dist/side-panel.js";
-import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -1031,7 +1031,7 @@ test("M10: side browser problems store structured code/details without hardcoded
       molisWorkRequest: async () => ({ reviews: [] }),
     });
     vm.runInContext(pageTextScript(locale), ctx);
-    vm.runInContext(SIDE_BROWSER_SCRIPT, ctx);
+    vm.runInContext(SIDE_CONTROLS_SCRIPT, ctx);
     const ws = sockets[0]!;
     for (const fn of ws.listeners.message ?? []) fn({ data: JSON.stringify({ type: "state", state: statePayload }) });
     await new Promise(resolve => setImmediate(resolve));

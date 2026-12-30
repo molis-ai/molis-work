@@ -83,10 +83,10 @@ const BROWSER_BUNDLES = [
     ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/" + file + ".ts"], outfile: "dist-board/board-" + file + "-client.js",
   })),
   factory("board/browser/assistant-frame", "startBoard", "dist-board/board-assistant-frame.js"),
-  ...["browser/entry", "computer/entry", "help"].map((entry) => ({
+  ...["controls", "help"].map((entry) => ({
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/side-tools/" + entry + ".ts"],
-    outfile: "dist/side-" + entry.split("/")[0] + "-client.js",
+    outfile: "dist/side-" + entry + "-client.js",
   })),
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/onboarding/entry.ts"], outfile: "dist/context-onboarding-client.js" },
   ...["runtime", "plugins/frames"].map((entry) => ({

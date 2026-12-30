@@ -1,3 +1,4 @@
+import { createClientLoader } from "../client-loader.js";
 import type { SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { ContextApi, MadeOne } from "./api.js";
 
@@ -36,18 +37,5 @@ export interface MakeRequest {
 export interface MakeClient { open(request: MakeRequest): void }
 declare global { var molisWorkMake: MakeClient | undefined }
 
-let loading: Promise<MakeClient> | undefined;
 /** The panel is fetched the first time something is made from a page. */
-export function loadMake(): Promise<MakeClient> {
-  return loading ??= new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "/assets/molis-work-make.js";
-    script.onload = () => resolve(globalThis.molisWorkMake!);
-    script.onerror = () => {
-      script.remove();
-      loading = undefined;
-      reject(new Error("Creation panel did not load"));
-    };
-    document.head.append(script);
-  });
-}
+export const loadMake = createClientLoader<MakeClient>("/assets/molis-work-make.js", () => globalThis.molisWorkMake!, "Creation panel did not load");

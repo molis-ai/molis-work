@@ -24,12 +24,14 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   // Goes with its place: an answer drawn anew, or a conversation left, takes it along.
   const own = new AbortController(), signal = AbortSignal.any([within, own.signal]);
   const kept = skipsOf(session), busy = new Set<string>(), ids = () => place.dataset.memoryLooked!.split(" ");
-  let editing: { id: string; why?: string } | undefined;
+  const editing = new Map<string, { text: string; why?: string }>();
+  let skipFailed = false;
   const path = (what: "skipped" | "skip") => conversationPath(session, what);
   const failed = (error: unknown) => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); };
   const body = (row: MemoryBoardRow): string => {
     if (store.leaving(row.memory_id)) return `<div class="memory-noted"><span>${e(say("workbench.memory-page.forgotten"))}</span>${button(say("common.control.undo"), "back")}</div>`;
-    if (editing?.id === row.memory_id) return `<div class="memory-looked__edit"><textarea class="mw-input" rows="3" aria-label="${e(say("workbench.memory-page.words"))}">${e(row.text)}</textarea>${editing.why ? `<p class="memory-hint" role="alert">${e(editing.why)}</p>` : ""}
+    const draft = editing.get(row.memory_id);
+    if (draft) return `<div class="memory-looked__edit"><textarea class="mw-input" rows="3" aria-label="${e(say("workbench.memory-page.words"))}">${e(draft.text)}</textarea>${draft.why ? `<p class="memory-hint" role="alert">${e(draft.why)}</p>` : ""}
       <div class="memory-noted">${button(say("common.control.save"), "save")}${button(say("common.control.cancel"), "cancel", undefined, true)}</div></div>`;
     const out = !!kept.out?.has(row.memory_id), off = row.state !== "active" || isOver(row);
     const since = place.dataset.memoryChanged?.split(" ").includes(row.memory_id);
@@ -45,7 +47,10 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   const draw = () => {
     if (signal.aborted) return;
     if (!place.isConnected) { own.abort(); return; }
-    paintReading(place, store.board ? ids().map(line).join("") : `<p class="memory-hint" role="${store.failure ? "alert" : "status"}">${e(say(store.failure ? "workbench.memory-page.unread" : "workbench.memory-page.reading"))}</p>`);
+    const retry = store.failure && !store.reading || skipFailed && !kept.out;
+    const status = retry ? `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.unread"))} ${button(say("workbench.memory-page.read-again"), "retry")}</p>`
+      : store.board ? "" : `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>`;
+    paintReading(place, status + (store.board ? ids().map(line).join("") : ""));
   };
   const settle = ({ skipped }: { skipped: string[] }) => { kept.out = new Set(skipped); for (const shown of [...kept.shown]) shown(); };
   /** Of several presses the latest one answered says what is so in the end. */
@@ -54,24 +59,44 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
     try { const answer = await molisWorkRequest<{ skipped: string[] }>(path("skip"), { body: { memory_id: id, skip, operation_id: crypto.randomUUID() } }); if (mine > kept.latest) { kept.latest = mine; settle(answer); } } finally { kept.under--; }
   };
   /** What was read beside a press may be from before it: then the press's own answer stands. */
-  const readSkips = async () => { const { presses, under } = kept, answer = await molisWorkRequest<{ skipped: string[] }>(path("skipped"), { signal }); if (!under && presses === kept.presses) settle(answer); };
+  const readSkips = async () => {
+    const { presses, under } = kept;
+    skipFailed = false;
+    try {
+      const answer = await molisWorkRequest<{ skipped: string[] }>(path("skipped"), { signal });
+      if (!signal.aborted && !under && presses === kept.presses) settle(answer);
+    } catch { skipFailed = true; draw(); }
+  };
   /** One noted since the memories were last read is not on that reading yet. */
   const readMissing = () => { if (!store.reading && (!store.board || ids().some(id => !store.row(id)))) void store.load(); };
   const save = async (id: string, row: HTMLElement) => {
-    const text = row.querySelector("textarea")!.value.trim();
-    if (!text || text === store.row(id)?.text) { editing = undefined; draw(); return; }
-    // Refused, the words stay where the person wrote them, with why.
-    try { await applyChange({ memory_id: id, action: "update", text }); editing = undefined; store.patch(id, { text }); }
-    catch (error) { editing = { id, why: molisWorkRequest.text(error) }; }
+    const field = row.querySelector("textarea")!, draft = editing.get(id)!, sent = field.value, text = sent.trim();
+    if (!text || text === store.row(id)?.text) { editing.delete(id); draw(); return; }
+    draft.text = sent;
+    try {
+      await applyChange({ memory_id: id, action: "update", text });
+      if (field.value === sent && draft.text === sent) editing.delete(id);
+    } catch (error) { draft.why = molisWorkRequest.text(error); }
     draw();
   };
   const ACTS: Record<string, (id: string, row: HTMLElement) => unknown> = {
-    always: id => change({ memory_id: id, action: "always", always: !store.row(id)?.always }).then(done => { if (done) store.patch(id, { always: done.memory?.always }); }),
+    always: id => change({ memory_id: id, action: "always", always: !store.row(id)?.always }),
     skip: id => setSkip(id, !kept.out?.has(id)), forget: id => forget([id]), back: id => takeBack(id), save, more: id => { openSide({ view: "one", id }); },
-    edit: (id, row) => { editing = { id }; draw(); row.querySelector("textarea")?.focus(); }, cancel: () => { editing = undefined; draw(); },
+    edit: (id, row) => { editing.set(id, { text: store.row(id)!.text }); draw(); row.querySelector("textarea")?.focus(); }, cancel: id => { editing.delete(id); draw(); },
   };
+  place.addEventListener("input", event => {
+    const field = event.target as HTMLTextAreaElement, id = field.closest<HTMLElement>("[data-memory-looked-row]")?.dataset.memoryLookedRow;
+    const draft = id && editing.get(id);
+    if (draft) draft.text = field.value;
+  }, { signal });
   place.addEventListener("click", event => {
     const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-looked-act]"), row = pressed?.closest<HTMLElement>("[data-memory-looked-row]"), id = row?.dataset.memoryLookedRow;
+    if (pressed?.dataset.memoryLookedAct === "retry") {
+      if (skipFailed) void readSkips();
+      if (store.failure && !store.reading) void store.load();
+      draw();
+      return;
+    }
     if (!pressed || !row || !id || busy.has(id)) return;
     busy.add(id);
     void Promise.resolve(ACTS[pressed.dataset.memoryLookedAct!]?.(id, row)).catch(failed).finally(() => busy.delete(id));
@@ -83,5 +108,5 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   signal.addEventListener("abort", () => { named.disconnect(); kept.shown.delete(draw); }, { once: true });
   readMissing(); draw();
   // Not known just now, whether one is kept out is not offered: a press must not say the opposite of what is so.
-  void readSkips().catch(() => undefined);
+  void readSkips();
 };

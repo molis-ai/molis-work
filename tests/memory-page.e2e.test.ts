@@ -628,6 +628,11 @@ test("what an AI noted and nobody looked at for two weeks folds into one line, n
   await f.page.click(fold); await f.until(`${f.at(f.row(idle.memory_id))}?.checkVisibility()`);
   assert.equal(await f.page.evaluate(`${f.at(card)}.textContent.includes(${JSON.stringify(say("idle-hint"))})`), true);
   await take("memory-idle-open");
+  const check = f.row(idle.memory_id) + ' [data-memory-act="select"]';
+  for (const on of [true, false]) {
+    await f.page.click(check);
+    await f.until(`${f.at(check)}?.getAttribute("aria-checked") === "${on}" && ${f.at(f.row(idle.memory_id))}?.hasAttribute("data-selected") === ${on}`);
+  }
   const before = (await f.stored()).find(one => one.memory_id === idle.memory_id)!.looked_at!;
   await f.page.click(f.row(idle.memory_id) + ' [data-memory-act="move-back"]');
   await f.until(`!${f.at(card + ' [data-memory-act="move-back"]')} && ${f.at(f.row(idle.memory_id))}?.checkVisibility()`);

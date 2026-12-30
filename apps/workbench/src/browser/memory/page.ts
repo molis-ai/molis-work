@@ -20,13 +20,13 @@ interface PageState {
   choosing: "cards" | "places" | undefined;
 }
 
-function rowHtml(row: MemoryBoardRow, state: PageState, front: string | undefined, more = ""): string {
+function rowHtml(row: MemoryBoardRow, state: PageState, front: string | undefined, more = "", after = ""): string {
   const id = e(row.memory_id);
   if (store.leaving(row.memory_id)) return `<li class="memory-row is-leaving" data-memory-row="${id}"><span class="memory-row__words">${e(row.text)}</span><span class="memory-row__tag">${e(say("workbench.memory-page.undo-window"))}</span>${act(say("common.control.undo"), "take-back", row.memory_id, { variant: "ghost" })}</li>`;
   const on = state.selected.has(row.memory_id), tag = more || tagOf(row);
   return `<li class="memory-row${front === row.memory_id ? " is-front" : ""}" data-memory-row="${id}"${on ? ' data-selected=""' : ""}>
     <button type="button" class="memory-row__check" role="checkbox" aria-checked="${on}" aria-label="${e(say("workbench.memory-page.select", { text: row.text }))}" tabindex="-1" data-memory-act="select" data-memory-arg="${id}">${icon("check")}</button>
-    <button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${id}"${front === row.memory_id ? ' aria-current="true"' : ""}><span class="memory-row__words">${e(row.text)}</span>${tag ? `<span class="memory-row__tag">${e(tag)}</span>` : ""}</button></li>`;
+    <button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${id}"${front === row.memory_id ? ' aria-current="true"' : ""}><span class="memory-row__words">${e(row.text)}</span>${tag ? `<span class="memory-row__tag">${e(tag)}</span>` : ""}</button>${after}</li>`;
 }
 
 /** What is open of a card: what was put away by its id, what nobody looked at lately with this before it. */
@@ -45,9 +45,11 @@ function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], sta
   const { live, idle } = lately(rows.filter(row => row.state === "active" && !row.expires_at)), passing = rows.filter(row => row.state === "active" && row.expires_at), away = rows.filter(row => row.state === "disabled");
   const draw = (row: MemoryBoardRow) => rowHtml(row, state, front), open = state.opened.has(id), idleOpen = state.opened.has(IDLE + id);
   return `<section class="memory-card" data-memory-card="${e(id)}"><header><h2>${e(name)}</h2>${settings ? glyphAct(say("workbench.memory-page.card-settings", { card: name }), "settings", "card-settings", id, { className: "memory-quiet" }) : ""}</header>
-    ${live.length || !passing.length && away.length ? "" : passing.length ? "" : `<p class="memory-none">${e(say("workbench.memory-page.card-empty"))}</p>`}${live.length ? list(live.map(draw)) : ""}
+    ${live.length || passing.length || away.length ? "" : `<p class="memory-none">${e(say("workbench.memory-page.card-empty"))}</p>`}${live.length ? list(live.map(draw)) : ""}
     ${passing.length ? heading(say("workbench.memory-page.exceptions")) + list(passing.map(draw)) : ""}
-    ${idle.length ? idleOpen ? `${heading(say("workbench.memory-page.idle-n", { count: idle.length }))}<p class="memory-hint">${e(say("workbench.memory-page.idle-hint"))}</p>${list(idle.map(row => `<li class="memory-row" data-memory-row="${e(row.memory_id)}"><button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${e(row.memory_id)}"><span class="memory-row__words">${e(row.text)}</span><span class="memory-row__tag">${e(say("workbench.memory-page.last-looked", { date: shortDay(row.looked_at!) }))}</span></button>${act(say("workbench.memory-page.move-back"), "move-back", row.memory_id, { variant: "ghost" })}</li>`))}`
+    ${idle.length ? idleOpen ? `${heading(say("workbench.memory-page.idle-n", { count: idle.length }))}<p class="memory-hint">${e(say("workbench.memory-page.idle-hint"))}</p>${list(idle.map(row =>
+      rowHtml(row, state, front, say("workbench.memory-page.last-looked", { date: shortDay(row.looked_at!) }),
+        act(say("workbench.memory-page.move-back"), "move-back", row.memory_id, { variant: "ghost" }))))}`
       : act(say("workbench.memory-page.idle-n", { count: idle.length }), "open-away", IDLE + id, { variant: "ghost", className: "memory-fold" }) : ""}
     ${away.length ? open ? heading(say("workbench.memory-page.away")) + list(away.map(row => `<li class="memory-row is-away" data-memory-row="${e(row.memory_id)}"><button type="button" class="memory-row__open" data-memory-act="open" data-memory-arg="${e(row.memory_id)}"><span class="memory-row__words">${e(row.text)}</span><span class="memory-row__tag">${e(awayWords(row))}</span></button>${isOver(row) ? "" : act(say("workbench.memory-page.put-back"), "put-back", row.memory_id, { variant: "ghost" })}</li>`))
       : act(say("workbench.memory-page.away-n", { count: away.length }), "open-away", id, { variant: "ghost", className: "memory-fold" }) : ""}</section>`;

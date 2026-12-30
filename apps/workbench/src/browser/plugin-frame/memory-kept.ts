@@ -59,7 +59,7 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
   type Slot = { readonly holder: HTMLDivElement; readonly content: HTMLDivElement; readonly lifetime: FrameScope; readonly show: (about: UiKeptMemoryAbout | UiLookedMemoryAbout) => Promise<void> };
   type Box = Extract<MemoryKeptUp, { type: "memory-kept-layout" }>["box"];
   /** `asked`: the places the page has open, also while one is still being looked into. */
-  const slots = new Map<number, Slot>(), boxes = new Map<number, Box>(), asked = new Map<number, boolean>();
+  const slots = new Map<number, Slot>(), boxes = new Map<number, Box>(), asked = new Map<number, UiKeptMemoryAbout | UiLookedMemoryAbout>();
   const layout = frameLayout(scope, slots, { anchors: () => [frame], measure() {
     const owner = frame.getBoundingClientRect();
     for (const [id, slot] of slots) {
@@ -125,12 +125,12 @@ export function pageMemory(port: MessagePort, scope: FrameScope, root: HTMLEleme
     if (message.type === "memory-kept-layout") { boxes.set(id, message.box); layout(); return; }
     if (!validAbout(message.about)) return;
     // What a place is for stays as it was first asked: a page has one on what was kept, and a few on what its answers were given.
-    const { about } = message, on = looked(about);
-    if (asked.has(id) ? asked.get(id) !== on : [...asked.values()].filter(one => one === on).length >= (on ? MOST_LOOKED : 1)) return;
-    asked.set(id, on);
-    try { await checkPageGrant(route, pageId, scope); scope.assertCurrent(); } catch { if (!slots.has(id)) asked.delete(id); return; }
-    // Given back meanwhile: nothing is left to stand on.
-    if (!asked.has(id)) return;
+    const { about } = message, on = looked(about), previous = asked.get(id);
+    if (previous ? looked(previous) !== on : [...asked.values()].filter(one => looked(one) === on).length >= (on ? MOST_LOOKED : 1)) return;
+    asked.set(id, about);
+    try { await checkPageGrant(route, pageId, scope); scope.assertCurrent(); } catch { if (asked.get(id) === about && !slots.has(id)) asked.delete(id); return; }
+    // A later update can already be showing more memories in the same place.
+    if (asked.get(id) !== about) return;
     let slot = slots.get(id);
     if (!slot) { slot = mount(id); if (!slot) { asked.delete(id); return; } slots.set(id, slot); }
     void slot.show(about).then(layout, layout);

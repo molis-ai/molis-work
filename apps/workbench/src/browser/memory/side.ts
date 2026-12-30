@@ -276,7 +276,7 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
       document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: id } }));
     },
     who: id => { const one = target(), row = one?.view === "one" ? store.row(one.id) : undefined, character = id ? store.board?.characters?.find(item => item.id === id) ?? row?.character ?? null : null;
-      if (!row || (row.character?.id ?? "") === id) return; store.patch(row.memory_id, { character }); void change({ memory_id: row.memory_id, action: "spaces", spaces: row.spaces, character }); },
+      if (!row || (row.character?.id ?? "") === id) return; void change({ memory_id: row.memory_id, action: "spaces", spaces: row.spaces, character }); },
     place: () => { const shown = getShown(); if (shown) { shown.placing = !shown.placing; paint(); } },
     "put-on": card => { const one = target(); if (one?.view !== "one") return; getShown()!.placing = false; void changeCards({ action: "file", id: card, memory_ids: [one.id] }); },
     "take-off": card => { const one = target(); if (one?.view === "one") void changeCards({ action: "unfile", id: card, memory_ids: [one.id] }, say("workbench.memory-page.took-off"), { action: "file", id: card, memory_ids: [one.id] }); },
@@ -342,7 +342,7 @@ function bindMemorySideEvents(ctx: SideContext): void {
       const { round, session } = shown ?? {};
       if (session) void after(molisWorkRequest(conversationPath(session, "conversation"), { body: { ...round?.conversation, [memorySwitch]: field.checked } }));
     }
-    if (memorySwitch === "always") { store.patch(memoryArg!, { always: field.checked || undefined }); void change({ memory_id: memoryArg!, action: "always", always: field.checked }); }
+    if (memorySwitch === "always") void change({ memory_id: memoryArg!, action: "always", always: field.checked });
     if (memorySwitch === "ai_adds") editCard({ ai_adds: field.checked }, { ai_adds: !field.checked });
     if (memorySwitch === "reader" && one?.view === "card") void send<{ readers: MemoryCardReader[] }>("/card-readers", { card_id: one.id, reader: memoryArg, opens: field.checked })
       .then(({ readers }) => { if (getShown()?.target === one) { getShown()!.readers = readers; paint(); } }, error => { field.checked = !field.checked; window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
@@ -427,7 +427,6 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     root.innerHTML = `<div class="memory-side__body">${refreshNotice()}${renderSideBody(shown, kept)}<div class="memory-actions memory-all">${act(say("workbench.memory-page.all"), "all", "", { variant: "ghost", icon: "note", attrs: { "data-work-surface-open": "memory" } })}${guide}</div></div>`;
     const places = root.querySelector<HTMLElement>("[data-memory-places]");
     if (places && row) places.replaceWith(spacesPicker({ value: row.spaces, projects: store.board!.projects, choose: spaces => {
-      store.patch(row.memory_id, { spaces });
       void change({ memory_id: row.memory_id, action: "spaces", spaces });
     } }));
     if (opened && same) {

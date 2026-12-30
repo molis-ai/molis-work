@@ -12,10 +12,23 @@ const load = () => loading ??= globalThis.molisMemorySide ? Promise.resolve() : 
   script.onerror = () => { loading = undefined; script.remove(); reject(new Error(globalThis.t.text("common.child.view-code-not-fetched"))); };
   document.head.append(script);
 });
+function retryLoad(place: HTMLElement, error: unknown, retry: () => void) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "mw-btn mw-btn--secondary mw-btn--sm";
+  button.textContent = globalThis.t.text("workbench.memory-page.read-again");
+  button.onclick = retry;
+  const message = document.createElement("span");
+  message.setAttribute("role", "alert");
+  message.textContent = molisWorkRequest.text(error);
+  place.replaceChildren(message, " ", button);
+}
 /** Opened in a conversation, the memories an answer was given are drawn where its line stands (`looked.ts`). */
 globalThis.molisLookedMemories = (place, about, signal, opened) => {
   place.textContent = globalThis.t.text("workbench.memory-page.reading");
-  void load().then(() => { if (!signal.aborted) globalThis.molisMemoryLooked!(place, about, signal, opened); }, error => { place.textContent = molisWorkRequest.text(error); });
+  void load().then(() => { if (!signal.aborted) globalThis.molisMemoryLooked!(place, about, signal, opened); }, error => {
+    if (!signal.aborted) retryLoad(place, error, () => globalThis.molisLookedMemories!(place, about, signal, opened));
+  });
 };
 // A memory named in a conversation opens in the block beside it.
 document.addEventListener("click", event => { const named = (event.target as Element | null)?.closest?.<HTMLElement>("[data-memory-open]"); if (named) openSide({ view: "one", id: named.dataset.memoryOpen! }); });
@@ -30,10 +43,8 @@ const shown = (root: HTMLElement, target?: SideTarget | null, along = false) => 
   last = target ?? last ?? remembered();
   try { sessionStorage.setItem(KEPT, JSON.stringify(last)); } catch { /* A full or closed store: the next reload starts from what was tidied. */ }
   const wanted = last;
-  const tell = (words: string, role: "status" | "alert") => { const line = document.createElement("p"); line.className = "memory-hint"; line.setAttribute("role", role); line.textContent = words;
-    const body = document.createElement("div"); body.className = "memory-side__body"; body.append(line); root.replaceChildren(body); };
-  if (!globalThis.molisMemorySide) tell(globalThis.t.text("workbench.memory-page.reading"), "status");
-  void load().then(() => { if (last === wanted) (show ??= globalThis.molisMemorySide!(root))(wanted, along); }, error => { if (last === wanted) tell(molisWorkRequest.text(error), "alert"); });
+  if (!globalThis.molisMemorySide) root.textContent = globalThis.t.text("workbench.memory-page.reading");
+  void load().then(() => { if (last === wanted) (show ??= globalThis.molisMemorySide!(root))(wanted, along); }, error => { if (last === wanted) retryLoad(root, error, () => shown(root, wanted, along)); });
 };
 /** What a conversation did with memories goes along with the conversation in front; anything else shown here is not about one. */
 const follow = (root: HTMLElement, next: RoundTarget) => { if (last?.view === "round" && carrierOf(last) === carrierOf(next)) shown(root, next, true); };

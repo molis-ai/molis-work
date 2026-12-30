@@ -168,10 +168,9 @@ export async function moveBack(id: string): Promise<void> {
 interface Change { memory_id: string; action: string; [field: string]: unknown }
 /** One change of one memory; everything is read again behind it. Refused, it throws, for whoever still holds the person's words. */
 export async function applyChange(body: Change, done?: string): Promise<MemoryChangeResult> {
-  const before = ["update", "restore", "renew", "enable"].includes(body.action) && store.row(body.memory_id);
   const result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined;
   const saved = result.memory;
-  if (before && saved?.memory_id === body.memory_id) store.receive(saved);
+  if (saved?.memory_id === body.memory_id) store.receive(saved);
   void store.load();
   tellElsewhere();
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});

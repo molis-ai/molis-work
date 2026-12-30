@@ -43,7 +43,8 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-row__open:focus-visible,.memory-row__check:focus-visible{outline:2px solid var(--focus-stroke);outline-offset:-2px}
 .memory-row__words{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .memory-row__tag{flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
-.memory-row__check+.memory-row__open{padding-inline-end:36px}
+.memory-row__check+.memory-row__open:last-child{padding-inline-end:36px}
+.memory-row__open+[data-memory-act="move-back"]{margin-inline-end:36px}
 .memory-row__check{position:absolute;inset-inline-end:8px;top:11px;display:grid;place-items:center;width:18px;height:18px;padding:0;border:1px solid var(--line-strong,var(--line));border-radius:5px;background:var(--paper);color:var(--paper);opacity:0;cursor:pointer;transition:opacity var(--dur-hover) var(--ease-quint)}
 .memory-row__check svg{width:12px;height:12px}
 .memory-row:is(:hover,:focus-within,[data-selected]) .memory-row__check{opacity:1}

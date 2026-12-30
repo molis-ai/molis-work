@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 const t = { text: pageText("zh") };
-const globals = () => ({ t, crypto, document: new EventTarget(), CustomEvent, Intl, URL });
+const globals = () => ({ t, crypto, document: new EventTarget(), CustomEvent, Intl, URL, URLSearchParams });
 
 for (const undo of [false, true]) test(`a late read cannot restore a forgotten memory ${undo ? "twice on undo" : "after expiry"}`, async () => {
   let late = Promise.withResolvers<void>();
@@ -242,6 +242,31 @@ async function memoryViews(request: (path: string, init?: { body: { text: string
 
 const memoryRow = (text: string) => ({ memory_id: "m", version: 1, spaces: ["*"], state: "active", text, cards: [], character: null });
 const boardOf = (text: string) => ({ rows: [memoryRow(text)], projects: [], characters: [], categories: [], waiting: [] });
+
+test("memory preferences keep the returned version through a failed refresh and a late older receipt", async () => {
+  const pending = Promise.withResolvers<void>();
+  let reads = 0;
+  const { store, applyChange } = browserModule("memory/store", {
+    ...globals(), window: {}, molisWorkRequest: async (path: string, init?: { body: { action: string } }) => {
+      if (path.endsWith("/board")) {
+        if (reads++) throw new Error("offline");
+        return boardOf("Notice");
+      }
+      const late = init!.body.action === "always";
+      if (late) await pending.promise;
+      return { change: { undoable: false }, memory: { ...memoryRow("Notice"), version: late ? 2 : 3, evidence: [], always: true, spaces: late ? ["*"] : ["p"] } };
+    },
+  }) as typeof import("../apps/workbench/src/browser/memory/store.js");
+  await store.load();
+  const earlier = applyChange({ memory_id: "m", action: "always", always: true });
+  await applyChange({ memory_id: "m", action: "spaces", spaces: ["p"] });
+  pending.resolve();
+  await earlier;
+  await setImmediate();
+  const row = store.row("m")!;
+  assert.deepEqual([row.version, row.always, ...row.spaces], [3, true, "p"]);
+  assert.ok(store.failure);
+});
 
 for (const first of [true, false]) test(`a late ${first ? "initial" : "refreshed"} list cannot move a newer detail back to the previous project when choosing a role`, async () => {
   const waitAt = first ? 1 : 2, text = first ? "old" : "moved";

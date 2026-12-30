@@ -27,11 +27,11 @@ export function notedUnder(rounds: readonly NotedRound[]): { id: string; since: 
   return latest?.over && spoken ? { id: latest.id, since: spoken.started_at } : undefined;
 }
 
-/** What was kept from `since` on, one for each memory, in the order it was. One gone by other ways than this line (forgotten elsewhere, taken in by another) has nothing left to say. */
+/** What was kept from `since` on, one for each memory, in the order it was. One gone by other ways than this line (forgotten elsewhere, taken in by another) has nothing left to say, and what came of the night is no answer's. */
 export function keptSince(kept: readonly MemoryKept[], since: string): MemoryKept[] {
   const last = new Map<string, MemoryKept>();
   for (const one of kept) {
-    if (!one.memory_id || !SAID.has(one.kind) || one.at < since || one.now === null && !takenBack(one)) continue;
+    if (!one.memory_id || one.account || !SAID.has(one.kind) || one.at < since || one.now === null && !takenBack(one)) continue;
     // Changed again after it was kept and only that taken back: what it said before is what is kept.
     const later = last.get(one.memory_id);
     if (!later || takenBack(later) && !takenBack(one)) last.set(one.memory_id, one);

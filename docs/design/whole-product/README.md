@@ -947,7 +947,7 @@ AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。�
 
 ## 115-5 怎么做（待确认）
 
-范围见[决定 146](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-146)：这次不做命令行，只做分叉、旁问和导出。底层做法见[方案文档](https://claude.ai/artifact/AkiFkhHUQ9d2NpounRxdaN)。
+范围见[决定 148](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-148)：这次不做命令行，只做分叉、旁问和导出。底层做法见[方案文档](https://claude.ai/artifact/AkiFkhHUQ9d2NpounRxdaN)。
 
 | 定样要点 | 怎么做 |
 | --- | --- |

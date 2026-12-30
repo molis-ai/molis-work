@@ -192,13 +192,6 @@ export class KnowledgeService {
     return { status: found.status, cards: await this.activeResults(access, cards, views) };
   }
 
-  /** Brings this project's sources in the search index current before listing cards. */
-  async catchUp(access: KnowledgeAccess): Promise<{ listing: boolean }> {
-    projectOf(access);
-    const found = await this.options.search(access, { query: "_", scope: "project", limit: 1 });
-    return { listing: found.sources.some(source => source.state === "indexing") };
-  }
-
   /** What the project holds, newest first, as cards the caller may see; pieces kept from agents are not listed. */
   async list(access: KnowledgeAccess, input: KnowledgeListRequest, listing = false): Promise<KnowledgeListResponse> {
     const project = projectOf(access), views = await discoverViewsFor(this.options, access);

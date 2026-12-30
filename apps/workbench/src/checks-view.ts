@@ -1,5 +1,5 @@
 import type { AgentCheckInput, AgentCheckLast, AgentCheckMoment, AgentCheckProblemCode, AgentCheckRow, AgentChecksView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { checkReasonText, escapeHtml, format, icon, renderButton, renderCheckbox, renderChoice, renderEmpty, renderInput, renderNote, renderObjectRow, renderSelect, renderSettingRow, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { checkReasonText, escapeHtml, format, icon, renderButton, renderCheckbox, renderChoice, renderEmpty, renderInput, renderNote, renderObjectRow, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The person's checks and hooks as they read them (115-3): the list in a plugin's settings, and the same card asking about a repository's checks
@@ -185,6 +185,11 @@ export const checksAddButton = (hidden: boolean) => hidden ? "" : `<button type=
 
 /** What the settings page holds until the list is read; the program fills it. */
 export function renderChecksSection(projectPrefix: string): string {
-  return `<section class="mw-settings-section checks" data-checks data-prefix="${escapeHtml(projectPrefix)}" aria-labelledby="checks-title"><header class="mw-settings-section__head"><h2 id="checks-title">${text("workbench.checks.title")}</h2><span data-checks-new></span></header>
-    <p class="mw-settings-section__note">${text("workbench.checks.note")}</p><div class="mw-settings-section__rows" data-checks-list><p role="status">${text("workbench.checks.loading")}</p></div></section>`;
+  return renderSettingsSection({
+    title: word("workbench.checks.title"), id: "checks-title", className: "checks",
+    attrs: { "data-checks": true, "data-prefix": projectPrefix },
+    action: `<span data-checks-new></span>`,
+    lead: `<p class="mw-settings-section__note">${text("workbench.checks.note")}</p>`,
+    body: `<div data-checks-list><p role="status">${text("workbench.checks.loading")}</p></div>`,
+  });
 }

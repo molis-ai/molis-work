@@ -1,6 +1,6 @@
 {
-  "revision": "775df6643f3325b7cd59b908d7ea4e4389905210",
-  "generatedAt": "2026-12-30T21:45:14Z",
+  "revision": "285773f64bf14f3f2caad29d989466663a361437",
+  "generatedAt": "2026-12-30T21:49:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -9096,7 +9096,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/775df6643f3325b7cd59b908d7ea4e4389905210/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/285773f64bf14f3f2caad29d989466663a361437/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10173,10 +10173,6 @@
     {
       "number": 4752,
       "title": "「进行中」圆环样子不变，页面不再每帧重排"
-    },
-    {
-      "number": 4753,
-      "title": "修好 main 上必红的 K-1：测试登记处带上平台自己的说明"
     },
     {
       "number": 4755,

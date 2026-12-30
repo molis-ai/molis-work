@@ -420,9 +420,34 @@ export async function matchRuleGrant(permissions: UnifiedPermissionService, perm
   if (permission.effect === "exec" && !sandboxed) return undefined;
   if (permission.byFolder && scope.kind === "partition") return matchFolderGrant(permissions, scope.partitionId, permission, now);
   if (!permission.lasting && !permission.download && !permission.mcp?.trust) return undefined;
+  const files = fileRulePermissions(permission);
+  if (files.length) {
+    // Of what the person said of this command and of it with another file, the narrowest counts; only where they said nothing does the workspace answer.
+    const said = (await permissions.listGrants(personListCaller(partitionIdOf(scope)), { scopeKey: permissionScopeKey(scope), subjectKey: subjectKeyOf(subject) })).items;
+    for (const rule of [permission, ...files]) {
+      const kept = said.find(row => row.capability === rule.capability);
+      if (kept) return kept.effect === "allow" ? matchOneRule(permissions, rule, sandboxed, now) : undefined;
+    }
+  }
+  return matchOneRule(permissions, permission, sandboxed, now);
+}
+
+const partitionIdOf = (scope: PermissionScope): string | null => scope.kind === "partition" ? scope.partitionId : null;
+
+const callerOf = ({ subject, scope, mcp }: ReviewPermission): PermissionCaller => ({ project_id: partitionIdOf(scope) ?? mcp?.project ?? null,
+  principal: subject.kind === "assistant" ? { kind: "assistant" } : subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: subject.pluginUuid } : { kind: "system" } });
+
+/**
+ * The person's own "don't allow" of what this asks for: of the very thing, of the command with any file, or of every act of its kind by an AI. It is
+ * answered no in their name, and they are not asked again.
+ */
+export function refusedByRule(permissions: UnifiedPermissionService, permission: ReviewPermission, now: () => Date): PolicySource | undefined {
+  const { action, mcp } = permission;
+  if (permission.byFolder || mcp?.trust || !action && !mcp && permission.effect !== "exec") return undefined;
   for (const rule of [permission, ...fileRulePermissions(permission)]) {
-    const matched = await matchOneRule(permissions, rule, sandboxed, now);
-    if (matched) return matched;
+    const decision = permissions.check({ ...policyCheckFor(rule, callerOf(permission)), ...(action || mcp ? { by_agent: { undoable: false } } : {}) });
+    if (decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") return { kind: "policy", owner: action ? "agent.action-rule" : mcp ? "agent.mcp-tool" : "agent.command-rule",
+      id: keptUnder(rule), revision: 1, set_by: LOCAL_PERSON_ACTOR_ID, set_at: now().toISOString() };
   }
   return undefined;
 }
@@ -430,9 +455,8 @@ export async function matchRuleGrant(permissions: UnifiedPermissionService, perm
 async function matchOneRule(permissions: UnifiedPermissionService, permission: ReviewPermission, sandboxed: boolean, now: () => Date): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
   const { scope, subject } = permission;
   if (subject.kind !== "assistant" && subject.kind !== "plugin" && subject.kind !== "folder_checks") return undefined;
-  const projectId = scope.kind === "partition" ? scope.partitionId : permission.mcp?.project ?? null;
+  const caller = callerOf(permission), projectId = caller.project_id;
   if (!projectId && !permission.action) return undefined;
-  const caller: PermissionCaller = { principal: subject.kind === "assistant" ? { kind: "assistant" } : subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: subject.pluginUuid } : { kind: "system" }, project_id: projectId };
   const check = policyCheckFor(permission, caller);
   const decision = permissions.check(check);
   if (decision.verdict !== "allow" || permission.standing_only && decision.via !== "persistent_grant") return undefined;
@@ -576,7 +600,7 @@ export async function executeRespondOne(ctx: RespondOneContext) {
       });
       const checked = ctx.permissions().check({
         scope: target.scope, subject: target.subject, capability: target.capability,
-        effect: target.effect, caller: subjectCheckCaller(request), once_grant_id: recorded.grantId,
+        effect: target.effect, caller: subjectCheckCaller(request), once_grant_id: recorded.grantId, ...permission?.action,
       });
       if (checked.verdict !== "allow") throw agentErrors.review_not_permitted("Permission policy denied execution", { key: "workbench.agent-review.error.policy-denied" });
     }

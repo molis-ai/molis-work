@@ -73,6 +73,8 @@ function upsRefusesAssistantAction(
     capability: capability.action(view.capability_id),
     provider_id: view.provider.provider_id,
     effect: view.action.effect,
+    // What the person does not let any AI do is not its to offer either; what an undo changes of the answer is asked where it is made.
+    by_agent: { undoable: true },
   });
   return decision.verdict === "deny" || caller.answers_plugins?.some(plugin => !mayBeGiven(permissions, plugin, caller.project_id || null, view)) === true;
 }

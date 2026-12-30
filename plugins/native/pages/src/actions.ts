@@ -2,7 +2,7 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { PAGES_FOLDER_KIND, PAGES_GENERATION_KIND, PAGES_SUBJECT_KIND, pageFields, pageOutput, pageSize, pagesDisplayTitle, pagesPresentationOverview, pagesPresentationValues } from "./store-support.js";
-import { arraySchema as array, bindTitleDirectoryHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage, withResultItems, sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindTitleDirectoryHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, onlyTakesBack, objectSchema as object, subjectContextPage, withResultItems, sha256Json, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { randomUUID } from "node:crypto";
@@ -184,7 +184,7 @@ export const pagesActions = {
     undo: { capability_id: "pages.restore", input: { removal_id: "removal_id" } } }),
   restore: define<{ document: PagesRecord }>()("restore", "恢复删除的文档", "Put back a deleted document with its comments, by the removal_id of its deletion.", "local_write", object({ removal_id: id }), object({ document: page }), write),
   revertBatch: withAction(define<{ ok: true }>()("batch.revert", "撤销导入或提取", "Take back what one import or extraction made, given its undo unchanged. All of it, or nothing when any of it was edited or commented on since.", "local_write", object({ undo: batchUndo }), object({ ok: { const: true } }), write), { result_subject: false }),
-  discardUntouched: withAction(define<{ ok: true }>()("content.discard", "撤销接收的文档", "Take back a document made by a workflow hand-in, while it is as it was made and free of comments.", "local_write", object({ id }), object({ ok: { const: true } }), write), { audiences: ["user", "agent"], removes_subject: true }),
+  discardUntouched: onlyTakesBack(withAction(define<{ ok: true }>()("content.discard", "撤销接收的文档", "Take back a document made by a workflow hand-in, while it is as it was made and free of comments.", "local_write", object({ id }), object({ ok: { const: true } }), write), { removes_subject: true })),
   createFolder: withAction(define<{ folder: PagesFolder }>()("folders.create", "新建文件夹", "Create and return a folder in this project with an optional name. No document content changes.", "local_write", createFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id", revision: "folder.updated_at" },
     undo: { capability_id: "pages.folders.delete", input: { id: "folder.id", expected_updated_at: "folder.updated_at" } } }),
   updateFolder: withAction(define<{ folder: PagesFolder; previous?: PagesRemovedFolder }>()("folders.update", "修改文件夹", "Rename a folder in this project without moving or changing its documents.", "local_write", updateFolderInput, object({ folder, previous: removedFolder }, ["folder"]), write), { subject_kinds: [PAGES_FOLDER_KIND], result_subject: { id: "folder.id", revision: "folder.updated_at" },

@@ -137,7 +137,7 @@ test("S-voice-input: a recording goes to a service only at the address the perso
   const listed = await (await c.f.request("/api/settings/authorizations")).json() as { entries: { owner: string; id: string; expected: string; scope: string[] }[] };
   const row = listed.entries.find(entry => entry.owner === "voice-transcription");
   assert.deepEqual(row?.scope, [studio.origin]);
-  await c.f.web.post("/api/settings/authorizations", { owner: row!.owner, id: row!.id, expected: row!.expected, kind: "revoke" });
+  await c.f.web.post("/api/settings/authorizations", { owner: row!.owner, id: row!.id, expected: row!.expected, answer: null });
   const failed = await second.until("failed");
   assert.equal(failed.code, "voice.service_unavailable");
   assert.equal(failed.retry, false);

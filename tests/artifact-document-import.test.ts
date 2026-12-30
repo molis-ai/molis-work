@@ -922,7 +922,8 @@ test("an import's assets survive only a successful registration, and a failed im
   assert.deepEqual(original && [original.sha256, original.size, original.local], [digest, bytes.length, true]);
   assert.ok(assets.record(libraryBodyUuid(DEMO_PROJECT_ID, saved.version_uuid))?.local);
   assert.deepEqual((body(saved)!.payload as { original_file: unknown }).original_file, { filename: "clip.mov", mime: "video/quicktime", sha256: digest, size_bytes: bytes.length });
-  assert.deepEqual(await importArtifactDocument(input, ports), { ...saved, reused: true });
+  const { made_version_uuid: _made, ...kept_as } = saved;
+  assert.deepEqual(await importArtifactDocument(input, ports), { ...kept_as, reused: true }, "nothing was made, so there is nothing to take back");
   // Cancelled at its last check, an import of new content keeps nothing.
   const before = kept(), controller = new AbortController(), changed = Buffer.from(bytes);
   changed[0] = 1;

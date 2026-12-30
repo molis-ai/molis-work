@@ -30,7 +30,7 @@ export { createSessionIndexStore, type SessionIndex } from "./adapters/prologue-
 export { roundOpenings, toldBefore, withdrawTold } from "./adapters/prologue-openings.js";
 export { commandFile } from "./command-rules.js";
 export { createRoundNetwork, followNetworkCommands } from "./adapters/prologue-network.js";
-export { commandPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "./review-decisions.js";
+export { actionReviewPermission, commandPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "./review-decisions.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { prologueActionGateway } from "./adapters/prologue-action-gateway.js";

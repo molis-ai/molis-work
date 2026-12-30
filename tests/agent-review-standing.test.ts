@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentReviewDocument, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { commandFile, commandPermission, createPendingPort, createRoundState, folderWritePermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host/testing";
+import { actionReviewPermission, commandFile, commandPermission, createPendingPort, createRoundState, folderWritePermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host/testing";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { commandRounds } from "./fixtures/command-round.js";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -637,6 +637,45 @@ test("115-2: in the efficient workspace a real round's dependency install runs w
 });
 
 // 115-2: 「同类命令」. The rule comes from the plan and the real file, never from the card; only that one file may change.
+test("decision 143: of what the person said of a command and of it with another file, the narrowest counts, also where the project is efficient; 「不允许」 answers without them", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "said-of-files-"))), owner = { project_id: BOARD, plugin_id: PLUGIN };
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "tests")); for (const file of ["a", "b"]) await writeFile(join(root, `tests/${file}.test.js`), "");
+  const of = async (file: string) => { const facts = { executable: "node", argv: ["--test", `tests/${file}.test.js`], cwd: ".", workspacePath: root, envAllowlist: ["PATH"], timeoutMs: 30_000, escalate: false };
+    return commandPermission(owner, facts, true, await commandFile(facts)); };
+  const permissions = testPermissionService(), queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const [a, b] = [await of("a"), await of("b")], anyFile = a.files![0]!.capability;
+  const say = (name: string, answer: "allow" | "ask" | "deny" | null) => permissions.setAnswer(PERSON, { scope: a.scope, subjectKey: `plugin:${PLUGIN}`, capability: name, answer });
+  const answers = async (of: ReviewPermission) => queue.refusal(of) ? "no" : (await queue.matchRule(of, true))?.source.owner ?? "asked";
+  assert.deepEqual([await answers(a), await answers(b)], ["agent.workspace-tier", "agent.workspace-tier"], "nothing said: the efficient project answers");
+  await say(anyFile, "ask");
+  assert.deepEqual([await answers(a), await answers(b)], ["asked", "asked"]);
+  await say(a.capability, "allow");
+  assert.deepEqual([await answers(a), await answers(b)], ["agent.command-rule", "asked"], "of this one command they said yes");
+  await say(anyFile, "allow"); await say(a.capability, "ask");
+  assert.deepEqual([await answers(a), await answers(b)], ["asked", "agent.command-rule"]);
+  for (const [name, both] of [[anyFile, true], [a.capability, false]] as const) {
+    await say(anyFile, null); await say(a.capability, null); await say(name, "deny");
+    assert.deepEqual([await answers(a), await answers(b)], ["no", both ? "no" : "agent.workspace-tier"], "a refusal holds whatever else is stored");
+  }
+  assert.deepEqual([queue.refusal(a)?.owner, queue.refusal(a)?.id], ["agent.command-rule", a.capability]);
+});
+
+test("decision 143: an action, a connected tool and a whole kind of an AI's acts the person does not allow are refused without a card, one account at a time", async () => {
+  const permissions = testPermissionService(), queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const view = { capability_id: "mail.send", operation: "command", provider: { provider_id: "mail" }, action: { title: "Send", effect: "external_send", scope: "project", audiences: ["agent"] } } as unknown as Parameters<typeof actionReviewPermission>[1];
+  const from = (account: string) => actionReviewPermission({ project_id: BOARD, plugin_id: PLUGIN }, view, account, true);
+  const say = (name: string, answer: "deny" | null, subjectKey = `plugin:${PLUGIN}`) => permissions.setAnswer(PERSON, { scope: { kind: "home" }, subjectKey, capability: name, answer });
+  const refused = () => [from("work"), from("home")].map(one => queue.refusal(one) !== undefined);
+  assert.deepEqual(refused(), [false, false], "sending asks on its own");
+  await permissions.setAnswer(PERSON, { scope: from("work").scope, subjectKey: `plugin:${PLUGIN}`, capability: capability.actionOf("mail", "mail.send", "work"), answer: "deny" });
+  assert.deepEqual(refused(), [true, false], "the other account is asked as before");
+  await say(capability.byDefault("external_send"), "deny", "agents");
+  assert.deepEqual(refused(), [true, true]);
+  await say(capability.byDefault("external_send"), null, "agents");
+  assert.deepEqual(refused(), [true, false]);
+});
+
 test("115-2: a rule kept for a command with another file covers files of that folder and ending only, and stops when it is taken back", async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "same-files-"))), owner = { project_id: BOARD, plugin_id: PLUGIN };
   t.after(() => rm(root, { recursive: true, force: true }));

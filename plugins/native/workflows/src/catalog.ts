@@ -126,7 +126,7 @@ export const ownerOf = (view: Pick<ActionView, "provider">): string => view.prov
  */
 export function isAbility(view: ActionView): boolean {
   const { action } = view;
-  return action.audiences.includes("workflow") && action.kind !== "judgment" && action.kind !== "navigation" && action.effect !== "destructive"
+  return action.audiences.includes("workflow") && action.kind !== "judgment" && action.kind !== "navigation" && action.effect !== "destructive" && !action.deletes
     && !action.search_source && !action.file_source && !action.composer_source && !action.requires_trusted_decision && ownerOf(view) !== WORKFLOWS_PLUGIN_ID;
 }
 

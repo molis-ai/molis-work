@@ -6,7 +6,7 @@ import {
   type ContentAdoptionReadOutput, type ContentAdoptionResult, type ContentAdoptionRevertResult, type ContentOfferOutput,
 } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { objectSchema as object, createActionDefinition, definePublishedKind, defineSelfRunningAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, createActionDefinition, onlyTakesBack, definePublishedKind, defineSelfRunningAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import {
@@ -96,8 +96,8 @@ export const workflowsActions = {
     "Update the title or steps. The last save wins. Include the revision you read to get the previous workflow back when another save came between.", "local_write", updateInput,
     object({ workflow, previous: workflow, undo: workflowUndo }, ["workflow", "undo"]), write, workflowWrite),
   delete: define<{ ok: true; undo: WorkflowUndo; title: string }>()("delete", "删除工作流", "Remove a workflow from the list and keep its past runs. It stops starting by itself. workflows.restore brings it back, but only the person can turn that on again.", "local_write", object({ id }), object({ ok: { const: true }, undo: workflowUndo, title: text }), write, { invalidates: ["self", "search"], removes_subject: true, deletes: true, undo }),
-  restore: define<{ ok: true }>()("restore", "撤销对工作流的改动", "Take back one creation, edit or deletion of a workflow, given its undo unchanged. Refused when the workflow changed, or a new one ran, since. Starting by itself, once off, stays off.", "local_write",
-    object({ undo: workflowUndo }), object({ ok: { const: true } }), write, { invalidates: ["self", "search"], result_subject: false }),
+  restore: onlyTakesBack(define<{ ok: true }>()("restore", "撤销对工作流的改动", "Take back one creation, edit or deletion of a workflow, given its undo unchanged. Refused when the workflow changed, or a new one ran, since. Starting by itself, once off, stays off.", "local_write",
+    object({ undo: workflowUndo }), object({ ok: { const: true } }), write, { invalidates: ["self", "search"], result_subject: false })),
   runs: define<Page<RunSummary> & { total: number }>()("runs.list", "运行记录", "List a workflow's runs, newest first, with each step's state.", "query", runsInput, object({ ...pageOutput(run), total: { type: "integer" } }), read),
   run: define<RunView>()("runs.get", "读取运行详情", "Read one run: where it stands, and what each step handed on.", "query",
     object({ id, have: { type: "array", items: text, description: "Results the caller has from an earlier read, each as `<step_id>@<ended_at>`. They are left out and their steps named in `same`." } }, ["id"]),

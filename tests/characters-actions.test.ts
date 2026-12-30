@@ -53,7 +53,7 @@ test("Character management is redeemed by the project Runtime and bound to the p
     const undo = async (change: { undo?: CharacterChange }) => bound.invoke(c.restore, { change: change.undo! });
     const now = async () => (await bound.invoke(c.rolesList, {}));
     const removed = await press.invoke(c.memberState, removal);
-    assert.equal(removed.role, null);
+    assert.deepEqual([removed.role, removed.title], [null, "核对员"], "「最近删除」 lists it by its name");
     await undo(removed);
     assert.equal((await now()).members.length, 1);
     const own = await bound.invoke(c.memberSave, { member_id: removal.member_id, work_style: { instructions: "本项目的写法" } });

@@ -1,4 +1,4 @@
-import { objectSchema as object, createActionDefinition, withResultItems, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, createActionDefinition, onlyTakesBack, withResultItems, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
@@ -131,8 +131,8 @@ export const shelfActions = {
   hide: undoable(define<{ hidden: true; item_id?: string }>()("items.hide", "Hide from Shelf", "Hide an item from the list. Its copy remains available for later intake.", "local_write", itemId, object({ hidden: { const: true }, item_id: id }, ["hidden"]), write, SHARED), "restore", { item_id: "item_id" }),
   restore: define<{ restored: true }>()("items.restore", "Put back on Shelf", "Show an item that shelf.items.hide hid, or with edited_to put back the text an Agent's shelf.items.edit replaced. Refused once the item changed again.", "local_write",
     object({ item_id: id, edited_to: contentHash }, ["item_id"]), object({ restored: { const: true } }), write, SHARED),
-  discard: define<{ discarded: true }>()("items.discard", "Take back a new Shelf copy", "Remove a copy that was just put on the Shelf, using the origin_hash it came with. Refused once the copy was edited or hidden, or while a job uses it. The original stays intact.", "local_write",
-    object({ item_id: id, content_hash: contentHash }), object({ discarded: { const: true } }), [...write, "materials:original"], SHARED),
+  discard: onlyTakesBack(define<{ discarded: true }>()("items.discard", "Take back a new Shelf copy", "Remove a copy that was just put on the Shelf, using the origin_hash it came with. Refused once the copy was edited or hidden, or while a job uses it. The original stays intact.", "local_write",
+    object({ item_id: id, content_hash: contentHash }), object({ discarded: { const: true } }), [...write, "materials:original"], SHARED)),
   delete: define<{ deleted: true }>()("items.delete", "Delete Shelf copy", "Delete a Shelf copy. The original stays intact. A copy in use by a running job cannot be deleted.", "destructive", itemId, object({ deleted: { const: true } }), [...write, "materials:original"], SHARED),
   useAsMaterial: undoable(define<{ item: ShelfItemRecord }>()("items.use-material", "Use result as material", "Copy a result into a new material for another processing step.", "local_write", itemId, object({ item }), write, SHARED), "discard", MADE),
   edit: undoable(define<{ item: ShelfItemRecord; content_hash: string; edited_to?: string }>()("items.edit", "Edit Shelf text", "Edit the text copy without changing the original. Previous bytes are retained. The optional expected_content_hash is advisory and cannot prevent an intervening edit.", "local_write",

@@ -62,6 +62,8 @@ type PrologueApprovalControl = AgentActionReviewControl & {
   beforeAnswer?(): void;
   /** What a decision here allows, from the original proposal (105-1a). */
   readonly permission?: ReviewPermission;
+  /** The person does not allow this at all (`AgentReviewQueue.refusal`): it is answered no without them. */
+  readonly refused?: Extract<ReviewDecisionSource, { kind: "policy" }>;
   readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void; /** It did not answer: what is left is the person's to answer. */ toPerson?(): void };
 };
 
@@ -153,7 +155,7 @@ export class PrologueApprovalBridge {
       document: input.document,
       requested_at: new Date(input.pending.preparedAtMs).toISOString(),
       ...(alike === undefined ? {} : { alike }),
-    }, undefined, undefined, input.approval.automatic !== undefined);
+    }, undefined, undefined, (input.approval.automatic ?? input.approval.refused) !== undefined);
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };
       const { approval } = input;
@@ -215,7 +217,10 @@ export class PrologueApprovalBridge {
         reference,
         approval,
     });
-    if (approval.automatic) {
+    if (approval.refused) {
+      try { await this.#queue.respondAutomatically(request, approval.refused, () => {}, undefined, "reject"); return request; }
+      catch { this.#queue.awaitPerson(request.review_id); /* The refusal could not be saved: what is left is the person's to answer. */ }
+    } else if (approval.automatic) {
       try { await this.#queue.respondAutomatically(request, approval.automatic.source, approval.automatic.assertCurrent, approval.automatic.beforeEffect); }
       catch { approval.automatic.toPerson?.(); /* An uncommitted automatic decision leaves the original wait for the person. */ }
       this.#queue.awaitPerson(request.review_id);
@@ -265,7 +270,7 @@ export class PrologueApprovalBridge {
     }
     // Whether a lasting allow may be kept was the queue's to refuse, from the same original permission target, before this handler ran.
     const source = commit.source;
-    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.action-rule", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app", "agent.browser-site"].includes(source.owner);
+    const standing = input.decision === "approve" && source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.action-rule", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app", "agent.browser-site"].includes(source.owner);
     const hold = standing ? this.#useRule?.(request, source, approval?.permission) : undefined;
     if (standing && !hold) throw agentErrors.review_not_permitted("The round can no longer use the standing permission", { key: "workbench.agent-review.authority-ended" });
     let receipt: AgentReviewReceipt;

@@ -405,10 +405,9 @@ test("S-mcp-personal-binding settings list and revoke an individual conversation
   assert.equal(entry.lifetime, "conversation");
   assert.ok(entry.reason?.includes("first"));
   assert.ok(entry.title.length && !entry.title.includes(capability.clientUse));
-  assert.deepEqual(entry.scope, [capability.clientUse]);
-  assert.deepEqual(entry.changes, ["revoke"]);
-  const revoked = await h.web.post<AuthorizationEntry>(path, { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "revoke" });
-  assert.equal(revoked.status, "revoked");
+  assert.deepEqual([entry.scope, entry.answers, entry.removable], [[], [], true]);
+  const revoked = await h.web.post<{ entry: AuthorizationEntry | null }>(path, { owner: entry.owner, id: entry.id, expected: entry.expected, answer: null });
+  assert.equal(revoked.entry, null);
   assert.ok(!(await list()).entries.some(row => row.id === first.grantId));
   assert.deepEqual(allowed(held, callerIn("first")), []);
   assert.deepEqual(allowed(held, callerIn("second")), ["fixture.read"]);

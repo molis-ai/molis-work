@@ -1,6 +1,6 @@
 import { actionButton, element as el } from "../elements.js";
 
-/** `GET /api/settings/deleted` (apps/local-host/src/recent-deletions.ts). */
+/** `GET /api/settings/deleted` (apps/local-host/src/recent-deletions-http.ts). */
 interface Deleted { readonly id: string; readonly title: string; readonly kind: string; readonly place: string; readonly by: string; readonly deleted_at: string; readonly kept_until: string }
 
 const ADDRESS = "/api/settings/deleted";

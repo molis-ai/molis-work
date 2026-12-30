@@ -183,7 +183,7 @@ test("WLN-34 WLN-38: which event a task is done for is kept on the task; a work 
   await invoke("assistant.serves.create", { task: subject("errand") });
   await assert.rejects(invoke("assistant.serves.restore", first.undo), { code: "assistant.conflict" });
   await invoke("assistant.serves.release", { task: subject("errand") });
-  const before = effects();
+  const before = effects(), kept = placed.length;
   // It cannot belong to no event at all: only a task the Assistant sent out can.
   await assert.rejects(invoke("assistant.serves.release", { task: subject("about-todo") }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
   // The refusals: each is checked before the effect gate, and writes nothing.
@@ -197,7 +197,7 @@ test("WLN-34 WLN-38: which event a task is done for is kept on the task; a work 
   await assert.rejects(invoke("assistant.events", WINDOW, { ...elsewhere, project_id: null }), { code: "actions.project_required" });
   await assert.rejects(invoke("assistant.background.tasks", {}, { ...elsewhere, project_id: "p1", audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), { code: "actions.forbidden" });
   await assert.rejects(invoke("assistant.background.decide", { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, { ...elsewhere, project_id: "p1", audience: "agent", principal: { kind: "assistant" } }), { code: "actions.forbidden" });
-  assert.equal(placed.length, 5, "a refused call keeps nothing");
+  assert.equal(placed.length, kept, "a refused call keeps nothing");
   assert.equal(effects(), before, "and passes no effect gate");
 });
 

@@ -9,7 +9,7 @@ import type { PluginActionDirectory, PluginModelRequest, PluginModelResult, Plug
 import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   bindTitleDirectoryHandler, bindSearchEntriesHandler, collectPagesSync, callerProject,
-  objectSchema as object, arraySchema as array, createActionDefinition,
+  objectSchema as object, arraySchema as array, createActionDefinition, onlyTakesBack,
   questionAnswer, questionProblems, questionSetFlaw, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import {
   actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError,
@@ -275,7 +275,7 @@ export const formActions = {
   update: define<FormReplaced>()("update", "编辑问卷", "Replace selected fields or the question list. Send read_version and edited question IDs to retain concurrent changes. If both sides edited one question, both versions are kept. With read_version alone, all differences count as edits.", "local_write", updateInput, replaced),
   publish: define<FormReplaced>()("publish", "开始收集答卷", "Start collecting responses locally. While collecting, the fill page, assistant, workflows, plugins and MCP can submit responses or import response files. This creates no public link or Artifact.", "local_write", object(identity, ["id"]), replaced),
   revert: define<{ form: FormRecord }>()("revert", "撤销问卷改动", "Undo one change of a form with the version and before that change returned. Restores the title, description, questions and collection status, and keeps every response. Refused if the form changed since.", "local_write", object({ id, version, before }), changed),
-  discard: define<{ ok: true }>()("discard", "撤销新建问卷", "Undo the creation of a form. Refused once the form was edited, received a response or was linked to a table.", "local_write", object({ id }), object({ ok: { const: true } })),
+  discard: onlyTakesBack(define<{ ok: true }>()("discard", "撤销新建问卷", "Undo the creation of a form. Refused once the form was edited, received a response or was linked to a table.", "local_write", object({ id }), object({ ok: { const: true } }))),
   delete: define<{ ok: true }>()("delete", "删除问卷", "Permanently delete the form and its responses. Previously fixed versions of the questions remain available. For a new form, pass discard_version from creation to refuse deletion after changes.", "destructive", object({ ...identity, discard_version: version }, ["id"]), object({ ok: { const: true } })),
   generate: define<FormReplaced>()("questions.add", "手动添加题目", "Append one short-answer question using the supplied text. This is a local operation without a model call.", "local_write", object({ ...identity, prompt: text }, ["id", "prompt"]), replaced),
   /** 「AI 生成题目」(S1): several questions from the request, or first the few things it needs to know, asked in the shared question card. */

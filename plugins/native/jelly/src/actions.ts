@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineFragmentOffersAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, FRAGMENT_ANY_OBJECT, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type FragmentActionOffer, type FragmentOffersInput, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { arraySchema as array, bindDirectoryListHandler, collectPagesSync, compareCodeUnits, createActionDefinition, liveMarks, localDate, madeOnce, nextRecurrenceDates, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, workflowListCursor, type ActionShape, type InferActionInput, withResultItems, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, collectPagesSync, compareCodeUnits, createActionDefinition, onlyTakesBack, liveMarks, localDate, madeOnce, nextRecurrenceDates, mergeLine, mergeLines, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, workflowListCursor, type ActionShape, type InferActionInput, withResultItems, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { CATEGORY_COLORS, safeExternalHref, t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertJellyDateRange, changeJellySeries, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDaysBetween, jellyErrors, occurrenceOf, pickOccurrence } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellyRestoreReceipt, type JellyRestoreRows, type JellySeries, type JellyUndoReceipt } from "./contract.js";
@@ -282,8 +282,8 @@ export const jellyActions = {
     "Take back one creation or edit, given its undo receipt unchanged: all of it, or nothing when any of it changed since.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ changes: undoReceipt }), object({ rows: rowsSchema }), { result_subject: false, invalidates: [] }),
   // A handed-in note answers with its id alone (the content protocol), so only one that is still as it came in is taken back.
-  discardReceived: define<{ ok: true }>()("content.discard", "撤销接收的随手记", "Take back a note that jelly.content.receive made, while it is as it came in.", "local_write", JELLY_NOTE_SUBJECT_KIND,
-    object({ id }), object({ ok: { const: true } }), { audiences: ["user", "agent"], invalidates: noteTopics }),
+  discardReceived: onlyTakesBack(define<{ ok: true }>()("content.discard", "撤销接收的随手记", "Take back a note that jelly.content.receive made, while it is as it came in.", "local_write", JELLY_NOTE_SUBJECT_KIND,
+    object({ id }), object({ ok: { const: true } }), { invalidates: noteTopics })),
 };
 export const JELLY_ACTIONS: readonly ActionDefinition[] = [...Object.values(jellyActions), ...Object.values(jellySearchActions), ...Object.values(jellyContentActions), ...Object.values(jellyPresentationActions)];
 export const JELLY_ACTION_PERMISSIONS = [...new Set(JELLY_ACTIONS.flatMap(definition => definition.action.permissions))];

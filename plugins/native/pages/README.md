@@ -17,7 +17,7 @@ Local documents (list, ProseMirror editor inside an isolated frame, autosave, bl
 
 ## Development requirements
 
-Delegation covers create, edit, move, link, delete, and undo-create (body-edit scope excludes move/link; non-empty Goal still asks confirmation; `pages.presentation.values` returns metadata only — `tests/security-invariants-pages-delegation.test.ts`). `pages.artifacts.pin` and `pages.revert` declare `confirmation-only`; delete/undo-create scopes explicitly name comment deletion. Sync (`store.syncAdapter`, `store.replica`, `hasProjectChanges` without reading bodies) tracks deletes/uploads/conflicts per document/folder without overwriting unpublished drafts, broken links, pending publications, or revoked grants (embedded images sync; HTTP images keep refs; local/relative links refused).
+Delegation covers create, edit, move, link, delete, and undo-create (body-edit scope excludes move/link; non-empty Goal still asks confirmation; `pages.presentation.values` returns metadata only — `tests/security-invariants-pages-pins.test.ts`). `pages.artifacts.pin` and `pages.revert` declare `confirmation-only`; delete/undo-create scopes explicitly name comment deletion. Sync (`store.syncAdapter`, `store.replica`, `hasProjectChanges` without reading bodies) tracks deletes/uploads/conflicts per document/folder without overwriting unpublished drafts, broken links, pending publications, or revoked grants (embedded images sync; HTTP images keep refs; local/relative links refused).
 
 - Owns: the document directory, the ProseMirror editor, import, generation from materials and publishing.
 - Does not own: Goal and Artifact facts, model providers, hosted document services, system parsing of ZIP/DOCX.

@@ -980,6 +980,24 @@ test("113 P3b C-08 S-irreversible-callers an untrusted plugin iframe (setOffByPl
   assert.deepEqual(ran, [read.capability_id, erase.capability_id, send.capability_id, erase.capability_id]);
 });
 
+test("S-irreversible-callers a plugin page does not set off a deletion its owner could give back, whatever it says it is", async t => {
+  const probe = pageProbe("pageddeletes", true), ran: string[] = [];
+  const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } }), project = await s.createProject("Iframe deletion", []);
+  const shape = { kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } as const;
+  const remove: ActionDefinition = { capability_id: "delegate.remove", operation: "command", action: { ...shape, title: "Remove", description: "Remove", deletes: true, undo: { capability_id: "delegate.restore", input: { id: "id" } },
+    output_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"] } } };
+  const restore: ActionDefinition = { capability_id: "delegate.restore", operation: "command", action: { ...shape, title: "Restore", description: "Restore", output_schema: { type: "object" } } };
+  t.after(s.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "deletion-targets", title: "Targets", kind: "system" }, definitions: [remove, restore],
+    handlers: [remove, restore].map(def => ({ ...def, handle: async () => { ran.push(def.capability_id); return { id: "n1", title: "Milk" }; } })) }));
+  const page = await openedPage(s, project.project_id, probe);
+  assert.notEqual((await page.run(remove)).status, 200);
+  assert.deepEqual(ran, []);
+  // The person's own act through the same plugin is theirs.
+  await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: LOCAL_OWNER_PERMISSIONS },
+    { ...ref(probe.action), provider_id: probe.id }, { op: "invoke", reference: ref(remove) });
+  assert.deepEqual(ran, [remove.capability_id]);
+});
+
 test("113.3 P1-03 U-01 S-15 S-43 a plugin page holding actions:delegate without feed:read cannot read private-account Feed items via directory delegation, while one declaring feed:read can", async t => {
   const withoutFeed = pageProbe("pagedfeedno", true);
   const withFeed = pageProbe("pagedfeedyes", true, ["feed:read"]);

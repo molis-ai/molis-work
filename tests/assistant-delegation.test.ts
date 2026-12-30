@@ -606,8 +606,8 @@ const calledOff = (t: import("node:test").TestContext, f: { service: AssistantSe
 const survey = (title: string) => () => reply({ name: "delegate-work", input: { title, brief: "核查" + title, acceptance: "给出结论和依据" } });
 
 /** `everything`: it names no tools, so it works with all the helper has. */
-const sdkSurvey = (id: string, background = true, everything = false) => () =>
-  reply({ name: "delegate-work", input: { subagent: { instruction: "NATIVE_SURVEY: 核对" + id, ...(everything ? {} : { tools: ["ask-user"] }), idempotencyKey: id, background } } });
+const sdkSurvey = (id: string, background = true) => () =>
+  reply({ name: "delegate-work", input: { subagent: { instruction: "NATIVE_SURVEY: 核对" + id, tools: ["ask-user"], idempotencyKey: id, background } } });
 
 const surveyChild = (body: { messages: Array<{ role: string; content?: unknown }> }) =>
   roundEvent(JSON.stringify(body.messages))?.source === "delegation" || JSON.stringify(body.messages.find(one => one.role === "user")?.content).includes("NATIVE_SURVEY");
@@ -723,47 +723,37 @@ test("native slot: five mixed assignments across projects share a live 2 to 3 to
   } finally { for (const hold of holds) hold.resolve(); await f.close(); }
 });
 
-for (const narrower of [false, true]) {
-  test("native slot: an earlier stop and a narrower grant guard a queued retry " + narrower, { timeout: 60_000 }, async t => {
-    let calls = 0;
-    const f = await delegationFixture(t, [sdkSurvey("fresh", true, narrower), () => reply(undefined, "已排队核价。")],
-      async () => { calls++; return reply({ name: "ask-user", input: { purpose: "information", why: "核对哪个地区？" } }); }, surveyChild);
-    try {
-      delegationLimit(f, 0);
-      const { work } = await f.service.send({ text: "核对乙", request_id: "native-replay-stop" }, { project_ref: f.project });
-      const id = work.work_id, child = async () => (await f.service.sdkSubtasks.list(id))[0]!;
-      await until(async () => (await f.service.read(id)).rounds[0]?.phase === "completed", "parent finished");
-      const initial = await child();
-      assert.ok(initial.queued && initial.child_run);
-      const caller = { assertCurrent() {}, async beforeEffect() {} };
-      const stop = () => f.service.sdkSubtasks.command(id, initial.parent_run.run_id, initial.subagent_id,
-        { kind: "stop", request_id: "native-initial-stop", child_run: initial.child_run! }, caller);
-      assert.equal((await stop()).state, "applied");
-      await until(async () => (await child()).state === "cancelled", "first attempt stopped");
-      const retry = () => f.service.sdkSubtasks.command(id, initial.parent_run.run_id, initial.subagent_id,
-        { kind: "retry", request_id: "native-retry", child_run: initial.child_run! }, caller);
-      if (narrower) {
-        await stopAndGoOnWith(f, id);
-        await assert.rejects(retry(), { code: "agent.role_execution_exceeded" });
-        assert.equal((await child()).state, "cancelled");
-        assert.equal(f.service.delegations.slots.reserved("subagent:" + initial.child_run.session_id), false);
-        assert.equal(calls, 0);
-        return;
-      }
-      const again = await retry();
-      assert.equal(again.state, "applied");
-      const next = await child();
-      assert.notEqual(next.child_run!.run_id, initial.child_run.run_id);
-      assert.equal((await stop()).state, "applied");
-      assert.equal(f.service.delegations.slots.waiting("subagent:" + next.child_run!.session_id), true);
-      assert.equal(calls, 0);
-      delegationLimit(f, 1);
-      const question = await until(async () => (await f.service.sdkSubtasks.questions(f.store.get("web-user", id)))[0], "question from successor");
-      assert.equal(question.child.run_id, next.child_run!.run_id);
-      assert.equal(calls, 1);
-    } finally { await f.close(); }
-  });
-}
+test("native slot: an earlier stop holds for the attempt it named, and a retry is one of its own", { timeout: 60_000 }, async t => {
+  let calls = 0;
+  const f = await delegationFixture(t, [sdkSurvey("fresh"), () => reply(undefined, "已排队核价。")],
+    async () => { calls++; return reply({ name: "ask-user", input: { purpose: "information", why: "核对哪个地区？" } }); }, surveyChild);
+  try {
+    delegationLimit(f, 0);
+    const { work } = await f.service.send({ text: "核对乙", request_id: "native-replay-stop" }, { project_ref: f.project });
+    const id = work.work_id, child = async () => (await f.service.sdkSubtasks.list(id))[0]!;
+    await until(async () => (await f.service.read(id)).rounds[0]?.phase === "completed", "parent finished");
+    const initial = await child();
+    assert.ok(initial.queued && initial.child_run);
+    const caller = { assertCurrent() {}, async beforeEffect() {} };
+    const stop = () => f.service.sdkSubtasks.command(id, initial.parent_run.run_id, initial.subagent_id,
+      { kind: "stop", request_id: "native-initial-stop", child_run: initial.child_run! }, caller);
+    assert.equal((await stop()).state, "applied");
+    await until(async () => (await child()).state === "cancelled", "first attempt stopped");
+    const retry = () => f.service.sdkSubtasks.command(id, initial.parent_run.run_id, initial.subagent_id,
+      { kind: "retry", request_id: "native-retry", child_run: initial.child_run! }, caller);
+    const again = await retry();
+    assert.equal(again.state, "applied");
+    const next = await child();
+    assert.notEqual(next.child_run!.run_id, initial.child_run.run_id);
+    assert.equal((await stop()).state, "applied");
+    assert.equal(f.service.delegations.slots.waiting("subagent:" + next.child_run!.session_id), true);
+    assert.equal(calls, 0);
+    delegationLimit(f, 1);
+    const question = await until(async () => (await f.service.sdkSubtasks.questions(f.store.get("web-user", id)))[0], "question from successor");
+    assert.equal(question.child.run_id, next.child_run!.run_id);
+    assert.equal(calls, 1);
+  } finally { await f.close(); }
+});
 
 for (const action of ["complete", "stop", "stop-restart"] as const) {
   test("native slot: reply stop keeps a newly queued child and returns its result once " + action, { timeout: 60_000 }, async t => {

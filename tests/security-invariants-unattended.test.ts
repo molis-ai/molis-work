@@ -53,7 +53,7 @@ async function desk(t: TestContext, options: Parameters<typeof openWorkflowsHome
   const revoke = async () => {
     const page = await fetch(s.origin + "/api/settings/authorizations", { headers: { origin: s.origin, "x-molis-work-control-token": s.controlToken } });
     const { entries } = await page.json() as { entries: { owner: string; id: string; expected: string; title: string; scope: string[] }[] }, row = entries.find(entry => entry.owner === "unattended-work")!;
-    await s.web.post("/api/settings/authorizations", { owner: row.owner, id: row.id, expected: row.expected, kind: "revoke" });
+    await s.web.post("/api/settings/authorizations", { owner: row.owner, id: row.id, expected: row.expected, answer: null });
     return row;
   };
   return { ...s, due, auto, runs, asks, read, allow, fire, revoke };

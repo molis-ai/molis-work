@@ -289,11 +289,14 @@ function paintDefaults(ctx: AuthCtx) {
   }));
 }
 
+/** Agreed to with a plugin's install: it stands as long as the plugin does. */
+const comesWithPlugin = (item: AuthRow) => item.kind === "answer" && !item.raw.answers.length && !item.raw.removable;
+
 function paintAuthList(ctx: AuthCtx) {
   const ui = globalThis.t.text, shown = buildUnifiedRows(ctx).filter((i) => rowMatchesFilters(ctx, i));
   ctx.summaryEl.replaceChildren(...(["allow", "ask", "deny"] as const).map((answer) => {
     const span = el("span");
-    span.append(document.createTextNode(ui(ANSWER_WORD[answer]) + " "), el("b", "", String(shown.filter((i) => i.answer === answer).length)));
+    span.append(document.createTextNode(ui(ANSWER_WORD[answer]) + " "), el("b", "", String(shown.filter((i) => i.answer === answer && !comesWithPlugin(i)).length)));
     return span;
   }));
   ctx.list.replaceChildren();
@@ -317,7 +320,15 @@ function paintAuthList(ctx: AuthCtx) {
     if (heading) heading.textContent = title;
     const card = section.querySelector("div")!;
     if (card) card.classList.add("up-perm-card");
-    for (const item of rows) card.append(buildAuthRow(ctx, grp, item));
+    for (const item of rows) if (!comesWithPlugin(item)) card.append(buildAuthRow(ctx, grp, item));
+    // What came with the plugins is no choice here: one line that opens, not a row for each.
+    const fixed = rows.filter(comesWithPlugin);
+    if (fixed.length) {
+      const fold = el("details", "mw-disclosure authorization-installed");
+      fold.open = Boolean(ctx.search.value.trim());
+      fold.append(el("summary", "", ui("workbench.authorization.plugins-installed", { count: fixed.length })), ...fixed.map((item) => buildAuthRow(ctx, grp, item)));
+      card.append(fold);
+    }
     if (note) card.append(el("p", "up-grant-note", note));
     ctx.list.append(section);
   }

@@ -221,6 +221,13 @@ export function sameActionReference(
   return left.capability_id === right.capability_id && left.provider_id === right.provider_id;
 }
 
+/**
+ * A command that does nothing but take back another one of its plugin's: the person's, and an AI's in a conversation of theirs. No plugin, workflow or
+ * outside client runs it of its own accord: taking back what somebody made deletes it, and that would go round what a deletion asks (S-irreversible-callers).
+ */
+export const onlyTakesBack = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
+  ({ ...definition, action: { ...definition.action, audiences: ["user", "agent"], plugin: false } });
+
 /** Whether a directory row is the very action a reference names: the same capability of the same provider. The reference may be unread input. */
 export function isExactAction(view: Pick<ActionView, "capability_id" | "provider">, reference: { readonly capability_id?: unknown; readonly provider_id?: unknown }): boolean {
   return view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id;

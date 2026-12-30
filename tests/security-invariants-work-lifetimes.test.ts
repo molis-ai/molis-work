@@ -59,7 +59,7 @@ test("S-work-lifetimes stopping refuses at once, before anything is stored, also
 
 test("S-work-lifetimes a late stop cannot end a work that was opened again, and a caller whose authority is gone ends nothing", async () => {
   const f = fixture(), first = await f.store.ensure(subject, control);
-  await assert.rejects(f.store.beginEnd(subject, first.epoch, "stopped", { beforeEffect: () => {}, assertCurrent: () => { throw new Error("signed out"); } }).then(() => undefined, error => { throw error; }), /signed out/);
+  await assert.rejects((async () => f.store.beginEnd(subject, first.epoch, "stopped", { beforeEffect: () => {}, assertCurrent: () => { throw new Error("signed out"); } }))().then(() => undefined, error => { throw error; }), /signed out/);
   (await f.store.hold(subject))();
   await end(f.store);
   const again = (await f.store.resume(subject, control))!;

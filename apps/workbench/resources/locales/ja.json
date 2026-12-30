@@ -5249,6 +5249,7 @@
     "workbench.authorization.mcp-tool": "外部ツール",
     "workbench.authorization.plugin": "インストール済みプラグイン",
     "workbench.authorization.plugin-installed-note": "インストール時に {count} 件を許可しました。取り消すにはプラグインを無効にします。",
+    "workbench.authorization.plugins-installed": "{count} 個のプラグインでインストール時に同意した権限",
     "workbench.authorization.command-tier": "コマンドの実行",
     "workbench.authorization.command-tier-row": "このスペースで AI がコマンドを実行するとき",
     "workbench.authorization.command-tier-cautious": "慎重",

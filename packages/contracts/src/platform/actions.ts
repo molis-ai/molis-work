@@ -636,7 +636,8 @@ export interface ActionMetadata {
   /**
    * A command that deletes something of the person's and gives it back by its own `undo` for some days (decision 143). An AI in a conversation does it
    * without asking, as any change that can be taken back; to everyone else it is a deletion like one for good (`takesAway`), since nothing they do is
-   * offered to be undone. What was deleted, by anyone, stands in 「最近删除」 by the `title` its output gives until it is put back or its days are over.
+   * offered to be undone. What was deleted, by anyone, stands in 「最近删除」 by the `title` its output gives until it is put back or its days are over;
+   * a command that deletes by one of its answers alone (switching a role off, or removing it) gives a `title` only where it did.
    */
   readonly deletes?: true;
   /**

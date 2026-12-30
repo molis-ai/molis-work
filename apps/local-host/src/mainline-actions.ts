@@ -1,6 +1,6 @@
 import {
   ActionError, bindActionHandler, requireSynchronous,
-  type ActionCallContext, type ActionClient, type ActionView, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent
+  type ActionCallContext, type ActionClient, type ActionView, type ActionProvider, type ActionProviderRegistration, type ActionSubject, type BoundActionClient, assertCallerCurrent, type ActionDefinition,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -51,6 +51,9 @@ export interface MainlineHostPorts {
   /** The lines kept of the person's other projects, for their personal space. */
   elsewhere?: ElsewherePorts;
 }
+
+/** Without a Home there is no list of events, so nothing to take a place back in: what gives it back is not declared either. */
+const withoutUndo = <I, O>({ action: { undo: _undo, ...action }, ...definition }: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action });
 
 export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost, relations?: Omit<Parameters<typeof relationPorts>[0], "manifests"> & Required<Pick<MainlineHostPorts, "keptFromAi" | "refusedAssistant">>, elsewhere?: ElsewherePorts & JoinedProjectsPorts): MainlineHostPorts {
   const manifests = async (caller: ActionCallContext) => (await scopeInstallations(plugins, caller)).installations.flatMap(({ record, manifest }) => manifest && !["disabled", "quarantined", "uninstalled"].includes(record.state) ? [manifest] : []);
@@ -134,7 +137,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     }),
   ] : [];
   return { provider: { provider_id: MAINLINE_PROVIDER_ID, title: "事项线与后台任务", title_text: { owner: "workbench", key: "workbench.provider.mainline" }, kind: "system" },
-    definitions: [mainlineActions.line, mainlineActions.contains, mainlineActions.waiting, mainlineActions.place, mainlineActions.tasks, mainlineActions.command, mainlineActions.decide, mainlineActions.open,
+    definitions: [mainlineActions.line, mainlineActions.contains, mainlineActions.waiting, items ? mainlineActions.place : withoutUndo(mainlineActions.place), mainlineActions.tasks, mainlineActions.command, mainlineActions.decide, mainlineActions.open,
       ...(items ? Object.values(mainlineItemActions) : []), ...(relationHandlers.length ? Object.values(relationActions) : []), ...(elsewhere ? Object.values(elsewhereActions) : []), ...(host ? Object.values(automaticActions) : [])],
     handlers: [
       bindActionHandler(mainlineActions.line, (input, caller) => readWorkLine(caller, clientFor(caller), input, items, reviews, slicesFor(caller))),

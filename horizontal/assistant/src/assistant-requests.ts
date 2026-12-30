@@ -300,6 +300,11 @@ export class AssistantActionPolicies {
       ops.push({ kind: "answer", input: { scope: HOME_SCOPE, subjectKey: ASSISTANT_SUBJECT, capability: name, answer: answers.enabled ? null : "deny" } });
     }
     if (answers.confirm !== undefined && answers.confirm !== confirmation.has(key)) {
+      // To be asked each time from now on ends what an AI was let do for good before: said later, it goes for every AI and every project.
+      if (answers.confirm) for (const { capability: kept, scope, subjectKey } of service.listGrantsSync({ capabilityPrefix: name.slice(0, -1), effect: "allow" })) {
+        const reference = actionReferenceOfGrant(kept);
+        if (reference && actionKey(reference) === key) ops.push({ kind: "answer", input: { scope, subjectKey, capability: kept, answer: null } });
+      }
       ops.push({ kind: "answer", input: { scope: HOME_SCOPE, subjectKey: ALL_AGENTS_SUBJECT_KEY, capability: name, answer: answers.confirm ? "ask" : null } });
     }
     if (!ops.length) return;

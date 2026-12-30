@@ -5264,6 +5264,7 @@
     "workbench.authorization.mcp-tool": "外部工具",
     "workbench.authorization.plugin": "已安装的插件",
     "workbench.authorization.plugin-installed-note": "安装时同意了 {count} 项。想收回，停用这个插件即可。",
+    "workbench.authorization.plugins-installed": "{count} 个插件在安装时已同意的权限",
     "workbench.authorization.command-tier": "命令执行",
     "workbench.authorization.command-tier-row": "AI 在当前空间运行命令",
     "workbench.authorization.command-tier-cautious": "谨慎",

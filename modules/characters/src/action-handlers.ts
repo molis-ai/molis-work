@@ -192,8 +192,11 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
     },
     memberSection: (input: CharacterMemberSectionInput) => write(() => changing(input.member_id, () => ({ role: roles.setSection(requireProject(projectId), input.member_id,
       input.section, input.to) })), input.member_id),
-    memberState: (input: CharacterMemberStateInput) => write(() => changing(input.member_id, () => ({ role: roles.setMemberState(requireProject(projectId), input.member_id,
-      input.state, input.restore) })), input.member_id),
+    memberState: (input: CharacterMemberStateInput) => write(() => {
+      const project = requireProject(projectId), original = input.state === "removed" ? roles.memberRole(project, input.member_id)?.current.original.character_id : undefined;
+      const title = original && drafts.get(original)?.title;
+      return { ...changing(input.member_id, () => ({ role: roles.setMemberState(project, input.member_id, input.state, input.restore) })), ...(title === undefined ? {} : { title }) };
+    }, input.member_id),
     restore: ({ change }: { change: CharacterChange }) => write(() => { drafts.putBack(projectId || null, change); return { restored: true as const }; },
       change.original?.character_id, change.member?.member_id, change.default && (change.default.layer === "personal" ? "defaults:personal" : `defaults:${projectId || "personal"}`)),
     defaults: (input: CharacterDefaultSelection) => write(

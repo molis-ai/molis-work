@@ -6,7 +6,7 @@ import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/pl
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, nullableSchema as nullable, objectSchema as object, withResultItems, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, onlyTakesBack, nullableSchema as nullable, objectSchema as object, withResultItems, workflowStartPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { consumerTypes, externalImportInput, fileImportInput, id, projectReferenceInput, record, reference, text, version, type ArtifactExternalImport, type ArtifactFileImport, type ArtifactProjectReferenceInput } from "./action-schema.js";
@@ -84,8 +84,8 @@ export const artifactsActions = {
     fileImportInput, imported, write, "concurrent")) },
   importExternal: discardable(define<ArtifactImportResult>()("import.external", "导入外部文档", "Read a link through a document account connected to this Home and save a personal snapshot. No writeback or automatic sync.", "local_write",
     externalImportInput, imported, [...write, "connectors:document:read", PLUGIN_CONNECTIONS_PERMISSION], "concurrent")),
-  discardImport: define<{ version_uuid: string }>()("import.discard", "撤销导入", "Take back an import with the made_version_uuid it returned: that version is archived and no longer offered. Refused when a newer version replaced it or something links to it.", "local_write",
-    object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid }), object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid }), write),
+  discardImport: onlyTakesBack(define<{ version_uuid: string }>()("import.discard", "撤销导入", "Take back an import with the made_version_uuid it returned: that version is archived and no longer offered. Refused when a newer version replaced it or something links to it.", "local_write",
+    object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid }), object({ version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid }), write)),
   importSources: define<{ sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>()("import.sources", "文档来源连接状态", "Check connection status for supported document import sources without returning credentials.", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, plugin_id: id, label_ref: OWNED_TEXT_REF_SCHEMA, problem: object({ code: text, text_key: text, reason: text }) }, ["source", "service_id", "plugin_id", "label_ref"])), connections: array({ type: "object", additionalProperties: true }) })),
   subjectEmbeds: onlyPeople(define<{ embeds: SubjectArtifactEmbed[] }>()("subject.embeds", "读取对象的成果引用", "Read explicit artifact ledger links for the plugin object, including input, output and pinned versions. proposal marks a link the person has not confirmed. Retain invalid references and never infer links.", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
     object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, proposal: { type: "boolean" }, view: browser })) }))),

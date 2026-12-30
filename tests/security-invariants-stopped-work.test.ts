@@ -102,7 +102,7 @@ test("S-stopped-work-reopen a work brought back from the archive goes on by thei
   w.release();
   await w.home.web.post(works + w.work_id + "/archive", { archived: true });
   await assert.rejects(w.post({ text: "接着做" }), refused);
-  assert.equal((await w.lifetime()).ended_reason, "archived");
+  assert.equal((await w.lifetime()).lifecycle, "ended");
   await w.home.web.post(works + w.work_id + "/archive", { archived: false });
   await assert.rejects(w.service.send({ work_id: w.work_id, text: "到时间了，接着做", request_id: randomUUID() }, { schedule_label: "每天" }, "host"), refused, "a timed message");
   assert.equal((await w.lifetime()).lifecycle, "ended", "bringing it back begins nothing");

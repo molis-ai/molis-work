@@ -189,7 +189,7 @@ test("H1: only the person reads the unified settings, and the MCP client owner l
   const left = (await clientGrants(f.host, "runtime:test")).filter(row => row.capability === grantKey);
   assert.deepEqual(left.map(row => [row.scope.kind === "partition" ? row.scope.partitionId : null, row.effect]).sort(),
     [[project.project_id, "deny"], [other.project_id, "allow"]].sort());
-  // Taken away, nothing stands for it: the client is refused what nobody allowed it.
+  // Taken away, nothing stands for it any more: what goes is what goes for any client in that space.
   assert.deepEqual(await post({ owner: entry.owner, id: refused.entry!.id, expected: refused.entry!.expected, answer: null }), { entry: null });
   assert.deepEqual((await clientGrants(f.host, "runtime:test")).filter(row => row.capability === grantKey).map(row => row.effect), ["allow"]);
   const untouched = (await get<AuthorizationList>({ owner: "mcp-client" })).entries.find(row => row.project_id === other.project_id && !isSwitch(row));

@@ -5718,6 +5718,13 @@
     "workbench.authorization.mcp-tool": "External tools",
     "workbench.authorization.plugin": "Installed plugins",
     "workbench.authorization.plugin-installed-note": "You agreed to {count} at install. To take them back, turn the plugin off.",
+    "workbench.authorization.plugins-installed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Agreed to when {count} plugin was installed",
+        "other": "Agreed to when {count} plugins were installed"
+      }
+    },
     "workbench.authorization.command-tier": "Running commands",
     "workbench.authorization.command-tier-row": "When AI runs commands in this space",
     "workbench.authorization.command-tier-cautious": "Cautious",

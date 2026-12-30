@@ -410,8 +410,8 @@ test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stan
   assert.equal((await h.sessions()).length, 2, "it is let for good here: nothing is asked");
   const { origin, controlToken, web } = h.f, GRANTS = "/api/settings/authorizations", page = await fetch(origin + GRANTS, { headers: { origin, "x-molis-work-control-token": controlToken } });
   const row = (await page.json() as { entries: Grant[] }).entries.find(entry => entry.owner === "plugin-handover")!;
-  assert.deepEqual([row.title, row.actor, row.project_id, row.changes], ["将工作交给 Coding", "助理", h.project_id, ["revoke"]]);
-  await web.post(GRANTS, { owner: row.owner, id: row.id, expected: row.expected, kind: "revoke" });
+  assert.deepEqual([row.title, row.actor, row.project_id, row.answers, row.removable], ["将工作交给 Coding", "助理", h.project_id, [], true]);
+  await web.post(GRANTS, { owner: row.owner, id: row.id, expected: row.expected, answer: null });
   assert.deepEqual(await h.grants(), []);
   const fourth = await say();
   await h.card(fourth);

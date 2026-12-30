@@ -283,15 +283,16 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       // round's own folder is answered by that folder's 「可读写」 switch (spec §5.9 item 38).
       // A check of the person's wants them asked about this very step: nothing answers it for them.
       const step = effect?.proposal.origin, theirs = Boolean(step?.run && step.toolCall && state.askedSteps.has(`${step.run}\0${step.toolCall}`));
-      const rule = theirs ? undefined : permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
-      const automatic = theirs ? undefined : !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
+      const refused = permission && options.reviewQueue?.refusal(permission);
+      const rule = theirs || refused ? undefined : permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
+      const automatic = theirs || refused ? undefined : !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
         || rule && { ...rule, activate: rule.assertCurrent };
       const assertCurrent = () => {
         if (!run.live()) throw agentErrors.pending_not_open("Original run has ended", { key: "workbench.prologue.error.round-ended" }); run.assertAuthority(); checked()?.assertCurrent();
         if (rule && action?.mcp_tool?.confirmationRequired()) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
       };
       assertCurrent();
-      return { assertCurrent, ...(automatic ? { automatic } : {}), ...(permission ? { permission } : {}),
+      return { assertCurrent, ...(refused ? { refused } : {}), ...(automatic ? { automatic } : {}), ...(permission ? { permission } : {}),
         ...(surfaceReview?.control.beforeAnswer ? { beforeAnswer: () => { if (!byPage || surfaceReview.reviewable()) surfaceReview.control.beforeAnswer!(); } } : {}), beforeEffect: async () => {
         assertCurrent(); await checked()?.beforeEffect();
         assertCurrent();

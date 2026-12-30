@@ -259,15 +259,20 @@ export class WorkLifetimes {
 
   /** Every work done in one session of an owner ends with the session's archive. */
   async endSessionWork(owner: SessionWorkOwner, sessionId: string, control: ReviewDecisionControl): Promise<void> {
-    for (const { subject, epoch, lifecycle } of await this.#ofSession(owner, sessionId)) {
+    for (const { subject } of await this.#ofSession(owner, sessionId)) {
+      // As it is when its turn comes: one that had ended may have been gone on with meanwhile.
+      const { epoch, lifecycle } = (await this.read(subject))!;
       if (lifecycle !== "ended") await this.finishEnd(subject, (await this.beginEnd(subject, epoch, "archived", control)).epoch, control);
     }
   }
 
   /** What ended with the archive alone goes on once its owner brings the session back; what held the lifetime before it does not. */
   async resumeSessionWork(owner: SessionWorkOwner, sessionId: string, control: ReviewDecisionControl): Promise<void> {
-    for (const { subject, lifecycle, ended_reason } of await this.#ofSession(owner, sessionId)) {
-      if (lifecycle === "ended" && ended_reason === "archived") await this.resume(subject, control);
+    for (const { subject, epoch, lifecycle, ended_reason } of await this.#ofSession(owner, sessionId)) {
+      if (lifecycle === "open" || ended_reason !== "archived") continue;
+      // An archive cut off between its two halves left it ending.
+      if (lifecycle === "ending") await this.finishEnd(subject, epoch, control);
+      await this.resume(subject, control);
     }
   }
 

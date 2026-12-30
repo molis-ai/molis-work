@@ -41,7 +41,7 @@ import { handleMcpActionSettingsHttp } from "./web-mcp-action-settings.js";
 import { handleModelPreferencesHttp, handleModelSettingsHttp } from "./web-model-settings.js";
 import type { SetProjectPluginFromWeb } from "./web-project-settings.js";
 import { dispatchWebRoutes, type WebRoute, type WebServerOptions } from "./web-routing.js";
-import { handleRecentDeletionsHttp } from "./recent-deletions.js";
+import { handleRecentDeletionsHttp } from "./recent-deletions-http.js";
 import { handleLocalRuntimeSettingsHttp, handleStorageUseHttp, serviceProcessId } from "./web-runtime-settings.js";
 
 /** What every catalog request carries: the request, and the Host's parts a page of the catalog (no project open) is built from. */

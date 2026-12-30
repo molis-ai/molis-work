@@ -20,6 +20,7 @@ import {
   deciderRow,
   matchSurfaceGrant,
   matchRuleGrant,
+  refusedByRule,
   pluginOperation,
   type DecisionBoundary,
   type DecisionClaim,
@@ -143,6 +144,9 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return matchRuleGrant(this.#state.permissions, permission, sandboxed, this.#state.now);
   }
 
+  /** The person's own "don't allow" of this, which answers it without them (`refusedByRule`). */
+  refusal(permission: ReviewPermission): PolicySource | undefined { return refusedByRule(this.#state.permissions, permission, this.#state.now); }
+
   /** Binds a live run's stop hook to a lasting UPS grant so C-09 revocation stops the run immediately. */
   holdForRun(source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined, stop: () => Promise<void>) {
     return holdPolicyForRun(this.#state, source, request, permission, stop);
@@ -253,8 +257,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   /** Only the trusted execution owner may consume a matched permission for the exact original request. */
   respondAutomatically(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "policy" }>, assertCurrent: () => void,
-    beforeEffect?: () => void | Promise<void>): Promise<AgentReviewReceipt> {
-    return respondReview(this.#state, { review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: source.set_by },
+    beforeEffect?: () => void | Promise<void>, decision: AgentReviewDecisionInput["decision"] = "approve"): Promise<AgentReviewReceipt> {
+    return respondReview(this.#state, { review_id: request.review_id, version: request.reference.version, decision, actor_id: source.set_by },
       source, { assertCurrent, ...(beforeEffect ? { beforeEffect: async () => { await beforeEffect(); } } : {}) });
   }
 

@@ -314,7 +314,8 @@ test("undoing a create removes it; request_id replays instead of creating twice;
   await assert.rejects(f.me.invoke(actions.get, { id: first.item.id }), { code: "todo.not_found" });
 
   const other = await f.me.invoke(actions.create, { title: "要删掉的" });
-  assert.deepEqual(await f.me.invoke(actions.remove, { id: other.item.id }), { deleted: true, id: other.item.id });
+  const gone = await f.me.invoke(actions.remove, { id: other.item.id });
+  assert.deepEqual(gone, { deleted: true, id: other.item.id, removal_id: gone.removal_id, title: "要删掉的" });
   await assert.rejects(f.me.invoke(actions.revert, { change_id: other.change_id }), { code: "todo.not_found" });
 });
 

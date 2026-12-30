@@ -138,7 +138,7 @@ test("S-08 C-09 revoking a read in Permissions & Allowances stores off while the
   assert.ok(grant);
   const events: string[] = [];
   t.after(home.host.permissions!.service.onRevoked(event => events.push(event.grantId)));
-  await home.web.post("/api/settings/authorizations", { owner: "mcp-client", id: grant.grantId, expected: grant.grantId, kind: "revoke" });
+  await home.web.post("/api/settings/authorizations", { owner: "mcp-client", id: grant.grantId, expected: `${grant.grantId}:${grant.effect}`, answer: "deny" });
   assert.deepEqual(events, [grant.grantId]);
   assert.deepEqual((await list()).map(row => [row.capability, row.effect]).sort(), [[key, "deny"], [capability.clientUse, "allow"]]);
   assert.equal((await mcp.client.discover(mcp.caller)).some(row => row.capability_id === read.capability_id), false);

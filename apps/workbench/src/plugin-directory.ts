@@ -104,6 +104,7 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
   return {
     view_id: viewId, slot: view.slot, title,
     ...(view.slot === "settings" && view.settings_mcp_connections === true ? { settings_mcp_connections: true } : {}),
+    ...(view.slot === "settings" && view.settings_checks === true ? { settings_checks: true } : {}),
     ...(spriteIcon ? { icon: spriteIcon } : {}),
     ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
     ...(toolbarActions ? { toolbar_actions: toolbarActions } : {}),

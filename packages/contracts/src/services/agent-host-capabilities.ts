@@ -7,7 +7,7 @@ import { MAX_TIMER_MS } from "../platform/timer.js";
 import { MCP_WAIT_PROPERTIES } from "../platform/mcp-connection.js";
 import { WORK_EXECUTOR_SESSION_STATES } from "../platform/work-schedule-types.js";
 import { AGENT_STEP_UNDO_SCHEMA } from "./agent-host-run-view.js";
-import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES, type AgentWriteCheckResult, type AgentCommandOutput, type AgentCommandOutputRef, type AgentEvidenceCheck, type AgentEvidenceCheckRequest, type AgentKeptAnswerControl, type AgentRunControl, type AgentRunHandle, type AgentRunView, type AgentSessionList, type AgentSessionStatus, type AgentSessionView } from "./agent-host-run-view.js";
+import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES, type AgentCommandOutput, type AgentCommandOutputRef, type AgentEvidenceCheck, type AgentEvidenceCheckRequest, type AgentKeptAnswerControl, type AgentRunControl, type AgentRunHandle, type AgentRunView, type AgentSessionList, type AgentSessionStatus, type AgentSessionView } from "./agent-host-run-view.js";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "./agent-interaction.js";
 import type { ActionDefinition, ActionView } from "../platform/actions.js";
 import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
@@ -536,25 +536,13 @@ export const agentHostCapabilities = {
       output_schema: { type: "object", required: ["ref", "command", "exit_code", "stdout", "stderr", "truncated"], properties: {
         ref: { type: "object", required: ["call_id", "run_id"], properties: { call_id: { type: "string" }, run_id: { type: "string" } } },
         command: { type: "string" }, exit_code: { type: ["number", "null"] }, stdout: { type: "string" }, stderr: { type: "string" }, truncated: { type: "boolean" },
-        timed_out: { type: "boolean" }, cancelled: { type: "boolean" }, stop_reason: { enum: ["cancelled", "timed-out"] },
-        after_write_check: { type: "object", required: ["checker_id", "display_name", "version"], properties: {
-          checker_id: { type: "string" }, display_name: { type: "string" }, version: { type: "integer", minimum: 1 } } } } },
+        timed_out: { type: "boolean" }, cancelled: { type: "boolean" }, stop_reason: { enum: ["cancelled", "timed-out"] } } },
       input_schema: inputSchemaFor<[session: AgentSessionRef, ref: AgentCommandOutputRef]>()({ type: "array", minItems: 2, maxItems: 2, additionalItems: false, items: [sessionRef,
         { type: "object", required: ["call_id", "run_id"], properties: { call_id: entryId, run_id: entryId } }] }) },
   } as ActionDefinition<
     [session: AgentSessionRef, ref: AgentCommandOutputRef],
     AgentCommandOutput
   >,
-  readWriteChecks: {
-    capability_id: "agent.write-checks.read", operation: "query",
-    action: { title: "Read checks after a write", description: "Read receipts for checks on files written in the caller's own session.", kind: "query", effect: "read", ...pluginOnly,
-      input_schema: inputSchemaFor<[session: AgentSessionRef, runId: string, writeIds: string[]]>()({ type: "array", minItems: 3, maxItems: 3, additionalItems: false,
-        items: [sessionRef, entryId, { type: "array", minItems: 1, uniqueItems: true, items: entryId }] }),
-      output_schema: { type: "array", items: { type: "object",
-        required: ["call_id", "checker", "version", "exit_code", "timed_out", "cancelled"],
-        properties: { call_id: entryId, checker: { type: ["string", "null"] }, version: { type: ["integer", "null"] },
-          exit_code: { type: ["integer", "null"] }, timed_out: { type: "boolean" }, cancelled: { type: "boolean" } } } } },
-  } as ActionDefinition<[session: AgentSessionRef, runId: string, writeIds: string[]], AgentWriteCheckResult[]>,
   /**
    * What the Host recorded of commands in one round of the caller's own session, as evidence another owner cites (a Goal's
    * requirement report, specs/proactive-assistant PWA-144). The session is the one the Host bound the calling round to, never an

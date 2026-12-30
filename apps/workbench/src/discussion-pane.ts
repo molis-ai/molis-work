@@ -75,7 +75,7 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc{display:flex;flex-direction:column;height:100%;min-height:0;color:var(--ink)}
 .mw-side-block[data-side-block=discussion]>header>.mw-side-block__title{flex:0 0 auto;max-width:48%}
 .mw-side-block[data-side-block=discussion]>header>.mw-side-block__tools{flex:1 1 auto;min-width:0;margin-inline-start:0}
-.mw-side-block .mw-btn.mw-disc-now{min-width:0;gap:4px;margin-inline-end:auto;border-color:transparent;background:none;box-shadow:none;color:var(--ink-soft)}
+.mw-side-block .mw-btn.mw-disc-now{min-width:0;font-size:var(--type-note-size,12px);font-weight:var(--weight-body);gap:4px;margin-inline-end:auto;border-color:transparent;background:none;box-shadow:none;color:var(--ink-soft)}
 .mw-side-block .mw-btn.mw-disc-now:is(:hover,[aria-expanded=true]){background:var(--nav-hover)}
 .mw-disc-now>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-now>svg{flex:none;width:14px;height:14px;transition:rotate var(--dur-hover) var(--ease-out)}
@@ -129,7 +129,17 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-msg-acts{display:inline-flex;flex:none;margin-inline-start:auto}
 .mw-disc-msg-acts>.mw-btn{color:var(--muted)}
 .mw-disc-msg-acts>.mw-btn:is(:hover,:focus-visible,[aria-expanded=true]){color:var(--ink)}
-@media(pointer:fine){.mw-disc-msg-acts>.mw-btn{width:26px;height:26px;min-height:26px}}
+.mw-disc-msg-acts>.mw-btn{width:var(--compact-h);height:var(--compact-h);min-height:var(--compact-h)}
+@media(hover:hover) and (pointer:fine){
+  .mw-disc-msg:not(:hover,:focus-within,:has(.notice-menu)) .mw-disc-msg-acts{opacity:0}
+}
+.mw-disc-msg[data-minute]:is([data-same],[data-pinned]+.mw-disc-msg):not([data-highlight=true]){
+  padding:4px calc(14px + var(--compact-h)) 4px 10px;min-height:calc(8px + var(--compact-h));
+  >.mw-disc-msg-head{position:absolute;right:10px;top:4px}
+  >.mw-disc-msg-head>:not(.mw-disc-msg-acts),.mw-disc-msg-acts>.mw-btn:not([data-discussion-act=more]){display:none}
+}
+[data-featured] .mw-disc-msg-acts>.mw-btn:not([data-discussion-act=more]){display:none}
+@media(pointer:coarse){.mw-disc-msg-acts>.mw-btn:not([data-discussion-act=more]){display:none}}
 @container discussion (width < 268px){.mw-disc-msg{margin-inline:4px;padding-inline:8px}}
 .mw-disc-edit{display:flex;flex-direction:column;gap:6px}
 .mw-disc-edit>textarea{min-height:52px;max-height:220px;resize:none}
@@ -178,9 +188,9 @@ export const DISCUSSION_STYLES = String.raw`
 /* On a phone what goes along stands in one line, and what was settled makes room while something does. */
 @media(max-width:760px){.mw-disc-subjects-bar{flex-wrap:nowrap;overflow:auto hidden}.mw-disc-chip{flex:none;max-width:72%}.mw-disc:has(:is([data-discussion-quote],[data-im-draft-objects],[data-discussion-excerpts]):not([hidden]))>.mw-disc-decisions{display:none}}
 .mw-disc-composer{display:flex;flex-direction:column;gap:6px;padding:8px 12px 12px;flex:none}
-.mw-disc-write{display:flex;align-items:flex-end;gap:2px;padding:4px 5px 4px 6px;border-radius:16px;background:var(--control-fill);box-shadow:inset 0 0 0 1px var(--line)}
+.mw-disc-write{display:flex;align-items:center;gap:2px;padding:4px 5px 4px 6px;border-radius:16px;background:var(--control-fill);box-shadow:inset 0 0 0 1px var(--line)}
 .mw-disc-write:focus-within{outline:var(--focus-stroke);outline-offset:-1px}
-.mw-disc-write>.mw-btn{width:34px;height:34px;border-radius:50%}
+.mw-disc-write>.mw-btn{--control-h:var(--compact-h);width:var(--compact-h);height:var(--compact-h);border-radius:50%}
 .mw-disc-write>.mw-disc-input{flex:1 1 auto;min-width:0;min-height:34px;max-height:120px;padding:7px 8px;border:0;background:none;box-shadow:none;outline:0;resize:none;font-size:var(--type-body-size,14px);line-height:20px}
 @container discussion (width < 200px){
   .mw-disc-people-key>.mw-avatar:not(:first-child){display:none}
@@ -294,8 +304,9 @@ body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussi
   &[data-featured]{
     padding:4px 8px;
     &:not([data-open]) .mw-disc-conclusion-kind{color:var(--green);font-weight:600}
-    >button[aria-expanded]{padding:4px 0;align-items:flex-start;font:500 14px/1.6 var(--font);text-wrap:balance;>svg{margin-top:4px;color:var(--muted)}}
-    >button[aria-expanded=true]>svg{rotate:180deg}
+    >button[aria-expanded]{padding:5px 0;align-items:flex-start;font:var(--weight-control) 16px/1.6 var(--font);text-wrap:balance}
+    [data-decisions-more]{margin-inline-start:auto;background:none;box-shadow:none;border-color:transparent;font-size:12px;color:var(--muted)}
+    [data-decisions-more]+.mw-disc-msg-acts{margin-inline-start:0}
     >.mw-btn{margin-inline-start:-8px;font-size:12px;color:var(--ink-soft);border-color:transparent;background:none;box-shadow:none;&:hover{background:var(--nav-hover)}}
     >.mw-disc-decision-more{padding:4px 0}
   }

@@ -40,6 +40,7 @@ export function formDraft({ host, request, ask, prompt, button, form, available,
     busy?: boolean;
     asked?: { fingerprint: string; key: string };
     waiting?: { interaction: InteractionRequest; truncated?: true };
+    failed?: { readonly error: unknown; readonly interaction: boolean };
     card?: { element: HTMLElement; client: ReturnType<FormClientHost["interaction"]> };
   };
   // A request, its retry key and any unanswered card belong to one form for the lifetime of this page.
@@ -55,6 +56,18 @@ export function formDraft({ host, request, ask, prompt, button, form, available,
     ask.inert = busy();
     button.disabled = ask.inert || !available();
   };
+  const presentFailure = (id: string, draft: Draft, failure: unknown, interaction: boolean) => {
+    const here = () => form()?.id === id;
+    const errors = (failure as { details?: { errors?: Record<string, string> } }).details?.errors;
+    if (draft.card && errors) { draft.card.client.showErrors(errors, { focus: true }); note("", false); }
+    else if (interaction && (failure as FormFailure).code === "actions.configuration_changed") note(uiText.text("form.ai.binding-changed"), true);
+    // Only a confirmed reread releases the retry key and the person's answers.
+    else showFailure(failure, { check_result: () => {
+      void reread().then(read => {
+        if (read && here()) { delete draft.asked; delete draft.failed; clearCard(draft); hide(); note("", false); }
+      }, (next: unknown) => { if (here()) showFailure(next); });
+    } });
+  };
   const send = async (extra: Record<string, unknown>) => {
     const record = form();
     if (!record || busy()) return;
@@ -62,6 +75,7 @@ export function formDraft({ host, request, ask, prompt, button, form, available,
     const draft: Draft = drafts.get(id) ?? { text: "" };
     drafts.set(id, draft);
     draft.busy = true;
+    delete draft.failed;
     paintBusy();
     const body = { prompt: prompt.value, ...extra }, fingerprint = JSON.stringify(body);
     const here = () => form()?.id === id;
@@ -71,6 +85,7 @@ export function formDraft({ host, request, ask, prompt, button, form, available,
       const payload = await request<DraftAnswer>("POST", "/" + encodeURIComponent(id) + "/draft-questions", body, undefined, draft.asked.key);
       if (drafts.get(id) !== draft) return;
       delete draft.asked;
+      delete draft.failed;
       clearCard(draft);
       if (payload.status === "needs_input") {
         draft.waiting = payload;
@@ -84,16 +99,10 @@ export function formDraft({ host, request, ask, prompt, button, form, available,
       }
     } catch (failure) {
       if (isAbort(failure) || drafts.get(id) !== draft) return;
+      const interaction = Boolean(extra.interaction);
+      draft.failed = { error: failure, interaction };
       if (!here()) { host.showToast?.(uiText.text("form.ai.failed-elsewhere", { title })); return; }
-      const errors = (failure as { details?: { errors?: Record<string, string> } }).details?.errors;
-      if (draft.card && errors) { draft.card.client.showErrors(errors, { focus: true }); note("", false); }
-      else if (extra.interaction && (failure as FormFailure).code === "actions.configuration_changed") note(uiText.text("form.ai.binding-changed"), true);
-      // Only a confirmed reread releases the retry key and the person's answers.
-      else showFailure(failure, { check_result: () => {
-        void reread().then(read => {
-          if (read && here()) { delete draft.asked; clearCard(draft); hide(); note("", false); }
-        }, (next: unknown) => { if (here()) showFailure(next); });
-      } });
+      presentFailure(id, draft, failure, interaction);
     } finally {
       draft.busy = false;
       if (here()) paintBusy();
@@ -123,16 +132,19 @@ export function formDraft({ host, request, ask, prompt, button, form, available,
     if (!id) return;
     const draft: Draft = drafts.get(id) ?? { text: "" };
     draft.text = prompt.value;
-    if (draft.text || draft.card || draft.asked || draft.busy) drafts.set(id, draft);
+    if (draft.text || draft.card || draft.waiting || draft.asked || draft.busy || draft.failed) drafts.set(id, draft);
     else drafts.delete(id);
     prompt.value = "";
     hide();
   };
   const resume = () => {
-    const draft = drafts.get(form()?.id ?? "");
+    const id = form()?.id;
+    const draft = id ? drafts.get(id) : undefined;
     prompt.value = draft?.text ?? "";
     paintBusy();
-    if (draft) show(draft);
+    if (!draft || !id) return;
+    show(draft);
+    if (draft.failed && !draft.busy) presentFailure(id, draft, draft.failed.error, draft.failed.interaction);
   };
   const forget = (id: string) => {
     const draft = drafts.get(id);

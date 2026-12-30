@@ -18,7 +18,7 @@ const button = (label: string, attrs: Record<string, string>, variant: "primary"
  * `undo`: it was just put away.
  */
 export interface MatterLinkView { readonly id: string; readonly words: readonly [before: string, name: string, after: string]; readonly order?: true; readonly suggested?: true; readonly undo?: true; readonly settled?: true }
-/** `matter_id`: the matter a row is of, on the first row of each. `pair`: it is one of the two that are drawn together. `link`: the words, on both: the later one says them, and where there is no room at its end the first one does, under it. */
+/** `matter_id`: the matter a row is of, on the first row of each. `pair`: it is one of the two that are drawn together. `link`: the words, each row's own: the later one says them, and where there is no room at its end the first one does, under it. */
 export interface Linkable { readonly pair?: "first" | "later"; readonly matter_id?: string; readonly link?: MatterLinkView }
 const pairOf = ({ pair, matter_id }: Linkable) => (pair ? ` data-mt-pair="${pair}"` : "") + (matter_id === undefined ? "" : ` data-mt-matter="${e(matter_id)}"`);
 /** Two threads that come together, where the rows themselves are not drawn together. */
@@ -322,7 +322,7 @@ export function renderMattersHead(view: "line" | "all", day: string, arranged: s
   const face = (key: "line" | "all", words: string) => `<button type="button" data-mt-face="${key}" aria-pressed="${view === key}">${e(words)}</button>`;
   return `<header class="mt-head"><h1>${e(t.text("workbench.matters.today"))}<span>${e(day)}</span></h1>${button(t.text("workbench.matters.add"), { "data-mt-jot": "", "aria-expanded": String(jotting) }, "ghost", "plus")}<span class="mt-gap"></span>`
     + (arranged === null ? "" : button(arranged, { "data-mt-arrange": "", "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "chevron-down"))
-    + `<div class="mw-toggle-group" role="group">${face("line", t.text("workbench.matters.in-order"))}${face("all", t.text("workbench.matters.all"))}</div></header>`
+    + `<div class="mw-toggle-group" data-view-switch role="group">${face("line", t.text("workbench.matters.in-order"))}${face("all", t.text("workbench.matters.all"))}</div></header>`
     + (jotting ? `<form class="mt-inline" data-mt-name="jot"><input class="mw-input" type="text" autocomplete="off" value="${e(draft)}" aria-label="${e(t.text("workbench.matters.add"))}" placeholder="${e(t.text("workbench.matters.add-placeholder"))}" required>`
       + renderButton({ type: "submit", variant: "primary", size: "sm", label: t.text("common.control.save") })
       + button(t.text("common.control.cancel"), { "data-mt-cancel-jot": "" }, "ghost") + "</form>" : "");

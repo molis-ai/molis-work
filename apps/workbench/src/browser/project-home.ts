@@ -9,6 +9,7 @@ import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHome
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { positionMenuKey } from "./browser-utils.js";
 import { keepWhileReading, replaceHomeRecent, replaceHomeSlice } from "./home-slice.js";
+import { bindMyWorkbench } from "./team-workbench.js";
 import { bindJotLine } from "./jot.js";
 import type { installRenderers } from "./mainline-ui.js";
 import { createCustomBlockController, homePageData, type CustomPageBlockRefreshDetail } from "./project-home-custom-block.js";
@@ -558,7 +559,7 @@ export function mountHome(host: HomeHost) {
   const [applySlices, dirtySlices, clearDirtySlices, abortSlices, disposeSlices] = createHomeSliceApplier(
     host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, plugin => { void readFigures(owner => owner === plugin); cards.refresh(); }, repaint,
     error => { if (unsafeError(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); }, () => void rereadLayout());
-  const releases = [bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) { paint(shared[0]); primary.apply(); } })];
+  const releases = [bindMyWorkbench(root), bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) { paint(shared[0]); primary.apply(); } })];
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
 
@@ -691,6 +692,12 @@ export function mountHome(host: HomeHost) {
     if (editing) redraw();
   }
   const life = new AbortController();
+  let lastTrustedAt = 0;
+  if (typeof navigator === "undefined" || !navigator.userActivation) {
+    const noteTrusted = (event: Event) => { if (event.isTrusted) lastTrustedAt = Date.now(); };
+    document.addEventListener("pointerdown", noteTrusted, { capture: true, signal: life.signal });
+    document.addEventListener("keydown", noteTrusted, { capture: true, signal: life.signal });
+  }
   document.addEventListener("molis-work:attention", heard, { signal: life.signal });
   const arranging = bindArranging(groups, {
     blocks: shownBlocks, customizing: () => editing && !asking.proposal(),
@@ -805,7 +812,7 @@ export function mountHome(host: HomeHost) {
     returned: (request, blockId) => box.giveBack(blockId ? "draw:" + blockId : "arrange", request),
     asks: id => groups.querySelector(`[data-home-asked="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }),
     // A press inside the frame puts the page's focus on it. What was pressed elsewhere is no press of this block.
-    pressed: id => { const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`); return frame !== null && document.activeElement === frame && navigator.userActivation?.isActive !== false; },
+    pressed: id => { const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`); const activation = typeof navigator !== "undefined" ? navigator.userActivation : undefined; return frame !== null && document.activeElement === frame && (activation ? activation.isActive : lastTrustedAt > 0 && Date.now() - lastTrustedAt <= 5_000); },
   });
   function besideDrawn(block: { id: string; piece_id: string }, piece: { kind: string }): string {
     if (piece.kind !== "page") return "";

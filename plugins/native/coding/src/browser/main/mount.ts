@@ -51,6 +51,13 @@ export function mountCoding(host: CodingHost): void {
   mountForms(page);
   mountPullStrip(page);
   mountComposer(page);
+  // A moved frame keeps its session. In the side column the bottom bar belongs to another page.
+  page.lifetime.observe(new MutationObserver(() => {
+    const id = page.s.current;
+    if (!id || !page.refs.draft.owns(id)) return;
+    mountCodingComposer(page, id);
+    drawComposer(page);
+  }), document.documentElement, { attributes: true, attributeFilter: ["data-page-side"] });
   mountRefresh(page);
 }
 

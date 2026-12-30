@@ -8,6 +8,7 @@ import { homeSqlitePath, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectSyncMap } from "./catalog-lookup.js";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
+import { catalogAuthorities } from "./team-project-scope.js";
 import { readHomePluginInstallations } from "./effective-plugin-manifests.js";
 import { personSettingsInstallations } from "./partition-platform-services.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
@@ -27,6 +28,7 @@ import { publishingArrived } from "./publishing-record.js";
 import type { LocalSyncRegistration } from "./runtime-sync-discovery.js";
 import { withSyncOwnerConnections } from "./sync-owner-connections.js";
 import { databaseStamp, fileStamp } from "./sync-owner-connections.js";
+import { syncWorkbench, type DiscoverWorkbench } from "./team-workbench-sync.js";
 import { watchTeamHints } from "./team-realtime-socket.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -281,7 +283,7 @@ export function personalRuntimeSyncAuthority(options: {
 /** Only the catalog and project guidance participate in the inspectable tenant transport. */
 export async function createTeamSync(input: {
   home: string; space: StorageSpace; teamId: string; endpoint: string; localOrigin?: string; lease: PersonalAccountLease;
-  check(): void; readOnly(): void; revoke(reason: TeamRevocationCode): void | Promise<void>;
+  discoverWorkbench?: DiscoverWorkbench; check(): void; readOnly(): void; revoke(reason: TeamRevocationCode): void | Promise<void>;
   withCatalog: LocalWebCatalogRunner; readCatalog?: SyncCatalogReader; lifecycleService?: ProjectDeletionService;
 }): Promise<LocalPersonalSync> {
   const { home, space, teamId, endpoint, lease, withCatalog, readCatalog } = input;
@@ -310,10 +312,12 @@ export async function createTeamSync(input: {
   }
   service = new LocalPersonalSync({
     home, spaceId: space.spaceId, endpoint, localOrigin: input.localOrigin, registrations,
+    syncWorkbench: signal => syncWorkbench(home, space.spaceId, {teamId, lease, assertCurrent: check}, signal, input.discoverWorkbench),
     subscribeChanges: (signal, notify) => watchTeamHints({ endpoint, teamId, lease: { ...lease, assertCurrent: check } }, signal, notify),
     authority: {
       ...lease, assertCurrent: check,
       team: {
+        projectEpoch: catalogAuthorities.get(home)?.uploadEpoch,
         id: teamId, readOnly: input.readOnly,
         revoke(reason) {
           if (revoked) return;
@@ -333,7 +337,7 @@ export async function createTeamSync(input: {
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
 export async function createPersonalSync(home: string, space: StorageSpace, lease: PersonalAccountLease, withCatalog: LocalWebCatalogRunner, assertActive: () => void, discover?: ((authorize: () => void) => Promise<readonly LocalSyncRegistration[]>) & { generation?(): number }, lifecycleService?: ProjectDeletionService, readCatalog?: SyncCatalogReader,
-  team?: { readOnly(): void; revoke(reason: TeamRevocationCode): void | Promise<void> }) {
+  team?: { discoverWorkbench?: DiscoverWorkbench; readOnly(): void; revoke(reason: TeamRevocationCode): void | Promise<void> }) {
   const destination = cloudServiceEndpoint();
   if (!destination) return null;
   const check = () => { lease.assertCurrent(); assertActive(); };

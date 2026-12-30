@@ -1,4 +1,5 @@
-import { ActionError, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, answersModel, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mainlineErrors, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectTouches, Relation, RelationDecideRequest, RelationDecideResult, RelationPart, RelationsFindRequest, RelationsFindResult, RelationSuggestRequest, RelationSuggestResult, RelationUndoRequest, RelationWithdrawRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
@@ -88,8 +89,9 @@ interface Candidate { readonly relation_id: string; readonly link?: StoredLink; 
 
 /**
  * What stands now, the most pressing first. An order the person made comes before anything else between the same two, and until the second one is
- * done nothing else is said of them. What an assistant read comes after what the platform saw happen. `all`: what is left out for that as well, and
- * what a conversation asked before it went on to something else: whoever was told of one by its id may still ask for it, and answer it.
+ * done nothing else is said of them. What an assistant read comes after what the platform saw happen, but for two that merely share a thing: that asks
+ * nothing of the person, and hides nothing that does. `all`: what is left out for that as well, and what a conversation asked before it went on to
+ * something else: whoever was told of one by its id may still ask for it, and answer it.
  */
 async function candidatesNow(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts) {
   assertNoPlugin(caller);
@@ -98,10 +100,12 @@ async function candidatesNow(caller: ActionCallContext, client: ActionClient, po
   const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...matters.suggestions.flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
   const open = (id: string) => matters.open.has(id) && !done.has(id);
   const ordered = matters.links.filter(({ first, relation }) => first !== null && matters.items.has(first) && open(other(relation, first))), pairs = new Set(ordered.map(({ relation }) => pairOf(relation)));
+  const seen: Candidate[] = found.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id }) => !settled.has(relation_id));
   const all: Candidate[] = [...ordered.map(link => ({ relation_id: link.relation_id, link, one: link.relation })),
-    ...found.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id }) => !settled.has(relation_id)),
+    ...seen.filter(({ one }) => one.kind !== "related"),
     ...matters.suggestions.filter(said => !settled.has(said.relation_id) && open(said.a) && open(said.b))
-      .map((said): Candidate => ({ relation_id: said.relation_id, said, one: { kind: said.kind, code: "read", a: said.a, b: said.b, evidence: [] } }))];
+      .map((said): Candidate => ({ relation_id: said.relation_id, said, one: { kind: said.kind, code: "read", a: said.a, b: said.b, evidence: [] } })),
+    ...seen.filter(({ one }) => one.kind === "related")];
   return { matters, open, all, candidates: all.filter(({ link, relation_id, one }) => link || !pairs.has(pairOf(one)) && !(past.has(relation_id) && one.evidence.some(({ did }) => did === "wants"))), asked: asked.filter(one => !settled.has(one.relation_id)), past, since, missing };
 }
 
@@ -125,7 +129,7 @@ export async function findRelations(caller: ActionExecutionContext, client: Acti
   const over = asked.filter(({ relation_id, at }) => wanted.has(relation_id) && missing.every(({ to }) => to !== undefined && to <= at) && !past.has(relation_id) && !all.some(one => one.relation_id === relation_id)), { found: whose } = over.length ? await relations.conversations(caller, over.map(({ session }) => session)) : { found: new Map<string, readonly RelationPlaces[]>() };
   const free = (await Promise.all(over.map(async one => {
     const by = whose.get(one.session)?.find(at => at.session === one.session)?.conversation;
-    return by && (caller.principal?.kind === "human" || await names.quietly(by)) && !await standsInTheWay(caller, client, ports, relations, since, one) ? [{ relation_id: one.relation_id, by }] : [];
+    return by && ((!answersModel(caller) && Boolean(caller.principal && isDirectHuman(caller as PermissionCaller))) || await names.quietly(by)) && !await standsInTheWay(caller, client, ports, relations, since, one) ? [{ relation_id: one.relation_id, by }] : [];
   }))).flat();
   const unread = [{ code: "unread" as const }];
   return { ...(request.also ? { also, free } : {}), relations: told.flat(), since, missing: [...missing, ...(names.failed() ? unread : [])], ...(beyond ? { across: { relations: beyond.relations, missing: [...(beyond.failed ? unread : []), ...beyond.missing] } } : {}) };
@@ -251,7 +255,7 @@ export async function keepRead(caller: ActionExecutionContext, client: ActionCli
   if (!said.length) { if (joined) await keepSuggestions(caller, client, ports, [], joined, allowed); return 0; }
   // What else is told between the same two is read first: keeping them is the last thing done, so that stopped before it nothing is kept.
   const stands = await findRelations(caller, client, ports, relations, { across: joined !== undefined }), told = [...stands.relations, ...stands.across?.relations ?? []], kept = await keepSuggestions(caller, client, ports, said, joined, allowed);
-  const now = new Set(kept.flatMap(({ relation_id, replaced }) => [relation_id, ...replaced])), before = new Set(told.flatMap(({ relation_id, a, b }) => now.has(relation_id) ? [] : [pairOf({ a: a.item_id, b: b.item_id })]));
+  const now = new Set(kept.flatMap(({ relation_id, replaced }) => [relation_id, ...replaced])), before = new Set(told.flatMap(({ relation_id, kind, a, b }) => now.has(relation_id) || kind === "related" ? [] : [pairOf({ a: a.item_id, b: b.item_id })]));
   return new Set(kept.flatMap(one => one.state === "open" && !before.has(pairOf(one)) ? [pairOf(one)] : [])).size;
 }
 

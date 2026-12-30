@@ -46,7 +46,7 @@ export const PLATFORM_AREA_STYLES = /* @__PURE__ */ (() => {
  * §13.5): a platform area (`mw-platform-area`, styles/platform-area.ts) whose height is the shell's, two steps by width and one line
  * once folded. The header (with, while a key is entered or an account picked, where the key goes or who may use it) and the buttons hold their place;
  * what the card says in between scrolls. The foot holds at most two
- * buttons (cancel and the step's own); in the narrow step each is a 44px target, side by side where both labels fit and stacked
+ * buttons (cancel and the step's own) with 44px touch targets, side by side where both labels fit and stacked
  * (the step's own on top) where they do not, so the header's fixed line still leaves the middle its floor at the smallest window (ASC-71). Another way
  * (换一个) is a quiet button in the body, beside the key field where there is one; what the card answers sits right under that field.
  * The accounts to choose from are the component board's choices, one a line.
@@ -88,7 +88,7 @@ export const CONNECTION_NEED_AREA_STYLES = `
 .connection-need-area__note.is-error{color:color-mix(in srgb,var(--red) 78%,var(--ink))}
 .connection-need-area__foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;height:44px}
 .connection-need-area__foot .mw-btn{flex:none;max-width:100%}
-@container (max-width:479.98px){.connection-need-area__foot{flex-flow:row-reverse wrap-reverse;align-items:stretch;height:auto}.connection-need-area__foot .mw-btn{flex:1 1 auto;min-height:44px}}
+@container (max-width:479.98px){.connection-need-area__foot{flex-flow:row-reverse wrap-reverse;align-items:stretch;height:auto}.connection-need-area__foot .mw-btn{flex:1 1 auto;min-height:var(--compact-h)}}
 .connection-need-area[data-stage=line]{grid-template-rows:1fr;padding:0 6px 0 14px;animation:none}
 .connection-need-area__line{display:flex;align-items:center;gap:8px;min-width:0}
 .connection-need-area__line>p{flex:1 1 auto;min-width:0;margin:0;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}.connection-need-area__line>p:focus{outline:none}
@@ -435,6 +435,16 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-add__said { margin: 10px 0 0; font-size: var(--type-note-size, 12px); line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
   .home-custom-block__slot { min-inline-size: 0; }
   .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }
+  .desk-panel { margin-block: .75rem; min-width: 0; overflow-wrap: anywhere; }
+  .desk-panel summary { cursor: pointer; padding-block: .55rem; }
+  .desk-panel > div, .desk-panel > div > div:not(.desk-actions) { display: grid; gap: .65rem; min-width: 0; }
+  .desk-panel :is(input, textarea) { width: 100%; min-width: 0; }
+  .desk-panel .mw-btn { white-space: normal; height: auto; justify-self: start; text-align: start; max-width: 100%; }
+  .desk-panel .desk-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .desk-panel img { max-width: 100%; height: auto; }
+  .desk-panel .desk-body { white-space: pre-wrap; user-select: text; }
+  .desk-panel .desk-entry { padding-block: .25rem; }
+  .desk-panel .mw-muted { margin-block: .35rem; font-size: var(--type-note-size, 12px); line-height: 1.6; }
   [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }
   /* One question and its ways on (decision 110 ⑦): no frame, one full button, and the other two as words beside it, for this is the only
      thing on the page to answer. Narrow, the ways take a line each. */

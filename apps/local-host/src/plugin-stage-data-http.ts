@@ -157,10 +157,12 @@ export class PluginRealtimeRooms {
     this.onRevocation?.(code);
   }
 
-  refreshMode() {
+  refreshMode(projects?: ReadonlySet<string>) {
     // A local billing observation can also lift a read-only period while the room stays idle.
     // The replacement handshake fetches both current guards and resumes from its last applied seq.
-    for (const { socket } of this.streams.values()) socket.terminate();
+    for (const { socket, page } of this.streams.values()) {
+      if (!projects || page.project_id && projects.has(page.project_id)) socket.terminate();
+    }
   }
 
   async send(page: Page, id: string, message: Record<string, unknown>) {

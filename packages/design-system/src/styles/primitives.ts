@@ -19,20 +19,18 @@ const PRIMITIVE_SHELL_EXTRAS = `
   .mw-return-bar__paper { position: absolute; inset: 0; border-radius: inherit; background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-border), var(--lift-1); transform-origin: left center; pointer-events: none; }
   .mw-return-bar__actions { position: relative; display: flex; flex: none; width: max-content; }
   .mw-return-bar__actions > .mw-btn {
-    flex: none; gap: 7px; min-width: 0; max-width: 160px; min-height: 40px; padding: 0 11px 0 14px;
+    flex: none; gap: 7px; min-width: 0; max-width: 160px; min-height: var(--compact-h); padding: 0 10px 0 12px;
     border: 0; border-radius: 22px 0 0 22px; background: none; box-shadow: none; color: var(--ink); font-size: 13px; font-weight: var(--weight-control);
     > svg { width: 16px; height: 16px; }
     > [data-slot=button-label] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     &:hover { background: var(--nav-hover); color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: -3px; }
-    &[data-return-bar-stay] { width: 36px; padding: 0 2px 0 0; border-radius: 0 22px 22px 0; color: var(--muted); }
+    &[data-return-bar-stay] { width: var(--compact-h); padding: 0 2px 0 0; border-radius: 0 22px 22px 0; color: var(--muted); }
     &[data-return-bar-stay]::before { content: ""; position: absolute; left: 0; width: 1px; height: 14px; background: var(--control-border); }
     &[hidden] { display: none; }
   }
   .mw-return-bar[data-return-bar-state=gone] [data-return-bar-back] { border-radius: 22px; padding-inline: 14px; }
-  @media (max-width: 600px), (pointer: coarse) {
-    .mw-return-bar__actions > .mw-btn { min-width: 44px; min-height: 44px; }
-  }
+  @media (pointer: coarse) { .mw-return-bar__actions > .mw-btn { min-width: 44px; } }
   .mw-resume-prompt__actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .mw-resume-prompt { display: grid; gap: 8px; animation: craft-rise var(--dur-arrive) var(--ease-quint) both; @media (prefers-reduced-motion: reduce) { animation: none; } }
   /* The Skills one round used (specs/prologue-strategies/skill.md §10): a line above the reply, each Skill a bounded button; it wraps, never cuts a name. */

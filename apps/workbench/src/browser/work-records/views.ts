@@ -396,7 +396,7 @@ export function renderGapsTab(S: WorkRecordsState): string {
     ["plugin", readText("workbench.settings-work-records.filter-plugin")], ["flow", readText("workbench.settings-work-records.filter-flow")],
   ];
   const verOpts: readonly [string, string][] = [["all", readText("workbench.settings-work-records.ver-all")], ...cov.versions.map((v): [string, string] => [v, v])];
-  const filterBar = `<div class="wr-filter"><div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${esc(readText("workbench.settings-work-records.filter-label"))}">${filters.map(([id, n]) => `<button type="button" class="mw-toggle${S.scopeFilter === id ? " is-current" : ""}" aria-pressed="${S.scopeFilter === id}" data-wr-filter="${id}">${esc(n)}</button>`).join("")}</div>${selectHtml(`data-wr-ver aria-label="${esc(readText("workbench.settings-work-records.ver-label"))}"`, verOpts, S.versionFilter)}</div>`;
+  const filterBar = `<div class="wr-filter"><div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${esc(readText("workbench.settings-work-records.filter-label"))}">${filters.map(([id, n]) => `<button type="button" class="mw-toggle${S.scopeFilter === id ? " is-current" : ""}" aria-pressed="${S.scopeFilter === id}" data-wr-filter="${id}">${esc(n)}</button>`).join("")}</div>${selectHtml(`data-wr-ver aria-label="${esc(readText("workbench.settings-work-records.ver-label"))}"`, verOpts, S.versionFilter)}</div>`;
   const renderGapItem = (row: GapRowItem) => {
     const open = !!S.open[row.key];
     const mark = row.k ? renderKindMark({ icon: row.k.icon, hue: row.k.hue }) : renderKindMark({ icon: "database" });

@@ -128,6 +128,8 @@ export interface CommandReceipt {
 export interface FrozenSetup {
   /** Whether the round could write: `read-only` or `workspace-write`. */
   readonly execution?: string;
+  /** It went on by itself from this round: its `original_input` is that one's. */
+  readonly continued_from?: { readonly run_id: string };
   /** Pictures the round was sent with (A3): names and references only; the bytes are read back through the session's route. */
   readonly image_materials?: readonly { readonly material_id: string; readonly title: string; readonly media_type: string }[];
   readonly model_id: string;

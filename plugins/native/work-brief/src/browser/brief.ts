@@ -16,7 +16,7 @@ export interface Scope extends UiClientScope {
 /** What the workbench hands the brief page's client. */
 export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
   "bindDirectoryPage" | "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh" | "showToast">
-  & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord">> & {
+  & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord" | "confirm">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 
@@ -114,7 +114,7 @@ const popover = (body: string, end = false) => renderPopover({ preview: true, cl
 
 /** A row of choices, one pressed. */
 const choices = (label: string, action: string, items: readonly { value: string; label: string }[], current: string) =>
-  `<div class="mw-toggle-group" role="group" aria-label="${esc(label)}">${items.map(item => renderToggle({ label: item.label, pressed: item.value === current,
+  `<div class="mw-toggle-group" data-view-switch role="group" aria-label="${esc(label)}">${items.map(item => renderToggle({ label: item.label, pressed: item.value === current,
     attrs: { "data-wb-act": action, "data-wb-value": item.value } })).join("")}</div>`;
 
 const section = (key: keyof typeof SECTION_WORD, body: string) =>

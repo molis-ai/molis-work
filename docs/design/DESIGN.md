@@ -29,7 +29,7 @@ Decide what people came to see, what they need to change and where they should l
 
 1. **Group by proximity.** Leave more space between groups than within them. A single group heading often does the work of several boxes.
 2. **Pick a lead.** Give the current subject the strongest type. A reading surface may need no primary action at all.
-3. **Align what people compare.** A task list can share an axis for names and another for dates. Its state, name, key fact and time can sit on one line when they fit. Omit empty slots and keep the full title accessible.
+3. **Align what people compare.** Give names, relationship labels, values and trailing actions shared columns across related rows. An optional action appearing on hover or focus must leave the text in place. Omit columns unused by the whole group. When space runs out, move secondary facts under the name across the group. Keep the full title accessible and align expanded text with its start.
 4. **Say each fact once.** Remove repeated labels and obvious defaults. Keep explanations close to the decision that needs them.
 5. **Give color a job.** Use emphasis where it changes what people do next. Keep healthy background activity quiet.
 6. **Reveal tools in context.** Keep essential actions discoverable. Make occasional actions available on hover, keyboard focus and touch.
@@ -66,7 +66,8 @@ When a plugin opens a modal, its own backdrop covers the page inside its frame. 
 | Intention | Shared behavior and choice of control |
 | --- | --- |
 | Act | At most one `primary` per visual plane. [`renderButton`](../../packages/plugin-sdk/src/ui/state-ring.ts) defaults to it, so choose variants explicitly. Use `ghost` for quiet tools, `secondary` for a clearly separate action, a real link for navigation, and a named danger action for destruction |
-| Switch or select | A short set of mutually exclusive views can use a segmented control. Use a switch for an independent on/off value. Show selection with text, a check or position. Let people clear filters and leave multi-select without losing focus |
+| Switch views | For a short row of labels changing what appears in one area, use text tabs or a toggle group with `data-view-switch`. Give the current label `--accent-strong` and the title weight, the others `--muted` and the body weight. Keep the hit area and keyboard focus. Leave out the track, moving chip, rule and shadow. This applies to local views and list scopes. The workbench tab strip and closable records keep their own navigation |
+| Select a value | Use a segmented control for one value among a few, such as the interface language. Use a switch for an independent on/off value. Show selection with text, a check or position. Let people clear filters and leave multi-select without losing focus |
 | Inspect or edit | Start from readable content. A single property can open in place. Longer edits can use a detail area. Keep the save scope clear and pair actions within that scope. A placeholder cannot replace a field label |
 | Identify state | Use the owner's [state](../../packages/contracts/src/platform/ui-core-types.ts) with `renderStateRing` or `renderStatusMark` and an accessible name. Reserve tags for distinctions that affect scanning or action. Leave dates and sources as text. Never invent progress |
 | Open a temporary layer | Anchor a menu to its trigger. Keep the source visible for a contextual edit. Use a modal when the person must decide before returning. Keep a way out and restore focus |
@@ -97,7 +98,7 @@ Remove a line and look again. If the groups still read clearly and the action is
 | Level | What to draw |
 | --- | --- |
 | Sheet | The window is one ground and the work stands on it without an edge, in both themes ([decision 110](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-110)): no line, corner, shadow or second tone around the text or a split. Only a card on the right adds `--sheet-shadow`, a 1px hairline with a faint drop, and stands a tone up in the dark. Where dense rows or settings need a divider, start a `--line` hairline on the text axis |
-| Piece | Give a small thing on a sheet `--lift-1`: the current tab, a turn key, the chosen segment |
+| Piece | Give a small thing on a sheet `--lift-1`: the current workspace tab, a turn key, the chosen value in a segmented control |
 | In hand | Give what is being written or decided `--lift-2`: the input, a decision with its own actions |
 | Well | Set a related group back with `--surface-soft` or `--rail`. A `.mw-well` needs no inner frame or shadow. Finding and jotting a line are wells too: `type="search"` draws one by itself and gains its edge with the caret. A field to fill in keeps its border |
 | Group of settings | Title, space and the hairlines between its rows. No frame around it |
@@ -153,7 +154,9 @@ Give each change one legible response. Let a menu open from its trigger, a selec
 
 Complete the main path by keyboard. Keep `:focus-visible` and the shared `--focus-stroke` clear of clipping and overlays. Support Escape for dismissal, contain focus in modal dialogs and return it to the trigger or a sensible neighbor. Reflect real state through appropriate names, `aria-pressed`, `aria-expanded`, `aria-busy` and `role="status"`. Explain a disabled action when the remedy is unclear.
 
-**Touch windows.** Coarse-pointer and touch viewports use a 44px target floor.
+**Compact actions.** A narrow pane changes how much fits on a line. Keep single-line actions, paging and overflow controls on one center line. Use the shared `--compact-h` for ordinary single-line buttons and toolbars at every width (28px with a mouse). Keep field groups, large entry actions and menu rows at their intended sizes. On a wide reading page, show more actions at the same size. Use the same value for the width of square tools. Let longer labels wrap or move a secondary action into the menu before reducing the type. Keep wrapped metadata aligned with the first item and reserve the same trailing column for related rows.
+
+**Touch windows.** Coarse-pointer and touch viewports use a 44px target floor. Keep the whole button focusable and tappable, including the space around a compact painted face. Width alone must never enlarge a desktop button to a touch target.
 
 The Assistant’s composer keeps a short message on the same center line as the status circle. The expanded header names the conversation. A destination other than the Assistant, and the matter the words are about, stand above the input as tags, never inside it. Expand and ＋ have no resting background. At every width ＋ offers files, references and conversation actions. While the person speaks the bar is one row with Cancel and Done. Send and its optional delivery arrow form one pill with two independent targets. Keep 44px touch targets and room for the message from 320px. See [the input specification](../../specs/unified-input-voice/spec.md#1041-工作台助理输入栏2026-12-19-一骏看过交互稿后确认).
 

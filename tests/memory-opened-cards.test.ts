@@ -12,8 +12,12 @@ import type { MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
+import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { createRunMemoryBinding } from "../horizontal/agent-host/dist/adapters/prologue-memory.js";
+import { memoryExecutors } from "../horizontal/agent-host/dist/adapters/prologue-action-delegations.js";
+import { MEMORY_TOOLS } from "../horizontal/agent-host/dist/gateway-prompts.js";
+import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
 
 // 116-4: a card an AI opens is brought by the runtime, whole, and stays with the conversation: given again as each later round starts, asked for anew.
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", CARDS = ["notices", "working", "naming"].map(id => `system.assistant/conversation/${id}`);
@@ -31,7 +35,6 @@ for (const who of ["assistant", "coding"] as const) test(`what ${who} opens is g
   const f = await codingProductHost(t, request => {
     const snapshot = compactionAnswer(request);
     if (snapshot) return cogniaModelResponse(snapshot);
-    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     sent.push(request);
     const card_id = look.shift();
     return card_id ? cogniaScriptedResponse({ name: "list-memories", input: { card_id } }) : cogniaModelResponse("好了。");
@@ -68,6 +71,7 @@ async function codingTalk(f: Home) {
   const path = `/api/plugins/${CODING}/sessions`, project = f.project.project_id;
   const { body: { session } } = await f.call<{ session: { session_id: string } }>(project, path, { title: "活动通知" });
   return {
+    memories: `/api/memory/sessions/coding/${CODING}/${session.session_id}`,
     say: async (task: string) => {
       const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${path}/${session.session_id}/runs`, { task, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
       assert.equal(started.status, 200, JSON.stringify(started.body));
@@ -86,22 +90,27 @@ function assistantTalk(f: Home) {
       return { session_id: session, run_id: sent.run_id! };
     },
     work: () => work!,
+    get memories() { return `/api/memory/sessions/assistant/${work!}`; },
     compact: async () => { await ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").conversation!.compact({ runtime_id: "prologue", session_id: session }, { prompt: "", window_ratio: 0.8 }); },
   };
 }
 
 /** A Host whose model does what `script` says, one request after the other, and then answers. */
-async function scripted(t: TestContext) {
+async function scripted(t: TestContext, window?: number) {
   const script: Parameters<typeof cogniaScriptedResponse>[0][] = [], sent: CodingProviderRequest[] = [], during: { at?: (request: number) => Promise<unknown> } = {};
   const f = await codingProductHost(t, async request => {
     const snapshot = compactionAnswer(request);
     if (snapshot) return cogniaModelResponse(snapshot);
-    if (memorySelectionAnswer(request)) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     const at = sent.push(request);
     await during.at?.(at);
     const next = script.shift();
     return next ? cogniaScriptedResponse(next) : cogniaModelResponse("好了。");
   }, { memoryExtractAside: true });
+  if (window) {
+    await f.close();
+    await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => { const provider = catalog.models.get("fixture")!; catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: window })) }); });
+    await f.restart();
+  }
   const manager = () => bindActionClient(f.host.homeActionClient(), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
   const keep = async (text: string, card = CARDS[0]!) => (await f.web.post<MemoryWriteResult>("/api/memory/items", { text, kind: "convention", spaces: [f.project.project_id], card_id: card })).memory!.memory_id;
   const round = async (talk: { say(text: string): Promise<AgentRunRef> }, calls: typeof script, text = "eins zwei") => { script.push(...calls); sent.length = 0; return f.ended(await talk.say(text)); };
@@ -124,17 +133,16 @@ test("what the runtime does not bring the look-up answers with: one kept in anot
 });
 
 test("a card larger than a small window has room for stops neither the round that opens it nor the ones after it", { timeout: 180_000 }, async t => {
-  const { f, sent, keep, round } = await scripted(t), WINDOW = 32_768;
-  await f.close();
-  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => { const provider = catalog.models.get("fixture")!; catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: WINDOW })) }); });
-  await f.restart();
-  const texts = Array.from({ length: 40 }, (_, n) => `K${String(n).padStart(2, "0")} ` + "说".repeat(250));
+  // Small, with room beside what every round opens with for some of the card and not for all of it.
+  const { f, sent, keep, round } = await scripted(t, 40_960);
+  const texts = Array.from({ length: 40 }, (_, n) => `K${String(n).padStart(2, "0")} ` + "说".repeat(380));
   for (const text of texts) await keep(text);
   const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!)]);
   assert.equal(first.phase, "completed", first.stop_reason ?? undefined);
   const brought = words(sent.at(-1)!), answered = answers(sent.at(-1)!);
   assert.ok(brought.length > 0 && brought.length < texts.length, "a tenth of the window is the runtime's to carry");
   assert.ok(texts.some(text => answered.includes(text)), "the rest is in the look-up's answer, shortened as any answer is");
+  assert.ok(texts.some(text => !brought.includes(text) && !answered.includes(text)), "and not all of it fits");
   assert.ok(!brought.some(text => answered.includes(text)), "nothing twice");
   // The words the runtime brought are nowhere else once the round is over: they are the ones the next is given, not those the answer above still has.
   assert.equal((await round(talk, [], "zwoelf")).phase, "completed");
@@ -152,12 +160,24 @@ test("a card larger than a small window has room for stops neither the round tha
   }
 });
 
+test("the directory and what a round opened share one tenth of the window: with many cards a small one still sends every round", { timeout: 180_000 }, async t => {
+  // What the Assistant opens with nearly fills this window by itself. Neither the directory nor a memory brought is ever taken out to make room.
+  const { f, sent, keep, round } = await scripted(t, 32_768);
+  for (let at = 1; at < 13; at++) {
+    const { id } = await f.web.post<{ id: string }>("/api/memory/cards", { action: "add-card", category_id: "system.assistant/conversation", name: `第 ${at} 类内容`, keeps: "这类内容的做法和约定。", open_when: "写或改这类内容之前，尤其是要给外面的人看的时候。" });
+    await keep(`第 ${at} 张卡里的约定`, id);
+  }
+  for (let at = 0; at < 40; at++) await keep(`K${at} ` + "说".repeat(250));
+  const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!)]);
+  assert.equal(first.phase, "completed", first.stop_reason ?? undefined);
+  assert.ok(JSON.stringify(sent[0]).includes("第 12 类内容"), "the round was told of every card by name");
+  assert.ok(words(sent.at(-1)!).some(text => text.startsWith("K")), "what is left of the tenth still brings some of the card");
+  for (const text of ["zwoelf", "sieben"]) { const next = await round(talk, [], text); assert.equal(next.phase, "completed", next.stop_reason ?? undefined); }
+});
+
 test("MR-26 two cards opened in one round, with room for one: the next round is given the one whose words are in no answer", { timeout: 180_000 }, async t => {
-  const { f, sent, keep, round } = await scripted(t);
-  await f.close();
-  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => { const provider = catalog.models.get("fixture")!; catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: 64_000 })) }); });
-  await f.restart();
-  const [here, there] = ["A", "B"].map(card => Array.from({ length: 19 }, (_, n) => `${card}${String(n).padStart(2, "0")} ` + "说".repeat(250))) as [string[], string[]];
+  const { sent, keep, round, f } = await scripted(t, 64_000);
+  const [here, there] = ["A", "B"].map(card => Array.from({ length: 15 }, (_, n) => `${card}${String(n).padStart(2, "0")} ` + "说".repeat(250))) as [string[], string[]];
   for (const text of here) await keep(text);
   for (const text of there) await keep(text, CARDS[1]!);
   const talk = assistantTalk(f), first = await round(talk, [open(CARDS[0]!), open(CARDS[1]!)]);
@@ -187,12 +207,14 @@ test("one reworded while a round has it does not keep the round from opening ano
   assert.deepEqual([looked.memory_carried, again.memory_carried], [undefined, [other]]);
 });
 
-test("a recall by words an AI asks for brings no more than it did", { timeout: 120_000 }, async t => {
+test("the recall action answers a round with the directory first, and with all that is on a card there is room for", { timeout: 120_000 }, async t => {
   const { f, sent, keep, round } = await scripted(t);
   for (let n = 0; n < 12; n++) await keep(`R${n}`);
-  const view = await round(await codingTalk(f), [{ name: "read-capability", input: { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID, input: {} } }]);
+  const recall = (input: object) => ({ name: "read-capability", input: { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID, input } });
+  const view = await round(await codingTalk(f), [recall({}), recall({ card_id: CARDS[0]! })]);
   assert.equal(view.phase, "completed", view.stop_reason ?? undefined);
-  assert.equal(words(sent.at(-1)!).length, 8);
+  assert.deepEqual([words(sent.at(-2)!).length, words(sent.at(-1)!).length], [0, 12]);
+  assert.ok(answers(sent.at(-2)!).includes(CARDS[0]!));
 });
 
 test("what a conversation opened is that conversation's and a branch's of it, and only while its reader may have it", { timeout: 60_000 }, async (t: TestContext) => {
@@ -227,4 +249,177 @@ test("what a conversation opened is that conversation's and a branch's of it, an
   service.saveConversation(person, "talk", { incognito: false, no_earlier: false });
   assert.deepEqual(await given("talk"), [kept], "the choice is kept beside it, not over it");
   await env.close();
+});
+
+for (const who of ["assistant", "coding"] as const) test(`kept out of a conversation of ${who}'s after a round had it, a memory is in no later request there; one given every time is in each of the others from its start`, { timeout: 180_000 }, async t => {
+  const { f, sent, during, keep, round, manager } = await scripted(t), project = f.project.project_id, talk = async () => who === "coding" ? await codingTalk(f) : assistantTalk(f);
+  const out = await keep("对外的通知先给赵敏看一遍"), here = await talk();
+  await keep("通知先写时间地点");
+  const told = async (one: typeof here, calls: Parameters<typeof round>[1] = []) => { const view = await round(one, calls); assert.equal(view.phase, "completed", view.stop_reason ?? undefined); return { requests: sent.map(request => words(request).sort()), view }; };
+  const both = ["对外的通知先给赵敏看一遍", "通知先写时间地点"].sort(), rest = ["通知先写时间地点"];
+  assert.deepEqual((await told(here, [open(CARDS[0]!)])).requests, [[], both]);
+  assert.deepEqual((await told(here)).requests, [both], "carried into the next round");
+  const skip = (memory_id: string, on: boolean) => f.call<{ skipped: string[] }>(project, here.memories + "/skip", { memory_id, skip: on });
+  assert.deepEqual((await skip(out, true)).body, { skipped: [out] });
+  assert.deepEqual((await told(here)).requests, [rest]);
+  // Neither turning incognito on and off, nor opening the card again, nor having it given every time brings it back here.
+  for (const incognito of [true, false]) assert.equal((await f.call(project, here.memories + "/conversation", { incognito })).status, 200);
+  await manager().invoke(memoryActions.change, { memory_id: out, action: "always", always: true });
+  assert.deepEqual((await told(here, [open(CARDS[0]!)])).requests, [rest, rest]);
+  assert.ok(!JSON.stringify(sent.at(-1)!.messages).includes("赵敏"), "nor is it left in what was said before");
+  const { requests, view } = await told(await talk());
+  assert.deepEqual(requests, [["对外的通知先给赵敏看一遍"]], "a new conversation has it before looking anything up");
+  assert.deepEqual([view.memory_recalled?.injected.map(one => one.memory_id), view.memory_carried], [[out], undefined], "and says so as its own, not as one carried along");
+  assert.deepEqual((await skip(out, false)).body, { skipped: [] });
+  assert.deepEqual((await told(here)).requests, [both], "let back in, it is given again");
+  // Pressed while a round is at work, that round goes on with all it has: it is for the next one.
+  during.at = async request => { if (request === 2) await skip(out, true); };
+  assert.deepEqual((await told(here, [open(CARDS[0]!), open(CARDS[0]!)])).requests, [both, both, both]);
+  during.at = undefined;
+  assert.deepEqual((await told(here)).requests, [rest]);
+  // With nothing let up by itself any more, what an earlier round was given still stands in the conversation: what is kept out is refused all the same.
+  await skip(out, false); assert.deepEqual((await told(here)).requests, [both]); await skip(out, true);
+  for (const scope of ["personal", "project"] as const) await changeMemoryPrefsByPage(asked(f, project), scope, { task_recall: false });
+  assert.ok((await told(here)).requests.every(all => !all.includes("对外的通知先给赵敏看一遍")));
+});
+
+test("P0-1 hand_over fails closed on denied/unavailable/cancelled/non-budget failed receipts and mid-lookup revocation", async () => {
+  const BODY = "PRIVATE_MEMORY_WORDING";
+  const recipe = { scopes: [{ scope: "project" as const, owner: "here" }], allowEmpty: true, mode: "explicit" as const } as never;
+  const dummyRun = { view: { phase: "running" }, control: { state: "running" }, state: { memory_recalled: { contexts: [] } } } as never;
+
+  const runTool = (run: Parameters<Parameters<typeof memoryExecutors>[2]>[0], operationId: string) =>
+    (async (call: { args: Record<string, unknown>; signal: AbortSignal; callId: string }) =>
+      run(call.args, { signal: call.signal, callId: call.callId, dispatchWrite: async (_tool: string, fn: () => Promise<unknown>) => fn() } as never, operationId)) as never;
+
+  for (const receipt of [
+    { receiptId: "r1", outcome: "denied" as never, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r2", outcome: "unavailable" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r3", outcome: "cancelled" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r3b", outcome: "timeout" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r4", outcome: "failed" as const, errorCode: "INTERNAL", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+  ]) {
+    let openedCalled = false;
+    const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+    binding.bind(dummyRun, { expand: async () => receipt } as never);
+    const wrapped = binding.client({
+      discover: async () => [],
+      invoke: async () => assert.fail("unused"),
+      memory: {
+        list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: BODY, version: 1 }] }),
+        opened: () => { openedCalled = true; },
+      },
+    });
+    const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-1"), () => "feedback");
+    await assert.rejects(
+      executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c1" } as never),
+      (error: unknown) => (error as { code?: string }).code === "actions.unavailable" && !String((error as Error).message).includes(BODY),
+      `outcome=${receipt.outcome} must fail closed without leaking plaintext`,
+    );
+    assert.equal(openedCalled, false, `outcome=${receipt.outcome} must not record opened`);
+  }
+
+  // Unaccounted none/queued IDs and STORAGE_CONFLICT without prior admitted memory must fail closed
+  // with zero plaintext/opened/shown EVEN WHEN assertRoundMemories does not throw.
+  for (const receipt of [
+    { receiptId: "r5", outcome: "none" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r5b", outcome: "queued" as const, queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r7", outcome: "failed" as const, errorCode: "STORAGE_CONFLICT", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+  ]) {
+    let openedCalled = false, checkedAfter: string[] = [];
+    const lookups = roundLookups(ids => { checkedAfter = [...ids]; }, () => { openedCalled = true; });
+    const baseTools = lookups.through({
+      list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: BODY, version: 1 }] }),
+    });
+    const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+    binding.bind(dummyRun, { expand: async () => receipt } as never);
+    const wrapped = binding.client({ discover: async () => [], invoke: async () => assert.fail("unused"), memory: baseTools });
+    const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-unaccounted"), () => "feedback");
+    await assert.rejects(
+      executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c-unaccounted" } as never),
+      (error: unknown) => (error as { code?: string }).code === "actions.unavailable" && !String((error as Error).message).includes(BODY),
+      `unaccounted/conflict receipt=${receipt.receiptId} must fail closed even when assertRoundMemories passes`,
+    );
+    assert.equal(openedCalled, false, `receipt=${receipt.receiptId} must not record opened`);
+    checkedAfter = [];
+    lookups.assertCurrent();
+    assert.deepEqual(checkedAfter, [], `receipt=${receipt.receiptId} must not record shown`);
+  }
+
+  // STORAGE_CONFLICT with a prior admitted memory must still fail closed if the requested memory changed concurrently (e.g. memory.erase).
+  {
+    let listCalls = 0, openedCalled = false, checkedAfter: string[] = [];
+    const runWithPrior = { view: { phase: "running" }, control: { state: "running" }, state: { memory_recalled: { contexts: [{ call_id: "c0", references: [{ memory_id: "m0" }] }] } } } as never;
+    const lookups = roundLookups(ids => { checkedAfter = [...ids]; }, () => { openedCalled = true; });
+    const baseTools = lookups.through({
+      list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: ++listCalls === 1 ? BODY : "REDACTED", version: listCalls }] }),
+    });
+    const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+    binding.bind(runWithPrior, { expand: async () => ({ receiptId: "r-erased", outcome: "failed" as const, errorCode: "STORAGE_CONFLICT", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 }) } as never);
+    const wrapped = binding.client({ discover: async () => [], invoke: async () => assert.fail("unused"), memory: baseTools });
+    const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-erased"), () => "feedback");
+    await assert.rejects(
+      executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c-erased" } as never),
+      (error: unknown) => (error as { code?: string }).code === "actions.unavailable" && !String((error as Error).message).includes(BODY),
+      "concurrent erase/change under STORAGE_CONFLICT must fail closed without leaking stale plaintext",
+    );
+    assert.equal(openedCalled, false);
+    checkedAfter = [];
+    lookups.assertCurrent();
+    assert.deepEqual(checkedAfter, []);
+  }
+
+  // Legitimate budget-omitted (accounted in receipt.omitted) and CONTEXT_BUDGET_EXCEEDED receipts:
+  // inline when standing, and fail closed with memory.forbidden when revoked mid-lookup.
+  for (const receipt of [
+    { receiptId: "r5-omitted", outcome: "none" as const, queued: [], omitted: [{ ref: { kind: "memory" as const, id: "m1", revision: 1 as const }, version: 1 }], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+    { receiptId: "r6", outcome: "failed" as const, errorCode: "CONTEXT_BUDGET_EXCEEDED", queued: [], omitted: [], tokens: 0, basis: "estimated" as const, remainingTokens: 0 },
+  ]) {
+    // Standing: allowed to inline.
+    {
+      let openedCalled = false, checkedAfter: string[] = [];
+      const lookups = roundLookups(ids => { checkedAfter = [...ids]; }, () => { openedCalled = true; });
+      const baseTools = lookups.through({
+        list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: BODY, version: 1 }] }),
+      });
+      const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+      binding.bind(dummyRun, { expand: async () => receipt } as never);
+      const wrapped = binding.client({ discover: async () => [], invoke: async () => assert.fail("unused"), memory: baseTools });
+      const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-ok"), () => "feedback");
+      const out = await executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c-ok" } as never) as string;
+      assert.ok(out.includes(BODY), `standing ${receipt.receiptId} should inline text`);
+      assert.equal(openedCalled, true);
+      checkedAfter = [];
+      lookups.assertCurrent();
+      assert.deepEqual(checkedAfter, ["m1"], `standing ${receipt.receiptId} records shown/opened for roundLookups`);
+    }
+
+    // Revoked mid-lookup: fail closed with memory.forbidden.
+    let revoked = false, openedCalled = false, checkedAfter: string[] = [];
+    const lookups = roundLookups(ids => {
+      checkedAfter = [...ids];
+      if (revoked && ids.includes("m1")) throw Object.assign(new Error("revoked"), { code: "memory.forbidden" });
+    }, () => { openedCalled = true; });
+    const baseTools = lookups.through({
+      list: async () => ({ items: [{ memory_id: "m1", used_in: "this_project", text: BODY, version: 1 }] }),
+    });
+    const binding = createRunMemoryBinding(recipe, () => undefined, () => {});
+    binding.bind(dummyRun, {
+      expand: async () => {
+        revoked = true;
+        return receipt;
+      },
+    } as never);
+    const wrapped = binding.client({ discover: async () => [], invoke: async () => assert.fail("unused"), memory: baseTools });
+    const executors = memoryExecutors("assistant", wrapped.memory, run => runTool(run, "op-2"), () => "feedback");
+    await assert.rejects(
+      executors[MEMORY_TOOLS.list]!({ args: { card_id: CARDS[0]! }, signal: new AbortController().signal, callId: "c2" } as never),
+      (error: unknown) => (error as { code?: string }).code === "memory.forbidden" && !String((error as Error).message).includes(BODY),
+    );
+    assert.equal(openedCalled, false, "revoked memory must not be recorded in opened");
+    revoked = false;
+    checkedAfter = [];
+    lookups.assertCurrent();
+    assert.deepEqual(checkedAfter, [], "revoked memory must not be recorded in shown");
+  }
 });

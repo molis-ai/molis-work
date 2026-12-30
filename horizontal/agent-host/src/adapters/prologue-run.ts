@@ -5,13 +5,13 @@ import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/pl
 import { isAskedEachUse, permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_AGENT_EXECUTION_REMINDERS } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
-import { type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { carriedMemories, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { agentErrors } from "../errors.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
-import type { ToldOpening } from "../rounds/going-on.js";
+import { HOST_MATERIALS, type ToldOpening } from "../rounds/going-on.js";
 import { modelIdleMsOf, protocolSupportsKnob, roundTextReader, runModelParams } from "./prologue-common.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import { memoryTokens, observationRetention } from "./prologue-frozen.js";
@@ -44,7 +44,7 @@ import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
 function reachOf(input: PrologueStartInput): RoundReach {
   const folder = input.root_path !== undefined, actions = Boolean(input.actions || input.action_gateway);
   return { folder, actions, bare: !folder && !actions && !input.character.tools.length && !input.mcp_tools?.length && !input.mcp_sources?.length
-    && !input.subagents?.length && !input.skills?.length && !input.provenance.frozen.execution_plan && !input.side_panel };
+    && !input.memory_lookup && !input.subagents?.length && !input.skills?.length && !input.provenance.frozen.execution_plan && !input.side_panel };
 }
 
 /** The round is for the session it names, and its folder is the one the Host froze: a tool that works in a folder needs one. */
@@ -61,8 +61,8 @@ function assertRound(input: PrologueStartInput, index: SessionIndex | undefined)
 async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: SessionIndex["attempts"][number], openings: Pick<RoundOpenings, "needed">) {
   const intent = structuredClone({ ...attempt, ...(input.memory ? { memory_context: {
     spaces: input.memory.spaces, ...(input.memory.character_id ? { character_id: input.memory.character_id } : {}), consumer: input.memory.consumer, ...(input.memory.for_plugin ? { for_plugin: input.memory.for_plugin } : {}), current_scene: input.memory.current_scene,
-    ...(input.memory.facts ? { facts: input.memory.facts } : {}),
-    ...(input.memory.pinned.length ? { carried: input.memory.pinned.map(one => one.memory_id) } : {}),
+    ...(input.memory.facts ? { facts: input.memory.facts } : {}), ...(input.memory.skipped ? { skipped: input.memory.skipped } : {}),
+    ...(carriedMemories(input.memory).length ? { carried: carriedMemories(input.memory) } : {}),
     ...(input.memory.usage ? { usage: input.memory.usage } : {}),
   } } : {}) });
   await input.beforeStart?.(); requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous");
@@ -91,12 +91,6 @@ async function recordAttempt(deps: RunDeps, input: PrologueStartInput, attempt: 
     intent.told = structuredClone([...told]);
   };
   return { attemptIndex, abandon, recordMaterials };
-}
-
-/** The SDK rejects blank queries. Test for content but pass the selected string whole, without the opening system messages. */
-function recallText(task: string, query?: string): { taskText?: string } {
-  const taskText = [query, task].find(text => text?.trim());
-  return taskText ? { taskText } : {};
 }
 
 /** What the SDK is asked to start: the session, workspace, history, children, context, compaction, model and agent. */
@@ -204,16 +198,15 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       characterRef: parts.character.ref,
       ...(parts.textResources.length ? { mount: { textResources: parts.textResources } } : {}),
       // Memory IDs reach the model only in a round that can address a memory: the capability gateway (forget, replace, or a Memory
-      // Action from the directory) or a frozen Memory Action. Elsewhere they were tokens on every recalled memory that nothing
+      // Action from the directory), the look-up alone, whose answer says things of each by its ID, or a frozen Memory Action. Elsewhere they were tokens on every recalled memory that nothing
       // could use (BL-1073).
       // What was recalled stays in the conversation too, by version: each run reads it again, and one the person deleted or changed is gone.
       ...(input.memory ? { memory: { stays: true as const, consumer: input.memory.consumer, currentScene: input.memory.current_scene,
-        addressable: !!input.action_gateway || !!input.actions?.tools.some(tool => (tool.provider_id ?? tool.provider.provider_id) === MEMORY_PROVIDER_ID),
+        addressable: !!input.action_gateway || !!input.memory_lookup || !!input.actions?.tools.some(tool => (tool.provider_id ?? tool.provider.provider_id) === MEMORY_PROVIDER_ID),
         ...readerFacts(input.memory),
-        scopes: input.memory.scopes, resident: parts.pinnedMemory, task: input.memory.task, skip: input.memory.skip,
-        ...(input.memory.task && !input.memory.skip ? recallText(input.task, input.memory.task_text) : {}),
+        scopes: input.memory.scopes, resident: parts.pinnedMemory, task: false,
         ...(input.memory.namespaces ? { filter: { namespace: input.memory.namespaces } } : {}),
-        budgetChars: input.memory.budget_chars, budgetTokens: input.memory.budget_tokens ?? memoryTokens(input.provenance.frozen.model_context?.window_tokens) } } : {}),
+        budgetTokens: memoryTokens(input.provenance.frozen.model_context?.window_tokens, input.text_materials?.find(one => one.material_id === HOST_MATERIALS.memory)?.text ?? "") } } : {}),
       // This round's project's kinds replace the Runtime's built-in ones; its subagents keep them (BL-152).
       ...(parts.referenceKinds ? { askUserReferenceKinds: parts.referenceKinds } : {}),
       ...(parts.repeatNotice === false ? { repeatNotice: { consecutiveErrors: Infinity, repeatedCalls: Infinity, repeatedText: Infinity } } : {}),
@@ -295,7 +288,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     }, fences.openings);
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
       deps.dispatchGuards.run({ ...res.dispatchGuard, recheckTold: res.recheckTold, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);
-    state.replyScopes.set(input.session_id, { actions: reach.actions, reader: input.action_gateway?.client.reader ?? "person", task: input.task });
+    state.replyScopes.set(input.session_id, { actions: reach.actions || !!input.memory_lookup, reader: input.action_gateway?.client.reader ?? "person", task: input.task });
     const compactionConnection: CompactionConnection = { current: {
       protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef: res.credentialRef } };
     let prepared = res.initialPrepared;
@@ -336,7 +329,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
           await recordMaterials(input.provenance.frozen.text_materials, fences.openings.told);
           return start();
         }
-      }), fences.prepareDispatch, () => fences.over("round"), undefined, fences.allDone.signal)
+      }), () => fences.over("round"), undefined, fences.allDone.signal)
       .catch(error => handleRunStartError(deps, input, attemptIndex, fences, abandon, error));
     fences.cleanup.accepted = started;
     return await finalizeStartedRound(deps, input, index, work, fences, res, started, { attemptIndex, switches, compactionConnection, callerOwn });

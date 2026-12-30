@@ -1,6 +1,6 @@
 # Work 增量复核
 
-[阶段一总表](report.md)　[完整离线包](phase1.zip)　·　以下记录对应报告中的固定版本。
+[阶段一总表](report.md)　·　以下记录对应报告中的固定版本（原始离线包取回与校验见总表）。
 
 [返回总表](report.md)　[逐提交逐文件](changes.tsv)　[五个检出与树](versions.tsv)　证据行对照（包内 `evidence-delta.tsv`）　[测试逐文件](tests.tsv)
 

@@ -340,6 +340,7 @@ export function studioOverview(say: CatalogSay, href: CatalogHref): string {
     + renderButton({ label: say("workbench.catalog-board.studio.preview"), variant: "secondary", size: "md", icon: "eye", attrs: { "data-demo": "preview" } })
     + renderButton({ label: say("workbench.context-toolbar.more"), variant: "ghost", size: "md", icon: "chevron-down", attrs: { "data-demo": "more", "aria-controls": "board-actions" } });
   const segment = renderToggleGroup({
+    viewSwitch: true,
     label: say("workbench.catalog-board.studio.segment"),
     items: (["list", "board", "calendar"] as const).map(value => ({ value, current: value === "list", label: say(labels[value]) })),
   });

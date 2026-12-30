@@ -10,6 +10,7 @@ import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ModelProviderStore, bindManagedAccount, managedInferenceLease, configuredModelChoices, configuredRunModel, judgmentModelOptions, judgmentModelStatus, managedSettingsView, openConfiguredModels, readManagedPreferences, saveManagedPreferences, selectConfiguredTextModel, type HostTextOptions } from "@molis-ai/molis-work-service-models";
+import { MANAGED_PREFERENCE_KEYS, allowsManagedInference } from "../horizontal/models/dist/managed-models.js";
 import { clearManagedStatusCache, hostCompleteText, managedModelRecord } from "@molis-ai/molis-work-service-models/testing";
 import { localManagedSettingsView, type ManagedSettingsOptions } from "@molis-ai/molis-work-service-models";
 import { JUDGMENT_MODEL_SETTING } from "@molis-ai/molis-work-contracts/services/models";
@@ -504,7 +505,9 @@ test("each status reader checks its own authority and only the final cancellatio
 test("managed settings view reports unavailable instead of inventing balances when signed out", async t => {
   withCloudOrigin(t);
   const home = makeHome(t);
+  const { controller } = bindLease(home, t);
   saveManagedPreferences(home, { active_track: "managed" });
+  controller.abort();
   const explicit = await managedSettingsView(home, { lease: null });
   assert.equal(explicit.signed_in, false);
   assert.equal(explicit.unavailable_reason, "not_signed_in");
@@ -541,7 +544,9 @@ test("system agent service uses managed track when selected and never silently f
   const storage = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
   try { initializeCatalog(storage, "local"); } finally { storage.close(); }
   addKeylessByokProvider(home);
+  const initialLease = bindLease(home, t, "alice");
   saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-flash" });
+  initialLease.controller.abort();
 
   const host = new MolisWorkLocalHost({ homeDirectory: home });
   t.after(async () => { await host.close(); });
@@ -622,7 +627,9 @@ test("managed provider display name follows the active workbench locale", t => {
 test("saving a model service of the person's own leaves the platform credit switch as they left it", async t => {
   withCloudOrigin(t);
   const home = makeHome(t);
+  const initial = bindLease(home, t, "alice-default-ready");
   saveManagedPreferences(home, { active_track: "managed" });
+  initial.controller.abort();
   const { handleModelSettingsHttp } = await import("../apps/local-host/dist/web-model-settings.js");
   const withCatalog = async <T>(_opts: unknown, fn: (catalog: { models: ModelProviderStore }) => T | Promise<T>) => {
     const storage = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
@@ -733,9 +740,9 @@ test("late denial cannot erase a newer authorized balance", async t => {
 test("refresh cancellation preserves live waiters during handoff and releases the last one", async t => {
   withCloudOrigin(t);
   const home = makeHome(t);
-  saveManagedPreferences(home, { active_track: "managed" });
   for (const cancelAll of [false, true]) {
     bindLease(home, t);
+    saveManagedPreferences(home, { active_track: "managed" });
     const old = delayedStatus(), fresh = delayedStatus();
     const a = new AbortController(), b = new AbortController();
     const live = managedSettingsView(home, { ...old, signal: a.signal });
@@ -760,4 +767,40 @@ test("refresh cancellation preserves live waiters during handoff and releases th
       assert.equal(result.unavailable_reason, null);
     }
   }
+});
+
+test("P1-2 local space never falls back to unscoped global preference keys when unbound or after logout", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  addKeylessByokProvider(home);
+  // Seed legacy unscoped global keys directly in catalog.db.
+  const storage = new LocalSqliteStorage(join(home, "projects", "catalog.db"));
+  try {
+    storage.db.prepare("INSERT INTO model_preferences (key, value) VALUES (?, ?)").run(MANAGED_PREFERENCE_KEYS.activeTrack, "managed");
+    storage.db.prepare("INSERT INTO model_preferences (key, value) VALUES (?, ?)").run(MANAGED_PREFERENCE_KEYS.modelId, "molis/deepseek-v4-pro");
+  } finally {
+    storage.close();
+  }
+
+  // Unbound local home ignores unscoped rows, denies save/inference, and keeps BYOK selectable.
+  assert.deepEqual(readManagedPreferences(home), { model_id: "molis/deepseek-flash" });
+  assert.equal(allowsManagedInference(home, { active_track: "managed", model_id: "molis/deepseek-flash" }), false);
+  assert.throws(() => saveManagedPreferences(home, { active_track: "managed" }), { code: "actions.forbidden" });
+  const opened = openConfiguredModels(home)!;
+  t.after(() => opened.storage.close());
+  assert.equal(selectConfiguredTextModel(home, opened.store)?.provider.provider_id, "ollama");
+  assert.equal(managedInferenceLease(home, opened.store), undefined);
+  const unboundView = await managedSettingsView(home, { lease: null });
+  assert.equal(unboundView.active_track, "byok");
+
+  // After a signed-in user enables managed on their own scoped keys and logs out (release),
+  // localKeys are cleared and unscoped rows still cannot leak back in.
+  const binding = bindLease(home, t, "alice-local-isolation");
+  saveManagedPreferences(home, { active_track: "managed", model_id: "molis/deepseek-v4-pro" });
+  assert.equal(readManagedPreferences(home).active_track, "managed");
+  binding.release();
+  assert.deepEqual(readManagedPreferences(home), { model_id: "molis/deepseek-flash" });
+  assert.equal(allowsManagedInference(home, { active_track: "managed", model_id: "molis/deepseek-flash" }), false);
+  assert.throws(() => saveManagedPreferences(home, { active_track: "byok" }), { code: "actions.forbidden" });
+  assert.equal(selectConfiguredTextModel(home, opened.store)?.provider.provider_id, "ollama");
 });

@@ -47,6 +47,7 @@ export function createTableLink(page: FormPage) {
     const next = await page.request<FormTableStatus>("GET", formPath(id, "/table"), undefined, signal);
     // While a choice is on its way its own answer says how things stand; one read meanwhile may be from before it.
     if (seq !== asked || sending || page.sel?.id !== id || signal?.aborted) return;
+    if (next.link) page.bench.removeAttribute("data-stage-new");
     status = next;
     paint(answers);
   };
@@ -55,6 +56,7 @@ export function createTableLink(page: FormPage) {
     try {
       const next = await page.request<FormTableStatus>("POST", formPath(id, "/table"), { target: target ? { provider_id: target.provider_id, item_id: target.item_id } : null, automatic: on });
       if (page.sel?.id !== id) return;
+      if (next.link) page.bench.removeAttribute("data-stage-new");
       asked += 1;
       status = next;
       paint(answers);
@@ -115,6 +117,7 @@ export function createTableLink(page: FormPage) {
       asks.delete(ask);
       placed({ verb: "created", title: table.title, object: { kind, id: table.item_id }, note: uiText.text("form.note.dataset-made", { count: added }) });
       if (page.sel?.id !== form.id) return;
+      page.bench.removeAttribute("data-stage-new");
       choice.value = "";
       await load();
     },

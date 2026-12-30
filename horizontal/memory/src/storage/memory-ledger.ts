@@ -344,6 +344,7 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       if (limit === 0) return [];
       const where = ["entry='change'", "actor_id=?"], values = [actorId];
       if (filter?.work_id !== undefined) { where.push("work_id=?"); values.push(filter.work_id); }
+      if (filter?.since !== undefined) { where.push("at>=?"); values.push(filter.since); }
       const select = db.prepare(`SELECT body FROM memory_events WHERE ${where.join(" AND ")} ORDER BY at DESC, rowid DESC`);
       // Stop the cursor after the requested number of visible records. Forgetting uses -1 for all records.
       const result: MemoryChangeRecord[] = [];
@@ -385,6 +386,8 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       db.prepare("DELETE FROM memory_switches WHERE actor_id=? AND key=?").run(actorId, "project:" + projectId);
     },
     prefsNote: (actorId, profile, name) => parse<unknown>(db.prepare("SELECT body FROM memory_switches WHERE actor_id=? AND key=?").get(actorId, prefsNotePrefix(profile) + name)),
+    prefsNotes: (actorId, profile) => { const prefix = prefsNotePrefix(profile);
+      return db.prepare("SELECT key, body FROM memory_switches WHERE actor_id=? AND substr(key,1,?)=?").all(actorId, prefix.length, prefix).map(row => ({ name: String(row.key).slice(prefix.length), body: JSON.parse(String(row.body)) as unknown })); },
     savePrefsNote: (actorId, profile, name, body) => {
       db.prepare("INSERT INTO memory_switches(actor_id,key,body) VALUES (?,?,?) ON CONFLICT(actor_id,key) DO UPDATE SET body=excluded.body").run(actorId, prefsNotePrefix(profile) + name, JSON.stringify(body));
     },
@@ -404,7 +407,7 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
         trim.run(use.memory_id, USES_KEPT);
       }
     }),
-    lastUse: memoryId => retention.isForgotten(memoryId) ? null : parse<MemoryUseRecord>(db.prepare("SELECT body FROM memory_events WHERE entry='use' AND memory_id=? ORDER BY at DESC, rowid DESC LIMIT 1").get(memoryId)),
+    lastUse: (memoryId, apartFrom = "") => retention.isForgotten(memoryId) ? null : parse<MemoryUseRecord>(db.prepare("SELECT body FROM memory_events WHERE entry='use' AND memory_id=? AND json_extract(id,'$[1]')<>? ORDER BY at DESC, rowid DESC LIMIT 1").get(memoryId, apartFrom)),
     usedIn: work => db.prepare("SELECT memory_id FROM memory_events WHERE entry='use' AND json_extract(id,'$[1]')=? ORDER BY at DESC, rowid DESC").all(work).map(row => String(row.memory_id)).filter(id => !retention.isForgotten(id)),
     characterTitle: characterId => {
       const row = db.prepare("SELECT body FROM memory_cards WHERE kind='character' AND actor_id='' AND id=? AND memory_id=''").get(characterId);

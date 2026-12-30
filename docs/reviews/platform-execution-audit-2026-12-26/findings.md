@@ -1,6 +1,6 @@
 # 分叉逐项对照
 
-[阶段一总表](report.md)　[完整离线包](phase1.zip)　·　以下记录对应报告中的固定版本。
+[阶段一总表](report.md)　·　以下记录对应报告中的固定版本（原始离线包取回与校验见总表）。
 
 [回总表](report.md)　[全部证据](evidence.tsv)　下一检出行号（包内 `evidence-delta.tsv`）　[实施条件](pr-sequence.tsv)
 

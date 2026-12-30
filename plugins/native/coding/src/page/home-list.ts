@@ -1,4 +1,4 @@
-import { escapeHtml, formatDirectoryDate, renderButton, renderRails, t as uiText, type RailRow } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, formatDirectoryDate, renderButton, renderRails, t as uiText, type RailRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { underWay, waitsOnPerson, type CodingSessionState } from "../projection.js";
 import { CODING_SESSION_MARKS, sessionLabel, sessionTitleFor, type CodingWay } from "../words.js";
 
@@ -80,9 +80,9 @@ export const savedListHtml = (results: readonly SavedResult[]): string => result
 
 /** Ways in for someone who has nothing to pick up here: each fills the box, and nothing starts by itself. */
 const STARTERS = [
-  { label: () => uiText("coding.starter.fix-tests"), prompt: () => uiText("coding.starter.fix-tests-prompt"), way: "execute" },
-  { label: () => uiText("coding.starter.add-tests"), prompt: () => uiText("coding.starter.add-tests-prompt"), way: "execute" },
-  { label: () => uiText("coding.starter.map-project"), prompt: () => uiText("coding.starter.map-project-prompt"), way: "discuss" },
+  { icon: "check", label: () => uiText("coding.starter.fix-tests"), prompt: () => uiText("coding.starter.fix-tests-prompt"), way: "execute" },
+  { icon: "list", label: () => uiText("coding.starter.add-tests"), prompt: () => uiText("coding.starter.add-tests-prompt"), way: "execute" },
+  { icon: "code", label: () => uiText("coding.starter.map-project"), prompt: () => uiText("coding.starter.map-project-prompt"), way: "discuss" },
 ] as const;
 
 /** Where a conversation nobody has begun would work, as the project's folders say. */
@@ -101,6 +101,6 @@ export function welcomeHtml(place: WelcomePlace | null): string {
       <div class="coding-start-draft">${folder}</div></div>
     <p class="coding-start-empty">${escapeHtml(lede)}</p><p class="coding-start-draft">${escapeHtml(draft)}</p>
     <ul class="coding-start-empty" aria-label="${uiText("coding.welcome.examples")}">${STARTERS.map(one =>
-      `<li><button type="button" class="mw-btn mw-btn--ghost" data-coding-prompt="${one.prompt()}" data-coding-prompt-way="${one.way}">${one.label()}</button></li>`).join("")}</ul>
+      `<li><button type="button" class="mw-btn mw-btn--ghost" data-coding-prompt="${one.prompt()}" data-coding-prompt-way="${one.way}">${icon(one.icon)}<span>${one.label()}</span>${icon("chevron-right")}</button></li>`).join("")}</ul>
     ${place ? "" : renderButton({ variant: "secondary", icon: "plus", label: uiText.text("coding.home.folder"), attrs: { "data-coding-workspace-open": "" } })}</div>`;
 }

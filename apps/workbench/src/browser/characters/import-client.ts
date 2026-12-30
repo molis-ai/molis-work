@@ -391,19 +391,22 @@ function whenPresent(selector: string, start: () => void): void {
 function waitForPageTerminal(): Promise<typeof globalThis.molisPageTerminal | undefined> {
   if ("molisPageTerminal" in globalThis && globalThis.molisPageTerminal) return Promise.resolve(globalThis.molisPageTerminal);
   const existing = document.querySelector<HTMLScriptElement>('script[src$="/desktop/pty-client.js"]');
-  if (!existing) return Promise.resolve(undefined);
+  const script = existing ?? document.head.appendChild(Object.assign(document.createElement("script"), { src: "/desktop/pty-client.js" }));
   return new Promise(resolve => {
     let settled = false;
-    const done = () => {
+    const done = (removeOnFail: boolean) => {
       if (settled) return;
       settled = true; clearTimeout(timer);
-      existing.removeEventListener("load", done);
-      existing.removeEventListener("error", done);
+      script.removeEventListener("load", onLoad);
+      script.removeEventListener("error", onError);
+      if (removeOnFail && !existing && !globalThis.molisPageTerminal) script.remove();
       resolve(globalThis.molisPageTerminal);
     };
-    const timer = setTimeout(done, 5000);
-    existing.addEventListener("load", done, { once: true });
-    existing.addEventListener("error", done, { once: true });
+    const onLoad = () => done(true);
+    const onError = () => done(true);
+    const timer = setTimeout(() => done(false), 5000);
+    script.addEventListener("load", onLoad, { once: true });
+    script.addEventListener("error", onError, { once: true });
   });
 }
 

@@ -136,7 +136,7 @@ export interface EvaluationAnswer {
    */
   readonly memories?: readonly { readonly memory_id: string; readonly text?: string }[];
   /** What the platform kept of the earlier conversations (`EvaluationTask.before`), as it stood when the question was asked. Absent: there were none. */
-  readonly kept?: readonly { readonly memory_id: string; readonly kind: string; readonly text: string }[];
+  readonly kept?: readonly { readonly memory_id: string; readonly kind: string; readonly text: string; /** Summed up at night from several of the others. */ readonly summed_up?: true }[];
   /** Each message of the earlier conversations, in order: how the Assistant ended on it, and whether it was learned from. One left open on a card ends the question without a score. */
   readonly earlier?: readonly { readonly ended: EvaluationAnswerEnd; readonly learned: boolean }[];
   /** Looking for memories for a round failed, so that none given does not mean none was found to help. */

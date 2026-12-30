@@ -41,9 +41,9 @@ test("116-4: the nights have passed when the question is asked, and what the con
   const kept = async (one: EvaluationSampleView) => {
     const room = isolatedEvalHome();
     t.after(() => room.remove());
-    return (await answerInRoom(room.home, one, modelAt(base))).answer.kept!.map(({ text }) => text).sort();
+    return (await answerInRoom(room.home, one, modelAt(base))).answer.kept!.map(({ text, summed_up }) => summed_up ? `summed up: ${text}` : text).sort();
   };
-  assert.deepEqual(await kept(sample), [...SAID, SUM].sort());
+  assert.deepEqual(await kept(sample), [...SAID, `summed up: ${SUM}`].sort());
   assert.ok(nights > 0);
   nights = 0;
   assert.deepEqual(await kept({ ...sample, ...sampleForArm("by-day", sample) } as EvaluationSampleView), [...SAID].sort());

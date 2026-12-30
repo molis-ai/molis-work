@@ -49,6 +49,7 @@ import {
   PLUGIN_STUDIO_PROVIDER_ID,
   pluginStudioActions,
   StudioDrafts,
+  StudioPlans,
   type StudioDraft,
   type StudioSandboxCall,
   type StudioSandboxReport,
@@ -540,7 +541,7 @@ test("B13 The Studio opens in the person's own space from any project; what cann
   await frame.waitFor(opened, WAIT_MS);
 });
 
-test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-10) and starts its trial through the real install sheet", { timeout: 120_000 }, async t => {
+test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-10) and starts its trial through the real install sheet", { timeout: 240_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.setViewport(1440, 960);
@@ -631,7 +632,26 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
   assert.equal((await fetch(browser.origin + previewUrl)).status, 404, "C-09: preview_url immediately 404 after sandbox reset");
   assert.equal((await fetch(browser.origin + clientUrl, { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "C-09: client_url immediately 404 after sandbox reset");
 
-  // 5. Start the trial on the page -> the real install sheet of the workbench -> trusted press.
+  // Where there is room for one of the two, the way back from the code and what the preview is are still in sight.
+  await browser.setViewport(390, 844);
+  const inSight = (selector: string) => studioFrame.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)})?.checkVisibility())`, WAIT_MS);
+  await studioFrame.click("#as-more-button");
+  await studioFrame.click("#as-more [data-act=code]");
+  await inSight("[data-code] pre");
+  await studioFrame.click("[data-act=tool]");
+  await browser.waitFor("document.querySelector('[data-plugin-embedded=sandbox] iframe')?.checkVisibility()", WAIT_MS);
+  await inSight("[data-cap] span");
+  await browser.setViewport(1440, 960);
+
+  // 5. Start the trial on the page -> the real install sheet of the workbench -> trusted press. It opens as well where the ways to choose from
+  //    still stand: the assistant has built one to try something out, and the person tries that.
+  new StudioPlans(homeDirectory).save(draft.build_uuid, { steps: [{ now: "Write it down", then: "It is kept", who: "plugin" }], options: [{ title: "A list", why: "Newest first" }, { title: "A board", why: "By state" }], pages: [], rules: [], uses: [] });
+  await browser.reloadPage();
+  await studioFrame.waitFor("document.querySelector('[data-studio-work]')?.dataset.stage === 'pick' && document.querySelector('[data-act=try]')?.checkVisibility()", WAIT_MS);
+  await studioFrame.click("[data-act=draw]");
+  await studioFrame.waitFor("Boolean(document.querySelector('.as-pad svg')?.getAttribute('viewBox'))", WAIT_MS);
+  assert.ok(await studioFrame.evaluate<boolean>("(() => { const sheet = document.querySelector('.as-pad svg'), [, , width, height] = sheet.getAttribute('viewBox').split(' ').map(Number); return width > 300 && Math.abs(width / height - sheet.clientWidth / sheet.clientHeight) < .02; })()"), "a circle that is drawn is a circle in the picture");
+  await studioFrame.click("[data-act=pad-leave]");
   await studioFrame.click("[data-act=try]");
 
   // Wait for review sheet to settle via real DOM + rAF steady-time guard (zero fixed sleeps).

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import "./fixtures/studio-page-words.js";
-import { against, asked, connected, doingNow, ruleParts, stageOf, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
+import { against, asked, connected, doingNow, ruleParts, stageOf, standingPicks, type StudioFacts, toLookAt, unread, working } from "../horizontal/plugin-studio/src/browser/facts.js";
 import { threadTurns } from "../horizontal/plugin-studio/src/browser/talk.js";
 
 // Batch 114-2: which screen a draft shows follows from what is on record. The Studio keeps no step, so every way of getting to the same
@@ -89,6 +89,11 @@ test("a rule shows the word the person chose in its place, and one without a wor
   assert.deepEqual(ruleParts(rule, {}).map(part => part.text), ["Ask ", "7 days later", " after a quote"]);
   assert.equal(ruleParts(rule, { r1: "3 days later" })[1]!.text, "3 days later");
   assert.deepEqual(ruleParts({ ...rule, text: "Never delete" }, {}), [{ text: "Never delete" }]);
+});
+
+test("what the person picked goes along as far as the plan still offers it", () => {
+  const plan = { steps: [], options: [], uses: [], pages: [{ id: "p1", title: "List", why: "" }, { id: "p3", title: "Board", why: "" }], rules: [{ id: "r1", text: "Ask {days}", choices: ["7 days", "3 days"] }, { id: "r2", text: "{Always} keep", choices: ["Always", "Never"] }] };
+  assert.deepEqual(standingPicks(plan as never, { later: new Set(["p2", "p3"]), rules: { r1: "3 days", r2: "Sometimes", r9: "gone" } }), { later: ["p3"], rules: { r1: "3 days" } });
 });
 
 test("only what a build holds is connected, and only what QA could not see is left to the person", () => {

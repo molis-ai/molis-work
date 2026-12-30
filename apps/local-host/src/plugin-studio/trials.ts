@@ -25,7 +25,7 @@ export function pluginStudioTrials(home: string, renew: () => PluginInstallServi
       if (result.status === "replaced") return null;
       if (result.status === "asks_more") return { state: "asks_more" };
       hostLog.warn("plugin-studio", "trial_not_renewed", result.error, { plugin_id: plugin_uuid });
-      return { state: "kept", reason: wordsOf(result.error, locale) };
+      return { state: "kept", reason: wordsOf(result.error, locale), ...(result.error.text_key === NOT_BACK ? { lost: true as const } : {}) };
     },
   };
 }

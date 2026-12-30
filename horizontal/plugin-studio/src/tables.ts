@@ -9,7 +9,8 @@ import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
 // own numbers, and into the installed plugin when they start using it.
 
 /** A sheet of a file the person gave, and the plugin's two actions for it: one takes rows, one says how far it got. */
-export interface StudioImport { readonly ref: MaterialRef; readonly sheet: string; readonly take: string; readonly progress: string }
+/** `moved`: the person has put it into the plugin they installed. */
+export interface StudioImport { readonly ref: MaterialRef; readonly sheet: string; readonly take: string; readonly progress: string; readonly moved?: true }
 /** `given`: the rows of the sheet that hold anything. `kept`: what the plugin says it made of them. */
 export interface StudioImported { readonly sheet: string; readonly given: number; readonly kept: number }
 
@@ -68,6 +69,8 @@ export async function placeOneMore(sheet: StudioTableSheet, item: StudioImport, 
   if (next_row <= row) throw new ImportProblem("incomplete", `${item.take} was handed row ${row}, and ${item.progress} still answers next_row ${next_row}`);
 }
 
+const sameImport = (a: StudioImport, b: StudioImport): boolean => importIdOf(a) === importIdOf(b) && a.take === b.take && a.progress === b.progress;
+
 /** Which tables go into each of the person's drafts, one row per draft, deleted with it. Written once the sandbox saw the import work. */
 export class StudioImports {
   constructor(private readonly home: string, private readonly now: () => Date = () => new Date()) {}
@@ -77,14 +80,22 @@ export class StudioImports {
     return row ? JSON.parse(row.imports) as StudioImport[] : [];
   }
 
+  /** Names what is in the installed plugin now. One that changed meanwhile is another import, and is not. */
+  moved(buildUuid: string, item: StudioImport, assertCurrent: () => void): void {
+    this.#write(buildUuid, assertCurrent, all => all.map(one => sameImport(one, item) ? { ...one, moved: true } : one));
+  }
+
   /** The same sheet named again is the same import: what takes it now is the latest word. */
   keep(buildUuid: string, item: StudioImport, assertCurrent: () => void): void {
+    this.#write(buildUuid, assertCurrent, all => all.some(one => sameImport(one, item)) ? all : [...all.filter(one => importIdOf(one) !== importIdOf(item)), item]);
+  }
+
+  #write(buildUuid: string, assertCurrent: () => void, change: (all: StudioImport[]) => StudioImport[]): void {
     withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, ({ writer }) => {
       assertCurrent();
       const row = writer.prepare("SELECT imports FROM plugin_studio_imports WHERE build_uuid = ?").get(buildUuid) as { imports: string } | undefined;
-      const others = (row ? JSON.parse(row.imports) as StudioImport[] : []).filter(one => importIdOf(one) !== importIdOf(item));
       writer.prepare(`INSERT INTO plugin_studio_imports (build_uuid, imports, updated_at) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1)
-        ON CONFLICT (build_uuid) DO UPDATE SET imports = excluded.imports, updated_at = excluded.updated_at`).run(buildUuid, JSON.stringify([...others, item]), this.now().toISOString());
+        ON CONFLICT (build_uuid) DO UPDATE SET imports = excluded.imports, updated_at = excluded.updated_at`).run(buildUuid, JSON.stringify(change(row ? JSON.parse(row.imports) as StudioImport[] : [])), this.now().toISOString());
     });
   }
 }

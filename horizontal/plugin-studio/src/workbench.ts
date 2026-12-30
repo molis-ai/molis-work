@@ -12,7 +12,7 @@ export const AGENT_STUDIO_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("./studio
 /**
  * The Studio's page: one column to talk in, and the tool beside it once there is one. Only the workbench's own tokens, and what is laid out
  * follows the pane's width, not the window's. The seven named motions each stand for something that is really happening: `as-shimmer` it
- * is thinking, `as-arrive` a step or a way is there, `as-wiring` it is being tried by QA, `as-wired` the trying is over, `as-click` a press on a way,
+ * is being made, `as-arrive` a step or a way is there, `as-wiring` it is being tried by QA, `as-wired` the trying is over, `as-click` a press on a way,
  * `as-pop` one more thing is connected, `as-rise` it does something else now.
  */
 export const AGENT_STUDIO_STYLES = String.raw`
@@ -105,6 +105,8 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-end{color:var(--muted);font-size:13px;line-height:23px;white-space:nowrap}.as-end [data-asks]{color:var(--amber-dark,var(--amber))}.as-end .mw-btn{margin-block:-3px}
 .as-now{display:flex;align-items:center;gap:10px;color:var(--ink-soft);font-size:15px}.as-now+.as-note{margin:-10px 0 0 26px}
 .as-work[data-stage=make] .as-head>.as-now{gap:12px;color:var(--ink);font-size:24px;font-weight:460;line-height:1.4}
+.as-work[data-stage=make] .as-head>.as-now>.as-rise{background:linear-gradient(90deg,var(--ink) 40%,var(--muted) 50%,var(--ink) 60%) 0 0/200% 100%;background-clip:text;color:transparent;animation:as-rise .32s ease both,as-shimmer 3.2s linear infinite}
+@media (prefers-reduced-motion:reduce),(forced-colors:active){.as-work[data-stage=make] .as-head>.as-now>.as-rise{background:none;color:inherit}}
 .as-look{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.as-look>span:nth-of-type(1){flex:1 1 200px}.as-look+.as-look{margin-top:12px}
 .as-fold>summary{color:var(--muted);font-size:13px}.as-details>summary{color:var(--muted);font-size:13px}.as-details .mw-collapsible__body{display:flex;flex-direction:column;gap:16px;padding-top:10px}.as-details .mw-collapsible__body>.as-group{margin:0 0 -10px}
 .as-questions{display:flex;flex-direction:column;gap:14px;padding-bottom:22px}
@@ -118,6 +120,8 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-tool[data-moving]{align-items:center;justify-content:center}.as-tool[data-moving]>.as-stage{display:none}.as-tool[data-moving]::before{content:attr(data-name);color:var(--muted);font-size:24px;font-weight:460}
 .as-card{display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:12px;box-sizing:border-box;min-height:100%;padding:26px 28px;text-align:center}.as-card .as-name{font-size:30px}.as-card .as-lines{text-align:start}
 .as-cap .mw-state-ring{flex:none;animation:as-wiring 1.6s ease-in-out infinite}
+.as-cap .as-wired{flex:none;display:grid;color:var(--green);animation:as-wired 1.6s ease both}.as-cap .as-wired svg{width:15px;height:15px}
+.as-credit[aria-pressed=true]{animation:as-click .18s ease}
 .as-slot{height:100%;overflow:auto;animation:as-arrive .42s ease both}
 .as-code{display:grid;grid-template-columns:minmax(120px,200px) minmax(0,1fr);height:100%}
 .as-code nav{display:flex;flex-direction:column;padding:12px 6px;overflow:auto}
@@ -140,7 +144,8 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-work[data-stage=pick]:not([data-beside]) .as-row{display:block}.as-work[data-stage=pick]:not([data-beside]) .as-row>h2{justify-content:flex-start;margin-bottom:6px;text-align:start}.as-work[data-stage=pick]:not([data-beside]) :is(.as-thread>*,.as-panel>:not(.as-row,[data-sheet])){margin-inline-start:0}
 .as-lead,.as-work[data-stage=make] .as-head>.as-now{font-size:21px}
 .as-work[data-beside]{grid-template-columns:minmax(0,1fr)}.as-work>.as-sash{display:none}
-.as-bar{display:flex;gap:6px;padding-inline-end:48px}.as-bar__talk{flex:1;padding-inline-end:0}.as-bar__tool{padding:0}.as-cap{display:none}.as-work[data-beside] .as-sides{display:flex}
+.as-bar{display:flex;gap:6px;padding-inline-end:48px}.as-bar__talk{flex:1;padding-inline-end:0}.as-bar__tool{padding:0}.as-work[data-beside] .as-sides{display:flex}
+.as-work[data-beside][data-side=tool]>.as-bar{flex-wrap:wrap;row-gap:0}.as-work[data-side=tool] .as-bar__tool{flex:1 1 100%;min-height:36px}
 .as-work:not([data-side=tool]) .as-bar__tool,.as-work[data-side=tool] .as-turns{display:none}
 .as-shell:has(>.as-work[data-beside]:not([hidden])) .as-more{inset-inline-end:8px}.as-shell:has(>.as-work[data-beside][data-side=tool]:not([hidden])) .as-more{display:none}
 .as-talk{padding-inline:16px}.as-tool{padding-inline:12px}

@@ -4952,7 +4952,13 @@
     "workbench.checks.change": "Edit",
     "workbench.checks.see-script": "See script",
     "workbench.checks.hide-script": "Hide script",
-    "workbench.checks.script-omitted": {"plural_arg": "count", "forms": {"one": "{count} more character is not shown. Open the file to read all of it.", "other": "{count} more characters are not shown. Open the file to read all of it."}},
+    "workbench.checks.script-omitted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more character is not shown. Open the file to read all of it.",
+        "other": "{count} more characters are not shown. Open the file to read all of it."
+      }
+    },
     "workbench.checks.detail.files": "Files",
     "workbench.checks.detail.all-files": "All files",
     "workbench.checks.detail.steps": "Steps",
@@ -15879,11 +15885,13 @@
     "workbench.native-shelf.web-page-not-file": "The current window is a browser. Press {shortcut} to save a web page.",
     "workbench.package-install-card.artifact-reads": "Can read the full text of these artifacts and process items: {types}",
     "workbench.package-install-card.keep-title": "Keep “{name}” for good?",
-    "workbench.package-install-card.keep-like-others": "Like any other plugin: find it under Plugins, turn it off or export it",
+    "workbench.package-install-card.keep-like-others": "Like any other plugin: find it under Plugins, turn it off or uninstall it",
     "workbench.package-install-card.keep-agreed": "What you agreed to stands. You won’t be asked again",
     "workbench.package-install-card.keep-data": "Everything you put in while trying stays",
     "workbench.package-install-card.keep": "Keep it",
     "workbench.package-install-card.keep-later": "Keep trying",
+    "workbench.package-install-card.not-kept": "It wasn’t kept",
+    "workbench.package-install-card.still-on-trial": "It’s still on trial, and everything you put in is there.",
     "workbench.package-install-card.still-trying": "Still on trial.",
     "workbench.package-install-card.kept": "It’s yours for good now.",
     "workbench.home.recent-empty": "No recent changes yet.",

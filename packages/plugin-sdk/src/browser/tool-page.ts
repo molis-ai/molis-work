@@ -205,6 +205,8 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
       if (index === undefined || Number(index) === at) return;
       at = Number(index); asked += 1; answered = null;
       draw();
+      // The choice is drawn again with the page: whoever got there by keyboard stays on it.
+      choose?.querySelector<HTMLElement>(`[data-tool="${at}"]`)?.focus();
     }, { signal: scope.signal });
     root.addEventListener("submit", event => {
       event.preventDefault();

@@ -8,8 +8,8 @@ export type StudioRenewal =
   | { readonly state: "renewing" }
   /** It wants something the person has not agreed to, so the install sheet is theirs to answer. */
   | { readonly state: "asks_more" }
-  /** It did not take over: what they were trying goes on as it was. `reason` is in the person's language. */
-  | { readonly state: "kept"; readonly reason: string };
+  /** It did not take over: what they were trying goes on as it was, but for `lost`, when that could not be put back either. `reason` is in the person's language. */
+  | { readonly state: "kept"; readonly reason: string; readonly lost?: true };
 
 export interface StudioTrialVersion { readonly build_uuid: string; readonly plugin_uuid: string; readonly bundle: PluginPackageBundle }
 

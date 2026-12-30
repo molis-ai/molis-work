@@ -6,14 +6,13 @@ import { paintReading } from "@molis-ai/molis-work-plugin-sdk/conversation-readi
 import type { ComposerHandle, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { agentConversationWords } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { StudioDraft, StudioKeptBuild } from "../drafts.js";
 import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan, StudioPlanState } from "../plan.js";
 import type { StudioQaState } from "../qa.js";
 import type { StudioUses } from "../uses.js";
 import { drawingPad } from "./canvas.js";
-import { asked, type AskedQuestion, doingNow, latestRound, missing, stageOf, stepNow, type StudioFacts, type StudioStep, type StudioStage, unread, working } from "./facts.js";
+import { asked, type AskedQuestion, doingNow, latestRound, missing, stageOf, standingPicks, stepNow, type StudioFacts, type StudioStep, type StudioStage, unread, working } from "./facts.js";
 import { press, studioCalls, type StudioHost, t } from "./page.js";
 import { settingsPage } from "./settings-page.js";
 import { drawSketches } from "./sketches.js";
@@ -72,6 +71,9 @@ function studioPage(host: StudioHost): void {
   let drafts: readonly StudioDraft[] = [], open: Open | null = null, composer: ComposerHandle | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   /** A draft made for words that did not go through: the next try is for the same one. */
   let begun: string | null = null;
+  /** Files put on a draft's box and not sent yet, while another box stands in its place. */
+  const aside = new Map<string, File[]>();
+  let boxOf = "";
   /** What stands in the box now, as it was last kept. */
   let written = "";
   /** Files the person has put on the box, by the name the box knows them under; they are handed over with the words. */
@@ -197,7 +199,7 @@ function studioPage(host: StudioHost): void {
     let build_uuid = open?.id ?? begun;
     try {
       if (build_uuid === null) {
-        begun = build_uuid = (await call<{ draft: StudioDraft }>("drafts.create", { title: cutWithEllipsis(text.trim().split("\n", 1)[0]!, 40) })).draft.build_uuid;
+        begun = build_uuid = (await call<{ draft: StudioDraft }>("drafts.create", { title: t("plugin-builder.page.untitled") })).draft.build_uuid;
       }
       await say(build_uuid, text, files, request_id);
     } catch (error) {
@@ -213,14 +215,20 @@ function studioPage(host: StudioHost): void {
     for (const ref of refs) brought.delete(ref);
     begun = null;
     // The box settles this send first: another draft's box takes its place only after that.
-    if (open?.id === build_uuid) { open.turn = null; void refresh(); } else setTimeout(() => { if (!signal.aborted) void openDraft(build_uuid, said); }, 0);
+    if (open?.id === build_uuid) { open.turn = null; void refresh(); return; }
+    // Whoever went on to another draft meanwhile stays there.
+    if (!open) setTimeout(() => { if (!signal.aborted && !open) void openDraft(build_uuid, said); }, 0);
   }
   function mountComposer(): void {
     const { labels: words } = agentConversationWords(), one = open;
+    const id = one?.id ?? "start";
+    if (boxOf && brought.size) aside.set(boxOf, [...brought.values()]);
+    brought.clear();
+    boxOf = id;
     const labels = { ...words, input: t(one ? "plugin-builder.page.input.more" : "plugin-builder.page.input.start") };
     parts.composer.innerHTML = renderComposer({ kind: "ai", labels, placeholder: labels.input, add: true });
     composer = window.molisComposer?.(parts.composer, {
-      kind: "ai", entry: "studio", labels, sources: false, draft: { adapter: keptWords(one?.id ?? "start") },
+      kind: "ai", entry: "studio", labels, sources: false, draft: { adapter: keptWords(id) },
       receiver: () => ({ label: t("plugin-builder.page.receiver"), icon: "wand" }),
       delivery: () => ({ "next-boundary": { available: true }, interrupt: { available: false, reason: labels.unsupported }, "after-run": { available: false, reason: labels.unsupported } }),
       attachments: {
@@ -230,6 +238,9 @@ function studioPage(host: StudioHost): void {
       ...(one ? { stop: () => stop(one) } : {}),
       submit,
     });
+    const files = aside.get(id), box = composer;
+    aside.delete(id);
+    if (files) void box?.ready().then(() => { box.attach(files); }, () => { if (!aside.has(id)) aside.set(id, files); });
   }
   /** What is being written, kept for each draft on this computer until it is sent. */
   const keptWords = (id: string) => ({
@@ -336,8 +347,8 @@ function studioPage(host: StudioHost): void {
     finally { seen.disconnect(); place.remove(); delete root!.dataset.agreeing; one.busy = busy; if (isOpen(one)) paint(one); }
   }
   const begin = (one: Open, { id: option, title }: StudioPlan["options"][number]) => doing(one, "begin", async () => {
-    const { later, rules } = one.picking;
-    await call("plan.choose", { build_uuid: one.id, option, ...(later.size ? { later: [...later] } : {}), ...(Object.keys(rules).length ? { rules } : {}) });
+    const { later, rules } = standingPicks(one.facts!.plan.plan!, one.picking);
+    await call("plan.choose", { build_uuid: one.id, option, ...(later.length ? { later } : {}), ...(Object.keys(rules).length ? { rules } : {}) });
     await say(one.id, t("plugin-builder.page.pick.said", { way: title }), [], crypto.randomUUID());
     one.picking = { later: new Set(), rules: {} };
   });
@@ -356,7 +367,7 @@ function studioPage(host: StudioHost): void {
       one.drawing = false;
       parts.head.querySelector("[data-pad]")!.replaceChildren();
       await refresh();
-    });
+    }, () => failed(undefined, t("plugin-builder.page.failed.act")));
   }
   async function readCode(one: Open, path?: string): Promise<void> {
     const found = await call<{ files: readonly StudioDraftFile[]; text?: string }>("files.read", { build_uuid: one.id, ...(path ? { path } : {}) });
@@ -371,11 +382,12 @@ function studioPage(host: StudioHost): void {
     parts.work.dataset.side = which;
     for (const one of parts.work.querySelectorAll<HTMLElement>('[data-act="side"]')) one.setAttribute("aria-pressed", String(one.dataset.value === which));
   }
-  const settings = settingsPage(parts.settings, call, signal, failed, () => { if (open) show("work"); else void openStart(); });
+  const settings = settingsPage(parts.settings, call, signal, failed, () => host.confirm({ title: t("plugin-builder.settings.reset.title"), body: t("plugin-builder.settings.reset.note"), confirmLabel: t("plugin-builder.settings.reset"), tone: "danger" }), () => { if (open) show("work"); else void openStart(); });
 
   /** What is shown on the tool goes on the box as a file, and the person says beside it what they want. */
   async function showOnTool(one: Open, way: "part" | "drawing"): Promise<void> {
-    const file = await one.tool.mark(way, one.life.signal);
+    // What the tool's frame says of a picture it could not make is written for developers.
+    const file = await one.tool.mark(way, one.life.signal).catch((error: unknown) => { if (!isAbort(error)) failed(undefined, t("plugin-builder.page.failed.act")); return null; });
     if (!file || !isOpen(one)) return;
     composer?.attach([file]);
     side("talk");
@@ -392,9 +404,15 @@ function studioPage(host: StudioHost): void {
     begin: (_value, one) => begin(one, wayInView(one.facts!.plan.plan!, one.picking)),
     draw: (_value, one) => draw(one),
     picture: () => { parts.files.click(); },
-    "go-on": (_value, one) => doing(one, "go-on", async () => { await call("session.continue", { build_uuid: one.id }); }),
+    "go-on": (_value, one) => doing(one, "go-on", async () => {
+      if ((await call<{ run_id: string | null }>("session.continue", { build_uuid: one.id })).run_id) return;
+      // Nothing was cut off: the last turn came to its end short of the work, or what was to follow it never went out. The person's word begins the next.
+      await refresh();
+      if (isOpen(one) && !working(one.facts!, one.following.live)) await say(one.id, t("plugin-builder.page.go-on.said"), [], crypto.randomUUID());
+    }),
+    "put-in": (_value, one) => doing(one, "put-in", async () => { await call("tables.move", { build_uuid: one.id }); }),
     try: (_value, one) => install(one, "try", true),
-    mend: (_value, one) => doing(one, "mend", async () => { await say(one.id, t("plugin-builder.page.update.mend.said"), [], crypto.randomUUID()); }),
+    mend: (_value, one) => doing(one, "mend", async () => { const { renewal } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : "" }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),
     keep: (_value, one) => doing(one, "keep", async () => { await sheet(one, { keep: one.facts!.draft.plugin_uuid }); }),
     seen: (value, one) => { const [requirement_id, result] = value.split(" "); return doing(one, "seen", async () => { await call("qa.person", { build_uuid: one.id, requirement_id, result }); }); },
@@ -409,7 +427,7 @@ function studioPage(host: StudioHost): void {
     "open-plugin": (_value, one) => { host.openPlugin(one.facts!.draft.plugin_uuid); },
     delete: (_value, one) => doing(one, "delete", async () => {
       const { draft, installed } = one.facts!;
-      if (!await host.confirm({ title: t("plugin-builder.page.delete"), body: t(installed ? "plugin-builder.page.delete.note-installed" : "plugin-builder.page.delete.note", { title: draft.title }), confirmLabel: t("plugin-builder.page.delete"), tone: "danger" })) return;
+      if (!await host.confirm({ title: t("plugin-builder.page.delete"), body: t(installed?.trial ? "plugin-builder.page.delete.note-trial" : installed ? "plugin-builder.page.delete.note-installed" : "plugin-builder.page.delete.note", { title: draft.title }), confirmLabel: t("plugin-builder.page.delete"), tone: "danger" })) return;
       await call("drafts.delete", { build_uuid: one.id });
       await openStart();
     }),

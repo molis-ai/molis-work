@@ -196,7 +196,7 @@ const qaState = { type: "object", required: ["version", "look", "drawn", "requir
 const words = { type: "string", minLength: 1, pattern: "\\S" } as const;
 /** What the assistant proposes; the Studio numbers the ways, pages and rules. */
 const planContent = {
-  title: { ...words, description: "What the plugin is called, short and in the person's words. It names the draft from then on." },
+  title: { ...words, description: "What the plugin is called, short and in the person's words. It names the draft from then on. A new draft has only a placeholder for a name: give it one the first time you save." },
   steps: { type: "array", maxItems: 20, items: { type: "object", required: ["now", "then", "who"], properties: { now: words, then: words, who: { enum: ["person", "plugin"] } } } },
   options: { type: "array", maxItems: 4, items: { type: "object", required: ["title", "why"], properties: { title: words, why: words, sketch: { type: "string", minLength: 1, maxLength: 20000, description: "What this way looks like, as a static HTML fragment for a picture 176 pixels high that fills its width, from 200 to 420 pixels, with the person's own figures in it. Style it inline with var(--ink), var(--muted), var(--line), var(--paper) and var(--blue). No script runs and nothing is loaded from elsewhere." } } } },
   pages: { type: "array", maxItems: 20, items: { type: "object", required: ["title", "why"], properties: { title: words, why: words } } },
@@ -242,9 +242,9 @@ export const pluginStudioActions = {
   list: withResultItems(define<{ drafts: StudioDraft[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.list", "query", "List plugin drafts",
     "List the person's plugin drafts with the most recently changed first.",
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }), { list: "drafts", id: "build_uuid", title: "title" }),
-  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; renewal: StudioRenewal | null } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
-    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. renewal: how the last try to put a better version in the place of the one on trial went.", buildUuid,
-    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" } }, required: ["state"] } }, required: ["trial", "content", "current", "renewal"] } }, required: ["draft", "installed"] }),
+  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; renewal: StudioRenewal | null; tables_waiting: number } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
+    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. renewal: how the last try to put a better version in the place of the one on trial went. tables_waiting: how many tables the person handed over are not in it yet.", buildUuid,
+    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, tables_waiting: { type: "integer" } }, required: ["trial", "content", "current", "renewal", "tables_waiting"] } }, required: ["draft", "installed"] }),
   delete: define<{ removed: boolean }>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.drafts.delete", "destructive", "Delete a plugin draft",
     "Permanently delete one of the person's plugin drafts. Return removed: false if it no longer exists.",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
@@ -507,6 +507,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     const speaker = ports.agent?.()?.speaker();
     return speaker?.build_uuid === buildId ? speaker : undefined;
   };
+  /** An Agent that is no member of this draft's team has the same audience and is told nothing of it. */
+  const assertTeamOf = (buildId: string) => { if (!speakerIn(buildId)) throw studioErrors.requirements_locked("Only the draft's own team does this", { key: "common.error.forbidden" }); };
   /** A file of the person's by its name; handed over again under the same name, the last one is the one they mean. */
   const givenFile = (buildId: string, name: string) => {
     const found = attachments().given(buildId).filter(({ title }) => title === name).at(-1);
@@ -621,19 +623,22 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const renewTrial = async (buildId: string, locale: string | null): Promise<void> => {
     const { build_uuid, plugin_uuid } = drafts.get(buildId), port = ports.trials?.(), version = drafts.version(build_uuid);
     if (!port || !ports.catalog?.()?.installed(plugin_uuid)?.trial || studioQaVerdict(stateOf(build_uuid)) === "continue") return;
-    const { bundle } = await drafts.package(build_uuid), next = { build_uuid, plugin_uuid, bundle };
-    if (port.current(next)) return;
-    const settle = (outcome: StudioRenewal | null) => { if (outcome) renewals.set(build_uuid, { version, outcome }); else renewals.delete(build_uuid); };
+    // A later version may have come to its own end meanwhile: what is said of that one stays.
+    const settle = (outcome: StudioRenewal | null) => { if (outcome) renewals.set(build_uuid, { version, outcome }); else if (renewals.get(build_uuid)?.version === version) renewals.delete(build_uuid); };
     // Another build since then is another version, and its own end of the work brings it here.
     const assertCurrent = () => { if (drafts.version(drafts.get(build_uuid).build_uuid) !== version) throw studioErrors.package_changed("The draft was built again", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid }); };
+    // Said before anything is waited for: the page reads the draft as the round ends, and looks again only while something is under way.
     settle({ state: "renewing" });
     try {
+      const { bundle } = await drafts.package(build_uuid), next = { build_uuid, plugin_uuid, bundle };
+      if (port.current(next)) { settle(null); return; }
       const tried = await rehearsed(build_uuid, locale);
       assertCurrent();
       settle(tried.ok ? await port.renew(next, { locale, assertCurrent }) : { state: "kept", reason: tried.problems[0]?.text ?? "" });
     } catch { settle(null); }
   };
-  const whenDone = (buildId: string, { locale }: ActionExecutionContext) => () => { void renewTrial(buildId, locale ?? null).catch(() => { /* The draft is gone: there is nothing to put in place. */ }); };
+  /** Only work the person themselves asked for brings its version by itself (S-plugin-trial); what a workflow or an outside tool asked for waits for their press. */
+  const whenDone = (buildId: string, caller: ActionExecutionContext): (() => void) | undefined => !isDirectPerson(caller) ? undefined : () => { void renewTrial(buildId, caller.locale ?? null).catch(() => { /* The draft is gone: there is nothing to put in place. */ }); };
   const bound = [
     defineAction(pluginStudioActions.create, async (caller, input) => {
       const guard = callGuard(caller);
@@ -646,7 +651,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (!installed) return { draft: found, installed: null };
       const { build_uuid, plugin_uuid } = found, built = await drafts.package(build_uuid).catch(() => null), renewal = renewals.get(build_uuid);
       return { draft: found, installed: { trial: installed.trial, content: installed.content, current: !built || ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }) !== false,
-        renewal: renewal && renewal.version === drafts.version(build_uuid) ? renewal.outcome : null } };
+        renewal: renewal && renewal.version === drafts.version(build_uuid) ? renewal.outcome : null, tables_waiting: imports.of(build_uuid).filter(({ moved }) => !moved).length } };
     }),
     // In line with what is sent to the draft: a round being started has started, and is ended here; one asked for later finds no draft.
     defineAction(pluginStudioActions.delete, (caller, input) => inLine(input.build_uuid, async () => {
@@ -697,7 +702,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return state;
     }),
     defineAction(pluginStudioActions.capabilitiesFind, async (caller, input) => {
-      if (!speakerIn(drafts.get(input.build_uuid).build_uuid)) throw studioErrors.requirements_locked("Only the draft's own team looks this up", { key: "common.error.forbidden" });
+      assertTeamOf(drafts.get(input.build_uuid).build_uuid);
       const actions = await catalog().actions({ locale: caller.locale ?? null, ...(caller.signal ? { signal: caller.signal } : {}) });
       if (input.capability_ids) return { actions: actions.filter(one => input.capability_ids!.includes(one.capability_id)) };
       if (input.provider_id) return { actions: actions.filter(one => one.provider_id === input.provider_id).map(({ input_schema: _schema, provider: _provider, provider_id: _id, ...one }) => one) };
@@ -727,7 +732,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const team = ports.agent?.();
       const built = await (team ? team.whileStill(build_uuid, drafts.session(build_uuid), work) : work());
       // The person's own word: the version they went back to goes into what they try the way a better one does.
-      if (built.ok) whenDone(build_uuid, caller)();
+      if (built.ok) whenDone(build_uuid, caller)?.();
       return localizeBuildResult(built, caller.locale ?? null);
     })),
     defineAction(pluginStudioActions.filesRead, async (_caller, input) => {
@@ -774,7 +779,9 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.typesFind, (_caller, { names, words }) => sdkDeclarations({ ...(names ? { names } : {}), ...(words ? { words } : {}) })),
     defineAction(pluginStudioActions.filesGiven, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), files = attachments().given(build_uuid).map(({ title, kind }) => ({ name: title, kind }));
+      const { build_uuid } = drafts.get(input.build_uuid);
+      assertTeamOf(build_uuid);
+      const files = attachments().given(build_uuid).map(({ title, kind }) => ({ name: title, kind }));
       if (input.file === undefined) return { files };
       const found = givenFile(build_uuid, input.file), { text } = await attachments().read(build_uuid, found.ref, caller.signal), sheets = await sheetsIn(build_uuid, found, caller.signal);
       return { files, ...(text === undefined ? {} : { text }), ...(sheets ? { sheets: sizes(sheets) } : {}) };
@@ -884,7 +891,9 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return instead ? { ...report, replaces: instead } : report;
     }),
     defineAction(pluginStudioActions.tablesPlace, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), { ref, ...given } = givenFile(build_uuid, input.file), sheets = await sheetsIn(build_uuid, { ref, ...given }, caller.signal);
+      const { build_uuid } = drafts.get(input.build_uuid);
+      assertTeamOf(build_uuid);
+      const { ref, ...given } = givenFile(build_uuid, input.file), sheets = await sheetsIn(build_uuid, { ref, ...given }, caller.signal);
       const sheet = input.sheet === undefined ? sheets?.length === 1 ? sheets[0] : undefined : sheets?.find(({ name }) => name === input.sheet);
       const failed = (reason: string, message: string) => studioErrors.import_failed(message, { key: "workbench.plugin-studio.error.import-failed" }, { reason });
       if (!sheet) throw failed("sheet", sheets?.length ? `Name one of its sheets: ${sheets.map(({ name }) => name).join(", ")}` : "The file is not a table");
@@ -911,6 +920,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         const sheet = await sheetOf(build_uuid, item, caller.signal);
         try {
           sheets.push(await placeSheet(sheet, item, async (capability_id, given) => { await caller.beforeEffect(); return port.call(caller, plugin_uuid, capability_id, given); }, caller.signal ? { signal: caller.signal } : {}));
+          imports.moved(build_uuid, item, callGuard(caller).assertCurrent);
         } catch (error) {
           if (!(error instanceof ImportProblem)) throw error;
           throw studioErrors.import_failed(error.message, { key: "workbench.plugin-studio.error.import-failed" }, { reason: error.reason });

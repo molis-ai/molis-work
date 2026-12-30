@@ -83,9 +83,11 @@ function useLine(use: StudioUse, from: StudioUses["from"], asking: boolean): str
   const lacks = missing(use), on = from !== "plan" && use.state !== "planned" && use.state !== "off" && !lacks;
   const whose = use.reason === undefined ? use.provider : use.provider ?? use.title;
   const mark = lacks ? glyph("circle-alert") : on ? `<span class="as-pop">${glyph("check")}</span>` : glyph(USE_ICONS[use.id] ?? (use.kind === "action" ? "workflow" : "shield"));
-  return line(`use:${use.kind}:${use.id}`, mark, `${esc(use.reason ?? use.title ?? use.id)}${whose ? `<span class="as-whose">${esc(whose)}</span>` : ""}${lacks || use.state === "off" ? `<span class="as-why">${esc(use.without ?? t(lacks ? "plugin-builder.page.uses.missing" : "plugin-builder.page.uses.off"))}</span>` : use.joins ? `<span class="as-why">${esc(t("plugin-builder.page.uses.joins"))}</span>` : ""}`,
+  return line(`use:${use.kind}:${use.id}`, mark, `${esc(nameOf(use))}${whose ? `<span class="as-whose">${esc(whose)}</span>` : ""}${lacks || use.state === "off" ? `<span class="as-why">${esc(use.without ?? t(lacks ? "plugin-builder.page.uses.missing" : "plugin-builder.page.uses.off"))}</span>` : use.joins ? `<span class="as-why">${esc(t("plugin-builder.page.uses.joins"))}</span>` : ""}`,
     lacks && use.settings ? linkTo(use.settings, t("plugin-builder.page.uses.connect")) : asking && use.asked && from !== "installed" ? `<span data-asks>${esc(t("plugin-builder.page.uses.asks"))}</span>` : "", on);
 }
+/** In words of the plan's, of the package's or of the action's own; what this computer gives has the page's, and nobody is shown an id. */
+const nameOf = (use: StudioUse): string => use.reason ?? use.title ?? t(use.id === "local:files" ? "plugin-builder.page.uses.files" : use.id === "local:network" ? "plugin-builder.page.uses.network" : "plugin-builder.page.uses.other");
 /** What each service of the platform's looks like in the list; another plugin's action has one of its own. */
 const USE_ICONS: Readonly<Record<string, PluginIconName>> = { "storage:private": "database", "model:invoke": "sparkles", "agent:run": "sparkles", "notifications:write": "bell", "connections:use": "link", "local:network": "globe",
   "local:files": "folder", "workspace:read": "folder", "materials:read": "file", "materials:original": "file", "terminal:run": "terminal" };
@@ -131,7 +133,7 @@ const NAMED = 6;
  */
 function madeView(facts: StudioFacts): string {
   if (!facts.uses?.made) return "";
-  const { pages, does } = facts.uses.made, { added, left, later } = against(facts), said = (list: readonly StudioUse[]) => list.map(use => use.reason ?? use.title ?? use.id);
+  const { pages, does } = facts.uses.made, { added, left, later } = against(facts), said = (list: readonly StudioUse[]) => list.map(nameOf);
   const names = (name: string, icon: PluginIconName, words: string, all: readonly string[]) => all.length ? line(`made:${name}`, glyph(icon), esc(t(words, { names: listArg(all) })), "", false) : "";
   return row("made", t("plugin-builder.page.made"), `<ul class="as-lines">${pages.length ? names("pages", "panel", "plugin-builder.page.made.pages", pages) : line("made:pages", glyph("sparkles"), esc(t("plugin-builder.page.made.no-page")), "", false)}`
     + does.slice(0, NAMED).map(name => line(`made:does:${name}`, glyph("check"), esc(name))).join("") + (does.length > NAMED ? line("made:more", glyph("more"), esc(t("plugin-builder.page.made.more", { count: does.length - NAMED })), "", false) : "")
@@ -153,9 +155,13 @@ function waitingView({ installed }: StudioFacts, { working, busy }: PanelState):
   if (!installed || installed.current || working || busy === "sheet") return "";
   const { renewal } = installed;
   if (renewal?.state === "renewing") return nowView(t("plugin-builder.page.update.renewing"));
-  const said = renewal?.state === "asks_more" ? t("plugin-builder.page.update.asks-more") : renewal?.state === "kept" ? t("plugin-builder.page.update.kept", { reason: renewal.reason }) : t("plugin-builder.page.update.waits");
+  const said = renewal?.state === "asks_more" ? t("plugin-builder.page.update.asks-more") : renewal?.state === "kept" ? t(renewal.lost ? "plugin-builder.page.update.lost" : "plugin-builder.page.update.kept", { reason: renewal.reason }) : t("plugin-builder.page.update.waits");
   return `<div class="as-look" ${key("update")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(said)}</span><span class="as-buttons">${renewal?.state === "kept" ? press("mend", t("plugin-builder.page.update.mend"), { variant: "secondary", loading: busy === "mend" }) : ""}${press("swap", t(renewal?.state === "kept" ? "plugin-builder.page.update.try-anyway" : "plugin-builder.page.update.swap"), { variant: "secondary", loading: busy === "swap" })}</span></div>`;
 }
+
+/** Tables the person handed over that are not in what they use: it was cut off, or the team put them to use after it was installed. Theirs to put in. */
+const tablesView = ({ installed }: StudioFacts, { working, busy }: PanelState): string => !installed?.tables_waiting || working || busy === "sheet" ? ""
+  : `<div class="as-look" ${key("tables")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(t("plugin-builder.page.tables.waiting", { count: installed.tables_waiting }))}</span><span class="as-buttons">${press("put-in", t("plugin-builder.page.tables.put-in"), { variant: "secondary", loading: busy === "put-in" })}</span></div>`;
 
 /** For whoever wants to see how: the way it was chosen, what it uses, what was tried, what it was before. Nothing where there is nothing yet. */
 function detailsView(facts: StudioFacts, stage: StudioStage): string {
@@ -197,13 +203,13 @@ function standing(facts: StudioFacts, state: PanelState): string {
   const change = halted && `<div class="as-look" ${key("stopped")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(state.stopped!)}</span><span class="as-buttons">${press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" })}</span></div>`;
   switch (stage) {
     case "talk": return "";
-    case "pick": return (plan && !state.drawing ? waysView(plan, state, doesSomething(facts)) : "") + `<div data-pad ${key("pad")}></div>` + now;
+    case "pick": return busy === "sheet" ? place : (plan && !state.drawing ? waysView(plan, state, doesSomething(facts)) : "") + place + `<div data-pad ${key("pad")}></div>` + now;
     case "make": return state.working ? nowView(state.now, t("plugin-builder.page.now.meanwhile")) : "";
     case "halted": return lead(t("plugin-builder.page.halted.title"), t("plugin-builder.page.halted.note")) + halted + place + (busy === "sheet" ? "" : buttons(press("go-on", t("plugin-builder.page.go-on"), { variant: "primary", size: "md", loading: busy === "go-on" }),
       facts.builds.length ? press("try", t("plugin-builder.page.halted.try"), { variant: "secondary", size: "md", loading: busy === "try" }) : ""));
-    case "ready": return lead(t("plugin-builder.page.ready.title"), t("plugin-builder.page.ready.note")) + (unseen(facts.qa).length ? `<p class="as-note" ${key("unseen")}>${esc(t("plugin-builder.page.ready.unseen", { count: unseen(facts.qa).length }))}</p>` : "") + halted + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
-    case "trial": return now + change + waitingView(facts, state) + lead(t("plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
-    case "kept": return now + change + waitingView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
+    case "ready": return lead(t(notDone(facts.qa).length ? "plugin-builder.page.ready.partly" : "plugin-builder.page.ready.title"), t("plugin-builder.page.ready.note")) + (unseen(facts.qa).length ? `<p class="as-note" ${key("unseen")}>${esc(t("plugin-builder.page.ready.unseen", { count: unseen(facts.qa).length }))}</p>` : "") + halted + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
+    case "trial": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
+    case "kept": return now + change + waitingView(facts, state) + tablesView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
   }
 }
 

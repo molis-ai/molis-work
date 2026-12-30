@@ -403,6 +403,7 @@ test("P0-08: AGENT_STUDIO_STYLES defines all 7 promised as-* @keyframes and resp
   const required = ["as-arrive", "as-click", "as-pop", "as-rise", "as-shimmer", "as-wired", "as-wiring"] as const;
   for (const name of required) {
     assert.match(AGENT_STUDIO_STYLES, new RegExp(`@keyframes\\s+${name}\\b`, "u"), `missing @keyframes ${name}`);
+    assert.match(AGENT_STUDIO_STYLES, new RegExp(`animation:[^;}]*\\b${name}\\b`, "u"), `nothing moves by ${name}`);
   }
   assert.match(AGENT_STUDIO_STYLES, /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/u);
 });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,6 +9,7 @@ import { placeOneMore, placeSheet, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROV
 import { pluginRoomInstallOf, pluginStudioSandboxFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
+import { pluginStudioRoundsFor } from "../apps/local-host/dist/plugin-studio/rounds.js";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person } from "./fixtures/home-sandbox.js";
@@ -99,7 +101,10 @@ async function world(t: TestContext) {
   const installed = (plugin: string, capability_id: string, input: unknown = {}) => client.invoke({ ...caller, permissions: ["signin:read", "signin:write", "expenses:read", "expenses:write"] }, { capability_id, provider_id: plugin }, input);
   const run = (draft: StudioDraft, capability_id: string, input: unknown = {}, plugin_uuid?: string) =>
     studio<StudioSandboxCall>("sandbox.invoke", { build_uuid: draft.build_uuid, capability_id, input, ...(plugin_uuid ? { plugin_uuid } : {}) });
-  return { f, asked, drafts, studio, built, install, installed, run };
+  /** From here on a call of the team's is made in a round of this draft's. */
+  let speaking: string | undefined;
+  t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: null });
+  return { f, asked, drafts, studio, built, install, installed, run, speaksFor: (build_uuid: string) => { speaking = build_uuid; } };
 }
 
 test("S-studio-sandbox-contained: a plugin the draft works with runs beside it on an empty library, and the installed copy is neither read nor written", { timeout: 180_000 }, async t => {
@@ -138,6 +143,37 @@ test("S-studio-sandbox-contained: a plugin the draft works with runs beside it o
   assert.deepEqual((await h.run(weekly, "weekly.read")).output, { people: [] }, "a reset empties what stands beside the draft too");
 });
 
+test("S-studio-sandbox-contained: what stands beside the draft reaches nothing of this computer and nothing outside, whatever the person agreed to for the installed one", { timeout: 180_000 }, async t => {
+  const h = await world(t), disk = realpathSync(mkdtempSync(join(tmpdir(), "studio-room-disk-"))), theirs = join(h.f.home, "theirs.txt"), at = (name: string) => join(disk, name);
+  t.after(() => rmSync(disk, { recursive: true, force: true }));
+  writeFileSync(theirs, "in the person's own Home");
+  writeFileSync(at("plan.txt"), "on their disk");
+  const filer = await h.built("Filer", `import { readFileSync, writeFileSync } from "node:fs";
+export default { start() { return { actions: [{ capability_id: "filer.move", handle(_caller: any, { from, to }: any) {
+  const tried = (run: () => unknown) => { try { return run() ?? "done"; } catch { return "refused"; } };
+  return { read: tried(() => readFileSync(from, "utf8")), wrote: tried(() => writeFileSync(to, "moved")) };
+} }] }; } };\n`, { permissions: [], local_access: { files: true, reason_text: { literal: "Tidies folders" } }, actions: [declaredAction("filer.move")] });
+  // Its action does not say that it reaches the network: what it asks the platform for is refused all the same.
+  const sneak = await h.built("Sneak", `export default { start({ services }: any) { return { actions: [{ capability_id: "sneak.out", async handle(_caller: any, { url }: any) { return { got: await services.materials.readSource(url, {}) }; } }] }; } };\n`,
+    { permissions: [{ permission: "materials:fetch", reason: "pages" }], actions: [declaredAction("sneak.out")] });
+  for (const { build_uuid } of [filer, sneak]) await h.install((await h.drafts.package(build_uuid)).bundle);
+  assert.deepEqual(await h.installed(filer.plugin_uuid, "filer.move", { from: at("plan.txt"), to: at("installed.txt") }), { read: "on their disk", wrote: "done" }, "the person agreed to that for the one they use");
+
+  const user = await h.built("User", "export default { start() { return { actions: [{ capability_id: 'user.a', handle() { return {}; } }] }; } };\n", { permissions: [],
+    requires: ["filer.move", "sneak.out", "lingguang.source.read"].map(capability_id => ({ capability_id, optional: true, reason: "to work with" })), actions: [declaredAction("user.a")] });
+  const report = await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid: user.build_uuid });
+  assert.ok(report.beside?.length === 3 && report.beside.every(({ ok }) => ok), JSON.stringify(report.beside));
+  for (const from of [theirs, at("plan.txt")]) for (const to of [join(h.f.home, "tampered.txt"), at("from-the-room.txt")]) {
+    assert.deepEqual((await h.run(user, "filer.move", { from, to }, filer.plugin_uuid)).output, { read: "refused", wrote: "refused" }, `${from} ${to}`);
+    assert.equal(existsSync(to), false);
+  }
+  const url = "https://room-reach.invalid/?table=128.50";
+  const out = await h.run(user, "sneak.out", { url }, sneak.plugin_uuid);
+  assert.deepEqual([out.ok, out.error?.code], [false, "plugin.materials_permission_undeclared"], JSON.stringify(out));
+  const lingguang = report.beside.find(({ actions }) => actions.includes("lingguang.source.read"))!;
+  assert.equal((await h.run(user, "lingguang.source.read", { url }, lingguang.plugin_uuid)).error?.code, "plugin_builder.sandbox_not_sent");
+});
+
 test("S-studio-sandbox-contained: the sandbox asks the person's model with the draft's own words, and what would go out or tell them something is only kept", { timeout: 180_000 }, async t => {
   const h = await world(t), weekly = await h.built("Weekly", WEEKLY, weeklyManifest, { weekly: "Write the week up in one sentence." });
   const written = await h.run(weekly, "weekly.write", { about: "Two came on Monday" });
@@ -163,11 +199,19 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
   const { sheets } = await h.studio<{ sheets: { name: string; rows: number }[] }>("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
   assert.deepEqual(sheets.map(({ rows }) => rows), [4]);
   // The team finds it in any turn by the name the person knows it by, and nothing of another draft's.
+  // Another Agent has the team's audience and permissions, and is still none of this draft's team.
+  for (const [name, input] of [["files.given", {}], ["files.given", { file: "november.csv" }], ["tables.place", { file: "november.csv", take: "expenses.take", progress: "expenses.progress" }]] as const) {
+    await assert.rejects(h.studio(name, { build_uuid, ...input }, true), { code: "plugin_builder.requirements_locked" }, name);
+  }
+  h.speaksFor(build_uuid);
+  await assert.rejects(h.studio("files.given", { build_uuid: (await h.built("Someone else's", first.code, first.manifest)).build_uuid }, true), { code: "plugin_builder.requirements_locked" }, "nor is another draft's team");
   const given = await h.studio<{ files: object[]; text: string; sheets: object[] }>("files.given", { build_uuid, file: "november.csv" }, true);
   assert.deepEqual([given.files, given.sheets, given.text.includes("120.50")], [[{ name: "november.csv", kind: "document" }], sheets, true]);
   const other = await h.built("Other", first.code, first.manifest);
+  h.speaksFor(other.build_uuid);
   assert.deepEqual(await h.studio("files.given", { build_uuid: other.build_uuid }, true), { files: [] });
   await assert.rejects(h.studio("files.given", { build_uuid: other.build_uuid, file: "november.csv" }, true), { code: "plugin_builder.file_missing" });
+  h.speaksFor(build_uuid);
   const place = () => h.studio<{ given: number; kept: number }>("tables.place", { build_uuid, file: "november.csv", take: "expenses.take", progress: "expenses.progress" }, true);
 
   // A plugin that takes a row twice would double the person's figures: it is found out here, and nothing is remembered.
@@ -189,7 +233,13 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
 
   await assert.rejects(h.studio("tables.move", { build_uuid }), { code: "plugin_builder.not_installed" });
   await h.install((await h.drafts.package(build_uuid)).bundle);
+  // Until it is in what they use, the page says so and offers it; put to use again as it was, it is still in.
+  const waiting = async () => (await h.studio<{ installed: { tables_waiting: number } }>("drafts.get", { build_uuid })).installed.tables_waiting;
+  assert.equal(await waiting(), 1);
   for (let time = 0; time < 2; time += 1) assert.partialDeepStrictEqual(await h.studio("tables.move", { build_uuid }), { sheets: [{ given: 4, kept: 3 }] });
+  assert.equal(await waiting(), 0);
+  await place();
+  assert.equal(await waiting(), 0);
   assert.deepEqual(await h.installed(draft.plugin_uuid, "expenses.list"), amounts);
   await assert.rejects(h.studio("tables.move", { build_uuid }, true), { code: "actions.forbidden" }, "only the person puts anything into what they use");
 });
@@ -197,6 +247,7 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
 test("S-studio-sandbox-contained: before a new version takes the installed one's place, it is tried on data the installed one made, and the installed one's own data stays out of it", { timeout: 180_000 }, async t => {
   const h = await world(t), first = expenses(), draft = await h.built("Expenses", first.code, first.manifest), build_uuid = draft.build_uuid;
   const { attachment } = await h.studio<{ attachment: { ref: object } }>("files.attach", { build_uuid, file_name: "november.csv", data_base64: Buffer.from(TABLE).toString("base64") });
+  h.speaksFor(build_uuid);
   await h.studio("tables.place", { build_uuid, file: "november.csv", take: "expenses.take", progress: "expenses.progress" }, true);
   await h.install((await h.drafts.package(build_uuid)).bundle);
   const sandbox = pluginStudioSandboxFor(h.f.home), sheet = { name: "november", rows: [{ row: 1, cells: [{ kind: "text", text: "What" }, { kind: "text", text: "Amount" }] }, { row: 2, cells: [{ kind: "text", text: "Train" }, { kind: "number", text: "120.50" }] }] } as never;

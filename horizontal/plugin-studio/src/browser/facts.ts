@@ -13,7 +13,7 @@ import type { StudioUse, StudioUses } from "../uses.js";
 export interface StudioFacts {
   readonly draft: StudioDraft;
   /** The plugin as it stands in the personal space; null while it is not installed. */
-  readonly installed: { readonly trial: boolean; readonly content: string; readonly current: boolean; readonly renewal: StudioRenewal | null } | null;
+  readonly installed: { readonly trial: boolean; readonly content: string; readonly current: boolean; readonly renewal: StudioRenewal | null; /** Tables the person handed over that are not in it yet. */ readonly tables_waiting: number } | null;
   readonly session: AgentSessionView | null;
   readonly waits: AgentCollaborationSessionView | null;
   /** What it waits for goes on only once the person does: Molis Work was closed meanwhile. */
@@ -52,6 +52,12 @@ export const unread = (question: AskedQuestion): boolean => question.unavailable
 
 /** The plan offers something to choose, and the person has not chosen what it offers now. */
 export const toPick = ({ plan, chosen }: StudioPlanState): boolean => plan !== null && plan.options.length > 0 && chosen.option === undefined;
+
+/** What the person picked that the plan still offers: the assistant may have written it again since, and what it changed goes by another name. */
+export const standingPicks = (plan: StudioPlan, { later, rules }: { readonly later: ReadonlySet<string>; readonly rules: Readonly<Record<string, string>> }): { readonly later: string[]; readonly rules: Record<string, string> } => ({
+  later: plan.pages.flatMap(({ id }) => later.has(id) ? [id] : []),
+  rules: Object.fromEntries(plan.rules.flatMap(({ id, choices }) => rules[id] !== undefined && choices.includes(rules[id]) ? [[id, rules[id]]] : [])),
+});
 
 /** What was asked of it and QA has not seen hold on the latest build. */
 export const unseen = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(({ result }) => result === null);

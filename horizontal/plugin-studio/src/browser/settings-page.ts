@@ -6,7 +6,7 @@ import { esc, key, press, type StudioCalls, t } from "./page.js";
 const GROUPS = { code: "plugin-builder.settings.group.code", interface: "plugin-builder.settings.group.interface", language: "plugin-builder.settings.group.language", sandbox: "plugin-builder.settings.group.sandbox", platform: "plugin-builder.settings.group.platform" } as const;
 
 /** What the team works by: advice the person can turn off, and rules of their own. None of it holds up a build or an installation. */
-export function settingsPage(root: HTMLElement, call: StudioCalls, signal: AbortSignal, failed: (error: unknown, fallback?: string) => void, done: () => void) {
+export function settingsPage(root: HTMLElement, call: StudioCalls, signal: AbortSignal, failed: (error: unknown, fallback?: string) => void, sure: () => Promise<boolean>, done: () => void) {
   let view: StudioSettingsView | null = null;
   const draw = () => {
     if (!view) return;
@@ -17,20 +17,20 @@ export function settingsPage(root: HTMLElement, call: StudioCalls, signal: Abort
       + `<section><h2>${esc(t("plugin-builder.settings.own"))}</h2><p class="as-note">${esc(t("plugin-builder.settings.own-note"))}</p>${renderTextarea({ value: (settings.custom_instructions ?? []).join("\n"), rows: 4, attrs: { "data-own-rules": true, "aria-label": t("plugin-builder.settings.own") } })}</section>`
       + `<div class="as-foot">${press("settings-reset", t("plugin-builder.settings.reset"))}</div></div>`;
   };
-  const save = async (settings: StudioSettingsView["settings"]) => {
+  const save = async (settings: StudioSettingsView["settings"], back: () => void) => {
     try { view = await call<StudioSettingsView>("settings.save", { settings }); }
-    catch (error) { failed(error, t("plugin-builder.page.failed.act")); draw(); }
+    catch (error) { failed(error, t("plugin-builder.page.failed.act")); back(); }
   };
   root.addEventListener("change", event => {
     const field = event.target as HTMLElement, { standard } = field.dataset;
     if (!view) return;
-    if (standard) void save({ ...view.settings, standards: { ...view.settings.standards, [standard]: { ...view.settings.standards?.[standard], enabled: (field as HTMLInputElement).checked } } });
-    else if ("ownRules" in field.dataset) void save({ ...view.settings, custom_instructions: (field as HTMLTextAreaElement).value.split("\n").filter(line => line.trim()) });
+    if (standard) { const box = field as HTMLInputElement, on = box.checked; void save({ ...view.settings, standards: { ...view.settings.standards, [standard]: { ...view.settings.standards?.[standard], enabled: on } } }, () => { box.checked = !on; }); }
+    else if ("ownRules" in field.dataset) void save({ ...view.settings, custom_instructions: (field as HTMLTextAreaElement).value.split("\n").filter(line => line.trim()) }, () => { /* What the person wrote stays in the field, to be saved with their next change of it. */ });
   }, { signal });
   root.addEventListener("click", event => {
     const act = (event.target as Element).closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "settings-done") done();
-    if (act === "settings-reset") void call<StudioSettingsView>("settings.reset", {}).then(next => { view = next; draw(); }, error => { failed(error, t("plugin-builder.page.failed.act")); });
+    if (act === "settings-reset") void sure().then(async yes => { if (yes) { view = await call<StudioSettingsView>("settings.reset", {}); draw(); } }).catch(error => { failed(error, t("plugin-builder.page.failed.act")); });
   }, { signal });
   return { async open() {
     try { view = await call<StudioSettingsView>("settings.get", {}); if (!signal.aborted) draw(); }

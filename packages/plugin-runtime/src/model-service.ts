@@ -3,7 +3,7 @@ import { platformRefusal } from "./lifecycle.js";
 import { isDeepStrictEqual } from "node:util";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isPromptCall, promptCallData, validMaterialNotices, type MaterialNotices, type MaterialText, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { isPromptCall, type PromptNamed, promptCallData, validMaterialNotices, type MaterialNotices, type MaterialText, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelRetry, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginActionScope, type PluginInstance, joinedSignal } from "./action-scope.js";
 
@@ -174,13 +174,13 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const scope = modelAction(), { caller } = scope;
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
-      const input = prompt && { prompt_id: prompt.prompt_id, data: prompt.data, materials: prompt.materials };
+      const input = prompt && { prompt_id: prompt.prompt_id, data: prompt.data, materials: prompt.materials, ...(prompt.names === undefined ? {} : { names: copyNames(prompt.names) }) };
       const checked = checkRequest(manifest, input, request);
       // Copied before the first wait, as the rest of the request is.
       let data: MaterialText;
       try { data = promptCallData(input); }
       catch { throw pluginModelErrors.model_request_invalid("Model data is not JSON serializable", { key: "common.error.invalid" }); }
-      const call: PromptCall = { prompt_id: input.prompt_id, data: data.text };
+      const call: PromptCall = input.names ? { prompt_id: input.prompt_id, data: data.text, names: input.names } : { prompt_id: input.prompt_id, data: data.text };
       // The running action's own signal: its caller's and its activation's, so a revocation of the plugin (C-09, the person turning model use
       // off included) ends the model call under way at once instead of letting it run to its answer (统筹 12-05 security review).
       const { signal, validateCall, guarded, hold } = protections(scope, request.signal), onText = request.onText;
@@ -282,6 +282,12 @@ function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: Plu
   // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
   const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, MAX_TIMER_MS);
   return { output, system, text_materials, retain_for_retry: request.retain_for_retry === true, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
+}
+
+function copyNames(names: unknown): PromptNamed {
+  const { kind, id } = (names ?? {}) as Partial<Record<keyof PromptNamed, unknown>>;
+  if (![kind, id].every(one => typeof one === "string" && one.trim() !== "" && one.length <= 200)) throw pluginModelErrors.model_request_invalid("names must give the kind and id of what is being named", { key: "common.error.invalid" });
+  return { kind: kind as string, id: id as string };
 }
 
 function copyTextMaterials(materials: PluginModelRequest["text_materials"]): PluginModelRequest["text_materials"] {

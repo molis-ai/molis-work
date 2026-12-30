@@ -115,6 +115,7 @@
     "coding.agent-prompt.coding-commit-draft.used-by-1": "Coding commit message",
     "coding.agent-prompt.coding-compaction.purpose": "Organize earlier content when a long task approaches the context limit",
     "coding.agent-prompt.coding-compaction.title": "Context compaction",
+    "coding.agent-prompt.coding-session-title.naming-reason": "Names conversations the way you like",
     "coding.agent-prompt.coding-session-title.used-by-1": "Coding conversation title",
     "coding.agent-prompt.coding-planner.title": "Planner",
     "coding.agent-prompt.coding-reader.title": "Code reader",

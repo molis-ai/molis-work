@@ -451,7 +451,7 @@ export async function nameUntitledSession(a: CodingActivation, execution: Coding
   if (!first) return;
   const words = roundTask(withRound(a.context, await actions.invoke(agent.readRun, [session, first]))).trim();
   if (!words) return;
-  const drafted = await codingDraft(a.context, { prompt: "coding.session-title", material: words,
+  const drafted = await codingDraft(a.context, { prompt: "coding.session-title", material: words, session_id: sessionId,
     ...(model ? { model_selection: model } : {}) }, beforeWrite);
   if (drafted.json_invalid) {
     // A title attempt belongs to the round that asked, including a retry in a later round.

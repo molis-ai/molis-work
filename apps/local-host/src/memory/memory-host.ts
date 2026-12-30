@@ -29,6 +29,7 @@ import {
   controlledMemoryService, memoryCallService, memoryCaller,
   memoryEditBinding, memoryEditCheck, prologueMemoryBackend, registerMemoryProjectDeletion,
 } from "./memory-effect.js";
+import { bindHabits } from "./memory-habits.js";
 import { dispatchMemoryHttp, memoryConversationSetAction, memoryConversationSkipAction, type MemoryHttpPorts } from "./memory-http.js";
 import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
 import { sessionGone } from "@molis-ai/molis-work-service-agent-host";
@@ -523,6 +524,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
       if (closed) return;
       ledger.close();
       closed = true;
+      unbindHabits();
       hosts.delete(ports.localHost);
     },
   };
@@ -532,6 +534,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
     ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork } : {}),
   });
+  const unbindHabits = bindHabits({ home: ports.homeDirectory, localHost: ports.localHost, service, refreshProjects, ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}) });
   hosts.set(ports.localHost, { home: ports.homeDirectory, host, ...(ports.assistantSources ? { assistantSourceWork: ports.assistantSources.sourceWork, messageTaken: ports.assistantSources.messageTaken } : {}), settleUses: receipt => {
     if (closed) throw memoryErrors.unavailable("Memory usage recorder closed", { key: "common.error.unavailable" });
     projection.settleUses(receipt);

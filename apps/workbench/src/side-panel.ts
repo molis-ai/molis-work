@@ -587,8 +587,8 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}
 [data-side-body=discussion]{min-height:0}
 ${DISCUSSION_STYLES}
-.side-tasks-list{display:flex;flex-direction:column;gap:4px;margin-inline:-8px;min-height:100%}
-:is(.side-tasks-empty,.side-parked-empty,.side-ic-body>.side-ic-empty):only-child{margin:auto;text-align:center;padding:20px;color:var(--muted);font-size:13px}
+.side-tasks-list{display:flex;flex-direction:column;gap:4px;min-height:100%}
+:is(.side-tasks-empty,.side-parked-empty,.side-ic-body>.side-ic-empty):only-child{margin:16px 0;text-align:start;padding:0;color:var(--muted);font-size:13px}
 [data-side-help]{height:100%}
 [data-side-help]>.mw-help-side__title{flex:none;white-space:normal;font-size:15px}
 [data-side-help]>:is(.mw-help-side__ctx,.mw-help-side__body){padding:10px 0;background:none}

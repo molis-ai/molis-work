@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
@@ -9,6 +10,7 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isExpired, pairKey } from "./facts.js";
 import { viewedSpaces, type Located } from "./scope-commands.js";
+import type { NightlyAsk } from "./nightly.js";
 import type { PatternsRun } from "./patterns.js";
 import { isPattern } from "./policy.js";
 import { placeKey, stillMeet, usedIn } from "./spaces.js";
@@ -24,6 +26,8 @@ import {
 export interface MemoryUpkeepOptions {
   /** `spaces`: where all of these are used. */
   tidy?: (entries: Array<{ memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource }>, spaces: MemorySpaces) => Promise<{ duplicates: Array<[string, string]>; conflicts: Array<{ a: string; b: string; why: string }> } | null>;
+  /** The person pressed for it: their limit for a night does not hold it back. */
+  asked?: true;
   /** 夜里归纳: what several memories have in common, and the card each unfiled one fits (`patterns.ts`). */
   patterns?: PatternsRun["ask"];
   /** Told why a deletion decided earlier still could not be finished. */
@@ -48,6 +52,12 @@ interface UpkeepRunContext {
   readonly forGood: Set<string>;
   attempt(work: () => Promise<void>): Promise<void>;
   waiting(one: Located): boolean;
+}
+
+/** One question to the model, among those the person allows for a night. Undefined: not tonight. */
+async function askTonight<T>({ step: { ports }, caller, options }: UpkeepRunContext, what: NightlyAsk, ask: () => Promise<T>): Promise<T | undefined> {
+  if (!ports.nightly.take(caller.actor_id, what, options.asked)) return undefined;
+  try { return await ask(); } catch (error) { caller.signal?.throwIfAborted(); ports.nightly.failed(caller.actor_id, error as { code?: unknown }); throw error; }
 }
 
 async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[], on: () => boolean): Promise<void> {
@@ -79,19 +89,17 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
     ports.ledger.changesOf(keep!.entry.memory_id).some(change => change.merged?.memory_id === twin!.entry.memory_id));
   const handleDuplicate = async (a: Located, b: Located, why: string) => {
     if (mergedAway.has(a.entry.memory_id) || mergedAway.has(b.entry.memory_id) || !left(a, b) || run.waiting(a) || run.waiting(b) || raised(a, b, "duplicate") || keptApart(a, b)) return;
-    const autoMerge = () => spaces.every(space => { const prefs = ports.preferences.prefsIn(caller.actor_id, space); return prefs.enabled && prefs.auto_merge; });
     const boundaries = (one: Located) => [one.meta.kind, one.entry.meta.namespace, one.entry.meta.session_ref, one.entry.meta.classification, one.meta.applies, one.meta.expires_at];
-    if (autoMerge() && a.meta.source === "auto" && b.meta.source === "auto" && !takenBack(a) && !takenBack(b) && isDeepStrictEqual(boundaries(a), boundaries(b)) && a.meta.created_at !== null && b.meta.created_at !== null) {
+    if (a.meta.source === "auto" && b.meta.source === "auto" && !takenBack(a) && !takenBack(b) && isDeepStrictEqual(boundaries(a), boundaries(b)) && a.meta.created_at !== null && b.meta.created_at !== null) {
       const [keep, drop] = a.meta.created_at <= b.meta.created_at ? [a, b] : [b, a];
-      if (await mergeUpkeepEntries(run.step, caller, aside, keep, drop, why, autoMerge)) { report.merged += 1; mergedAway.set(drop.entry.memory_id, keep); }
-      else if (!autoMerge()) raise(a, b, "duplicate", why);
+      if (await mergeUpkeepEntries(run.step, caller, aside, keep, drop, why, on)) { report.merged += 1; mergedAway.set(drop.entry.memory_id, keep); }
     } else raise(a, b, "duplicate", why);
   };
   const active = located.filter(one => one.meta.state === "active");
   const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
   if (!options.tidy || !on() || active.length < 2 || readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint === fingerprint) return;
   const byId = new Map(active.map(one => [one.entry.memory_id, one]));
-  const found = await options.tidy(active.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces)
+  const tidy = options.tidy, found = await askTonight(run, "tidy", () => tidy(active.map(one => ({ memory_id: one.entry.memory_id, text: one.entry.text, kind: one.meta.kind, source: one.meta.source })), spaces))
     .catch(error => { if (caller.signal?.aborted) throw error; return null; });
   caller.signal?.throwIfAborted();
   if (!found || !on()) return;
@@ -142,14 +150,14 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
       }
     });
   }
+  const { patterns: ask } = options, allowed = () => ports.preferences.tidiesIn(caller.actor_id, spaces);
   // What sums up others says the same as they do, and is looked after below.
-  await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta)), on);
-  const { patterns: ask } = options, allowed = () => on() && spaces.every(space => ports.preferences.prefsIn(caller.actor_id, space).auto_merge);
+  await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta)), allowed);
   if (!ask || !allowed()) return;
   // As it stands once the duplicates are merged.
   const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place));
   const id = (group: string) => JSON.stringify({ ...JSON.parse(tidyId) as object, patterns: group });
-  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask, on: allowed },
+  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed },
     { get: group => readTask(ports.ledger, "tidy", caller.actor_id, id(group))?.fingerprint, set: (group, fingerprint) => saveTask(ports.ledger, "tidy", caller.actor_id, id(group), { fingerprint }, run.at) });
   report.patterns += patterns; report.filed += filed; report.new_cards += cards;
 }
@@ -208,7 +216,9 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
     }
   });
   const run: UpkeepRunContext = { step: stepCtx, caller, options, now, at, report, failures, aside, forGood, attempt, waiting };
-  for (const [tidyId, { spaces, located }] of places) if (await alive(spaces)) await attempt(() => upkeepPlace(run, tidyId, spaces, located));
+  // The one looked at longest ago comes first, for when the person allows only so many questions a night.
+  const lookedAt = (tidyId: string) => ports.ledger.task("tidy", caller.actor_id, tidyId)?.at ?? "";
+  for (const [tidyId, { spaces, located }] of [...places].sort(([a], [b]) => compareCodeUnits(lookedAt(a), lookedAt(b)))) if (await alive(spaces)) await attempt(() => upkeepPlace(run, tidyId, spaces, located));
   caller.signal?.throwIfAborted();
   clearFinishedUpkeepTasks(ports.ledger, caller, now);
   for (const error of failures.slice(1)) options.onFailed?.(error);

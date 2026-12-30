@@ -13,6 +13,7 @@ import type { MemoryPromotionApi } from "./forgetting.js";
 import { editUndo, type MemoryOperations, type OperationRow } from "./operations.js";
 import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText } from "./policy.js";
 import type { MemoryPatternsApi } from "./patterns.js";
+import type { MemoryNightlyApi } from "./nightly.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
@@ -89,6 +90,7 @@ export interface MemoryUpkeepPorts {
   preferences: MemoryPreferencesApi;
   candidates: MemoryCandidatesApi;
   patterns: MemoryPatternsApi;
+  nightly: MemoryNightlyApi;
   timeZone?: string;
   startedAt?: string;
   now(): Date;

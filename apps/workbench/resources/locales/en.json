@@ -1049,7 +1049,7 @@
     "workbench.capability-library.system-memory--memory-signals-report.title": "Report a suggestion interaction",
     "workbench.capability-library.system-memory--memory-signals-report.description": "Count acceptance, dismissal, edits or undo by suggestion and context without storing content. One event cannot create a memory. Reaching the threshold only creates a suggestion for approval.",
     "workbench.capability-library.system-memory--memory-upkeep-run.title": "Organize memories now",
-    "workbench.capability-library.system-memory--memory-upkeep-run.description": "Disable expired or unsupported memories (restored automatically if evidence returns), merge duplicate automatic entries, and flag possible duplicates or conflicts for your review. All changes are logged and can be undone.",
+    "workbench.capability-library.system-memory--memory-upkeep-run.description": "Disable expired or unsupported memories (restored automatically if evidence returns), merge duplicate automatic entries, put unfiled ones on cards, sum up what several have in common, and flag possible duplicates or conflicts for your review. All changes are logged and can be undone.",
     "workbench.capability-library.system-observation--observation-cleanup-apply.title": "Clean up work records",
     "workbench.capability-library.system-observation--observation-cleanup-apply.description": "Remove selected records and unreferenced evidence snapshots. Record gaps caused by expiration. Never remove the original business content.",
     "workbench.capability-library.system-observation--observation-cleanup-preview.title": "Preview work record cleanup",
@@ -1973,6 +1973,15 @@
     "workbench.memory-page.tidied-done": "Recent changes",
     "workbench.memory-page.tidied-foot": "Automatic cleanup won’t rewrite your text. Suggested edits are for you to approve.",
     "workbench.memory-page.tidied-last": "Last cleaned up on {date}.",
+    "workbench.memory-page.tidied-asked": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} model call on the last night.",
+        "other": "{count} model calls on the last night."
+      }
+    },
+    "workbench.memory-page.tidied-put-off": "The nightly limit was reached. The rest continues the next night.",
+    "workbench.memory-page.tidied-failed": "Some of it couldn’t be tidied: {reason}",
     "workbench.memory-page.tidied-now": "Cleanup complete",
     "workbench.memory-page.tidy-now": "Clean up now",
     "workbench.memory-page.settings": "Memory settings",
@@ -17055,8 +17064,18 @@
     "workbench.settings-memory.by-itself-hint": "Automatically notes preferences, habits, and lessons as you work, marking inferred items. When off, anything you explicitly ask AI to remember is still saved.",
     "workbench.settings-memory.from-changes": "Learn from your choices",
     "workbench.settings-memory.from-changes-hint": "When you repeatedly accept or skip the same kind of page suggestion, AI asks whether to remember that preference. A single action won’t trigger it.",
-    "workbench.settings-memory.tidy": "Merge duplicate memories automatically",
-    "workbench.settings-memory.tidy-hint": "Automatically merge duplicate memories when idle. You can undo a merge. Turn this off to review each pair first. Your own text stays unchanged.",
+    "workbench.settings-memory.tidy": "Tidy and sum up when idle",
+    "workbench.settings-memory.tidy-hint": "Each night, merge duplicate memories, put them on fitting cards, and sum up patterns and lessons. You can undo all of it. When off, tidying never calls a model. Your own text stays unchanged.",
+    "workbench.settings-memory.nightly-calls": "Most model calls per night",
+    "workbench.settings-memory.nightly-calls-hint": "With no limit, everything new is tidied. With one, whatever is left continues the next night.",
+    "workbench.settings-memory.nightly-any": "No limit",
+    "workbench.settings-memory.nightly-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} call",
+        "other": "{count} calls"
+      }
+    },
     "workbench.settings-memory.follow": "Custom settings for this project",
     "workbench.settings-memory.follow-hint": "The options above use this project’s settings.",
     "workbench.settings-memory.follow-again": "Use Personal Space settings",

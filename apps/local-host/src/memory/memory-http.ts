@@ -8,10 +8,10 @@ import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/set
 import {
   isMemorySessionScene, MEMORY_CONFIGURE_PERMISSION, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, memoryActions,
   type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, MemoryNamed, MemoryNameGiven,
-  type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryKeptHere, type MemoryRound, type MemoryTidied,
+  type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryKeptHere, type MemoryNightCalls, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
-import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { localizeActionErrorResponse, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import {
   decodePreferenceSetting, MEMORY_SETTING_KEYS, memoryErrors, memorySettingActions,
   type MemoryCaller, type MemoryService,
@@ -90,7 +90,7 @@ export const memoryConversationSkipAction: ActionDefinition<InferActionInput<typ
 
 export interface MemoryHttpHost {
   namesOf(memoryId: string, projectId?: string, signal?: AbortSignal): Promise<MemoryNameGiven[]>;
-  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "skippedInSession" | "sessionClear" | "nameWentBy">;
+  readonly service: Pick<MemoryService, "lastUpkeep" | "askedLast" | "usedInSession" | "keptInSession" | "conversation" | "skippedInSession" | "sessionClear" | "nameWentBy">;
   bindSession(input: { caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
     mode: "read" | "write" | "delete";
     projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; operation_id?: string }): ReturnType<typeof bindMemorySession>;
@@ -211,15 +211,18 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
   }
   if (parts.length === 1 && parts[0] === "tidied") {
     const [{ changes }, { pairs }] = await Promise.all([call(memoryActions.changes, { limit: 30 }) as Promise<Pick<MemoryTidied, "changes">>, call(memoryActions.pairs, {}) as Promise<Pick<MemoryTidied, "pairs">>]);
-    return { status: 200, body: { changes: changes.filter(one => one.by !== "person"), pairs, last_upkeep: hostOf()!.service.lastUpkeep(LOCAL_PERSON) } satisfies MemoryTidied };
+    const { service } = hostOf()!, { failed, ...asked } = service.askedLast(LOCAL_PERSON) ?? {} as Partial<MemoryNightCalls>, why = failed && resolveActionErrorText(new ActionError(failed.code, "The model gave no answer", { text_key: failed.text_key }));
+    return { status: 200, body: { changes: changes.filter(one => one.by !== "person"), pairs, last_upkeep: service.lastUpkeep(LOCAL_PERSON), asked: asked.night === undefined || asked.calls === undefined ? null : { ...asked, night: asked.night, calls: asked.calls, ...(why ? { failed: why } : {}) } } satisfies MemoryTidied };
   }
   // 「设置 › 记忆」: the switches of this scope, who may use memories and what of them each opens, and what a stop left half done. One
   // stopped before it was decided forgot nothing: those memories are all still there, and the person asks again if they want to.
   if (parts.length === 1 && parts[0] === "choices") {
     const wanted = routeScope(url.searchParams.get("scope")) ?? (projectRef ? "project" : "personal");
-    const [prefs, readers, who, unfinished] = await Promise.all([call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
+    const [prefs, nightly, readers, who, unfinished] = await Promise.all([call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS[wanted]] }).then(preferenceView),
+      // One for all of a person's memories, so it is on their own page alone.
+      wanted === "personal" ? (call(memorySettingActions.read, { keys: [MEMORY_SETTING_KEYS.nightly] }) as Promise<SettingsValues>).then(({ values: [one] }) => one) : undefined,
       call(memoryActions.readers, { scope: wanted }) as Promise<MemoryReadersView>, readerCards(), call(memoryActions.operations, {}) as Promise<MemoryOperationsPage>]);
-    return { status: 200, body: { ...prefs, readers, who, unfinished: unfinished.items.filter(one => one.forgetting !== "not-accepted").length } };
+    return { status: 200, body: { ...prefs, ...(nightly ? { nightly } : {}), readers, who, unfinished: unfinished.items.filter(one => one.forgetting !== "not-accepted").length } };
   }
   // Asked again whenever a conversation's latest answer is drawn, so it reads no more than the line under that answer says.
   if (session && parts.length === 1 && parts[0] === "kept") {
@@ -282,7 +285,8 @@ async function handleMemoryPost(ctx: HttpRouteContext, parts: string[], body: Re
   if (parts.length === 1 && parts[0] === "change") return { status: 200, body: await call(body.action === "remove" ? memoryActions.remove : memoryActions.change, body) };
   if (parts.length === 1 && parts[0] === "prefs") {
     if (session) throw memoryErrors.forbidden("Session routes cannot change memory preferences", { key: "workbench.memory.error.preferences-page" });
-    return { status: 200, body: preferenceView(await call(memorySettingActions.write, body)) };
+    const written = await call(memorySettingActions.write, body);
+    return { status: 200, body: body.key === MEMORY_SETTING_KEYS.nightly ? { nightly: (written as SettingsValues).values[0] } : preferenceView(written) };
   }
   if (parts.length === 1 && parts[0] === "readers") {
     if (session) throw memoryErrors.forbidden("Session routes cannot change who may use memories", { key: "workbench.memory.error.preferences-page" });

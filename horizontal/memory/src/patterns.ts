@@ -119,13 +119,13 @@ function shownTo(group: readonly LocatedMemory[], patterns: readonly LocatedMemo
 
 /* ---- One place ---- */
 
-export interface PatternsReport { patterns: number; filed: number; cards: number; calls: number }
+export interface PatternsReport { patterns: number; filed: number; cards: number }
 export interface PatternsRun {
   caller: MemoryCaller;
   place: { spaces: string[]; character_id: string | null };
   located: readonly LocatedMemory[];
-  /** Asks the model. Null: it gave nothing usable. */
-  ask(asked: PatternsAsked, spaces: readonly string[]): Promise<PatternsTold | null>;
+  /** Asks the model. Null: it gave nothing usable. Undefined: it is asked no more tonight. */
+  ask(asked: PatternsAsked, spaces: readonly string[]): Promise<PatternsTold | null | undefined>;
   /** The person still allows it here. */
   on(): boolean;
 }
@@ -163,15 +163,15 @@ export function createMemoryPatterns(ports: {
     });
   };
 
-  /** One group: what is on one card, or what is on none. Whether the model was asked. */
-  const group = async (run: PatternsRun, located: readonly LocatedMemory[], patterns: readonly LocatedMemory[], unfiled: boolean, report: PatternsReport): Promise<void> => {
+  /** One group: what is on one card, or what is on none. False: the model was not asked. */
+  const group = async (run: PatternsRun, located: readonly LocatedMemory[], patterns: readonly LocatedMemory[], unfiled: boolean, report: PatternsReport): Promise<boolean> => {
     const { caller } = run, actorId = caller.actor_id, reader: MemoryCaller = { actor_id: actorId, project_id: caller.project_id, consumer: "assistant" }, onCards = ports.cards.of({ ...caller, person: true });
     const items = run.located.map(one => ({ cards: onCards(one.entry.memory_id) })), places = ports.cards.places(reader, items), categories = ports.cards.categories(reader, items);
     const shown = shownTo(located, patterns, { cards: places, categories, cardOf: id => onCards(id)[0], basisOf: id => basis.of(actorId, id) ?? [], worksOf: one => worksOf(one, ledger.sources(actorId, one.entry.memory_id)) });
-    report.calls += 1;
     const told = await run.ask(shown.asked, run.place.spaces);
     caller.signal?.throwIfAborted();
-    if (!told || !run.on()) return;
+    if (told === undefined) return false;
+    if (!told || !run.on()) return true;
     const made = new Map<string, string>(), refused = new Set<string>();
     /** The card meant, made the first time something goes on it. */
     const cardFor = async (id: string | undefined): Promise<string | undefined> => {
@@ -185,7 +185,7 @@ export function createMemoryPatterns(ports: {
     };
     const there = (one: LocatedMemory) => !ports.isForgotten(one.entry.memory_id);
     for (const one of told.patterns) {
-      if (!run.on()) return;
+      if (!run.on()) return true;
       const on = [...new Set(one.rests_on)].flatMap(id => shown.memory.get(id) ?? []), was = one.of === undefined ? undefined : shown.pattern.get(one.of);
       if (one.of !== undefined && !was || !one.text.trim() || looksLikeInstruction(one.text) || on.length !== new Set(one.rests_on).size || !on.every(there) || was && !there(was) || !enough(actorId, on, was?.entry.memory_id)) continue;
       // What the person changed, or has given every round, is theirs: nothing rewrites it.
@@ -196,22 +196,24 @@ export function createMemoryPatterns(ports: {
     }
     if (unfiled) for (const { memory, card } of told.file) {
       const one = shown.memory.get(memory);
-      if (!run.on()) return;
+      if (!run.on()) return true;
       if (!one || !there(one) || onCards(one.entry.memory_id).length) continue;
       const card_id = await cardFor(card);
       if (!card_id) continue;
       ports.cards.file(actorId, card_id, [one.entry.memory_id]);
       report.filed += 1;
     }
+    return true;
   };
 
   return {
     /** Everything used in the very same places. `looked` remembers each group as it was left, so that one nothing changed in is not asked about. */
     summarize: async (run: PatternsRun, looked: { get(group: string): string | undefined; set(group: string, fingerprint: string): void }): Promise<PatternsReport> => {
-      const report: PatternsReport = { patterns: 0, filed: 0, cards: 0, calls: 0 }, actorId = run.caller.actor_id;
+      const report: PatternsReport = { patterns: 0, filed: 0, cards: 0 }, actorId = run.caller.actor_id;
       const active = run.located.filter(one => one.meta.state === "active" && !ports.isForgotten(one.entry.memory_id)), groups = new Map<string, LocatedMemory[]>(), onCards = ports.cards.of({ ...run.caller, person: true });
       for (const one of active) for (const card of [onCards(one.entry.memory_id)[0] ?? ""]) groups.set(card, [...groups.get(card) ?? [], one]);
-      for (const [card, all] of groups) {
+      // Those never looked at come first, for when not all of them are reached.
+      for (const [card, all] of [...groups].sort(([a], [b]) => Number(looked.get(a) !== undefined) - Number(looked.get(b) !== undefined))) {
         run.caller.signal?.throwIfAborted();
         if (!run.on()) break;
         const patterns = all.filter(one => isPattern(one.entry.meta)), rest = all.filter(one => !isPattern(one.entry.meta)).sort((a, b) => b.entry.updated_at_ms - a.entry.updated_at_ms).slice(0, MOST_SHOWN);
@@ -219,7 +221,7 @@ export function createMemoryPatterns(ports: {
         if (card ? rest.length < PATTERN_RESTS_ON : !rest.length) continue;
         const fingerprint = print();
         if (looked.get(card) === fingerprint) continue;
-        await group(run, rest, patterns, !card, report);
+        if (!await group(run, rest, patterns, !card, report)) break;
         looked.set(card, print());
       }
       return report;

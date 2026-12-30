@@ -171,6 +171,8 @@ function patternsTold(structured: unknown): PatternsTold | null {
  * plugin's reader — never a plugin's store.
  */
 export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: HostPersonEntry; caller: MemoryCaller;
+  /** The person pressed for it. */
+  asked?: true;
   generate?: HostTextGeneration | undefined; signal?: AbortSignal; beforeDispatch?: () => void | Promise<void> }): Promise<MemoryUpkeepReport> {
   const signal = input.signal ?? input.caller.signal;
   const caller = signal && input.caller.signal !== signal ? { ...input.caller, signal } : input.caller;
@@ -179,6 +181,7 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
   // still re-checks the person's grants through the same caller.
   const contextFor = upkeepContexts(input.localHost);
   return service.upkeep(caller, {
+    ...(input.asked ? { asked: true as const } : {}),
     onUnfinished: error => hostLog.warn("memory", "deletion_unfinished", error),
     onFailed: error => hostLog.warn("memory", "upkeep_incomplete", error),
     ...(generate ? { tidy: async (entries, spaces) => {

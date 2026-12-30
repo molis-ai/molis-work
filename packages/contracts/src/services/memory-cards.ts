@@ -130,11 +130,15 @@ export interface MemoryReaderCards {
   /** Set for one with no AI of its own, whose prompts go by a card of the person's and nothing else: the names of those open to it. */
   only?: string[];
 }
+/** What was asked of the model in one night. `put_off`: the person allows no more, and there was something left. `failed`: the last question had no answer. */
+export interface MemoryNightCalls { night: string; calls: number; put_off?: true; failed?: { code: string; text_key: string } }
 /** 「整理过的」: what changed without the person, each with its way back, and the two that say the same or disagree. */
 export interface MemoryTidied {
   changes: import("./memory.js").MemoryChange[];
   pairs: import("./memory.js").MemoryPair[];
   last_upkeep: import("./memory.js").MemoryUpkeepReport | null;
+  /** `failed`: why, in words. */
+  asked: Omit<MemoryNightCalls, "failed"> & { failed?: string } | null;
 }
 /** 无痕, chosen for one conversation: nothing said in it is kept, and with `no_earlier` its AI is given nothing kept before. */
 export interface MemoryConversation { incognito: boolean; no_earlier: boolean }

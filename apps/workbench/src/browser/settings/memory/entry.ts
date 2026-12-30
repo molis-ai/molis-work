@@ -4,8 +4,11 @@ import { escapeHtml, localDate, renderButton, renderSettingRow, renderSwitch } f
 import { spacesPicker } from "../../memory/places.js";
 
 interface PreferenceSetting { key: string; revision: string; source: SettingSource; value: MemoryPrefs; layers: Partial<Record<SettingSource, MemoryPrefs>> }
-interface Choices { preference_setting: PreferenceSetting; prefs: MemoryPrefs; readers: MemoryReadersView; who: MemoryReaderCards[]; unfinished: number }
+/** 每晚最多调用模型几次, on the person's own page alone. Null: no limit. */
+type NightlySetting = Omit<PreferenceSetting, "value" | "layers"> & { value: number | null };
+interface Choices { preference_setting: PreferenceSetting; nightly?: NightlySetting; prefs: MemoryPrefs; readers: MemoryReadersView; who: MemoryReaderCards[]; unfinished: number }
 
+const NIGHTLY = [5, 10, 20, 50];
 const say: typeof globalThis.t.text = (key, args) => globalThis.t.text(key, args);
 /** 自己记 is one switch: noticing things in the person's work, and keeping them. Off, what they ask to have remembered still is. */
 const SWITCHES: Record<string, { on(prefs: MemoryPrefs): boolean; set(on: boolean): MemoryPrefsChange }> = {
@@ -15,7 +18,7 @@ const SWITCHES: Record<string, { on(prefs: MemoryPrefs): boolean; set(on: boolea
 };
 
 export function mount(root: HTMLElement): void {
-  const project = root.dataset.project || "", scope: SettingLayer = root.dataset.memoryScope === "project" ? "project" : "personal";
+  const project = root.dataset.project || "",  scope: SettingLayer = root.dataset.memoryScope === "project" ? "project" : "personal";
   const projects = JSON.parse(root.dataset.memoryProjects ?? "[]") as { project_id: string; display_name: string }[];
   const base = (project ? "/projects/" + encodeURIComponent(project) : "") + "/api/memory";
   const at = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-memory-${name}]`)!;
@@ -31,8 +34,14 @@ export function mount(root: HTMLElement): void {
       if (failed) at("who").innerHTML = `<p class="settings-muted">${escapeHtml(say("workbench.settings-memory.unread"))}</p>${renderButton({ label: say("workbench.memory-page.read-again"), size: "sm", variant: "secondary", attrs: { "data-memory-read-again": "" } })}`;
       return;
     }
-    const { prefs, preference_setting: setting, readers, who, unfinished } = choices;
+    const { prefs, preference_setting: setting, nightly, readers, who, unfinished } = choices;
     for (const box of root.querySelectorAll<HTMLInputElement>("[data-memory-pref]")) { box.checked = SWITCHES[box.dataset.memoryPref!].on(prefs); box.disabled = busy; }
+    const most = root.querySelector<HTMLSelectElement>("[data-memory-nightly]");
+    if (most && nightly) {
+      const { value } = nightly, option = (calls: number | null) => new Option(calls === null ? say("workbench.settings-memory.nightly-any") : say("workbench.settings-memory.nightly-n", { count: calls }), String(calls ?? ""), false, calls === value);
+      most.replaceChildren(...[null, ...[...new Set([...NIGHTLY, ...value === null ? [] : [value]])].sort((a, b) => a - b)].map(option));
+      most.disabled = busy;
+    }
     const follow = root.querySelector<HTMLElement>("[data-memory-follow]");
     if (follow) {
       follow.hidden = !Object.hasOwn(setting.layers, "project");
@@ -68,6 +77,10 @@ export function mount(root: HTMLElement): void {
     if (!done) fail(failure);
     return done;
   }
+  const saveNightly = (calls: number | null) => run(async () => {
+    const { key, revision } = choices!.nightly!;
+    await post("/prefs", { key, layer: "personal", expected_revision: revision, request_id: crypto.randomUUID(), change: calls === null ? { inherit: true } : { set: calls } });
+  });
   const savePrefs = (change: MemoryPrefsChange | null) => run(async () => {
     const { preference_setting: setting } = choices!;
     await post("/prefs", { key: setting.key, layer: scope, expected_revision: setting.revision, request_id: crypto.randomUUID(), change: change ? { set: { ...(setting.layers[scope] ?? setting.value), ...change } } : { inherit: true } });
@@ -80,6 +93,7 @@ export function mount(root: HTMLElement): void {
     if (memoryPref || memoryReader) on = { memoryPref, memoryReader };
     if (memoryPref) void savePrefs(SWITCHES[memoryPref].set(box.checked));
     if (memoryReader) { const allowed = box.checked; void run(async () => { await post("/readers", { scope, reader: memoryReader, allowed }); }); }
+    if (box.matches("[data-memory-nightly]")) void saveNightly(box.value ? Number(box.value) : null);
     if (box.matches("[data-memory-import]")) void importFrom(box);
   });
   root.addEventListener("click", event => {

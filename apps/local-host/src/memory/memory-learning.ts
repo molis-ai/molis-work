@@ -23,6 +23,8 @@ export interface MemoryLearningResult {
   learned: MemoryLearned[];
   formation?: AgentMemoryFormationResult;
   recording_error?: { code: string };
+  /** The person allows no more questions to the model tonight: it is asked the next night. */
+  put_off?: true;
 }
 
 /** The queue keeps its current owner checks; all automatic extraction and candidate writes go through SDK form. */
@@ -103,10 +105,10 @@ async function accountForConversation(task_key: string, { caller: reader, rounds
   try {
     if (!input.service.worthLearning(caller, said)) return NOTHING_TO_ACCOUNT;
     await beforeEffect();
-    const { learned, formation, recording_error } = await controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, input.backend, { assert_current, beforeEffect }).accountForMatters(caller, rounds);
+    const { learned, formation, recording_error, put_off } = await controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, input.backend, { assert_current, beforeEffect }).accountForMatters(caller, rounds);
     // Answered, the model is not asked again tonight: one account of several that was refused costs only itself.
     if (recording_error || formation.outcome !== "skipped" && !answered(formation)) throw memoryErrors.conflict("Memory formation was not fully recorded", { key: "workbench.memory.error.learning-incomplete" }, { formation, recording_error });
-    return { ran: formation.extraction.calls > 0, reason: formation.extraction.calls ? "The conversation was looked at for what took several rounds." : "Nothing new to look at in this conversation.", learned, formation };
+    return { ran: formation.extraction.calls > 0, reason: formation.extraction.calls ? "The conversation was looked at for what took several rounds." : "Nothing new to look at in this conversation.", learned, formation, ...(put_off ? { put_off } : {}) };
   } finally { binding.dispose(); }
 }
 const NOTHING_TO_ACCOUNT: MemoryLearningResult = { ran: false, reason: "The conversation has nothing to learn from now; nothing was kept.", learned: [] };
@@ -398,10 +400,11 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
   const account = async (context: ActionExecutionContext, task_key: string, payload: PluginConversationPayload, scope: NonNullable<ReturnType<typeof currentPluginAction>>) => {
     const { owner, session_id } = payload, adapter = input.adapter(), assertCurrent = pluginLearningAuthority(input, context, owner), check = pluginLearningSourceCheck(context), read = await pluginConversation(adapter, payload);
     if (!read) return { outcome: "skipped" as const };
-    const { ran } = await accountForConversation(task_key, read, { service: input.service, ports: input.ports, backend: control => prologueMemoryBackend(input.store, control), ...(context.signal ? { signal: context.signal } : {}), owner: {
+    const { ran, put_off } = await accountForConversation(task_key, read, { service: input.service, ports: input.ports, backend: control => prologueMemoryBackend(input.store, control), ...(context.signal ? { signal: context.signal } : {}), owner: {
       assert_current: () => { assertCurrent(); requireSynchronous(scope.caller.assert_authority_current?.()); check([{ event_id: "", version: "1", session_id }]); },
       beforeEffect: async () => { await context.beforeEffect(); if (await input.projectExists?.(owner.project_id) !== true) throw memoryErrors.forbidden("Source project is gone", { key: "workbench.memory.error.learning-changed" }); },
       bind: caller => formationSourceBinding(adapter, caller, check, input.assistantSourceWork) } });
+    if (put_off) await adapter.schedule?.enqueue({ ...tonight(keyForPluginConversation(owner, session_id), new Date()), session_id, kind: "memory.learn", payload: { ...payload }, max_attempts: 2 });
     return { outcome: ran ? "completed" as const : "skipped" as const };
   };
   const run = async (task: AgentScheduledTask) => {

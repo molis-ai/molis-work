@@ -6,7 +6,7 @@ import type {
   MemoryHistoryResponse, MemoryItem, MemoryKept, MemoryNameGiven, MemoryKind, MemoryListRequest, MemoryListResponse,
   MemoryOperationsQuery, MemoryPageRequest, MemoryPageResponse, MemoryPair, MemoryPrefs,
   MemoryRecallRequest, MemoryRecallResponse,
-  MemoryScope, MemorySignalReport, MemorySignalResult, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
+  MemoryScope, MemorySignalReport, MemorySignalResult, MemoryNightCalls, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
   MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -17,6 +17,7 @@ import { isExpired, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork, memo
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning } from "./formation.js";
 import { accountsOf, type MatterRound } from "./matters.js";
+import { createNightlyCalls, type MemoryNightlyApi } from "./nightly.js";
 import { createMemoryPatterns, createPatternBasis, type PatternBasisApi } from "./patterns.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
@@ -45,6 +46,7 @@ export class MemoryService {
   private readonly scopeCommands: MemoryScopeCommandsApi;
   private readonly learning: ReturnType<typeof createMemoryLearning>;
   private readonly patternBasis: PatternBasisApi;
+  private readonly nightly: MemoryNightlyApi;
   private readonly promotions: MemoryPromotionApi;
   private readonly forgetting: MemoryForgettingApi;
   private readonly maintenance: ReturnType<typeof createMemoryUpkeep>;
@@ -108,6 +110,7 @@ export class MemoryService {
 
     this.preferences = createMemoryPreferences(ports.ledger);
     this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date(), ports.answersTo);
+    this.nightly = createNightlyCalls(ports.ledger, now, ports.timeZone);
     this.patternBasis = createPatternBasis(ports.ledger, id => this.forgetting.hidden("memory", id));
     this.filing = createMemoryCards({ ledger: ports.ledger, backend: ports.backend, ...(ports.cards ? { cards: ports.cards } : {}), now, newId, waiting: actorId => this.patternBasis.waiting(actorId) });
     const cards = this.filing;
@@ -139,7 +142,7 @@ export class MemoryService {
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       scopes: this.scopeCommands, preferences: this.preferences, candidates: this.candidateFacts,
       timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange, projectExists: ports.projectExists,
-      patterns: createMemoryPatterns({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, cards, basis: this.patternBasis, recordChange, isForgotten: id => isForgotten("memory", id), beforeEffect: ports.beforeEffect, now, newId }),
+      nightly: this.nightly, patterns: createMemoryPatterns({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, cards, basis: this.patternBasis, recordChange, isForgotten: id => isForgotten("memory", id), beforeEffect: ports.beforeEffect, now, newId }),
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
     this.sessionClear = createMemorySessionClear({
@@ -169,7 +172,7 @@ export class MemoryService {
       finishDecision: this.forgetting.finish, recordRemoved, projectExists: ports.projectExists,
     });
     this.learning = createMemoryLearning({
-      backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, cards, preferences: this.preferences, conversations: this.conversations, access: ports.access, operations: this.operations,
+      backend: ports.backend, ledger: ports.ledger, scopes: this.scopeCommands, cards, preferences: this.preferences, conversations: this.conversations, nightly: this.nightly, access: ports.access, operations: this.operations,
       now, beforeEffect: ports.beforeEffect, bindFormationSources: ports.bindFormationSources, sourceAllowed: this.promotions.sourceAllowed,
       isForgotten, offer: (caller, input) => this.writes.offer(caller, input),
     });
@@ -380,6 +383,8 @@ export class MemoryService {
     return this.maintenance.upkeep(caller, options);
   }
   lastUpkeep(actorId: string): MemoryUpkeepReport | null { return this.maintenance.lastUpkeep(actorId); }
+  /** How often the model was asked in the last night it was asked anything. */
+  askedLast(actorId: string): MemoryNightCalls | null { return this.nightly.last(actorId); }
   pairs(caller: MemoryCaller, filter: { spaces?: MemorySpaces } = {}): Promise<MemoryPair[]> { return this.maintenance.pairs(caller, filter); }
   resolvePair(caller: MemoryCaller, pairId: string, keep: "a" | "b" | "both"): Promise<{ resolved: boolean }> { return this.maintenance.resolvePair(caller, pairId, keep); }
 

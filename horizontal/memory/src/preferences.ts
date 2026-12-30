@@ -12,6 +12,7 @@ import {
   type SettingsRequestIdentity, type SettingsWriteReceipt,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { nightlyMost, saveNightlyMost } from "./nightly.js";
 import { switchesOf } from "./spaces.js";
 import { memoryErrors } from "./support.js";
 
@@ -21,7 +22,6 @@ export { isCompleteMemoryPrefs as isCompletePrefs } from "@molis-ai/molis-work-c
 export function defaultPrefs(): MemoryPrefs {
   return {
     enabled: true, task_recall: true, form: true, auto: true, learn_from_work: true, learn_from_ui: true,
-    // R8 product preset (F1/Q4): preserve automatic duplicate merging until the person chooses review.
     auto_merge: true,
   };
 }
@@ -100,7 +100,9 @@ export function decodePreferenceSetting(value: JsonValue): MemoryPrefs {
   return value;
 }
 
-export const MEMORY_SETTING_KEYS = { personal: "memory.personal_preferences", project: "memory.project_preferences" } as const;
+export const MEMORY_SETTING_KEYS = { personal: "memory.personal_preferences", project: "memory.project_preferences", nightly: "memory.nightly_calls" } as const;
+/** 每晚最多调用模型几次, one for all of a person's memories. Null: no limit. */
+const nightlyCallsSchema: JsonSchema = { anyOf: [{ type: "integer", minimum: 1 }, { type: "null" }] };
 const actions = defineSettingsActions({
   scope: "home",
   read: { capability_id: "memory.preferences.read",
@@ -114,6 +116,8 @@ const declaration: SettingsDeclaration = {
       layers: ["personal"], schema: preferenceSettingSchema, consequence: ["reach"] },
     { key: MEMORY_SETTING_KEYS.project, title: { key: "workbench.scene.memory-project" },
       layers: ["personal", "project"], schema: preferenceSettingSchema, consequence: ["reach"] },
+    { key: MEMORY_SETTING_KEYS.nightly, title: { key: "workbench.settings-memory.nightly-calls" },
+      layers: ["personal"], schema: nightlyCallsSchema, consequence: ["cost"] },
   ],
   read: { capability_id: actions.read.capability_id },
   write: { capability_id: actions.write.capability_id },
@@ -121,8 +125,12 @@ const declaration: SettingsDeclaration = {
 export const memorySettingActions = actions;
 export const memorySettingOwner = { provider_id: MEMORY_PROVIDER_ID, settings_entries: declaration };
 
+/** The limit's own revision and receipts, apart from the switches'. */
+const NIGHTLY = "nightly-limit";
+
 function profileKey(key: string, layer: SettingLayer, project: string | null): string {
   if (key === MEMORY_SETTING_KEYS.personal && layer === "personal") return PERSONAL_PREFS_KEY;
+  if (key === MEMORY_SETTING_KEYS.nightly && layer === "personal") return NIGHTLY;
   if (key === MEMORY_SETTING_KEYS.project) {
     if (layer === "personal") return PROJECT_DEFAULT_PREFS_KEY;
     if (layer === "project" && project) return projectPrefsKey(project);
@@ -131,6 +139,10 @@ function profileKey(key: string, layer: SettingLayer, project: string | null): s
 }
 
 function settingSnapshot(ledger: MemoryLedgerPort, scope: SettingsOwnerScope, key: string): SettingSnapshot {
+  if (key === MEMORY_SETTING_KEYS.nightly) {
+    const { revision, explicit } = preferenceLayer(ledger, scope.actor_id, NIGHTLY, false), most = nightlyMost(ledger, scope.actor_id);
+    return { key, state: "ok", revision: JSON.stringify(["reviewed-1", revision]), layer_revisions: { personal: String(revision) }, layers: { provider_default: null, ...(explicit && { personal: most }) }, effective_value: most };
+  }
   const target = key === MEMORY_SETTING_KEYS.personal ? "personal" : "project";
   const baseKey = profileKey(key, "personal", null), base = ledger.prefs(scope.actor_id, baseKey);
   const baseLayer = preferenceLayer(ledger, scope.actor_id, baseKey, base !== null);
@@ -167,6 +179,11 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
         writeChange({ key, layer, change }) {
           const profile = profileKey(key, layer, scope.project_id);
           const explicit = "set" in change;
+          if (key === MEMORY_SETTING_KEYS.nightly) {
+            saveNightlyMost(ledger, scope.actor_id, explicit ? change.set as number | null : null);
+            ledger.savePrefsNote(scope.actor_id, NIGHTLY, LAYER, { revision: preferenceLayer(ledger, scope.actor_id, NIGHTLY, false).revision + 1, explicit });
+            return;
+          }
           const prefs = explicit ? decodePreferenceSetting(change.set) : layer === "project" ? null
             : defaultPrefs();
           savePreferenceLayer(ledger, scope.actor_id, profile, prefs, explicit, scope.project_id ?? undefined);
@@ -205,6 +222,8 @@ export interface MemoryPreferencesApi {
   assertFormation(actorId: string, space: string, from: MemoryCandidate["from"], gate: boolean): void;
   /** A memory can be written and edited while memory is on in at least one of the spaces it is used in. */
   assertEnabled(actorId: string, spaces: readonly string[]): void;
+  /** 空闲时整理和归纳, for what is used in all of these: the model may be asked about it at night. */
+  tidiesIn(actorId: string, spaces: readonly string[]): boolean;
 }
 
 /** One Home's effective switches and persisted recipes. */
@@ -228,6 +247,7 @@ export function createMemoryPreferences(ledger: MemoryLedgerPort): MemoryPrefere
   return {
     prefsFor,
     prefsIn,
+    tidiesIn: (actorId, spaces) => spaces.every(space => { const { enabled, auto_merge } = prefsIn(actorId, space); return enabled && auto_merge; }),
     formAllowed,
     assertFormation: (actorId, space, from, gate) => {
       assertEnabled(actorId, [space]);

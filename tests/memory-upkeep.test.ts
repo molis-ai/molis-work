@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
   MemoryService, memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction,
-  projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
+  projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, saveNightlyMost,
   type MemoryCaller,
 } from "@molis-ai/molis-work-service-memory";
 import { isMemoryDisabledReason, MEMORY_PERMISSIONS, memoryActions, type MemoryExportPackage, type MemoryImportResult, type MemoryManagementItem, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
@@ -331,30 +331,40 @@ test("upkeep retains short child operations for a long parent when a merge is re
   assert.deepEqual(env.ledger().sources(LOCAL_PERSON_ACTOR_ID, keep.memory_id), linked);
 });
 
-test("a model-selected paraphrase waits for review when the person turns off automatic merging during selection", async t => {
-  const env = await memoryHome(t, { now: new Date("2026-09-30T08:00:00Z") });
-  const memory = await env.open();
+test("tidying switched off while the model is asked merges nothing and asks nothing; off, the model is not asked at all, and what needs no model goes on", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open();
   const a = await env.automatic(memory, "merge-a", "project", "发布前先跑全量回归", "convention");
   const b = await env.automatic(memory, "merge-b", "project", "Run the regression suite before shipping", "convention");
-  const result = await memory.upkeep(person(), { tidy: async () => {
-    savePrefs(memory, person(), "project", { auto_merge: false });
-    return { duplicates: [[a.memory_id, b.memory_id]], conflicts: [] };
-  } });
-  assert.equal(result.merged, 0);
-  const pair = (await memory.pairs(person(), { spaces: ["project-a"] })).find(pair => pair.kind === "duplicate");
-  assert.deepEqual(new Set([pair?.a.text, pair?.b.text]), new Set([a.text, b.text]));
-  assert.deepEqual(new Set((await memory.list(person(), { spaces: ["project-a"] })).items.map(item => item.memory_id)), new Set([a.memory_id, b.memory_id]));
-  await env.close();
-  const reopened = await env.open();
-  assert.equal(prefsOf(reopened, person(), "project").prefs.auto_merge, false);
-  await reopened.resolvePair(person(), pair!.pair_id, "both");
-  savePrefs(reopened, person(), "project", { auto_merge: true });
-  await reopened.write(person(), { text: "New material for the next maintenance pass" });
-  const again = await reopened.upkeep(person(), { tidy: async () => ({
-    duplicates: [[a.memory_id, b.memory_id]], conflicts: [],
-  }) });
-  assert.equal(again.merged, 0, "a later model pass honors the person's decision to keep both");
-  assert.ok((await reopened.list(person(), { spaces: ["project-a"] })).items.some(item => item.memory_id === b.memory_id));
+  let asked = 0;
+  const options = (during = () => {}) => ({ tidy: async () => { asked += 1; during(); return { duplicates: [[a.memory_id, b.memory_id]] as [string, string][], conflicts: [] }; }, patterns: async () => { asked += 1; return null; } });
+  const there = async () => (await memory.list(person(), { spaces: ["project-a"] })).items.filter(item => item.state === "active").map(item => item.memory_id);
+  assert.equal((await memory.upkeep(person(), options(() => savePrefs(memory, person(), "project", { auto_merge: false })))).merged, 0);
+  assert.deepEqual([asked, await memory.pairs(person(), { spaces: ["project-a"] }), new Set(await there())], [1, [], new Set([a.memory_id, b.memory_id])]);
+  await memory.change(person(), { memory_id: b.memory_id, action: "update", expires_at: new Date(clock.now.getTime() + 60_000).toISOString() });
+  clock.now = new Date(clock.now.getTime() + 120_000);
+  assert.deepEqual([(await memory.upkeep(person(), options())).expired, asked], [1, 1], "it still ends what is past its day");
+  assert.deepEqual(await there(), [a.memory_id]);
+});
+
+test("the person's own limit for a night: half is kept for summing up, what is not reached waits for the next night, and what they press for is not held back", async t => {
+  const clock = { now: new Date("2026-09-30T04:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open(), asked: string[] = [];
+  for (const [at, text] of ["发布前先跑全量回归", "周报先写结论", "图片放进附件"].entries()) for (const place of ["project", "personal"] as const) await env.automatic(memory, `${place}-${at}`, place, text + place, "convention");
+  const options = { tidy: async () => { asked.push("tidy"); return { duplicates: [], conflicts: [] }; }, patterns: async () => { asked.push("sum-up"); return { patterns: [], file: [], new_cards: [] }; } };
+  const night = async (more: object = {}) => { asked.length = 0; await memory.upkeep(person(), { ...options, ...more }); return asked.slice(); };
+  saveNightlyMost(env.ledger(), LOCAL_PERSON_ACTOR_ID, 2);
+  assert.deepEqual(await night(), ["tidy", "sum-up"]);
+  assert.deepEqual(memory.askedLast(LOCAL_PERSON_ACTOR_ID), { night: "2026-09-30", calls: 2, put_off: true });
+  assert.deepEqual(await night(), [], "the same night has no more");
+  assert.deepEqual(await night({ asked: true }), ["tidy", "sum-up"], "pressed for, the rest is done now");
+  assert.equal(memory.askedLast(LOCAL_PERSON_ACTOR_ID)!.calls, 4);
+  clock.now = new Date("2026-10-01T04:00:00Z");
+  assert.deepEqual(await night(), [], "nothing is new");
+  await env.automatic(memory, "project-new", "project", "合同先发给法务", "convention");
+  saveNightlyMost(env.ledger(), LOCAL_PERSON_ACTOR_ID, null);
+  assert.deepEqual(await night(), ["tidy", "sum-up"]);
+  await env.automatic(memory, "project-newer", "project", "会议先定议题", "convention");
+  await memory.upkeep(person(), { tidy: async () => { throw Object.assign(new Error("away"), { code: "actions.model_required", text_key: "common.error.model-required" }); } });
+  assert.deepEqual(memory.askedLast(LOCAL_PERSON_ACTOR_ID)!.failed, { code: "actions.model_required", text_key: "common.error.model-required" });
 });
 
 for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps original sources until the person chooses ${deletion}`, { timeout: 60_000 }, async t => {

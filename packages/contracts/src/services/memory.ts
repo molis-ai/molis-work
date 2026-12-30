@@ -22,7 +22,7 @@ export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgett
 import type { MemoryCardChange, MemoryCardChangeResult, MemoryCardReader, MemoryCategory, MemoryProposedCard } from "./memory-cards.js";
 export { MEMORY_UNFILED } from "./memory-cards.js";
 export type {
-  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryKeptHere, MemoryRound, MemoryTidied,
+  MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine, MemoryCardPlace, MemoryCardReader, MemoryCardRow, MemoryCategory, MemoryBoard, MemoryNightCalls, MemoryBoardRow, MemoryCategoryOrigin, MemoryConversation, MemoryPackedCategory, MemoryProposedCard, MemoryReaderCards, MemoryKeptHere, MemoryRound, MemoryTidied,
 } from "./memory-cards.js";
 export { isMemorySessionTarget };
 
@@ -763,7 +763,7 @@ export const memoryActions = {
     input_schema: inputSchemaFor<{ pair_id: string; keep: "a" | "b" | "both" }>()({ type: "object", properties: { pair_id: memoryId, keep: { enum: ["a", "b", "both"] } }, required: ["pair_id", "keep"] }),
     output_schema: { type: "object", properties: { resolved: { type: "boolean" } }, required: ["resolved"] } } } as ActionDefinition<{ pair_id: string; keep: "a" | "b" | "both" }, { resolved: boolean }>,
   upkeep: { capability_id: "memory.upkeep.run", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "Organize memories now", description: "Disable expired or unsupported memories. Restore those whose evidence returns. Merge duplicate automatic entries, ask about possible conflicts and record the changes for undo.",
+    title: "Organize memories now", description: "Disable expired or unsupported memories. Restore those whose evidence returns. Merge duplicate automatic entries, put unfiled ones on cards, sum up what several have in common, ask about possible conflicts and record the changes for undo.",
     input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
     output_schema: { type: "object", properties: { at: text, expired: { type: "integer" }, merged: { type: "integer" }, basis_gone: { type: "integer" },
       resumed: { type: "integer" }, pairs: { type: "integer" }, tidied: { type: "boolean" } }, required: ["at", "expired", "merged", "basis_gone", "resumed", "pairs", "tidied"] } } } as ActionDefinition<Record<string, never>, MemoryUpkeepReport>,

@@ -336,6 +336,32 @@ test("116-4: one it rests on corrected by the person, the pattern is written ane
   assert.ok(!(await seen()).includes(AGAIN));
 });
 
+test("116-4: undoing something else on a pattern leaves what it rests on as it was", { timeout: 60_000 }, async t => {
+  const { service, card, write, tell, night, list, seen } = await nights(t);
+  const time = await write(TIME, card), ask = await write(ASK, card); await write(SHORT, card);
+  tell(data => sum(data));
+  await night();
+  const id = (await list()).find(one => one.pattern)!.memory_id, reader = { ...assistant, spaces: [PROJECT] };
+  let nth = 0;
+  const pausedAndUndone = async () => {
+    await service.change({ ...person, operation_id: `pause-${nth}` }, { action: "disable", memory_id: id });
+    await service.undo({ ...person, operation_id: `undo-${nth++}` }, (await service.changes(person, { limit: 1 }))[0]!.change_id);
+  };
+  const { also_forgotten } = await service.change({ ...person, operation_id: "erase" }, { action: "erase", memory_id: ask, passage: "帮忙的" });
+  service.takeBack(person, also_forgotten!.forget_id);
+  await pausedAndUndone();
+  assert.ok((await seen()).includes(SUM));
+  assert.doesNotThrow(() => service.assertStands(reader, [id]), "what was erased is no part of what it needs");
+  await service.change({ ...person, operation_id: "off" }, { action: "disable", memory_id: time });
+  await write("通知发出前念一遍", card);
+  const LATER = "写给别人的通知，先写要做的事。";
+  tell(data => ({ ...nothing, patterns: [{ of: "p0", kind: "preference", text: LATER, rests_on: data.memories.map(one => one.id) }] }));
+  await night();
+  assert.ok((await seen()).includes(LATER));
+  await pausedAndUndone();
+  assert.ok((await seen()).includes(LATER), "nor is what an earlier version rested on");
+});
+
 test("116-4: what the person approved or has given every time is not dropped at night over a reworded memory; brought back in an earlier version, it rests on what that one did", { timeout: 60_000 }, async t => {
   const { service, card, write, tell, night, list, seen } = await nights(t);
   const time = await write(TIME, card); await write(ASK, card); await write(SHORT, card);

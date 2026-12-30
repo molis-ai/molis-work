@@ -18,7 +18,7 @@ export interface PatternBasisApi {
   set(actorId: string, patternId: string, on: readonly Version[]): void;
   /** About to be written anew from these: stopped before `set`, it goes along with any of them all the same. */
   expect(actorId: string, patternId: string, memoryIds: readonly string[]): void;
-  /** An earlier version is in force again, and with it all that one may have rested on. */
+  /** Words it had before are in force again, and with them all that those may have rested on. */
   restored(actorId: string, patternId: string): void;
   /** The patterns of which some version rests on one of these. */
   restingOn(actorId: string, memoryIds: readonly string[]): string[];
@@ -49,10 +49,10 @@ export interface PatternBasisApi {
 export interface PatternRests { readonly needs: readonly string[]; readonly excused: readonly string[] }
 interface Version { readonly memory_id: string; readonly version: number }
 /**
- * `earlier`: what it rested on besides, in an earlier version or before a merge. `despite`: what the person has it in use without, each as it stood when they
+ * `earlier`: what it rested on besides, in an earlier version. `was`: ids that went by others since, by a merge or an erase: only to know what goes along. `despite`: what the person has it in use without, each as it stood when they
  * said so. `theirs`: they reworded it.
  */
-interface Basis { memory_ids: string[]; as_of?: Record<string, number>; earlier?: string[]; despite?: Record<string, string>; theirs?: true; outdated?: true }
+interface Basis { memory_ids: string[]; as_of?: Record<string, number>; earlier?: string[]; was?: string[]; despite?: Record<string, string>; theirs?: true; outdated?: true }
 
 const BASIS = "pattern-basis";
 type Known = ReturnType<typeof lastKnownOf>;
@@ -64,8 +64,8 @@ const union = (...all: readonly (readonly string[] | undefined)[]): string[] => 
 export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | "prefsNotes" | "savePrefsNote" | "dropPrefsNote" | "changesOf" | "revisions" | "forgetting">, now: () => Date = () => new Date()): PatternBasisApi {
   const row = (actorId: string, id: string) => ledger.prefsNote(actorId, BASIS, id) as Basis | null;
   const rows = (actorId: string) => ledger.prefsNotes(actorId, BASIS).map(({ name, body }) => ({ ...body as Basis, id: name }));
-  const save = (actorId: string, id: string, { memory_ids, as_of, earlier, despite, theirs, outdated }: Basis) => ledger.savePrefsNote(actorId, BASIS, id, { memory_ids, ...(as_of && Object.keys(as_of).length ? { as_of } : {}),
-    ...(earlier?.some(one => !memory_ids.includes(one)) ? { earlier: earlier.filter(one => !memory_ids.includes(one)) } : {}), ...(despite && Object.keys(despite).length ? { despite } : {}), ...(theirs ? { theirs } : {}), ...(outdated ? { outdated } : {}) } satisfies Basis);
+  const save = (actorId: string, id: string, { memory_ids, as_of, earlier, was, despite, theirs, outdated }: Basis) => ledger.savePrefsNote(actorId, BASIS, id, { memory_ids, ...(as_of && Object.keys(as_of).length ? { as_of } : {}),
+    ...(earlier?.some(one => !memory_ids.includes(one)) ? { earlier: earlier.filter(one => !memory_ids.includes(one)) } : {}), ...(was?.length ? { was } : {}), ...(despite && Object.keys(despite).length ? { despite } : {}), ...(theirs ? { theirs } : {}), ...(outdated ? { outdated } : {}) } satisfies Basis);
   /** By the log, each memory looked up once. */
   const looking = (actorId: string) => {
     const seen = new Map<string, Known>(), at = now();
@@ -88,10 +88,10 @@ export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | 
   const rests: PatternBasisApi["rests"] = actorId => { const read = reading(actorId); return id => { const one = read(id); return !one || one.theirs ? undefined : one.stands && one; }; };
   return {
     of: (actorId, id) => row(actorId, id)?.memory_ids,
-    set: (actorId, id, on) => { const before = row(actorId, id); save(actorId, id, { memory_ids: union(on.map(one => one.memory_id)), as_of: Object.fromEntries(on.map(one => [one.memory_id, one.version])), earlier: union(before?.memory_ids, before?.earlier) }); },
+    set: (actorId, id, on) => { const before = row(actorId, id); save(actorId, id, { memory_ids: union(on.map(one => one.memory_id)), as_of: Object.fromEntries(on.map(one => [one.memory_id, one.version])), earlier: union(before?.memory_ids, before?.earlier), was: before?.was }); },
     expect: (actorId, id, ids) => { const one = row(actorId, id); if (one) save(actorId, id, { ...one, earlier: union(one.earlier, ids) }); },
     restored: (actorId, id) => { const one = row(actorId, id); if (one?.earlier) save(actorId, id, { ...one, memory_ids: union(one.memory_ids, one.earlier), earlier: undefined }); },
-    restingOn: (actorId, ids) => rows(actorId).filter(one => union(one.memory_ids, one.earlier).some(id => ids.includes(id))).map(one => one.id),
+    restingOn: (actorId, ids) => rows(actorId).filter(one => union(one.memory_ids, one.earlier, one.was).some(id => ids.includes(id))).map(one => one.id),
     rests,
     needs: (actorId, id) => { const one = row(actorId, id); return one && !one.theirs ? looking(actorId).split(one).needs : []; },
     stands: actorId => { const read = reading(actorId); return ({ memory_id, meta }) => !isPattern(meta) || !inAiWords(meta) || read(memory_id)?.stands === true; },
@@ -112,9 +112,9 @@ export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | 
       for (const { id, ...one } of rows(actorId)) {
         if (id === was) { ledger.dropPrefsNote(actorId, BASIS, id); save(actorId, next, one); continue; }
         const rested = one.memory_ids.includes(was);
-        if (!rested && !one.earlier?.includes(was)) continue;
+        if (!rested && !one.earlier?.includes(was) && !one.was?.includes(was)) continue;
         const { [was]: _version, ...as_of } = one.as_of ?? {}, { [was]: _word, ...despite } = one.despite ?? {};
-        save(actorId, id, { ...one, memory_ids: swap(one.memory_ids), as_of, despite, earlier: union(one.earlier, [was, next]), ...(by === "erase" && rested && !leaving.includes(id) ? { outdated: true as const } : {}) });
+        save(actorId, id, { ...one, memory_ids: swap(one.memory_ids), as_of, despite, earlier: swap(one.earlier ?? []), was: union(one.was, [was]), ...(by === "erase" && rested && !leaving.includes(id) ? { outdated: true as const } : {}) });
       }
     },
   };

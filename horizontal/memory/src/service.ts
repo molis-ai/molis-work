@@ -16,7 +16,7 @@ import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, t
 import { createMemoryConversations, type MemoryConversationsApi, type MemoryConversationState } from "./conversations.js";
 import { lastKnownOf, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork, memoryNamesSince } from "./facts.js";
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
-import { createMemoryLearning } from "./formation.js";
+import { createMemoryLearning, type LocatedMemory } from "./formation.js";
 import { accountsOf, type MatterRound } from "./matters.js";
 import { createNightlyCalls, type MemoryNightlyApi } from "./nightly.js";
 import { createPatternBasis, patternsOn, type PatternBasisApi } from "./pattern-basis.js";
@@ -330,7 +330,7 @@ export class MemoryService {
     if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase")
       // Only words can be from before 无痕 was turned off.
       this.assertKept(request.text === undefined ? { ...caller, said_at: (this.ports.now?.() ?? new Date()).toISOString() } : caller);
-    const beside = await this.tellingToo(caller, request);
+    const beside = await this.tellingToo(caller, request), before = request.action === "restore" ? (await this.patternEntry(caller, request.memory_id))?.entry.text : undefined;
     // The person's own memories are theirs wherever they are used; an AI has its own reach.
     const of = (step: string): MemoryCaller => ({ ...caller, ...(caller.person ? { project_id: null } : {}), operation_id: `${caller.operation_id ?? randomUUID()}:${step}` });
     const each = async (step: string, action: "disable" | "enable") => { for (const memory_id of beside) await this.writes.change(of(`${step}:${memory_id}`), { action, memory_id }); };
@@ -350,7 +350,7 @@ export class MemoryService {
     });
     let { memory } = result;
     this.patternWorded(caller, memory);
-    if (memory?.pattern && request.action === "restore") this.patternBasis.restored(caller.actor_id, memory.memory_id);
+    if (memory && before !== undefined && memory.text !== before) this.patternBasis.restored(caller.actor_id, memory.memory_id);
     // The person has it in use as it is, or where they say.
     if (memory?.pattern && caller.person && (request.action === "enable" || request.action === "spaces")) {
       this.patternBasis.accept(caller.actor_id, memory.memory_id, request.action === "enable" ? "use" : "places");
@@ -373,6 +373,11 @@ export class MemoryService {
     const entries = located.filter(one => caller.person || one.meta.state === "active").map(one => one.entry), { accounts } = accountsOf(ledger, actor_id, [memory_id], entries);
     return [...accounts, ...sums ? patternsOn(this.patternBasis, actor_id, [memory_id, ...accounts], entries).patterns : []];
   }
+  /** A pattern as it is stored; undefined for any other memory. */
+  private async patternEntry(caller: MemoryCaller, memoryId: string | null | undefined): Promise<LocatedMemory | undefined> {
+    if (!memoryId || !this.patternBasis.of(caller.actor_id, memoryId)) return undefined;
+    return (await this.scopeCommands.located({ ...caller, ...(caller.person ? { project_id: null } : {}) }, { deciding: true })).find(one => one.entry.memory_id === memoryId);
+  }
   /** Whose words a pattern is in, told after every change to one: the person's stand by themselves. */
   private patternWorded({ actor_id }: MemoryCaller, memory: Pick<MemoryItem, "memory_id" | "source"> | null | undefined): void {
     if (memory && this.patternBasis.of(actor_id, memory.memory_id)) this.patternBasis.worded(actor_id, memory.memory_id, memory.source === "auto" || memory.source === "accepted");
@@ -394,12 +399,10 @@ export class MemoryService {
 
   changes(caller: MemoryCaller, filter: { spaces?: MemorySpaces; work_id?: string; session_id?: string; since?: string; limit?: number } = {}): Promise<MemoryChange[]> { return this.scopeCommands.changes(caller, filter); }
   async undo(caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> {
-    const undone = await this.writes.undo(caller, changeId), id = undone.change.memory_id;
-    // Undone, it may be in the AI's words again, or in the person's.
-    if (id && this.patternBasis.of(caller.actor_id, id)) for (const { entry, meta } of await this.scopeCommands.located({ ...caller, project_id: null }, { deciding: true })) if (entry.memory_id === id) {
-      this.patternWorded(caller, { memory_id: id, source: meta.source });
-      this.patternBasis.restored(caller.actor_id, id);
-    }
+    const id = this.ports.ledger.change(changeId)?.memory_id, before = await this.patternEntry(caller, id), undone = await this.writes.undo(caller, changeId), after = before && await this.patternEntry(caller, id);
+    // Undone, it may be in the AI's words again, or in the person's; and in earlier ones, which rest on what they did.
+    if (after) this.patternWorded(caller, { memory_id: after.entry.memory_id, source: after.meta.source });
+    if (after && after.entry.text !== before.entry.text) this.patternBasis.restored(caller.actor_id, after.entry.memory_id);
     return undone;
   }
 

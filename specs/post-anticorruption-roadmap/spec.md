@@ -353,7 +353,7 @@
 |  | [`115-2A` · TaskBoard 与长程任务执行](reference/batches/115.md#batch-115-item-2a) |
 |  | [`115-3` · 用户 Hooks、统一写后校验与 AI 禁改保护](reference/batches/115.md#batch-115-item-3)（原 `65-3`） |
 |  | [`115-4` · 桌面操控与右栏浏览器验证（人永远最高优先＋单 FIFO 队列）](reference/batches/115.md#batch-115-item-4)（原 `67-1B`） |
-|  | [`115-5` · 会话分叉、旁问、脱敏导出、接通记忆与插件命令行](reference/batches/115.md#batch-115-item-5)（原 `84-A`，前移） |
+|  | [`115-5` · 会话分叉、旁问与脱敏导出](reference/batches/115.md#batch-115-item-5)（原 `84-A`，前移） |
 |  | [`115-6` · 外部 AI 工具会话直接控制与运行中交接（平台统一会话条）](reference/batches/115.md#batch-115-item-6)（原 `60-1`） |
 |  | [`115-7` · Goal 长跑模式、写后即时自修与检查结果进验收卡](reference/batches/115.md#batch-115-item-7)（原 `66-1`，消费 `62-0`/`62-4A` Goal 底座） |
 |  | [`115-8` · 默认 1 路 AI 评审与按需深度复查](reference/batches/115.md#batch-115-item-8)（原 `66-2`） |

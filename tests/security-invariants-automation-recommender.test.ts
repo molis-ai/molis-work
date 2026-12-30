@@ -240,11 +240,11 @@ test("the commands a project already has are suggested as checks, to be read and
   await writeFile(join(workspace, "package.json"), JSON.stringify({ scripts: { typecheck: "tsc", test: "node --test" } }));
   for (const at of [project, plain]) await attachAutomationWorkspace(fixture, at, workspace);
   const hooks = async (at: TestProject) => { const report = await scan(fixture, at); return { rows: report.groups.find(group => group.category === "hooks")!.suggestions, gap: report.gaps.some(gap => gap.category === "hooks") }; };
-  const { rows, gap } = await hooks(project);
-  assert.deepEqual([rows.map(row => [row.requirements, row.evidence.map(entry => entry.path), row.next]).sort(), gap], [[[["pnpm test"], ["package.json"], { kind: "check", plugin_id: builtinPluginUuid("coding") }], [["pnpm typecheck"], ["package.json"], { kind: "check", plugin_id: builtinPluginUuid("coding") }]], false]);
-  assert.deepEqual(await hooks(plain), { rows: [], gap: true }, "no plugin in use gives them a place");
   const { directories } = await fixture.web.get<{ directories: { workspace_id: string; canonical_path: string }[] }>(`/projects/${project.project_id}/api/project-settings/directories`);
   const at = directories.find(folder => folder.canonical_path.endsWith("/workspace"))!.workspace_id;
+  const { rows, gap } = await hooks(project);
+  assert.deepEqual([rows.map(row => [row.requirements, row.evidence.map(entry => entry.path), row.next]).sort(), gap], [[[["pnpm test"], ["package.json"], { kind: "check", plugin_id: builtinPluginUuid("coding"), workspace_id: at }], [["pnpm typecheck"], ["package.json"], { kind: "check", plugin_id: builtinPluginUuid("coding"), workspace_id: at }]], false]);
+  assert.deepEqual(await hooks(plain), { rows: [], gap: true }, "no plugin in use gives them a place");
   await fixture.web.post(`/projects/${project.project_id}/api/agent/checks?workspace=${at}`, { save: { display_name: "Types", when: "after-changes", command: "pnpm typecheck" }, shared: false });
   assert.deepEqual((await hooks(project)).rows, []);
 });

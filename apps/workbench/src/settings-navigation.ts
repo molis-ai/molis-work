@@ -397,7 +397,7 @@ export function renderSettingsSurface(view: MolisWorkSettingsView): string {
   const frame = view.settings_frame;
   const notice = view.settings_notice ? settingsNotice(view.settings_notice, view.context_project?.project_id) : "";
   // The platform's own part of the page stands outside the plugin's frame: the plugin gives it a place and has no hand in it (S-42).
-  const checks = view.settings_checks ? `<style>${CHECKS_STYLES}</style>${renderChecksSection(view.settings_checks.prefix, view.settings_checks.folder)}` : "";
+  const checks = view.settings_checks ? `<style>${CHECKS_STYLES}</style>${renderChecksSection(view.settings_checks.prefix, view.settings_checks)}` : "";
   if (!frame) return checks + notice;
   const { surface } = frame;
   if ("source" in frame) return checks + renderPluginFrameSurface(surface, frame.source) + notice;

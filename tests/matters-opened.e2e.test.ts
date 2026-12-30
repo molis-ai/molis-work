@@ -7,7 +7,7 @@ import { FACE, KEPT_IN, LINK, openedMatters, SCENE } from "./fixtures/matters-pa
 test("122-3 what the person opens together is drawn between the two matters, goes into one of them as well when they say so, and is not brought up again when they do not want it", { timeout: 240_000 }, async t => {
   const f = await openedMatters(t);
   if (!f) return;
-  const { evaluate, waitFor, click, said, show, shot } = f, away = `document.querySelector('${SCENE}').hidden`, stands = `!${away} && !document.querySelector('${SCENE}[data-calm]') && !document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length`;
+  const { evaluate, waitFor, click, said, show, shot } = f, away = `document.querySelector('${SCENE}').hidden`, rests = `${away} && !!document.querySelector('${LINK}[data-mt-link]') && !document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length`, stands = `!${away} && !document.querySelector('${SCENE}[data-calm]') && !document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length`;
   const key = (name: string, code: number) => f.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: name, code: name, windowsVirtualKeyCode: code }, f.sessionId);
   const hall = await f.matter("准备周六放映"), rent = await f.matter("联系设备租赁"), plan = await f.todo("场地平面图"), list = await f.todo("设备清单");
   const bind = (subject: object, id: string) => f.post("mainline/holds/bind", { subject, target: { kind: "work_item", id } }), held = async (item_id: string) => (await f.post<{ held: { id: string }[] }>("mainline/items/contents", { item_id })).held.map(({ id }) => id).sort();
@@ -75,7 +75,7 @@ test("122-3 what the person opens together is drawn between the two matters, goe
     await shot("opened-3b-long-name");
     // The matter it goes into may have a long name as well: the way back stays where it can be pressed.
     await f.post("mainline/items/rename", { item_id: hall, name: "准备周六晚上在河岸草坪举行的露天放映活动" });
-    await waitFor(stands); await click(LINK); await waitFor(stands);
+    await waitFor(rests); await click(LINK); await waitFor(stands);
     await click(`${SCENE} [data-mt-scene=join]`);
     await waitFor(`${away} && !!document.querySelector('${LINK} [data-mt-link-undo]')`);
     assert.equal(await evaluate(`(() => { const undo = document.querySelector('${LINK} [data-mt-link-undo]').getBoundingClientRect(), row = document.querySelector('${LINK}').getBoundingClientRect(); return undo.width > 20 && undo.right <= row.right + 1; })()`), true);
@@ -92,7 +92,7 @@ test("122-3 what the person opens together is drawn between the two matters, goe
     const tall = (selector: string) => evaluate<boolean>(`(() => { const all = [...document.querySelectorAll('${FACE} ${selector}')].filter(one => one.checkVisibility()); return all.length > 0 && all.every(one => one.getBoundingClientRect().height >= 44); })()`);
     await waitFor(`matchMedia('(pointer:coarse)').matches && !!document.querySelector('${LINK}')`);
     assert.deepEqual([await tall("button.mt-link"), await tall(".mt-check > button")], [true, true]);
-    await waitFor(stands); await click(LINK); await waitFor(stands);
+    await waitFor(rests); await click(LINK); await waitFor(stands);
     await click(`${SCENE} [data-mt-scene=pass]`);
     await waitFor(`${away} && !!document.querySelector('${LINK} [data-mt-link-undo]')`);
     assert.equal(await tall(".mt-link > button"), true);

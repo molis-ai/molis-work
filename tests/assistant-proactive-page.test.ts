@@ -70,7 +70,13 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   assert.deepEqual((await ask<{ items: unknown[] }>("/works")).items, [], "the look is no conversation of the person's");
   const id = one!.suggestion_id;
 
-  assert.deepEqual(await change({ do: "speak", suggestion_ids: [id, "made-up"], surface: null }), { speaks: [id] });
+  const { all } = f.host.assistantStore!().notices;
+  all.saveQuietRule({ rule_id: "here", kind: "places", except: [], surfaces: ["pages"], enabled: true, created_at: new Date().toISOString() });
+  assert.deepEqual(await change({ do: "speak", suggestion_ids: [id], surface: "pages" }), { speaks: [] }, "quiet with this page in front, and not used up by it");
+  all.saveQuietRule({ rule_id: "all", kind: "pause", except: [], enabled: true, created_at: new Date().toISOString() });
+  assert.deepEqual(await change({ do: "speak", suggestion_ids: [id], surface: "git" }), { speaks: [] });
+  all.removeQuietRule("all");
+  assert.deepEqual(await change({ do: "speak", suggestion_ids: [id, "made-up"], surface: "git" }), { speaks: [id] });
   assert.deepEqual(await change({ do: "speak", suggestion_ids: [id], surface: null }), { speaks: [] }, "one window says it, once");
   await change({ do: "decline", suggestion_id: id }); assert.deepEqual(await stands(), []);
   await change({ do: "reopen", suggestion_id: id }); assert.equal((await stands()).length, 1);

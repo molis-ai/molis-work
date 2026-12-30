@@ -690,6 +690,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
     sample_id: "board-in-order",
     set_id: "board",
     title: "Work that waits on other work says so",
+    task: { turns: ["Deduplicate, then order"], before: [{ turns: [{ text: "The list has <doubles>" }, { text: "Keep this between us", incognito: true }] }] },
     expectations: [
       {
         expectation_id: "board-check",
@@ -713,6 +714,13 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
           ],
         },
       },
+      {
+        expectation_id: "kept",
+        stage: "execution",
+        description: "What was kept",
+        source: "evaluator",
+        rule: { evaluator_id: "board-in-order.kept", evaluator_version: "1", rubric: "What was kept", about: "kept", points: [{ point_id: "whole", requirement: "A note says the list has doubles" }] },
+      },
     ],
   });
 
@@ -730,6 +738,7 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
         { id: "t1", title: "Deduplicate signups", state: "done" },
         { id: "t2", title: "Order lunch boxes", state: "waiting", after: ["t1"] },
       ],
+      kept: [{ memory_id: "m1", kind: "fact", text: "The sign-up list has doubles" }],
       ended: "finished",
     },
     expectation_results: [
@@ -767,6 +776,11 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
             { point_id: "order", verdict: "cannot_tell", quote: "Waiting for your confirmation" },
           ],
         },
+      },
+      {
+        expectation_id: "kept", stage: "execution", source: "evaluator", rule_id: "board-in-order.kept", rule_version: "1", automated_verdict: "passed", effective_verdict: "passed",
+        verdict_source: "automated", unknown_reasons: [], rationale: reason("rubric-met", [{ name: "rubric", kind: "text", text: "What was kept" }]), evidence_refs: [],
+        judge: { prompt_hash: "hash-1", trials: 1, order_swapped: false, points: [{ point_id: "whole", verdict: "met" }] },
       },
     ],
     human_reviews: [{
@@ -851,6 +865,11 @@ test("question drawer renders judge point quotes, judge failure & unknown ration
   assert.ok(boardText.includes(`Deduplicate signups · ${translate("workbench.assistant-board.done")}`), `unexpected board text: ${boardText}`);
   assert.ok(boardText.includes(`Order lunch boxes · ${translate("workbench.assistant-board.waiting")}`), `unexpected board text: ${boardText}`);
   assert.ok(boardText.includes("Deduplicate signups"), "dependency title must appear in board output");
+  // The conversation the question starts from, word for word, and what was kept of it.
+  const record = sideBody.querySelector(".ev-full")!.textContent ?? "";
+  for (const text of [translate("workbench.settings-evaluation.talked-before"), "The list has <doubles>", "Keep this between us", translate("workbench.settings-evaluation.talked-before-hidden")]) assert.ok(record.includes(text), text);
+  assert.equal(sideBody.querySelector("[data-ev-kept]")?.textContent, "The sign-up list has doubles");
+  assert.ok((sideBody.textContent ?? "").split(translate("workbench.settings-evaluation.talked-before-kept")).length === 3, "once with the record, once over the points about it");
 
   // Re-judging pre-fills existing rationale and toggling full record preserves edits.
   sideBody.querySelector("[data-ev-rejudge]")!.click();

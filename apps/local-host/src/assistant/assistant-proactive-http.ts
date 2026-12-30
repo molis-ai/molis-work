@@ -75,7 +75,8 @@ export async function changeProactive(ports: AssistantHttpPorts, { service, stor
     }
     // Asked here and not in the page: of two windows one speaks, and what is quiet now is quiet in both.
     case "speak": {
-      if (!Array.isArray(change.suggestion_ids) || !store.preferences.proactive(LOCAL_PERSON_ACTOR_ID).speak_up || store.notices.all.quiet(null, typeof change.surface === "string" ? change.surface : null)) return { speaks: [] };
+      const quiet = store.notices.all.quiet(null);
+      if (!Array.isArray(change.suggestion_ids) || !store.preferences.proactive(LOCAL_PERSON_ACTOR_ID).speak_up || quiet === true || typeof change.surface === "string" && quiet.includes(change.surface)) return { speaks: [] };
       const speaks = change.suggestion_ids.filter(id => typeof id === "string" && gate.suggestion(project.project_id, id) && gate.speak(id)), { card_id } = change, said = offerSaidKey(project.project_id);
       if (typeof card_id === "string" && store.setting(LOCAL_PERSON_ACTOR_ID, said) !== card_id && service.offers.standingForPerson(automationOfferKey(project.project_id))?.card.card_id === card_id) {
         store.setSetting(LOCAL_PERSON_ACTOR_ID, said, card_id); speaks.push(card_id);

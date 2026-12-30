@@ -733,7 +733,8 @@ test("A new draft has a page from its first action on: what each takes to fill i
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties, required }, output_schema: { type: "object", properties: { note: { type: "string", title: "Rounded" } } }, ...more } });
   manifest.actions = [
     declared("units.convert", "Convert", { value: { type: "number", title: "Value" }, to: { title: "To", oneOf: [{ const: "mi", title: "Miles" }, { const: "ft", title: "Feet" }] }, note: { type: "string", title: "Note" } }, ["value", "to"], { result_view: { summary: "Converted", title_pointer: "/said" } }),
-    declared("units.list", "All units", {}, [], { output_schema: { type: "object", properties: { units: { type: "array", items: { type: "object", properties: { name: { type: "string", title: "Name" } } } } } } }),
+    declared("units.list", "All units", { cursor: { type: "string" } }, [], { output_schema: { type: "object", properties: { units: { type: "array", items: { type: "object", properties: { name: { type: "string", title: "Name" } } } }, next_cursor: { type: ["string", "null"] } } } }),
+    { ...declared("units.keep", "Remember one", { name: { type: "string", title: "Name" } }, ["name"], { kind: "operation", effect: "local_write", output_schema: { type: "object", properties: { id: { type: "string" } } } }), operation: "command" },
     { ...declared("units.clear", "Forget all", {}, [], { kind: "operation", effect: "destructive" }), operation: "command" },
     declared("units.read", "Read a file", { pages: { type: "array", items: { type: "object" } } }, ["pages"]),
   ];
@@ -741,7 +742,8 @@ test("A new draft has a page from its first action on: what each takes to fill i
   const source = await readFile(join(folder, "src/index.ts"), "utf8");
   await writeFile(join(folder, "src/index.ts"), source.replace("actions: [],", `actions: [
     { capability_id: "units.convert", version: 1, handle: (_caller: unknown, input: any) => ({ said: input.value + " km = " + input.value * 0.62 + " " + input.to, note: "note" in input ? "given" : "two places" }) },
-    { capability_id: "units.list", version: 1, handle: () => ({ units: [{ name: "kilometre" }, { name: "mile" }] }) },
+    { capability_id: "units.list", version: 1, handle: (_caller: unknown, input: any) => input.cursor ? { units: [{ name: "mile" }], next_cursor: null } : { units: [{ name: "kilometre" }], next_cursor: "2" } },
+    { capability_id: "units.keep", version: 1, handle: () => ({ id: "5f0c0a52-kept" }) },
     { capability_id: "units.clear", version: 1, handle: () => { cleared += 1; return { note: "gone " + cleared }; } },
     { capability_id: "units.read", version: 1, handle: () => ({}) },
   ],`).replace("export default", "let cleared = 0;\nexport default"));
@@ -761,7 +763,15 @@ test("A new draft has a page from its first action on: what each takes to fill i
   assert.match(String(await frame.evaluate(answer)), /Rounded\s+two places/u, "what was left empty is not sent, and the rest of the answer stands under it by its name");
 
   await choose("All units");
-  await frame.waitFor(`${answer}.includes("kilometre") && ${answer}.includes("mile")`);
+  await frame.waitFor(`${answer}.includes("kilometre")`);
+  assert.equal(await frame.evaluate("!!document.querySelector('form')"), false, "how a long answer is read on is not asked of the person");
+  await frame.click("[data-more]");
+  await frame.waitFor(`${answer}.includes("kilometre") && ${answer}.includes("mile") && !document.querySelector("[data-more]")`);
+
+  await choose("Remember one");
+  await frame.evaluate(`(() => { const form = document.querySelector("form"); form.elements.name.value = "league"; form.requestSubmit(); })()`);
+  await frame.waitFor(`${answer}.trim() !== ""`);
+  assert.doesNotMatch(String(await frame.evaluate(answer)), /5f0c0a52/u, "an id is nothing to read: it only says that it is done");
 
   await choose("Forget all");
   await frame.evaluate(`document.querySelector("form").requestSubmit()`);

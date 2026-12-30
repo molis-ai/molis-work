@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import { actionFieldInput, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, presentActionResult, type ActionResultView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { TextRef, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
 import { renderTable } from "../ui/composer.js";
@@ -28,7 +29,9 @@ interface Declared { readonly capability_id: string; readonly operation?: string
   readonly kind?: string; readonly effect?: string; readonly audiences?: readonly string[]; readonly input_type?: string; readonly input_schema?: Schema; readonly output_schema?: Schema; readonly result_view?: ActionResultView } }
 type Control = "text" | "long" | "number" | "whole" | "switch" | "choice" | "date" | "datetime";
 
-const LONG_TEXT = 300, COLUMNS = 6, ROWS = 200;
+const LONG_TEXT = 300, COLUMNS = 6, ROWS = 100;
+/** How a long answer is asked for a part at a time: the page asks for the next part itself, so nobody is asked to fill it in. */
+const PAGING: ReadonlySet<string> = new Set(Object.keys(PAGE_REQUEST_PROPERTIES));
 /** What a schema says apart from "or nothing". */
 const plain = (schema: Schema): Schema => {
   const list = (schema.anyOf ?? schema.oneOf)?.filter(one => one.type !== "null");
@@ -81,7 +84,7 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
   // What only answers the platform, by a type of the platform's own, is nothing a person asks for.
   const actions = (manifest.actions ?? []).filter((one): one is Declared => isRecord(one) && isRecord(one.action) && !(one as unknown as Declared).action!.input_type && ((one as unknown as Declared).action!.audiences ?? []).includes("user"));
   const titleOf = ({ capability_id, action }: Declared): string => said(action!.title ?? capability_id, action!.title_text);
-  const fieldsOf = ({ action }: Declared): [string, Schema][] => Object.entries(action!.input_schema?.properties ?? {});
+  const fieldsOf = ({ action }: Declared): [string, Schema][] => Object.entries(action!.input_schema?.properties ?? {}).filter(([key, schema]) => !PAGING.has(key) || schema.title_text !== undefined);
   const needs = ({ action }: Declared, key: string): boolean => action!.input_schema?.required?.includes(key) === true;
   /** Something it cannot do without is not filled in by hand: a file, a list the assistant puts together. */
   const beyond = (one: Declared): boolean => fieldsOf(one).some(([key, schema]) => needs(one, key) && controlOf(schema) === null);
@@ -113,45 +116,65 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
   }
 
   /** A list of like things as a table; of single words, one under the other. What is inside its entries stands under each. */
-  function listView(items: readonly unknown[], schema: Schema | undefined): string {
-    const some = items.slice(0, ROWS), entries = some.filter(isRecord);
+  function listView(items: readonly unknown[], schema: Schema | undefined, rows: number): string {
+    const some = items.slice(0, rows), entries = some.filter(isRecord);
     if (!some.length) return renderEmpty({ title: t.text("common.presentation.block.empty"), body: "" });
     if (!entries.length) return some.filter(isScalar).map(item => renderObjectRow({ name: shown("", item, schema) })).join("");
     const known = schema?.properties ?? {}, keys = [...new Set([...Object.keys(known), ...entries.flatMap(entry => Object.keys(entry))])];
     const flat = readable(keys.filter(key => entries.some(entry => isScalar(entry[key]))), worded(schema)).slice(0, COLUMNS), deep = keys.filter(key => entries.some(entry => Array.isArray(entry[key])));
     if (deep.length) return entries.map(entry => `<h3>${escapeHtml(flat.filter(([key]) => isScalar(entry[key])).map(([key]) => shown(key, entry[key], known[key])).join(" · "))}</h3>`
-      + deep.map(key => Array.isArray(entry[key]) ? listView(entry[key], known[key]?.items) : "").join("")).join("");
+      + deep.map(key => Array.isArray(entry[key]) ? listView(entry[key], known[key]?.items, Infinity) : "").join("")).join("");
     return renderTable({ head: flat.map(([, name]) => name), rows: entries.map(entry => flat.map(([key]) => isScalar(entry[key]) ? shown(key, entry[key], known[key]) : "")) });
   }
   /** What came back, by what the action declares of it: its title and words first, then the rest of what it answers. What was filled in stands in the form and is not said again. */
-  function answerView({ action }: Declared, output: unknown, input: Readonly<Record<string, unknown>>): string {
+  function answerView({ action }: Declared, output: unknown, input: Readonly<Record<string, unknown>>, rows: number): string {
     const view = action!.result_view, first = presentActionResult(view, output), schema = action!.output_schema, taken = new Set([view?.title_pointer, view?.text_pointer].map(at => at?.slice(1)));
     let lead = (first?.title ? `<p data-lead class="mw-num">${escapeHtml(first.title)}</p>` : "") + (first?.text ? `<p>${escapeHtml(first.text)}</p>` : "");
-    if (Array.isArray(output)) return lead + listView(output, schema?.items);
+    if (Array.isArray(output)) return lead + listView(output, schema?.items, rows);
     if (isScalar(output)) return lead || `<p data-lead class="mw-num">${escapeHtml(shown("", output, schema))}</p>`;
     if (!isRecord(output)) return lead || renderNote({ icon: "check", text: t.text("common.presentation.done") });
     const known = schema?.properties ?? {}, said = Object.entries(output).filter(([key, value]) => isScalar(value) && !taken.has(key) && input[key] !== value), lists = Object.entries(output).filter((one): one is [string, unknown[]] => Array.isArray(one[1]));
-    // With nothing named as the answer, the first thing it says is taken for it.
-    if (!lead && said.length) { const [key, value] = said.shift()!; lead = `<p data-lead class="mw-num">${escapeHtml(shown(key, value, known[key]))}</p>`; }
-    const word = worded(schema, action!.input_schema?.properties), facts = said.flatMap(([key, value]) => { const name = word(key); return name === null ? [] : [renderObjectRow({ name, action: `<span class="mw-num">${escapeHtml(shown(key, value, known[key]))}</span>` })]; });
+    const word = worded(schema, action!.input_schema?.properties), answer = said.findIndex(([key, value]) => word(key) !== null || typeof value === "number");
+    // With nothing named as the answer, the first thing it says that a person can read is taken for it; an id alone only means that it is done.
+    if (!lead && answer >= 0) { const [[key, value]] = said.splice(answer, 1) as [[string, unknown]]; lead = `<p data-lead class="mw-num">${escapeHtml(shown(key, value, known[key]))}</p>`; }
+    const facts = said.flatMap(([key, value]) => { const name = word(key); return name === null ? [] : [renderObjectRow({ name, action: `<span class="mw-num">${escapeHtml(shown(key, value, known[key]))}</span>` })]; });
     return (lead + (facts.length ? `<div>${facts.join("")}</div>` : "")
-      + lists.map(([key, value]) => (lists.length > 1 ? `<h3>${escapeHtml(label(key, known[key]))}</h3>` : "") + listView(value, known[key]?.items)).join("")) || renderNote({ icon: "check", text: t.text("common.presentation.done") });
+      + lists.map(([key, value]) => (lists.length > 1 ? `<h3>${escapeHtml(label(key, known[key]))}</h3>` : "") + listView(value, known[key]?.items, rows)).join("")) || renderNote({ icon: "check", text: t.text("common.presentation.done") });
   }
 
   return host => {
     const { root, scope } = host;
-    let at = 0, asked = 0;
+    let at = 0, asked = 0, answered: { input: Record<string, unknown>; output: unknown; rows: number } | null = null;
     root.innerHTML = `${STYLES}${renderPageHead({ title: said(manifest.name, manifest.name_text), ...(actions.length > 1 ? { views: `<span data-choose></span>` } : {}) })}<div class="tool-page" data-tool-page></div>`;
     const page = root.querySelector<HTMLElement>("[data-tool-page]")!, choose = root.querySelector<HTMLElement>("[data-choose]");
     const find = <E extends HTMLElement>(selector: string) => page.querySelector<E>(selector);
 
+    /** The next part of a long answer: more of what came, or the part after it. */
+    const next = (output: unknown): string | null => isRecord(output) && typeof output.next_cursor === "string" && output.next_cursor ? output.next_cursor : null;
+    const longest = (output: unknown): number => Math.max(0, ...(Array.isArray(output) ? [output] : isRecord(output) ? Object.values(output) : []).map(value => Array.isArray(value) ? value.length : 0));
+    function tell(one: Declared): void {
+      const { input, output, rows } = answered!;
+      find("[data-answer]")!.innerHTML = answerView(one, output, input, rows)
+        + (longest(output) > rows || next(output) ? `<div>${renderButton({ label: t.text("common.directory-list.more"), variant: "secondary", size: "sm", attrs: { "data-more": true } })}</div>` : "");
+    }
+    async function more(one: Declared): Promise<void> {
+      const held = answered!, cursor = next(held.output);
+      if (longest(held.output) > held.rows || !cursor) answered = { ...held, rows: held.rows + ROWS };
+      else {
+        const output = await host.invokeAction({ capability_id: one.capability_id }, { ...held.input, cursor });
+        if (!scope.alive || answered !== held || !isRecord(output)) return;
+        const before = held.output as Record<string, unknown>;
+        answered = { input: held.input, rows: held.rows + ROWS, output: { ...output, ...Object.fromEntries(Object.entries(output).flatMap(([key, value]) => Array.isArray(value) && Array.isArray(before[key]) ? [[key, [...before[key], ...value]]] : [])) } };
+      }
+      tell(one);
+    }
     async function run(one: Declared, input: Record<string, unknown>): Promise<void> {
-      const mine = ++asked, button = find<HTMLButtonElement>("[type=submit]"), answer = find("[data-answer]")!, problem = find("[role=alert]")!;
+      const mine = ++asked, button = find<HTMLButtonElement>("[type=submit]"), problem = find("[role=alert]")!;
       problem.hidden = true;
       if (button) button.disabled = true;
       try {
         const output = await host.invokeAction({ capability_id: one.capability_id }, input);
-        if (scope.alive && mine === asked) answer.innerHTML = answerView(one, output, input);
+        if (scope.alive && mine === asked) { answered = { input, output, rows: ROWS }; tell(one); }
       } catch (error) {
         if (!scope.alive || mine !== asked || isAbort(error)) return;
         problem.hidden = false;
@@ -170,9 +193,15 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
       if (reads(one)) void run(one, {});
     }
     root.addEventListener("click", event => {
+      const further = (event.target as Element).closest<HTMLButtonElement>("[data-more]");
+      if (further) {
+        further.disabled = true;
+        void more(actions[at]!).catch(error => { if (!scope.alive || isAbort(error)) return; further.disabled = false; const problem = find("[role=alert]")!; problem.hidden = false; molisWorkRequest.show(problem, error); });
+        return;
+      }
       const index = (event.target as Element).closest<HTMLElement>("[data-tool]")?.dataset.tool;
       if (index === undefined || Number(index) === at) return;
-      at = Number(index); asked += 1;
+      at = Number(index); asked += 1; answered = null;
       draw();
     }, { signal: scope.signal });
     root.addEventListener("submit", event => {

@@ -1,5 +1,5 @@
 import type { AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { MemoryCardPlace, MemoryEvidence, MemoryFormalKind, MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryCardPlace, MemoryChange, MemoryEvidence, MemoryFormalKind, MemoryLedgerPort, MemoryUndoPlan } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCardsApi } from "./cards.js";
 import { EXPLICIT_SOURCES, fromEntryMeta, toEntryMeta } from "./facts.js";
@@ -132,7 +132,8 @@ export interface PatternsRun {
 
 export function createMemoryPatterns(ports: {
   ledger: MemoryLedgerPort; backend: MemoryBackendPort; operations: MemoryOperations; cards: MemoryCardsApi; basis: PatternBasisApi;
-  recordChange: Parameters<typeof recordOf>[0]["recordChange"];
+  recordChange: Parameters<typeof recordOf>[0]["recordChange"] & ((caller: MemoryCaller, input: { kind: "filed"; spaces: string[]; character_id: string | null; memory_id: null; text: ""; by: "maintenance"; rule: string; policy: { policy: string; version: number };
+    reason: null; undo: MemoryUndoPlan; filed: NonNullable<MemoryChange["filed"]> }) => unknown);
   isForgotten(memoryId: string): boolean; beforeEffect?: MemoryServicePorts["beforeEffect"]; now(): Date; newId(): string;
 }) {
   const { ledger, basis } = ports;
@@ -164,7 +165,7 @@ export function createMemoryPatterns(ports: {
   };
 
   /** One group: what is on one card, or what is on none. False: the model was not asked. */
-  const group = async (run: PatternsRun, located: readonly LocatedMemory[], patterns: readonly LocatedMemory[], unfiled: boolean, report: PatternsReport): Promise<boolean> => {
+  const group = async (run: PatternsRun, located: readonly LocatedMemory[], patterns: readonly LocatedMemory[], report: PatternsReport): Promise<boolean> => {
     const { caller } = run, actorId = caller.actor_id, reader: MemoryCaller = { actor_id: actorId, project_id: caller.project_id, consumer: "assistant" }, onCards = ports.cards.of({ ...caller, person: true });
     const items = run.located.map(one => ({ cards: onCards(one.entry.memory_id) })), places = ports.cards.places(reader, items), categories = ports.cards.categories(reader, items);
     const shown = shownTo(located, patterns, { cards: places, categories, cardOf: id => onCards(id)[0], basisOf: id => basis.of(actorId, id) ?? [], worksOf: one => worksOf(one, ledger.sources(actorId, one.entry.memory_id)) });
@@ -172,20 +173,21 @@ export function createMemoryPatterns(ports: {
     caller.signal?.throwIfAborted();
     if (told === undefined) return false;
     if (!told || !run.on()) return true;
-    const made = new Map<string, string>(), refused = new Set<string>();
+    const made = new Map<string, string>(), fresh = new Set<string>(), refused = new Set<string>();
     /** The card meant, made the first time something goes on it. */
     const cardFor = async (id: string | undefined): Promise<string | undefined> => {
       if (id === undefined || refused.has(id)) return undefined;
-      const known = shown.card.get(id) ?? made.get(id), fresh = told.new_cards.find(one => one.id === id), category = fresh && shown.category.get(fresh.category);
-      if (known || !fresh || !category) return known;
-      const card_id = [fresh.name, fresh.keeps, fresh.open_when].some(words => looksLikeInstruction(words)) ? undefined : await ports.cards.madeFor(caller, { category_id: category, name: fresh.name, keeps: fresh.keeps, open_when: fresh.open_when }, ports.newId());
-      if (!card_id) { refused.add(id); return undefined; }
-      made.set(id, card_id); report.cards += 1;
-      return card_id;
+      const known = shown.card.get(id) ?? made.get(id), card = told.new_cards.find(one => one.id === id), category = card && shown.category.get(card.category);
+      if (known || !card || !category) return known;
+      const one = [card.name, card.keeps, card.open_when].some(words => looksLikeInstruction(words)) ? undefined : await ports.cards.madeFor(caller, { category_id: category, name: card.name, keeps: card.keeps, open_when: card.open_when }, ports.newId());
+      if (!one) { refused.add(id); return undefined; }
+      made.set(id, one.card_id);
+      if (one.made) { fresh.add(one.card_id); report.cards += 1; }
+      return one.card_id;
     };
     const there = (one: LocatedMemory) => !ports.isForgotten(one.entry.memory_id);
     for (const one of told.patterns) {
-      if (!run.on()) return true;
+      if (!run.on()) break;
       const on = [...new Set(one.rests_on)].flatMap(id => shown.memory.get(id) ?? []), was = one.of === undefined ? undefined : shown.pattern.get(one.of);
       if (one.of !== undefined && !was || !one.text.trim() || looksLikeInstruction(one.text) || on.length !== new Set(one.rests_on).size || !on.every(there) || was && !there(was) || !enough(actorId, on, was?.entry.memory_id)) continue;
       // What the person changed, or has given every round, is theirs: nothing rewrites it.
@@ -194,14 +196,23 @@ export function createMemoryPatterns(ports: {
       await keep(run, one, on, await cardFor(one.card) ?? (was ? undefined : onCards(on[0]!.entry.memory_id)[0]), was);
       report.patterns += 1;
     }
-    if (unfiled) for (const { memory, card } of told.file) {
-      const one = shown.memory.get(memory);
-      if (!run.on()) return true;
-      if (!one || !there(one) || onCards(one.entry.memory_id).length) continue;
-      const card_id = await cardFor(card);
-      if (!card_id) continue;
-      ports.cards.file(actorId, card_id, [one.entry.memory_id]);
+    const placed = ports.cards.placed(actorId), went = new Map<string, Record<string, string | undefined>>([...fresh].map(id => [id, {}])), seen = new Set<string>();
+    for (const { memory, card } of told.file) {
+      const one = shown.memory.get(memory), id = one?.entry.memory_id;
+      if (!run.on()) break;
+      // One that is on a card already moves only if the AI noted it and the person never placed it.
+      if (!one || !id || seen.has(id) || placed.has(id) || !there(one)) continue;
+      const on = onCards(id), card_id = on.length > 1 || on.length && one.meta.source !== "auto" ? undefined : await cardFor(card);
+      if (!card_id || card_id === on[0]) continue;
+      seen.add(id);
+      ports.cards.move(actorId, card_id, id, on[0]);
+      went.set(card_id, { ...went.get(card_id), [id]: on[0] });
       report.filed += 1;
+    }
+    for (const [card_id, from] of went) {
+      const memory_ids = Object.keys(from), before = Object.fromEntries(Object.entries(from).filter((entry): entry is [string, string] => !!entry[1])), isNew = fresh.has(card_id) ? { made: true as const } : {};
+      ports.recordChange({ ...caller, operation_id: `filed:${ports.newId()}` }, { kind: "filed", spaces: run.place.spaces, character_id: run.place.character_id, memory_id: null, text: "", by: "maintenance", rule: memoryUpkeepRuleText(),
+        policy: { policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION }, reason: null, filed: { card_id, count: memory_ids.length, ...isNew }, undo: { action: "unfile", card_id, memory_ids, from: before, ...isNew } });
     }
     return true;
   };
@@ -217,12 +228,14 @@ export function createMemoryPatterns(ports: {
         run.caller.signal?.throwIfAborted();
         if (!run.on()) break;
         const patterns = all.filter(one => isPattern(one.entry.meta)), rest = all.filter(one => !isPattern(one.entry.meta)).sort((a, b) => b.entry.updated_at_ms - a.entry.updated_at_ms).slice(0, MOST_SHOWN);
-        const print = () => [...rest.map(one => `${one.entry.memory_id}:${one.entry.version}`), ...patterns.filter(one => basis.waits(actorId, one.entry.memory_id)).map(one => `waits:${one.entry.memory_id}`)].sort().join("|");
+        // What was just put elsewhere is no change to what is left here.
+        const print = (left: readonly LocatedMemory[]) => [...left.map(one => `${one.entry.memory_id}:${one.entry.version}`), ...patterns.filter(one => basis.waits(actorId, one.entry.memory_id)).map(one => `waits:${one.entry.memory_id}`)].sort().join("|");
         if (card ? rest.length < PATTERN_RESTS_ON : !rest.length) continue;
-        const fingerprint = print();
+        const fingerprint = print(rest);
         if (looked.get(card) === fingerprint) continue;
-        if (!await group(run, rest, patterns, !card, report)) break;
-        looked.set(card, print());
+        if (!await group(run, rest, patterns, report)) break;
+        const now = ports.cards.of({ ...run.caller, person: true });
+        looked.set(card, print(rest.filter(one => (now(one.entry.memory_id)[0] ?? "") === card)));
       }
       return report;
     },

@@ -44,7 +44,7 @@ export const cardPath = ({ card, category }: { card: MemoryCard; category: Memor
 export const onCards = (row: Pick<MemoryBoardRow, "cards">, cards: ReturnType<typeof cardsById>) => row.cards.flatMap(id => cards.get(id) ?? []);
 
 const STATE_REASONS: Record<string, string> = { person: "workbench.memory-page.away-person", assistant: "workbench.memory-page.away-assistant", expired: "workbench.memory-page.away-expired",
-  "basis-gone": "workbench.memory-page.away-basis" };
+  "basis-gone": "workbench.memory-page.away-basis", overturned: "workbench.memory-page.away-overturned" };
 /** Why one was put away. */
 export const awayWords = (row: Pick<MemoryBoardRow, "state_reason">) => say(STATE_REASONS[row.state_reason ?? ""] ?? "workbench.memory-page.away-person");
 /** Past its day. It is given another day before anything else is done with it. */

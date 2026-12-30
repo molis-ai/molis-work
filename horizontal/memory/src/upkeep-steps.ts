@@ -25,6 +25,7 @@ export type UpkeepStateAction = "disable" | "resume";
 const DISABLED_BY: Partial<Record<UpkeepStepCount, MemoryDisabledReason>> = {
   expired: "expired",
   basis_gone: "basis-gone",
+  overturned: "overturned",
 };
 
 const disabledReason = (step: { count: UpkeepStepCount }): MemoryDisabledReason => {

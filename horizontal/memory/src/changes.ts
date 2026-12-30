@@ -258,9 +258,14 @@ async function undoMemoryChange(
       return shown((await purgeMemory(ports, holder, target, record.applied_version!, () => finish(true)))!);
     }
   }
-  if (!record.undoable || !record.undo || !record.memory_id)
+  const plan = record.undo;
+  if (record.undoable && plan?.action === "unfile") {
+    await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
+    ports.cards.unmove(record.actor_id, plan);
+    return shown(finish());
+  }
+  if (!record.undoable || !plan || plan.action === "unfile" || !record.memory_id)
     throw memoryErrors.invalid("Memory change is not undoable", { key: "workbench.memory.error.undo-unavailable" });
-  const plan: MemoryUndoPlan = record.undo;
   if (plan.action === "unmerge") {
     ports.preferences.assertEnabled(caller.actor_id, record.spaces);
     await unmergeDuplicate(ports, holder, record, finish);

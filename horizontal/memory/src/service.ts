@@ -67,7 +67,7 @@ export class MemoryService {
     const date = (at?: string) => formatMemoryDate(ports.locale, ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, at ?? now());
     const recordChange = (caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
       by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
-      content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"]; character_id?: string | null; expires_at?: string | null; pattern?: true }): MemoryChangeRecord => {
+      content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"]; character_id?: string | null; expires_at?: string | null; pattern?: true; filed?: MemoryChange["filed"] }): MemoryChangeRecord => {
       // What a change does not touch is as it was last noted.
       const memory_kind = input.memory_kind ?? (input.memory_id ? this.lastKnown(input.memory_id).kind : undefined);
       const record: MemoryChangeRecord = {
@@ -77,7 +77,7 @@ export class MemoryService {
         text: input.text, by: input.by, rule: input.rule,
         ...(input.policy ? { policy: input.policy } : {}), ...(input.trigger_evidence?.length ? { trigger_evidence: input.trigger_evidence } : {}),
         reason: input.reason, work: caller.work ?? null, at: now().toISOString(), undoable: !!input.undo, state: "active", undo: input.undo,
-        ...(input.content ? { content: input.content } : {}), ...(input.pattern ? { pattern: true as const } : {}),
+        ...(input.content ? { content: input.content } : {}), ...(input.pattern ? { pattern: true as const } : {}), ...(input.filed ? { filed: input.filed } : {}),
       };
       const existing = ports.ledger.change(record.change_id);
       // A retry answers with the change first recorded; the words the log left out are the ones this same call applied.

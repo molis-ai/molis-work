@@ -4,7 +4,7 @@ import test from "node:test";
 import {
   MemoryService, memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction,
   projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, saveNightlyMost,
-  type MemoryCaller,
+  type MemoryCaller, type PatternsAsked,
 } from "@molis-ai/molis-work-service-memory";
 import { isMemoryDisabledReason, MEMORY_PERMISSIONS, memoryActions, type MemoryExportPackage, type MemoryImportResult, type MemoryManagementItem, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { openAccess, memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
@@ -22,7 +22,7 @@ async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { n
   const extraction = scriptedMemoryExtraction();
   const originals = originalMemorySources(["project-a"], () => clock.now.getTime());
   const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => clock.now, sources: originals.port, generate: extraction.generate });
-  return { ...env, async automatic(memory: MemoryService, operation: string, place: "personal" | "project", text: string, kind: "preference" | "convention") {
+  return { ...env, async automatic(memory: MemoryService, operation: string, place: "personal" | "project", text: string, kind: "preference" | "convention" | "experience") {
     savePrefs(memory, person(), place, "assisted");
     const project = place === "project" ? "project-a" : null;
     const sources = [originals.add(`${operation}:input-1`, text), originals.add(`${operation}:input-2`, text), originals.add(`${operation}:trigger`, "以后按这些要求执行")];
@@ -344,6 +344,47 @@ test("tidying switched off while the model is asked merges nothing and asks noth
   clock.now = new Date(clock.now.getTime() + 120_000);
   assert.deepEqual([(await memory.upkeep(person(), options())).expired, asked], [1, 1], "it still ends what is past its day");
   assert.deepEqual(await there(), [a.memory_id]);
+});
+
+test("a lesson the AI noted is switched off when a later one says otherwise, with its way back; put back, or not the AI's alone, the person is asked", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open();
+  const early = await env.automatic(memory, "early", "project", "导出失败时重启就好", "experience");
+  clock.now = new Date(clock.now.getTime() + 60_000);
+  const late = await env.automatic(memory, "late", "project", "导出失败重启没有用，要清缓存", "experience");
+  const options = { tidy: async () => ({ duplicates: [], conflicts: [{ a: late.memory_id, b: early.memory_id, why: "一个说重启有用，一个说没用" }] }) };
+  assert.equal((await memory.upkeep(person(), options)).overturned, 1);
+  const state = async () => (await memory.list(person())).items.find(item => item.memory_id === early.memory_id)!;
+  assert.deepEqual([(await state()).state, (await state()).state_reason, await memory.pairs(person())], ["disabled", "overturned", []]);
+  const [change] = await memory.changes(person(), { limit: 1 });
+  assert.ok(change!.undoable && change!.reason!.includes("要清缓存"));
+  await memory.undo({ ...person(), operation_id: "back" }, change!.change_id);
+  assert.equal((await state()).state, "active");
+  assert.equal((await memory.upkeep(person(), options)).overturned, 0);
+  assert.deepEqual([(await state()).state, (await memory.pairs(person())).map(pair => pair.kind)], ["active", ["conflict"]]);
+});
+
+test("at night a memory leaves the card it is on only when the AI noted it and the person never placed it, and goes back when they say so", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open(), change = (operation_id: string, request: Parameters<typeof memory.changeCards>[1]) => memory.changeCards({ ...person(), operation_id }, request);
+  const category_id = (await change("cat", { action: "add-category", name: "写作", keeps: "怎么写东西", open_when: "要写东西时" })).id!, card = async (name: string) => (await change(name, { action: "add-card", category_id, name, keeps: name, open_when: name })).id!;
+  const notices = await card("通知"), pictures = await card("图片"), at = clock.now.toISOString();
+  const noted = await env.automatic(memory, "noted", "project", "图片放进附件里", "convention"), placed = await env.automatic(memory, "placed", "project", "图片名写日期", "convention");
+  const { memory: mine } = await memory.write(person(), { text: "图片一律压缩" });
+  for (const id of [noted.memory_id, mine!.memory_id]) env.ledger().file(LOCAL_PERSON_ACTOR_ID, notices, id, at);
+  await change("place", { action: "file", id: notices, memory_ids: [placed.memory_id] });
+  const cards = async () => { const all = (await memory.list(person())).items; return [noted, placed, mine!].map(({ memory_id }) => all.find(one => one.memory_id === memory_id)!.cards); };
+  let asked = 0;
+  const options = { patterns: async (data: PatternsAsked) => { asked += 1; return { patterns: [], new_cards: [], file: data.memories.map(one => ({ memory: one.id, card: data.cards.find(place => place.name === "图片")!.id })) }; } };
+  assert.equal((await memory.upkeep(person(), options)).filed, 1);
+  assert.deepEqual(await cards(), [[pictures], [notices], [notices]]);
+  await memory.upkeep(person(), options);
+  assert.equal(asked, 1, "what the night moved itself is nothing new");
+  const [line] = await memory.changes(person(), { limit: 1 });
+  assert.deepEqual(line!.filed, { card_id: pictures, count: 1 });
+  await memory.undo({ ...person(), operation_id: "back" }, line!.change_id);
+  assert.deepEqual(await cards(), [[notices], [notices], [notices]]);
+  await memory.write(person(), { text: "图片右下角写来源" }).then(({ memory: one }) => env.ledger().file(LOCAL_PERSON_ACTOR_ID, notices, one!.memory_id, at));
+  await memory.upkeep(person(), options);
+  assert.deepEqual([asked, await cards()], [2, [[notices], [notices], [notices]]], "it is not moved again");
 });
 
 test("the person's own limit for a night: half is kept for summing up, what is not reached waits for the next night, and what they press for is not held back", async t => {

@@ -75,9 +75,9 @@ export type MemoryBasis = "explicit" | "repeated" | "inferred";
 export type MemoryState = "active" | "disabled";
 /**
  * Why a memory is switched off, stored as the runtime's `disabled.reason`: the person; the Assistant at their request; its expiry;
- * or what it rests on is gone. Only `basis-gone` comes back on by itself when its basis is readable again.
+ * or what it rests on is gone, or a later lesson says otherwise. Only `basis-gone` comes back on by itself when its basis is readable again.
  */
-export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "basis-gone"] as const;
+export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "basis-gone", "overturned"] as const;
 export type MemoryDisabledReason = (typeof MEMORY_DISABLED_REASONS)[number];
 export const isMemoryDisabledReason = (value: unknown): value is MemoryDisabledReason =>
   typeof value === "string" && (MEMORY_DISABLED_REASONS as readonly string[]).includes(value);
@@ -244,7 +244,7 @@ export interface MemoryCandidate {
 }
 
 export type MemoryChangeKind = "kept" | "auto_kept" | "replaced" | "auto_replaced" | "merged" | "edited" | "restored" | "spaces"
-  | "disabled" | "auto_disabled" | "enabled" | "resumed" | "removed" | "accepted" | "imported" | "cleared";
+  | "disabled" | "auto_disabled" | "enabled" | "resumed" | "removed" | "accepted" | "imported" | "cleared" | "filed";
 
 /** One change to the memories, for 最近变动. Undoing an automatic write deletes it; the text of deleted ones is not kept. */
 export interface MemoryChange {
@@ -264,6 +264,8 @@ export interface MemoryChange {
   account?: true;
   /** At night, summed up from several memories. */
   pattern?: true;
+  /** `kind: "filed"`: at night, how many memories went on this card. `made`: it was new then. */
+  filed?: { card_id: string; count: number; made?: true };
   /** Who took back the original change. */
   undone_by?: MemoryActor;
   /** The gate or upkeep rule behind an automatic change, e.g. "自动记住 · 规则 v1" or "整理 · 规则 v1". */
@@ -480,6 +482,8 @@ export interface MemoryUpkeepReport {
   tidied: boolean;
   /** Summed up from several, put on a card, and the cards made for them. */
   patterns: number; filed: number; new_cards: number;
+  /** Lessons a later one says otherwise than. */
+  overturned: number;
 }
 
 /* ---- export / import / clear ---- */
@@ -864,7 +868,9 @@ export interface MemoryMetaRecord {
 
 /** How a change is taken back: delete what was written, go back to a version, switch back on (and forget an expiry), or switch the merged duplicate (`merged`) back on. */
 export type MemoryUndoPlan = { action: "remove" } | { action: "restore"; version: number; /** Where it was used before a move, so the page it left can still undo that. */ spaces?: MemorySpaces } | { action: "enable"; clear_expiry?: boolean }
-  | { action: "disable"; reason?: MemoryDisabledReason } | { action: "unmerge" };
+  | { action: "disable"; reason?: MemoryDisabledReason } | { action: "unmerge" }
+  /** `from`: the card each of these was on before. `made`: the card goes too, if nothing else is on it by then. */
+  | { action: "unfile"; card_id: string; memory_ids: string[]; from: Record<string, string>; made?: true };
 
 /**
  * One change as the log keeps it. The log holds no words of a memory: `text` always comes back empty, and `content` says

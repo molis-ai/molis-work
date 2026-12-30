@@ -83,6 +83,18 @@ test("116-4: what is on no card goes on the one it fits, and on a new card where
   assert.deepEqual(by.get(second), [made]);
   assert.equal((await service.cards(person)).find(one => one.category_id === category)!.cards.find(one => one.card_id === made)!.name, "文件起名");
   assert.equal(asked.length, 1);
+  // Each card has one line in the record, with its way back; what the person took back is not put there again.
+  const lines = (await service.changes(person, { limit: 10 })).filter(one => one.kind === "filed"), line = (id: string) => lines.find(one => one.filed!.card_id === id)!;
+  assert.deepEqual([line(card).filed, line(made).filed, lines.every(one => one.undoable && one.by === "maintenance")], [{ card_id: card, count: 1 }, { card_id: made, count: 2, made: true }, true]);
+  const back = await service.undo({ ...person, operation_id: "undo-new" }, line(made).change_id);
+  assert.equal(back.change.state, "undone");
+  assert.deepEqual((await list()).filter(one => [first, second].includes(one.memory_id)).map(one => one.cards), [[], []]);
+  assert.ok(!(await service.cards(person)).some(one => one.cards.some(item => item.card_id === made)), "the card made for them goes too");
+  await write("晚上不收消息");
+  tell(data => ({ ...nothing, file: data.memories.map(one => ({ memory: one.id, card: data.cards.find(place => place.name === "通知")!.id })) }));
+  await night();
+  assert.equal(asked.length, 2);
+  assert.deepEqual((await list()).find(one => one.memory_id === first)!.cards, []);
 });
 
 test("116-4: forgetting one it rests on takes along a pattern with too little left, and holds back from every AI one with enough until the night has written it anew", { timeout: 60_000 }, async t => {

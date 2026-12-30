@@ -1813,6 +1813,7 @@
     "workbench.memory-page.away-assistant": "Disabled by Assistant",
     "workbench.memory-page.away-basis": "Supporting information unavailable",
     "workbench.memory-page.away-expired": "Expired",
+    "workbench.memory-page.away-overturned": "A later lesson says otherwise",
     "workbench.memory-page.away-n": {
       "plural_arg": "count",
       "forms": {
@@ -1993,6 +1994,21 @@
     "workbench.memory-page.did-put-back": "Re-enabled “{text}”",
     "workbench.memory-page.did-moved": "Changed scope for “{text}”",
     "workbench.memory-page.did-accounted": "Turned one matter into a lesson: “{text}”",
+    "workbench.memory-page.did-filed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Put {count} memory on the card “{card}”",
+        "other": "Put {count} memories on the card “{card}”"
+      }
+    },
+    "workbench.memory-page.did-filed-new": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Made the card “{card}” for {count} memory",
+        "other": "Made the card “{card}” for {count} memories"
+      }
+    },
+    "workbench.memory-page.did-new-card": "Made the card “{card}”",
     "workbench.memory-page.did-changed": "Modified “{text}”",
     "workbench.memory-page.did-gone": "No text is available for this change",
     "workbench.memory-page.did-undone": "Undone",
@@ -16537,6 +16553,7 @@
     "workbench.memory.upkeep.expired-on": "Expired on {date}",
     "workbench.memory.upkeep.expiry-evidence": "Expires at {expiry}",
     "workbench.memory.upkeep.merged": "Merged memories with the same meaning",
+    "workbench.memory.upkeep.overturned": "Found otherwise later: “{text}”",
     "workbench.memory.upkeep.merged-text": "Merged duplicate memory “{text}”",
     "workbench.memory.usage.model-run": "Model run",
     "workbench.memory.use-title.plugin": "Plugin “{plugin}”",

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { memoryInputSource, tonight, type MatterRound, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { memoryInputSource, saveNightlyMost, tonight, type MatterRound, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { savePrefs } from "./fixtures/memory-prefs.js";
 import { memoryServiceHome, originalMemorySources } from "./fixtures/memory-service-home.js";
@@ -319,6 +319,24 @@ test("116-4: an account on its way out with one memory also goes with what is er
     assert.equal(await there(), false);
     assert.ok((await service.list(person)).items.some(item => item.memory_id === first), "what was brought back stays");
   }
+});
+
+test("116-4: past the person's limit for the night a conversation waits for the next, and with the nightly tidying off nothing said is read again", { timeout: 60_000 }, async t => {
+  const { env, service, say, asked, tell, caller, rounds, kept, pass } = await night(t);
+  four(say);
+  tell(data => [basil(data)]);
+  saveNightlyMost(env.ledger(), LOCAL_PERSON_ACTOR_ID, 1);
+  assert.equal((await service.accountForMatters(caller("d1"), rounds)).put_off, undefined);
+  say(DROOPS); say("又试了一次，还是挺着");
+  assert.equal((await service.accountForMatters(caller("d1-again"), rounds)).put_off, true);
+  assert.equal(asked.length, 1);
+  pass(86_400_000);
+  assert.equal((await service.accountForMatters(caller("d2"), rounds)).put_off, undefined);
+  assert.equal(asked.length, 2);
+  const before = await kept();
+  savePrefs(service, person, "project", { auto_merge: false });
+  say(WATERED); say(STANDS); pass(86_400_000);
+  assert.deepEqual([service.matterMessages(caller("d3"), rounds), (await service.accountForMatters(caller("d3"), rounds)).learned, asked.length, await kept()], [[], [], 2, before]);
 });
 
 test("116-4: a call that never came back is no answer: the conversation is looked at again", { timeout: 60_000 }, async t => {

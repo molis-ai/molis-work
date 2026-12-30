@@ -1,6 +1,6 @@
 import type {
   MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine,
-  MemoryCardPlace, MemoryCardRow, MemoryCategory, MemoryItem, MemoryLedgerPort, MemoryPackedCategory, MemoryProposedCard,
+  MemoryCardPlace, MemoryCardRow, MemoryCategory, MemoryItem, MemoryLedgerPort, MemoryPackedCategory, MemoryProposedCard, MemoryUndoPlan,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { reached, reachesPlugin, type MemoryReaderIdentity } from "./spaces.js";
 import { carriesVendorKey, memoryErrors, personOnly, vendorKeyRefused, type MemoryBackendPort, type MemoryCaller } from "./support.js";
@@ -19,7 +19,7 @@ export interface MemoryCardsPort {
   opens(card: Pick<MemoryCard, "card_id" | "category_id">, reader: MemoryReaderIdentity): MemoryCardAccess;
 }
 
-const OWN = "own/";
+const OWN = "own/", PLACED = "placed";
 type Settings = Pick<MemoryCardGuide, "everywhere" | "ai_adds">;
 const START: Settings = { everywhere: false, ai_adds: true };
 const wordsOf = ({ name, keeps, open_when }: GuideWords): GuideWords => ({ name, keeps, open_when });
@@ -186,15 +186,15 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       const theirs = new Set(ports.ledger.cards(caller.actor_id).filter(row => !row.brought || row.set.name || row.set.keeps !== undefined || row.set.open_when !== undefined).map(row => row.id));
       return [...there.values()].flatMap(one => one.parent || !one.ai_adds || opens({ card_id: one.card_id, category_id: one.card_id }, caller) === "none" || theirs.has(one.card_id) && used.has(one.card_id) && !here.has(one.card_id) ? [] : [{ category_id: one.card_id, name: one.name, keeps: one.model.keeps }]);
     },
-    /** At night, a card for what fits none (decision 145). Undefined: its category is gone, or its words may not be kept. */
-    madeFor: async (caller: MemoryCaller, card: MemoryProposedCard, id: string): Promise<string | undefined> => {
+    /** At night, a card for what fits none (decision 145), or the one of that name there already. Undefined: its category is gone, or its words may not be kept. */
+    madeFor: async (caller: MemoryCaller, card: MemoryProposedCard, id: string): Promise<{ card_id: string; made: boolean } | undefined> => {
       const words = guided(card);
       await screenWords(caller, [words.name, words.keeps, words.open_when], "Memory card carries a provider key");
       const category = live(caller.actor_id).get(card.category_id), same = category && [...live(caller.actor_id).values()].find(one => one.parent === category.card_id && one.name === words.name);
       if (!category || category.parent) return undefined;
-      if (same) return same.card_id;
+      if (same) return { card_id: same.card_id, made: false };
       add(caller.actor_id, category, `${OWN}${id}`, words);
-      return `${OWN}${id}`;
+      return { card_id: `${OWN}${id}`, made: true };
     },
     /** The card something newly kept goes on, and whether the person had it used everywhere from there. Undefined: unfiled. */
     chosen: (caller: MemoryCaller, cardId: string | null | undefined): { card_id: string; everywhere: boolean } | undefined => {
@@ -203,6 +203,25 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       return { card_id: card.card_id, everywhere: card.everywhere };
     },
     file: put,
+    /** What the person put on a card, or took off one, is where they want it: nothing at night changes that. */
+    placed: (actorId: string): ReadonlySet<string> => new Set(ports.ledger.prefsNotes(actorId, PLACED).map(one => one.name)),
+    /** At night: from the card it is on, if any, to this one. */
+    move: (actorId: string, cardId: string, memoryId: string, from: string | undefined): void => ports.ledger.transaction(() => {
+      put(actorId, cardId, [memoryId]);
+      if (from) ports.ledger.unfile(actorId, from, memoryId);
+    }),
+    /** The person takes back what a night put on a card. What they have moved since stays there. */
+    unmove: (actorId: string, { card_id, memory_ids, from, made }: Extract<MemoryUndoPlan, { action: "unfile" }>): void => ports.ledger.transaction(() => {
+      const there = live(actorId), filed = ports.ledger.filed(actorId), at = ports.now().toISOString();
+      for (const id of memory_ids) if (filed.get(id)?.includes(card_id)) {
+        ports.ledger.unfile(actorId, card_id, id);
+        const before = there.get(from[id] ?? "");
+        if (before?.parent) ports.ledger.file(actorId, before.card_id, id, at);
+        ports.ledger.savePrefsNote(actorId, PLACED, id, {});
+      }
+      const card = there.get(card_id);
+      if (made && card && ![...ports.ledger.filed(actorId).values()].some(on => on.includes(card_id))) ports.ledger.saveCard(actorId, { ...rowOf(actorId, card), removed: true });
+    }),
     /** A card an AI would add beside one it may file on. Nothing is made: it goes with a suggestion, for the person to accept. */
     proposed: (caller: MemoryCaller, card: { beside: string } & GuideWords): MemoryProposedCard => {
       const beside = live(caller.actor_id).get(card.beside);
@@ -279,6 +298,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
           readable(ids);
           if (request.action === "file") put(actorId, card, ids);
           else ports.ledger.transaction(() => { for (const id of ids) ports.ledger.unfile(actorId, card, id); });
+          for (const id of ids) ports.ledger.savePrefsNote(actorId, PLACED, id, {});
           return done(card);
         }
       }

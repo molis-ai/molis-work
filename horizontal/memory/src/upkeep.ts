@@ -12,7 +12,7 @@ import { isExpired, pairKey } from "./facts.js";
 import { viewedSpaces, type Located } from "./scope-commands.js";
 import type { NightlyAsk } from "./nightly.js";
 import type { PatternsRun } from "./patterns.js";
-import { isPattern } from "./policy.js";
+import { isAlways, isPattern } from "./policy.js";
 import { placeKey, stillMeet, usedIn } from "./spaces.js";
 import { isErrorCode, memoryErrors, personOnly, type MemoryCaller } from "./support.js";
 import { ONLY, pendingUpkeepSteps, readTask, saveTask } from "./tasks.js";
@@ -95,6 +95,8 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
       if (await mergeUpkeepEntries(run.step, caller, aside, keep, drop, why, on)) { report.merged += 1; mergedAway.set(drop.entry.memory_id, keep); }
     } else raise(a, b, "duplicate", why);
   };
+  const lesson = (one: Located) => one.meta.kind === "experience" && one.meta.source === "auto" && one.meta.created_at !== null && !isAlways(one.entry.meta);
+  const putBack = (one: Located) => ports.ledger.changesOf(one.entry.memory_id).some(change => change.kind === "auto_disabled" && change.state === "undone");
   const active = located.filter(one => one.meta.state === "active");
   const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
   if (!options.tidy || !on() || active.length < 2 || readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint === fingerprint) return;
@@ -110,7 +112,12 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
   }
   for (const conflict of found.conflicts) {
     const a = standing(byId.get(conflict.a)), b = standing(byId.get(conflict.b));
-    if (a && b && a !== b) raise(a, b, "conflict", conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other"));
+    if (!a || !b || a === b) continue;
+    const why = conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other"), [earlier, later] = (a.meta.created_at ?? "") <= (b.meta.created_at ?? "") ? [a, b] : [b, a];
+    // What was found out later stands, where both were noted by the AI: the earlier is only switched off, and once the person put it back they are asked.
+    if ([a, b].every(lesson) && !putBack(earlier) && on() && left(a, b) && !run.waiting(earlier) && !raised(a, b, "conflict")) await run.attempt(async () => {
+      if (await setUpkeepMemoryState(run.step, caller, aside, earlier, "overturned", "disable", tryUiText("workbench.memory.upkeep.overturned", { text: later.entry.text }) ?? `Found otherwise later: ${later.entry.text}`, "auto_disabled", { action: "enable" })) report.overturned += 1;
+    }); else raise(a, b, "conflict", why);
   }
   caller.signal?.throwIfAborted();
   // What could not be settled is asked about again next time.
@@ -168,7 +175,7 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   const caller: MemoryCaller = { ...ports.operations.caller(rawCaller), project_id: null, person: true, purpose: "management" };
   caller.signal?.throwIfAborted();
   const now = ports.now(), at = now.toISOString();
-  const report: MemoryUpkeepReport = { at, expired: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false, patterns: 0, filed: 0, new_cards: 0 };
+  const report: MemoryUpkeepReport = { at, expired: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false, patterns: 0, filed: 0, new_cards: 0, overturned: 0 };
   const failures: unknown[] = [], aside = new Set<string>(), forGood = new Set<string>(), there = new Map<string, boolean>();
   /** One memory or space that cannot be tidied never keeps the others waiting; the run still says that something failed. */
   const attempt = async (work: () => Promise<void>): Promise<void> => {

@@ -39,7 +39,7 @@ test("forgotten, it is off the page at once and back within the minute; what was
   await f.web.post(`/api/memory/forget/${encodeURIComponent(forgetting.forget_id)}/undo`, {});
   assert.deepEqual(await texts(), ["用短句"]);
   const service = memoryHostFor(f.host)!.service, tidied = () => f.web.get<MemoryTidied>("/api/memory/tidied");
-  assert.deepEqual(await tidied(), { changes: [], pairs: [], last_upkeep: null }, "what the person did themselves is not listed");
+  assert.deepEqual(await tidied(), { changes: [], pairs: [], last_upkeep: null, asked: null }, "what the person did themselves is not listed");
   const now = Date.now();
   t.mock.timers.enable({ apis: ["Date"], now: now - 5_000 });
   try { await write(f, "过期的例外", { expires_at: new Date(now - 1_000).toISOString() }); } finally { t.mock.timers.reset(); }
@@ -53,6 +53,19 @@ test("how long one is kept is changed to a day and back to for good", { timeout:
   const change = (expires_at: string | null) => f.web.post<{ memory: { expires_at: string | null } }>("/api/memory/change", { memory_id: kept.memory_id, action: "update", expires_at, operation_id: crypto.randomUUID() })
     .then(({ memory }) => memory.expires_at);
   assert.deepEqual([kept.expires_at, await change(until), await change(null)], [null, until, null]);
+});
+
+test("the most model calls a night is one choice, on the person's own page alone, and goes back to no limit", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("甲", [CODING]);
+  type Nightly = { nightly?: { key: string; revision: string; value: number | null } };
+  const read = (scope = "personal") => f.web.get<Nightly>(`/api/memory/choices?scope=${scope}`), first = (await read()).nightly!;
+  assert.equal(first.value, null);
+  const save = (revision: string, change: object) => f.web.post<Nightly>("/api/memory/prefs", { key: first.key, layer: "personal", expected_revision: revision, request_id: crypto.randomUUID(), change });
+  const { nightly } = await save(first.revision, { set: 20 });
+  assert.deepEqual([nightly!.value, (await read()).nightly!.value], [20, 20]);
+  await assert.rejects(save(nightly!.revision, { set: 0 }));
+  assert.equal((await save(nightly!.revision, { inherit: true })).nightly!.value, null);
+  assert.equal((await f.web.get<Nightly>(`/projects/${project.project_id}/api/memory/choices?scope=project`)).nightly, undefined);
 });
 
 test("the settings read the switches, everyone who may use memories with what each opens, and nothing left unfinished", { timeout: 60_000 }, async t => {

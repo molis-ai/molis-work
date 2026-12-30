@@ -567,10 +567,10 @@ function openItemInWorkspace(
 
 function createViewAndRecordActions(workspace: OpeningsWorkspace) {
   return {
-    openPluginRecord(plugin: string, itemId?: string) {
+    openPluginRecord(plugin: string, itemId?: string, page?: number) {
       const spec = workspace.searchRowOf(plugin) || [plugin, "[data-record-row-none]", "none"];
       if (typeof itemId !== "string" || !itemId) return;
-      if (workspace.openInSide(plugin, itemId)) return;
+      if (workspace.openInSide(plugin, itemId, undefined, page)) return;
       workspace.cancelRecordJump?.();
       if (settingsPageOf(workspace, plugin)) {
         const page = document.querySelector<HTMLElement>('[data-settings-page="' + CSS.escape(plugin) + '"]')!;

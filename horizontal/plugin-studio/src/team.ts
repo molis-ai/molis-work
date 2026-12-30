@@ -14,7 +14,7 @@ export const PLUGIN_STUDIO_QA_ROLE_ID = "qa";
 
 const READ_FILES = ["read-file", "list", "search"], WRITE_FILES = [...READ_FILES, "write", "edit-file"];
 const SANDBOX = ["plugin_builder.sandbox.test", "plugin_builder.sandbox.invoke", "plugin_builder.sandbox.preview", "plugin_builder.sandbox.reset"];
-const READS = ["plugin_builder.requirements.get", "plugin_builder.plan.get", "plugin_builder.capabilities.find", "plugin_builder.files.given"];
+const READS = ["plugin_builder.requirements.get", "plugin_builder.plan.get", "plugin_builder.capabilities.find", "plugin_builder.files.given", "plugin_builder.types.find"];
 
 export interface StudioMember {
   readonly role_id: string;

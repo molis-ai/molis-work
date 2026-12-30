@@ -35,7 +35,7 @@ export interface PackageInstallSheet extends PluginInstallDetails {
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`, spec §3.4). */
   local_access?: { files: boolean; network: boolean; reason: string };
   /** The categories of the person's memories its AI asks to read, each with its reason (Manifest `memory.reads`). What it brings is only a starting point, shown in the settings. */
-  memory?: { reads: Array<{ from: string; category: string; reason: string }> };
+  memory?: { reads: Array<{ from: string; category: string; reason: string }>; /** The cards its prompts go by (`memory_cards`), whether or not it has an AI. */ goes_by: Array<{ card: string; reason: string }> };
   /** An integration package's services the platform's request table does not have, each with the exact addresses its requests may reach
    * with the person's connected account, and in a replacement the ones the installed content lacked (C7). */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
@@ -70,12 +70,13 @@ const trialNoteOf = ({ trial }: PackageInstallSheet): keyof typeof TRIAL_NOTES |
 
 /**
  * Every row the sheet asks the person to agree to: the Manifest's permissions, then the package's own use of this computer's files and
- * network and the memories its AI asks to read, one row each, under the plugin's own reason. Agreeing records those two as lasting, each one the person can turn off later.
+ * network, the memories its AI asks to read and the cards its prompts go by, one row each, under the plugin's own reason. Agreeing records those two as lasting, each one the person can turn off later.
  */
 export function packageInstallRows(sheet: PackageInstallSheet): PackageInstallPermission[] {
   const local = sheet.local_access, row = (permission: string) => ({ permission, reason: local!.reason, fresh: false });
   const memories = (sheet.memory?.reads ?? []).map(read => ({ permission: "memory:cards", reason: uiText("workbench.settings-plugins.memory-reads-why", { from: read.from, category: read.category, reason: read.reason }), fresh: false }));
-  return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : []), ...memories].map(item => {
+  const cards = (sheet.memory?.goes_by ?? []).map(one => ({ permission: "memory:goes-by", reason: uiText("workbench.settings-plugins.memory-goes-by-why", { card: one.card, reason: one.reason }), fresh: false }));
+  return [...sheet.permissions, ...(local?.files ? [row("local:files")] : []), ...(local?.network ? [row("local:network")] : []), ...memories, ...cards].map(item => {
     const closed = sheet.closed_permissions?.find(one => one.permission === item.permission);
     return closed ? { ...item, closed } : item;
   });

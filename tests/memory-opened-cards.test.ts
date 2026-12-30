@@ -84,8 +84,8 @@ function assistantTalk(f: Home) {
   const base = `/projects/${f.project.project_id}/api/assistant`;
   let work: string | undefined, session = "";
   return {
-    say: async (text: string) => {
-      const sent = await f.web.post<AssistantSendResult>(`${base}/send`, { scope: f.project.project_id, text, request_id: randomUUID(), ...(work ? { work_id: work } : {}) });
+    say: async (text: string, context?: object) => {
+      const sent = await f.web.post<AssistantSendResult>(`${base}/send`, { scope: f.project.project_id, text, request_id: randomUUID(), ...(work ? { work_id: work } : {}), ...(context ? { context } : {}) });
       work = sent.work.work_id; session = sent.work.session_id!;
       return { session_id: session, run_id: sent.run_id! };
     },
@@ -422,4 +422,16 @@ test("P0-1 hand_over fails closed on denied/unavailable/cancelled/non-budget fai
     lookups.assertCurrent();
     assert.deepEqual(checkedAfter, [], "revoked memory must not be recorded in shown");
   }
+});
+
+test("one kept for a plugin's work alone is brought by the runtime while the person is on that plugin's page, and answered in the look-up elsewhere", { timeout: 120_000 }, async t => {
+  const { f, sent, manager, round } = await scripted(t), text = "提交说明先写改了什么";
+  await manager().invoke(memoryActions.write, { text, kind: "convention", spaces: [f.project.project_id], card_id: CARDS[1]!, applies: { plugin_ids: [CODING] } });
+  const look = async (context?: object) => {
+    const talk = assistantTalk(f), view = await round({ say: words => talk.say(words, context) }, [open(CARDS[1]!)]);
+    assert.equal(view.phase, "completed", view.stop_reason ?? undefined);
+    return [words(sent.at(-1)!).includes(text), answers(sent.at(-1)!).includes(text)];
+  };
+  assert.deepEqual(await look({ source: { surface: CODING, plugin_id: CODING, title: "Coding" }, captured_at: new Date().toISOString() }), [true, false], "the answer that stays in the conversation has not its words");
+  assert.deepEqual(await look(), [false, true]);
 });

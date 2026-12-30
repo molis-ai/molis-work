@@ -184,10 +184,6 @@ export async function executeHoldRequest(env, spec) {
   throw new GatewayError(503, 'BILLING_UNAVAILABLE');
 }
 
-export async function createHold(env, params) {
-  return executeHoldRequest(env, buildHoldRequest(params));
-}
-
 export function buildRenewRequest({
   holdId, actorUserId, owner, referenceId, occurredAt, sequence,
 }) {

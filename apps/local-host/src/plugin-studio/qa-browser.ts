@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -43,7 +44,7 @@ type ReadyShown = Shown & { readonly driver: HostSurfaceDriver; readonly page: R
 /** Deterministic per-Home temporary profile folder so `BrowserHost.stopLeftover()` finds and sweeps crash orphans on restart. */
 function qaBrowserFolder(home: string): string {
   const realHome = (() => { try { return realpathSync(home); } catch { return resolve(home); } })();
-  const hash = createHash("sha256").update(realHome).digest("hex").slice(0, 16);
+  const hash = sha256Hex(realHome).slice(0, 16);
   const folder = join(realpathSync(tmpdir()), `molis-work-studio-qa-${hash}`);
   const uid = process.getuid?.();
   const existing = lstatSync(folder, { throwIfNoEntry: false });

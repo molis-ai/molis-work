@@ -12,8 +12,6 @@ import {
   requestedUnitsForCostMicro,
 } from './pricing.mjs';
 
-export { estimateFallbackInputTokens, estimateFallbackOutputTokens, estimateTokensFromBytes } from './pricing.mjs';
-
 export const USAGE_SOURCES = Object.freeze([
   'OFFICIAL',
   'PARTIAL_OFFICIAL',
@@ -174,21 +172,6 @@ export function hasFirstPacket(ttftMs) {
   return ttftMs !== null && ttftMs !== undefined;
 }
 
-export function measureDeltaBytes(delta, encoder = new TextEncoder()) {
-  if (!delta || typeof delta !== 'object') return 0;
-  let bytes = 0;
-  if (typeof delta.content === 'string' && delta.content.length > 0) {
-    bytes += encoder.encode(delta.content).byteLength;
-  }
-  if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
-    bytes += encoder.encode(delta.reasoning_content).byteLength;
-  }
-  if (Array.isArray(delta.tool_calls) && delta.tool_calls.length > 0) {
-    bytes += encoder.encode(JSON.stringify(delta.tool_calls)).byteLength;
-  }
-  return bytes;
-}
-
 export function measureMessageBytes(message, encoder = new TextEncoder()) {
   if (!message || typeof message !== 'object') return 0;
   let bytes = 0;
@@ -219,7 +202,7 @@ export function createOutputMeter(startedAt, now = () => Date.now()) {
   const state = { ttftMs: null, emittedBytes: 0 };
   return {
     observeDelta(delta, at = now()) {
-      const bytes = measureDeltaBytes(delta);
+      const bytes = measureMessageBytes(delta);
       if (bytes === 0) return false;
       state.emittedBytes += bytes;
       if (state.ttftMs === null) state.ttftMs = Math.max(0, at - startedAt);

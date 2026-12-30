@@ -68,7 +68,7 @@ export function doingNow(board: AgentConversationBoardView | null): string | nul
 /** The step the round is on, or was on last while it thinks. Read from the record's own names, never from its words. */
 export type StudioStep = "given" | "look" | "handbook" | "read" | "write" | "build" | "run" | "table" | "try" | "needs" | "plan" | "share";
 const STUDIO_STEPS: readonly (readonly [prefix: string, step: StudioStep])[] = [["plugin_builder.files.given", "given"], ["plugin_builder.build", "build"], ["plugin_builder.sandbox.", "run"], ["plugin_builder.tables.", "table"],
-  ["plugin_builder.qa.", "try"], ["plugin_builder.requirements.save", "needs"], ["plugin_builder.plan.save", "plan"], ["skills.", "handbook"]];
+  ["plugin_builder.qa.", "try"], ["plugin_builder.requirements.save", "needs"], ["plugin_builder.plan.save", "plan"], ["plugin_builder.types.find", "handbook"], ["skills.", "handbook"]];
 export function stepNow(run: AgentRunView | null): StudioStep | null {
   if (!run || agentRoundOver(run)) return null;
   for (const { name, activity_kind, target } of [...run.activity].reverse()) {

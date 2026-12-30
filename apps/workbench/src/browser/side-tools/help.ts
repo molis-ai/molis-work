@@ -23,7 +23,7 @@ function mountHelp() {
     return el;
   };
 
-  function paint(target: HelpTopic) {
+  function paint(target: HelpTopic, back?: HelpTopic) {
     if (!target || typeof target !== "object") return;
     const topicTitle = str(target.title);
     if (titleEl) {
@@ -37,6 +37,7 @@ function mountHelp() {
     }
     if (!bodyEl) return;
     bodyEl.replaceChildren();
+    bodyEl.scrollTop = 0;
     const wrap = mk("div", "mw-help-content");
     wrap.dataset.slot = "help-content";
     const sections = Array.isArray(target.sections) ? target.sections : [];
@@ -46,7 +47,6 @@ function mountHelp() {
       const id = str(raw.id);
       const sec = mk("section", "mw-help-section" + (focusId && id === focusId ? " is-highlighted" : ""));
       if (id) sec.dataset.helpSection = id;
-      sec.append(mk("h4", "mw-help-section__heading", str(raw.heading)));
       const fill = (parent: HTMLElement) => {
         const body = str(raw.body);
         if (body) parent.append(mk("p", "mw-help-section__body", body));
@@ -57,19 +57,34 @@ function mountHelp() {
           parent.append(ul);
         }
       };
-      if (raw.collapsible === true) {
-        const det = mk("details", "mw-collapsible");
-        det.dataset.slot = "collapsible";
+      const intro = id === "what" && !raw.collapsible && !raw.summary;
+      if (intro) fill(sec);
+      else {
+        const det = document.createElement("details");
+        det.open = focusId ? id === focusId : !raw.collapsible && !wrap.querySelector("details");
         det.append(mk("summary", "", str(raw.summary) || str(raw.heading)));
-        const box = mk("div", "mw-collapsible__body");
+        const box = mk("div", "");
         fill(box);
         det.append(box);
         sec.append(det);
-      } else {
-        fill(sec);
       }
       wrap.append(sec);
     }
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "mw-btn mw-btn--ghost mw-btn--sm";
+    link.textContent = back ? str(back.title) : globalThis.t.text("workbench.rail-help.link");
+    link.addEventListener("click", () => {
+      if (back) paint(back);
+      else paint({ title: globalThis.t.text("workbench.rail-help.title"), sections: [
+        { id: "what", heading: "", body: globalThis.t.text("workbench.rail-help.intro") },
+        { heading: globalThis.t.text("workbench.rail-help.switch"), body: globalThis.t.text("workbench.rail-help.switch-how") },
+        { heading: globalThis.t.text("workbench.rail-help.width"), body: globalThis.t.text("workbench.rail-help.width-how") },
+        { heading: globalThis.t.text("workbench.rail-help.read"), body: globalThis.t.text("workbench.rail-help.read-why") },
+      ] }, target);
+      root?.focus({ preventScroll: true });
+    });
+    if (!back || back.title) wrap.append(link);
     bodyEl.append(wrap);
     if (focusId) {
       const targetSec = bodyEl.querySelector('[data-help-section="' + CSS.escape(focusId) + '"]');

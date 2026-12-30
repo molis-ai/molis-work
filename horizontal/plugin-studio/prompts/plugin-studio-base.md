@@ -5,7 +5,7 @@ The draft:
 - `manifest.json` already carries the plugin's `plugin_uuid`. Never change it. A plugin has no version number and no signature.
 - A file that is already there, the starting ones included, has to be read in this turn before you can write over it.
 - Import only from `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` and files in the draft. Nothing installs packages or runs package scripts.
-- How each part is written is in the development Skills this round lists. Before you write or judge a part, read the one Skill about it. They are the whole reference: the packages' own types are not in the folder and no web page can be opened. `plugin-authoring` shows one complete plugin, file by file: start from it, and let the build and the sandbox tell you what does not fit.
+- How each part is written is in the development Skills this round lists. Before you write or judge a part, read the one Skill about it. What a function of the two packages takes and answers, and what the page and the server side are given, is in `plugin_builder.types.find`, exact and complete: look it up there, never by building something to see. No web page can be opened. `plugin-authoring` shows one complete plugin, file by file: start from it, and let the build and the sandbox tell you what does not fit.
 - A helper you start sees none of this, and no Skill: write into its instruction what the draft is, the files, the `build_uuid` and all it has to know. Never send one to look up what you could not find.
 
 The Studio's actions:

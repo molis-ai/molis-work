@@ -20,6 +20,7 @@ import { ImportProblem, placeOneMore, placeSheet, type StudioImport, type Studio
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
 import type { StudioAttachmentPort, StudioGivenFile, StudioTableSheet } from "./attachments.js";
+import { sdkDeclarations, type StudioDeclaration, type StudioDeclarationName } from "./declarations.js";
 import { listDraftFiles, readDraftFile, type StudioDraftFile } from "./files.js";
 import { StudioQa, STUDIO_PERSON_RESULTS, STUDIO_QA_RESULTS, studioQaVerdict, type StudioQaState } from "./qa.js";
 import { effectiveStudioSettings, readStudioSettings, resetStudioSettings, saveStudioSettings, studioStandardsText, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
@@ -321,6 +322,10 @@ export const pluginStudioActions = {
     "List the files of the draft's source, or with path also return the text of one of them.",
     { type: "object", properties: { build_uuid: idString, path: idString }, required: ["build_uuid"] },
     { type: "object", properties: { files: { type: "array", items: { type: "object", required: ["path", "bytes"], properties: { path: { type: "string" }, bytes: { type: "integer" } } } }, text: { type: "string" } }, required: ["files"] }),
+  typesFind: define<{ declarations: StudioDeclaration[]; unknown: string[]; found?: StudioDeclarationName[] }>(TEAM, STUDIO_READ)("plugin_builder.types.find", "query", "Look up the SDK's types",
+    "Read what the two packages a draft may import really export. With names, return each one's exact TypeScript declaration with its comments and the path to import it from; a type it mentions can be asked for next. With words, list the exported names that have one of them in the name or in what it is said to be for.",
+    { type: "object", properties: { build_uuid: idString, names: { type: "array", maxItems: 12, items: idString }, words: { type: "array", maxItems: 6, items: idString } }, required: ["build_uuid"] },
+    { type: "object", properties: { declarations: { type: "array", items: { type: "object", required: ["name", "from", "text"], properties: { name: { type: "string" }, from: { type: "string" }, text: { type: "string" } } } }, unknown: { type: "array", items: { type: "string" } }, found: { type: "array", items: { type: "object", required: ["name", "from"], properties: { name: { type: "string" }, from: { type: "string" }, about: { type: "string" } } } } }, required: ["declarations", "unknown"] }),
   filesGiven: define<{ files: StudioGivenFile[]; text?: string; sheets?: { name: string; rows: number }[] }>(TEAM, STUDIO_READ)("plugin_builder.files.given", "query", "Read what the person gave",
     "List the files the person gave this draft, in whichever turn, or with file also return the text of one of them and, for a table, its sheets and how many rows each has. A picture is listed and shown only in the turn it came with.",
     { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "A file's name, as listed." } }, required: ["build_uuid"] },
@@ -734,6 +739,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       try { drafts.get(build_uuid); } catch (error) { await port.forget(build_uuid); throw error; }
       return { attachment, ...(sheets ? { sheets: sizes(sheets) } : {}) };
     }),
+    defineAction(pluginStudioActions.typesFind, (_caller, { names, words }) => sdkDeclarations({ ...(names ? { names } : {}), ...(words ? { words } : {}) })),
     defineAction(pluginStudioActions.filesGiven, async (caller, input) => {
       const { build_uuid } = drafts.get(input.build_uuid), files = attachments().given(build_uuid).map(({ title, kind }) => ({ name: title, kind }));
       if (input.file === undefined) return { files };

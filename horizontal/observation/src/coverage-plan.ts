@@ -42,7 +42,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // `plugin_builder.package` (3b: the latest build as an install package; installing it is the install sheet's own action) use this catalog exit.
   // So do its Advanced Settings (`plugin_builder.settings.get`, `.save`, `.reset`), its builder's conversation (`plugin_builder.session.send`,
   // `.continue`, `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is), its plan (`plugin_builder.plan.save`, `.get`,
-  // `.choose`), earlier builds and source (`plugin_builder.builds.list`, `.restore`, `plugin_builder.files.read`, `.attach`, `.given`), what it uses
+  // `.choose`), earlier builds and source (`plugin_builder.builds.list`, `.restore`, `plugin_builder.files.read`, `.attach`, `.given`, `plugin_builder.types.find`), what it uses
   // (`plugin_builder.capabilities.find`, `plugin_builder.uses.read`), its requirement list and QA
   // (`plugin_builder.requirements.save`, `.get`, `plugin_builder.qa.record`, `.person`, `.browser.look`, `.browser.act`, `.browser.download`, `.watch`), the person's tables (`plugin_builder.tables.place`, `.move`) and its sandbox
   // (`plugin_builder.sandbox.test`, `.invoke`, `.reset`; the sandboxed plugin's own calls are feedback inside that action, not the person's records).

@@ -8,7 +8,7 @@ import { buildSync } from "esbuild";
 import ts from "typescript";
 import { pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { drawnIn, PLUGIN_STUDIO_HOME_TABLES, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
+import { drawnIn, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -38,6 +38,16 @@ test("every part the handbook shows is called as it is written, and looks as the
     const own = classes.filter(one => one.includes("__") && !styled(base, one) && !(charted.has(name) && styled(charts, one)));
     assert.deepEqual(own, [], name);
   }
+});
+
+test("the team reads the exact declaration of anything a draft may import, and finds its name by what it is for", () => {
+  const { declarations: [button, host, model], unknown, found } = sdkDeclarations({ names: ["renderButton", "UiPluginClientHost", "PluginModelImage", "renderNothing"], words: ["picture"] });
+  assert.deepEqual([button!.from, button!.text.includes("renderButton(options: MwButtonOptions): string"), unknown], ["@molis-ai/molis-work-plugin-sdk/ui", true, ["renderNothing"]]);
+  assert.ok(host!.text.includes("readonly root: Element") && model!.text.startsWith("/**") && model!.text.includes("interface PluginModelImage"));
+  assert.ok(found!.some(({ name, about }) => name === "PluginImageGenerationClient" && about) && found!.length <= 60);
+  // Every part the handbook names can be looked up, where the handbook says it is imported from.
+  const parts = [...new Set([...CHAPTER.matchAll(/`(render[A-Z][A-Za-z]+)`/gu)].map(([, name]) => name!))];
+  for (const part of parts) assert.deepEqual(sdkDeclarations({ names: [part] }).declarations.map(({ from }) => from), ["@molis-ai/molis-work-plugin-sdk/ui"], part);
 });
 
 test("a control or a look that a page draws itself is found where it stands, and what only places its parts is not", () => {

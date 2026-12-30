@@ -134,7 +134,7 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
       const answer = await molisWorkRequest<ConversationSearchResult>(path("", { from: which, query, limit: String(PAGE), cursor: more ? at.cursor ?? undefined : undefined }), { signal: AbortSignal.any([signal, mine.signal]) });
       if (asking !== mine) return;
       const known = new Set(more ? at.found.map(keyOf) : []);
-      looked[which] = { found: [...(more ? at.found : []), ...answer.conversations.filter(one => !known.has(keyOf(one)))], cursor: answer.next_cursor, sources: more ? stillLeft(at.sources, answer.sources) : answer.sources, reading: false };
+      looked[which] = { found: [...(more ? at.found : []), ...answer.conversations.filter(one => !known.has(keyOf(one)))], cursor: answer.next_cursor, sources: more ? stillLeft(which === "molis" ? at.sources : at.sources.filter(one => one.outside), answer.sources) : answer.sources, reading: false };
     } catch (failure) {
       if (asking !== mine || signal.aborted) return;
       const { asked: _asked, ...was } = at;

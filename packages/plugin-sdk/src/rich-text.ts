@@ -6,7 +6,7 @@ import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, mailHref, safeExternalHref } from "./ui/html.js";
 import { citationHtml, citationOf, citedPositionsBy, type CitationSource } from "./ui/citations.js";
 import { sanitizeHtml } from "./parsers/html.js";
-import { CONTENT_TAGS as ALLOWED_TAGS, NON_TEXT_TAGS } from "./browser.js";
+import { CONTENT_TAGS as ALLOWED_TAGS, NON_TEXT_TAGS } from "./browser/content-and-dom.js";
 
 const LEADING_INVISIBLE_PATTERN = /^[\u200B\u200C\u200D\u200E\u200F\uFEFF]+/u;
 

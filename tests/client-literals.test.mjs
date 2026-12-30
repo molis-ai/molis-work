@@ -99,6 +99,11 @@ test('a packaged page preserves markup, interpolation order, escapes and tagged 
   assert.deepEqual(rows.pop(), [[opening, '\n  <span class="hint">', '</span></button>'], [25, 26]]);
   assert.deepEqual(rows, Array.from({ length: 12 }, (_, i) =>
     opening + (2 * i + 1) + '\n  <span class="hint">' + (2 * i + 2) + '</span></button>'));
+  const page = 'globalThis.draw = (next, tag) => { return ' + source.slice(source.indexOf('[')) + ' }';
+  const compact = compactClientScript(page);
+  const render = script => vm.runInNewContext(script + ';let i=0;JSON.stringify(draw(()=>++i,(s,...v)=>[s.raw,v]))');
+  assert.equal(render(compact), render(page));
+  assert.ok(Buffer.byteLength(compact) < Buffer.byteLength(transformSync(page, { minify: true, charset: 'utf8' }).code));
 });
 
 test('a packaged client keeps local bindings and receiver methods that share builtin names', async () => {

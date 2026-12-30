@@ -1,5 +1,5 @@
 import { gfm, micromark } from "./parsers/markdown.js";
-import { CONTENT_TAGS, NON_TEXT_TAGS } from "./browser.js";
+import { CONTENT_TAGS, NON_TEXT_TAGS } from "./browser/content-and-dom.js";
 import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
 import { tagAt, VOID_TAGS, type HtmlTag } from "./rich-text/raw-html.js";
 import { visibleCharacters, withoutShapeless } from "./visible-characters.js";

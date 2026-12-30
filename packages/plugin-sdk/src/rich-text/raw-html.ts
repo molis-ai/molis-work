@@ -1,4 +1,4 @@
-import { CONTENT_TAGS } from "../browser.js";
+import { CONTENT_TAGS } from "../browser/content-and-dom.js";
 
 /** Elements that hold nothing and have no end tag. */
 export const VOID_TAGS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));

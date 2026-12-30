@@ -2,7 +2,7 @@ import { type MwSubtaskAction, type MwSubtaskConversationView, renderSubtaskConv
 import type { SubtaskActionOutcome, SubtaskConversationSource, SubtaskComposerOptions, SubtaskConversationOptions, SubtaskConversationRead, SubtaskConversationHandle } from "./subtask-state.js";
 import { renderComposer } from "../ui/composer.js";
 import type { ComposerDraftAdapter, ComposerHandle, ComposerOptions, ComposerOutcome, ComposerSubmission, ScrollFollower } from "../page-globals.js";
-import { contentHtml } from "../browser.js";
+import { contentHtml } from "./content-and-dom.js";
 import { escapeHtml } from "../ui/html.js";
 import { renderButton } from "../ui/state-ring.js";
 

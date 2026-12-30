@@ -31,7 +31,7 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
     // Keep small self-contained IIFEs (including shared controls) independent of their enclosing page.
     if (members && ts.isCallExpression(node) && ts.isParenthesizedExpression(node.expression)
       && ts.isFunctionLike(node.expression.expression) && node.getWidth() < 2048) return;
-    if (packaged && ts.isTemplateLiteralToken(node)) collectFragments(node, fragments);
+    if (byBytes && members && ts.isTemplateLiteralToken(node)) collectFragments(node, fragments);
     const access = members && ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.name);
     const property = members && ts.isPropertyAssignment(node)
       && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && node.name.text !== '__proto__';
@@ -99,7 +99,7 @@ function poolScope(scope, { byBytes, members, sharePrefixes, names, edits, value
     // Two bytes for the minified binding, and brackets when used as a property.
     const saved = uses.reduce((n, use) => n + use.end - use.start - (use.value ? 2 : 4), -literalCost - 5);
     // Marginal wins add names and usually grow the gzip representation.
-    if (byBytes && saved <= (packaged ? 2 : 6)) continue;
+    if (byBytes && saved <= 2) continue;
     const name = binding(literal);
     for (const use of uses) {
       // A quoted string may have touched an adjacent keyword such as return or in.

@@ -10,6 +10,11 @@
   },
   "sideEffects": false,
   "imports": {
+    "#ring-drawing": {
+      "molis-work-frame": "./dist/ui/frame-ring.js",
+      "molis-work-mounted-rings": "./dist/ui/frame-ring.js",
+      "default": "./dist/ui/ring-drawing.js"
+    },
     "#ui-text": {
       "molis-work-frame": "./dist/ui/frame-text.js",
       "default": "./dist/ui/text.js"
@@ -59,6 +64,7 @@
     },
     "./browser": {
       "types": "./dist/browser.d.ts",
+      "browser": "./dist/browser-modules.js",
       "import": "./dist/browser.js"
     },
     "./refresh": {

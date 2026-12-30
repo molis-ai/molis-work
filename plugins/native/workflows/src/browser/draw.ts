@@ -1,9 +1,10 @@
 import { escapeHtml as esc, icon, recurrenceTimingText, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
 import { asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
 import { definitionAt, laneSteps, numberOf } from "../tree.js";
-import { abilityFor, type Ui, type WorkflowsPage } from "./page.js";
+import { abilityFor, isUnsaved, type Ui, type WorkflowsPage } from "./page.js";
 import { button, note, problem, when } from "./parts.js";
 import { pickerHtml } from "./picker.js";
 import { startHtml } from "./start.js";
@@ -29,17 +30,18 @@ export function runWords(state: RunState): string {
 /** How a run came out, and that nobody pressed for it. */
 const ranWords = ({ by, state }: Pick<WorkflowRun, "by" | "state">) => !by ? runWords(state) : by.kind === "time" ? t.text("workflows.start.ran-at-time", { state: runWords(state) }) : t.text("workflows.start.ran-on-change", { state: runWords(state) });
 
-export function drawList({ ui, listEl }: WorkflowsPage): void {
+export function drawList(page: WorkflowsPage): void {
+  const { ui, listEl } = page;
   if (!ui.loaded) return;
   if (!ui.list.length) {
     redrawList(listEl, `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${icon("workflow")}</span><strong>${t("workflows.list.empty-title")}</strong><p>${t("workflows.list.empty-hint")}</p></div>`);
     return;
   }
   const rows = ui.list.map(flow => {
-    const title = flow.title || t.text("workflows.flow.untitled"), last = flow.last_run, here = ui.flow?.workflow_id === flow.workflow_id;
-    const note = last && open(last.state) ? runWords(last.state) : flow.on && flow.start?.time ? recurrenceTimingText(flow.start.time) : flow.on && flow.start?.watch ? t.text("workflows.start.thing-changes", { thing: t.text("common.punctuation.quoted", { value: flow.start.watch.title }) }) : flow.turned_off ? t.text("workflows.start.turned-off") : last ? when(last.updated_at) : "";
-    return `<button type="button" class="wf-row directory-list-row${here ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}" data-frame-asset-title="${esc(title)}"${here ? ' aria-current="page"' : ""}>`
-      + `<span class="wf-row__title">${esc(title)}</span><span class="wf-row__note"${last && last.state !== "running" && open(last.state) ? " data-you" : ""}>${esc(note)}</span></button>`;
+    const unsaved = isUnsaved(page, flow.workflow_id), title = page.held.get(flow.workflow_id)?.patch.title ?? flow.title, last = flow.last_run, here = ui.flow?.workflow_id === flow.workflow_id;
+    const note = unsaved ? t.text("workflows.list.unsaved") : last && open(last.state) ? runWords(last.state) : flow.on && flow.start?.time ? recurrenceTimingText(flow.start.time) : flow.on && flow.start?.watch ? t.text("workflows.start.thing-changes", { thing: t.text("common.punctuation.quoted", { value: flow.start.watch.title }) }) : flow.turned_off ? t.text("workflows.start.turned-off") : last ? when(last.updated_at) : "";
+    return `<button type="button" class="wf-row directory-list-row${here ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}" data-frame-asset-title="${esc(title || t.text("workflows.flow.untitled"))}"${here ? ' aria-current="page"' : ""}>`
+      + `<span class="wf-row__title">${esc(title || t.text("workflows.flow.untitled"))}</span><span class="wf-row__note"${unsaved || last && last.state !== "running" && open(last.state) ? " data-you" : ""}>${esc(note)}</span></button>`;
   }).join("");
   redrawList(listEl, `<nav class="mw-dir__list wf-rows" aria-label="${t("workflows.directory.name")}">${rows}</nav>${ui.listCursor ? button(t("workflows.page.more"), "more-list", {}, "ghost") : ""}`);
 }
@@ -259,6 +261,14 @@ export function drawFirstStep(page: WorkflowsPage): void {
   page.view.innerHTML = `<div class="wf-head">${toList()}<h1 class="wf-title">${t("workflows.page.new")}</h1></div>${firstStep(page)}`;
 }
 
+/** What was changed here did not get stored. A refusal says why, and the stored one can be had back; with no answer all there is to do is to try again. */
+function unsavedHtml(page: WorkflowsPage, id: string): string {
+  if (!isUnsaved(page, id)) return "";
+  const { error, again } = page.held.get(id)!, status = statusOf(error) ?? 0, refused = status >= 400 && status < 500;
+  return `<div data-wf-unsaved>${problem(t("workflows.page.unsaved") + (refused ? ` ${esc((error as Error).message)}` : ""),
+    `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-wf="save-again"${again ? ' aria-disabled="true"' : ""}>${t("workflows.page.save-again")}</button>${refused ? button(t("workflows.page.use-stored"), "use-stored", {}, "ghost") : ""}`)}</div>`;
+}
+
 export function drawFlow(page: WorkflowsPage): void {
   const { ui, view } = page, flow = ui.flow;
   if (!flow) return;
@@ -271,7 +281,7 @@ export function drawFlow(page: WorkflowsPage): void {
     : firstStep(page);
   const runs = !locked && ui.runs.length ? `<section class="wf-runs"><h2>${t("workflows.page.past")}</h2>${ui.runs.map(one => `<button type="button" class="wf-row" data-wf="run" data-run="${esc(one.run_id)}"><span class="wf-row__title">${esc(when(one.created_at))}</span><span class="wf-row__note">${esc(ranWords(one))}</span></button>`).join("")}${ui.runsCursor ? button(t("workflows.page.more"), "more-runs", {}, "ghost") : ""}</section>` : "";
   const title = `<h1 class="wf-title" data-wf-title role="textbox" aria-label="${t("workflows.page.name")}" data-placeholder="${t("workflows.page.name")}"${locked ? "" : ' contenteditable="plaintext-only"'}>${esc(ui.past && run ? run.title : flow.title)}</h1>`;
-  redraw(view, `<div class="wf-head">${toList()}${title}<div class="wf-head__go">${start}</div></div>${past}${list}${runs}`);
+  redraw(view, `<div class="wf-head">${toList()}${title}<div class="wf-head__go">${start}</div></div>${ui.past ? past : unsavedHtml(page, flow.workflow_id)}${list}${runs}`);
 }
 
 export const sameSteps = (left: readonly WorkflowStep[], right: readonly WorkflowStep[]) => JSON.stringify(left) === JSON.stringify(right);

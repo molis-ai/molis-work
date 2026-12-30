@@ -539,7 +539,7 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
     return { calls, said };
   };
   const stored = await run({ ok: true, status: 200, body: { item_id: "shelf-1", shot: true } });
-  assert.deepEqual(stored.calls.map(call => [call.method, call.url]), [["GET", "/projects/p1/api/computer/records/rec-1"], ["POST", "/projects/p1/api/computer/records/rec-1/receive"]]);
+  assert.deepEqual(stored.calls.map(call => [call.method, call.url]), [["GET", "/api/computer/records/rec-1"], ["POST", "/api/computer/records/rec-1/receive"]]);
   const posted = JSON.parse(stored.calls[1]!.body as string) as { title: string; text: string };
   assert.ok(!posted.title.includes("算一笔"), "the title is not cut out of the goal");
   assert.ok(posted.text.includes(goal), "the goal goes whole into the text");

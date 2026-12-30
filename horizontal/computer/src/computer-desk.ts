@@ -8,7 +8,7 @@ import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { eachListener, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { DesktopActionRiskAssessor } from "./desktop-action-risk.js";
 import { ComputerDriver, type AppState, type DeskContext, type Target } from "./computer-driver.js";
-import { defaultSelfPids, isMolisApp, isSelfProcess, refused } from "./computer-policy.js";
+import { computerErrors, defaultSelfPids, isMolisApp, isSelfProcess, refused } from "./computer-policy.js";
 import type { ComputerRecords } from "./computer-records.js";
 import type { HelperConnection, HelperEvent, HelperStatus } from "./helper-connection.js";
 
@@ -245,7 +245,7 @@ export class ComputerDesk implements DeskContext {
   /** The person lets one that waits have the computer now, or once they hand it back. The round that has it takes its turn again. */
   first(id: string): void {
     const at = this.queue.findIndex(waiter => waiter.id === id);
-    if (at < 0) throw refused("driver-unavailable", "No such round waits for the computer", { key: "workbench.computer.error.not-waiting" });
+    if (at < 0) throw computerErrors.not_found("No such round waits for the computer", { key: "workbench.computer.error.not-waiting" });
     const [waiter] = this.queue.splice(at, 1);
     this.queue.unshift(waiter!);
     if (this.mode === "assistant") this.giveWay("yielded");
@@ -255,7 +255,7 @@ export class ComputerDesk implements DeskContext {
   /** The person says that one which waits does without the computer: its look ends now, and says so. */
   skip(id: string): void {
     const waiter = this.queue.find(one => one.id === id);
-    if (!waiter) throw refused("driver-unavailable", "No such round waits for the computer", { key: "workbench.computer.error.not-waiting" });
+    if (!waiter) throw computerErrors.not_found("No such round waits for the computer", { key: "workbench.computer.error.not-waiting" });
     this.without.add(waiter.control);
     this.changed();
   }

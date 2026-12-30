@@ -12,6 +12,9 @@ import { bindComputerReviews } from "./reviews.js";
 
 type Control = "pause" | "stop" | "takeover" | "handback" | "shelf";
 
+/** One computer per Home: its routes are the Home's, whichever project the panel stands in. */
+const COMPUTER = "/api/computer";
+
 interface ComputerRecord {
   started_at: string;
   goal?: string;
@@ -20,7 +23,6 @@ interface ComputerRecord {
 }
 interface ShelfHost {
   request: UiRequestCall;
-  routePrefix: string;
   say(text: string): void;
   sayError(error: unknown, fallback: string): void;
   readText: UiTextTool["text"];
@@ -34,7 +36,7 @@ export async function putComputerRecordOnShelf(env: ShelfHost) {
   if (!id) return;
   try {
     const result = await env.request<{ record: ComputerRecord | null }>(
-      env.routePrefix + "/api/computer/records/" + encodeURIComponent(id),
+      COMPUTER + "/records/" + encodeURIComponent(id),
     );
     const record = result.record;
     if (!record) throw new Error(env.readText("workbench.side-panel-computer.could-not-add-shelf"));
@@ -71,7 +73,7 @@ export async function putComputerRecordOnShelf(env: ShelfHost) {
     const title =
       env.readText("workbench.side-panel-computer.computer-operation") +
       env.readText("common.punctuation.in-parens", { value: startedText });
-    await env.request(env.routePrefix + "/api/computer/records/" + encodeURIComponent(id) + "/receive", {
+    await env.request(COMPUTER + "/records/" + encodeURIComponent(id) + "/receive", {
       body: { title, text: lines.join("\n") },
       fallback: env.readText("workbench.side-panel-computer.could-not-add-shelf"),
     });
@@ -107,7 +109,7 @@ function renderQueue(box: HTMLElement, waiting: ComputerState["queue"]): void {
       row = document.createElement("li");
       (row as HTMLElement).dataset.computerWaiting = one.id;
       row.innerHTML = "<span><b></b><small></small></span>" +
-        renderButton({ label: globalThis.t.text("workbench.side-panel-computer.go-first"), size: "sm", attrs: { "data-computer-wait": "first" } }) +
+        renderButton({ label: globalThis.t.text("workbench.side-panel-computer.go-first"), size: "sm", variant: "secondary", attrs: { "data-computer-wait": "first" } }) +
         renderButton({ label: globalThis.t.text("workbench.side-panel-computer.not-needed"), size: "sm", variant: "ghost", attrs: { "data-computer-wait": "skip" } });
     }
     const title = one.title || globalThis.t.text("workbench.side-panel-browser.unnamed-conversation");
@@ -402,11 +404,11 @@ export function mountComputer() {
 
   const control = async (action: Control) => {
     if (action === "stop") {
-      await molisWorkRequest(routePrefix + "/api/computer/control", { body: { action: "stop" } }).catch(sayError);
+      await molisWorkRequest(COMPUTER + "/control", { body: { action: "stop" } }).catch(sayError);
       return;
     }
     if (action === "shelf") {
-      await putComputerRecordOnShelf({ request: molisWorkRequest, routePrefix, say, sayError, readText, state });
+      await putComputerRecordOnShelf({ request: molisWorkRequest, say, sayError, readText, state });
       return;
     }
     ws.sendRaw({ type: action });
@@ -424,7 +426,7 @@ export function mountComputer() {
     const queued = target.closest<HTMLElement>("[data-computer-wait]"), waiting = queued?.closest<HTMLElement>("[data-computer-waiting]")?.dataset.computerWaiting;
     if (queued && waiting) {
       const first = queued.dataset.computerWait === "first", held = ["paused", "taken-over"].includes(state?.control?.mode ?? "");
-      void molisWorkRequest(routePrefix + "/api/computer/control", { body: { action: first ? "first" : "skip", waiting } })
+      void molisWorkRequest(COMPUTER + "/control", { body: { action: first ? "first" : "skip", waiting } })
         .then(() => say(first ? held ? readText("workbench.side-panel-computer.goes-first-after-you") : readText("workbench.side-panel-computer.goes-now") : readText("workbench.side-panel-computer.goes-on-without")))
         .catch(sayError);
       return;
@@ -436,7 +438,7 @@ export function mountComputer() {
     }
     const grant = target.closest<HTMLElement>("[data-computer-grant]");
     if (grant) {
-      void molisWorkRequest(routePrefix + "/api/computer/permissions", { body: { kind: grant.dataset.computerGrant } })
+      void molisWorkRequest(COMPUTER + "/permissions", { body: { kind: grant.dataset.computerGrant } })
         .then(() =>
           say(globalThis.t.text("workbench.side-panel-computer.opened-system-settings-grant-there-come-back-here")),
         )

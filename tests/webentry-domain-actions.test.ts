@@ -1,4 +1,5 @@
 import "./fixtures/host-provisions.js";
+import { useOfflineModelAccount } from "./fixtures/managed-model-account.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -33,6 +34,7 @@ import {
   createModelSecretPort,
   modelSettingActions,
   modelStatusReadAction,
+  readManagedPreferences,
   type ModelStatusSummary,
 } from "@molis-ai/molis-work-service-models";
 import type { VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
@@ -511,7 +513,13 @@ test("prompts + models + connectors non-secret writes log to ActionCallLog while
   assert.equal(serializedStatus.includes("https://api.example.com"), false, "models.status.read must never leak provider base_url");
 
   // Non-secret model mutations route via ActionService.
-  assert.equal((await srv.request("/api/settings/models/managed", { method: "POST", body: { active_track: "byok" } })).status, 200);
+  const setTrack = () => srv.request("/api/settings/models/managed", { method: "POST", body: { active_track: "byok" } });
+  const signedOut = await setTrack();
+  assert.deepEqual([signedOut.status, signedOut.body.code], [403, "actions.forbidden"]);
+  useOfflineModelAccount(t, home);
+  assert.equal(readManagedPreferences(home).active_track, undefined);
+  assert.equal((await setTrack()).status, 200);
+  assert.equal(readManagedPreferences(home).active_track, "byok");
   const priceChoices = await srv.request<Array<{ provider_id: string; model_id: string; protocol: string; updated_at: string }>>("/api/settings/models?prices=1");
   assert.equal(priceChoices.status, 200);
   const [priceChoice] = priceChoices.body;
@@ -554,7 +562,7 @@ test("prompts + models + connectors non-secret writes log to ActionCallLog while
   });
   assert.deepEqual([trustOn.status, trustOn.body.enabled], [200, true]);
 
-  const logged = host.callLog!.list(null).map(row => `${row.provider_id}/${row.capability_id}`);
+  const logged = host.callLog!.list(null).filter(row => row.ok).map(row => `${row.provider_id}/${row.capability_id}`);
   for (const expected of [
     "system.prompts/prompts.save",
     "system.prompts/prompts.reset",

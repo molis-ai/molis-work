@@ -33,6 +33,6 @@ export const renderRunState = (state: string, plain = false): string =>
 /** Why one of the person's checks has no result (115-3), by the code its record keeps. */
 const CHECK_REASONS = {
   "timed-out": "common.agent.check.timed-out", "program-missing": "common.agent.check.program-missing", "turned-off": "common.agent.check.turned-off", cancelled: "common.agent.check.cancelled",
-  "not-started": "common.agent.check.not-started", "asks-to-rewrite": "common.agent.check.asks-to-rewrite", "no-git": "common.agent.check.no-git", "no-sandbox": "common.agent.check.no-sandbox", "nobody-to-ask": "common.agent.check.nobody-to-ask", "file-unreadable": "common.agent.check.file-unreadable",
+  "not-started": "common.agent.check.not-started", "asks-to-rewrite": "common.agent.check.asks-to-rewrite", "no-sandbox": "common.agent.check.no-sandbox", "nobody-to-ask": "common.agent.check.nobody-to-ask", "file-unreadable": "common.agent.check.file-unreadable",
 } as const satisfies Record<AgentCheckReason, string>;
 export const checkReasonText = (reason: AgentCheckReason | undefined): string => t.text(CHECK_REASONS[reason ?? "not-started"]);

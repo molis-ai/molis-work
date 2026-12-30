@@ -31,10 +31,10 @@ export {
 } from "./assistant-round-actions.js";
 export { assistantSetupMaterial } from "./assistant-round-materials.js";
 export { assistantRunningActions, assistantRunningRegistration } from "./assistant-running.js";
-export { assistantScheduledRegistration } from "./assistant-scheduled.js";
+export { assistantScheduledRegistration, type SetBy } from "./assistant-scheduled.js";
 export { assistantSearchAction, assistantSearchRegistration } from "./assistant-search.js";
 export type { AssistantWorkTitler } from "./assistant-send.js";
-export {
+export { callingWork,
   ASSISTANT_WORK_KIND, RUNTIME, assistantResolveRole, assistantRoleCatalog, holdRoundFolder, ownerOf, pageEventText, roundGetsSidePanel,
   sessionRef, workPartition, workReference, type AssistantHostParts,
 } from "./assistant-service-shared.js";

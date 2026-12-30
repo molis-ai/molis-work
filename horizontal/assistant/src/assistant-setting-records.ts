@@ -62,6 +62,8 @@ export class AssistantSettingRecords {
     if (key === "budgets") queueMicrotask(() => { for (const notify of this.#budgetChanges) notify(actorId); });
   }
 
+  remove(actorId: string, key: string) { this.db.prepare("DELETE FROM assistant_settings WHERE actor_id=? AND key=?").run(actorId, key); }
+
   private atomic<T>(write: boolean, run: () => T): T {
     this.db.exec(write ? "BEGIN IMMEDIATE" : "BEGIN");
     try { const result = run(); this.db.exec("COMMIT"); return result; }

@@ -8,6 +8,7 @@ import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
+import { useOfflineModelAccount } from "./fixtures/managed-model-account.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -777,6 +778,7 @@ test("a judgment namesake and an earlier model undo preserve an active TypeSafe 
 test("both track changes update default, fallback and ready while the judgment key stays live", async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
+  useOfflineModelAccount(t, browser.homeDirectory);
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
   await managedProvider(browser, service.baseUrl);
@@ -806,6 +808,7 @@ test("both track changes update default, fallback and ready while the judgment k
 test("managed refusals roll back and lost receipts reconcile without replay on remount or expiry", async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
+  useOfflineModelAccount(t, browser.homeDirectory);
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
   const { evaluate, waitFor, web } = browser;
@@ -1023,6 +1026,7 @@ test("a detached judgment setup resumes its read once after saving provider and 
 test("a refused managed write rolls back to the last receipt even if the intervening read failed", async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
+  useOfflineModelAccount(t, browser.homeDirectory);
   const { evaluate, waitFor, web } = browser;
   await pendingList(browser);
   const other = await evaluate<string>(`(() => {
@@ -1287,6 +1291,7 @@ for (const action of ["confirm", "disable"]) {
 test("a judgment commit reconciles another tab's track and model without losing a balance read", async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
+  useOfflineModelAccount(t, browser.homeDirectory);
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
   const { evaluate, waitFor, web } = browser;
@@ -1315,6 +1320,7 @@ for (const scenario of ["normal", "after connection recovery", "during managed r
   test("fallback writes with reversed persistence and receipts reconcile the stored choice" + " " + scenario, async t => {
     const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
     if (!browser) return;
+    if (concurrent) useOfflineModelAccount(t, browser.homeDirectory);
     const service = await startModelStandIn(good, "MOLIS_OK");
     t.after(() => service.close());
     const { evaluate, waitFor, web, click } = browser;

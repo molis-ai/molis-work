@@ -24,6 +24,8 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   const palette = "[data-jelly-palette=uncategorized]";
   const openColors = async () => {
     await stage.waitFor(`document.querySelector('${palette} summary') !== null || document.querySelector('[data-jelly-day]') !== null`);
+    await stage.click("#jelly-page-menu-button");
+    await stage.waitFor("document.querySelector('[data-jelly-act=categories]')?.checkVisibility()");
     await stage.click("[data-jelly-act=categories]");
     await stage.waitFor(`document.querySelector('${palette} summary')?.checkVisibility()`);
     await stage.click(palette + " summary");
@@ -107,7 +109,11 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await browser.setViewport(1440, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`)}` }, sessionId));
   // The platform's Help has its place in the bar, and an empty day has nothing to say about saving.
-  await waitFor("document.querySelector('[data-help-slot] [data-mw-help-trigger]')?.checkVisibility() && !!document.querySelector('[data-jelly-empty-hint]')");
+  await waitFor("document.querySelector('#jelly-page-menu-button')?.checkVisibility() && !!document.querySelector('[data-jelly-empty-hint]')");
+  await click("#jelly-page-menu-button");
+  await waitFor("document.querySelector('#jelly-page-menu [data-mw-help-trigger]')?.checkVisibility()");
+  await key("Escape", 27);
+  await waitFor("!document.querySelector('#jelly-page-menu').matches(':popover-open')");
   assert.equal(await evaluate("document.querySelectorAll('[data-mw-help-trigger]').length"), 1);
   assert.deepEqual(await evaluate("(line => [line.textContent, line.hasAttribute('data-mw-state')])(document.querySelector('[data-jelly-note-status]'))"), ["", false]);
 
@@ -144,6 +150,26 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await waitFor(`${status}.dataset.mwState === 'saved'`);
   assert.equal(await evaluate(`document.querySelector('${note}').value`), "Warm light, cold street");
 
+  // Editing the daily note in full keeps the day, the quick task and the selection across preview.
+  await click("[data-jelly-quick]");
+  await type("Confirm the delivery");
+  await click(".jelly-sec [data-jelly-act=expand]");
+  await waitFor(seen("[data-jelly-note-title]"));
+  await click("[data-jelly-note-title]");
+  await type("Window light");
+  await click("[data-jelly-note-body]");
+  await evaluate("document.activeElement.setSelectionRange(5, 10)");
+  await click("[data-jelly-note-mode=read]");
+  await waitFor(seen(".jelly-md"));
+  assert.equal(await evaluate("document.querySelector('.jelly-writing h1').textContent"), "Window light");
+  assert.equal(await evaluate("document.querySelector('.jelly-md p').textContent"), "Warm light, cold street");
+  await click("[data-jelly-note-mode=write]");
+  await waitFor("document.activeElement.matches('[data-jelly-note-body]')");
+  assert.deepEqual(await evaluate("[document.activeElement.selectionStart, document.activeElement.selectionEnd]"), [5, 10]);
+  await click("[data-jelly-act=note-back]");
+  await waitFor(`document.querySelector('${note}')?.value === 'Warm light, cold street'`);
+  assert.equal(await evaluate("document.querySelector('[data-jelly-quick]').value"), "Confirm the delivery");
+
   // Leaving a form with something written in it asks first; Enter saves it, and no control lies over its buttons.
   await click("[data-jelly-act=new]");
   await waitFor("document.activeElement.matches('[data-jelly-form] [name=title]')");
@@ -167,6 +193,7 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await waitFor(`document.activeElement.matches('[role=gridcell][aria-selected=true]') && document.activeElement.dataset.jellyDay !== '${before}'`);
   const after = await chosen();
   assert.equal((Date.parse(after) - Date.parse(before)) / 86_400_000, 7);
+  assert.equal(await evaluate("document.querySelector('[data-jelly-quick]').value"), "");
   await key("Enter", 13, "\r");
   await waitFor("document.querySelector('[data-jelly-panel]').open");
   assert.equal(await evaluate("document.querySelector('[data-jelly-form] [name=start_date]').value"), after);
@@ -177,6 +204,12 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   assert.equal(await evaluate(reachable), true);
   await click("[data-jelly-act=cancel]");
   await waitFor("!document.querySelector('[data-jelly-panel]').open");
+  for (const mode of ["week", "list", "month"]) {
+    await click(`[data-jelly-mode=${mode}]`);
+    await waitFor(`document.querySelector('[data-jelly-mode=${mode}]')?.ariaPressed === 'true'`);
+    assert.equal(await evaluate("document.querySelector('[data-jelly-jump]').value"), after);
+  }
+  assert.equal(await chosen(), after);
   assert.deepEqual(await evaluate(`(() => { const grid = document.querySelector('.jelly-month').getBoundingClientRect(), rail = document.querySelector('.jelly-rail').getBoundingClientRect();
     return [grid.height > 240, rail.top >= grid.bottom, document.querySelectorAll('[data-jelly-step]').length, [...document.querySelectorAll('[data-jelly-step]')].every(step => step.checkVisibility()), document.documentElement.scrollWidth <= innerWidth]; })()`), [true, true, 2, true, true]);
 });

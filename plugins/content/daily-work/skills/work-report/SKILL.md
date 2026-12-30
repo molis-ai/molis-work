@@ -32,6 +32,7 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 - For open matters, say what is blocked or awaited, from whom and since when. Keep what the person promised apart from what you suggest.
 - In a weekly or longer report, name what repeated facts show about a method that worked or work that was redone. Suggest changing a Skill only when they support it.
 - Keep what the sources show apart from why you think it happened.
+- What a person or another tool says it did is what they say: name them ("Claude Code says it reproduced the error"). Report it as done only when another source shows the result.
 
 ## Write
 

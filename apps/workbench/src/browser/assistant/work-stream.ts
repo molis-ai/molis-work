@@ -259,6 +259,7 @@ export const boardWords = (say: ReadText) => ({
     if (minutes) return say("workbench.assistant-board.minutes", { n: minutes });
     return say("workbench.assistant-board.seconds", { n: seconds });
   },
+  fresh: (count: number) => say("workbench.assistant-board.fresh", { count }),
 });
 
 export const boardOf = (state?: ConversationBoardState) => state && state.kind !== "loading" ? state.view : undefined;

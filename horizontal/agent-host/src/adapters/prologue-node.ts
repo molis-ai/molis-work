@@ -133,6 +133,7 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
   const waitsPort = createPrologueWaits(runtime, {
     project: async sessionId => (await index.read(sessionId).catch(() => undefined))?.owner.project_id,
     title: async sessionId => (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId,
+    toolOf: key => state.toldSessions.get(key)?.tool,
     async projectTitle(boardId, sessionId) {
       const owner = boards.owner(boardId);
       return owner?.kind === "project" ? boards.project.title(owner.project, sessionId) : undefined;

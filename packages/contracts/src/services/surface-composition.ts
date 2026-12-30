@@ -379,7 +379,7 @@ export const surfaceCompositionActions = {
 // ---- the person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one
 // step, and 「恢复默认」 brings the arrangement the plugins declare back) ----------------------------------------------------------------
 
-/** The page's own blocks: the sentences that open it, 「自你上次来」, the conversations with work left in them and the plugins' outlines. */
+/** The page's own blocks: the sentences that open it, 「自你上次来」, the conversations with work left in them, what is new in the outside sessions the person follows, and the plugins' outlines. */
 export { HOME_PLATFORM_BLOCKS, type HomePlatformBlock };
 /** How a plugin block draws its objects. */
 export const HOME_BLOCK_FORMS = ["row", "card"] as const;

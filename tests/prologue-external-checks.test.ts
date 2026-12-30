@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import { mkdir, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { boardWait, externalChecks, finishStep, openStep, toolTitled, until, type OfferedTool } from "./fixtures/external-checks.js";
+import { externalSessionChecker } from "@molis-ai/molis-work-service-agent-host";
 import { readyWithin } from "./fixtures/continuation-ready.js";
 
 /**
@@ -198,6 +199,38 @@ test("an owner check cannot turn a private label into instructions on wake", { t
   await until("owner reports ready", async () => (await f.wait())?.state === "satisfied");
   assert.deepEqual(await f.spent(), first);
   await goesOnOnce(t, f, first, "molis.account-fact");
+});
+
+test("115-12: a step waits for a session of another tool: the board says whose turn it is and what is new, no model is asked meanwhile, and it goes on once, after a restart too", { timeout: 60_000 }, async t => {
+  let state: "pending" | "satisfied" = "pending", allowed = true;
+  const looks: unknown[] = [], key = "xs_" + "a".repeat(32);
+  const owned = [externalSessionChecker({
+    authorize: async () => { if (!allowed) throw new Error("not followed"); },
+    look: async (scope, session_key, seen) => { looks.push([scope.project_id, session_key, seen]); return { status: state, looked_at: "2026-12-30T06:32:00.000Z" }; },
+  })];
+  const f = await externalChecks(t, (turn, messages) => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.external-session", { session_key: key, seen: 4 }) : finishStep(turn, messages) ?? { text: "Waiting for its sample." }, undefined, { owned });
+  await f.start("Fix it once Claude Code has a sample.");
+  const spent = await f.spent(), task = async () => (await f.adapter.conversationBoard!.read(f.session)).tasks.find(one => one.holder?.kind === "external");
+  assert.equal(await task(), undefined, "nothing was told of the session yet, so the step stays the conversation's own");
+  f.adapter.conversationBoard!.followed.tell({ entry_id: "claude-code", session_key: key }, { tool: "Claude Code", new_count: 2 });
+  const waiting = (await task())!;
+  assert.equal(waiting.state, "running");
+  assert.deepEqual(waiting.holder, { kind: "external", entry_id: "claude-code", session_key: key, tool: "Claude Code", new_count: 2, open: { surface: "sessions", id: key } });
+  await until("it was looked at", async () => looks.length > 0);
+  assert.deepEqual(looks[0], ["p", key, 4]);
+  assert.deepEqual(await f.spent(), spent, "looking asks no model");
+  state = "satisfied";
+  await until("the session stopped", async () => (await f.wait())?.state === "satisfied");
+  assert.equal(await task(), undefined, "the step is the conversation's again");
+  await goesOnOnce(t, f, spent, "molis.external-session");
+  allowed = false;
+});
+
+test("115-12: a wait for a session that may not be read is not registered", { timeout: 40_000 }, async t => {
+  const f = await externalChecks(t, turn => turn === 1 ? openStep() : turn === 2 ? boardWait("molis.external-session", { session_key: "xs_1", seen: 0 }) : { text: "No wait." }, undefined, {
+    owned: [externalSessionChecker({ authorize: async () => { throw new Error("off"); }, look: async () => ({ status: "satisfied", looked_at: null }) })] });
+  await f.start("Wait for it.");
+  assert.equal(await f.wait(), undefined);
 });
 
 test("wait parameter corrections name the invalid fields without returning the supplied path or provider diagnostics", { timeout: 40_000 }, async t => {

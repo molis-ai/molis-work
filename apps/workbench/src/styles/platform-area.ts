@@ -292,6 +292,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   @media (max-width: 480px) { .home-recent-row { grid-template-columns: 68px minmax(0, 1fr); gap: 8px; } }
   .home-going { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding-block: 9px; font-size: 15px; line-height: 22px; > svg { align-self: center; } time, small { color: var(--muted); font-size: 13px; line-height: 20px; } time { white-space: nowrap; }
     &.is-waiting .home-going__name { font-weight: var(--weight-title, 600); } }
+  .home-going__end { display: flex; align-items: baseline; gap: 16px; white-space: nowrap; font-size: 13px; b { color: var(--accent); font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; } time, small { min-inline-size: 44px; text-align: end; } small { display: inline-flex; align-items: center; justify-content: end; gap: 6px; } }
   .home-going__said { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-inline-size: 0; button { max-inline-size: 100%; text-align: start; overflow-wrap: anywhere; } small { min-inline-size: 0; overflow-wrap: anywhere; } }
   .home-row { min-inline-size: 0; }
   .home-row.mw-first-page__row > .mw-badge { margin-inline-start: 28px; }

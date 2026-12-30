@@ -18,11 +18,16 @@ function evidence(run: RunView): string {
     const output = checkOutput(run.activity[check.activityIndex]);
     return output ? `<li><details class="mw-disclosure"><summary>${label}</summary>${output}</details></li>` : `<li>${label}</li>`;
   });
-  for (const check of checks.own) if (check.state === "running") lines.push(`<li>${escapeHtml(ownCheckName(check))}</li>`);
+  return (lines.length ? `<ul>${lines.join("")}</ul>` : "") + `<ul data-review-checks>${automaticChecks(run, checks)}</ul>`;
+}
+
+function automaticChecks(run: RunView, checks = roundChecks(run)): string {
+  const lines = checks.own.filter(check => check.state === "running").map(check => `<li>${escapeHtml(ownCheckName(check))}</li>`);
   for (const { name, meta } of [...ownCheckLines(checks.own), ...uncheckedLines(run.checks)]) {
     lines.push(`<li>${escapeHtml([name, meta].filter(Boolean).join(" · "))}</li>`);
   }
-  return lines.length ? `<ul>${lines.join("")}</ul>` : escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"));
+  if (!lines.length && !checks.failed.length && !checks.passed) lines.push(`<li>${escapeHtml(t.text(checks.none ? "coding.round.no-check" : "coding.review.missing"))}</li>`);
+  return lines.join("");
 }
 
 interface Reading {
@@ -45,6 +50,16 @@ export function mountFileReview(page: Page) {
   let reading: AbortController | undefined;
   lifetime.own(() => reading?.abort());
   const pending = new Set<string>();
+
+  // Repository checks can run after the round ended. Keep the person's revision, controls and open command output.
+  page.refs.refreshFileChecks = runs => {
+    if (!current || current.data.change.origin.session_id !== s.current) return;
+    const id = current.data.change.run_id, run = runs.find(one => one.ref.run_id === id);
+    if (!run || run.light || run.checks === current.run.checks) return;
+    current.run = { ...current.run, checks: run.checks };
+    const list = footer.querySelector("[data-review-checks]");
+    if (list) list.innerHTML = automaticChecks(current.run);
+  };
 
   function show(view: Reading, revisit = false) {
     const { data, index, run } = view;

@@ -203,6 +203,7 @@ export function renderRuns(page: Page, runs: readonly RunView[], all: readonly R
   holdPlace(page, () => {
     welcome(page, all, placeOpening(page, all));
     for (const run of runs) drawRun(page, blockOf(page, run, all), run, all);
+    page.refs.refreshFileChecks(runs);
     renderCommandRows(page, all);
     renderNextSteps(page, all);
     renderOutcomes(page, all);

@@ -47,6 +47,8 @@ export const store = {
   },
   row: (id: string): MemoryBoardRow | undefined => board?.rows.find(row => row.memory_id === id) ?? [...leaving.values()].flatMap(one => one.rows).find(row => row.memory_id === id),
   leaving: (id: string): Leaving | undefined => naming(id)[0],
+  /** How many others left with it, and come back with it. */
+  along: (id: string): number => memoriesIn(naming(id)) - 1,
   /** Group only the receipts of a single press, even if a row is restored and forgotten again. */
   undoBatches(): Map<string, number> {
     const there = [...leaving.values()].filter(one => one.batch && !one.asked && one.until > Date.now());

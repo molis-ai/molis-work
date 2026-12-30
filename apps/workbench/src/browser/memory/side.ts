@@ -119,7 +119,7 @@ function patternHtml({ rests_on }: NonNullable<MemoryBoardRow["pattern"]>): stri
 
 function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"; id: string } }, kept: (field: string) => Unsaved | undefined): string {
   const id = at.target.id, row = store.row(id), item = at.item;
-  if (store.leaving(id)) return `<p class="memory-words is-leaving">${e(row!.text)}</p><p class="memory-hint">${e(say("workbench.memory-page.forgotten"))}</p><div class="memory-actions">${act(say("common.control.undo"), "take-back", id)}</div>`;
+  if (store.leaving(id)) return `<p class="memory-words is-leaving">${e(row!.text)}</p><p class="memory-hint">${e(store.along(id) > 0 ? say("workbench.memory-page.forgotten-along", { count: store.along(id) }) : say("workbench.memory-page.forgotten"))}</p><div class="memory-actions">${act(say("common.control.undo"), "take-back", id)}</div>`;
   // Just noted, it may be on no list read so far.
   if (!row) return store.reading ? `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>` : `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.gone"))}</p>`;
   if (at.erasing) return eraseHtml(row.text, at.erasing);

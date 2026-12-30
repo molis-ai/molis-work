@@ -166,7 +166,7 @@ export const FUNCTIONS_STYLES = `
   @media (max-width: 760px) {
     .capabilities-steps { gap: 4px; padding: 12px 12px; }
     /* Narrow: the current step keeps its name on one line and takes the room; the others keep only their number, the name still read out. */
-    .capabilities-steps button { flex: none; justify-content: center; gap: 6px; padding: 8px 12px; min-width: 44px; min-height: 44px; font-size: 12px; }
+    .capabilities-steps button { flex: none; justify-content: center; gap: 6px; padding: 8px 12px; min-width: var(--compact-h); min-height: var(--compact-h); font-size: 12px; }
     .capabilities-steps button[aria-current] { flex: 1; min-width: 0; justify-content: flex-start; }
     .capabilities-steps .capabilities-step-number { width: 19px; height: 19px; }
     .capabilities-steps .capabilities-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -175,7 +175,7 @@ export const FUNCTIONS_STYLES = `
     .capabilities-section-heading h2 { font-size: 20px; }
     .capabilities-editor-footer { padding: 12px 16px; align-items: stretch; flex-direction: column; gap: 8px; }
     .capabilities-editor-footer .capabilities-actions { justify-content: flex-end; }
-    .capabilities-editor .mw-btn, .capabilities-editor summary, .capabilities-chip { min-height: 44px; }
+    .capabilities-editor .mw-btn, .capabilities-editor summary, .capabilities-chip { min-height: var(--compact-h); }
     .capabilities-dest-list { grid-template-columns: 1fr; }
     .capabilities-map-row { grid-template-columns: 1fr; }
     .capabilities-option-key { padding-top: 16px; }

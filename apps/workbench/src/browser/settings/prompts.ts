@@ -1,6 +1,8 @@
 import type { AgentRoleView } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { AgentDisplayModel } from "../../settings-view.js";
+import { addReadingStyles, changeReading, prepareReading, rememberScroll, pager, pageSize, readingKeys } from "../kit/reading.js";
+import { markdownToggle } from "./markdown.js";
 import { element as el } from "./elements.js";
 
 type PromptDefinition = PromptView | AgentRoleView;
@@ -25,10 +27,12 @@ interface PromptCtx {
   hasContext: boolean;
   prompts: PromptView[];
   roles: AgentRoleView[];
+  page: number;
   filter: string;
   open: string | null;
   focusRole: string | null;
   drafts: Map<string, string>;
+  restoreScroll?: () => void;
   display(record: PromptDefinition, field: "name" | "title" | "purpose"): string;
   paint(focusKey?: string): void;
   resetOf(prompt: PromptView, error: HTMLElement | null): (trigger: HTMLButtonElement) => Promise<void>;
@@ -45,7 +49,6 @@ interface PromptCtx {
 const promptApi = <T = { prompt: PromptView }>(path: string, payload?: object) =>
   molisWorkRequest<T>("/api/agent-definitions" + path, payload ? { body: payload } : undefined);
 
-// Rows and groups are the SDK's markup, drawn once by the page in templates; this script only fills in the words.
 const promptFromTemplate = (root: HTMLElement, selector: string) =>
   root.querySelector<HTMLTemplateElement>(selector)!.content.firstElementChild!.cloneNode(true) as HTMLElement;
 
@@ -68,7 +71,7 @@ function bindPromptDisplay(node: HTMLElement, record: PromptDefinition) {
 
 function promptDisplayField(
   ctx: PromptCtx,
-  tag: "span" | "strong",
+  tag: "span" | "strong" | "small" | "h3",
   className: string,
   record: PromptDefinition,
   field: "name" | "title" | "purpose",
@@ -81,7 +84,7 @@ function promptDisplayField(
 
 function buildPromptEditor(ctx: PromptCtx, prompt: PromptView) {
   const say = globalThis.t.text;
-  const box = el("div", "mw-object-row__body prompt-editor");
+  const box = el("div", "prompt-editor");
   const area = el("textarea", "mw-textarea prompt-editor-text");
   area.value = ctx.drafts.get(prompt.key) ?? prompt.body;
   const editNote = el("p", "settings-muted", say("workbench.settings-prompts.permission-unchanged-note"));
@@ -110,8 +113,7 @@ function buildPromptEditor(ctx: PromptCtx, prompt: PromptView) {
   reset.addEventListener("click", () => ctx.resetOf(prompt, error)(reset));
   cancel.addEventListener("click", () => {
     ctx.drafts.delete(prompt.key);
-    ctx.open = null;
-    ctx.paint(prompt.key);
+    selectPrompt(ctx, null);
   });
   save.addEventListener("click", () => {
     // Clearing a prompt is not a way back to the default: that is 恢复默认, so the empty text says so where it is.
@@ -126,8 +128,8 @@ function buildPromptEditor(ctx: PromptCtx, prompt: PromptView) {
     const submitted = area.value;
     void ctx.write(save, "/prompt?key=" + encodeURIComponent(prompt.key), { body: submitted }, error, () => {
       if (ctx.drafts.get(prompt.key) === submitted) ctx.drafts.delete(prompt.key);
-      if (ctx.open === prompt.key && !ctx.drafts.has(prompt.key)) ctx.open = null;
-      ctx.paint(prompt.key);
+      if (ctx.open === prompt.key && !ctx.drafts.has(prompt.key)) selectPrompt(ctx, null);
+      else if (!ctx.open) ctx.paint();
       window.molisToast?.(say("workbench.settings-prompts.saved-takes-effect-next-turn"), {
         undo: ctx.restorePrevious(prompt.key, prevEffective, prevBody),
       });
@@ -135,6 +137,10 @@ function buildPromptEditor(ctx: PromptCtx, prompt: PromptView) {
   });
   actions.append(reset, cancel, save);
   box.append(area, editNote);
+  const toggle = markdownToggle(area, save, ctx.display(prompt, "title"));
+  toggle.dataset.promptEdit = "";
+  cancel.hidden = area.hidden;
+  toggle.addEventListener("click", () => { cancel.hidden = area.hidden; });
   if (prompt.sync_blocked) {
     const note = promptFromTemplate(ctx.root, "template[data-prompt-sync-note]");
     note.dataset.promptSyncBlocked = prompt.sync_blocked;
@@ -160,58 +166,85 @@ function buildPromptEditor(ctx: PromptCtx, prompt: PromptView) {
   return box;
 }
 
-function buildPromptRow(ctx: PromptCtx, prompt: PromptView) {
+function promptState(prompt: PromptView) {
   const say = globalThis.t.text;
-  const row = bindPromptDisplay(promptFromTemplate(ctx.root, "template[data-prompt-row-template]"), prompt);
-  row.dataset.key = prompt.key;
-  const copy = row.querySelector<HTMLElement>(".mw-object-row__copy")!;
-  const hint = el("span", "prompt-row-hint");
-  // Where it is used (a plugin's own name, or what the system prompt is for) · whether it is the default or the person's.
-  const where =
-    prompt.source.kind === "plugin"
-      ? el("span", "prompt-row-where", prompt.source.title)
-      : promptDisplayField(ctx, "span", "prompt-row-where", prompt, "purpose");
-  hint.append(
-    where,
-    el(
-      "span",
-      "prompt-row-state",
-      " · " +
-        say(
-          prompt.effective === "user"
-            ? "workbench.settings-prompts.edited-by-you"
-            : "workbench.settings-prompts.default",
-        ) +
-        (prompt.default_updated ? " · " + say("workbench.settings-prompts.default-updated") : "") +
-        (prompt.sync_blocked ? " · " + say(PROMPT_SYNC_MARK[prompt.sync_blocked]) : ""),
-    ),
-  );
-  copy.replaceChildren(promptDisplayField(ctx, "strong", "", prompt, "title"), hint);
-  if (ctx.open === prompt.key) {
-    row.append(buildPromptEditor(ctx, prompt));
-    return row;
-  }
-  const action = el("span", "mw-object-row__action");
-  if (prompt.effective === "user") {
-    const reset = promptButton(say("workbench.settings-prompts.restore-default"), "ghost");
-    reset.addEventListener("click", () => ctx.resetOf(prompt, null)(reset));
-    action.append(reset);
-  }
-  const edit = promptButton(say("workbench.settings-prompts.edit"), "secondary");
-  edit.dataset.promptEdit = "";
-  edit.addEventListener("click", () => {
-    ctx.open = prompt.key;
-    ctx.paint();
-    const area = ctx.root.querySelector<HTMLTextAreaElement>('[data-key="' + CSS.escape(prompt.key) + '"] textarea');
-    if (area) {
-      area.focus();
-      area.setSelectionRange(0, 0);
-      area.scrollTop = 0;
+  return say(prompt.effective === "user" ? "workbench.settings-prompts.edited-by-you" : "workbench.settings-prompts.default") +
+    (prompt.default_updated ? " · " + say("workbench.settings-prompts.default-updated") : "") +
+    (prompt.sync_blocked ? " · " + say(PROMPT_SYNC_MARK[prompt.sync_blocked]) : "");
+}
+
+function selectPrompt(ctx: PromptCtx, key: string | null) {
+  if (ctx.open === key) return;
+  if (!ctx.open) ctx.restoreScroll = rememberScroll(ctx.body);
+  const from = ctx.open;
+  changeReading(ctx.body, () => {
+    ctx.open = key;
+    ctx.paint(key ? undefined : from ?? undefined);
+    if (!key) {
+      ctx.restoreScroll?.();
+      ctx.restoreScroll = undefined;
     }
-  });
-  action.append(edit);
-  row.append(action);
-  return row;
+  }, !!key, key ?? undefined);
+}
+
+function promptChoice(ctx: PromptCtx, prompt: PromptView, number?: number) {
+  const choice = bindPromptDisplay(el("button", number ? "kit-row skill-tile" : "", null, { type: "button" }), prompt);
+  choice.dataset.kitV = prompt.key;
+  choice.dataset.promptOpen = "";
+  const name = promptDisplayField(ctx, "strong", "", prompt, "title");
+  const source = prompt.source.kind === "plugin" ? prompt.source.title : globalThis.t.text("workbench.settings-prompts.group-system");
+  if (!number) {
+    choice.append(el("small", "", source, { title: source }), name);
+    if (ctx.open === prompt.key) choice.setAttribute("aria-current", "true");
+  } else {
+    const face = el("span", "skill-face");
+    const top = el("span", "skill-face__top");
+    const order = el("kbd", "", String(number).padStart(2, "0"));
+    order.setAttribute("aria-hidden", "true");
+    top.append(order, el("span", "", source, { title: source }));
+    face.append(top);
+    face.append(name, promptDisplayField(ctx, "small", "", prompt, "purpose"));
+    face.append(el("span", "skill-face__foot", promptState(prompt)));
+    choice.append(face);
+  }
+  choice.addEventListener("click", () => selectPrompt(ctx, prompt.key));
+  return choice;
+}
+
+function promptReading(ctx: PromptCtx, shown: PromptView[], prompt: PromptView, role?: AgentRoleView) {
+  let reader = ctx.body.querySelector<HTMLElement>(".kit-reader");
+  if (!reader) {
+    reader = el("div", "kit-reader");
+    const rail = el("nav", "kit-rail");
+    rail.dataset.overflowFade = "block";
+    rail.setAttribute("aria-label", globalThis.t.text("workbench.settings-prompts.prompts"));
+    for (const row of shown) rail.append(promptChoice(ctx, row));
+    reader.append(rail);
+    ctx.body.replaceChildren(reader);
+    if (role) ctx.body.prepend(buildRoleFocusBanner(ctx, role));
+  } else {
+    for (const row of reader.querySelectorAll<HTMLElement>(".kit-rail button")) {
+      if (row.dataset.kitV === prompt.key) row.setAttribute("aria-current", "true");
+      else row.removeAttribute("aria-current");
+    }
+    reader.querySelector(".kit-detail")?.remove();
+  }
+  const detail = bindPromptDisplay(el("section", "kit-detail"), prompt);
+  detail.dataset.key = prompt.key;
+  const back = promptFromTemplate(ctx.root, "template[data-prompt-trail]");
+  back.querySelector("button")!.addEventListener("click", () => selectPrompt(ctx, null));
+  const title = promptDisplayField(ctx, "h3", "", prompt, "title");
+  title.tabIndex = -1;
+  const editor = buildPromptEditor(ctx, prompt);
+  const heading = el("header", "kit-heading");
+  const source = el("div", "kit-source");
+  source.append(promptDisplayField(ctx, "span", "", prompt, "purpose"), el("span", "", promptState(prompt)));
+  heading.append(title, editor.querySelector("[data-prompt-edit]")!, source);
+  detail.append(back, heading, editor);
+  reader.append(detail);
+  prepareReading(ctx.body);
+  title.focus({ preventScroll: true });
+  ctx.body.scrollIntoView({ block: "start" });
 }
 
 function buildRoleFocusBanner(ctx: PromptCtx, role: AgentRoleView) {
@@ -230,6 +263,8 @@ function buildRoleFocusBanner(ctx: PromptCtx, role: AgentRoleView) {
   const all = promptButton(say("workbench.settings-prompts.show-all-prompts"), "ghost");
   all.addEventListener("click", () => {
     ctx.focusRole = null;
+    ctx.open = null;
+    ctx.restoreScroll = undefined;
     if (!ctx.hasContext) {
       const next = new URL(location.href);
       next.searchParams.delete("role");
@@ -247,6 +282,7 @@ function paintPromptGroups(ctx: PromptCtx, focusKey?: string) {
   const query = String(ctx.search.value || "").trim().toLowerCase();
   const shown = ctx.prompts.filter((prompt) => {
     if (role && !role.prompt_keys.includes(prompt.key)) return false;
+    if (ctx.filter === "system" && prompt.source.kind === "plugin" || ctx.filter === "plugin" && prompt.source.kind !== "plugin") return false;
     if (ctx.filter === "edited" && prompt.effective !== "user") return false;
     return (
       !query ||
@@ -255,6 +291,14 @@ function paintPromptGroups(ctx: PromptCtx, focusKey?: string) {
       )
     );
   });
+  ctx.root.querySelector<HTMLElement>("[data-kit-count]")!.textContent = String(shown.length);
+  const current = shown.find(row => row.key === ctx.open);
+  ctx.root.classList.toggle("prompt-reading", !!current);
+  if (current) {
+    promptReading(ctx, shown, current, role);
+    return;
+  }
+  ctx.open = null;
   ctx.body.replaceChildren();
   if (role) ctx.body.append(buildRoleFocusBanner(ctx, role));
   if (!shown.length) {
@@ -271,23 +315,38 @@ function paintPromptGroups(ctx: PromptCtx, focusKey?: string) {
     );
     return;
   }
-  ["system", "plugin"].forEach((kind) => {
-    const rows = shown.filter((prompt) => (prompt.source.kind === "plugin" ? "plugin" : "system") === kind);
-    if (!rows.length) return;
-    const section = promptFromTemplate(ctx.root, 'template[data-prompt-group="' + kind + '"]');
-    const list = section.querySelector<HTMLElement>(".mw-settings-section__rows")!;
-    rows.forEach((prompt) => list.append(buildPromptRow(ctx, prompt)));
-    ctx.body.append(section);
+  const total = Math.ceil(shown.length / pageSize);
+  const index = shown.findIndex(row => row.key === focusKey);
+  ctx.page = index < 0 ? Math.min(ctx.page, total - 1) : Math.floor(index / pageSize);
+  const list = el("ul", "kit-rows skill-grid");
+  shown.slice(ctx.page * pageSize, (ctx.page + 1) * pageSize).forEach((prompt, i) => {
+    const item = el("li");
+    item.append(promptChoice(ctx, prompt, i + 1));
+    list.append(item);
   });
-  if (focusKey)
-    ctx.root.querySelector<HTMLElement>('[data-key="' + CSS.escape(focusKey) + '"] [data-prompt-edit]')?.focus();
+  ctx.body.append(list);
+  ctx.body.insertAdjacentHTML("beforeend", pager(ctx.page, total, list.childElementCount));
+  prepareReading(ctx.body);
+  if (focusKey) ctx.body.querySelector<HTMLElement>(`[data-kit-v="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+}
+
+function promptKeys(event: KeyboardEvent) {
+  const target = event.target as HTMLElement;
+  const root = target === document.body
+    ? [...document.querySelectorAll<HTMLElement>("[data-prompt-bound]")].find(page => page.checkVisibility())
+    : target.closest<HTMLElement>("[data-prompt-bound]");
+  if (root) readingKeys(event, root, root.querySelector<HTMLInputElement>("[data-prompt-search]")!, root.classList.contains("prompt-reading"),
+    () => root.querySelector<HTMLButtonElement>(".kit-detail [data-list-up]")?.click());
 }
 
 export function mount(root: HTMLElement, context?: { search: string }) {
   if (!root || root.dataset.promptBound) return;
   root.dataset.promptBound = "1";
+  addReadingStyles();
   // The settings cover passes the address it loaded; the page itself reads its own.
   const address = context || { search: location.search };
+  const project = new URLSearchParams(address.search).get("project");
+  if (project) root.querySelector<HTMLAnchorElement>("[data-kit-all-capabilities]")!.href = "/settings/library?project=" + encodeURIComponent(project);
   const say = globalThis.t.text;
   const body = root.querySelector<HTMLElement>("[data-prompt-body]")!;
   const search = root.querySelector<HTMLInputElement>("[data-prompt-search]")!;
@@ -301,6 +360,7 @@ export function mount(root: HTMLElement, context?: { search: string }) {
     hasContext: Boolean(context),
     prompts: [],
     roles: [],
+    page: 0,
     filter: "all",
     open: null,
     // A role is made of its prompts: “?role=” (from Settings › 角色) shows just the ones that make it up.
@@ -347,8 +407,8 @@ export function mount(root: HTMLElement, context?: { search: string }) {
             : await promptApi("/prompt/reset?key=" + encodeURIComponent(key), {});
         const index = ctx.prompts.findIndex((row) => row.key === result.prompt.key);
         if (index >= 0) ctx.prompts[index] = result.prompt;
-        ctx.open = null;
-        ctx.paint(key);
+        if (ctx.open === key) selectPrompt(ctx, null);
+        else if (!ctx.open) ctx.paint(key);
         window.molisToast?.(say("common.control.undo"));
       } catch (failure) {
         window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" });
@@ -359,8 +419,8 @@ export function mount(root: HTMLElement, context?: { search: string }) {
         prevBody = prompt.body;
       return ctx.write(trigger, "/prompt/reset?key=" + encodeURIComponent(prompt.key), {}, error, () => {
         ctx.drafts.delete(prompt.key);
-        ctx.open = null;
-        ctx.paint(prompt.key);
+        if (ctx.open === prompt.key) selectPrompt(ctx, null);
+        else if (!ctx.open) ctx.paint();
         window.molisToast?.(say("workbench.settings-prompts.restored-default-toast"), {
           undo: prevEffective === "user" ? ctx.restorePrevious(prompt.key, prevEffective, prevBody) : undefined,
         });
@@ -371,13 +431,22 @@ export function mount(root: HTMLElement, context?: { search: string }) {
   root.querySelectorAll<HTMLElement>("[data-prompt-filter]").forEach((btn) =>
     btn.addEventListener("click", () => {
       ctx.filter = btn.dataset.promptFilter!;
+      ctx.page = 0;
       root
         .querySelectorAll<HTMLElement>("[data-prompt-filter]")
         .forEach((other) => other.setAttribute("aria-pressed", String(other === btn)));
       ctx.paint();
     }),
   );
-  search.addEventListener("input", () => ctx.paint());
+  search.addEventListener("input", () => { ctx.page = 0; ctx.paint(); });
+  body.addEventListener("click", event => {
+    const next = (event.target as Element).closest<HTMLElement>('[data-kit-act="page"]');
+    if (!next) return;
+    ctx.page = Number(next.dataset.kitV);
+    ctx.paint();
+    body.querySelector<HTMLElement>(".kit-row")?.focus();
+  });
+  document.addEventListener("keydown", promptKeys);
   void Promise.all([promptApi<{ prompts: PromptView[] }>("/prompts"), promptApi<{ roles: AgentRoleView[] }>("/roles")])
     .then(([p, r]) => {
       ctx.prompts = p.prompts;

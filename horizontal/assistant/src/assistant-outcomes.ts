@@ -14,6 +14,8 @@ import type { AssistantJobs } from "./assistant-jobs.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
+import { MAINLINE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/mainline";
+import { relationActions, type RelationDecideResult, type RelationSuggestResult } from "@molis-ai/molis-work-contracts/services/relations";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
 import { settledWords, titleIn } from "./assistant-present.js";
@@ -68,7 +70,7 @@ function changeOf(action: ActionView["action"], { subject, revision }: { subject
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "notePath" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "relateInRound" | "personSaid" | "notePath" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
@@ -143,6 +145,8 @@ export class AssistantOutcomes {
     }
     await beforeEffect(); execution?.handed();
     folder?.assertCurrent();
+    // Before it goes on with the answer: it may act on it at once.
+    if (!fromParent) this.store.personSaid(workId, run.ref.run_id);
     const sendAnswer = () => adapter.control(run.ref, { kind: "answer", pending_id: input.pending_id,
       ...(input.pending_revision !== undefined ? { pending_revision: input.pending_revision } : question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}),
       ...(input.text !== undefined ? { text: input.text } : {}), ...(answers ? { answers } : {}) }, fromParent);
@@ -217,6 +221,8 @@ export class AssistantOutcomes {
       || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
     if (input.remember && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
+    // What they write on the card goes into the round with their decision: it may act on it at once.
+    if (input.note?.trim() && review.run && !subtaskRun) this.store.personSaid(workId, review.run.run_id);
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
@@ -274,6 +280,8 @@ export class AssistantOutcomes {
   recordResult(work: StoredWork, view: ActionView, input: unknown, output: unknown, showCard = true, step?: AgentActionStep): void {
     if (showCard) recordAssistantResultCard(this.store, work, view, output, this.now(), step?.run_id);
     void this.link.jobs.follow(work, view, output).catch(() => undefined);
+    if (view.provider.provider_id === MAINLINE_PROVIDER_ID && view.capability_id === relationActions.suggest.capability_id && (output as RelationSuggestResult).state === "open") this.store.relateInRound(work.work_id, step?.run_id, (output as RelationSuggestResult).relation_id);
+    if (view.provider.provider_id === MAINLINE_PROVIDER_ID && view.capability_id === relationActions.decide.capability_id) this.store.relateInRound(work.work_id, step?.run_id, (output as RelationDecideResult).relation_id, true);
     this.spendUndos(work, view, input);
     const result = actionResultSubject(view.action, input, output), came = result ? changeOf(view.action, result, input) : {};
     this.recordUndo(work, view, output, result && step?.run_id ? { run_id: step.run_id, ...result.subject, ...(came.change ? { change: came.change } : {}) } : undefined);

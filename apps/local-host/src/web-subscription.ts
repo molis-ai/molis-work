@@ -13,7 +13,7 @@ const routes = new Set(["subscriptions", "catalog/plans", "credits/balance", "cr
 
 type Lease = NonNullable<ReturnType<typeof managedAccountLease>>;
 type Success = { data: Record<string, unknown>; ownerId: string; ownerKind: "USER" | "TENANT"; spaceId?: string };
-type Reply = Success | { error: "login" | "offline" | "forbidden" | "rejected" };
+type Reply = Success | { error: "login"; expired?: true } | { error: "offline" | "forbidden" | "rejected" };
 type ReadEntry = { path: string } & (
   | { value: Success; expiresAt: number }
   | { pending: Promise<Reply>; fresh: boolean; callers: number }
@@ -75,14 +75,14 @@ function billingSubject(home: string, lease: Lease) {
   return { key, endpoint, teamId, ownerKind, ownerId, spaceId };
 }
 
-function classifyAccessTokenError(error: unknown): "login" | "forbidden" | "offline" {
+function classifyAccessTokenError(error: unknown): { error: "login"; expired?: true } | { error: "forbidden" | "offline" } {
   const code = errorCode(error) ?? "";
   const details = error && typeof error === "object" && "details" in error ? (error as { details?: unknown }).details : undefined;
   const reason = details && typeof details === "object" && "reason" in details ? (details as { reason?: unknown }).reason : undefined;
-  if (code === "account.timeout" || code === "account.rate_limited" || code === "account.upstream_invalid") return "offline";
-  if (code === "account.unavailable" && reason !== "credential_store") return "offline";
-  if (code === "account.forbidden") return "forbidden";
-  return "login";
+  if (code === "account.timeout" || code === "account.rate_limited" || code === "account.upstream_invalid") return { error: "offline" };
+  if (code === "account.unavailable" && reason !== "credential_store") return { error: "offline" };
+  if (code === "account.forbidden") return { error: "forbidden" };
+  return code === "account.login_required" ? { error: "login", expired: true } : { error: "login" };
 }
 
 async function billing(
@@ -95,7 +95,7 @@ async function billing(
     assertCurrent();
     signal.throwIfAborted();
   };
-  const readToken = async (rejected?: string): Promise<{ token: string } | { error: "login" | "forbidden" | "offline" }> => {
+  const readToken = async (rejected?: string): Promise<{ token: string } | { error: "login"; expired?: true } | { error: "forbidden" | "offline" }> => {
     check();
     try {
       const token = await lease.accessToken(rejected);
@@ -104,7 +104,7 @@ async function billing(
     } catch (error) {
       assertCurrent();
       if (signal.aborted) return { error: "offline" };
-      return { error: classifyAccessTokenError(error) };
+      return classifyAccessTokenError(error);
     }
   };
   const send = (token: string) => {
@@ -127,7 +127,7 @@ async function billing(
       result = await send(refreshed.token);
     }
     check();
-    if (result.status === 401) return { error: "login" };
+    if (result.status === 401) return { error: "login", expired: true };
     if (result.status === 403) return { error: "forbidden" };
     if (!result.ok) return { error: order && result.status >= 400 && result.status < 500 ? "rejected" : "offline" };
     const { data, error } = await result.json() as { data?: Record<string, unknown>; error?: unknown };

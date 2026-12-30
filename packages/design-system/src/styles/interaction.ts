@@ -23,7 +23,7 @@ export const INTERACTION_OPTION_STYLES = `
 .mw-ix-option__top { display: flex; align-items: center; gap: 6px; }
 .mw-ix-option__title { font-weight: var(--weight-control, 500); }
 .mw-ix-option__desc { color: var(--muted); font-size: 12px; line-height: 1.4; }
-.mw-ix-option:is([aria-pressed="true"], [aria-checked="true"]) .mw-ix-option__desc { color: color-mix(in srgb, var(--action-ink) 74%, transparent); }
+.mw-ix-option:is([aria-pressed="true"], [aria-checked="true"]) .mw-ix-option__desc { color: color-mix(in srgb, var(--action-ink) 84%, transparent); }
 .mw-ix-option__check { margin-left: auto; display: inline-grid; opacity: 0; transform: scale(.6); transition: opacity var(--dur-move) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
 .mw-ix-option__check svg { width: 12px; height: 12px; }
 .mw-ix-option:is([aria-pressed="true"], [aria-checked="true"]) .mw-ix-option__check, .mw-ix-choices .mw-choice[aria-checked="true"] .mw-choice__check { opacity: 1; transform: none; }
@@ -615,7 +615,7 @@ export const INTERACTION_TEXTURE_STYLES = `
     color: var(--status-tone, var(--ink-soft));
   }
 
-  /* One segmented control everywhere: a recessed track with a raised chip on the current choice. */
+  /* Value pickers use a recessed track. View switches share the hit targets and use text. */
   body :is(.settings-segmented, .locale-switch, .mw-toggle-group) {
     display: inline-flex;
     gap: 4px;

@@ -137,6 +137,10 @@ test("official MCP process uses the shared Host registry and durable writes with
     assert.equal((await send({ ...envelope, operation: "discover", client_id: "user", runtime_session_id: "forged" })).status, 400);
     await assert.rejects(gateway.discover({ ...caller, audit_actor_id: "web-user" }), { code: "actions.scope_mismatch" });
     assert.equal((await send([])).status, 400);
+    // P2-7②: single-element array operation must not pass string enum check via String(["discover"]).
+    const arrayOp = await send({ ...envelope, operation: ["discover"] });
+    assert.equal(arrayOp.status, 400);
+    assert.equal((await arrayOp.json() as { code: string }).code, "actions.input_invalid");
     const invalidJson = await fetch(origin + ACTION_GATEWAY_PATH, { method: "POST", headers: {
       origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token, "x-molis-work-operation": "discover",
     }, body: "{" });

@@ -145,7 +145,15 @@ export function renderProjectDirectoriesSection(readText: Say, prefix: string): 
 /** Standalone hub / embed fold stack. */
 export type { ProjectSettingsFoldId };
 
+export function renderProjectSharing(id: string, sharing: ProjectSettingsFoldProject["sharing"]): string {
+  if (!sharing) return "";
+  const role = sharing.role === "manager" ? uiText("workbench.sharing.manager") :
+    sharing.role === "editor" ? uiText("workbench.sharing.editor") : uiText("workbench.sharing.viewer");
+  return `<details class="settings-data-disclosure" data-project-sharing="${escapeHtml(id)}" data-team="${escapeHtml(sharing.teamId)}" data-readonly="${sharing.readOnly}"><summary><span class="setting-copy"><strong>${uiText("workbench.sharing.title")} · ${role}</strong></span>${icon("chevron-down")}</summary></details>`;
+}
+
 export interface ProjectSettingsFoldProject {
+  sharing?: { teamId: string; role: import("@molis-ai/molis-work-contracts/platform/storage").ProjectRole; readOnly: boolean };
   project_id: string;
   display_name: string;
   database_path?: string;
@@ -248,15 +256,17 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
   }
 
   function renderGeneralPage(project: ProjectSettingsFoldProject, extra = ""): string {
+    const canRename = !project.sharing || project.sharing.role === "manager" && !project.sharing.readOnly;
     const safe = escapeHtml(project.project_id);
     return `<section class="project-settings-page" data-project-pane="${safe}" data-settings-panel="general">
       <header class="settings-page-heading"><h1>${uiText("workbench.project-settings-folds.general")}</h1><p>${uiText("workbench.project-settings-folds.manage-project-name-data-stored-device")}</p></header>
       ${renderSettingsSection({ className: "settings-section", attrs: { "aria-label": uiText.text("workbench.project-settings-folds.project-information") }, body: `
-        <form class="project-name-form" data-project-rename="${safe}" data-project-observed-name="${escapeHtml(project.display_name)}">${renderSettingRow({
+        ${renderProjectSharing(project.project_id, project.sharing)}
+        ${canRename ? `<form class="project-name-form" data-project-rename="${safe}" data-project-observed-name="${escapeHtml(project.display_name)}">${renderSettingRow({
           name: uiText.text("workbench.project-settings-folds.project-name"), nameAttrs: { id: "project-display-name-label" }, hint: uiText.text("workbench.project-settings-folds.shown-project-lists-navigation-workspace"),
           detail: `<small class="settings-form-error" role="alert" hidden></small>`,
           control: `<input id="project-display-name" name="display_name" type="text" value="${escapeHtml(project.display_name)}" required aria-labelledby="project-display-name-label"><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.project-settings-folds.save-name")}</button>`,
-        })}</form>
+        })}</form>` : renderSettingRow({ name: uiText.text("workbench.project-settings-folds.project-name"), control: escapeHtml(project.display_name) })}
         <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.project-settings-folds.local-data")}</strong><span>${uiText("workbench.project-settings-folds.view-project-id-database-location")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>${uiText("workbench.project-settings-folds.project-id")}</dt><dd>${safe}</dd></div>${project.database_path ? `<div><dt>${uiText("workbench.project-settings-folds.data-file")}</dt><dd>${escapeHtml(project.database_path)}</dd></div>` : ""}</dl></details>
         <a class="project-scene-link" href="${escapeHtml("/projects/" + encodeURIComponent(project.project_id) + "/onboarding?scene")}">${renderSettingRow({
           name: uiText.text("workbench.scene.title"), control: icon("chevron-right"),

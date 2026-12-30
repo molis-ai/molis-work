@@ -10,7 +10,10 @@ export function discussionAuthority({storageLimitBytes = 100000} = {}) {
   return {state, teamAuth:{
     member(req,Response){
       const user=req.headers.get('Authorization')?.slice(7), path=new URL(req.url).pathname;
-      const team={tenantId:'team1',myRole:state.roles.get(user),status:'ACTIVE',version:1,membershipVersion:1,membershipId:'m-'+user};
+      const team={tenantId:'team1',myRole:state.roles.get(user),status:'ACTIVE',version:1,membershipVersion:1,membershipId:'m-'+(user==='alice-second-device'?'alice':user)};
+      if(path==='/api/v1/tenants/team1/members')return Response.json({data:{items:[...state.roles]
+        .filter(([userId])=>userId!=='alice-second-device')
+        .map(([userId,role])=>({tenantId:'team1',userId,role,status:'ACTIVE',membershipId:'m-'+userId,version:1})),nextCursor:null}});
       if(path==='/api/v1/tenants')return Response.json({data:{items:state.roles.has(user)?[team]:[],nextCursor:null}});
       if(path!=='/api/v1/tenants/team1'||!state.roles.has(user))return Response.json({error:{code:'FORBIDDEN'}},{status:403});
       return state.disabled?Response.json({error:{code:'TENANT_DISABLED'}},{status:403}):Response.json({data:team});
@@ -18,11 +21,17 @@ export function discussionAuthority({storageLimitBytes = 100000} = {}) {
     policy(req,Response){return Response.json({data:{scopeId:'molis-work',policyVersion:1,grants:state.grants}});},
     billing(req,Response){
       const url=new URL(req.url);
+      if (url.pathname==='/internal/v1/work/seat') {
+        const userId=req.headers.get('X-Molis-Seat-Subject');
+        assert.equal(req.headers.get('X-Molis-Internal-Secret'),'fixture-billing-secret');
+        return Response.json({data:{ownerKind:'TENANT',ownerId:'team1',product:'WORK',userId,
+          seatId:state.seat && !state.unseated?.has(userId)?state.seatIds?.get(userId)??'seat-'+userId:null}});
+      }
       assert.equal(url.pathname,'/api/v1/entitlements/check');
       assert.deepEqual(Object.fromEntries(url.searchParams),{product:'WORK',ownerKind:'TENANT',ownerId:'team1'});
       assert.equal(req.method,'POST');
       return Response.json({data:{active:state.active,seatAssigned:state.active&&state.seat,mySeatAssigned:state.seat,
-        entitlements:state.active&&state.seat?{syncEnabled:true,storageLimitBytes}:null}});
+        entitlements:state.active&&state.seat?{syncEnabled:true,storageLimitBytes:String(storageLimitBytes)}:null}});
     }
   }};
 }

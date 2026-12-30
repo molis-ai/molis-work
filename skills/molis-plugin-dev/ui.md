@@ -34,7 +34,7 @@ On the main surface, reuse the first result, or initialize a list/work area on `
 
 A side view uses `host.invokeAction` for its own authorized reads, as in the notes checklist. Settings receive their own initial data. Keep the frame's installation, project and permissions under host control.
 
-Studio’s sandbox preview mounts the page on the same frame host as an installed copy, with the draft’s sandbox as its only data. Language files, `host.view`, `host.mount`, `host.scope`, `host.invokeAction`, `host.onRefresh`, `host.drafts` and `host.showToast` behave as installed. The preview opens the stage. It has no shell, other plugins, connections, files, clipboard, links or model calls, and says so when a page asks for one. Check those, settings and side views, and grants on an installed copy in an isolated Home.
+Studio’s sandbox preview mounts the page on the same frame host as an installed copy, with the draft’s sandbox as its only data. Language files, `host.view`, `host.mount`, `host.scope`, `host.invokeAction`, `host.onRefresh`, `host.drafts` and `host.showToast` behave as installed. The preview opens the stage. It has no shell, other plugins, connections, files, clipboard, links or model calls, and says so when a page asks for one. Check those, settings, side and home views, and grants on an installed copy in an isolated Home.
 
 ## Settings pages
 
@@ -96,7 +96,7 @@ Declare `presentation.blocks` when people would want one of your figures, a char
 | `gives` | What the read returns | Looks |
 | --- | --- | --- |
 | `value` | A number or `null`, with optional unit, `max` and `previous`. For exact digits use `{ decimal: "0.0001" }` with an optional unit only | figure; progress when there is a `max` |
-| `series` | Named `points`, each a number or `null`. Optional day (`at`), `total`, unit, `reference` | columns, list; a line when every point has a day; shares and a total when you give the `total` |
+| `series` | Named `points`, each a number or `null`. Optional day (`at`), `total`, unit, `reference` | list; columns when no point is negative; a line when every point has a day; a total when you give the `total`, and shares too when the points have no days, none is missing and they do not exceed it |
 | `media` | `items`, each a `path` under your own GET routes and an `alt` | a wall, or one picture |
 
 ```js
@@ -110,7 +110,8 @@ bindActionHandler(daily, () => ({ as_of: new Date().toISOString(), points: [{ na
 - Give `null` for what you do not have. It is shown as missing, never as 0. Give `total` only when the points are parts of it and do not overlap.
 - `of: "<object kind>"` makes the block about one object the person picks (a table). The read then gets `subject`. Throw your `not_found` error when it is gone.
 - When one block has variants (which column to count by), return `choices` and the `choice` you answered. The person picks, and the next read gets `choice`.
-- Point `subject` at the object behind a point or picture, so a click opens it on your page.
+- Point `subject` at the object behind a point or picture. A picture, or the point’s line in the list look, then opens it on your page. Columns, lines and shares do not open anything.
+- `look` names the one your block opens with. When an answer cannot take it, the block opens with the first look it can take.
 - Keep the block `id`. Where a person put the block is kept by it.
 - Check answers in your tests with `presentationBlockProblems` and `presentationBlockLooks` from `/presentation`. See the drawings at `/__ui/catalog?section=charts`. `examples/plugin-sample` declares one.
 

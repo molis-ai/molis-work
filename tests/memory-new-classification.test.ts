@@ -28,7 +28,7 @@ async function fixture(t: TestContext) {
   let ledger = openMemoryLedger({ homeDirectory: home });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, { ...defaultPrefs(), auto: false });
   let service!: MemoryService, projectCheck: (() => Promise<boolean>) | undefined;
-  const owner: MemoryRuntimePolicyOwner = { alive: () => true,
+  const owner: MemoryRuntimePolicyOwner = { skipped: () => [], alive: () => true,
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (reader, automatic) => service.bindableSpaces(reader, automatic),
     forgettingPhase: () => service.forgettingPhase(),

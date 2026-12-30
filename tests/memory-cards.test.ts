@@ -5,6 +5,7 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/moli
 import type { MemoryCardAccess, MemoryCardChange, MemoryKind, MemorySpaces } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryRuntimePolicy } from "@molis-ai/molis-work-app-local-host/testing";
 import type { BroughtCategories, MemoryCaller, MemoryCardsPort } from "@molis-ai/molis-work-service-memory";
+import { recallEveryCard } from "./fixtures/recall-every-card.js";
 import { memoryServiceHome, originalMemorySources, policyFacts, scriptedMemoryExtraction, STORE, storedText } from "./fixtures/memory-service-home.js";
 
 // Categories, cards and memories (116-3, decision 122): what a card is for, what goes on it, and who opens it. Through the real SDK store.
@@ -175,13 +176,13 @@ test("a card closed to a reader gives it nothing, by every way in; open to a plu
   const reads = async (caller: MemoryCaller) => {
     const texts = (items: readonly { text: string }[]) => items.map(item => item.text).sort();
     const listed = texts([...(await f.service.list(caller, { card_id: VENUE })).items, ...(await f.service.list(caller, { card_id: KIT })).items, ...(await f.service.list(caller, { card_id: "unfiled" })).items].filter((item, at, all) => all.findIndex(one => one.memory_id === item.memory_id) === at));
-    const bound = (await f.service.forRun(caller, { query: "场地" }))!.spaces, asked = { ...caller, spaces: bound, purpose: "task" as const, current_scene: caller.current_scene! };
+    const bound = (await f.service.forRun(caller, {}))!.spaces, asked = { ...caller, spaces: bound, purpose: "task" as const, current_scene: caller.current_scene! };
     const named = [];
     for (const { memory_id, text, kind } of (await f.service.list(person())).items) {
       const answer = await policy.authorize(asked, { appId: APP, operation: "read", scopes: [STORE], refs: [{ kind: "memory", id: memory_id, revision: 1 }], context: undefined as never, consumer: undefined as never } as never);
       if (answer.allowed && !answer.restrictions?.some(rule => rule.read === "none" && (!rule.kinds || rule.kinds.includes(kind)))) named.push({ text });
     }
-    assert.deepEqual([texts((await f.service.recall(caller)).items), texts(named)], [listed, listed], "recall and the store's read by name say the same");
+    assert.deepEqual([texts((await recallEveryCard(request => f.service.recall(caller, request))).items), texts(named)], [listed, listed], "recall and the store's read by name say the same");
     return listed;
   };
   assert.deepEqual(await reads(assistant()), ["场地是露台", "我住在河边", "用短句", "露台风大，上次音箱倒过"].sort());

@@ -1,4 +1,5 @@
 import { openGlobalSearch } from "./fixtures/workbench-bar.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
 // QEA-109: keep the real search, paging, cancellation and scope paths when the input limit moves into the Host-rendered control.
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
@@ -643,9 +644,10 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   assert.equal(await under(place), "approve");
   await click();
   await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 1");
+  const slidAt = await evaluate<number>("performance.now()");
   assert.equal(await under(place), "approve", "the second has come up under the pointer");
   await click();
-  await new Promise(resolve => setTimeout(resolve, 600));
+  await waitFor(`performance.now() >= ${slidAt + STEADY_MS + 50}`);
   assert.equal(await cards(), 1, "read first, then answered");
   await click();
   await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);

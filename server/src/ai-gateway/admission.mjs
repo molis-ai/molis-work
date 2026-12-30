@@ -54,7 +54,7 @@ export async function boundedText(request, limit, tooLarge) {
  */
 export async function admitTeamAi(request, admit, teamId) {
   const headers = new Headers({'X-Molis-Team-Id': teamId});
-  for (const name of ['Authorization', 'CF-Connecting-IP']) {
+  for (const name of ['Authorization', 'X-Molis-Project-Id', 'CF-Connecting-IP']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }

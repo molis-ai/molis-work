@@ -260,8 +260,8 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:memory-changed", kind: "announcement", owner: "assistant", on: "document",
-    detail: "{ work_id?, from? }",
-    summary: "Memories changed: kept, replaced or undone in an Assistant work (work_id), taken in or forgotten all at once in the settings, or changed by the person on the memory page or in the block beside it (from: memory). Those two, an open memory settings page and the line under an answer that kept one read again.",
+    detail: "{ work_id?, from?, noted? }",
+    summary: "Memories changed: kept, replaced or undone in an Assistant work (work_id), taken in or forgotten all at once in the settings, or changed by the person on the memory page or in the block beside it (from: memory), or taken back or widened in the line under an answer (noted: which one). Those two, an open memory settings page and the line under an answer that kept one read again.",
   },
   {
     name: "molis-work:model-ready", kind: "announcement", owner: "settings-directory", on: "document",

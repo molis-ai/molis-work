@@ -9,6 +9,7 @@ import { inboxStatusLabel, isActiveInboxStatus } from "../projection.js";
 import { INBOX_VIEWS, inboxStageBody, type InboxView } from "./workbench.js";
 import { affectedEntryKeys, focusFallback, inView, installSelect, installViews, keyOf, patchInboxEntries, replaceInboxStage, titleOf, type InboxHost, type InboxPage } from "./page.js";
 import { installHandle } from "./handle.js";
+import { fitInboxToolbar, focusedMenuChoice } from "./toolbar.js";
 
 export type { InboxHost } from "./page.js";
 
@@ -301,7 +302,10 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
   };
   /** The open entry's row is marked current (not selected: in this list, selected means picked). */
   const paintCurrent = () => { for (const row of rows()) row.classList.toggle("is-current", keyOf(row) === state.selected); };
+  let stopFitting: (() => void) | undefined;
+  host.scope.own(() => stopFitting?.());
   const collapse = (focusRow = false) => {
+    stopFitting?.(); stopFitting = undefined;
     releaseOrigin(); if (state.selected) change();
     const was = state.selected;
     state.selected = ""; expand(false);
@@ -313,14 +317,24 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
   };
   const showSelection = (id: string) => {
     all("[data-inbox-detail]").forEach(detail => { detail.hidden = detail.dataset.inboxDetail !== id; });
-    const provider = q("[data-inbox-detail]:not([hidden]) [data-inbox-provider]");
-    if (provider) provider.textContent = host.pluginTitle?.(FEED_PLUGIN_ID) ?? "";
     expand(true); paintCurrent(); page.applyView(); showOrigin(id);
+    const current = '[data-inbox-detail="' + CSS.escape(id) + '"]';
+    const label = q(current + " [data-inbox-open-label]");
+    const plugin = host.pluginTitle?.(FEED_PLUGIN_ID);
+    if (label && plugin) label.textContent = uiText.text("inbox.ui.open-in-plugin", { plugin });
+    stopFitting?.();
+    const bar = q(current + " .inbox-bar");
+    stopFitting = bar ? fitInboxToolbar(bar) : undefined;
   };
   const open = (id: string, focus = false) => {
     if (!id || !detailOf(id)) return false;
-    if (id !== state.selected) change();
+    const switching = id !== state.selected;
+    if (switching) change();
     state.selected = id; showSelection(id);
+    if (switching) {
+      const scroll = q('[data-inbox-detail="' + CSS.escape(id) + '"] .inbox-scroll');
+      if (scroll) scroll.scrollTop = 0;
+    }
     if (focus) {
       q("h1", detailOf(id)!)?.focus({ preventScroll: true });
       host.recordSelected?.(id, tabTitle(rowOf(id)) ?? uiText.text("inbox.directory.name"));
@@ -367,7 +381,7 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
       const focusRow = active?.closest<HTMLElement>("[data-inbox-rows] [data-inbox-row]"), focusMark = Boolean(active?.matches("[data-inbox-done]"));
       const focusAt = focusRow ? page.shownRows().indexOf(focusRow) : -1;
       const focusDetail = Boolean(active?.closest("[data-inbox-detail]"));
-      const menuChoice = active?.closest(":popover-open") && active instanceof HTMLElement ? active.dataset.inboxComposeMode : undefined;
+      const menuChoice = focusedMenuChoice(active);
       apply();
       // The open entry stays open through a refresh, whatever happened to it: its page is drawn again around the same original.
       if (selected && (!keys || keys.includes(selected))) {
@@ -395,7 +409,7 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
         if (row && !row.hidden) (focusMark ? q("[data-inbox-done]", row) : row)?.focus({ preventScroll: true });
         else if (focusDetail && state.selected) {
           const detail = detailOf(state.selected)!;
-          const choice = menuChoice && q(`[data-inbox-compose-mode="${CSS.escape(menuChoice)}"]:enabled`, detail);
+          const choice = menuChoice && q(`${menuChoice}:enabled`, detail);
           const menu = choice && choice.closest<HTMLElement>("[popover]");
           if (menu && choice) {
             // The shared anchored menu focuses its first item during the capture phase of toggle.
@@ -501,10 +515,13 @@ export function inboxClient(host: InboxHost): void {
   // Esc in the reading page goes back to the list, with the keyboard on the row that was open; a layer over it closes first.
   listen("keydown", raw => {
     const event = raw as KeyboardEvent;
-    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !state.selected) return;
+    if (event.defaultPrevented || composing(event) || !state.selected || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target?.closest("[data-inbox-stage-workspace]") || target.closest("input, textarea, select, [contenteditable=true], dialog, :popover-open")) return;
-    event.preventDefault(); page.collapse(true);
+    if (event.key === "Escape") { event.preventDefault(); page.collapse(true); }
+    else if ((event.key === "ArrowUp" || event.key === "ArrowDown") && target.closest("h1, .inbox-bar")) {
+      event.preventDefault(); stage.step(event.key === "ArrowUp" ? -1 : 1);
+    }
   });
   listen("click", event => {
     const target = event.target instanceof Element ? event.target : null; if (!target || target.closest("[data-inbox-rows], [data-inbox-batch]")) return;
@@ -517,8 +534,9 @@ export function inboxClient(host: InboxHost): void {
       const source = target.closest<HTMLElement>("[data-feed-task-config-open]"); if (source?.dataset.feedTaskConfigOpen) { host.openPlugin(FEED_PLUGIN_ID, source.dataset.feedTaskConfigOpen, "settings"); return; }
       const original = target.closest<HTMLElement>("[data-inbox-open-original]");
       if (original?.dataset.inboxOpenOriginal && original.dataset.originalId) { host.openItem(original.dataset.inboxOpenOriginal, original.dataset.originalId); return; }
-      const feed = target.closest<HTMLElement>("[data-inbox-open-feed]");
-      if (feed?.dataset.inboxOpenFeed) { host.openItem(FEED_PLUGIN_ID, feed.dataset.inboxOpenFeed, tabTitle(rowOf(state.selected))); return; }
+      const feed = target.closest<HTMLElement>("[data-inbox-open-feed], [data-inbox-original-choice]")?.dataset;
+      const item = feed?.inboxOpenFeed ?? feed?.inboxOriginalChoice;
+      if (item) { host.openItem(FEED_PLUGIN_ID, item, tabTitle(rowOf(state.selected))); return; }
       const trigger = target.closest<HTMLElement>("[data-inbox-compose-open]"); if (trigger) { compose.openPreset(trigger.dataset.inboxComposeOpen, trigger.dataset.inboxComposeMode); return; }
       if (target.closest("[data-inbox-compose-close]")) { compose.remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }
       const evaluator = target.closest<HTMLButtonElement>("[data-inbox-evaluate]"); if (evaluator) { if (!evaluator.disabled) await stage.evaluate(evaluator); return; }

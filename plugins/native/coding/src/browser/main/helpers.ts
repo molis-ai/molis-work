@@ -8,6 +8,7 @@ import { CODING_PLUGIN_ID } from "../../contract.js";
 import { wayOfRole, type CodingWay } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { spokenSince } from "../../shown-round.js";
 import type { UiPageDrafts, UiPageInstructionSettings, UiPageReturns, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReceiptActions } from "../input-receipts.js";
 
@@ -467,6 +468,8 @@ export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "show
   showReviews?: ShowReviews;
   /** The platform draws its network menu in the place given, for the conversation shown (`UiPageNetwork`). */
   showNetwork(place: Element, session: { readonly runtime_id: string; readonly session_id: string } | null): void;
+  /** The platform says in the place given what it kept in the person's memory from the conversation shown (`UiPageMemory`). */
+  showKept(place: Element, about: { readonly session_id: string; readonly scene: string } & ({ readonly since: string } | { readonly memory_ids: readonly string[] }) | null): void;
   openItem(kind: string, id: string, title?: string): void;
   openBeside?(kind: string, id?: string, title?: string): void;
   openPlugin?(kind: string): void;
@@ -574,6 +577,23 @@ export type ClickRule = readonly [selector: string, run: ClickRun];
 
 /** What a session was given of the person's memories and noted: the platform's block beside it (「本次会话记忆」). */
 export const memoryOf = (host: Page["host"], id: string) => ({ view: "round", session: { kind: "coding", id, project_id: host.projectId(), plugin_id: CODING_PLUGIN_ID } });
+/** The place right under the latest answer, once it is over: there the platform says what it kept from this conversation since the person last spoke. */
+export function keptPlace({ host, s, turns }: Page, block: HTMLElement, over: boolean, all: readonly RunView[]): HTMLElement[] {
+  const since = over && s.current ? spokenSince(all) : undefined;
+  let place = turns.querySelector<HTMLElement>("[data-coding-kept]");
+  if (place && (!since || place.parentElement !== block)) { host.showKept(place, null); place.remove(); place = null; }
+  if (!since) return [];
+  if (!place) { place = el("div", "", "coding-kept"); place.dataset.codingKept = ""; block.append(place); }
+  host.showKept(place, { session_id: s.current, scene: "coding", since });
+  return [place];
+}
+/** The memories an answer was given are named by the platform behind the open line that counts them. */
+export function lookedPlaces({ host, s }: Page, within: Element): void {
+  for (const place of within.querySelectorAll<HTMLElement>("[data-coding-memory-looked]")) {
+    const ids = place.dataset.codingMemoryLooked!.split(" ");
+    host.showKept(place, s.current && place.checkVisibility() ? { session_id: s.current, scene: "coding", memory_ids: ids } : null);
+  }
+}
 /** Another session is on show, or a round of this one has ended: the block goes along if it is open on one from here. */
 export function followMemory({ host, s }: Page): void {
   const now = s.current + " " + (s.lastRun && isTerminalOrReconcilingAgentPhase(s.lastRun.phase) ? s.lastRun.ref.run_id : "");

@@ -236,7 +236,7 @@ function followPointer(list: HTMLElement, show: (id: string) => void): void {
 function playOpening(rows: HTMLElement[], line: HTMLElement, arrival: ArrivalMotion): void {
   const soft = "cubic-bezier(.16,.7,.2,1)";
   rows.forEach((row, index) => {
-    if (index) { arrival.arrive(row, [{ opacity: 0 }, { opacity: 1 }], { duration: 800, delay: 380 + Math.min(6, index) * 90, easing: "ease-out" }); return; }
+    if (!row.hasAttribute("aria-current")) { arrival.arrive(row, [{ opacity: 0 }, { opacity: 1 }], { duration: 800, delay: 380 + Math.min(6, index) * 90, easing: "ease-out" }); return; }
     arrival.arrive($(".credit-name", row), [{ opacity: 0, filter: "blur(7px)" }, { opacity: 1, filter: "blur(0)" }], { duration: 1000, easing: soft });
     $$(".credit-letter, .credit-tail", row).forEach((part) => {
       const i = Number(part.style.getPropertyValue("--i"));
@@ -265,7 +265,7 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
   const stage = $(".chooser"), list = $("#chooser-dir"), line = $("#chooser-line");
   const rows = () => [...list.querySelectorAll<HTMLAnchorElement>(".credit")];
   const rowOf = (id: string) => rows().find((row) => row.dataset.id === id) ?? null;
-  let shown = rows()[0]!.dataset.id!;
+  let shown = rows().find(row => row.hasAttribute("aria-current"))!.dataset.id!;
   const credits = createCredits({ line, arrival, rows, rowOf, shown: () => shown });
 
   const readAgain = () => { credits.refreshTimes(); if (!data.loadError) void credits.refresh(); };
@@ -346,7 +346,7 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
       line.replaceChildren(...[...freshLine.children].map((node) => document.importNode(node, true)));
       const freshTools = fresh.querySelector(".arrival-tools"), currentTools = root.querySelector(".arrival-tools");
       if (freshTools && currentTools) currentTools.replaceChildren(...[...freshTools.children].map((node) => document.importNode(node, true)));
-      shown = rows()[0]!.dataset.id!;
+      shown = rows().find(row => row.hasAttribute("aria-current"))!.dataset.id!;
       settle();
       assistant?.setProject(target());
       fade();

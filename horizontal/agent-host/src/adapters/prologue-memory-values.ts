@@ -1,6 +1,6 @@
-import type { MemoryPage, MemoryRecord, MemoryMeta, MemorySourceIdentity, MemorySourceSnapshot, MemoryExtractor, MemoryFormationInput, MemoryFormationResult, MemoryCallerContext, MemoryPromotionIdentity, MemoryPromotionPolicy, MemoryRecaller } from "@prologue/sdk";
+import type { MemoryPage, MemoryRecord, MemoryMeta, MemorySourceIdentity, MemorySourceSnapshot, MemoryExtractor, MemoryFormationInput, MemoryFormationResult, MemoryCallerContext, MemoryPromotionIdentity, MemoryPromotionPolicy } from "@prologue/sdk";
 import { createConservativeCounter } from "@prologue/sdk";
-import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryDraftNote, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryFormationResult, AgentMemoryFormationSlot, AgentMemoryPromotion, AgentMemoryPromotionIdentity, AgentStartRequest, AgentMemoryUseReceipt, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryDirectory, AgentMemoryDraftNote, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryFormationResult, AgentMemoryFormationSlot, AgentMemoryPromotion, AgentMemoryPromotionIdentity, AgentMemoryUseReceipt, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import type { RunRecord } from "./prologue-run-store.js";
@@ -197,79 +197,16 @@ export function prologueMemoryPromotion(promotion: AgentMemoryPromotion,
   };
 }
 
-export interface MemorySelection {
-  algorithm: string;
-  rank: import("@molis-ai/molis-work-contracts/services/search").RankTextCandidates;
-  /** Whether this round's opening recall may offer this memory, beside what the store already allowed it to read. */
-  readable?(caller: AgentMemoryCaller, entry: { memory_id: string; kind?: string; spaces: readonly string[] }): boolean;
-  select(input: {
-    caller: AgentMemoryCaller; query: string;
-    candidates: readonly { position: number; text: string; task?: string; kind?: string; source?: string; updated_at_ms: number }[];
-    model?: AgentStartRequest["model_selection"];
-    signal: AbortSignal; beforeDispatch(): Promise<void>; assertCurrent(): void;
-  }): Promise<{ positions: number[]; usage?: { inputTokens?: number; outputTokens?: number } }>;
-}
-
-interface RecallRound {
-  caller: AgentMemoryCaller;
-  model?: AgentStartRequest["model_selection"];
-  beforeDispatch(): Promise<void>;
-  assertCurrent(): void;
-}
-
-/** What one recall by words may bring. The policy sets no bound: a card the round opens is given whole, as far as the round has room (`memoryTokens`). */
-const MOST_RECALLED = { items: 8, tokens: 2048 };
 const counter = createConservativeCounter();
-/** The places in `texts`, best first, of those one recall brings. */
-export function mostRecalled(texts: readonly string[]): number[] {
-  let left = MOST_RECALLED.tokens;
-  return texts.flatMap((text, at) => {
-    const { tokens } = counter.count(text);
-    if (tokens > left) return [];
-    left -= tokens; return [at];
-  }).slice(0, MOST_RECALLED.items);
-}
-
-/** The SDK issues the eligible versions. Only references from this exact call can be returned to it. */
-export function prologueMemoryRecaller(selection: MemorySelection, roundFor: () => RecallRound | undefined): MemoryRecaller {
-  return { algorithm: selection.algorithm, async recall({ reader, signal, query }) {
-    const round = query.readMode === "task" ? roundFor() : undefined;
-    const records: MemoryRecord[] = [];
-    for (;;) {
-      // R8 SDK protocol: a numeric page limit is required. The reader enforces its own admission budget.
-      const page = await reader.next({ limit: Number.MAX_SAFE_INTEGER });
-      for (const entry of page.entries) if (!round || !selection.readable || selection.readable(round.caller, { memory_id: entry.ref.id,
-        ...(entry.meta?.kind === undefined ? {} : { kind: entry.meta.kind }), spaces: entry.meta?.appliesWhen?.tags?.[TAG_SPACE] ?? [] })) records.push(entry);
-      if (page.done) break;
-    }
-    if (!records.length) return { hits: [] };
-    const task = [query.text, ...(query.keywords ?? [])].filter(Boolean).join(" ");
-    const texts = records.map(entry => [entry.text, entry.meta?.appliesWhen?.task].filter(Boolean).join("\n"));
-    const matches = selection.rank(task, texts);
-    if (!matches.length) return { hits: [] };
-    const assertCurrent = () => {
-      round?.assertCurrent();
-      if (matches.some(position => {
-        const ends = records[position]!.meta?.expiresAtMs;
-        return ends !== undefined && ends <= Date.now();
-      }))
-        throw agentErrors.memory_read_changed("Memory expired", { key: "workbench.agent-host.error.memory-expired" });
-    };
-    const selected = round ? await selection.select({ caller: round.caller, query: task, model: round.model,
-      candidates: matches.map(position => {
-        const entry = records[position]!;
-        return { position, text: entry.text, task: entry.meta?.appliesWhen?.task, kind: entry.meta?.kind,
-          source: entry.meta?.source, updated_at_ms: entry.updatedAtMs };
-      }),
-      signal, assertCurrent, beforeDispatch: async () => { await round.beforeDispatch(); assertCurrent(); } }) : { positions: matches };
-    signal.throwIfAborted();
-    assertCurrent();
-    const brought = round ? mostRecalled(selected.positions.map(position => records[position]!.text)).map(at => selected.positions[at]!) : selected.positions;
-    return { hits: brought.map((position, index) => {
-      const entry = records[position]!;
-      return { ref: entry.ref, version: entry.version, score: brought.length - index };
-    }), usage: selected.usage };
-  } };
+/** The most the directory of a round's cards may take of its window. Past it the categories stand for their cards, which the look-up lists. */
+const DIRECTORY_TOKENS = 1500;
+/** The directory as a round opens with it: by category, so that a category's name is said once. */
+export function memoryDirectoryText({ cards, unfiled }: AgentMemoryDirectory): string {
+  const categories = new Map<string, { card_id: string; name: string; open_when: string }[]>();
+  for (const { category, ...card } of cards) categories.set(category, [...categories.get(category) ?? [], card]);
+  const said = (of: (cards: { card_id: string; name: string; open_when: string }[]) => object) => JSON.stringify({ source: "memory-cards", categories: [...categories].map(([category, own]) => ({ category, ...of(own) })), unfiled });
+  const whole = said(own => ({ cards: own }));
+  return counter.count(whole).tokens > DIRECTORY_TOKENS ? said(own => ({ cards_not_listed: own.length })) : whole;
 }
 
 /** Deliver body-free Run observations; a failed projection never replays model execution. */

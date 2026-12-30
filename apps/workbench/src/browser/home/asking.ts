@@ -17,7 +17,10 @@ const SUGGESTED = "home-arrange";
 
 export interface AskingPort {
   records?(): CircleRecorder | undefined;
-  read<Output>(body: unknown, signal: AbortSignal): Promise<Output>;
+  /** `changes` when the Host may have done something although no answer came. */
+  read<Output>(body: unknown, signal: AbortSignal, changes?: boolean): Promise<Output>;
+  /** Whether the page has its blocks now: a page that was left, or is being read again, has none. */
+  here(): boolean;
   blocks(): readonly HomeBlock[];
   places(): Places;
   content(blockId: string): HomePieceContent | undefined;
@@ -38,17 +41,21 @@ export interface AskingPort {
   asks(blockId: string): void;
 }
 
+interface AskedCard { card: HomeActionCard; running: boolean; failed?: string; settle(result: { output: unknown } | { error: unknown }): void }
+
 const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
 
 export function createAsking(port: AskingPort) {
   const life = new AbortController(), drawings = new Map<string, Drawing & { abort: AbortController }>(), crashed = new Map<string, { asset: string; reason: string }>();
-  const cards = new Map<string, { card: HomeActionCard; running: boolean; failed?: string; settle(result: { output: unknown } | { error: unknown }): void }>();
+  const cards = new Map<string, AskedCard>();
   /** What was run and may have been done all the same: said beside the block, and never offered again as if it had not been. */
   const unsure = new Map<string, string>();
   let arranging: { request: string; abort: AbortController } | null = null, trouble: { reason: string; fault?: string } | null = null;
   // The answer is kept, not a page made of it: the person may go on arranging meanwhile, and what they did stays.
   // Asked again while a suggestion stands, the new answer goes on from what is on the page.
   let suggested: { answers: { answer: HomeArrangement; places: Places }[]; left: ProposedChange[]; log?: ChoiceLog } | null = null;
+  /** An answer that came while the page was away: what it would change is found once the page is back. */
+  let unread: { request: string; before?: ChoiceLog } | null = null;
   // One suggestion is listed once, however often the page is drawn. What was taken is what stood in it when the person agreed; whether it was
   // saved is the save's own receipt.
   const changeSubject = (change: ProposedChange) => port.records!()!.subject("home-change", change.kind === "moved" ? "moved" : `${change.kind}:${change.id}`);
@@ -56,12 +63,22 @@ export function createAsking(port: AskingPort) {
     const log = port.records?.()?.interaction(SUGGESTED), changes = proposal()?.changes;
     if (log && changes) { suggested!.log = log; log.presented(changes.map(changeSubject)); }
   }
-  function forget(): void { suggested?.log?.dismissed(); suggested = null; }
+  function forget(): void { suggested?.log?.dismissed(); suggested = null; unread = null; }
   function proposal(): Proposal | null {
-    if (!suggested) return null;
+    if (!suggested || !port.here()) return null;
     const before = port.blocks(), { answers, left } = suggested, arranged = answers.reduce<HomeBlock[]>((blocks, { answer, places }) => arrangedBlocks(blocks, answer, places), [...before]);
     const blocks = left.reduce((next, change) => withoutChange(before, next, change), arranged), changes = changesBetween(before, blocks);
     return changes.length ? { before, blocks, why: answers.at(-1)!.answer.why, changes } : null;
+  }
+
+  /** Says what came of the answer. `true` when a suggestion stands on the page now that did not before. */
+  function take(): boolean {
+    if (!unread || !suggested || !port.here()) return false;
+    const { request, before } = unread;
+    unread = null;
+    if (proposal()) { before?.dismissed(); listed(); return true; }
+    trouble = { reason: suggested.answers.at(-1)!.answer.why }; suggested = null; port.returned(request);
+    return false;
   }
 
   async function arrange(request: string) {
@@ -74,11 +91,11 @@ export function createAsking(port: AskingPort) {
       // The person may have answered the one that stood meanwhile; then this one starts from the page as it is.
       const kept = standing && suggested === standing ? standing : null;
       suggested = { answers: [...kept?.answers ?? [], { answer, places }], left: kept?.left ?? [] };
-      if (!proposal()) { suggested = null; trouble = { reason: answer.why }; port.returned(request); } else { kept?.log?.dismissed(); listed(); }
+      unread = { request, ...(kept?.log ? { before: kept.log } : {}) };
     } catch (error) {
       if (arranging !== mine || mine.abort.signal.aborted || life.signal.aborted) return;
       trouble = { reason: port.reason(error), fault: port.fault(error) }; port.returned(request);
-    } finally { if (arranging === mine) { arranging = null; port.redraw(); if (suggested) port.proposed(); } }
+    } finally { if (arranging === mine) { arranging = null; const stands = take(); port.redraw(); if (stands) port.proposed(); } }
   }
 
   async function draw(blockId: string, request: string, problem?: string) {
@@ -114,7 +131,7 @@ export function createAsking(port: AskingPort) {
     crashed(blockId: string, asset: string) { const held = crashed.get(blockId); return held?.asset === asset ? held.reason : undefined; },
     card: (blockId: string) => cards.get(blockId),
     unsure: (blockId: string) => unsure.get(blockId),
-    arrange, draw,
+    arrange, draw, take,
     stop(blockId?: string) { if (blockId) { drawings.get(blockId)?.abort.abort(); } else if (arranging) { const { request, abort } = arranging; abort.abort(); arranging = null; port.returned(request); } port.redraw(); },
     /** Leaves one change out of the suggestion; the last one leaves nothing to agree to. */
     leaveOut(index: number) {
@@ -129,19 +146,30 @@ export function createAsking(port: AskingPort) {
       if (log) taken.changes.forEach((change, index) => log.chosen(changeSubject(change), index));
       port.save(taken.blocks);
     },
-    drop() { forget(); trouble = null; arranging?.abort.abort(); arranging = null; port.redraw(); },
+    drop() {
+      const asked = arranging;
+      forget(); trouble = null; arranging = null;
+      if (asked) { asked.abort.abort(); port.returned(asked.request); }
+      port.redraw();
+    },
     fix(blockId: string) { const reason = crashed.get(blockId)?.reason; const held = port.content(blockId); if (reason && held?.kind === "page") void draw(blockId, held.asked, reason); },
     broke(blockId: string, asset: string, reason: string) { crashed.set(blockId, { asset, reason }); port.redraw(); },
     /** A drawn block asks to change something. One question at a time, and only just after the person pressed something in that block. */
-    async invoke(blockId: string, reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown> {
+    async invoke(blockId: string, reference: ActionReference, input: unknown, signal: AbortSignal, pressed: boolean): Promise<unknown> {
       if (cards.has(blockId)) throw coded("actions.conflict", "Another request is waiting for the person");
-      if (!await pressedIn(blockId, AbortSignal.any([life.signal, signal]))) throw coded("actions.forbidden", "An action is asked for only when the person presses something");
+      // The block can take the focus by itself after a press on the page, so it also has to have been pressed inside.
+      if (!pressed || !await pressedIn(blockId, AbortSignal.any([life.signal, signal]))) throw coded("actions.forbidden", "An action is asked for only when the person presses something");
       const until = AbortSignal.any([life.signal, signal]), card = await port.read<HomeActionCard>({ prepare: { reference, input } }, until);
       if (cards.has(blockId)) throw coded("actions.conflict", "Another request is waiting for the person");
       return new Promise((resolve, reject) => {
-        const gone = () => settle({ error: coded("actions.cancelled", "The block was closed") });
-        const settle = (result: { output: unknown } | { error: unknown }) => { until.removeEventListener("abort", gone); cards.delete(blockId); port.redraw(); if ("output" in result) resolve(result.output); else reject(result.error); };
-        cards.set(blockId, { card, running: false, settle });
+        // What the person has set going is not taken back by the block closing: the card stays, and says how it ended when the page is there again.
+        const gone = () => { const error = coded("actions.cancelled", "The block was closed"); if (asked.running) reject(error); else asked.settle({ error }); };
+        const asked: AskedCard = { card, running: false, settle(result) {
+          until.removeEventListener("abort", gone);
+          if (cards.get(blockId) === asked) cards.delete(blockId);
+          port.redraw(); if ("output" in result) resolve(result.output); else reject(result.error);
+        } };
+        cards.set(blockId, asked);
         until.addEventListener("abort", gone, { once: true }); port.redraw(); port.asks(blockId);
       });
     },
@@ -150,7 +178,7 @@ export function createAsking(port: AskingPort) {
       if (!asked || asked.running) return;
       if (!run) return asked.settle({ error: coded("actions.cancelled", "The person declined") });
       asked.running = true; delete asked.failed; unsure.delete(blockId); port.redraw();
-      try { asked.settle({ output: (await port.read<{ output: unknown }>({ run: { reference: asked.card.reference, input: asked.card.input } }, life.signal)).output }); }
+      try { asked.settle({ output: (await port.read<{ output: unknown }>({ run: { reference: asked.card.reference, input: asked.card.input } }, life.signal, true)).output }); }
       catch (error) {
         if (cards.get(blockId) !== asked) return;
         if (stepOf(error) === "check_result") { unsure.set(blockId, port.reason(error)); return asked.settle({ error }); }

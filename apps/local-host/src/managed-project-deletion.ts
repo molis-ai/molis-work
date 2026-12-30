@@ -190,7 +190,7 @@ export class ManagedProjectDeletion {
 
   async deleteProject(
     input: DeleteMolisWorkProjectInput,
-    options?: { allowRecycled?: boolean; beforeCommit?: () => void },
+    options?: { allowRecycled?: boolean; beforeCommit?: () => void; evictReplica?: () => void },
   ): Promise<MolisWorkProjectDeletionResult> {
     const projectId = this.validation.requiredProjectId(input.project_id);
     const actorId = this.validation.requiredActorId(input.actor_id);
@@ -230,11 +230,12 @@ export class ManagedProjectDeletion {
       const deletedWorkspaceMembershipCount =
         this.projects.lifecycle.removeWorkspaceMembershipsForProject(project.project_id);
       this.cleanup.removePanels(project.project_id);
-      if (options?.allowRecycled) {
-        this.projects.recycle.clear(project.project_id);
+      if (options?.allowRecycled || options?.evictReplica) {
+        if (options.allowRecycled) this.projects.recycle.clear(project.project_id);
         const removeFacts = () => this.projects.lifecycle.removeFacts(project.project_id);
         if (this.cleanup.suppressSyncEcho) this.cleanup.suppressSyncEcho(removeFacts);
         else removeFacts();
+        options.evictReplica?.();
       } else {
         this.projects.lifecycle.removeFacts(project.project_id);
       }
@@ -244,7 +245,7 @@ export class ManagedProjectDeletion {
         idempotency_key: idempotencyKey,
         request_fingerprint: requestFingerprint,
         project_id: project.project_id,
-        display_name: project.display_name,
+        display_name: options?.evictReplica ? projectId : project.display_name,
         staged_directory: stagedDirectory,
         deleted_binding_count: deletedSessionBindingCount + deletedWorkspaceMembershipCount,
         cleanup_state: "pending",

@@ -326,3 +326,46 @@ test("P1-8 C-11 installAccountCache owns, partitions, fences, and clears molis.a
     "revoked account page must fence out late writes to molis.acceptance-side:",
   );
 });
+
+test("P1-3 C-11 installAccountCache owns, partitions, fences, and clears molis.matters.* across account leave", async t => {
+  const { session } = installFakeBrowserStorage(t), openPage = pageOpener();
+  const besideKey = "molis.matters.beside:personal";
+  const positionKey = "molis.matters.position:tab-1";
+  const positionValue = JSON.stringify({ open: ["matter-uuid-1"], scroll: 120 });
+
+  for (const key of [besideKey, positionKey]) {
+    assert.equal(isAccountStorageOwned(key), true, `${key} must be account-owned`);
+    assert.equal(isAccountDraftKey(key), false, `${key} is UI state, not an unsaved user draft`);
+  }
+
+  const ownerA = installAccountCache("acct-a");
+  session.setItem(besideKey, "1");
+  session.setItem(positionKey, positionValue);
+  assert.equal(await ownerA.hasDrafts(), false, "matters UI state must not trigger unsaved-draft prompts");
+  assert.ok(Object.keys(session).includes(`molis-account-cache:acct-a:${besideKey}`));
+  assert.ok(Object.keys(session).includes(`molis-account-cache:acct-a:${positionKey}`));
+  assert.equal(Object.hasOwn(session, besideKey), false);
+  assert.equal(Object.hasOwn(session, positionKey), false);
+
+  openPage();
+  const ownerB = installAccountCache("acct-b");
+  assert.equal(session.getItem(besideKey), null, "account B must not read account A's beside state");
+  assert.equal(session.getItem(positionKey), null, "account B must not read account A's matter UUIDs");
+  await ownerB.clear();
+
+  openPage();
+  const ownerA2 = installAccountCache("acct-a");
+  assert.equal(session.getItem(besideKey), "1");
+  assert.equal(session.getItem(positionKey), positionValue);
+  await ownerA2.clear();
+  assert.equal(session.getItem(besideKey), null);
+  assert.equal(session.getItem(positionKey), null);
+  assert.equal(Object.keys(session).some(k => k.includes("molis.matters.")), false);
+  session.setItem(besideKey, "1");
+  session.setItem(positionKey, positionValue);
+  assert.equal(
+    Object.keys(session).some(k => k.includes("molis.matters.")),
+    false,
+    "revoked account page must fence out late pagehide writes to molis.matters.*",
+  );
+});

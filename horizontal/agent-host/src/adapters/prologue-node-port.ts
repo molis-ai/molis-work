@@ -177,7 +177,6 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     onModelRequest: request => { for (const listen of modelRequests) { try { listen(request); } catch { /* a listener's fault stays its own */ } } },
     slots: {
       // R8: the SDK slot contract requires a semantic version for this implementation.
-      ...(memoryAccess.recaller ? { "memory-recaller": { implementation: memoryAccess.recaller.algorithm, version: "1.0.0", impl: memoryAccess.recaller } } : {}),
       ...(memoryAccess.extractor ? { "memory-extractor": { implementation: "molis-host-memory-extractor", version: "1.0.0", impl: memoryAccess.extractor } } : {}),
     },
     // The SDK requires numeric limits. Leave whole letters and original inputs within the JS string capacity.

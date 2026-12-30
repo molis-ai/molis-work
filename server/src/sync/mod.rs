@@ -10,6 +10,7 @@ mod maintenance;
 mod mutation;
 mod policy;
 mod policy_store;
+pub(crate) mod projects;
 mod protocol;
 mod quota;
 mod realtime;
@@ -20,6 +21,7 @@ mod schema;
 mod signed_identity;
 pub(crate) mod team;
 mod team_assets;
+mod workbench;
 pub(crate) use team::{Team, team_space_id};
 
 /// D1 may put the trigger message on either the exception or its cause. A binding
@@ -71,6 +73,9 @@ pub async fn scheduled(env: Env) {
             return;
         }
         Ok(true) => {}
+    }
+    if workbench::sweep(&env).await.is_err() {
+        console_error!("sync.workbench_reconciliation_failed");
     }
     if maintenance::sweep(&env, None, None).await.is_err() {
         console_error!("sync.maintenance_failed");

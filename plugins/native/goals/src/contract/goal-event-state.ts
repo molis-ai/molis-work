@@ -1,4 +1,3 @@
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { acknowledgeInput, agreeInput, citeDecisionInput, closeInput, concernInput, EventWriteCommon, GoalDecisionActionInput,
   GoalNoteActionInput, progressInput, requestDecisionInput, resumeInput } from "../action-schema.js";
@@ -569,9 +568,7 @@ export const GOAL_MATERIAL_SNAPSHOT_SOURCE = "material_snapshot";
 export function goalMaterialSnapshotRef(version: ArtifactReference): string {
   return version.version_uuid;
 }
-export function parseGoalMaterialSnapshotRef(ref: string): ArtifactReference | null {
-  return isUuid(ref) ? { version_uuid: ref } : null;
-}
+export { parseArtifactSubjectId as parseGoalMaterialSnapshotRef } from "@molis-ai/molis-work-contracts/modules/artifacts";
 export function parseGoalPluginObjectRef(ref: string): { kind: string; id: string } | null {
   try {
     const value: unknown = JSON.parse(ref);

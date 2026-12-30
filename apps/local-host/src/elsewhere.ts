@@ -39,11 +39,11 @@ const REFUSED = { reason: "Only the person and their own Assistant read other pr
 export const elsewhereAvailability = (caller: ActionCallContext) => readerOf(caller) ? { available: true } as const : { available: false, code: "actions.forbidden", ...REFUSED } as const;
 
 /** The projects as the cross-space switch stands now, and which of them are joined. The Assistant is also held to whatever else the person refused it there. */
-export async function joinedNow(ports: JoinedPorts, caller: ActionCallContext, reader: "person" | "assistant") {
+export async function joinedNow(ports: JoinedPorts, caller: ActionCallContext, reader: "person" | "assistant", asks: string = elsewhereActions.read.capability_id) {
   const service = ports.permissions();
   if (!service) throw new ActionError("actions.service_unavailable", "Cross-space settings are unavailable", { text_key: "common.error.unavailable" });
   const settings = await readPersonalCrossSpaceSettings(service, await ports.partitions());
-  const mayRead = (project_id: string) => reader === "person" || service.check({ scope: { kind: "partition", partitionId: project_id }, subject: { kind: "assistant" }, effect: "read", capability: capability.action(elsewhereActions.read.capability_id),
+  const mayRead = (project_id: string) => reader === "person" || service.check({ scope: { kind: "partition", partitionId: project_id }, subject: { kind: "assistant" }, effect: "read", capability: capability.action(asks),
     caller: { principal: { kind: "assistant" }, project_id: PERSONAL_SPACE_PROJECT_ID, call_id: caller.call_id } }).verdict === "allow";
   const chosen = settings.enabled ? settings.projects.flatMap(({ project_id, enabled }) => enabled || settings.all_projects ? [project_id] : []) : [];
   return { settings, joined: new Set(chosen.filter(mayRead)), withheld: new Set(chosen.filter(id => !mayRead(id))) };

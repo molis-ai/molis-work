@@ -213,6 +213,8 @@ function paintMatter(row: HTMLElement, id: string): void {
 const days = new WeakMap<HTMLElement, string>();
 /** What a row was drawn from: words that were changed since are drawn again. */
 const looks = new WeakMap<HTMLElement, string>();
+// The top of a page can become the middle of a group while it is being read.
+const heldHeadings = new WeakSet<HTMLElement>();
 const lookOf = ({ body, edited_at, quoted_message, shared_reply, conclusion }: ImMessage) =>
   JSON.stringify([body, edited_at, quoted_message && [quoted_message.body, quoted_message.deleted], shared_reply && [shared_reply.body, shared_reply.deleted], conclusion?.sources.map((source) => [source.body, source.deleted])]);
 /** Close enough to be the same person going on. */
@@ -243,11 +245,19 @@ function paintStream(
   const day = keep.size ? today() : "",
     turned = days.get(scrollEl) !== day;
   days.set(scrollEl, day);
+  const first = existing.values().next().value;
   for (const [id, node] of existing) {
     // One that someone is on stays under them, with its own time dated.
     const held = turned && node.contains(document.activeElement);
     if (keep.has(id) && (!turned || held)) {
       if (held) dateRow(node, state.messages.find((msg) => msg.id === id)!);
+      // Measure the old page edge before inserting anything above it. Once it leaves
+      // the viewport, group its author and minute like any other message again.
+      if (heldHeadings.has(node) || (node === first && id !== state.messages[0]?.id)) {
+        const box = node.getBoundingClientRect(), view = scrollEl.getBoundingClientRect();
+        if (box.bottom > view.top && box.top < view.bottom && !node.hasAttribute("data-same") && !node.hasAttribute("data-minute")) heldHeadings.add(node);
+        else heldHeadings.delete(node);
+      }
       continue;
     }
     node.remove();
@@ -265,10 +275,11 @@ function paintStream(
     const node = old || renderMessageRow(state, msg, mine(msg), actions);
     node.toggleAttribute("data-solo", mine(msg) && state.members.length < 2);
     if (!old) looks.set(node, look);
-    node.toggleAttribute("data-same", goesOn(before, msg));
+    const keepHeading = heldHeadings.has(node);
+    node.toggleAttribute("data-same", !keepHeading && goesOn(before, msg));
     // A pinned decision has no visible row. Keep the minute on its first spoken line.
     const previous = before?.conclusion ? previousText : before;
-    node.toggleAttribute("data-minute", !!previous && !msg.conclusion && previous.author.id === msg.author.id
+    node.toggleAttribute("data-minute", !keepHeading && !!previous && !msg.conclusion && previous.author.id === msg.author.id
       && Math.floor(Date.parse(previous.created_at) / 60_000) === Math.floor(Date.parse(msg.created_at) / 60_000));
     if (!msg.conclusion || before?.conclusion) previousText = msg.conclusion ? undefined : msg;
     before = msg;

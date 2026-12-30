@@ -6,7 +6,7 @@ import { SETTINGS_DOCUMENT_STYLES, SKILL_PACK_STYLES } from "@molis-ai/molis-wor
  * `SETTINGS_DOCUMENT_STYLES`. Pages not yet rewritten in those rows keep their grouped cards (`.settings-section`) until they are.
  */
 const PROJECT_SETTINGS_PAGE_BODY = `
-  .settings-markdown { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: 14px; line-height: 1.85; color: var(--ink-soft); user-select: text; }
+  .settings-markdown { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: 15px; line-height: 1.85; color: var(--ink-soft); user-select: text; }
   .settings-markdown :is(h1,h2,h3,h4,h5,h6) { margin: 1.4em 0 .45em; font-size: 1.12em; line-height: 1.55; color: var(--ink); }
   .settings-markdown :first-child { margin-top: 0; }
   .settings-markdown :is(ul,ol) { list-style-position: outside; padding-inline-start: 1.65em; }
@@ -158,12 +158,15 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .project-preferences-chrome { height: 48px; padding-inline: 24px 10px; }
     .settings-location > span { display: none; }
     .settings-location > button {
-      display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; margin-inline-start: -8px;
-      border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink-soft); font: 500 14px/1.4 var(--font); cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; min-height: var(--compact-h); padding: 0 8px; margin-inline-start: -8px;
+      border: 0; border-radius: var(--r-control); background: transparent; color: var(--ink-soft); font: 500 13px/1.4 var(--font); cursor: pointer;
     }
-    .settings-location > button svg { width: 14px; height: 14px; color: var(--muted); }
-    .settings-location > button:hover, body:has(#settings-sections:popover-open) .settings-location > button { background: var(--nav-hover); color: var(--ink); }
-    body:has(#settings-sections:popover-open) .settings-location > button svg { transform: rotate(180deg); }
+    .settings-location > button svg { width: 14px; height: 14px; color: var(--muted); rotate: var(--settings-chevron, 0deg); }
+    .settings-location > button:hover { background: var(--nav-hover); color: var(--ink); }
+    .project-preferences-chrome:has(+ .settings-shell > #settings-sections:popover-open) [popovertarget="settings-sections"],
+    #settings-sections:popover-open + .settings-content [popovertarget="settings-sections"] {
+      background: var(--nav-hover); color: var(--ink); --settings-chevron: 180deg;
+    }
     body.project-preferences-page .settings-navigation--codex:not(:popover-open) { display: none; }
     body.project-preferences-page .settings-navigation--codex:popover-open {
       position: fixed; inset: 54px auto auto 12px; margin: 0; width: min(324px, 100vw - 24px); height: auto;
@@ -172,13 +175,13 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     }
     body.project-preferences-page .settings-navigation--codex .settings-nav-back, .settings-project-identity > span { display: none; }
     .settings-project-identity { padding: 4px 8px 12px; }
-    .settings-nav-filter > input.mw-input { height: 40px; font-size: 14px; }
+    .settings-nav-filter > input.mw-input { height: 40px; font-size: 15px; }
     body.project-preferences-page .settings-navigation--codex .settings-scope-switch > a.mw-toggle { min-height: 36px; font-size: 13px; }
     body.project-preferences-page .settings-navigation--codex .settings-nav-body > a {
-      flex: none; min-width: 0; min-height: 44px; padding-inline: 10px; font-size: 14px; white-space: normal; overflow-wrap: anywhere;
+      flex: none; min-width: 0; min-height: 44px; padding-inline: 10px; font-size: 15px; white-space: normal; overflow-wrap: anywhere;
     }
     :is(body.project-preferences-page, .settings-stage) .settings-content { padding: 24px 24px 48px; scrollbar-gutter: auto; }
-    body.project-preferences-page:has(.kit-reading-bar) > .project-preferences-chrome { display: none; }
+    .project-preferences-chrome:has(+ .settings-shell .kit-reading-bar) { display: none; }
     body.project-preferences-page .settings-content:has(.kit-reading-bar) { padding-top: 0; }
     body.project-preferences-page .kit-reader:has(.kit-reading-bar) { grid-template-columns: minmax(0,1fr); }
     .kit-reader:has(.kit-reading-bar) .kit-rail, .kit-detail .kit-reading-bar .mw-list-detail__path { display: none; }
@@ -189,11 +192,12 @@ const PROJECT_SETTINGS_PAGE_BODY = `
     .kit-detail .kit-reading-bar > .project-preferences-chrome {
       display: flex; gap: 4px; margin-inline-start: auto; padding: 0; border: 0; box-shadow: none; flex: none;
     }
+    .kit-reading-bar .settings-location { display: flex; }
     .kit-reading-bar .settings-location > button { font-size: 13px; margin: 0; }
-    .kit-detail .kit-reading-bar .mw-list-detail__up { min-width: 0; min-height: 44px; font-size: 14px; }
+    .kit-detail .kit-reading-bar .mw-list-detail__up { min-width: 0; min-height: var(--compact-h); font-size: 13px; }
     .kit-detail .mw-list-detail__up:has(.kit-return) [data-slot="button-label"] { display: none; }
     .kit-detail .kit-return { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    body:has(.kit-reading-bar) .settings-navigation--codex:popover-open { inset-inline: auto 12px; }
+    .settings-navigation--codex:popover-open:has(+ .settings-content .kit-reading-bar) { inset-inline: auto 12px; }
     :is(.project-preferences-page, .settings-stage) :is(.guidance-page-header) { gap: 16px; flex-wrap: wrap; }
     :is(.project-preferences-page, .settings-stage) :is(.settings-page-heading, .settings-heading, .guidance-page-header) h1 { font-size: 20px; }
     .sync-row { align-items: stretch; flex-direction: column; }

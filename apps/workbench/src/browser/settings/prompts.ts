@@ -191,7 +191,7 @@ function promptChoice(ctx: PromptCtx, prompt: PromptView, number?: number) {
   const choice = bindPromptDisplay(el("button", number ? "kit-row skill-tile" : "", null, { type: "button" }), prompt);
   choice.dataset.kitV = prompt.key;
   choice.dataset.promptOpen = "";
-  const name = promptDisplayField(ctx, "strong", "", prompt, "title");
+  const name = promptDisplayField(ctx, "strong", number ? "skill-face__name" : "", prompt, "title");
   const source = prompt.source.kind === "plugin" ? prompt.source.title : globalThis.t.text("workbench.settings-prompts.group-system");
   if (!number) {
     choice.append(el("small", "", source, { title: source }), name);
@@ -203,7 +203,7 @@ function promptChoice(ctx: PromptCtx, prompt: PromptView, number?: number) {
     order.setAttribute("aria-hidden", "true");
     top.append(order, el("span", "", source, { title: source }));
     face.append(top);
-    face.append(name, promptDisplayField(ctx, "small", "", prompt, "purpose"));
+    face.append(name, promptDisplayField(ctx, "small", "skill-face__summary", prompt, "purpose"));
     face.append(el("span", "skill-face__foot", promptState(prompt)));
     choice.append(face);
   }

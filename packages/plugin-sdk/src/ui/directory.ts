@@ -255,14 +255,13 @@ button.mw-first-page__latest:focus-visible{outline:var(--focus-stroke);outline-o
 .mw-first-page__row .mw-presentation--row .mw-item{display:grid;grid-template-columns:16px minmax(0,1fr) auto auto auto;grid-template-areas:"lead name word time end";align-items:center;gap:0;min-block-size:40px;padding:0;border:0;background:none;box-shadow:none;font-size:15px}
 .mw-first-page__row:has(>.mw-first-page__progress){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px}
 .mw-first-page__row[data-first-page-depth] .mw-presentation--row .mw-item{min-block-size:36px}
-.mw-first-page__row:has(.mw-status) .mw-item>span:first-child{display:none}
 .mw-first-page__row .mw-status>svg{grid-area:lead;inline-size:16px;block-size:16px}
 .mw-first-page__row .mw-status>span{grid-area:word;margin-inline-start:16px;font-size:13px;color:var(--muted);white-space:nowrap}
 .mw-first-page__row .mw-status>svg:is([data-ring-family=idle],[data-ring-family=running],[data-ring-family=done])+span{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
 .mw-first-page__row .mw-presentation__controls{grid-area:end}
 .mw-first-page__row[data-first-page-depth="1"] .mw-presentation--row .mw-item{padding-inline-start:24px;color:var(--ink-soft)}
-.mw-first-page__row .mw-item>span:first-child{grid-area:lead;place-items:center}
-.mw-first-page__row:not(:has(.mw-status)) .mw-item>span:first-child{display:grid}
+.mw-first-page__row .mw-item>span:first-child{display:grid;grid-area:lead;place-items:center}
+.mw-first-page__row .mw-item>span:first-child:has(~ .mw-item__end .mw-status){display:none}
 .mw-first-page__row .mw-presentation__owner{inline-size:16px;block-size:16px;border-radius:0;background:none;color:var(--muted)}
 .mw-first-page__row .mw-presentation__owner svg{inline-size:15px;block-size:15px}
 .mw-first-page__row .mw-presentation__row-title{grid-area:name;min-inline-size:0;margin-inline-start:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px}

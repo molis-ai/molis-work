@@ -190,6 +190,15 @@ function bindBrowserDom(
   onShown: (detail: SideShown<{ url?: string }>["detail"]) => void,
 ): void {
   const { root, chrome, sendRaw, focusPage, navigate } = session;
+  const more = root.querySelector<HTMLButtonElement>("[data-browser-more]");
+  more?.addEventListener("click", () => {
+    const expanded = more.closest("form")!.toggleAttribute("data-expanded");
+    more.setAttribute("aria-expanded", String(expanded));
+  });
+  root.querySelector("[data-browser-recent]")?.addEventListener("click", () => {
+    const url = chrome.lastVisit();
+    if (url) navigate(url);
+  });
   root.addEventListener("submit", (event) => {
     event.preventDefault();
     navigate(chrome.address.value);
@@ -225,7 +234,7 @@ function bindBrowserDom(
   });
 }
 
-function mountBrowser() {
+export function mountBrowser() {
   const root = document.querySelector<HTMLElement>("[data-browser]"),
     projectId = document.body.dataset.projectId;
   if (!root || !projectId) return;
@@ -328,5 +337,3 @@ function mountBrowser() {
     ws.syncVisible();
   });
 }
-
-mountBrowser();

@@ -601,8 +601,10 @@ export interface PrologueRuntimePort {
     notify?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputsPort["notify"];
     locateInput?(sessionId: string, inputId: string): Promise<SupplementaryLocation | undefined>;
     restore?(sessionId: string): Promise<PrologueRestoredSession | undefined>;
-    /** The sessions of one owner's (`AgentRuntimeAdapter.sessionsOf`). */
+    /** The sessions of these owners' (`AgentRuntimeAdapter.sessionsOf`), and one of them. */
     listOf?: AgentRuntimeAdapter["sessionsOf"];
+    listed?: AgentRuntimeAdapter["sessionOf"];
+    search?: AgentRuntimeAdapter["searchSession"];
     /** Same owner/recovery checks as restore, without restoring historical controls or retaining transcripts. */
     readStatus?(sessionId: string): Promise<{
       owner: AgentSessionView["owner"];

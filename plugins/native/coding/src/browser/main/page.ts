@@ -181,6 +181,7 @@ export interface WorktreeChoice { readonly worktree_id: string; readonly canonic
 export interface Refs {
   drawHome: () => void;
   changeReview: ChangesetClient;
+  refreshFileChecks: (runs: readonly RunView[]) => void;
   codeSource: ReturnType<typeof createCodingCodePaint>["source"];
   commandsUi: CommandsClient;
   /** The platform's composer (unified-input-voice K4), mounted again for each session on show with that session's draft. */

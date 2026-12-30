@@ -720,6 +720,7 @@ test("IM-03 the line being read stays put while the page is redrawn around it, a
   await page.wait(`document.querySelector('${side} > [data-discussion-unread]')?.checkVisibility()`);
   await page.click("[data-discussion-latest]");
   await readsTo(kim, said.at(-1)!, "at the end");
+  assert.equal(await page.evaluate(`document.querySelector('${side} > [data-highlight=true]')`), null, "the old hit can no longer resize above the last message");
   // Opening a card in the last message keeps what was opened in view instead of running on to its end.
   // The trip to the end finishes in the next frame; nobody opens anything within it.
   await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");

@@ -66,7 +66,7 @@ export const ASSISTANT_AGENT: AgentManifest = {
     // The round's root is the folder the person chose or the default one. File changes require individual approval, commands stay out.
     role_id: ASSISTANT_ROLE_ID, name: "Assistant", execution: "operate",
     prompts: ["assistant-base", "assistant-round", "assistant-work"], host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "list", "search", "write", "edit-file"],
-    skills: [assistantMethod("project-materials"), assistantMethod("connecting-services"), assistantMethod("skill-authoring")],
+    skills: [assistantMethod("project-materials"), assistantMethod("connecting-services"), assistantMethod("skill-authoring"), assistantMethod("noticing")],
   }, {
     // A report of a task no conversation started (specs/work-line contract-design §9): read-only execution (queries only,
     // a browser only looked at), no host tools, and no delegate or memory hints.

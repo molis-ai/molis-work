@@ -51,7 +51,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   scheduled_to?: AgentChosenTaker;
   /** Its round hands in with a command of that plugin, which is given what comes of it only while nothing of this was taken back: the permissions it had, and the projects ticked for the personal space. */
   hands_in?: { readonly permissions: readonly string[]; readonly ticks: readonly string[] };
-  /** That plugin's own kinds for how the round it asked for ends: the first. What the person starts there afterwards is told as in any conversation. */
+  /** That plugin's own kinds for how what it asked for ends: the first round, and those the Host goes on with from it. What the person starts there afterwards is told as in any conversation. */
   told_as?: Pick<NoticeSource, "plugin_id" | "install_id"> & Readonly<Record<"done" | "stuck", NoticeChannel>> & { /** What of the plugin's own a press on it opens, instead of this conversation. */ readonly open?: { readonly id: string; readonly title: string } };
   /** What the plugin that had this done tells the person of it itself (`services.agents.start`), until they go on there. */
   caller_tells?: readonly WorkExecutorTelling[];

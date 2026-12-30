@@ -427,6 +427,23 @@ test("R-46 one-time work that was held while nobody was there is done after the 
   } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
+test("R-46 a repeat that was due before the hold and could not be woken goes on after it, not during it", () => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-hold-missed-"));
+  let now = new Date("2026-12-24T10:00:00.000Z");
+  const owner = { install_id: "inst-hold", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" }, due = openDueRegistry(home, { now: () => now });
+  try {
+    const until = "2026-12-25T00:00:00.000Z", first = "2026-12-24T11:00:00.000Z";
+    due.repeat(owner, "hourly", { every_minutes: 60, from: first });
+    due.repeat(owner, "daily", { rule: { unit: "day", every: 1 }, start: "2026-12-24", time: "11:00", time_zone: "UTC" });
+    now = new Date("2026-12-24T11:05:00.000Z");
+    due.hold("personal", until);
+    assert.deepEqual(due.dueNow().due.map(({ due_at }) => due_at), [first, first], "what was due already is left as it is");
+    now = new Date("2026-12-24T11:11:00.000Z");
+    const { due: ready, expired } = due.dueNow();
+    assert.deepEqual([ready, expired.map(({ due_at }) => due_at), due.readyAt(owner, "hourly"), due.readyAt(owner, "daily")], [[], [first, first], until, "2026-12-25T11:00:00.000Z"]);
+  } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
 test("R-46 letting go of a hold early brings every time back to where it was", () => {
   const home = mkdtempSync(join(tmpdir(), "due-registry-release-")), now = new Date("2026-12-24T10:00:00.000Z");
   const owner = { install_id: "inst-hold", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" }, due = openDueRegistry(home, { now: () => now });

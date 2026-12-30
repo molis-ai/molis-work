@@ -18,13 +18,17 @@ import { cameAlone, cameOf } from "@molis-ai/molis-work-service-agent-host";
 /** Conversations the Host opens for something a plugin keeps: a time that came, a piece of its work. One request opens one, and its first round is that request's, with those the Host goes on with. */
 export interface HostedPorts {
   readonly actorId: string;
-  readonly store: Pick<AssistantStore, "create" | "discard" | "get" | "list" | "requests" | "rounds" | "update">;
+  readonly store: Pick<AssistantStore, "addRound" | "create" | "discard" | "get" | "list" | "requests" | "rounds" | "update">;
   projectTitle(projectId: string): Promise<string | null | undefined>;
   /** How the conversation stands now. */
   state(work: StoredWork): Promise<AssistantWorkState>;
   /** Whether it goes on from the parts these rounds handed out, which its state leaves to them: by itself, or once the person says so. */
   goesOnFromParts(work: StoredWork, rounds: readonly string[]): Promise<Extract<HostedState, "running" | "waiting"> | null>;
   round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns" | "stop_category" | "model_failure" | "activity">>;
+  /** The first round the runtime has of it, recorded here or not. */
+  firstRun(work: StoredWork): Promise<Pick<AgentRunView, "ref" | "started_at"> | null>;
+  /** A round whose start was cut off is its conversation's after all: it is followed, and how it ends is told, like any other's. */
+  takenUp(work: StoredWork, run: AgentRunRef): void;
   start(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
 /** The project's default folder, held for the round; none when the project has none the Assistant may read, or `givenTo`, the plugin given what comes of it, may not read the project's files (decision 127). */
@@ -57,19 +61,58 @@ interface HostedRequest {
   prepare?(work: StoredWork): Promise<StoredWork>;
 }
 
+/** The requests each store is opening a conversation for now, by their key. */
+const openings = new WeakMap<object, Set<string>>();
+/**
+ * A request that was claimed and that nobody is at any more: the Host stopped, or its start failed once the runtime had been asked. Where a round came of
+ * it, that is what came of the request, and it is never run again. Where none did, what was left goes, and the request may be carried out.
+ */
+async function settleCutOff({ store, actorId, firstRun, takenUp }: HostedPorts, { text, context, intent }: HostedRequest, key: string): Promise<void> {
+  const { requests } = store;
+  if (requests.read(actorId, key).state !== "unknown") return;
+  const id = requests.workOf(actorId, key), work = id ? whenThere(() => store.get(actorId, id)) : undefined;
+  // Its conversation was deleted since: what the person put away does not come back by itself.
+  if (id && !work) return;
+  // What the person said there since is a round of theirs, and nothing that came of the request.
+  const rounds = work ? store.rounds(work.work_id) : [];
+  let run = rounds[0]?.written_by === "host" ? rounds[0].run_id : undefined;
+  if (work?.session_id && !run) {
+    const first = await firstRun(work);
+    if (first && !rounds.some(round => round.run_id === first.ref.run_id)) {
+      run = first.ref.run_id;
+      store.addRound(work.work_id, { run_id: run, written_by: "host", started_at: first.started_at, text, materials: [], context, ...(intent.report_only ? { report_only: true as const } : {}),
+        ...(intent.schedule_label ? { opening: { kind: "scheduled" as const, label: intent.schedule_label } } : {}), ...(intent.folder ? { folder: intent.folder.folder } : intent.no_folder ? { no_folder: intent.no_folder } : {}) }, "restore-first");
+    }
+  }
+  if (work && run) {
+    requests.finishRequest(actorId, key, { work: { ...work, state: "running" }, outcome: "started", run_id: run });
+    takenUp(work, { session_id: work.session_id!, run_id: run });
+    return;
+  }
+  requests.releaseRequest(actorId, key);
+  if (work) store.discard(actorId, work.work_id);
+}
+
 /** Opens the conversation and starts its first round, once per request (`opened`: by this call). Nothing is left when nothing reached the model. */
 export async function openHostedWork(ports: HostedPorts, request: HostedRequest, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">): Promise<{ work_id: string; opened: boolean }> {
   const { store, actorId } = ports, { project, surface, title } = request;
   await caller.beforeEffect();
   // The plugin's own words for this request, within its project, as an identifier the Assistant keeps.
   const key = `${request.kind}-${sha256Json([surface, project.project_id, request.request_id])}`;
-  const claim = store.requests.claimRequest(actorId, key);
-  if (!claim.claimed) return { work_id: claim.result.work.work_id, opened: false };
-  let handed = false, opened: string | undefined;
+  const under = openings.get(store.requests) ?? new Set<string>();
+  openings.set(store.requests, under);
+  if (under.has(key)) throw assistantErrors.pending_request("The conversation is still being opened for this request", { key: "workbench.assistant.error.pending-request" });
+  under.add(key);
+  let handed = false, opened: string | undefined, claimed = false;
   try {
+    await settleCutOff(ports, request, key);
+    const claim = store.requests.claimRequest(actorId, key);
+    if (!claim.claimed) return { work_id: claim.result.work.work_id, opened: false };
+    claimed = true;
     const scopeTitle = await ports.projectTitle(project.project_id).catch(() => null);
     let work = store.create({ actor_id: actorId, title: title.trim(), scope: project.project_id, origin: { surface, plugin_id: surface }, project_ref: project, opened_by: surface, ...request.mark, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
     opened = work.work_id;
+    store.requests.bindWork(actorId, key, opened);
     work = await request.prepare?.(work) ?? work;
     const result = await ports.start(work, request.text, request.materials ?? [], request.context, { ...request.intent, handed: () => { handed = true; } },
       { beforeStart: async () => { await caller.beforeEffect(); }, assertBeforeStart: () => { assertCallerCurrent(caller); } });
@@ -77,12 +120,12 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
     return { work_id: work.work_id, opened: true };
   } catch (error) {
     // Nothing reached the model: the empty conversation goes, and the plugin may ask again.
-    if (!handed) {
+    if (claimed && !handed) {
       store.requests.releaseRequest(actorId, key);
       if (opened) store.discard(actorId, opened);
     }
     throw error;
-  }
+  } finally { under.delete(key); }
 }
 
 /** A round nobody but the Host or the Assistant itself asked for. */
@@ -214,7 +257,7 @@ export interface HostedPlace {
   start(work: HostedWork, project: LocalHostProjectReference, caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">): Promise<{ work_id: string; session_id: string; run_id: string }>;
   /** Undefined once it was deleted. `last`: the round that says how it stands. `rounds`: those of what it was opened for, without what the person went on with there. */
   look(workId: string): Promise<{ readonly state: HostedState; readonly reply: string | null; readonly problem?: OwnedTextRef; readonly last: AgentRunRef; readonly rounds: readonly AgentRunRef[] } | undefined>;
-  /** Whether a part of it asks something that is the person's to answer. */
+  /** Whether a part of it stands still for the person: for their answer or their yes. */
   partsAsk(workId: string): Promise<boolean>;
   /** Whether the conversation is at what it was opened for, now or as of its round `runId`. */
   stillAt(workId: string, runId?: string): boolean;

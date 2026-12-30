@@ -7,6 +7,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_BOX } from "./fixtures/coding-composer.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
@@ -101,6 +103,11 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   assert.match(await frame.evaluate<string>(words(at)), /全部检查都通过了。/);
   await frame.click(original, 1, "center", 30_000);
   assert.doesNotMatch(await frame.evaluate<string>(words(at)), /全部检查都通过了/);
+
+  const output = within("[data-made-changes^='output:']");
+  await frame.click(output, 1, "center", 30_000);
+  await frame.waitFor(`document.querySelector('${within(".mw-made__changes:not([hidden]) pre")}')?.innerText.includes('E2 one failing')`, 30_000);
+  await frame.click(output, 1, "center", 30_000);
 
   // The changes open under their own row, the focus stays on the button, and pressed again they close.
   const see = within("[data-made-changes^='changes:']");
@@ -262,4 +269,103 @@ test("120-3: a file never opened in its round is no longer called so once a late
   assert.deepEqual(ended.activity.filter(item => item.activity_kind === "file-read").map(item => item.state), ["completed"], JSON.stringify(ended.activity));
   await frame.waitFor(`(${use(30)}) === null`, 60_000);
   assert.equal(await frame.evaluate(use(0)), "全文带入", "what was given whole stays said");
+});
+
+test("Coding file review follows the recorded round, survives reopening and returns to a draft without sending it", { timeout: 240_000 }, async t => {
+  const search = `export function matches(pages, query) {
+  const term = query.trim().toLowerCase();
+  if (!term) return pages;
+  return pages.filter(page => {
+    const title = page.title.toLowerCase();
+    if (title.includes(term)) return true;
+    return page.tags.some(tag =>
+      tag.toLowerCase().includes(term)
+    );
+  });
+}
+
+export function firstMatch(pages, query) {
+  const results = matches(pages, query);
+  return results[0] ?? null;
+}
+`;
+  const replies = [
+    cogniaScriptedResponse({ name: "write", input: { path: "search.js", text: search } }),
+    cogniaModelResponse("已补上搜索前的清理。"),
+  ];
+  const conversation = await openConversation(t, async () => replies.shift() ?? cogniaModelResponse("没有其他修改。"));
+  const { page, frame, home, start, id, open, another, read } = conversation;
+  decide(t, conversation);
+  const visible = (selector: string) => frame.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`, 40_000);
+  const draft = "保留键盘焦点，再补一个回归测试。";
+  await page.fill(CODING_BOX, draft);
+  await visible("[data-coding-turns] .coding-start-draft");
+  assert.equal(await frame.evaluate('document.querySelector("[data-coding-turns] [data-coding-prompt]").checkVisibility()'), false);
+  await page.fill(CODING_BOX, "");
+  await visible("[data-coding-turns] [data-coding-prompt]");
+  const ref = await start("让搜索忽略首尾空白。");
+  assert.equal((await home.ended(ref)).phase, "completed");
+  await back(conversation);
+  const row = `[data-run="${ref.run_id}"] [data-coding-after]`;
+  const review = row + " .mw-made__acts [data-coding-change-open]";
+  await visible(review);
+  assert.equal(await frame.evaluate(`!!document.querySelector('${row} [data-coding-commit-round]')`), false);
+  await page.fill(CODING_BOX, draft);
+  await frame.click(review);
+  await visible("[data-review-do=needs-work]");
+  await frame.click("[data-review-do=needs-work]");
+  // The conversation remains visible alongside the reader on desktop. Wait for the saved verdict itself.
+  await frame.waitFor(`document.querySelector("[data-coding-change-reader]").hidden && (${words(row)}).includes("已退回修改")`, 30_000);
+  await visible(review);
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
+  const returned = await read();
+  assert.equal(returned.body.runs.length, 1, "returning the work never sent the draft");
+  assert.equal((returned.body.runs[0] as { file_review?: { status: string } }).file_review?.status, "needs-work");
+  await page.viewport(390, 844);
+  await frame.click(review);
+  await visible("[data-review-do=revisit]");
+  await frame.click("[data-review-do=revisit]");
+  await visible("[data-review-do=accepted]");
+  for (const width of [600, 390]) {
+    await page.viewport(width, 844);
+    await frame.waitFor(`innerWidth <= ${width} && innerWidth > ${width - 80}`, 15_000);
+    await shot(conversation, "review-" + width);
+    assert.ok(await frame.evaluate(`(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const close = box("[data-coding-change-close]"), title = box("#coding-change-title");
+      const action = box("[data-review-do=accepted]");
+      return close.top <= title.bottom && close.bottom >= title.top && action.bottom <= innerHeight
+        && action.top >= box(".coding-change-head").bottom && action.right <= innerWidth;
+    })()`), "the close button sits with the title and the decision fits above the composer");
+  }
+  await frame.click("[data-review-do=accepted]");
+  await visible("[data-review-do=revisit]");
+  await frame.click("[data-coding-change-close]");
+  await visible(row + " [data-coding-commit-round]");
+  await open(await another("独立对话"));
+  await open(id);
+  await visible(row + " [data-coding-commit-round]");
+  const accepted = await read();
+  assert.equal(accepted.body.runs.length, 1);
+  const decision = (accepted.body.runs[0] as { file_review: { revision: number; status: string } }).file_review;
+  assert.deepEqual([decision.revision, decision.status], [2, "accepted"]);
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
+
+  // A second reader returns the same change while this one is still open. Re-read just that round.
+  await frame.click(row + " .mw-made__name[data-coding-change-open]");
+  await visible("[data-review-do=revisit]");
+  await frame.click("[data-review-do=revisit]");
+  const path = "/runs/" + ref.run_id;
+  const shown = await home.call<{ change: { files: { review: { review_id: string } }[] } }>(home.project.project_id,
+    "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id + path + "/changeset");
+  assert.equal(shown.status, 200);
+  await conversation.post(path + "/file-review", { revision: 2, reviews: shown.body.change.files.map(file => file.review.review_id), action: "needs-work" });
+  await frame.click("[data-review-do=accepted]");
+  await visible("[data-review-do=verify]");
+  await frame.click("[data-review-do=verify]");
+  await visible("[data-review-do=revisit]");
+  assert.match(await frame.evaluate<string>(words("[data-coding-verdict]")), /已退回修改/);
+  await frame.click("[data-coding-change-close]");
+  await visible(review);
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
 });

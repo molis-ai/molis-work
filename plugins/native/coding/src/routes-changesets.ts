@@ -1,6 +1,6 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { codingArtifacts, CODING_REPORT_TYPE, CODING_CHANGESET_TYPE } from "./artifacts.js";
-import { readRoundStand, withRound, roundTask, type CodingRunView } from "./rounds.js";
+import { fileReviewKey, fileReviewOf, readRoundStand, withRound, roundTask, type CodingRunView } from "./rounds.js";
 import { codingChangeSetLine, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeStats } from "./changeset.js";
 import { codingOutputs, codingReportSteps, codingReportEntry, codingReportKept, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport, type CodingSavedReport } from "./report.js";
 import { codingDraft } from "./drafts.js";
@@ -85,6 +85,33 @@ const reportOutput = (a: CodingActivation, write: boolean) => a.route(write ? "c
 type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBinding[];
 
 const ROUTES: RouteMaker[] = [
+  // Like a step verdict, only the page may record this. The immutable review IDs name the exact writes on screen.
+  a => a.route("coding.review-files", async (request, _api, execution, beforeWrite) => {
+    const record = selected(a, request, execution), body = bodyOf(request);
+    if (!record.runtime_session_id) throw codingErrors.invalid("Missing runtime session", { key: "coding.server.session-no-run" });
+    const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
+    const { action, revision, reviews } = body;
+    if ((action !== "accepted" && action !== "needs-work") || !Number.isSafeInteger(revision) || !Array.isArray(reviews)) {
+      throw codingErrors.invalid("Invalid review", { key: "common.error.invalid" });
+    }
+    const agents = codingActions(a.context, beforeWrite);
+    const snapshot = await agents.invoke(agent.readSession, [session]), ref = snapshot.runs.find(one => one.run_id === request.params.runId);
+    if (!ref || snapshot.recovery || snapshot.checkpoint_busy) throw codingErrors.invalid("Unresolved session", { key: "coding.server.check-original-first" });
+    const run = await agents.invoke(agent.readRun, [session, ref]);
+    if (run.phase !== "completed") throw codingErrors.invalid("Unfinished round", { key: "coding.server.change-wait-turn" });
+    const change = createCodingChangeSet(record.session_id, run, await agents.invoke(agent.readRunReviews, [session, ref]));
+    const ids = change.files.map(file => file.review.review_id);
+    if (!change.applied || !ids.length || ids.length !== reviews.length || ids.some((id, i) => id !== reviews[i])) {
+      throw codingErrors.invalid("Change receipts differ", { key: "coding.review.changed" });
+    }
+    await beforeWrite(); beforeWrite.assert_current();
+    const storage = a.context.services!.storage!, prior = fileReviewOf(storage, ref);
+    if (revision !== (prior?.revision ?? 0)) throw codingErrors.invalid("Review version changed", { key: "coding.review.changed" });
+    if (prior?.status === action) return { review: prior };
+    const review = { status: action, revision: (prior?.revision ?? 0) + 1, at: new Date().toISOString() };
+    storage.set(fileReviewKey(ref), JSON.stringify({ ...review, actor: request.actor_id, reviews: ids }));
+    return { review };
+  }),
   (a) => {
     const { context, route } = a;
     return [false, true].map(save => route(save ? "coding.save-changeset" : "coding.read-changeset", async (request, _api, execution, beforeWrite) => {

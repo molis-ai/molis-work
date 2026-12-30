@@ -326,7 +326,7 @@ test("「写入后暂无检查记录」 is said only where it is known", () => {
   assert.equal(none([wrote("w"), command("c", "pnpm test")]).length, 0);
   // What ran before the change is only counted on the line (decision ②).
   const late = none([command("t", "pnpm test", 0), wrote("w")])[0]!;
-  assert.deepEqual([late.meta, late.actions?.map(action => action.label)], [undefined, ["跑一次"]], "and one can be asked for on the spot");
+  assert.deepEqual([late.meta, late.actions?.map(action => action.label)], [undefined, ["检查并修复"]], "and one can be asked for on the spot");
 });
 
 test("a round that was cut short still says that a command did not pass, and what the AI could not remember is no reading", () => {
@@ -409,4 +409,33 @@ test("the commit is offered on the latest round that changed files, not lost to 
   assert.deepEqual([edited, talk, again].map(run => waitsForCommit(run, [edited, talk, again])), [false, false, true]);
   assert.equal(waitsForCommit(edited, [edited, { ...talk, phase: "running" } as RunView]), false, "a round under way may change them yet");
   assert.equal(waitsForCommit(edited, [edited, { ...talk, commits: { count: 1 } } as unknown as RunView]), false, "committed since");
+});
+
+test("file review is a separate decision from checks and the Git handoff", () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const review = (status?: "accepted" | "needs-work") => readRound(ended([wrote("w")], status ? {
+      file_review: { revision: 1, status, at: "2026-12-29T00:00:00Z" },
+    } : {}), {}, locale);
+    const first = review(), back = review("needs-work"), accepted = review("accepted");
+    assert.equal(first.made[0]!.open?.["data-coding-change-open"], "r1");
+    assert.equal(first.made[0]!.actions?.[0]?.attrs?.["data-coding-change-open"], "r1");
+    assert.equal(back.made[0]!.actions?.[0]?.attrs?.["data-coding-change-open"], "r1");
+    assert.equal(accepted.made[0]!.actions?.[0]?.attrs?.["data-coding-commit-round"], "r1");
+    assert.equal(accepted.made[1]!.mark, "done");
+    assert.equal(back.made[1]!.mark, "verify");
+    assert.deepEqual(accepted.results, first.results, "manual acceptance cannot change test receipts");
+    assert.equal(readRound(ended([wrote("w")]), { passive: true }, locale).made[0]!.open, undefined);
+  }
+});
+
+test("check output belongs to its command, stays escaped and never invents a result", () => {
+  const result = readRound(ended([wrote("edit"), command("one", "node test", 2, { output: "<b>failure 1</b>" }),
+    command("two", "node verify", 0, { output: "ok 2" })])).results;
+  assert.equal(result[0]!.mark, "failed");
+  assert.ok(result[0]!.changes?.html?.includes("&lt;b&gt;failure 1&lt;/b&gt;"));
+  assert.equal(result[1]!.mark, "done");
+  assert.ok(result[1]!.changes?.html?.includes("ok 2"));
+  assert.ok(!result[1]!.changes?.html?.includes("failure 1"));
+  assert.notEqual(result[0]!.changes?.id, result[1]!.changes?.id);
+  assert.equal(readRound(ended([wrote("edit"), command("c", "node test", 0)])).results[0]!.changes, undefined);
 });

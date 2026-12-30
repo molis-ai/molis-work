@@ -1,6 +1,6 @@
 import { escapeHtml, formatDirectoryDate, renderButton, renderRails, t as uiText, type RailRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { underWay, waitsOnPerson, type CodingSessionState } from "../projection.js";
-import { CODING_SESSION_MARKS, sessionLabel, sessionTitleFor } from "../words.js";
+import { CODING_SESSION_MARKS, sessionLabel, sessionTitleFor, type CodingWay } from "../words.js";
 
 /** A conversation as the front page lists it: what the page's first data has of it, and what the state read adds. */
 export interface HomeSession {
@@ -86,11 +86,21 @@ const STARTERS = [
 ] as const;
 
 /** Where a conversation nobody has begun would work, as the project's folders say. */
-export interface WelcomePlace { readonly name: string; readonly writes: boolean }
+export interface WelcomePlace { readonly name: string; readonly writes: boolean; readonly way: CodingWay }
 
 /** What this page is for, and what it does without asking, said as it is. */
 export function welcomeHtml(place: WelcomePlace | null): string {
   const lede = !place ? uiText.text("coding.welcome.no-folder") : place.writes ? uiText.text("coding.welcome.lede", { folder: place.name, read: uiText.text("coding.intent.discuss"), edit: uiText.text("coding.intent.execute") }) : uiText.text("coding.welcome.lede-reading", { folder: place.name });
-  return `<div class="coding-welcome" data-coding-welcome><h2>${uiText("coding.welcome.title")}</h2><p>${escapeHtml(lede)}</p><p>${uiText("coding.welcome.examples")}</p><ul>${STARTERS.map(one =>
-    `<li><button type="button" class="mw-btn mw-btn--ghost" data-coding-prompt="${one.prompt()}" data-coding-prompt-way="${one.way}">${one.label()}</button></li>`).join("")}</ul></div>`;
+  const folder = place ? renderButton({ variant: "ghost", icon: "folder", label: place.name,
+    attrs: { "data-coding-env-action": "open-files", title: uiText.text("coding.welcome.files") } }) : "";
+  const draft = !place?.writes ? lede : place.way === "execute" ? uiText.text("coding.welcome.write-scope")
+    : place.way === "discuss" ? uiText.text("coding.welcome.read-scope")
+    : uiText.text(place.way === "plan" ? "coding.palette.plan-hint" : "coding.palette.review-hint");
+  return `<div class="coding-welcome" data-coding-welcome>
+    <div class="coding-start-heading"><h2><span class="coding-start-empty">${uiText("coding.welcome.title")}</span><span class="coding-start-draft">${uiText("coding.session.new-title")}</span></h2>
+      <div class="coding-start-draft">${folder}</div></div>
+    <p class="coding-start-empty">${escapeHtml(lede)}</p><p class="coding-start-draft">${escapeHtml(draft)}</p>
+    <ul class="coding-start-empty" aria-label="${uiText("coding.welcome.examples")}">${STARTERS.map(one =>
+      `<li><button type="button" class="mw-btn mw-btn--ghost" data-coding-prompt="${one.prompt()}" data-coding-prompt-way="${one.way}">${one.label()}</button></li>`).join("")}</ul>
+    ${place ? "" : renderButton({ variant: "secondary", icon: "plus", label: uiText.text("coding.home.folder"), attrs: { "data-coding-workspace-open": "" } })}</div>`;
 }

@@ -31,7 +31,7 @@ async function readSession(page: Page, id: string, ticket: number, fresh: boolea
 }
 
 type PageOfRuns = Pick<SessionData, "runs" | "round_plans" | "subagents">;
-const readPage = (page: Page, id: string, before: number, limit: number) =>
+export const readPage = (page: Page, id: string, before: number, limit: number) =>
   api<PageOfRuns>(page, sessionPath(id) + "/runs?before=" + before + "&limit=" + limit);
 
 /** An earlier reply can be over while one of its helpers is still changing. Read only those loaded rounds. */
@@ -250,13 +250,19 @@ async function readOpen(page: Page, fresh: boolean): Promise<ReadEnd> {
     const changing = changingRounds(page);
     const read = await readSession(page, id, ticket, fresh);
     if (!read) return end;
-    const changed = read.unreadable ? [] : await Promise.all(changing.flatMap(group => {
+    const earlier = read.unreadable ? [] : await Promise.all(changing.flatMap(group => {
       if (read.runs.some(run => run.ref.run_id === group.run_id)) return [];
       const index = s.allRuns.findIndex(run => run.ref.run_id === group.run_id);
       return index < 0 ? [] : [readPage(page, id, index + 1, 1)];
     }));
     if (s.current !== id || ticket !== s.generation) return end;
-    const data = { ...read, runs: withLive(page, read.runs) };
+    // A session refresh started before a decision was saved can arrive after its receipt.
+    const keepDecision = (run: RunView) => {
+      const id = run.ref.run_id, saved = (s.olderViews.get(id) ?? s.windowRuns.find(last => last.ref.run_id === id))?.file_review;
+      return saved && saved.revision > (run.file_review?.revision ?? 0) ? { ...run, file_review: saved } : run;
+    };
+    const changed = earlier.map(part => ({ ...part, runs: part.runs.map(keepDecision) }));
+    const data = { ...read, runs: withLive(page, read.runs).map(keepDecision) };
     adoptRuns(page, id, data, changed);
     adoptHeader(page, id, data);
     adoptChoices(page, id, data, fresh, asOf);

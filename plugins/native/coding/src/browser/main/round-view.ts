@@ -145,7 +145,7 @@ export function createRoundView(page: Page) {
   function fillMenu(button: HTMLElement) {
     const run = page.s.allRuns.find(one => one.ref.run_id === button.dataset.codingRoundMore);
     if (!run) return;
-    menu.innerHTML = roundMenuHtml(run, waitsForCommit(run, page.s.allRuns));
+    menu.innerHTML = roundMenuHtml(run, run.file_review?.status === "accepted" && waitsForCommit(run, page.s.allRuns));
     for (const other of page.root.querySelectorAll(`[popovertarget="${menu.id}"]`)) if (other !== button) { other.removeAttribute("popovertarget"); other.removeAttribute("data-anchored-menu"); }
     button.setAttribute("data-anchored-menu", ""); button.setAttribute("popovertarget", menu.id);
   }

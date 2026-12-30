@@ -5,7 +5,7 @@ import { CODING_PLUGIN_ID } from "../../contract.js";
 import { archivedListHtml, homeListHtml, savedListHtml, welcomeHtml, type WelcomePlace } from "../../page/home-list.js";
 import { sessionTitle, showFailure } from "../dom.js";
 import { noteCreatedSession } from "./configuration.js";
-import { api, controls } from "./helpers.js";
+import { api, controls, wayNow } from "./helpers.js";
 import type { Page } from "./page.js";
 import { tellAssistant } from "./read.js";
 import { load } from "./select.js";
@@ -106,7 +106,7 @@ function paint(place: HTMLElement, html: string): void {
 /** Where the next round would work, for what the page says it does without asking. */
 export function workPlace(page: Page): WelcomePlace | null {
   const { s } = page, { workspaces } = s.state, folder = workspaces.find(item => item.workspace_id === s.workspaceId) ?? s.state.workspace ?? (workspaces.length === 1 ? workspaces[0] : null);
-  return folder ? { name: String(folder.display_name || folder.canonical_path.split("/").filter(Boolean).at(-1) || folder.canonical_path), writes: folder.access !== "read" } : null;
+  return folder ? { name: String(folder.display_name || folder.canonical_path.split("/").filter(Boolean).at(-1) || folder.canonical_path), writes: folder.access !== "read", way: wayNow(page) } : null;
 }
 
 /** The words of a conversation with no round yet, as things stand: the folder can be known only after the conversation is drawn. */
@@ -146,6 +146,7 @@ function drawHome(page: Page): void {
 /** An example goes into an empty box alone: while the box holds words none can be pressed. */
 export function holdExamples({ input, root }: Page): void {
   const held = Boolean(input.value.trim());
+  root.toggleAttribute("data-coding-drafting", held);
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-coding-prompt]")) button.disabled = held;
 }
 

@@ -1,4 +1,4 @@
-import { isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, isExactAction, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError,
   actionErrorFromAvailability,
@@ -14,7 +14,7 @@ import {
   type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_SIDE_PANEL_PERMISSION, WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -60,6 +60,8 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 
 export interface PluginRoundReport {
   reference: ExactActionReference;
+  /** What goes with every call besides what the model gives: the model is not told of these fields, and what it says of them does not count. */
+  input?: Readonly<Record<string, unknown>>;
   beforeEffect(): Promise<void>;
   assertCurrent(): void;
   accept(output: unknown): void;
@@ -106,6 +108,14 @@ export function isLocalReport(view: Pick<ActionView, "operation" | "action">): b
     });
 }
 
+/** The action as the model is shown it: without the fields the plugin fills in itself. */
+function withoutFixed(view: ActionView, fixed: PluginRoundReport["input"]): ActionView {
+  const { properties, required, ...schema } = view.action.input_schema;
+  if (!fixed || !isRecord(properties)) return view;
+  const open = (name: unknown) => !Object.hasOwn(fixed, String(name));
+  return { ...view, action: { ...view.action, input_schema: { ...schema, properties: Object.fromEntries(Object.entries(properties).filter(([name]) => open(name))), ...(Array.isArray(required) ? { required: required.filter(open) } : {}) } } };
+}
+
 /** The report has its own one-action catalog. The round's ordinary gateway and child rounds cannot use it. */
 async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project: LocalHostProjectReference, actor: ActionCallContext, report: PluginRoundReport) {
   const ref = report.reference;
@@ -117,14 +127,42 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
   const view = await service.discoverOne(context, ref);
   if (!view) throw new ActionError("actions.forbidden", "Report action is not an authorized project write", { text_key: "common.error.forbidden" });
   if (!view.availability.available) throw actionErrorFromAvailability(view.availability);
-  return { view, async submit(input: unknown, signal: AbortSignal) {
+  return { view: withoutFixed(view, report.input), async submit(input: unknown, signal: AbortSignal) {
     await report.beforeEffect();
     const live = await authorize(signal);
-    const output = await live.service.invoke({ ...live.context, plugin_round_report: ref }, ref, input);
+    const output = await live.service.invoke({ ...live.context, plugin_round_report: ref }, ref, report.input ? { ...(isRecord(input) ? input : {}), ...report.input } : input);
     live.context.assert_authority_current?.(ref);
     report.accept(output);
     return output;
   } };
+}
+
+/**
+ * The hand-in of a round that a time of `owner`'s opened with the Assistant (`assistant.scheduled.run`): the report tool a plugin's own reading round
+ * has, held to the same installation's own data. The round read as much as that plugin may, for it, so anything taken back from the plugin since it
+ * was asked for ends the hand-in, also when it was given again meanwhile, and so does the plugin's own end (C-09).
+ */
+export function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient" | "permissions" | "lifecycle">, runtimeId: string,
+  owner: HostPluginCaller, project: LocalHostProjectReference, asked: { readonly action: string; readonly input?: Readonly<Record<string, unknown>> }) {
+  const service = localHost.permissions?.service;
+  if (!service) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "common.error.unavailable" });
+  const epoch = service.revocationEpoch(), call_id = currentCallId() ?? newCallId(), subjectKey = subjectKeyOf(permissionSubjectOf({ kind: "plugin", plugin_uuid: owner.plugin_id }));
+  const scopes = [permissionScopeKey({ kind: "home" }), permissionScopeKey({ kind: "partition", partitionId: project.project_id })];
+  const holds = (permission: string) => declaredAndHeld(service, owner.plugin_id, project.project_id, [permission]);
+  const held = owner.declaration.manifest.permissions.map(({ permission }) => permission).filter(holds);
+  const stands = () => {
+    owner.assertActive();
+    if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
+    if (localHost.permissions?.service !== service || held.some(permission => !holds(permission) || scopes.some(scope => service.revokedSince(epoch, scope, subjectKey, capability.service(permission)))))
+      throw new ActionError("actions.forbidden", "A permission was taken back from the plugin during the round", { text_key: "common.error.forbidden" });
+  };
+  return async ({ session_id }: { readonly session_id: string }) => {
+    const actor: ActionCallContext = { actor_id: `agent:${runtimeId}`, audit_actor_id: `agent:${runtimeId}:${session_id}`, runtime_session_id: session_id, call_id, project_id: project.project_id,
+      audience: "agent", principal: { kind: "plugin", plugin_uuid: owner.plugin_id }, permissions: [], locale: currentCallLocale(owner), assert_authority_current: stands };
+    const view = (await localHost.inspectActions(actor, project)).find(one => one.capability_id === asked.action && one.provider.plugin_install_id === owner.install_id);
+    if (!view) throw new ActionError("actions.forbidden", "Report action is not one of the plugin's own", { text_key: "common.error.forbidden" });
+    return bindRoundReport(localHost, owner, project, actor, { reference: actionReferenceOf(view), ...(asked.input ? { input: structuredClone(asked.input) } : {}), beforeEffect: async () => stands(), assertCurrent: stands, accept: () => {} });
+  };
 }
 
 /**

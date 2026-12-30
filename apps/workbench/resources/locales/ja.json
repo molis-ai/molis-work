@@ -13288,6 +13288,8 @@
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-run.description": "指定時刻にこのプロジェクトで新しいアシスタントの会話を開始し、記入した指示どおりに 1 回実行します。無人で実行する初回は読み取り専用です。",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.title": "定時実行した会話の状態を確認",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.description": "このプラグインが定時に開始したタスクの状態と、必要に応じてその返信を確認します。以降の会話は含みません。",
+    "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.title": "定時実行した会話を停止",
+    "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.description": "このプラグインが定時に開始し、まだ実行中の処理を停止します。その会話であなたが続けたやり取りには影響しません。",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.title": "関連するアシスタントタスクを確認",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.description": "対象に関連するアシスタントタスクの状態と結果リンクを一覧表示します。会話や資料の本文は含みません。",
     "workbench.capability-library.system-assistant-rules--assistant-search-entries.title": "検索対象の会話を一覧表示",

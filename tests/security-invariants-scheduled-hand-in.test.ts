@@ -1,0 +1,142 @@
+/**
+ * What a time a plugin keeps has the Assistant do is read, and handed in with one command of that plugin's own (`assistant.scheduled.run` with
+ * `report`; S-task-grant-subjects). The Host, its permissions and the Assistant are the product's; the model's answers are the test's.
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginActionClient, PluginDefinition, PluginDueChange, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
+import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { ensureSystemAgentService } from "../apps/local-host/dist/system-agent-service.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+const KEEPER = "5b0f6a1e-3c2d-4e5f-8a9b-1c2d3e4f5a61", NEIGHBOUR = "5b0f6a1e-3c2d-4e5f-8a9b-1c2d3e4f5a62";
+const REPORT = "report-round";
+const action = (capability_id: string, operation: "command" | "query", more: Partial<ActionDefinition["action"]> = {}): ActionDefinition => ({ capability_id, operation, action: { title: capability_id, description: `Does ${capability_id}`,
+  kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user", "agent"], permissions: ["storage:private"], subject_kinds: [],
+  ...(operation === "command" ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object" }, output_schema: { type: "object" }, ...more } });
+const take = action("keeper.take", "command", { input_schema: { type: "object", properties: { slot: { type: "string", description: "SLOT_OF_THE_KEEPER" }, words: { type: "string", minLength: 1 } }, required: ["slot", "words"], additionalProperties: false } });
+const note = action("keeper.note", "command"), look = action("keeper.look", "query");
+const refused = [look, action("keeper.send", "command", { effect: "external_send" }), action("keeper.wipe", "command", { effect: "destructive" }), action("keeper.outside", "command", { external: true }),
+  action("keeper.paid", "command", { execution: { cost: "metered" } }), action("keeper.private", "command", { audiences: ["user"] })];
+const theirs = action("neighbour.take", "command");
+
+interface Taken { readonly slot: string; readonly words: string; readonly principal: unknown; readonly audience: string }
+/** One that keeps a time and takes what came of it, and one beside it. */
+function keeping(taken: Taken[], woken: PluginDueChange[], given: { client?: PluginActionClient; due?: PluginDueClient }): PluginDefinition[] {
+  const of = (plugin_uuid: string, permissions: string[], actions: ActionDefinition[], start: PluginDefinition["start"]): PluginDefinition => ({ start, manifest: { plugin_uuid, name: "Keeper", publisher: { publisher_id: "example" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, permissions: permissions.map(permission => ({ permission, reason: "Keeps a time" })), actions,
+    databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE kept (slot TEXT NOT NULL, words TEXT NOT NULL);" } } } });
+  return [of(KEEPER, ["agent:run", "storage:private", "actions:invoke", "feed:read"], [take, note, ...refused], async context => {
+    given.client = context.services!.actions!; given.due = context.services!.due!;
+    const nothing = [note, ...refused].map(one => ({ ...one, handle: async () => ({}) }));
+    return { onDue: async entry => { if (entry.change) woken.push(entry.change); return {}; }, actions: [...nothing, { ...take, handle: async (caller: ActionExecutionContext, input: unknown) => {
+      await caller.beforeEffect();
+      const { slot, words } = input as { slot: string; words: string };
+      await context.services!.database!.transaction(tx => { tx.run("INSERT INTO kept (slot, words) VALUES (?, ?)", [slot, words]); });
+      taken.push({ slot, words, principal: caller.principal, audience: caller.audience });
+      return { kept: true };
+    } }] };
+  }), of(NEIGHBOUR, ["storage:private"], [theirs], async () => ({ actions: [{ ...theirs, handle: async () => ({}) }] }))];
+}
+
+type Reply = (body: ModelWire) => string | { name: string; input: object } | Promise<string | { name: string; input: object }>;
+async function until<T>(what: string, read: () => T | Promise<T>): Promise<NonNullable<T>> {
+  for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) { const value = await read(); if (value) return value as NonNullable<T>; }
+  throw new Error(`Never came: ${what}`);
+}
+const toolsOf = (body: ModelWire) => body.tools as { name: string; description: string; input_schema: { properties?: Record<string, unknown>; required?: string[] } }[];
+const lastResult = (body: ModelWire) => JSON.stringify(body.messages.at(-1));
+
+async function world(t: TestContext, script: Reply[] = []) {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-hand-in-"))), seen: ModelWire[] = [], taken: Taken[] = [], woken: PluginDueChange[] = [], given: Parameters<typeof keeping>[2] = {};
+  await recordingTextModel(t, home, async body => {
+    if (!(body.tools as unknown[] | undefined)?.length) return "Title";
+    seen.push(body);
+    const next = await script.shift()?.(body) ?? "Done.";
+    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+  });
+  const f = await openTestHome(t, { homeDirectory: home, host: { completeText: undefined, pluginFixtures: { project: keeping(taken, woken, given) } } });
+  t.after(async () => { await f.close(); await f.host.close(); await rm(home, { recursive: true, force: true }); });
+  const system = ensureSystemAgentService(f.host, home); await system.ready;
+  const project = await f.createProject("Reports"), by: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["agent:run", "storage:private"] };
+  const offered = await f.host.inspectActions(by, project.reference);
+  for (const one of [take, theirs]) assert.ok(offered.some(view => view.capability_id === one.capability_id), `${one.capability_id} is there`);
+  const client = () => given.client!;
+  const run = async (more: Partial<AssistantScheduledRunInput> = {}) => (await client().invoke(assistantScheduledActions.run, { request_id: "monday", title: "Daily", text: "What changed?", report: { action: take.capability_id, input: { slot: "mine" } }, ...more })).work_id;
+  const read = async (work_id: string): Promise<AssistantScheduledWork> => (await client().invoke(assistantScheduledActions.read, { work_ids: [work_id], with_reply: true })).works[0]!;
+  return { ...f, project, by, seen, taken, woken, given, run, read, over: (id: string) => until("the round to be over", async () => { const at = await read(id); return at.state === "running" ? undefined : at; }),
+    works: async () => (await f.web.get<{ items: unknown[] }>(`/projects/${project.project_id}/api/assistant/works`)).items.length };
+}
+
+test("S-task-grant-subjects C-08 the round a plugin's time opened hands in with that one command, for the target the plugin named, and can change nothing else", { timeout: 120_000 }, async t => {
+  const w = await world(t, [
+    body => {
+      const report = toolsOf(body).find(tool => tool.name === REPORT);
+      assert.ok(report, "the round has the hand-in");
+      assert.deepEqual([Object.keys(report.input_schema.properties!), report.input_schema.required], [["words"], ["words"]], "and is not told of the target");
+      assert.ok(!JSON.stringify(body).includes("SLOT_OF_THE_KEEPER"));
+      return { name: "change-capability", input: { capability_id: note.capability_id, provider_id: KEEPER, input: {} } };
+    },
+    body => { assert.doesNotMatch(lastResult(body), /"kept"/u); return { name: REPORT, input: { words: "Three things.", slot: "someone's" } }; },
+    body => { assert.match(lastResult(body), /kept/u); return "Handed in."; },
+  ]);
+  const work_id = await w.run();
+  assert.deepEqual(await w.over(work_id), { work_id, state: "succeeded", reply: "Handed in." });
+  assert.deepEqual(w.taken, [{ slot: "mine", words: "Three things.", principal: { kind: "plugin", plugin_uuid: KEEPER }, audience: "agent" }], "taken as the plugin's own round, which its handler can tell from the Assistant's own calls");
+  // What the person goes on to ask there is an ordinary round: nothing is left of the hand-in.
+  await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { work_id, text: "And yesterday?", request_id: "the-person-asks" });
+  const next = await until("the person's round", () => w.seen[3]);
+  assert.equal(toolsOf(next).some(tool => tool.name === REPORT), false);
+});
+
+test("S-task-grant-subjects C-08 a command of another plugin, one that sends, deletes, costs or reaches outside, and one that is not for Agents take no hand-in: nothing is opened", { timeout: 120_000 }, async t => {
+  const w = await world(t);
+  for (const one of [theirs, ...refused, action("keeper.nowhere", "command")]) await assert.rejects(w.run({ request_id: one.capability_id, report: { action: one.capability_id } }), { code: "actions.forbidden" }, one.capability_id);
+  assert.deepEqual([w.seen.length, await w.works(), w.taken], [0, 0, []]);
+});
+
+for (const [what, takeBack] of [
+  ["a kind of the person's own content is taken back from the plugin", async w => { await setServiceSwitch(w.host.permissions!.service, KEEPER, w.project.project_id, "feed:read", false); }],
+  ["it is taken back and given again", async w => { for (const on of [false, true]) await setServiceSwitch(w.host.permissions!.service, KEEPER, w.project.project_id, "feed:read", on); }],
+  ["the plugin may not run Agents any more", async w => { await setServiceSwitch(w.host.permissions!.service, KEEPER, w.project.project_id, "agent:run", false); }],
+] satisfies [string, (w: Awaited<ReturnType<typeof world>>) => Promise<void>][]) test(`S-task-grant-subjects C-09 nothing is handed in once ${what} during the round`, { timeout: 120_000 }, async t => {
+  const gate = Promise.withResolvers<void>();
+  const w: Awaited<ReturnType<typeof world>> = await world(t, [async () => { await gate.promise; return { name: REPORT, input: { words: "Late." } }; }, body => { assert.doesNotMatch(lastResult(body), /"kept"/u); return "The whole report."; }]);
+  const work_id = await w.run();
+  await until("the model to be asked", () => w.seen.length);
+  await takeBack(w);
+  gate.resolve();
+  await until("the round to be over", async () => (await w.web.get<{ work: { state: string } }>(`/projects/${w.project.project_id}/api/assistant/works/${work_id}`)).work.state === "completed");
+  assert.deepEqual(w.taken, []);
+});
+
+test("S-skill-delegation a time's round works by the Skills named for it that the Assistant may open by itself; naming a manual one opens nothing", { timeout: 120_000 }, async t => {
+  const w = await world(t), pack = "d2e673f9-2677-4066-8adb-057019be3090", of = (skill_id: string, plugin_id = pack) => ({ source: { kind: "plugin" as const, plugin_id }, skill_id });
+  const body = "Give a daily report to the day's changes";
+  await w.over(await w.run({ skills: [of("work-report"), of("no-such-skill"), of("work-report", NEIGHBOUR)] }));
+  assert.ok(JSON.stringify(w.seen[0]!.messages).includes(body), "put before the round whole");
+  const skills = `/projects/${w.project.project_id}/api/skills`, { ref, settings_revision } = (await w.web.post<{ skills: SkillCatalogEntry[] }>(`${skills}/list`, {})).skills.find(one => one.ref.skill_id === "work-report")!;
+  await w.web.post(`${skills}/set`, { install_id: ref.install_id, skill_id: ref.skill_id, scope: "home", expected_revision: settings_revision, state: "manual" });
+  await w.over(await w.run({ request_id: "tuesday", skills: [of("work-report")] }));
+  assert.ok(!JSON.stringify(w.seen.at(-1)!.messages).includes(body));
+});
+
+test("a plugin stops only the round its own time opened, and hears once how it ended without asking", { timeout: 120_000 }, async t => {
+  const gate = Promise.withResolvers<void>(), w = await world(t, [async () => { await gate.promise; return "Never read."; }]);
+  t.after(() => gate.resolve());
+  const work_id = await w.run(), stop = (id: string) => w.given.client!.invoke(assistantScheduledActions.stop, { work_id: id });
+  w.given.due!.watch("ended", { subject: { plugin_uuid: KEEPER, kind: ASSISTANT_SCHEDULED_KIND, id: work_id }, quiet_ms: 200 });
+  await until("the model to be asked", () => w.seen.length);
+  assert.deepEqual(await stop("nobody's"), { stopped: false });
+  assert.deepEqual(await stop(work_id), { stopped: true });
+  assert.equal((await w.over(work_id)).state, "failed");
+  assert.deepEqual([await stop(work_id), await until("the plugin to be woken", () => w.woken.length), w.taken], [{ stopped: false }, 1, []]);
+});

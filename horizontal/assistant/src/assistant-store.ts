@@ -48,7 +48,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   /** The plugin whose time opened this conversation (`assistant.scheduled.run`): only that plugin may ask how it went. */
   scheduled_by?: string;
   /** That plugin's own kinds for how the round it asked for ends: the first. What the person starts there afterwards is told as in any conversation. */
-  told_as?: Pick<NoticeSource, "plugin_id" | "install_id"> & Readonly<Record<"done" | "stuck", NoticeChannel>>;
+  told_as?: Pick<NoticeSource, "plugin_id" | "install_id"> & Readonly<Record<"done" | "stuck", NoticeChannel>> & { /** What of the plugin's own a press on it opens, instead of this conversation. */ readonly open?: { readonly id: string; readonly title: string } };
   /** What the plugin that had this done tells the person of it itself (`services.agents.start`), until they go on there. */
   caller_tells?: readonly WorkExecutorTelling[];
   /** The plugin that had it done (`services.agents.start`), or had the work done that handed this part out: what it answers for that goes there. */

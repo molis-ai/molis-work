@@ -4,7 +4,7 @@ import { ASSIGNMENT, PERSON_SINCE, CONTINUATION_RESUME, PARKED_ANSWER, type Prom
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { BROWSER_RETURNED, FOLDER_ANSWER, HAND_BACK_TRIGGER, REFRESH_OFFER, REPORT_ONLY } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantNamed, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -113,7 +113,12 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
    * The first round of a conversation the Host opened with nobody watching: it reads, and does nothing else (`reportOnlyAuthority`). It reports
    * a task no conversation started or, with `schedule_label`, does what a schedule's time came for.
    */
-  report_only?: true }
+  report_only?: true;
+  /** With `report_only`: the one command it hands its result in with, bound by the Host to the installation whose time came. */
+  report?: BindRoundReport }
+
+/** Binds the hand-in of one round, in the session it runs in. Refused, the round does not start. */
+export type BindRoundReport = (session: { readonly session_id: string }) => ReturnType<NonNullable<AgentActionClient["bindRoundReport"]>>;
 
 export interface AssistantMemorySource extends AssistantMemorySourceRef { text: string }
 

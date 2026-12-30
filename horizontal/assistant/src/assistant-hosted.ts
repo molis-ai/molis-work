@@ -3,7 +3,8 @@ import { type ActionCallContext, type ActionExecutionContext, type WorkExecutorT
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
-import { agentRoundOver, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, type AgentCapabilityWords, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AssistantScheduledRead } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
@@ -23,7 +24,7 @@ export interface HostedPorts {
   state(work: StoredWork): Promise<AssistantWorkState>;
   /** Whether it goes on from the parts these rounds handed out, which its state leaves to them: by itself, or once the person says so. */
   goesOnFromParts(work: StoredWork, rounds: readonly string[]): Promise<Extract<HostedState, "running" | "waiting"> | null>;
-  round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns" | "stop_category" | "model_failure">>;
+  round(work: StoredWork, runId: string): Promise<Pick<AgentRunView, "phase" | "ended_at" | "turns" | "stop_category" | "model_failure" | "activity">>;
   start(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, intent: SendIntent, caller: { beforeStart(): Promise<void>; assertBeforeStart(): void }): Promise<AssistantSendResult>;
 }
 /** The project's default folder, held for the round; none when the project has none the Assistant may read, or `givenTo`, the plugin given what comes of it, may not read the project's files (decision 127). */
@@ -122,6 +123,17 @@ export const stillHosted = (store: Pick<AssistantStore, "rounds">, workId: strin
 const hostedRounds = (rounds: readonly StoredRound[]) => rounds[0] ? cameOf(originsOf(rounds), rounds[0].run_id) : [];
 const problemOf = (read: Parameters<typeof stopWords>[0], now: AssistantWorkState): { problem?: OwnedTextRef } =>
   read.stop_category ? { problem: stopWords(read) } : now === "needs-check" ? { problem: stopWords({ stop_category: "outcome-unknown" }) } : {};
+/** Whose records its own rounds looked up, as their steps were recorded. `except`: providers that hold no source, or are the asker itself. */
+export async function hostedReads(ports: Pick<HostedPorts, "store" | "round">, work: StoredWork, except: (provider: AgentCapabilityWords["provider"]) => boolean): Promise<AssistantScheduledRead[]> {
+  const views = await Promise.all(hostedRounds(ports.store.rounds(work.work_id)).map(round => ports.round(work, round.run_id).catch(() => null))), found = new Map<string, AssistantScheduledRead>();
+  for (const { capability, state } of views.flatMap(view => view?.activity ?? [])) {
+    if (!capability || except(capability.provider)) continue;
+    const { provider_id, plugin_id, title, title_text } = capability.provider, before = found.get(provider_id)?.state;
+    const now = state === "started" ? "reading" : state === "completed" || before === "read" ? "read" : before === "reading" ? "reading" : "failed";
+    found.set(provider_id, { provider_id, ...(plugin_id ? { plugin_id } : {}), name: title_text ?? { literal: title }, state: now });
+  }
+  return [...found.values()];
+}
 /**
  * How the request went: the round it was asked in, those the Host went on with by itself, after a wait or a part handed back, and one of the person's
  * that took that up meanwhile. It is over with the last of them and what they handed out. What else they said there changes neither how it went nor

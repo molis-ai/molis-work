@@ -14521,6 +14521,8 @@
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-run.description": "At the scheduled time, start a new Assistant conversation in this project and run your instructions once as written. The unattended first turn is read-only.",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.title": "Check scheduled conversation status",
     "workbench.capability-library.system-assistant-rules--assistant-scheduled-read.description": "Check the status of tasks scheduled by this plugin and optionally read each reply. Later conversation messages are excluded.",
+    "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.title": "Stop a scheduled conversation",
+    "workbench.capability-library.system-assistant-rules--assistant-scheduled-stop.description": "Stop the turn this plugin started on schedule, if it is still running. Anything you went on to say there is not affected.",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.title": "View related Assistant tasks",
     "workbench.capability-library.system-assistant-rules--assistant-works-related.description": "List Assistant tasks linked to an item with status and result links, excluding conversations and materials.",
     "workbench.capability-library.system-assistant-rules--assistant-search-entries.title": "List searchable conversations",

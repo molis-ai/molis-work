@@ -58,18 +58,24 @@ function createScheduleLoader(
   async function load(more = false, signal: AbortSignal = host.scope.signal): Promise<void> {
     const turn = ++reads, asked = ++asks, want = state.items.length + (more ? PAGE : 0), open = otherOf(state.open) ? null : state.open;
     try {
-      const items: ScheduleItem[] = [];
+      const items = new Map<string, ScheduleItem>();
       let next: string | null = null, ready = state.modelReady;
       do {
         const answer = pageOf(await host.view.readData({ ...(next ? { input: { cursor: next } } : {}), signal }));
         if (!answer) throw new Error(uiText.text("schedule.error.load"));
-        items.push(...answer.items); next = answer.next_cursor; ready = answer.model_ready;
+        for (const item of answer.items) items.set(item.id, item);
+        next = answer.next_cursor; ready = answer.model_ready;
         if (turn !== reads || signal.aborted) return;
-      } while (next && items.length < want);
+      } while (next && items.size < want);
       const detail = open ? await read(open) : null;
       if (turn !== reads || signal.aborted) return;
-      for (const [id, held] of said) if (held.asked < asked) said.delete(id);
-      Object.assign(state, { load: "ready", error: null, items: items.flatMap(item => (said.has(item.id) ? said.get(item.id)!.item : item) ?? []), next, modelReady: ready });
+      // A save may have added a row after this list was requested. Keep it, but do not pull in a detail from another page.
+      for (const [id, held] of said) {
+        if (held.asked < asked) said.delete(id);
+        else if (!held.item) items.delete(id);
+        else if (items.has(id) || state.items.some(row => row.id === id)) items.set(id, held.item);
+      }
+      Object.assign(state, { load: "ready", error: null, items: [...items.values()], next, modelReady: ready });
       if (open && state.open === open) { state.detail = detail; if (!detail) state.open = null; }
     } catch (error) {
       if (turn !== reads || signal.aborted || isAbort(error)) return;

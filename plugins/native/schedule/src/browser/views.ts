@@ -120,8 +120,9 @@ export function renderHead(state: ScheduleState): string {
 function renderNoModel(state: ScheduleState): string {
   const waiting = state.items.filter(item => needsModel(item, state));
   if (!waiting.length) return "";
+  const next = waiting.reduce((a, b) => a.next_at! <= b.next_at! ? a : b);
   return `<section class="sch-notice" role="status"><div><b>${uiText("schedule.no-model.title", { count: waiting.length })}</b>
-    <p>${uiText("schedule.no-model.next", { time: whenLabel(waiting[0]!.next_at!), title: uiText.text("common.punctuation.quoted", { value: waiting[0]!.title }) })}</p></div>
+    <p>${uiText("schedule.no-model.next", { time: whenLabel(next.next_at!), title: uiText.text("common.punctuation.quoted", { value: next.title }) })}</p></div>
     ${renderButton({ label: uiText.text("schedule.no-model.choose"), variant: "primary", attrs: { "data-schedule-act": "model" } })}</section>`;
 }
 const renderHeld = (state: ScheduleState): string => !state.heldUntil ? "" : `<section class="sch-notice" role="status"><div><b>${uiText("schedule.hold.title", { time: whenLabel(state.heldUntil) })}</b><p>${uiText("schedule.hold.body")}</p></div></section>`;

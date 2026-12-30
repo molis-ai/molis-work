@@ -166,5 +166,6 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   await child.waitFor(`!${form} && document.querySelector('${current} .sch-when')?.textContent.includes('11:15')`);
   assert.equal(await child.evaluate(`document.querySelector('${current}').dataset.scheduleRow`), task);
   assert.deepEqual(await writes(), [3, 1]);
+  assert.ok(await child.evaluate("document.querySelector('.sch-notice p')?.textContent.includes('第二轮交互检查')"), "the earlier task is still next");
   assert.equal(await child.evaluate("document.querySelectorAll('[data-schedule-row]').length"), 2);
 });

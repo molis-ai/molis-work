@@ -136,7 +136,7 @@
     "risk.review.left": "风险已关闭，但未能暂停其复查计划，到时间后可能仍会自动运行。请前往「自动」核对。",
     "risk.review.month-next": "下个月",
     "risk.review.month-previous": "上个月",
-    "risk.review.no-result": "上次复查没有得出结论",
+    "risk.review.no-result": "无法查看上次复查的结果。",
     "risk.review.none": "还没有安排复查。到预定时间后，后台助理会进行一次只读复查并给出建议，不会自动修改这条风险。",
     "risk.review.none-closed": "风险已关闭，当前未查到复查计划。",
     "risk.review.pause": "暂停",
@@ -217,7 +217,7 @@
     "risk.actions.search-entries.description": "分批读取当前空间的风险，供系统建立和更新搜索索引。不会修改数据。",
     "risk.actions.subject-read.title": "读取风险正文与关联",
     "risk.actions.subject-read.description": "读取风险当前的正文、版本和关联内容，方便在其他地方准确引用。",
-    "risk.review.open": "查看对话",
+    "risk.review.open": "查看复查对话",
     "risk.review.running": "正在复查"
   }
 }

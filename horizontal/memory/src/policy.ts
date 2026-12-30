@@ -129,9 +129,11 @@ export function givenAlways(meta: AgentMemoryMeta, on: boolean): AgentMemoryMeta
   return { ...meta, classification: { ...rest, ...(Object.keys(extra).length ? { extra } : {}) } };
 }
 const LAYER = "layer", MATTER = "matter";
-/** The classification key saying a memory was not noted from one round: `matter` is the account of what took several (`matters.ts`). */
-export const MEMORY_LAYER = { id: LAYER, label: "How it came about", cardinality: "many" as const, values: [{ id: MATTER, label: "Account of a matter" }] };
+export const PATTERN = "pattern";
+/** The classification key saying a memory was not noted from one round: `matter` is the account of what took several (`matters.ts`), `pattern` sums up several memories (`patterns.ts`). */
+export const MEMORY_LAYER = { id: LAYER, label: "How it came about", cardinality: "many" as const, values: [{ id: MATTER, label: "Account of a matter" }, { id: PATTERN, label: "Summed up from several" }] };
 export const isMatter = (meta: AgentMemoryMeta): boolean => !!meta.classification?.extra?.[LAYER]?.includes(MATTER);
+export const isPattern = (meta: AgentMemoryMeta): boolean => !!meta.classification?.extra?.[LAYER]?.includes(PATTERN);
 /** How long something drawn out of work holds, whether it may have changed by the time it is used, and whether it is the account of a matter. */
 export function drawnMeta(meta: AgentMemoryMeta, drawn: { expires_at: string | null; check_first?: boolean; matter?: boolean }): AgentMemoryMeta {
   const kept = keptUntil(meta, drawn.expires_at), { classification } = kept;

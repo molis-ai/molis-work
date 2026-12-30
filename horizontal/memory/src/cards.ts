@@ -176,6 +176,22 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
         return [{ card_id: card.card_id, category: category.name, name: card.name, keeps: card.model.keeps }];
       });
     },
+    /** The categories a card may be added to for what is kept here, told apart as `places` does. */
+    categories: (caller: MemoryCaller, items: readonly Pick<MemoryItem, "cards">[]): { category_id: string; name: string; keeps: string }[] => {
+      const there = live(caller.actor_id), here = new Set(items.flatMap(item => item.cards).flatMap(id => there.get(id)?.parent ?? []));
+      const theirs = new Set(ports.ledger.cards(caller.actor_id).filter(row => !row.brought || row.set.name || row.set.keeps !== undefined || row.set.open_when !== undefined).map(row => row.id));
+      return [...there.values()].flatMap(one => one.parent || !one.ai_adds || opens({ card_id: one.card_id, category_id: one.card_id }, caller) === "none" || theirs.has(one.card_id) && !here.has(one.card_id) ? [] : [{ category_id: one.card_id, name: one.name, keeps: one.model.keeps }]);
+    },
+    /** At night, a card for what fits none (decision 145). Undefined: its category is gone, or its words may not be kept. */
+    madeFor: async (caller: MemoryCaller, card: MemoryProposedCard, id: string): Promise<string | undefined> => {
+      const words = guided(card);
+      await screenWords(caller, [words.name, words.keeps, words.open_when], "Memory card carries a provider key");
+      const category = live(caller.actor_id).get(card.category_id), same = category && [...live(caller.actor_id).values()].find(one => one.parent === category.card_id && one.name === words.name);
+      if (!category || category.parent) return undefined;
+      if (same) return same.card_id;
+      add(caller.actor_id, category, `${OWN}${id}`, words);
+      return `${OWN}${id}`;
+    },
     /** The card something newly kept goes on, and whether the person had it used everywhere from there. Undefined: unfiled. */
     chosen: (caller: MemoryCaller, cardId: string | null | undefined): { card_id: string; everywhere: boolean } | undefined => {
       const card = cardId ? live(caller.actor_id).get(cardId) : undefined;

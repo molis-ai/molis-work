@@ -403,7 +403,7 @@ test("C-09 something taken back while the sources are looked up ends the issue a
   b.world.sources.get(MAIL)!.read = () => { Object.assign(b.works.get("work-1")!, { taken_back: true, state: "failed", problem: { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" } }); return { subjects: [] }; };
   await b.ends();
   const { issues, runs } = await b.view();
-  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text.key]), b.stopped], [[], [["failed", "workbench.assistant.scheduled.taken-back"]], ["work-1"]]);
+  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text]), b.stopped], [[], [["failed", { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]], ["work-1"]]);
 });
 
 test("started again while a conversation is still at it, its end is heard of though what waited for it was let go", async t => {

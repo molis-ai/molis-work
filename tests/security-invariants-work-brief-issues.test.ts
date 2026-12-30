@@ -155,7 +155,7 @@ test("C-09 Work Brief turned off while an issue is written, and on again: neithe
   await addProjectPlugin(w.web, at, WORK_BRIEF_PLUGIN_ID);
   await w.f.host.inspectActions(w.by, w.project.reference);
   const { issues, runs } = await w.settled();
-  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text.key])], [[], [["failed", "workbench.assistant.scheduled.taken-back"]]]);
+  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text])], [[], [["failed", { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]]);
   go();
   const { run } = await w.action.invoke(issueActions.write, { rhythm_id });
   assert.deepEqual((await w.settled()).issues.items.map(line => [line.brief_id, line.opening]), [[run.run_id, "The next one."]]);
@@ -172,7 +172,7 @@ test("C-09 in the personal space, a project ticked and unticked again while the 
   await ticks({ project_id: other.project_id, project_enabled: false });
   go();
   const { issues, runs } = await w.settled();
-  assert.deepEqual([issues.items, runs.map(run => run.problem?.text.key)], [[], ["workbench.assistant.scheduled.taken-back"]]);
+  assert.deepEqual([issues.items, runs.map(run => run.problem?.text)], [[], [{ owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]);
 });
 
 test("C-11 what the person has left alone is not read for an issue, and the issue says so", { timeout: 120_000 }, async t => {

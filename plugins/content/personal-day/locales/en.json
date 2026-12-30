@@ -18,7 +18,7 @@
     "personal-day.step.brief": "Write briefs now or on a schedule",
     "personal-day.step.mail": "Add a mailbox or calendar in Feed to receive messages and event updates",
     "personal-day.task.title": "Save what’s coming up",
-    "personal-day.task.input": "Save my upcoming tasks and appointments, then tell me what to do first today:",
+    "personal-day.task.input": "Add my tasks to Todo and my appointments to the calendar, then tell me what to do first today. Here they are:",
     "personal-day.task.location": "Todo and the Jelly calendar"
   }
 }

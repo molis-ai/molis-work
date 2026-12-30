@@ -18,7 +18,7 @@
     "personal-day.step.brief": "写简报，也可以定时自动写",
     "personal-day.step.mail": "在「订阅」中添加邮箱或日历，接收邮件和日程更新",
     "personal-day.task.title": "记下最近要办的事",
-    "personal-day.task.input": "把我最近要办的和约好的事记下来，再告诉我今天先做哪件：",
+    "personal-day.task.input": "把要办的记进待办，约好的记进日历，再告诉我今天先做哪件。我最近的事有：",
     "personal-day.task.location": "「待办」和 Jelly 日程"
   }
 }

@@ -18,7 +18,7 @@
     "personal-day.step.brief": "ブリーフをすぐに、または定期的に作成する",
     "personal-day.step.mail": "Feed にメールやカレンダーを追加し、メッセージや予定の更新を受け取る",
     "personal-day.task.title": "これからの用事を記録する",
-    "personal-day.task.input": "これからやることと予定を記録して、今日は何から始めるとよいか教えてください：",
+    "personal-day.task.input": "やることは ToDo に、予定はカレンダーに入れて、今日は何から始めるとよいか教えてください。内容は次のとおりです：",
     "personal-day.task.location": "ToDo と Jelly のカレンダー"
   }
 }

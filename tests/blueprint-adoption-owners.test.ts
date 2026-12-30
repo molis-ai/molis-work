@@ -132,18 +132,20 @@ test("118-5 personal tasks and a daily brief: everything opens in the person's o
   const served = await hostWithProject(t), mine = await inSpace(served, PERSONAL_SPACE_PROJECT_ID), inbox = builtinPluginUuid("inbox");
   const day = (await mine.invoke(a.library, {})).packs.find(pack => sceneIdOf(pack.source) === PERSONAL_DAY)!;
   assert.deepEqual([day.place, day.ask], ["personal", undefined]);
+  const open = async (user: BoundActionClient) => (await user.invoke(partitionPluginActions.get, {})).plugins, before = await open(mine);
   const preview = await mine.invoke(a.preview, { source: day.source, target: { kind: "current_project" }, part_ids: day.part_ids });
-  assert.ok(preview.parts.every(part => part.proposal.kind === "plugin" && (part.decision === "create" || part.decision === "reuse")), JSON.stringify(preview.parts));
+  assert.ok(preview.parts.every(part => part.proposal.kind === "plugin" && part.decision === (before.includes(part.proposal.plugin_uuid) ? "reuse" : "create")), JSON.stringify(preview.parts));
   const applied = await mine.invoke(a.apply, { preview_id: preview.preview_id, part_ids: day.part_ids, request_id: "day" });
   assert.ok(applied.steps.every(step => step.state === "applied"), JSON.stringify(applied.steps));
   // Feed brings the Inbox along, so the scene does not name it: left out of the plan by itself, it would open all the same.
-  const open = async (user: BoundActionClient) => (await user.invoke(partitionPluginActions.get, {})).plugins, opened = await open(mine);
+  const opened = await open(mine);
   assert.ok([...day.plugins, inbox].every(id => opened.includes(id)));
   assert.ok(!day.plugins.includes(inbox));
 
   // What a call can reach is settled as it begins, so each step after the space changed is a new one.
   const now = () => inSpace(served, PERSONAL_SPACE_PROJECT_ID), { item } = await (await now()).invoke(todoActions.create, { title: "周五前交房租" });
   await (await now()).invoke(a.remove, { adoption_id: applied.adoption_id, request_id: "stop" });
+  assert.deepEqual((await open(await now())).toSorted(), before.toSorted(), "what it opened is closed, the Inbox that came along too");
   const back = await now(), again = await back.invoke(a.preview, { source: day.source, target: { kind: "current_project" }, part_ids: day.part_ids });
   await back.invoke(a.apply, { preview_id: again.preview_id, part_ids: day.part_ids, request_id: "day-again" });
   assert.equal((await (await now()).invoke(todoActions.get, { id: item.id })).item.title, "周五前交房租");

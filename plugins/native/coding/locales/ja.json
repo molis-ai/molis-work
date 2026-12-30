@@ -4,6 +4,7 @@
   "locale": "ja",
   "messages": {
     "coding.welcome.files": "プロジェクトのファイルを見る",
+    "coding.welcome.worktree": "作業ツリー · {folder}",
     "coding.welcome.write-scope": "このターンではファイルを編集し、コマンドを実行できます。",
     "coding.welcome.read-scope": "このターンではコードを調べます。ファイルは変更しません。",
     "coding.review.source": "ソースを見る",

@@ -439,3 +439,17 @@ test("check output belongs to its command, stays escaped and never invents a res
   assert.notEqual(result[0]!.changes?.id, result[1]!.changes?.id);
   assert.equal(readRound(ended([wrote("edit"), command("c", "node test", 0)])).results[0]!.changes, undefined);
 });
+
+test("a reused call ID cannot swap command output or the rows that expand it", () => {
+  const first = command("repeat", "npm test", 2, { output: "first failure" });
+  const retry = readRound(ended([wrote("edit"), first, command("repeat", "npm test", 0, { output: "retry passed" })])).results;
+  assert.deepEqual(retry.map(row => row.mark), ["done"]);
+  assert.ok(retry[0]!.changes?.html?.includes("retry passed"));
+  assert.ok(!retry[0]!.changes?.html?.includes("first failure"));
+  const separate = readRound(ended([wrote("edit"), first, command("repeat", "npm run lint", 0, { output: "lint passed" })])).results;
+  assert.deepEqual(separate.map(row => row.mark), ["failed", "done"]);
+  assert.ok(separate[0]!.changes?.html?.includes("first failure"));
+  assert.ok(separate[1]!.changes?.html?.includes("lint passed"));
+  assert.notEqual(separate[0]!.changes?.id, separate[1]!.changes?.id);
+  assert.notEqual(separate[0]!.attrs?.["data-reading-key"], separate[1]!.attrs?.["data-reading-key"]);
+});

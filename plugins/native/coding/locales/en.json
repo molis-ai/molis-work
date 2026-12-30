@@ -4,6 +4,7 @@
   "locale": "en",
   "messages": {
     "coding.welcome.files": "Browse project files",
+    "coding.welcome.worktree": "Worktree · {folder}",
     "coding.welcome.write-scope": "This turn can edit files and run commands.",
     "coding.welcome.read-scope": "This turn will explore the code without editing any files.",
     "coding.review.source": "View source",

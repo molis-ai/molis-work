@@ -105,13 +105,19 @@ function paint(place: HTMLElement, html: string): void {
 
 /** Where the next round would work, for what the page says it does without asking. */
 export function workPlace(page: Page): WelcomePlace | null {
-  const { s } = page, { workspaces } = s.state, folder = workspaces.find(item => item.workspace_id === s.workspaceId) ?? s.state.workspace ?? (workspaces.length === 1 ? workspaces[0] : null);
-  return folder ? { name: String(folder.display_name || folder.canonical_path.split("/").filter(Boolean).at(-1) || folder.canonical_path), writes: folder.access !== "read", way: wayNow(page) } : null;
+  const { s } = page, { workspaces } = s.state;
+  const folder = s.workspaceId ? workspaces.find(item => item.workspace_id === s.workspaceId)
+    : s.state.workspace ?? (workspaces.length === 1 ? workspaces[0] : null);
+  if (!folder) return null;
+  const worktree = s.sessionOnShow && s.worktree?.canonical_path;
+  const path = worktree || folder.canonical_path;
+  const name = String((!worktree && folder.display_name) || path.split("/").filter(Boolean).at(-1) || path);
+  return { name, writes: folder.access !== "read", way: wayNow(page), ...(worktree ? { worktree } : {}) };
 }
 
 /** The words of a conversation with no round yet, as things stand: the folder can be known only after the conversation is drawn. */
 export function drawWelcome(page: Page): void {
-  const { turns } = page, html = welcomeHtml(workPlace(page)), drawn = turns.querySelector<HTMLElement>(":scope > [data-coding-welcome]");
+  const { turns } = page, html = welcomeHtml(workPlace(page), Boolean(page.s.workspaceId)), drawn = turns.querySelector<HTMLElement>(":scope > [data-coding-welcome]");
   if (drawn?.outerHTML.replaceAll(' disabled=""', "") !== html) { drawn?.remove(); turns.insertAdjacentHTML("afterbegin", html); }
   holdExamples(page);
 }
@@ -137,7 +143,7 @@ function drawHome(page: Page): void {
   q("[data-coding-home-count]").textContent = known.length ? String(known.length) : "";
   paint(list, found.length ? homeListHtml(found)
     : needle ? `<p class="coding-home__none">${uiText("coding.home.no-match")} <button type="button" class="mw-btn mw-btn--link" data-coding-search-clear>${uiText("coding.home.clear")}</button></p>`
-    : s.stateLoaded ? welcomeHtml(workPlace(page)) : "");
+    : s.stateLoaded ? welcomeHtml(workPlace(page), Boolean(s.workspaceId)) : "");
   q("[data-coding-home-kept]").hidden = !known.length && !s.homeFold;
   renderFold(page);
   holdExamples(page);

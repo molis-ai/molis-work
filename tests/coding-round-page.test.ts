@@ -11,6 +11,26 @@ const node = (own: object = {}) => new Proxy({ dataset: {}, children: [], marks:
   toggleAttribute(this: any, name: string, on: boolean) { if (on) this.marks.add(name); else this.marks.delete(name); }, ...own } as any, { get: (target, key) => key in target ? target[key] : rest });
 const page = () => { const context = createContext({ document: { documentElement: { lang: "zh" }, createElement: () => node() }, window: {}, CSS: { escape: String } }); runInContext(pageTextScript("zh", "coding"), context); return context; };
 
+test("the draft names the session worktree separately from project files and never substitutes a missing folder", () => {
+  const { drawWelcome } = runInContext(codingModule("main/home"), page()) as { drawWelcome(page: object): void };
+  const main = { workspace_id: "main", canonical_path: "/code/main", display_name: "主项目", access: "write" };
+  const show = (workspaceId: string, worktree: { canonical_path: string } | null) => {
+    let html = "";
+    const turns = node({ querySelector: () => null, insertAdjacentHTML: (_where: string, value: string) => { html = value; } });
+    drawWelcome({ turns, input: { value: "修复搜索" }, root: node(), s: { intent: "execute", sessionOnShow: true, workspaceId, worktree,
+      state: { workspace: main, workspaces: [main] } } });
+    return html;
+  };
+  assert.match(show("main", null), /主项目/);
+  const selected = show("main", { canonical_path: "/code/feature" });
+  assert.match(selected, /工作树 · feature/);
+  assert.match(selected, /查看项目文件/);
+  assert.doesNotMatch(selected, /主项目/);
+  const lost = show("missing", null);
+  assert.doesNotMatch(lost, /主项目|本轮可以编辑文件/);
+  assert.match(lost, /原项目目录暂不可用/);
+});
+
 test("words another conversation's AI handed over are marked, and what the person typed is not", () => {
   const { turnNode } = runInContext(codingModule("main/run-turn"), page()) as { turnNode(page: unknown, block: unknown, turn: unknown, run: unknown, all: unknown[]): { marks: Set<string> } };
   const at = { host: { receipts: { line: () => null } }, turns: node(), s: { renderedText: new WeakMap(), current: "s" }, refs: { writerDirectories: { renderTurn: () => true }, inputReceipts: { act: () => rest } } };

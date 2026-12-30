@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
-import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID, SESSION_WINDOW } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX } from "./fixtures/coding-composer.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -372,4 +372,82 @@ export function firstMatch(pages, query) {
   await frame.click("[data-coding-change-close]");
   await visible(review);
   assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
+});
+
+test("reviewing an older turn from results leaves the conversation paged and returns to the draft on a narrow screen", { timeout: 300_000 }, async t => {
+  let wrote = false;
+  const conversation = await openConversation(t, async () => {
+    if (wrote) return cogniaModelResponse("本轮记录了搜索索引的更新。\n\n".repeat(35));
+    wrote = true;
+    return cogniaScriptedResponse({ name: "write", input: { path: "index.ts", text: "export const firstIndex = 1;\n" } });
+  });
+  decide(t, conversation);
+  const { home, page, frame, start, open, another, id, read } = conversation;
+  await open(await another("临时切换"));
+  const first = await start("添加搜索索引");
+  assert.equal((await home.ended(first)).phase, "completed");
+  for (let n = 1; n <= SESSION_WINDOW; n++) {
+    assert.equal((await home.ended(await start("检查第 " + n + " 个索引"))).phase, "completed");
+  }
+  await page.viewport(390, 844);
+  await open(id);
+  const draft = "保留这句，稍后补索引测试";
+  await page.fill(CODING_BOX, draft);
+  const visible = (selector: string) => frame.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`, 40_000);
+  const turn = `[data-run="${first.run_id}"]`, changes = `[data-coding-outcome="${first.run_id}"] [data-coding-change-open]`;
+  await visible("[data-coding-earlier]");
+  assert.equal(await frame.evaluate(`!!document.querySelector('${turn}')`), false);
+  await frame.click("[data-coding-results-open]");
+  await visible(changes);
+  await frame.click(changes);
+  await visible("[data-review-do=needs-work]");
+  assert.match(await frame.evaluate<string>(words("#coding-change-title")), /第 1 轮/);
+  await visible("[data-review-do=source]");
+  await frame.click("[data-review-do=needs-work]");
+  await visible("[data-coding-dialogue]");
+  await visible("[data-coding-earlier]");
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
+  const saved = await read();
+  assert.equal(saved.body.runs.length, SESSION_WINDOW + 1);
+  assert.equal((saved.body.runs[0] as { file_review?: { status: string } }).file_review?.status, "needs-work");
+  await frame.evaluate("document.querySelector('[data-coding-earlier]').click()", undefined, "person");
+  await frame.waitFor(`(${words(turn + " [data-coding-after]")})?.includes("已退回修改")`, 40_000);
+
+  // Another reader revises the already loaded older turn. The latest window no longer includes it.
+  const path = "/runs/" + first.run_id;
+  const other = await home.call<{ change: { files: { review: { review_id: string } }[] } }>(home.project.project_id,
+    "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id + path + "/changeset");
+  assert.equal(other.status, 200);
+  await conversation.post(path + "/file-review", { revision: 1, reviews: other.body.change.files.map(file => file.review.review_id), action: "accepted" });
+  await frame.click(turn + " [data-coding-after] .mw-made__name[data-coding-change-open]");
+  await visible("[data-review-do=revisit]");
+  assert.match(await frame.evaluate<string>(words("[data-coding-verdict]")), /已验收/);
+});
+
+test("an applied file stays readable when another change was declined, without accepting the whole turn", { timeout: 180_000 }, async t => {
+  const replies = [
+    cogniaScriptedResponse({ name: "write", input: { path: "kept.ts", text: "export const keptValue = 42;\n" } }),
+    cogniaScriptedResponse({ name: "write", input: { path: "declined.ts", text: "export const skipped = 0;\n" } }),
+  ];
+  const conversation = await openConversation(t, async () => replies.shift() ?? cogniaModelResponse("仅保存了一个文件。"));
+  decide(t, conversation, "declined.ts");
+  const { home, page, frame, start } = conversation;
+  const ref = await start("更新两个示例文件");
+  await home.ended(ref);
+  await back(conversation);
+  const visible = (selector: string) => frame.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`, 40_000);
+  await frame.click("[data-coding-results-open]", 1, "center", 30_000);
+  const changes = `[data-coding-outcome="${ref.run_id}"] [data-coding-change-open]`;
+  await visible(changes);
+  await frame.click(changes);
+  await visible("[data-review-do=source]");
+  const forbidden = "[data-review-do=accepted],[data-review-do=needs-work]";
+  assert.equal(await frame.evaluate(`!!document.querySelector('${forbidden}')`), false);
+  await frame.click("[data-coding-change-index='1']");
+  await visible("[data-coding-change-index='1'][aria-pressed=true]");
+  assert.equal(await frame.evaluate(`!!document.querySelector('${forbidden},[data-review-do=source]')`), false);
+  await frame.click("[data-coding-change-index='0']");
+  await visible("[data-review-do=source]");
+  await frame.click("[data-review-do=source]");
+  await page.wait("document.querySelector('[data-side-body=files]')?.innerText.includes('keptValue')", { timeoutMs: 30_000 });
 });

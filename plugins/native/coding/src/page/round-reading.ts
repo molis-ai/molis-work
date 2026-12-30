@@ -83,8 +83,7 @@ const showOutput = (text: string, item: RoundStep) => {
 };
 
 /** A command's own recorded output, with the same disclosure and truncation in either reader. */
-export function checkOutput(steps: readonly RoundStep[], call: string): string {
-  const step = steps.find(item => item.call_id === call && item.activity_kind === "command");
+export function checkOutput(step: RoundStep | undefined): string {
   const text = step && step.state !== "failed" ? step.output?.trim() : "";
   return step && text ? showOutput(text, step) : "";
 }
@@ -156,7 +155,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     return !["run", "start-command", "command-output"].includes(key) && (text.split("\n").length > 4 || text.length > 420) ? folded(output) : output;
   };
 
-  const stepOf = (item: RoundStep, run: ReadRun, context: ReadContext, over: boolean, said: ReadonlySet<string>, check: WriteCheck | undefined): ReadingStep => {
+  const stepOf = (item: RoundStep, run: ReadRun, context: ReadContext, over: boolean, said: ReadonlySet<RoundStep>, check: WriteCheck | undefined): ReadingStep => {
     const command = item.activity_kind === "command", kind = kindOf(item), on = stepTarget(item, run), label = command && !on ? uiText.text("coding.round.command") : [kind.verb, on].filter(Boolean).join(" "), outcome = outcomeOf(item, run.phase === "awaiting-review", over), end = commandEnd(item);
     // Tidying its context is the platform's, not a thing it was to read or do; a call it wrote wrong and then wrote again never reached anything.
     const aside = kind.tally === "aside" || item.name === "compaction" || writtenAgain(item, run.activity), child = context.children.get(item.call_id), subtask = item.name === "subagent", change = item.activity_kind === "file-change";
@@ -170,7 +169,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       words: { name: label, doing: [kind.doing, on, ...(item.state === "queued" ? [uiText.text("coding.timeline.queued")] : [])].filter(Boolean).join(" "), done: label },
       ...(kind.tally === "targets" || kind.tally === "calls" ? NAMED.has(kind.key) ? {} : { tally: { key: kind.key === "other" ? `other:${item.name}` : kind.key, ...(kind.tally === "targets" && item.target ? { thing: item.target } : {}), ...(command ? { ran: true as const } : {}), say: (count: number) => tally(kind, count) } } : {}),
       ...(end !== null && didNotPass(end) ? { unpassed: endWords(end) } : {}), ...(aside ? { aside: true as const } : {}), ...(matters ? { matters: true } : {}),
-      ...(change && outcome === "done" || said.has(item.call_id) ? { shown: true } : {}), ...(subtask ? { outlives: true as const } : {}), ...(item.undos?.length && !context.passive ? { undos: item.undos } : {}),
+      ...(change && outcome === "done" || said.has(item) ? { shown: true } : {}), ...(subtask ? { outlives: true as const } : {}), ...(item.undos?.length && !context.passive ? { undos: item.undos } : {}),
       // One command line is one command, in the background or not; one still running there speaks for none that ended.
       // Its task board is the AI's to put right: a report that met a newer board and then went through is one thing done.
       ...(item.name === "board-report" ? { same: item.name } : command ? namesItsObject(item.target) ? { same: JSON.stringify([leftRunning(item) ? item.name : "command", item.target]) } : {} : namesItsObject(item.target) && kind.tally === "targets" ? { same: JSON.stringify([item.name, item.target]) } : {}),
@@ -232,11 +231,11 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   const checkRows = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): MwMadeRow[] => {
     const { failed, passed, rerun, writes, none } = checks;
     const row = (check: CommandCheck, more: Partial<MwMadeRow>): MwMadeRow => {
-      const output = context.passive ? "" : checkOutput(run.activity, check.call_id);
+      const output = context.passive ? "" : checkOutput(run.activity[check.activityIndex]);
       return { name: check.command || uiText.text("coding.round.command"), meta: checkWords(check),
-        ...(output ? { changes: { id: `output:${run.ref.run_id}@${check.call_id}`, label: uiText.text("coding.review.output"),
+        ...(output ? { changes: { id: `output:${run.ref.run_id}@${check.activityIndex}`, label: uiText.text("coding.review.output"),
           closeLabel: uiText.text("coding.review.hide-output"), html: output } } : {}),
-        ...more, ...rowKey(run, `check:${check.call_id}`) };
+        ...more, ...rowKey(run, `check:${check.activityIndex}`) };
     };
     const files = (kinds: readonly string[]) => writeCheckWords(writes).filter(({ kind }) => kinds.includes(kind)).map(({ kind, text }): MwMadeRow => ({ name: text, ...WRITE_MARK[kind], ...rowKey(run, `write-check:${kind}`) }));
     return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true })), ...files(["failed", "unknown"]),
@@ -266,7 +265,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
 
   const turnOf = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): ReadingTurn => {
     const over = isTerminalOrReconcilingAgentPhase(run.phase), phase = PHASE[run.phase] ?? "live", tools = run.activity.filter(item => item.name !== "reasoning");
-    const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => check.call_id)), thinking = thinkingStep(run, over, !tools.length);
+    const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => run.activity[check.activityIndex]!)), thinking = thinkingStep(run, over, !tools.length);
     const prep = context.prep && (context.prep.alone || tools.length || thinking) ? context.prep : undefined, end = over ? stoppedAt(run) : undefined;
     const given = run.memory_recalled, own = (given?.injected ?? []).filter(one => !run.memory_carried?.includes(one.memory_id));
     const memories = [...new Set([...own, ...given?.answered ?? []].map(one => one.memory_id))];

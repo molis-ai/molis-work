@@ -86,18 +86,19 @@ const STARTERS = [
 ] as const;
 
 /** Where a conversation nobody has begun would work, as the project's folders say. */
-export interface WelcomePlace { readonly name: string; readonly writes: boolean; readonly way: CodingWay }
+export interface WelcomePlace { readonly name: string; readonly writes: boolean; readonly way: CodingWay; readonly worktree?: string }
 
 /** What this page is for, and what it does without asking, said as it is. */
-export function welcomeHtml(place: WelcomePlace | null): string {
-  const lede = !place ? uiText.text("coding.welcome.no-folder") : place.writes ? uiText.text("coding.welcome.lede", { folder: place.name, read: uiText.text("coding.intent.discuss"), edit: uiText.text("coding.intent.execute") }) : uiText.text("coding.welcome.lede-reading", { folder: place.name });
-  const folder = place ? renderButton({ variant: "ghost", icon: "folder", label: place.name,
+export function welcomeHtml(place: WelcomePlace | null, selected: boolean): string {
+  const lede = !place ? uiText.text(selected ? "coding.workspace.unavailable" : "coding.welcome.no-folder") : place.writes ? uiText.text("coding.welcome.lede", { folder: place.name, read: uiText.text("coding.intent.discuss"), edit: uiText.text("coding.intent.execute") }) : uiText.text("coding.welcome.lede-reading", { folder: place.name });
+  const title = place?.worktree ? uiText("coding.welcome.worktree", { folder: place.name }) : uiText("coding.session.new-title");
+  const folder = place ? renderButton({ variant: "ghost", icon: "folder", label: place.worktree ? uiText.text("coding.welcome.files") : place.name,
     attrs: { "data-coding-env-action": "open-files", title: uiText.text("coding.welcome.files") } }) : "";
   const draft = !place?.writes ? lede : place.way === "execute" ? uiText.text("coding.welcome.write-scope")
     : place.way === "discuss" ? uiText.text("coding.welcome.read-scope")
     : uiText.text(place.way === "plan" ? "coding.palette.plan-hint" : "coding.palette.review-hint");
   return `<div class="coding-welcome" data-coding-welcome>
-    <div class="coding-start-heading"><h2><span class="coding-start-empty">${uiText("coding.welcome.title")}</span><span class="coding-start-draft">${uiText("coding.session.new-title")}</span></h2>
+    <div class="coding-start-heading"><h2><span class="coding-start-empty">${uiText("coding.welcome.title")}</span><span class="coding-start-draft" title="${escapeHtml(place?.worktree ?? "")}">${title}</span></h2>
       <div class="coding-start-draft">${folder}</div></div>
     <p class="coding-start-empty">${escapeHtml(lede)}</p><p class="coding-start-draft">${escapeHtml(draft)}</p>
     <ul class="coding-start-empty" aria-label="${uiText("coding.welcome.examples")}">${STARTERS.map(one =>

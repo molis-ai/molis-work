@@ -4,6 +4,7 @@
   "locale": "zh",
   "messages": {
     "coding.welcome.files": "查看项目文件",
+    "coding.welcome.worktree": "工作树 · {folder}",
     "coding.welcome.write-scope": "本轮可以编辑文件、运行命令。",
     "coding.welcome.read-scope": "本轮只分析代码，不会修改文件。",
     "coding.review.source": "查看源码",

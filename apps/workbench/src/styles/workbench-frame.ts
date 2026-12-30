@@ -150,7 +150,7 @@ ${SETTINGS},${READING}{
     &.plugin-market-body{padding-inline-end:max(var(--frame-gap),var(--mw-page-end) + var(--mw-page-width) - 960px)}
   }
 }
-${SETTINGS}:is([data-capabilities],:has(>.kit-settings:not([hidden]))){--mw-page-width:1100px;${PAGE_COLUMN}}
+${SETTINGS}:has(>:is(.kit-settings,.prompt-settings,.capabilities-system-editor,.capability-library):not([hidden])){--mw-page-width:1100px;${PAGE_COLUMN}}
 ${STAGE} .materials-stage-body{max-width:none}
 /* Settings have their own list in the same place, in the same quiet words. */
 ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}
@@ -178,7 +178,7 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
   @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
 }
 
-/* The right column is the one thing that floats: whole cards from the top of the tabs to the bar, a tone up in the dark. What scrolls
+/* The right column is the one thing that floats: one view from the top of the tabs to the bar, a tone up in the dark. What scrolls
    in a card goes out over the padding at its foot; a writing field or a plugin's own view keeps its foot whole. */
 @media (min-width:761px){
   /* Keep the skin's first shadow (the hairline) inside the edge shared with the tabs. */
@@ -187,7 +187,7 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
     /* Full-bleed views can paint their own background over the inset edge. */
     &[data-flush]>.mw-side-block__body{margin:0 1px 1px;border-end-start-radius:inherit;border-end-end-radius:inherit}
     @media (pointer:fine){
-      &:not([data-folded])>header{height:auto;min-height:var(--strip-tab-h);margin-bottom:var(--frame-gap)}
+      &>header{height:auto;min-height:var(--strip-tab-h);margin-bottom:var(--frame-gap)}
     }
   }
   /* The maximized assistant keeps its own keys at the end of the strip, so a card opened over it starts under them. */
@@ -315,7 +315,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot--panel .mw-select-picker{margin-inline-end:-8px}
 .jot--panel .jot__text{min-height:74px;margin-top:4px}
 .jot--panel .jot__note:empty{display:none}
-.jot__hint{display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
+.jot__hint:not([hidden]){display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
 .bar-panel[data-project-panel=matters]{width:584px;height:382px;display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;border-radius:18px;padding:10px 10px 0}
@@ -606,4 +606,26 @@ export const GLOBAL_SEARCH_CONTENT_STYLES = `
 
 /** The background tasks running or waiting, listed in their tab of the right side (side-panel.ts `.side-tasks`). */
 export const BACKGROUND_TASKS_STYLES = `
+.side-tasks-list h3{margin:6px 0 2px;color:var(--ink);font-size:15px;line-height:1.6}
+.side-tasks-list h3~h3{margin-top:16px;color:var(--muted);font-size:12px}
+.background-task{display:grid;grid-template-columns:16px minmax(0,1fr);gap:4px 10px;padding:12px 0;line-height:1.6;border-top:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.side-tasks-list h3+.background-task{border:0}
+.background-task::before{content:"";box-sizing:border-box;width:12px;height:12px;margin:5px 2px;border:1.5px solid var(--line-strong);border-top-color:var(--accent-strong);border-radius:50%}
+.background-task[data-tone]{--task-tone:var(--amber)}
+.background-task[data-tone=failed]{--task-tone:var(--red)}
+.background-task[data-tone]::before{content:"!";text-align:center;font:600 10px/12px var(--font);border:1px solid var(--task-tone);color:var(--task-tone);height:14px;width:14px;margin:4px 1px}
+.background-task[data-tone] .background-task-detail{color:var(--task-tone)}
+.background-task-head,.background-task>.background-task-detail{grid-column:2;overflow-wrap:anywhere}
+.background-task-head{flex-wrap:wrap}
+.background-task-open{grid-column:2;display:inline-flex;align-items:center;gap:4px;font-size:12px;min-height:var(--compact-h);color:var(--muted)}
+.background-task-open svg{flex:none;width:14px;height:14px}
+.background-task:hover .background-task-open{color:var(--ink)}
+.background-task:hover{background:var(--nav-hover)}
+.background-task-head,.background-task-command{display:flex;align-items:baseline;gap:8px}
+.background-task-title,.background-task-command code{flex:1 1 9em;min-width:0;font-weight:500;overflow-wrap:anywhere}
+.background-task time,.background-task-detail,.background-task-command{font-size:12px;color:var(--muted)}
+.background-task time{white-space:nowrap}
+.background-task-detail{display:grid;gap:2px}
+.background-task-command{padding:0 0 8px 26px;flex-wrap:wrap}
+.background-task-detail[role=alert]:not(:empty){padding:0 8px;color:var(--red)}
 `;

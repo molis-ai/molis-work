@@ -38,7 +38,8 @@ export { blueprintFilePath, blueprintInWords, inspectBlueprint, inspectBlueprint
 export { defineSettingsActions, validateSettingsDeclaration, type SettingsActions, type SettingsActionsOptions, type SettingsWriteEffect } from "./settings.js";
 export { bindSettingsHandlers, resolveEffectiveSetting, type SettingSnapshot, type SettingsOwner, type SettingsFileOwner, type SettingsOwnerScope,
   type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "./settings.js";
-export { readSkillFrontmatter, skillDeclarationFromFrontmatter, stripSkillFrontmatter, type SkillFrontmatterOptions } from "./skill-declarations.js";
+export { stripSkillFrontmatter } from "./skill-frontmatter.js";
+export { readSkillFrontmatter, skillDeclarationFromFrontmatter, type SkillFrontmatterOptions } from "./skill-declarations.js";
 export { contentPackageDraft, skillFromFolder, type ContentPackageInput, type FolderSkill } from "./content-package.js";
 export { parsePluginSyncDeclaration } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
@@ -148,7 +149,7 @@ export type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-w
 /** Spatial transfer: the places a transfer goes to and what a framed page may say its source looks like (`window.molisCraft.transfer`). */
 export { UI_TRANSFER_ANCHOR_KINDS, UI_TRANSFER_LAYOUTS, UI_TRANSFER_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 export type { UiTransferAnchor, UiTransferAnchorKind, UiTransferBox, UiTransferHint, UiTransferLayout, UiTransferLook, UiTransferPoint, UiTransferPull, UiTransferSend, UiTransferTone, UiTransferVisualSnapshot, UiPageTransfer } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
-export type { OpenRecordRequest, ToolbarActionEvent, UiIconDeclaration, UiViewToolbarActionDeclaration, UiPluginClientHost, UiClientScope, UiClientTranslate, UiRequest, UiPageContribution, UiContributionDeclaration, UiContributionDescriptor, UiPageActions, UiStageContext, UiStageProjection, UiFrameReading, UiFrameBlock, UiStageArtifact, UiStageArtifactContext, UiSettingsOverview, SettingsPageContext, UiPageData, UiPageQuery, UiPageView, UiPageWorkspaces, UiPageReviewQuery, UiPageReviewOutcome, UiPageReviews, UiPageNetwork, UiPageDrafts, UiPageDialogs, UiPageMessage, UiPageMessages, UiPageFiles, UiTerminalCommand, UiTerminalEvent, UiTerminalView, UiTerminalMountOptions, UiPageTerminal, UiConnectionNeedTarget, UiConnectionNeedOutcome, UiReturnNeed, UiReturnCarry, UiReturnOutcome, UiPageReturns } from "@molis-ai/molis-work-contracts/platform/ui";
+export type { OpenRecordRequest, ToolbarActionEvent, UiIconDeclaration, UiViewToolbarActionDeclaration, UiPluginClientHost, UiClientScope, UiClientTranslate, UiRequest, UiPageContribution, UiContributionDeclaration, UiContributionDescriptor, UiPageActions, UiStageContext, UiStageProjection, UiFrameReading, UiFrameBlock, UiStageArtifact, UiStageArtifactContext, UiSettingsOverview, SettingsPageContext, UiPageData, UiPageQuery, UiPageView, UiPageWorkspaces, UiPageReviewQuery, UiPageReviewOutcome, UiPageReviews, UiPageNetwork, UiPageMemory, UiKeptMemoryAbout, UiLookedMemoryAbout, UiPageDrafts, UiPageDialogs, UiPageMessage, UiPageMessages, UiPageFiles, UiTerminalCommand, UiTerminalEvent, UiTerminalView, UiTerminalMountOptions, UiPageTerminal, UiConnectionNeedTarget, UiConnectionNeedOutcome, UiReturnNeed, UiReturnCarry, UiReturnOutcome, UiPageReturns } from "@molis-ai/molis-work-contracts/platform/ui";
 
 import type {
   IntegrationProviderPort,

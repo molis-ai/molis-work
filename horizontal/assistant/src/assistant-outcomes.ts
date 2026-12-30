@@ -14,6 +14,8 @@ import type { AssistantJobs } from "./assistant-jobs.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
+import { MAINLINE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/mainline";
+import { relationActions, type RelationDecideResult, type RelationSuggestResult } from "@molis-ai/molis-work-contracts/services/relations";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
 import { settledWords, titleIn } from "./assistant-present.js";
@@ -45,7 +47,7 @@ async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRu
   } finally { off?.(); if (stop) signal.removeEventListener("abort", stop); }
 }
 
-export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; parentOf(work: StoredWork): StoredWork | undefined; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow"> };
+export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; parentOf(work: StoredWork): StoredWork | undefined; given(work: StoredWork, at: string): Promise<{ readonly text: string } | undefined>; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow"> };
 
 export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
@@ -68,7 +70,7 @@ function changeOf(action: ActionView["action"], { subject, revision }: { subject
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "notePath" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "relateInRound" | "personSaid" | "notePath" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
@@ -143,6 +145,8 @@ export class AssistantOutcomes {
     }
     await beforeEffect(); execution?.handed();
     folder?.assertCurrent();
+    // Before it goes on with the answer: it may act on it at once.
+    if (!fromParent) this.store.personSaid(workId, run.ref.run_id);
     const sendAnswer = () => adapter.control(run.ref, { kind: "answer", pending_id: input.pending_id,
       ...(input.pending_revision !== undefined ? { pending_revision: input.pending_revision } : question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}),
       ...(input.text !== undefined ? { text: input.text } : {}), ...(answers ? { answers } : {}) }, fromParent);
@@ -205,18 +209,41 @@ export class AssistantOutcomes {
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
+  /** The card of this work with that id. A plugin-carried work's confirmations are the plugin's own, in the same queue its page decides from. */
+  private async asked(host: AgentHost, work: StoredWork, review_id: unknown) {
+    const review = host.reviews.get(String(review_id)), session = work.executor.kind === "plugin" && work.executor.session_id
+      ? (await (await this.link.executorOf(work)).read(work.executor.session_id, 1)).runtime_session_id ?? null : work.session_id;
+    if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
+    return review;
+  }
+
+  /**
+   * What a text says that a waiting card only names (`reads`), for the person who is to answer it. Its owner is asked each time, as when it is
+   * handed over, and nothing of it is kept here or on the card.
+   */
+  async cardText(workId: string, reviewId: string, at: string): Promise<{ text: string }> {
+    const work = this.store.get(this.actorId, workId), host = await this.ports.host();
+    const named = async () => {
+      const { document, project_id, review_id } = await this.asked(host, work, reviewId);
+      if (!host.reviews.list(project_id, "pending").some(one => one.review_id === review_id) || document.kind !== "tool-operation" || !document.fields.some(({ reads }) => reads === at)) throw assistantErrors.stale("This card names no such text", { key: "workbench.agent-review.cannot-decide" });
+    };
+    await named();
+    const given = await this.link.given(work, at);
+    // Answered while it was read: whoever may see it is asked again then.
+    await named();
+    if (!given) throw assistantErrors.expired("The text can no longer be read", { key: "workbench.assistant-source.unavailable" });
+    return { text: given.text };
+  }
+
   async decide(workId: string, input: ReviewDecision & { remember?: AgentReviewRemember; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     await boundary?.beforeEffect?.();
-    const host = await this.ports.host();
-    const review = host.reviews.get(String(input.review_id));
-    // A plugin-carried work's confirmations are the plugin's own, in the same queue its page decides from.
-    const session = work.executor.kind === "plugin" && work.executor.session_id
-      ? (await (await this.link.executorOf(work)).read(work.executor.session_id, 1)).runtime_session_id ?? null : work.session_id;
-    if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
-      || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
+    const host = await this.ports.host(), review = await this.asked(host, work, input.review_id);
+    if (subtaskRun && (review.run?.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
     if (input.remember && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
+    // What they write on the card goes into the round with their decision: it may act on it at once.
+    if (input.note?.trim() && review.run && !subtaskRun) this.store.personSaid(workId, review.run.run_id);
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
@@ -274,6 +301,8 @@ export class AssistantOutcomes {
   recordResult(work: StoredWork, view: ActionView, input: unknown, output: unknown, showCard = true, step?: AgentActionStep): void {
     if (showCard) recordAssistantResultCard(this.store, work, view, output, this.now(), step?.run_id);
     void this.link.jobs.follow(work, view, output).catch(() => undefined);
+    if (view.provider.provider_id === MAINLINE_PROVIDER_ID && view.capability_id === relationActions.suggest.capability_id && (output as RelationSuggestResult).state === "open") this.store.relateInRound(work.work_id, step?.run_id, (output as RelationSuggestResult).relation_id);
+    if (view.provider.provider_id === MAINLINE_PROVIDER_ID && view.capability_id === relationActions.decide.capability_id) this.store.relateInRound(work.work_id, step?.run_id, (output as RelationDecideResult).relation_id, true);
     this.spendUndos(work, view, input);
     const result = actionResultSubject(view.action, input, output), came = result ? changeOf(view.action, result, input) : {};
     this.recordUndo(work, view, output, result && step?.run_id ? { run_id: step.run_id, ...result.subject, ...(came.change ? { change: came.change } : {}) } : undefined);

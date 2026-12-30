@@ -1,4 +1,5 @@
 import { openGlobalSearch } from "./fixtures/workbench-bar.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
 // QEA-109: keep the real search, paging, cancellation and scope paths when the input limit moves into the Host-rendered control.
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
@@ -169,6 +170,27 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
   const shared = context;
   return { ...await page(shared), anotherPage: () => page(shared), userHome, alphaDir };
 }
+
+test("a session found by what was said in it, on the page of past conversations, opens at that sentence", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { longTranscript: true });
+  if (!ctx) return;
+  const { home, alpha, goto, evaluate, waitFor } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=memory`);
+  await waitFor("document.querySelector('[data-memory-act=past]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-memory-act=past]').click()");
+  await waitFor("document.querySelector('[data-past-find]')?.checkVisibility()");
+  await evaluate("(() => { const box = document.querySelector('[data-past-find]'); box.value = '预算复核'; box.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await waitFor("document.querySelectorAll('[data-past-row]').length === 1 && document.querySelector('[data-past-row] b')?.textContent === '预算复核'");
+  assert.match(await evaluate<string>("document.querySelector('[data-past-row]').innerText"), /Claude Code/u);
+  await evaluate("document.querySelector('[data-past-row] > button').click()");
+  await waitFor("document.querySelector('[data-memory-act=past-go]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-memory-act=past-go]').click()");
+  // The sentence is the session's first, more than fifty before its end, where a session opens.
+  await waitFor(`(() => { const said = [...document.querySelectorAll(".mw-transcript__log > *")].find(one => one.textContent.includes("预算复核")), pane = said?.closest(".sessions-detail")?.getBoundingClientRect(), at = said?.getBoundingClientRect();
+    return !!at && at.height > 0 && at.bottom > pane.top && at.top < pane.bottom && said.checkVisibility(); })()`);
+});
 
 test("External AI sessions open below Memory with the project's sessions or all permitted personal history", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t);
@@ -643,9 +665,10 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   assert.equal(await under(place), "approve");
   await click();
   await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 1");
+  const slidAt = await evaluate<number>("performance.now()");
   assert.equal(await under(place), "approve", "the second has come up under the pointer");
   await click();
-  await new Promise(resolve => setTimeout(resolve, 600));
+  await waitFor(`performance.now() >= ${slidAt + STEADY_MS + 50}`);
   assert.equal(await cards(), 1, "read first, then answered");
   await click();
   await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);

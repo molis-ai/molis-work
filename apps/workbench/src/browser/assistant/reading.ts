@@ -1,3 +1,4 @@
+import { conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isMiswrittenCall } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -34,7 +35,17 @@ const TALLY: Readonly<Record<string, string>> = {
 };
 const MATERIALS = "workbench.assistant-reading.tally-materials";
 
+/** What a search through earlier conversations was for and how much came of it, where its record says so. */
+function pastSearch({ capability_id, looked, state }: AssistantActivity): string | undefined {
+  if (capability_id !== conversationActions.search.capability_id) return undefined;
+  if (!looked) return state === "started" ? say("workbench.past.looking") : undefined;
+  const { words, count } = looked;
+  return say(words ? "workbench.past.looked-for" : "workbench.past.looked-latest", { count, ...(words ? { query: words } : {}) });
+}
+
 function tallyOf(item: AssistantActivity): ReadingStep["tally"] {
+  const past = pastSearch(item);
+  if (past) return { key: "past:" + past, say: () => past };
   if (item.verb === "read" || item.verb === "file-read") {
     const thing = item.read_material_id ?? item.read_listed_id ?? (item.subject ? subjectKey(item.subject) : item.verb === "file-read" ? item.target : undefined);
     if (thing) return { key: MATERIALS, thing, say: n => say(MATERIALS, { n }) };
@@ -53,8 +64,8 @@ function outcomeOf(item: AssistantActivity, waiting: boolean): ReadingOutcome {
   if (item.state === "started") return waiting ? "waiting" : "running";
   if (item.state === "unknown") return "unknown";
   if (item.reason === "declined") return "declined";
-  // It never began: the round was over first.
-  if (item.reason === "interrupted") return "not-run";
+  // It never began: the round was over first, or the platform stopped it for the person to say which goes first, which the round shows under its reply.
+  if (item.reason === "interrupted" || item.error_code === "mainline.subject_in_use") return "not-run";
   return item.error_code === "CANCELLED" ? "stopped" : "failed";
 }
 
@@ -93,6 +104,9 @@ function objectOf(round: Round, item: AssistantActivity, context: ReadingContext
 
 function wordsOf(round: Round, item: AssistantActivity, context: ReadingContext): ReadingStep["words"] {
   if (!item.title) return { name: stepName(item), doing: activityLine({ ...item, state: "started" }), done: activityLine({ ...item, state: "completed" }), short: stepName(item) };
+  const past = pastSearch(item);
+  // The folded line has said how much was found; the step inside says what for.
+  if (past) { const name = item.looked?.words ? say("workbench.past.look-for", { query: item.looked.words }) : item.looked ? past : say("workbench.past.look-there"); return { name, doing: say("workbench.past.looking"), done: name, short: item.title }; }
   const about = objectOf(round, item, context), values = { action: item.title, ...(about ? { name: about } : {}) };
   const name = say(about ? "workbench.assistant-reading.step-about" : "workbench.assistant-reading.step", values);
   return { name, doing: say(about ? "workbench.assistant-reading.doing-about" : "workbench.assistant-reading.doing", values), done: name, short: item.title };
@@ -123,10 +137,14 @@ function sameThing(item: AssistantActivity, outcome: ReadingOutcome): string | u
 
 const SETTLED = { completed: "workbench.assistant-reading.checked-done", failed: "workbench.assistant-reading.checked-failed", "not-run": "workbench.assistant-reading.checked-not-run" };
 
+/** The earlier conversations a search found, looked up again once the line is opened (`memory/past.ts`). */
+const pastFound = ({ capability_id, state, looked }: AssistantActivity): string => capability_id === conversationActions.search.capability_id && state === "completed" && looked?.ids.length
+  ? `<div class="memory-past" data-past-found-by="${escapeHtml(JSON.stringify([looked.words ?? "", ...looked.ids]))}"></div>` : "";
+
 function stepOf(round: Round, item: AssistantActivity, waiting: boolean, shown: boolean, context: ReadingContext): ReadingStep {
   const words = wordsOf(round, item, context), outcome = outcomeOf(item, waiting), key = round.run_id + ":" + item.call_id;
   const reports = item.verb === "child" ? context.reports.get(item.call_id) ?? [] : [];
-  const detail = reports.map(text => `<div class="assistant-msg assistant-msg--note">${escapeHtml(text)}</div>`).join("") ; const next = nextStep(round, item, context);
+  const detail = reports.map(text => `<div class="assistant-msg assistant-msg--note">${escapeHtml(text)}</div>`).join("") + pastFound(item); const next = nextStep(round, item, context);
   const heard = context.asked.get(key), answer = item.settled && item.settled !== "pending" ? item.settled : heard === "checking" || heard === "no-word" ? undefined : heard;
   const settled = answer ? { happened: answer === "completed", text: say(SETTLED[answer], { what: words.short ?? words.name }) } : undefined;
   const tally = tallyOf(item), same = sameThing(item, outcome);
@@ -144,10 +162,11 @@ const saidByMemoryStep = (round: Round, item: AssistantActivity) => item.verb ==
 function memoryStep(round: Round): ReadingStep[] {
   const { used = [], omitted = [], uncertain = [], unverified, recording_error } = round.memories_used ?? {};
   if (!(used.length || omitted.length || uncertain.length || unverified || recording_error)) return [];
-  // Each opens beside the conversation, where it can be changed or forgotten.
+  // Those it was given are drawn there once the line is opened, and changed or forgotten there (`memory/looked.ts`); any other opens beside the conversation.
   const line = (item: AssistantRoundMemory) => `<p class="assistant-activity assistant-memory"><span class="assistant-memory-scope">${escapeHtml(memoryPlace(item.spaces))}</span><button type="button" class="assistant-memory-open" data-memory-open="${escapeHtml(item.memory_id)}">${escapeHtml(item.content_changed ? say("workbench.assistant-process.memory-updated-old-text-hidden") : item.text)}</button></p>`;
+  const changed = used.flatMap(one => one.content_changed ? [one.memory_id] : []);
   const note = (key: string) => `<p class="assistant-memory-omitted">${escapeHtml(say(key))}</p>`;
-  const detail = used.map(line).join("") + (uncertain.length || unverified ? note("workbench.assistant-process.memory-delivery-unconfirmed") + uncertain.map(line).join("") : "")
+  const detail = (used.length ? `<div class="memory-looked" data-memory-looked="${escapeHtml(used.map(one => one.memory_id).join(" "))}"${changed.length ? ` data-memory-changed="${escapeHtml(changed.join(" "))}"` : ""}></div>` : "") + (uncertain.length || unverified ? note("workbench.assistant-process.memory-delivery-unconfirmed") + uncertain.map(line).join("") : "")
     + (recording_error ? note("workbench.assistant-process.turn-reference-not-saved") : "")
     + (omitted.length ? note(omitted.every(item => item.reason === "budget") ? "workbench.assistant-process.left-out-length" : "workbench.assistant-process.left-out-length-count") + omitted.map(line).join("") : "");
   const name = (used.length || !uncertain.length && !unverified ? say("workbench.assistant-process.provided-n-n", { n: used.length }) : say("workbench.assistant-process.memory-list.bare")) + (omitted.length ? " · " + say("workbench.assistant-process.n-left-out", { n: omitted.length }) : "");

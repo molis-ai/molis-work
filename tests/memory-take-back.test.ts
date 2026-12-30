@@ -14,7 +14,7 @@ async function home(t: Parameters<typeof memoryServiceHome>[0]) {
   const originals = originalMemorySources(["project-a"]);
   const f = await memoryServiceHome(t, { projects: ["project-a"], now: () => new Date(at), sources: originals.port });
   const read = async (service: MemoryService) => ({ person: (await service.list(person)).items.map(item => item.text), ai: (await service.list(assistant, { card_id: "unfiled" })).items.map(item => item.text),
-    recalled: (await service.recall(assistant)).items.map(item => item.text), exported: (await service.exportPackage(person)).entries.map(item => item.text) });
+    recalled: (await service.recall(assistant, { card_id: "unfiled" })).items.map(item => item.text), exported: (await service.exportPackage(person)).entries.map(item => item.text) });
   return { ...f, originals, read, later: (ms: number) => { at += ms; } };
 }
 
@@ -71,7 +71,7 @@ test("several words are erased in one go, and who may use a memory changes besid
   await assert.rejects(service.change(person, { action: "erase", memory_id: erased.memory_id, passage: ["侧门", "不在里面"] }), { code: "memory.invalid" });
   const narrowed = await service.change(person, { action: "spaces", memory_id: erased.memory_id, spaces: ["*"], character: { id: "writer", title: "文案" } });
   assert.deepEqual([narrowed.memory!.character_id, narrowed.memory!.character_title, narrowed.memory!.spaces], ["writer", "文案", ["*"]]);
-  assert.deepEqual((await service.recall(assistant)).items, [], "without that Character it is not used");
+  assert.deepEqual((await service.recall(assistant, { card_id: "unfiled" })).items, [], "without that Character it is not used");
   await service.undo(person, narrowed.change.change_id);
   assert.equal((await service.list(person)).items[0]!.character_id, null);
 });

@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
@@ -153,6 +154,13 @@ test("AC-21: what the card sends becomes the Runtime's answer: every question on
     { q0: "请回答此题", q1: "请修改这道题的回答后再提交。" }, "each refused question gets a line beside its own field; a reason without its own words gets the general one");
 });
 
+test("AC-21: a page can embed the SDK answer reader without its module", () => {
+  const read = runInNewContext(`(${questionAnswer.toString()})`) as typeof questionAnswer;
+  assert.deepEqual(structuredClone(read({ q0: ["1", 2, null, "3"] })), { answers: [{ question: 0, indexes: [1, 3] }] });
+  assert.deepEqual(structuredClone(read({ pick: ["team"] })), { text: "team" });
+  assert.deepEqual(structuredClone(read({ text: " ok " })), { text: "ok" });
+});
+
 const card = (status: AssistantCard["status"], fields: AssistantCard["fields"] = []): AssistantCard => ({
   card_id: "card-1", revision: 3, run_id: "run-1", title: "新建待办", summary: "把「报销」记成待办", provider: "待办", capability_title: "新建待办", capability_id: "todo.items.create",
   effect: "local_write", fields, missing: [], status, created_at: "2026-10-13T00:00:00.000Z", updated_at: "2026-10-13T00:00:00.000Z" });
@@ -176,9 +184,9 @@ test("ASC-08 ASC-36: a completed operation exposes its protected result as navig
     },
   };
   const localizedEn = withPageText("en", [], () => assistantCardHtml(localizedCard, pageText("en")));
-  assert.match(localizedEn, /<a[^>]*><span data-slot="button-label">View in AI kits<\/span><\/a>/, "allowlisted link.label_text resolves in EN");
+  assert.match(localizedEn, /<a[^>]*><span data-slot="button-label">View in Settings<\/span><\/a>/, "allowlisted link.label_text resolves in EN");
   const localizedZh = withPageText("zh", [], () => assistantCardHtml(localizedCard, say));
-  assert.match(localizedZh, /<a[^>]*><span data-slot="button-label">在能力包中查看<\/span><\/a>/, "allowlisted link.label_text resolves in ZH");
+  assert.match(localizedZh, /<a[^>]*><span data-slot="button-label">在设置中查看<\/span><\/a>/, "allowlisted link.label_text resolves in ZH");
   for (const status of ["failed", "unknown", "running", "stale"] as const) {
     assert.doesNotMatch(assistantCardHtml({ ...card(status), presentation }, say), /<a\b[^>]*href=|继续接入/);
   }

@@ -1,3 +1,4 @@
+import { CODING_PLUGIN_ID } from "../../contract.js";
 import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindReadingChanges, bindTakeBack, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
@@ -9,7 +10,7 @@ import { shownChildStep } from "../../shown-round.js";
 import { roundChangesHtml, type ChangeData } from "../change-view.js";
 import { el } from "../dom.js";
 import { subtaskDescription } from "../subagents.js";
-import { api, sessionPath, status } from "./helpers.js";
+import { api, lookedPlaces, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { notePrep, prepOf, type RoundPrep } from "./prep-fold.js";
 import { waitsForCommit } from "../../round-checks.js";
@@ -17,6 +18,12 @@ import { paintDiffs } from "./results-index.js";
 import { replyInHand } from "./run-entries.js";
 import type { ActivityView, RunView } from "./shapes.js";
 import { changeTally } from "./workspace.js";
+
+/** The setting of the checks this round went by: those of its own folder, which need not be the project's first. */
+const checksHref = (page: Page, run_id: string): string => {
+  const at = page.s.allRuns.find(run => run.ref.run_id === run_id)?.frozen?.directories, folder = at?.execution.kind === "folder" ? at.execution.workspace_id : at?.default;
+  return `/settings/${CODING_PLUGIN_ID}?project=${encodeURIComponent(page.host.projectId())}${folder ? `&checks_folder=${encodeURIComponent(folder)}` : ""}`;
+};
 
 /** Where a round stands in its session (`drawRun`): whether it is the newest, and what may be gone on from. */
 export interface RoundStand extends Pick<ReadContext, "goesOn" | "planOpen" | "commits" | "asked" | "answered"> { readonly last: boolean }
@@ -38,7 +45,12 @@ export function createRoundView(page: Page) {
   lifetime.listen(turns, "toggle", event => {
     const line = event.target instanceof HTMLDetailsElement ? event.target.parentElement : null;
     if (line?.matches(".mw-process[data-reading-key]")) opened.set(line.dataset.readingKey!, (event.target as HTMLDetailsElement).open);
+    if (line) lookedPlaces(page, line);
   }, true);
+  // An answer still being written looks up more of them while its line is open.
+  const looked = new MutationObserver(changes => { for (const { target } of changes) lookedPlaces(page, (target as HTMLElement).parentElement!); });
+  looked.observe(turns, { subtree: true, attributes: true, attributeFilter: ["data-coding-memory-looked"] });
+  lifetime.own(() => looked.disconnect());
 
   /** The line of a round that goes on may be far above what is being read: then the end of the answer says it too, out of a screen reader's way. */
   const sight = new IntersectionObserver(entries => { for (const { target, isIntersecting } of entries) { (target as HTMLElement).toggleAttribute("data-out-of-sight", !isIntersecting); standIn((target as HTMLElement).parentElement); } }, { root: turns });
@@ -85,7 +97,7 @@ export function createRoundView(page: Page) {
 
   function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, nodes: readonly HTMLElement[], stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
-    const { last: _last, ...where } = stand, context: ReadContext = { ...where, writing: !over && replyInHand(run) !== undefined, children, answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id),
+    const { last: _last, ...where } = stand, context: ReadContext = { ...where, writing: !over && replyInHand(run) !== undefined, children, answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id), checksHref: checksHref(page, run.ref.run_id),
       ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
     const drawn = reading.draw({ ...run, activity }, context);
     for (const node of nodes) if (node.dataset.kind === "assistant") setOriginalReply(node, drawn.originalReply);
@@ -145,7 +157,7 @@ export function createRoundView(page: Page) {
   function fillMenu(button: HTMLElement) {
     const run = page.s.allRuns.find(one => one.ref.run_id === button.dataset.codingRoundMore);
     if (!run) return;
-    menu.innerHTML = roundMenuHtml(run, waitsForCommit(run, page.s.allRuns));
+    menu.innerHTML = roundMenuHtml(run, run.file_review?.status === "accepted" && waitsForCommit(run, page.s.allRuns));
     for (const other of page.root.querySelectorAll(`[popovertarget="${menu.id}"]`)) if (other !== button) { other.removeAttribute("popovertarget"); other.removeAttribute("data-anchored-menu"); }
     button.setAttribute("data-anchored-menu", ""); button.setAttribute("popovertarget", menu.id);
   }

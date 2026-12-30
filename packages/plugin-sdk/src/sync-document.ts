@@ -98,7 +98,7 @@ export function parseSyncDocumentValue<T>(value: unknown, spaceId: string, valid
     return event.key;
   });
   unique(history, entry => { exact(entry, ['id', 'key', 'choice', 'local', 'remote']); documentKey(entry.key);
-    if (typeof entry.id !== 'string' || !entry.id || !['local', 'remote', 'restore_local', 'restore_remote'].includes(String(entry.choice))) throw syncError('invalid', 'sync.recovery_record_invalid'); return entry.id; });
+    if (typeof entry.id !== 'string' || !entry.id || typeof entry.choice !== 'string' || !['local', 'remote', 'restore_local', 'restore_remote'].includes(entry.choice)) throw syncError('invalid', 'sync.recovery_record_invalid'); return entry.id; });
   const data = validate(structuredClone(row.data));
   return { ...row, data } as DocumentState<T>;
 }

@@ -210,3 +210,92 @@ test("P1-91 a truncated needs_input reply shows the truncation note without hidi
   assert.equal(broken.ask.hidden, true);
   assert.deepEqual(broken.line, { text: pageText("en", "form")("form.ai.cannot-draw"), error: true });
 });
+
+test("P2-9: background AI draft failure while switched away preserves failure and restores check_result on resume to release asked/card", async () => {
+  const frames: Array<() => void> = [];
+  const sentKeys: Array<string | undefined> = [];
+  const toasts: string[] = [];
+  const failureSteps: Array<{ error: unknown; check_result?: () => void }> = [];
+  let activeForm: typeof FORM | null = FORM;
+  let rereads = 0;
+  const FORM_B = { ...FORM, id: "form-2", title: "其他表单" };
+  const ask = new Element(), button = new Element(), prompt = { value: PROMPT };
+  const noteLine = new NoteLine(), editor = { note: noteLine, noteScope: "" };
+  const failureView = pageRequest({ origin: "http://localhost", token: () => "", newKey: () => "test",
+    fetch: async () => { throw new Error("Unexpected request"); }, readText: pageText("zh", "form") });
+  const context = vm.createContext({
+    HTMLElement: Element,
+    document: { createElement: () => new Template(), documentElement: {} },
+    requestAnimationFrame: (run: () => void) => frames.push(run),
+    crypto: globalThis.crypto,
+    molisWorkRequest: failureView,
+  });
+  const { draftNote } = vm.runInContext(`${pageTextScript("zh", "form")}\n${STATUS};FormStatus`, context) as Status;
+  const { formDraft } = vm.runInContext(`${DRAFT};FormDraft`, context);
+  let rejectPending!: (error: unknown) => void;
+  let callIndex = 0;
+  let submitCard!: () => void;
+  const cards: Array<{ destroyed: boolean }> = [];
+  const draft = formDraft({
+    host: {
+      showToast: (text: string) => { toasts.push(text); },
+      interaction: (_card: Element, { onSubmit }: { onSubmit: () => void }) => {
+        submitCard = onSubmit;
+        const bound = { read: () => ({ q0: ["1"] }), showErrors() {}, focusField() {}, destroyed: false, destroy() { bound.destroyed = true; } };
+        cards.push(bound);
+        return bound;
+      },
+    },
+    request: async (_method: string, _path: string, _body: Record<string, unknown>, _signal?: unknown, key?: string) => {
+      sentKeys.push(key);
+      callIndex += 1;
+      if (callIndex === 1) return NEEDS_INPUT();
+      if (callIndex === 2) return await new Promise((_resolve, reject) => { rejectPending = reject; });
+      return { status: "done", form: FORM };
+    },
+    ask, prompt, button, form: () => activeForm, available: () => true,
+    done: async () => {},
+    note: (text: string, isError: boolean) => draftNote(editor, text, isError),
+    failure: (error: unknown, steps?: { check_result?: () => void }) => { failureSteps.push({ error, check_result: steps?.check_result }); },
+    reread: async () => { rereads += 1; return true; },
+  }) as { start(): Promise<void>; suspend(): void; resume(): void };
+
+  // 1. Start draft on form-1 -> card shown -> user submits card -> switches away to form-2 while request is in flight.
+  await draft.start();
+  for (const run of frames.splice(0)) run();
+  assert.equal(ask.hidden, false);
+  submitCard();
+  await settle();
+  const originalKey = sentKeys[1];
+  assert.ok(originalKey);
+
+  draft.suspend();
+  activeForm = FORM_B;
+  draft.resume();
+  assert.equal(ask.hidden, true);
+
+  // 2. In-flight request fails while user is on form-2: toast shown, no failure pushed onto form-2.
+  const backgroundFailure = Object.assign(new Error("network drop"), { status: 0, code: "network" });
+  rejectPending(backgroundFailure);
+  await settle();
+  assert.equal(toasts.length, 1);
+  assert.equal(failureSteps.length, 0);
+
+  // 3. User returns to form-1: card and saved failure + check_result step are restored immediately.
+  draft.suspend();
+  activeForm = FORM;
+  draft.resume();
+  assert.equal(ask.hidden, false, "card stays mounted until user checks result");
+  assert.equal(failureSteps.length, 1, "preserved background failure is surfaced on resume");
+  assert.equal(failureSteps[0]!.error, backgroundFailure);
+  assert.equal(typeof failureSteps[0]!.check_result, "function");
+
+  // 4. Confirming check_result rereads form-1 and releases asked key + card.
+  failureSteps[0]!.check_result!();
+  await settle();
+  assert.equal(rereads, 1);
+  assert.equal(cards[0]!.destroyed, true, "confirmed reread destroys stuck card");
+  assert.equal(ask.hidden, true, "ask container hidden after check_result");
+  await draft.start();
+  assert.notEqual(sentKeys.at(-1), originalKey, "new request gets a fresh idempotency key after check_result");
+});

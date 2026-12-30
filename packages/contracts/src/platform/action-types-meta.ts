@@ -185,10 +185,10 @@ export interface ActionSkillRound {
    * sees every Skill in one snapshot without listing first.
    */
   readonly consumer?: string;
-  /** The round's frozen list of Skills the person named: a `manual` Skill outside it is `not_named`. */
+  /** The round's frozen list of Skills the person named for this message. */
   readonly named: readonly SkillSelection[];
   /**
-   * The Skills the round's role works with (`AgentRoleDeclaration.skills`, `CharacterRoleContent.skills`), frozen at its start. The round
+   * The Skills of the role, character and active scene, frozen at the start of a round with automatic Skills enabled. The round
    * reads one of its own choice whatever its default state, within `auto_chars`; one the person turned off is `off`.
    */
   readonly assembled?: readonly SkillRef[];

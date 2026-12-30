@@ -55,6 +55,7 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
     replaceChildren(...nodes: (MiniEl | string)[]) { this.children = []; this.append(...nodes); }
     setAttribute(k: string, v: string) { this.attributes.set(k, v); }
     removeAttribute(k: string) { this.attributes.delete(k); }
+    hasAttribute(k: string) { return this.attributes.has(k); }
     getAttribute(k: string) { return this.attributes.get(k) ?? null; }
     matches(sel: string): boolean {
       if (sel.includes(",")) return sel.split(",").some(part => this.matches(part.trim()));
@@ -109,8 +110,9 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
     focus() {}
   }
 
-  const makeCredit = (id: string, name: string) => {
+  const makeCredit = (id: string, name: string, active = false) => {
     const a = new MiniEl("a", `row-${id}`, { class: "credit", "data-id": id, "data-name": name });
+    if (active) a.setAttribute("aria-current", "true");
     const when = new MiniEl("span", "", { class: "credit-when" });
     const words = new MiniEl("span", "", { class: "credit-words" }); words.textContent = name;
     const tail = new MiniEl("span", "", { class: "credit-tail" });
@@ -125,7 +127,7 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
   const wordmark = new MiniEl("span", "", { class: "mw-wordmark" });
   const stage = new MiniEl("div", "", { class: "chooser", "data-selected": "personal", "data-projects": "0" });
   const list = new MiniEl("nav", "chooser-dir");
-  list.append(makeCredit("personal", "个人空间"));
+  list.append(makeCredit("personal", "我的工作台", true));
   const line = new MiniEl("div", "chooser-line");
   const retryBtn = new MiniEl("button", "", { "data-act": "reload-list" });
   line.append(retryBtn);
@@ -143,7 +145,7 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
       const freshDoc = new MiniEl("doc");
       const freshStage = new MiniEl("div", "", { class: "chooser", "data-selected": "proj-alpha", "data-projects": "1" });
       const freshList = new MiniEl("nav", "chooser-dir");
-      freshList.append(makeCredit("proj-alpha", "Alpha 项目"), makeCredit("personal", "个人空间"));
+      freshList.append(makeCredit("personal", "我的工作台"), makeCredit("proj-alpha", "Alpha 项目", true));
       const freshLine = new MiniEl("div", "chooser-line");
       freshLine.append(new MiniEl("p", "", { class: "credits-say" }));
       const freshTools = new MiniEl("nav", "", { class: "arrival-tools" });
@@ -219,7 +221,8 @@ test("C5-3: arrival chooser readListAgain updates DOM in place without location.
   await settle();
   await settle();
   assert.equal(reloadCalls, 0, "readListAgain must update DOM in place instead of calling location.reload()");
-  assert.deepEqual(list.querySelectorAll(".credit").map(el => el.dataset.id), ["proj-alpha", "personal"]);
+  assert.deepEqual(list.querySelectorAll(".credit").map(el => el.dataset.id), ["personal", "proj-alpha"]);
+  assert.deepEqual(list.querySelectorAll(".credit").filter(el => el.hasAttribute("aria-current")).map(el => el.dataset.id), ["proj-alpha"]);
   assert.equal(stage.dataset.selected, "proj-alpha");
   assert.equal(stage.dataset.projects, "1");
   assert.equal(JSON.parse(dataNode.textContent).loadError, false);
@@ -259,6 +262,7 @@ test("C5-4: personal-account only runs the 3s status setInterval while a login a
       attributes: new Map<string, string>(),
       children: [] as unknown[],
       setAttribute(k: string, v: string) { this.attributes.set(k, v); },
+      insertAdjacentHTML() {},
       removeAttribute(k: string) { this.attributes.delete(k); },
       hasAttribute(k: string) { return this.attributes.has(k); },
       toggleAttribute(k: string, force?: boolean) { if (force ?? !this.attributes.has(k)) this.attributes.set(k, ""); else this.attributes.delete(k); },

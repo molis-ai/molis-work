@@ -8,7 +8,7 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { reviewField } from "@molis-ai/molis-work-service-agent-host/testing";
-import { SIDE_COMPUTER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
@@ -215,11 +215,12 @@ test("P1-9 computer side panel entry refuses untrusted review clicks and accepts
   const document = Object.assign(new EventTarget(), {
     body: { dataset: { projectId: "p1" } },
     visibilityState: "visible",
-    querySelector: (selector: string) => selector === "#workbench-plugin-titles" ? { textContent: JSON.stringify({ coding: "Coding" }) } : root,
+    querySelector: (selector: string) => selector === "#workbench-plugin-titles" ? { textContent: JSON.stringify({ coding: "Coding" }) } : selector === "[data-computer]" ? root : null,
   });
   const socket = new EventTarget();
   const decided: unknown[] = [];
-  runInNewContext(SIDE_COMPUTER_SCRIPT, {
+  runInNewContext(SIDE_CONTROLS_SCRIPT, {
+    TextEncoder,
     document, window: {}, location: { protocol: "http:", host: "127.0.0.1" }, CustomEvent, setTimeout, clearTimeout, crypto: { randomUUID },
     WebSocket: function () { return socket; },
     t: { text: en },

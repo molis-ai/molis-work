@@ -9,15 +9,14 @@ import {
   type ExternalSessionHistoryInput, type ExternalSessionListInput, type ExternalSessionListOutput,
   type ExternalSessionScopeSource, type ExternalSessionScopeView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SessionsService, evaluateSessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
 import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { EXTERNAL_SESSIONS_OWNER } from "./project-deletion-service.js";
 import { createHostSessionsPorts, type HostSessionsOptions } from "./sessions-ports.js";
+import { localizedToolName } from "./sessions-tool-name.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
-import { currentLocale } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 // ---- Live sessions registry ----
@@ -143,19 +142,6 @@ export function createHostSessions(
 }
 
 // ---- Sessions HTTP transport ----
-
-const TOOL_NAMES_BY_ID = new Map<string, Readonly<Record<string, string>>>(
-  EXTERNAL_TOOLS.map((tool) => {
-    const globalName = tool.display_name_en ?? tool.display_name;
-    return [tool.id, { zh: tool.display_name, en: globalName, ja: globalName }] as const;
-  }),
-);
-
-function localizedToolName(entryId: string, defaultName: string): string {
-  const names = TOOL_NAMES_BY_ID.get(entryId);
-  if (!names) return defaultName;
-  return names[matchLocale(currentLocale(), Object.keys(names), "en")] ?? defaultName;
-}
 
 function invokeBody<Input, Output>(client: BoundActionClient, definition: ActionDefinition<Input, Output>, body: unknown): Promise<Output> {
   return client.invoke(definition as ActionDefinition<unknown, Output>, body);

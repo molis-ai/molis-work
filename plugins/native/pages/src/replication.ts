@@ -210,8 +210,23 @@ export const pagesTracking: PluginSyncCollectionDefinition["tracking"] = [
 ];
 
 /** The documents and folders of one partition's library: every key names that partition, and nothing in it names another. */
+// Only the authored prose travels. Embedded resources, link targets, room metadata and
+// previews of referenced objects require separate permissions and are never expanded here.
+function authoredProse(node: unknown): string {
+  if (!isRecord(node)) return "";
+  if (node.type === "text" && typeof node.text === "string") return node.text;
+  if (node.type === "hardBreak") return "\n";
+  if (!["doc", "paragraph", "heading", "blockquote", "bulletList", "orderedList", "listItem", "codeBlock", "table", "tableRow", "tableCell", "tableHeader"].includes(String(node.type)) || !Array.isArray(node.content)) return "";
+  return node.content.map(authoredProse).join(node.type === "paragraph" || node.type === "heading" || node.type === "codeBlock" ? "" : "\n");
+}
+
 export function pagesCollection(projectId: string): PluginSyncCollectionDefinition {
- return {statusScope: "library", tracking:pagesTracking,create(db,caller) {
+ return {statusScope: "library", tracking:pagesTracking,
+  workProduct(value) {
+    if (!isRecord(value) || !isRecord(value.record) || !value.record.body || typeof value.record.title !== "string") return null;
+    return { kind: "document", title: value.record.title, content: authoredProse(value.record.body) };
+  },
+  create(db,caller) {
   const decode=(key:string):['folder'|'document',string]=>{
     let parts:unknown;
     try{parts=JSON.parse(key);}catch{throw syncError("invalid",'pages.error.sync_key_invalid');}

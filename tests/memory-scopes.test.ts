@@ -4,7 +4,7 @@ import test from "node:test";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { type MemoryReaderIdentity, MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, MEMORY_UNFILED, memoryActions, memoryLearningActions, type MemorySituation, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { MEMORY_SETTING_KEYS, memorySettingActions } from "@molis-ai/molis-work-service-memory";
 import { memoryStorePlace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
@@ -38,18 +38,18 @@ test("a Character's memory is used only in work that Character carries: not by a
   // Without a Character carrying the work, there is no one to keep it for.
   await assert.rejects(keep(service, work(null), { for_character: true, text: "x", said: "记住 x" }), { code: "memory.scope", text_key: "workbench.memory.error.no-character" });
 
-  const query = { query: "写周报 语气 风险 要点" };
+  const query = { card_id: "unfiled" };
   assert.deepEqual(texts((await service.recall(work(writer), query)).items), ["Q4 plan 的周报先写风险", "写周报时语气克制，不用感叹号", "周报用要点列表"]);
   assert.deepEqual(texts((await service.recall(work(analyst), query)).items), ["Q4 plan 的周报先写风险", "周报用要点列表"], "another Character never gets it");
   assert.deepEqual(texts((await service.recall(work(null), query)).items), ["Q4 plan 的周报先写风险", "周报用要点列表"], "work no Character carries never gets it");
   assert.deepEqual(texts((await service.recall(work(writer, "project-q1"), query)).items), ["周报用要点列表"], "the same Character in another project: neither the project's nor its Q4 memories");
 
-  // The Host binds the spaces and the Character; the SDK recalls current entries when the Run starts.
-  const run = await service.forRun({ ...work(writer), consumer: "agent" }, query);
+  // The Host binds the spaces and the Character, and names the cards; the words are read when one is opened.
+  const run = await service.forRun({ ...work(writer), consumer: "agent" }, {});
   assert.ok(run);
-  assert.deepEqual(run.pinned, [], "the Host recipe does not pre-read and pin a stale body");
+  assert.deepEqual(run.pinned, [], "what a round starts with is only what its conversation opened");
   assert.deepEqual([run.spaces, run.character_id, run.scopes], [["*", "project-q4"], writer.id, [memoryStorePlace(LOCAL_PERSON_ACTOR_ID)]]);
-  assert.equal(run.task, true);
+  assert.deepEqual(run.directory, { cards: [], unfiled: true });
 
   // The person sees it in the project's memories, named with its Character; not in another project.
   const listed = (await service.list(personIn("project-q4"))).items.find(item => item.character_id);
@@ -83,7 +83,7 @@ test("memories limited to a plugin, an object kind or a Goal come only where tha
   await service.write(person, { text: "改 Goal 的描述时保留原来的量化指标", applies: { object_kinds: ["goal"] } });
   await service.write(person, { text: "发布里程碑这个 Goal 用英文写进展", applies: { objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-launch" }] } });
   await service.write(person, { text: "周报先写风险" });
-  const at = (situation: object) => service.recall(work(null), { query: "金额 描述 进展 风险 周报", situation } as never).then(result => texts(result.items));
+  const at = (situation: MemorySituation) => service.recall(work(null), { card_id: MEMORY_UNFILED, situation }).then(result => texts(result.items));
   assert.deepEqual(await at({}), ["周报先写风险"], "no plugin, object or Goal: only the unlimited one");
   assert.deepEqual(await at({ plugin_id: "tables" }), ["周报先写风险", "表格插件里金额保留两位小数"]);
   assert.deepEqual(await at({ plugin_id: builtinPluginUuid("pages") }), ["周报先写风险"], "another plugin never gets it");
@@ -99,23 +99,23 @@ test("memories limited to a plugin, an object kind or a Goal come only where tha
   assert.equal(own.memory!.plugin_id, "tables");
   assert.deepEqual(own.memory!.approved_by, { by: "policy", policy: "plugin:tables", version: 1 });
   assert.match(own.memory!.origin, /Saved by plugin "tables"/);
-  assert.ok((await service.recall(tables, { query: "导出 格式" })).items.some(item => item.text === "上次导出用的是 CSV 格式"));
-  assert.equal((await service.recall(pages, { query: "导出 格式" })).items.some(item => item.text === "上次导出用的是 CSV 格式"), false, "another plugin never reads it");
-  assert.equal((await service.recall(work(null), { query: "导出 格式" })).items.some(item => item.text === "上次导出用的是 CSV 格式"), false, "nor the Assistant");
+  assert.ok((await service.recall(tables, { card_id: "unfiled" })).items.some(item => item.text === "上次导出用的是 CSV 格式"));
+  assert.equal((await service.recall(pages, { card_id: "unfiled" })).items.some(item => item.text === "上次导出用的是 CSV 格式"), false, "another plugin never reads it");
+  assert.equal((await service.recall(work(null), { card_id: "unfiled" })).items.some(item => item.text === "上次导出用的是 CSV 格式"), false, "nor the Assistant");
   assert.ok((await service.list(person)).items.some(item => item.text === "上次导出用的是 CSV 格式" && item.source === "plugin"), "the person sees everything kept for them");
   // 谁能用 holds for plugins: this plugin switched off → it neither writes nor reads; every plugin switched off → the same.
   off.add("tables");
   await assert.rejects(service.write(tables, { text: "再记一条" }), { code: "memory.forbidden", text_key: "workbench.memory.error.plugin-forbidden" });
-  const blocked = await service.recall(tables, { query: "导出 格式 金额" });
+  const blocked = await service.recall(tables, { card_id: "unfiled" });
   assert.deepEqual(blocked.items, [], "none of the project's memories, its own included");
   assert.equal(blocked.state, "off");
-  assert.ok((await service.recall({ ...pages }, { query: "金额" })).state === "ok", "another plugin is under its own switch");
+  assert.ok((await service.recall({ ...pages }, { card_id: "unfiled" })).state === "ok", "another plugin is under its own switch");
   off.clear(); off.add("plugins");
   await assert.rejects(service.write(tables, { text: "再记一条" }), { code: "memory.forbidden", text_key: "workbench.memory.error.plugin-forbidden" });
   // A disabled plugin memory stays off even for its own plugin.
   off.clear();
   await service.change(person, { memory_id: own.memory!.memory_id, action: "disable" });
-  assert.equal((await service.recall(tables, { query: "导出 格式" })).items.some(item => item.text === "上次导出用的是 CSV 格式"), false);
+  assert.equal((await service.recall(tables, { card_id: "unfiled" })).items.some(item => item.text === "上次导出用的是 CSV 格式"), false);
 });
 
 // Ordinary platform Memory reads, writes and management remain closed to plugin callers.
@@ -159,7 +159,7 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   const call = (action: { capability_id: string }, input: unknown) => client.invoke(plugin, { capability_id: action.capability_id, provider_id: MEMORY_PROVIDER_ID }, input);
   const forbidden = { code: "actions.forbidden" };
   await assert.rejects(call(memoryActions.write, { spaces: ["*"], text: "表格默认按日期倒序" }), forbidden);
-  await assert.rejects(call(memoryActions.recall, { query: "表格 日期 排序" }), forbidden);
+  await assert.rejects(call(memoryActions.recall, { card_id: MEMORY_UNFILED }), forbidden);
   await assert.rejects(call(memoryActions.list, {}), forbidden);
   await assert.rejects(call(memoryActions.remove, { memory_id: "m1", expected_version: 1 }), forbidden);
   await assert.rejects(call(memoryActions.erase, { memory_id: "m1", passage: "secret" }), forbidden);

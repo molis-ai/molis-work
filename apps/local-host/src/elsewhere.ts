@@ -13,10 +13,12 @@ import type { ProjectLines } from "./project-lines.js";
  * (D-13), asked again as the answer is given; there is no second one. What is said of a project is the line kept for the project list, so
  * nothing here opens a project or wakes one, and nothing of another project can be changed from here.
  */
-export interface ElsewherePorts {
-  readonly home: string;
+export interface JoinedPorts {
   readonly permissions: () => UnifiedPermissionService | undefined;
   readonly partitions: () => Promise<readonly { readonly project_id: string; readonly display_name: string }[]>;
+}
+export interface ElsewherePorts extends JoinedPorts {
+  readonly home: string;
   readonly lines: () => Pick<ProjectLines, "live" | "readOpen">;
   /** Whether the person marked it as not for the AI, in a project that need not be open. */
   readonly keptFromAi?: (projectId: string, subject: ActionSubject) => boolean;
@@ -32,29 +34,32 @@ function forModel(line: ProjectLine, hidden: (subjects: readonly ActionSubject[]
 }
 
 /** Who may read, and where: the person or their own Assistant, for themselves, in the personal space. */
-const readerOf = (caller: ActionCallContext) => caller.project_id === PERSONAL_SPACE_PROJECT_ID && !pluginsBehind(caller).length && !caller.answers_plugins?.length ? overviewReaderKind(caller) : null;
+export const readerOf = (caller: ActionCallContext) => caller.project_id === PERSONAL_SPACE_PROJECT_ID && !pluginsBehind(caller).length && !caller.answers_plugins?.length ? overviewReaderKind(caller) : null;
 const REFUSED = { reason: "Only the person and their own Assistant read other projects' work items, in the personal space", text_key: "common.error.forbidden" } as const;
 export const elsewhereAvailability = (caller: ActionCallContext) => readerOf(caller) ? { available: true } as const : { available: false, code: "actions.forbidden", ...REFUSED } as const;
 
-export async function readElsewhere(ports: ElsewherePorts, caller: ActionCallContext, request: ElsewhereReadRequest): Promise<ElsewhereReadResult> {
-  const reader = readerOf(caller), model = answersModel(caller), service = ports.permissions();
-  if (!reader || request.all && (reader !== "person" || model)) throw new ActionError("actions.forbidden", REFUSED.reason, { text_key: REFUSED.text_key });
+/** The projects as the cross-space switch stands now, and which of them are joined. The Assistant is also held to whatever else the person refused it there. */
+export async function joinedNow(ports: JoinedPorts, caller: ActionCallContext, reader: "person" | "assistant", asks: string = elsewhereActions.read.capability_id) {
+  const service = ports.permissions();
   if (!service) throw new ActionError("actions.service_unavailable", "Cross-space settings are unavailable", { text_key: "common.error.unavailable" });
-  // The Assistant is also held to whatever else the person refused it there.
-  const mayRead = (project_id: string) => reader === "person" || service.check({ scope: { kind: "partition", partitionId: project_id }, subject: { kind: "assistant" }, effect: "read", capability: capability.action(elsewhereActions.read.capability_id),
+  const settings = await readPersonalCrossSpaceSettings(service, await ports.partitions());
+  const mayRead = (project_id: string) => reader === "person" || service.check({ scope: { kind: "partition", partitionId: project_id }, subject: { kind: "assistant" }, effect: "read", capability: capability.action(asks),
     caller: { principal: { kind: "assistant" }, project_id: PERSONAL_SPACE_PROJECT_ID, call_id: caller.call_id } }).verdict === "allow";
-  const joinedNow = async () => {
-    const settings = await readPersonalCrossSpaceSettings(service, await ports.partitions());
-    return { settings, joined: new Set(settings.enabled ? settings.projects.flatMap(({ project_id, enabled }) => (enabled || settings.all_projects) && mayRead(project_id) ? [project_id] : []) : []) };
-  };
+  const chosen = settings.enabled ? settings.projects.flatMap(({ project_id, enabled }) => enabled || settings.all_projects ? [project_id] : []) : [];
+  return { settings, joined: new Set(chosen.filter(mayRead)), withheld: new Set(chosen.filter(id => !mayRead(id))) };
+}
+
+export async function readElsewhere(ports: ElsewherePorts, caller: ActionCallContext, request: ElsewhereReadRequest): Promise<ElsewhereReadResult> {
+  const reader = readerOf(caller), model = answersModel(caller);
+  if (!reader || request.all && (reader !== "person" || model)) throw new ActionError("actions.forbidden", REFUSED.reason, { text_key: REFUSED.text_key });
   const lines = ports.lines();
   let unread: ReadonlySet<string> = new Set();
   if (request.fresh) {
-    const { settings, joined } = await joinedNow();
+    const { settings, joined } = await joinedNow(ports, caller, reader);
     unread = await lines.readOpen(request.all ? new Set(settings.projects.map(({ project_id }) => project_id)) : joined);
   }
   // Asked after the reading: one taken out meanwhile is not told.
-  const { settings, joined } = await joinedNow();
+  const { settings, joined } = await joinedNow(ports, caller, reader);
   caller.signal?.throwIfAborted();
   requireSynchronous(caller.assert_authority_current?.());
   const { projects: kept } = readProjectArrival(ports.home), live = lines.live();

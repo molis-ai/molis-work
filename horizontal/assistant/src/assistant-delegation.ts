@@ -7,7 +7,7 @@ import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentAction
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantNamed, type AssistantCharacterRef, type AssistantMaterial, type AssistantPartInLine, type AssistantSubtaskBinding, type AssistantWork, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { NoticeContent } from "@molis-ai/molis-work-service-notifications";
 import { ASSISTANT_DELEGATED_ROLE_ID } from "./assistant-agent.js";
@@ -62,6 +62,14 @@ export interface DelegationPorts {
   notify(work: StoredWork, text: NoticeContent["text"], key: string): void;
   subtaskReports?: { read: import("./assistant-work-subtasks.js").AssistantSubtaskReports["read"]; kick(workId: string): void; attach(): void };
   sdkSubtasks: { readonly pending: import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks["pending"] } & Pick<import("./assistant-sdk-subtasks.js").AssistantSdkSubtasks, "returnGuard" | "questions" | "inform" | "command">;
+}
+
+/** One thing the person attached in that conversation, as it is now; none once they took it back, or keep it from the AI. */
+async function givenAt({ store, actorId, givenText }: Pick<DelegationPorts, "store" | "actorId" | "givenText">, from: string, at: string): Promise<(AssistantMaterial & { text: string }) | undefined> {
+  const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = store.round(from, run_id);
+  const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
+  const text = kept && await givenText(store.get(actorId, from), kept);
+  return text ? { ...kept, text } : undefined;
 }
 
 function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hear(part: DispatchConversation): void; readonly stopping: Set<string>; ended(part: DispatchConversation): Promise<void> }): DispatchScene {
@@ -252,13 +260,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     helpers: { returned: (parent, returns) => ports.sdkSubtasks.returnGuard(work(parent), returns), questions: parent => ports.sdkSubtasks.questions(work(parent)),
       inform: (parent, ...input) => ports.sdkSubtasks.inform(work(parent), ...input), queued: () => ports.sdkSubtasks.pending() },
   };
-  /** One thing the person attached in that conversation, as it is now; none once they took it back, or keep it from the AI. */
-  async function givenText(from: string, at: string): Promise<(AssistantMaterial & { text: string }) | undefined> {
-    const [run_id, key, material_id] = JSON.parse(at) as [string, string | null, string], round = store.round(from, run_id);
-    const kept = (key === null ? round?.materials : round?.added?.find(one => one.key === key)?.materials)?.find(one => one.material_id === material_id);
-    const text = kept && await ports.givenText(work({ id: from }), kept);
-    return text ? { ...kept, text } : undefined;
-  }
+  function givenText(from: string, at: string) { return givenAt(ports, from, at); }
   /** What the person gave goes as it was given, with what it is of, so that it can be taken back there too. Taken back while the part waited, it is not sent. */
   async function givenTo(part: DispatchConversation, original: AgentHandoutOriginal | undefined): Promise<AssistantMaterial[]> {
     const from = above(part);
@@ -353,6 +355,9 @@ export class AssistantDelegations {
     return this.dispatches.ahead(conversationOf(this.ports.store.get(this.ports.actorId, workId)), asked, wanted, signal);
   }
 
+  /** What a text that a hand-over card only names says now (`AgentToolReviewField.reads`). */
+  given(work: StoredWork, at: string): Promise<(AssistantMaterial & { text: string }) | undefined> { return givenAt(this.ports, work.work_id, at); }
+
   /** The work that delegated `work` (the one whose graph its step is on), if it still exists. */
   parentOf(work: StoredWork): StoredWork | undefined {
     const parent = this.dispatches.scene.parentOf(conversationOf(work));
@@ -434,6 +439,14 @@ export class AssistantDelegations {
 
   /** Whether an accepted part still waits for its turn to start, as the page shows it. */
   async waitsForTurn(work: StoredWork): Promise<boolean> { return Boolean(work.delegated_by && (await this.dispatches.handout(conversationOf(work)))?.pending); }
+
+  /** What such a part will begin with and what it waits for; none for one that does not wait. */
+  async inLine(work: StoredWork): Promise<AssistantPartInLine | undefined> {
+    const pending = work.delegated_by && (await this.dispatches.handout(conversationOf(work)))?.pending;
+    if (!pending) return undefined;
+    const ahead = this.slots.behind(work.work_id), title = ahead === undefined ? undefined : whenThere(() => this.ports.store.get(this.ports.actorId, ahead))?.title;
+    return { ...(pending.original ? { person_said: pending.original.said.map(({ text }) => text) } : {}), brief: pending.brief, ...(ahead === undefined ? {} : { behind: title ? { title } : {} }) };
+  }
 
   /**
    * The person takes a sub-task back into the work that delegated it: it stops if still running (what it made stays

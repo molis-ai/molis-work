@@ -73,9 +73,13 @@ function paintWorkItemContents(
   } else bodyHtml = renderContentsEntries(entries);
   const name = e(currentItemName || uiText.text("workbench.mainline.contents-title"));
   const add = uiText.text("workbench.mainline.add-things");
-  root.innerHTML = `<div class="side-ic-head"><strong title="${name}">${name}</strong>`
-    + renderButton({ variant: "ghost", size: "sm", icon: "plus", iconOnly: true, label: add, attrs: { "data-ic-add": currentItemId, title: add } })
-    + `</div><div class="side-ic-body">${bodyHtml}</div>`;
+  const empty = phase === "ready" && !entries.length;
+  const action = !entries.length && (phase === "loading" || phase === "idle") ? "" : renderButton({
+    variant: empty ? "secondary" : "ghost", size: "sm", icon: "plus", iconOnly: !empty, label: add,
+    attrs: { "data-ic-add": currentItemId, "aria-label": add, title: add },
+  });
+  root.innerHTML = `<div class="side-ic-head"><strong title="${name}">${name}</strong>${empty ? "" : action}</div>`
+    + `<div class="side-ic-body">${bodyHtml}${empty ? action : ""}</div>`;
   if (phase === "error") {
     const errEl = root.querySelector<HTMLElement>("[data-ic-error]");
     if (errEl) request.show(errEl, loadError, uiText.text("workbench.mainline.error.items-unavailable"), { retry });
@@ -273,6 +277,8 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
   let phase: "idle" | "loading" | "error" | "ready" = "idle", loadError: unknown = null, readGeneration = 0;
 
   const api: MainlineApi = (path, body = {}) => request(host.route(path), { method: "POST", body });
+  const block = root.closest<HTMLElement>("[data-side-block]");
+  const visible = () => !block || !block.hidden;
   const settled = afterPress((target) => root.contains(target));
   const paint = () => settled(draw);
   const draw = () => paintWorkItemContents(root, request, currentItemId, currentItemName, entries, phase, loadError, () => void load());
@@ -299,11 +305,11 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
   root.addEventListener("click", (event) => handleContentsClick(event, entries, currentItemId, api, host, load, openPickObject));
   document.addEventListener("molis-work:work-item-changed", (event) => {
     const detail = (event as CustomEvent<WorkItemChangedDetail>).detail;
-    if (currentItemId !== detail.item_id) { entries = []; entriesItemId = null; phase = detail.item_id ? "loading" : "idle"; loadError = null; ++readGeneration; }
+    if (currentItemId !== detail.item_id) { entries = []; entriesItemId = null; phase = detail.item_id && visible() ? "loading" : "idle"; loadError = null; ++readGeneration; }
     currentItemId = detail.item_id; currentItemName = detail.item_name; allItems = detail.items;
-    paint(); void load();
+    paint(); if (visible()) void load();
   });
-  document.addEventListener("molis-work:work-item-holds-changed", () => void load());
+  document.addEventListener("molis-work:work-item-holds-changed", () => { if (visible()) void load(); });
   document.addEventListener("molis-work:work-item-hold-open", (event) => {
     const detail = (event as CustomEvent<{ subject?: ActionSubject; title?: string; mode?: "hold" | "as-item" }>).detail;
     if (!detail?.subject) return;

@@ -1,6 +1,6 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { COGNIA_LIMITS, SKIP_REASON, fileType, ignoredPath } from "../types.js";
+import { COGNIA_LIMITS, SKIP_REASON } from "../types.js";
 import { clearFilters, reload } from "./list.js";
 import { SKIP_REASON_KEY, STATUS_KEY, cancelButton, dialogFailure, domainOptions, draw, filterValue, grantDirectory, localPath, noticeFailure, part, q, type CogniaPage, type ImportEntry, type Preview, type Receipt, type Source } from "./page.js";
 import { fold } from "./reading.js";
@@ -22,11 +22,19 @@ const ORDER = Object.keys(STATUS_KEY) as ImportEntry["status"][];
 const name = (source: Pick<Source, "name">): string => uiText.text("cognia.import.named", { name: source.name });
 let now: Importing = { choice: { domain: "", wiki: false }, control: null, preview: null, dropped: null, only: "" };
 
-function skipReason(path: string, size: number, total: number): string {
-  const type = fileType(path);
+/** The build supplies only the supported file limits and excluded folders. The host checks each upload again. */
+declare const COGNIA_PICKER: { limits: Record<string, number>; skip: string[] };
+
+export function ignoredPath(path: string): boolean {
+  return path.split("/").some(part => part.startsWith(".") || COGNIA_PICKER.skip.includes(part));
+}
+
+export function skipReason(path: string, size: number, total: number): string {
   if (ignoredPath(path)) return SKIP_REASON.hidden;
-  if (!type) return SKIP_REASON.unsupported;
-  if (size > type.limit || total + size > COGNIA_LIMITS.batch_bytes) return SKIP_REASON.tooLarge;
+  const dot = path.lastIndexOf(".");
+  const limit = dot > Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1 && COGNIA_PICKER.limits[path.slice(dot).toLowerCase()];
+  if (!limit) return SKIP_REASON.unsupported;
+  if (size > limit || total + size > COGNIA_LIMITS.batch_bytes) return SKIP_REASON.tooLarge;
   return "";
 }
 
@@ -159,7 +167,7 @@ function drawPreview(page: CogniaPage): void {
       const on = dropped.update === (as === "update");
       return `<button type="button" class="mw-toggle${on ? " is-current" : ""}" aria-pressed="${on}" data-cognia-action="import-as" data-update="${as === "update"}">${uiText(SAME_KEY[as])}</button>`;
     }).join("")}</div></div>` : "";
-  const filter = `<div class="cognia-counts" role="group" aria-label="${uiText("cognia.import.by-result")}">${([["", entries.length], ...counts(entries)] as const).map(([status, count]) =>
+  const filter = `<div class="cognia-counts" data-view-switch role="group" aria-label="${uiText("cognia.import.by-result")}">${([["", entries.length], ...counts(entries)] as const).map(([status, count]) =>
     `<button type="button" aria-pressed="${status === only}" data-cognia-action="import-only" data-status="${status}">${status ? uiText(STATUS_KEY[status]) : uiText("cognia.import.all")}<span>${count}</span></button>`).join("")}</div>`;
   const nothing = amount ? "" : `<p class="cognia-low" role="status">${uiText(entries.some(entry => entry.status !== "skipped") ? "cognia.import.no-change" : "cognia.import.nothing")}</p>`;
   draw(page, {
@@ -215,7 +223,7 @@ export async function commitImport(page: CogniaPage, button: HTMLButtonElement):
     const rest = receipt.entries.filter(entry => entry.status === "skipped" || entry.status === "kept");
     draw(page, {
       title: uiText.text("cognia.import.done"), note: told.join(" · "), wide: rest.length > 0, body: rest.length ? fileList(rest, "") : "",
-      foot: cancelButton(uiText.text("cognia.dialog.done")) + renderButton({ label: uiText.text("cognia.import.see-source"), attrs: { "data-cognia-action": "see-source", "data-id": receipt.source_id, autofocus: "" } }),
+      foot: cancelButton(uiText.text("cognia.dialog.close")) + renderButton({ label: uiText.text("cognia.import.see-source"), attrs: { "data-cognia-action": "see-source", "data-id": receipt.source_id, autofocus: "" } }),
     });
     await reload(page);
   } catch (error) {

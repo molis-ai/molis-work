@@ -38,7 +38,7 @@ export function mount(root: HTMLElement): void {
       follow.hidden = !Object.hasOwn(setting.layers, "project");
       at("source").textContent = say("workbench.settings-memory.follow-hint");
     }
-    const opens = (one: MemoryReaderCards) => !one.opens.length ? say("workbench.settings-memory.opens-none") : one.closed.length ? globalThis.format.list.text(one.opens) : say("workbench.settings-memory.opens-all");
+    const opens = (one: MemoryReaderCards) => !one.opens.length ? say("workbench.settings-memory.opens-none") : one.only ? say("workbench.settings-memory.opens-only", { cards: globalThis.listArg(one.only) }) : one.closed.length ? globalThis.format.list.text(one.opens) : say("workbench.settings-memory.opens-all");
     const row = (reader: string, name: string, hint: string, allowed: boolean) =>
       renderSettingRow({ name, hint, label: true, control: renderSwitch({ checked: allowed, disabled: busy, attrs: { "data-memory-reader": reader, "aria-label": name } }) });
     at("who").innerHTML = who.map(one => row(one.reader, one.name, opens(one), one.reader === "assistant" ? readers.assistant : readers.plugin[one.reader] ?? readers.plugins)).join("")

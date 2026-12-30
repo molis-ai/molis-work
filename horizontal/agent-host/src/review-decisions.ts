@@ -218,6 +218,8 @@ export interface ReviewPermission {
   readonly download?: true;
   /** A write into the round's own read-write folder, answered by the folder (spec §5.9 item 38); never kept as an allow of its own. */
   readonly byFolder?: true;
+  /** One of the person's checks (S-42): only the allow they gave by turning it on answers it, never the efficient workspace. */
+  readonly standing_only?: true;
 }
 
 interface LastingAllow { readonly label: string; readonly coverage: Readonly<Record<string, unknown>> }
@@ -395,7 +397,7 @@ const FIELD_KEYS = {
   "hand-material": "workbench.assistant-review.field.hand-material",
 } as const;
 
-type FieldBody = Pick<AgentToolReviewField, "format" | "subject" | "opens">
+type FieldBody = Pick<AgentToolReviewField, "format" | "subject" | "opens" | "reads">
   & ({ value: string; value_text?: AgentReviewWords } | { value?: never; value_text: AgentReviewWords });
 
 /** A field labelled with the platform's word for what it is. */

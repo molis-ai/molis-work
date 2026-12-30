@@ -7,6 +7,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readClientPluginDirectory, readClientPluginTitles } from "../client-directory.js";
 import { enablePlugin, readBase64, spacePlugins } from "./browser-utils.js";
 import { createContextApi, newRequestId } from "./contextual/api.js";
+import { importTeamFile, teamDestination, teamSaveNotice } from "./team-workbench.js";
 import type { BarMenus } from "./shell/bar-menus.js";
 import type { createPlacement } from "./shell/placement.js";
 
@@ -102,6 +103,20 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
   const text = form.querySelector<HTMLTextAreaElement>("[data-jot-text]")!, to = form.querySelector<HTMLSelectElement>("[data-jot-to]")!;
   const note = form.querySelector<HTMLElement>("[data-jot-note]")!;
   const lifetime = new AbortController(), { signal } = lifetime;
+  if (document.body.dataset.workbenchSpace==="team" && form.classList.contains("jot--panel")) {
+    const heading=form.querySelector("strong")!, hint=form.querySelector<HTMLElement>(".jot__hint")!;
+    hint.hidden=true;
+    void teamDestination(signal).then(({name,status})=>{
+      if(signal.aborted)return;
+      heading.textContent=t.text("workbench.desk.destination",{name});
+      hint.textContent=teamSaveNotice(status);
+      hint.hidden=!hint.textContent;
+    }).catch(()=>{
+      if (signal.aborted) return;
+      hint.textContent=t.text("workbench.desk.failed");
+      hint.hidden=false;
+    });
+  }
   let mine: Set<string> | undefined, reading: Promise<void> | undefined, turning: Promise<void> | undefined, saving = false;
   let sentAs = unsaved().sent?.id, picked: string | undefined, submittingTo: string | undefined;
 
@@ -186,10 +201,25 @@ export function bindJotLine(root: HTMLElement): () => void {
   if (!form) return () => {};
   const files = form.querySelector<HTMLButtonElement>("[data-jot-files]")!, pick = form.querySelector<HTMLInputElement>("[data-jot-pick]")!;
   const jot = bindJot(form), { signal } = jot;
+  const team = document.body.dataset.workbenchSpace==="team";
+  if(team) {
+    files.title=t.text("workbench.desk.import");
+    files.setAttribute("aria-label",files.title);
+    pick.accept="text/plain,text/markdown,text/csv,image/jpeg,image/png,image/webp";
+  }
   files.addEventListener("click", () => pick.click(), { signal });
   pick.addEventListener("change", () => void window.molisBusy!(files, async () => {
     const chosen = [...pick.files ?? []];
     pick.value = "";
+    if(team){
+      for (const file of chosen) {
+        try {
+          const message=await importTeamFile(file,signal);
+          if(message&&!signal.aborted)form.querySelector<HTMLElement>("[data-jot-note]")!.textContent=message;
+        } catch(error){ if(!signal.aborted)jot.fail(t.text("workbench.desk.failed"),error); }
+      }
+      return;
+    }
     const failed: { name: string; error: unknown }[] = [];
     for (const file of chosen) {
       try { await molisWorkRequest("/api/platform/shelf/items", { body: { filename: file.name, mime: file.type, bytes_base64: await readBase64(file) } }); }

@@ -1,6 +1,10 @@
 import type { HomePlatformBlock } from "../platform/presentation.js";
 import type { HomeBlock, HomeLayout } from "./surface-composition.js";
 
+/** The widths of a block, in columns of six (`HomeBlockFrame.width`). */
+export const HOME_BLOCK_WIDTHS = [2, 3, 4, 6] as const;
+export type HomeBlockWidth = (typeof HOME_BLOCK_WIDTHS)[number];
+
 /** The page's own blocks in the order a home nobody arranged has them. Its type keeps the list whole when the contract's changes. */
 const PLATFORM_BLOCKS = { lede: true, since: true, going: true, outline: true } as const satisfies Record<HomePlatformBlock, true>;
 

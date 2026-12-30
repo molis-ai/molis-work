@@ -47,22 +47,22 @@ for (const change of ["unchanged", "remove", "switched-off"] as const) test(`C1 
       if (expanding && !held && request.operation === "read" && named.includes(bId)) { held = true; recalledBoth = named.includes(aId); inB.resolve(); await releaseB.promise; }
       return policy.authorize(trusted, request, session);
     } },
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", context_tokens: 20_000 }), resolveCredential: () => "test-only" });
   service = new MemoryService({ access: openAccess, ledger, backend: prologueMemoryBackend(async () => adapter!.memory!) });
   const b = await service.write(person, { kind: "fact", text: "VALID_B" });
-  const a = await service.write(person, { kind: "convention", text: "NEVER_ADMITTED_A ".repeat(15) }); assert.ok(a.memory && b.memory); aId = a.memory.memory_id; bId = b.memory.memory_id;
+  const a = await service.write(person, { kind: "convention", text: "NEVER_ADMITTED_A ".repeat(600) }); assert.ok(a.memory && b.memory); aId = a.memory.memory_id; bId = b.memory.memory_id;
   // Neither comes up by itself: what the round reads, it asked for.
   savePrefs(service, person, "project", { task_recall: false });
   const chosen = await service.forRun(caller, {}); assert.ok(chosen);
   const view: ActionView = { ...memoryActions.list, provider: { provider_id: MEMORY_PROVIDER_ID, title: "Memory", kind: "system" }, availability: { available: true } };
   const client: AgentActionClient = { discover: async () => [view], invoke: async (_ref, _input, signal, control) => {
     assert.ok(control); control.assert_current();
-    const result = await service.list({ ...caller, spaces: chosen.spaces, context_selection: true, purpose: "task", signal }, { spaces: ["c1-project"], card_id: "unfiled" });
+    const result = await service.list({ ...caller, spaces: chosen.spaces, context_selection: true, purpose: "task", signal }, { spaces: ["c1-project"], card_id: "unfiled", asked_for: true });
     expanding = true; return result;
   } };
   const owner = { ...caller, install_id: "c1-install" }, session = await adapter.createSession({ ...owner, role_id: "reader", title: "Omitted authority" });
   const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Inspect saved material", role: { role_id: "reader",
-    execution: "read-only", host_tools: [], prompts: [], memory: { ...chosen, skip: true, task: false, budget_chars: 100 }, actions: { tools: [view], client } } });
+    execution: "read-only", host_tools: [], prompts: [], memory: chosen, actions: { tools: [view], client } } });
   await Promise.race([inB.promise, new Promise<never>((_resolve, reject) => { const timer = setTimeout(() => reject(new Error(`canonical B barrier not reached; seen=${seen.length}; joint=${recalledBoth}`)), 5000); timer.unref(); })]);
   if (change === "remove") await service.change(person, { memory_id: aId, expected_version: a.memory.version, action: "remove" });
   if (change === "switched-off") await service.change(person, { memory_id: aId, expected_version: a.memory.version, action: "disable" });

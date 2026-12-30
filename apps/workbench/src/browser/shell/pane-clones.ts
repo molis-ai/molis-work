@@ -56,7 +56,7 @@ function makeStaticTemplate(surface: HTMLElement, id: string) {
   RUNTIME_SURFACE_ATTRS.forEach((attr) => copy.removeAttribute(attr));
   if (id === "home") {
     copy
-      .querySelectorAll<HTMLElement>("[data-home-groups], [data-home-status], [data-home-margin], [data-home-version]")
+      .querySelectorAll<HTMLElement>("[data-home-groups], [data-home-status], [data-home-margin], [data-home-version], [data-home-bar]")
       .forEach((el) => el.replaceChildren());
   } else if (id === "materials") {
     copy

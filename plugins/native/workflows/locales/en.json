@@ -392,7 +392,7 @@
     "workflows.start.closed-stopped": "Automatic runs are off. This run won’t continue automatically.",
     "workflows.start.counting": "Counting items…",
     "workflows.start.cut": "An interrupted automatic run was detected at {time}. Completed steps are kept. Check any unconfirmed results below.",
-    "workflows.start.done": "Done",
+    "workflows.start.done": "Confirm",
     "workflows.start.elsewhere": "Another computer ran this workflow automatically at {time}. If both computers have automatic runs enabled, each will run it independently.",
     "workflows.start.find": "Find an item to watch",
     "workflows.start.gone": "The watched item {thing} was deleted, so automatic runs were turned off.",

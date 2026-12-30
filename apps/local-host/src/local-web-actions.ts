@@ -32,6 +32,7 @@ import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-co
 import { SEARCH_PERMISSIONS, SEARCH_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/search";
 import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { SYNC_PERMISSIONS, SYNC_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/sync-replication";
+import { CONVERSATIONS_PROVIDER_ID, CONVERSATIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/conversations";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PLACEMENT_PERMISSIONS, PLACEMENT_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/placement";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
@@ -82,10 +83,12 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     [SKILLS_PROVIDER_ID, [...new Set([...SKILLS_PERMISSIONS, ...asks(Object.values(skillWorkshopActions))])]],
     // The AI kit and the Host's own reporters it gathers: the person's to read (specs/archive/capability-pack/contract-design.md §4.7).
     [KIT_PROVIDER_ID, [KIT_READ_PERMISSION]],
+    // The person looks through all their own conversations here; outside tools' sessions are asked for under their own permission.
+    [CONVERSATIONS_PROVIDER_ID, [CONVERSATIONS_READ_PERMISSION, ...SESSIONS_PERMISSIONS]],
     // What a surface can be composed from reads the person's own Skill catalog (62-3).
     [SURFACES_PROVIDER_ID, asks(Object.values(surfaceCompositionActions))],
-    // The mainline service asks the providers again as the person; a command's own action is still authorized on its own.
-    [MAINLINE_PROVIDER_ID, [MAINLINE_READ_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_ARRANGE_PERMISSION]],
+    // The mainline service asks the providers again as the person; a command's own action is still authorized on its own. Checking how matters bear on each other calls the text model.
+    [MAINLINE_PROVIDER_ID, [MAINLINE_READ_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_ARRANGE_PERMISSION, "model:invoke"]],
     // Requirements and acceptance: the person reads, writes what is asked, and is the only one who accepts or returns.
     [ACCEPTANCE_PROVIDER_ID, [ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, ACCEPTANCE_DECIDE_PERMISSION]],
     [KIT_AGENT_TOOLS_PROVIDER_ID, [KIT_READ_PERMISSION]],

@@ -28,7 +28,7 @@ export interface JellyPage {
   readForm(): void;
   saveEntry(): Promise<void>;
   /** Closes the entry's form; unless told not to, asks first when something was written in it. */
-  closePanel(ask?: boolean): Promise<void>;
+  closePanel(ask?: boolean): Promise<boolean>;
   deleteEntry(entry: JellyOccurrence): Promise<void>;
   /** Opens the repeat editor over the form; "done" keeps what it holds, "stop" leaves the entry without a repeat. */
   openRepeat(): void;
@@ -58,8 +58,91 @@ function applySearch(page: JellyPage, target: HTMLInputElement): boolean {
   return false;
 }
 
+async function leaveNote(page: JellyPage, goTo?: string): Promise<void> {
+  const { state, view } = page;
+  const origin = state.fromDay, id = state.note.note?.id;
+  const back = () => {
+    state.note = blankNote();
+    delete state.fromDay;
+    delete state.selection;
+    if (origin || goTo) state.tab = "calendar";
+    if (goTo) {
+      state.selected = state.anchor = goTo;
+      if (state.mode === "list") state.mode = "month";
+    }
+  };
+  if (origin || goTo) {
+    await page.show(back);
+    if (!origin || goTo || state.tab !== "calendar") return;
+    for (const [key, offset] of Object.entries(origin)) {
+      const node = view.querySelector<HTMLElement>(`.jelly-${key}`);
+      if (node) node.scrollTop = offset;
+    }
+    view.querySelector<HTMLElement>(".jelly-sec [data-jelly-act=expand]")?.focus({ preventScroll: true });
+  } else {
+    const current = state.note;
+    await page.saveNote(current);
+    if (state.note !== current || current.conflict) return;
+    back();
+    page.paint();
+    if (id) view.querySelector<HTMLElement>(`[data-jelly-note="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  }
+}
+
+async function expandDay(page: JellyPage): Promise<void> {
+  const { view, state } = page, day = state.selected;
+  if (state.dayNote.day !== day) await page.loadDayNote();
+  const editor = state.dayNote;
+  await page.saveNote(editor);
+  if (state.tab !== "calendar" || editor !== state.dayNote || editor.conflict || editor.day !== day || day !== state.selected) return;
+  const scroll = (key: string) => view.querySelector(`.jelly-${key}`)?.scrollTop ?? 0;
+  state.fromDay = { body: scroll("body"), main: scroll("main"), rail: scroll("rail") };
+  state.tab = "notes";
+  state.note = { ...blankNote(day), note: editor.note, body: editor.body, open: true };
+  state.noteRead = false;
+  delete state.selection;
+  page.paint();
+  view.querySelector<HTMLTextAreaElement>("[data-jelly-note-body]")?.focus({ preventScroll: true });
+}
+
+async function switchNoteMode(page: JellyPage, read: boolean): Promise<void> {
+  const { view, state } = page, editor = state.note;
+  if (state.noteRead === read) return;
+  const area = view.querySelector<HTMLTextAreaElement>("[data-jelly-writing-focus]") ?? view.querySelector<HTMLTextAreaElement>("[data-jelly-note-body]");
+  if (read && area) state.selection = { title: area.hasAttribute("data-jelly-note-title"), start: area.selectionStart, end: area.selectionEnd, direction: area.selectionDirection };
+  await page.saveNote(editor);
+  if (state.note !== editor || state.tab !== "notes" || editor.conflict) return;
+  state.noteRead = read;
+  page.paint();
+  if (read) return;
+  const pos = state.selection;
+  const next = view.querySelector<HTMLTextAreaElement>(pos?.title ? "[data-jelly-note-title]" : "[data-jelly-note-body]");
+  next?.focus({ preventScroll: true });
+  if (pos) next?.setSelectionRange(pos.start, pos.end, pos.direction);
+}
+
 function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew: (day?: string) => void, closeCategories: () => void): void {
   const { state, view, today, run, show, refresh, loadNotes, loadDayNote, saveNote, openNote, deleteNote, readForm, openEntry, closePanel, deleteEntry, toggleDone } = page;
+  if (act === "find" || act === "end-find") {
+    const input = view.querySelector<HTMLInputElement>(".jelly-search input");
+    view.querySelector(".jelly-head")?.toggleAttribute("data-searching", act === "find");
+    if (act === "find") input?.focus();
+    else if (input) { input.value = ""; applySearch(page, input); view.querySelector<HTMLElement>("[data-jelly-act=find]")?.focus(); }
+    return;
+  }
+  if (act === "expand") return run(() => expandDay(page));
+  if (act === "goto-day" && state.note.day) return run(() => leaveNote(page, state.note.day ?? undefined));
+  if (act === "quick") {
+    const input = view.querySelector<HTMLInputElement>("[data-jelly-quick]");
+    if (input) { input.focus(); run(() => page.quickAdd(input)); }
+    return;
+  }
+  if (act === "pick") {
+    const list = view.querySelector<HTMLElement>("[data-jelly-list]");
+    const active = list?.toggleAttribute("data-selecting");
+    view.querySelector("[data-jelly-act=pick]")?.setAttribute("aria-pressed", String(!!active));
+    return;
+  }
   if (act === "today") return run(() => show(() => { state.anchor = today; state.selected = today; }));
   if (act === "new") return openNew();
   if (act === "close") return run(() => closePanel());
@@ -71,9 +154,7 @@ function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew
   }
   if (act === "complete-item" && state.draft?.occurrence) {
     const entry = state.draft.occurrence;
-    state.draft = null;
-    page.paint();
-    return run(() => toggleDone(entry));
+    return run(async () => { if (await closePanel()) await toggleDone(entry); });
   }
   if (act === "reload-item") {
     const id = state.draft?.occurrence?.id;
@@ -85,26 +166,26 @@ function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew
   if (act === "categories") { state.categoriesOpen = true; page.paint(); return; }
   if (act === "close-categories") return closeCategories();
   if (act === "more-notes") return run(async () => { await loadNotes(true); page.paint(); });
-  if (act === "new-note") {
+  if (act === "new-note" || act === "dated") {
     return run(async () => {
       await saveNote(state.note);
       if (state.note.conflict) return;
       state.tab = "notes";
-      state.note = { ...blankNote(), open: true };
+      delete state.fromDay;
+      delete state.selection;
+      state.noteOrder = [];
+      state.note = { ...blankNote(act === "dated" ? state.selected : null), open: true };
       state.noteRead = false;
       page.paint();
-      view.querySelector<HTMLTextAreaElement>("[data-jelly-note-body]")?.focus();
+      view.querySelector<HTMLTextAreaElement>("[data-jelly-note-title]")?.focus();
     });
   }
-  if (act === "note-back") {
-    return run(async () => {
-      await saveNote(state.note);
-      if (state.note.conflict) return;
-      state.note = blankNote();
-      page.paint();
-    });
-  }
-  if (act === "delete-note") return run(async () => { await deleteNote(state.note); page.paint(); });
+  if (act === "note-back") return run(() => leaveNote(page));
+  if (act === "delete-note") return run(async () => {
+    const current = state.note;
+    await deleteNote(current);
+    if (current === state.note) await leaveNote(page);
+  });
   if (act === "reload-note") {
     const editor = editorOf(state, target), id = editor.note?.id;
     run(async () => {
@@ -116,7 +197,7 @@ function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew
 }
 
 function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: string) => void, closeCategories: () => void): void {
-  const { state, run, show, paint, readForm, openEntry, closePanel, toggleDone, openNote, saveNote, saveCategory, deleteCategory } = page;
+  const { state, run, show, paint, readForm, openEntry, closePanel, toggleDone, openNote, saveCategory, deleteCategory } = page;
   if (state.notice) { state.notice = null; paint(); }
   const at = <T extends HTMLElement = HTMLElement>(selector: string) => target.closest<T>(selector);
   if (target === at("dialog[data-jelly-panel]")) return run(() => closePanel());
@@ -124,24 +205,32 @@ function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: strin
   const tab = at("[data-jelly-tab]");
   if (tab) return run(() => show(() => { state.tab = tab.dataset.jellyTab as JellyState["tab"]; }));
   const mode = at("[data-jelly-mode]");
-  if (mode) return run(() => show(() => { state.mode = mode.dataset.jellyMode as JellyState["mode"]; }));
+  if (mode) return run(() => show(() => {
+    if (mode.dataset.jellyMode !== state.mode) state.anchor = state.selected;
+    state.mode = mode.dataset.jellyMode as JellyState["mode"];
+  }));
   const step = at("[data-jelly-step]");
   if (step) {
     const direction = Number(step.dataset.jellyStep);
     return run(() => show(() => {
       if (state.mode === "month") {
-        const first = new Date(`${state.anchor.slice(0, 7)}-01T12:00:00`);
-        first.setMonth(first.getMonth() + direction);
-        state.anchor = localDate(first);
-      } else state.anchor = addLocalDays(state.anchor, direction * (state.mode === "week" ? 7 : 14));
-      const { start, end } = period(state);
-      if (state.selected < start || state.selected > end) state.selected = state.mode === "month" ? state.anchor : start;
+        const next = new Date(`${state.anchor.slice(0, 7)}-01T12:00:00`);
+        next.setMonth(next.getMonth() + direction + 1, 0);
+        next.setDate(Math.min(next.getDate(), Number(state.selected.slice(8))));
+        state.anchor = localDate(next);
+        state.selected = state.anchor;
+      } else {
+        const step = direction * (state.mode === "week" ? 7 : 14);
+        state.selected = addLocalDays(state.selected, step);
+        state.anchor = addLocalDays(state.anchor, step);
+      }
     }));
   }
   const filter = at("[data-jelly-filter]");
   if (filter) {
     const id = filter.dataset.jellyFilter!;
-    if (state.filter.has(id)) state.filter.delete(id); else state.filter.add(id);
+    if (!id) state.filter.clear();
+    else if (state.filter.has(id)) state.filter.delete(id); else state.filter.add(id);
     paint();
     return;
   }
@@ -164,16 +253,21 @@ function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: strin
   if (state.draft) {
     const kind = at("[data-jelly-kind]");
     if (kind) { readForm(); state.draft.kind = kind.dataset.jellyKind as Draft["kind"]; paint(); return; }
-    const draftCategory = at("[data-jelly-draft-category]");
-    if (draftCategory) { readForm(); state.draft.category_id = draftCategory.dataset.jellyDraftCategory!; paint(); return; }
   }
-  const note = at("[data-jelly-note]");
-  if (note) return run(async () => { await openNote(note.dataset.jellyNote!); paint(); });
+  const note = at("[data-jelly-note]"), stepNote = at("[data-jelly-note-step]");
+  if (note || stepNote) return run(async () => {
+    const order = note ? state.notes.map(row => row.id) : state.noteOrder ?? [];
+    const id = note?.dataset.jellyNote ?? order[order.indexOf(state.note.note?.id ?? "") + Number(stepNote?.dataset.jellyNoteStep)];
+    if (!id || !await openNote(id)) return;
+    state.noteOrder = order;
+    delete state.fromDay;
+    delete state.selection;
+    paint();
+    const writing = page.view.querySelector<HTMLElement>(".jelly-writing");
+    if (writing) writing.scrollTop = 0;
+  });
   const noteMode = at("[data-jelly-note-mode]");
-  if (noteMode) {
-    state.noteRead = noteMode.dataset.jellyNoteMode === "read";
-    return run(async () => { await saveNote(state.note); paint(); });
-  }
+  if (noteMode) return run(() => switchNoteMode(page, noteMode.dataset.jellyNoteMode === "read"));
   const colour = at("[data-jelly-colour]");
   if (colour) {
     const tone = CATEGORY_COLOR_IDS.find(id => id === colour.dataset.jellyColour);
@@ -188,6 +282,11 @@ function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: strin
 function handleInput(page: JellyPage, event: Event): void {
   const { state, view, composing, readForm, queueSave } = page;
   const target = event.target as HTMLInputElement | HTMLTextAreaElement;
+  if (target.matches("[data-jelly-quick]")) {
+    if (target.value) state.quickDrafts.set(state.selected, target.value);
+    else state.quickDrafts.delete(state.selected);
+    return;
+  }
   if (target.closest("[data-jelly-form]")) {
     readForm();
     if (state.draft?.error) {
@@ -201,9 +300,10 @@ function handleInput(page: JellyPage, event: Event): void {
   }
   if (composing.has(target) || isComposingEvent(event as InputEvent)) return;
   if (applySearch(page, target as HTMLInputElement)) return;
-  if (target.matches("[data-jelly-note-body]")) {
+  if (target.matches("[data-jelly-note-body]") || target.matches("[data-jelly-note-title]")) {
     const editor = editorOf(state, target);
-    editor.body = target.value;
+    if (target.matches("[data-jelly-note-title]")) editor.title = target.value;
+    else editor.body = target.value;
     queueSave(editor);
   }
 }
@@ -211,9 +311,14 @@ function handleInput(page: JellyPage, event: Event): void {
 function handleChange(page: JellyPage, event: Event): void {
   const { state, readForm, paint, queueSave, run, saveCategory } = page;
   const target = event.target as HTMLInputElement;
-  if (state.draft && target.matches("[data-jelly-all-day]")) { readForm(); state.draft.allDay = target.checked; paint(); }
+  if (target.matches("[data-jelly-jump]") && target.value) {
+    const selected = target.value;
+    target.closest<HTMLElement>("[popover]")?.hidePopover();
+    run(() => page.show(() => { state.selected = state.anchor = selected; }));
+  } else if (state.draft && target.matches("[name=category_id]")) readForm();
+  else if (state.draft && target.matches("[data-jelly-all-day]")) { readForm(); state.draft.allDay = target.checked; paint(); }
   else if (target.matches("[data-jelly-batch-move]")) { const day = target.value; if (day) run(() => page.changePicked("move", day)); }
-  else if (target.matches("[data-jelly-note-day]")) { state.note.day = target.value || null; queueSave(state.note); }
+  else if (target.matches("[data-jelly-note-day]")) { state.note.day = target.value || null; target.closest<HTMLElement>("[popover]")?.hidePopover(); queueSave(state.note); paint(); }
   else if (target.matches("[data-jelly-category-name]")) {
     const name = target.value.trim();
     if (name) run(() => saveCategory(target.dataset.jellyCategoryName!, { name }));
@@ -258,6 +363,10 @@ function handleKeydown(page: JellyPage, event: KeyboardEvent, openNew: (day?: st
     event.preventDefault();
     if (state.draft?.editingRepeat) page.closeRepeat("back");
     else if (state.draft) run(() => closePanel()); else closeCategories();
+  } else if (event.key === "Escape" && !ime.isActive(event) && !view.querySelector("[popover]:popover-open")) {
+    if (view.querySelector(".jelly-head[data-searching]")) handleAction(page, "end-find", target, openNew, closeCategories);
+    else if (state.tab === "notes" && target.closest("[data-jelly-notes-editor]")) run(() => leaveNote(page));
+    else if (view.querySelector("[data-jelly-list][data-selecting]")) handleAction(page, "pick", target, openNew, closeCategories);
   } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
     run(async () => { await saveNote(state.dayNote); await saveNote(state.note); paintStatus(); });
@@ -289,15 +398,21 @@ export function bindPageEvents(page: JellyPage): void {
     if (event.target) composing.delete(event.target);
     const target = event.target as HTMLElement | null;
     if (target instanceof HTMLInputElement && applySearch(page, target)) return;
-    if (target instanceof HTMLTextAreaElement && target.matches("[data-jelly-note-body]")) {
+    if (target instanceof HTMLTextAreaElement && (target.matches("[data-jelly-note-body]") || target.matches("[data-jelly-note-title]"))) {
       onNoteCompositionEnd(editorOf(state, target), target, composedStart.get(target) ?? "");
       composedStart.delete(target);
     }
   });
   view.addEventListener("keydown", (event) => handleKeydown(page, event, openNew, closeCategories));
+  view.addEventListener("focusin", event => {
+    const target = event.target as HTMLElement;
+    if (!target.matches("[data-jelly-note-title], [data-jelly-note-body]")) return;
+    view.querySelector("[data-jelly-writing-focus]")?.removeAttribute("data-jelly-writing-focus");
+    target.setAttribute("data-jelly-writing-focus", "");
+  });
   view.addEventListener("focusout", (event) => {
     const target = event.target as HTMLElement;
-    if (target.matches("[data-jelly-note-body]"))
+    if (target.matches("[data-jelly-note-body]") || target.matches("[data-jelly-note-title]"))
       run(async () => { await saveNote(editorOf(state, target)); paintStatus(); });
   });
 }

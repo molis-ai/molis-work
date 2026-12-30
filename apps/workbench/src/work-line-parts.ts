@@ -183,13 +183,13 @@ export function workState(waiting: number, running: number, checking = ""): { st
  * What stands under what waits: what is under way and what comes next, each thing a row that opens where it is, and what is done, folded
  * behind its count until asked for. A group with none is left out; `alone`: nothing waits either, so an empty list says so.
  */
-export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly issues: string; readonly alone: boolean; readonly done: boolean; readonly later?: string }): string {
+export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly issues: string; readonly alone: boolean; readonly done: boolean; readonly later?: string; readonly relation?: string }): string {
   const shown = groups.filter(group => group.rows);
-  const later = under.later ?? "";
-  return `${under.issues}${shown.map(({ id, n, rows }) => id === "done"
+  const later = under.later ?? "", relation = under.relation ? `<section class="work-pop-group" data-work-relation><h3>${uiText("workbench.work-line.relation")}</h3>${under.relation}</section>` : "";
+  return `${under.issues}${relation}${shown.map(({ id, n, rows }) => id === "done"
     ? `<section class="work-pop-group"><button type="button" class="work-pop-all" data-work-overview-open aria-expanded="${under.done}">${escapeHtml(workListName(id))}<small>${n}</small>${icon("chevron-right")}</button>${under.done ? `<div class="work-list">${rows}</div>` : ""}</section>`
     : `<section class="work-pop-group"><h3>${escapeHtml(workListName(id))}</h3>${rows}</section>`).join("")}${later}${
-    shown.length || later || !under.alone ? "" : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
+    shown.length || later || relation || !under.alone ? "" : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
 }
 
 /** What the person put off from the stack, with when each comes back; pressing one brings it back now. */
@@ -206,7 +206,7 @@ export function renderLaterGroup(rows: readonly { readonly id: string; readonly 
 export function renderInfoTabs(): string {
   const tab = (id: "info" | WorkListId, glyph?: StateGlyph) => `<button type="button" role="tab" class="info-tab" id="info-tab-${id}" data-info-tab="${id}" aria-selected="${id === "info"}" tabindex="${id === "info" ? 0 : -1}" aria-controls="${id === "info" ? "info-pane" : "work-lists"}">`
     + `${glyph ? renderStateGlyph(glyph) : ""}<span>${uiText(id === "info" ? "workbench.work-line.info" : LIST_WORD[id])}</span>${id === "info" ? "" : "<em data-n>0</em>"}</button>`;
-  return `<div class="info-tabs" data-info-tabs role="tablist" aria-label="${uiText("workbench.work-line.info-column")}">${tab("info")}${WORK_LISTS.map(({ id, glyph }) => tab(id, glyph)).join("")}</div>`;
+  return `<div class="info-tabs" data-view-switch data-info-tabs role="tablist" aria-label="${uiText("workbench.work-line.info-column")}">${tab("info")}${WORK_LISTS.map(({ id, glyph }) => tab(id, glyph)).join("")}</div>`;
 }
 
 /**
@@ -214,7 +214,7 @@ export function renderInfoTabs(): string {
  * in the side panel, the sources that could not be read, the rows, and one quiet line that says what a press does.
  */
 export function renderInfoLists(): string {
-  const scopeToggle = `<div class="work-lists-scope" data-work-lists-scope role="group" aria-label="${uiText("workbench.work-line.scope-label")}" hidden>`
+  const scopeToggle = `<div class="work-lists-scope" data-view-switch data-work-lists-scope role="group" aria-label="${uiText("workbench.work-line.scope-label")}" hidden>`
     + `<button type="button" data-work-scope="item" aria-pressed="true">${uiText("workbench.work-line.scope-item")}</button>`
     + `<button type="button" data-work-scope="project" aria-pressed="false">${uiText("workbench.work-line.scope-project")}</button></div>`;
   return `<section class="work-lists" id="work-lists" data-work-lists role="tabpanel" hidden><header class="work-lists-head"><small id="work-lists-title" data-work-lists-title></small>`
@@ -477,7 +477,7 @@ export function renderReplyCarried(round: number, most: number): string {
 export function renderEventCard(card: { readonly id: string; readonly facts: string; readonly body: string; readonly parked?: boolean; readonly title?: string; readonly mark?: string }): string {
   const id = escapeHtml(card.id);
   const buttons = card.parked
-    ? iconButton("message", uiText.text("workbench.work-line.back-to-dialog"), { "data-event-unpark": card.id }) + iconButton("x", uiText.text("workbench.work-line.close"), { "data-event-close": card.id })
+    ? iconButton("message", uiText.text("workbench.work-line.back-to-dialog"), { "data-event-unpark": card.id }) + iconButton("minus", uiText.text("workbench.work-line.remove-here"), { "data-event-close": card.id })
     : iconButton("pin", uiText.text("workbench.work-line.park-side-panel"), { "data-event-park": card.id });
   return `<article class="work-card" data-event-card="${id}"${card.parked ? " data-parked" : ""}>`
     + `<section class="work-card-part work-card-ask" data-card-ask hidden><h4 data-card-ask-title>${uiText("workbench.work-line.asked-of-you")}</h4><div class="work-card-decisions" data-card-decisions hidden></div><div data-card-ask-body></div></section>`

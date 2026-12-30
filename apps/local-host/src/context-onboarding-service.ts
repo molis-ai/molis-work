@@ -1,18 +1,19 @@
 import type { ArrangementState } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { randomUUID } from "node:crypto";
-import { realpath } from "node:fs/promises";
-import { isAbsolute, relative } from "node:path";
+import { readdir, realpath } from "node:fs/promises";
+import { isAbsolute, join, relative } from "node:path";
 import type { Readable } from "node:stream";
 import { ActionError, assertCallerCurrent, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { draftMaterials } from "./model-draft.js";
 import {
-  contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, proposalOf, readStagedText,
+  CONTEXT_ONBOARDING_HOME_STORE, contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, proposalOf, readStagedText,
   removeJourneyStaging, secretDecision, stageContextUpload, stagedJourneyIds, withContextJourneys,
   type ContextJourney, type ContextReference, type ScenePick, type SecretDecision,
 } from "./context-onboarding-store.js";
@@ -28,7 +29,7 @@ import {
 import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview, sessionReviewModel, type TextModelPort } from "./context-onboarding-session-review.js";
 import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
-import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
+import { ProjectDeletedDeferred, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { readCatalogAccess } from "./team-spaces.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
@@ -142,14 +143,45 @@ const IDLE_STAGING_MS = 30 * 24 * 60 * 60_000;
 export async function removeIdleJourneyStaging(home: string, now = Date.now()): Promise<number> {
   let removed = 0;
   for (const id of await stagedJourneyIds(home)) {
-    if (runningJob(home, id)) continue;
-    const journey = withContextJourneys(home, store => { try { return store.find(id); } catch { return undefined; } });
-    if (journey === undefined) continue; // not a round's id: not this store's directory to remove
+    if (!isUuid(id) || runningJob(home, id)) continue;
+    const journey = withContextJourneys(home, store => store.find(id));
     if (journey && journey.phase !== "complete" && now - Date.parse(journey.updated_at) < IDLE_STAGING_MS) continue;
     await removeJourneyStaging(home, id); removed++;
     if (journey && journey.phase !== "complete") { journey.staging_removed = true; withContextJourneys(home, store => store.save(journey)); }
   }
   return removed;
+}
+
+/**
+ * Project-deletion staging cleanup: never swallow DB/FS errors and never mark the step complete while a deleted
+ * project's journey row still exists or a staging job for an orphaned journey is still running in this process.
+ */
+async function clearDeletedProjectJourneyStaging(home: string, projectId: string): Promise<void> {
+  const root = join(home, CONTEXT_ONBOARDING_HOME_STORE.path, "journeys");
+  let entries;
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return;
+    throw error;
+  }
+  let deferred: string | undefined;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isUuid(entry.name)) continue;
+    const id = entry.name;
+    const journey = withContextJourneys(home, store => store.find(id));
+    if (journey && journey.project_id === projectId) {
+      deferred ??= "Onboarding journeys for deleted project have not been cleared yet";
+      continue;
+    }
+    if (journey !== null) continue;
+    if (runningJob(home, id)) {
+      deferred ??= "Onboarding staging cleanup awaits a running job";
+      continue;
+    }
+    await removeJourneyStaging(home, id);
+  }
+  if (deferred) throw new ProjectDeletedDeferred(deferred);
 }
 /**
  * The cleanup above, when the Host starts, every six hours and when a project is deleted: the project's rounds are forgotten first (the
@@ -158,7 +190,11 @@ export async function removeIdleJourneyStaging(home: string, now = Date.now()): 
  */
 export function registerOnboardingStagingCleanup(home: string, periodic: PeriodicTasks): void {
   const run = () => removeIdleJourneyStaging(home);
-  const disposeOwner = projectDeletedRegistrar(home).register({ id: "onboarding-staging", label: null, clear: async () => { await run(); } });
+  const disposeOwner = projectDeletedRegistrar(home).register({
+    id: "onboarding-staging",
+    label: null,
+    clear: projectId => clearDeletedProjectJourneyStaging(home, projectId),
+  });
   periodic.every({ id: "onboarding-staging-cleanup", title: { key: "workbench.periodic-tasks.onboarding-staging-cleanup" }, owner: "onboarding", intervalMs: 6 * 60 * 60_000, run, onStop: disposeOwner,
     onError: error => hostLog.warn("onboarding", "staging_cleanup_failed", error) });
   void run().catch(error => hostLog.warn("onboarding", "staging_cleanup_failed", error));

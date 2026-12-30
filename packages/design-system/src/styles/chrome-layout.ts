@@ -362,8 +362,11 @@ export const CAPSULE_COMPOSER_STYLES = `
     position: static; display: flex; flex: none; flex-wrap: nowrap; gap: 8px; margin: 0; padding: 0; background: none; box-shadow: none; animation: none;
     > .mw-btn { min-height: var(--context-h); height: var(--context-h); padding: 0 12px; border: 0; border-radius: 99px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line), var(--lift-1); color: var(--muted); font-size: 12px; }
     > .mw-btn > svg { width: 14px; height: 14px; }
-    > .mw-btn:hover:not(:disabled) { color: var(--ink); }
-    > .mw-btn[aria-pressed="true"] { background: var(--ink); box-shadow: var(--lift-1); color: var(--paper); }
+    > .mw-btn:hover:not(:disabled, [aria-pressed="true"]) { color: var(--ink); }
+    > .mw-btn[aria-pressed="true"] {
+      background: var(--ink); box-shadow: var(--lift-1); color: var(--paper);
+      &:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 85%, var(--paper)); }
+    }
     > .mw-btn:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
   ${IN} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 7; }

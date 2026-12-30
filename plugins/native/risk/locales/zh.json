@@ -76,6 +76,9 @@
     "risk.form.title-hint": "简要概括可能出现的问题",
     "risk.form.treatment-hint": "说明计划如何降低、转移或接受该风险",
     "risk.grid.label": "影响{impact}，可能性{likelihood}",
+    "risk.leave.confirm-action": "切换",
+    "risk.leave.confirm-body": "当前页面还有未提交的编辑内容。确定切换吗？",
+    "risk.leave.confirm-title": "切换到另一条风险？",
     "risk.level.high": "高",
     "risk.level.low": "低",
     "risk.level.medium": "中",
@@ -133,7 +136,7 @@
     "risk.review.left": "风险已关闭，但未能暂停其复查计划，到时间后可能仍会自动运行。请前往「自动」核对。",
     "risk.review.month-next": "下个月",
     "risk.review.month-previous": "上个月",
-    "risk.review.no-result": "上次复查没有得出结论",
+    "risk.review.no-result": "无法查看上次复查的结果。",
     "risk.review.none": "还没有安排复查。到预定时间后，后台助理会进行一次只读复查并给出建议，不会自动修改这条风险。",
     "risk.review.none-closed": "风险已关闭，当前未查到复查计划。",
     "risk.review.pause": "暂停",
@@ -154,6 +157,8 @@
     "risk.review.unavailable": "复查功能暂不可用",
     "risk.review.unavailable-body": "复查由「自动」执行。当前无法确认是否仍有复查计划，请检查「自动」是否已启用且你有访问权限。",
     "risk.review.when": "复查时间",
+    "risk.side.assign": "指定负责人",
+    "risk.side.plan": "添加处置计划",
     "risk.side.idle": "风险详情",
     "risk.side.idle-body": "从其他页面打开风险时，详情会先在此处显示。",
     "risk.status.accepted": "已接受",
@@ -212,7 +217,7 @@
     "risk.actions.search-entries.description": "分批读取当前空间的风险，供系统建立和更新搜索索引。不会修改数据。",
     "risk.actions.subject-read.title": "读取风险正文与关联",
     "risk.actions.subject-read.description": "读取风险当前的正文、版本和关联内容，方便在其他地方准确引用。",
-    "risk.review.open": "查看对话",
+    "risk.review.open": "查看复查对话",
     "risk.review.running": "正在复查"
   }
 }

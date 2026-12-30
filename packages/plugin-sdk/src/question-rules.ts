@@ -1,4 +1,3 @@
-import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import { type AgentPendingQuestion, type AgentQuestion, AGENT_QUESTION_ID_PATTERN, AGENT_QUESTION_TYPES, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isCalendarDate } from "./local-date.js";
 
@@ -25,7 +24,7 @@ export function questionAnswer(values: unknown):
   const held = values as Record<string, unknown>;
   const picked = (value: unknown): string[] => {
     const list = Array.isArray(value) ? value : value && typeof value === "object" ? (value as { picked?: unknown }).picked : typeof value === "string" && value ? [value] : [];
-    return stringItems(list);
+    return Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : [];
   };
   const trim = (value: unknown) => typeof value === "string" ? value.trim() : "";
   const two = (n: number) => String(n).padStart(2, "0");

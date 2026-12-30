@@ -8,8 +8,9 @@ import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/set
 import {
   isMemorySessionScene, MEMORY_CONFIGURE_PERMISSION, MEMORY_EVERYWHERE, MEMORY_PROVIDER_ID, memoryActions,
   type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse,
-  type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryRound, type MemoryTidied,
+  type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryKeptHere, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import {
   decodePreferenceSetting, MEMORY_SETTING_KEYS, memoryErrors, memorySettingActions,
@@ -67,8 +68,28 @@ export const memoryConversationSetAction: ActionDefinition<InferActionInput<type
   },
 };
 
+const memoryConversationSkipInputSchema = { type: "object", properties: { memory_id: { type: "string", minLength: 1, maxLength: 200 }, skip: { type: "boolean" } }, required: ["memory_id", "skip"] } as const;
+
+/** 本次对话不用: keeps one memory out of the currently bound conversation from its next message on, or lets it back (person-only). */
+export const memoryConversationSkipAction: ActionDefinition<InferActionInput<typeof memoryConversationSkipInputSchema>, { readonly skipped: string[] }> = {
+  capability_id: "memory.conversation.skip",
+  operation: "command",
+  action: {
+    title: "Keep a memory out of this conversation",
+    description: "Stop or resume giving this conversation one memory, from its next message on. The memory itself and every other conversation are unchanged.",
+    kind: "operation",
+    effect: "local_write",
+    scope: "home",
+    audiences: ["user"],
+    permissions: [MEMORY_CONFIGURE_PERMISSION],
+    subject_kinds: [],
+    input_schema: memoryConversationSkipInputSchema,
+    output_schema: { type: "object", properties: { skipped: { type: "array", items: { type: "string" } } }, required: ["skipped"] },
+  },
+};
+
 export interface MemoryHttpHost {
-  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "conversation" | "sessionClear">;
+  readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "skippedInSession" | "sessionClear">;
   bindSession(input: { caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
     mode: "read" | "write" | "delete";
     projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader; operation_id?: string }): ReturnType<typeof bindMemorySession>;
@@ -184,7 +205,7 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
       host.projectNames(),
     ]);
     return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(item => ({ memory_id: item.memory_id, text: item.text, cards: item.cards, spaces: item.spaces, kind: item.kind,
-      source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at, ...(item.check_first ? { check_first: true as const } : {}),
+      source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at, ...(item.check_first ? { check_first: true as const } : {}), ...(item.always ? { always: true as const } : {}), looked_at: item.looked_at,
       character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null, said: item.evidence.find(one => one.kind === "said")?.text ?? null })) } satisfies MemoryBoard };
   }
   if (parts.length === 1 && parts[0] === "tidied") {
@@ -199,6 +220,17 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
       call(memoryActions.readers, { scope: wanted }) as Promise<MemoryReadersView>, readerCards(), call(memoryActions.operations, {}) as Promise<MemoryOperationsPage>]);
     return { status: 200, body: { ...prefs, readers, who, unfinished: unfinished.items.filter(one => one.forgetting !== "not-accepted").length } };
   }
+  // Asked again whenever a conversation's latest answer is drawn, so it reads no more than the line under that answer says.
+  if (session && parts.length === 1 && parts[0] === "kept") {
+    const since = url.searchParams.get("since") ?? "", host = hostOf()!, project_id = projectRef?.project_id ?? null;
+    if (new Date(Date.parse(since) || 0).toISOString() !== since) throw memoryErrors.invalid("What was kept is asked for from a time on", { key: "common.error.invalid" });
+    // Theirs wherever it is used by now: one they moved to another project was still kept here.
+    const { actor_id } = host.caller(await context()), kept = await host.service.keptInSession({ actor_id, project_id: null, consumer: "ui", person: true, signal: abort.signal }, session.session, since);
+    session.assertCurrent();
+    const title = kept.length && project_id ? (await host.projectNames()).find(one => one.project_id === project_id)?.display_name : undefined;
+    return { status: 200, body: { kept, place: { project_id, ...(title ? { title } : {}) } } satisfies MemoryKeptHere };
+  }
+  if (session && parts.length === 1 && parts[0] === "skipped") return { status: 200, body: { skipped: hostOf()!.service.skippedInSession(LOCAL_PERSON, session.session.session_id) } };
   if (session && parts.length === 1 && parts[0] === "round") {
     const host = hostOf()!, reader = sessionOwner!.plugin_id ?? "assistant", own: MemoryRound["own"] = [];
     for (let cursor: string | undefined, more = true; more;) {
@@ -228,6 +260,8 @@ async function handleMemoryPost(ctx: HttpRouteContext, parts: string[], body: Re
     if (typeof incognito !== "boolean" || no_earlier !== undefined && typeof no_earlier !== "boolean") throw memoryErrors.invalid("Incognito is on or off", { key: "common.error.invalid" });
     return { status: 200, body: await call(memoryConversationSetAction, { incognito, ...(no_earlier !== undefined ? { no_earlier } : {}) }) };
   }
+  if (session && parts.length === 1 && parts[0] === "skip") return { status: 200, body: await call(memoryConversationSkipAction, body) };
+  if (parts.length === 1 && parts[0] === "look") return { status: 200, body: await call(memoryActions.look, body) };
   if (session && parts.length === 1 && parts[0] === "clear") return { status: 200, body: await call(memoryActions.sessionClear, body) };
   if (parts.length === 1 && parts[0] === "recall") return { status: 200, body: await call(memoryActions.recall, body) };
   if (parts.length === 1 && parts[0] === "cards") return { status: 200, body: await call(memoryActions.changeCards, body) };
@@ -262,6 +296,15 @@ async function handleMemoryPost(ctx: HttpRouteContext, parts: string[], body: Re
   }
   if (parts.length === 1 && parts[0] === "export") return { status: 200, body: await call(memoryActions.export, body) };
   if (parts.length === 1 && parts[0] === "import") return { status: 200, body: await call(memoryActions.import, body) };
+  return null;
+}
+
+/** 「以前的对话」: what was said before, in every project of the person's, for the page beside their memories. */
+async function handleConversationsGet({ searchParams }: URL, parts: readonly string[], ask: (action: { capability_id: string }, input: object) => Promise<unknown>): Promise<{ status: number; body: unknown } | null> {
+  const given = (...names: string[]) => Object.fromEntries(names.flatMap(name => { const value = searchParams.get(name); return value ? [[name, value]] : []; })), marks = (...names: string[]) => Object.fromEntries(names.flatMap(name => searchParams.has(name) ? [[name, true]] : []));
+  const limit = searchParams.has("limit") ? { limit: Number(searchParams.get("limit")) } : {};
+  if (parts.length === 1) return { status: 200, body: await ask(conversationActions.search, { ...given("query", "cursor", "from"), ...(searchParams.has("of") ? { of: searchParams.getAll("of") } : {}), ...limit, all: true }) };
+  if (parts.length === 2 && parts[1] === "read") return { status: 200, body: await ask(conversationActions.read, { ...given("conversation", "around"), ...marks("outside", "discussion"), ...limit, all: true }) };
   return null;
 }
 
@@ -324,6 +367,7 @@ export async function dispatchMemoryHttp(
             page.items.flatMap(item => item.applies.objects ?? []), await context()).catch(() => ({})) });
           const readerCards = async () => hostOf()!.readerCards((await call(memoryActions.cards, {}) as { categories: MemoryCategory[] }).categories);
           const routeCtx: HttpRouteContext = { url, ports, hostOf, abort, session, sessionOwner, context, call, preferenceView, pageLabels, readerCards };
+          if (method === "GET" && parts[0] === "conversations") return await handleConversationsGet(url, parts, async (action, input) => client.invoke(await context(), action, input));
           if (method === "GET") return await handleMemoryGet(routeCtx, parts);
           if (method === "POST") return await handleMemoryPost(routeCtx, parts, body);
           return null;

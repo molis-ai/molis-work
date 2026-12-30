@@ -35,7 +35,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   let transformCaller: (trusted: AgentMemoryCaller | undefined) => AgentMemoryCaller | undefined = trusted => trusted;
   /** 谁能用, as the permission service answers it: the spaces switched off for this reader. */
   const off = new Set<string>(), access: MemoryReaderAccess = { ...openAccess, mayUse: space => !off.has(space) };
-  const policy = memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(),
+  const policy = memoryRuntimePolicy(() => ({ skipped: () => [], alive: () => alive, forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(caller.actor_id, scope, project_id); },
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access, gives: () => true }, automatic),
     projectExists: async project => project === caller.project_id, deletingProject: () => undefined }));
@@ -55,7 +55,9 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
     meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" }, applies_when: { spaces: [caller.project_id] } } });
   const owner = { project_id: caller.project_id, plugin_id: caller.plugin_id, install_id: "coding", actor_id: caller.actor_id };
   const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Frozen policy" });
-  const recipe = async () => { const memory = await service.forRun(caller, { query: "Release checklist" }); assert.ok(memory); return memory; };
+  // Its conversation opened the one there is: what a round starts with is what was opened before and may be read now.
+  service.noteOpened(caller.actor_id, session.session_id, [entry.memory_id]);
+  const recipe = async () => { const memory = await service.forRun({ ...caller, session_id: session.session_id }, {}); assert.ok(memory); return memory; };
   const run = async (memory: AgentRecalledMemory, beforeDispatch?: () => void | Promise<void>) => {
     const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory } }, { beforeDispatch });
@@ -98,15 +100,15 @@ test("a round keeps the spaces it started with after one is opened, while the ne
 });
 
 // C-09, MR-20: closing a space acts on a round already prepared, before anything of it leaves.
-test("a round prepared with a space closed since does not start with it, and the next one does without", { timeout: 40_000 }, async t => {
+test("a round prepared with a space closed since is given nothing of it, and neither is the next one", { timeout: 40_000 }, async t => {
   const f = await fixture(t), prepared = await f.recipe();
   f.off.add(caller.project_id);
-  await assert.rejects(f.run(prepared), { code: "MEMORY_SCOPE_DENIED" });
-  assert.equal(f.requests.length, 0, "nothing left for the model");
+  assert.equal((await f.run(prepared)).phase, "completed", "the round goes on without");
+  assert.doesNotMatch(f.requests[0]!, /FROZEN_CONVENTION/, "nothing of it left for the model");
   const next = await f.run(await f.recipe());
-  assert.deepEqual([next.phase, next.memory_spaces], ["completed", ["*"]]); assert.doesNotMatch(f.requests[0]!, /FROZEN_CONVENTION/);
+  assert.deepEqual([next.phase, next.memory_spaces], ["completed", ["*"]]); assert.doesNotMatch(f.requests[1]!, /FROZEN_CONVENTION/);
   f.off.add("personal");
-  const off = await f.recipe(); assert.deepEqual([off.spaces, off.skip, off.task], [[], true, false]);
+  const off = await f.recipe(); assert.deepEqual([off.spaces, off.pinned, off.directory], [[], [], undefined]);
 });
 
 test("closing a space while the actual network guard waits prevents its prepared body from dispatching", { timeout: 40_000 }, async t => {

@@ -1,3 +1,4 @@
+import type { AgentCheckReason } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderStatusMark, type MwStatusTone } from "./feedback.js";
 import type { StateRingState } from "./state-ring.js";
 import { t } from "#ui-text";
@@ -28,3 +29,10 @@ export const runStateText = (state: string): string => t.text(stands(state)[0]!)
 export const runStateRing = (state: string): StateRingState => stands(state)[1] as StateRingState;
 export const renderRunState = (state: string, plain = false): string =>
   renderStatusMark({ state: runStateRing(state), label: runStateText(state), tone: stands(state)[2] as MwStatusTone, plain });
+
+/** Why one of the person's checks has no result (115-3), by the code its record keeps. */
+const CHECK_REASONS = {
+  "timed-out": "common.agent.check.timed-out", "program-missing": "common.agent.check.program-missing", "turned-off": "common.agent.check.turned-off", cancelled: "common.agent.check.cancelled",
+  "not-started": "common.agent.check.not-started", "asks-to-rewrite": "common.agent.check.asks-to-rewrite", "no-git": "common.agent.check.no-git", "no-sandbox": "common.agent.check.no-sandbox", "nobody-to-ask": "common.agent.check.nobody-to-ask", "file-unreadable": "common.agent.check.file-unreadable",
+} as const satisfies Record<AgentCheckReason, string>;
+export const checkReasonText = (reason: AgentCheckReason | undefined): string => t.text(CHECK_REASONS[reason ?? "not-started"]);

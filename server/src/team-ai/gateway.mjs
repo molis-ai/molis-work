@@ -6,7 +6,7 @@ const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,128}$/u;
 
 export function aiAccessRequest(request) {
   const headers = new Headers();
-  for (const key of ['Authorization','X-Molis-Team-Id','CF-Connecting-IP']) {
+  for (const key of ['Authorization','X-Molis-Team-Id','X-Molis-Project-Id','X-Molis-Project-Source','X-Molis-Source-Through','CF-Connecting-IP']) {
     if (request.headers.has(key)) headers.set(key, request.headers.get(key));
   }
   return new Request(new URL('/internal/team/ai/access', request.url), {headers, method:'POST'});
@@ -14,6 +14,7 @@ export function aiAccessRequest(request) {
 
 export function sameAccess(original, current) {
   return original && current && original.space===current.space && original.userId===current.userId
+    && JSON.stringify(original.subject)===JSON.stringify(current.subject) && original.material===current.material
     && JSON.stringify(original.versions)===JSON.stringify(current.versions);
 }
 
@@ -126,25 +127,32 @@ export async function teamAI(request, env, admit) {
     const actor = await admission.json();
     if (!actor?.userId || actor.teamId !== request.headers.get('X-Molis-Team-Id')) return reply({error:'TEAM_ACCESS_DENIED'}, 403);
     if (path === '/v1/team/ai/access') {
-      const {userId,teamId,displayName}=actor;
-      return reply({userId,teamId,displayName});
+      const {userId,teamId,displayName,accessRevision}=actor;
+      return reply({userId,teamId,displayName,accessRevision});
     }
     const cancel = path.endsWith('/cancel');
     let body;
     try { body = await input(request, cancel); }
     catch (error) { return reply({error:error instanceof GatewayError ? error.code : 'INVALID_TEAM_AI_INPUT'}, error?.status ?? 400); }
 
+    const checked = aiAccessRequest(request);
+    if (actor.material && !cancel) {
+      // Recheck the original messages even when other members keep chatting.
+      if (actor.material.through) checked.headers.set('X-Molis-Source-Through', String(actor.material.through));
+      body.prompt=JSON.stringify({question:body.prompt,source:actor.material.source,material:actor.material.items});
+      delete actor.material;
+    }
     // Four-tuple identity: (owner_kind=TENANT, owner_id=team, actor_user_id, request_id).
     const scope = guardObjectName({ownerKind:'TENANT', ownerId:actor.teamId, actorUserId:actor.userId, requestId:body.requestId});
     const id = env.TEAM_AI_INVOCATIONS.idFromName(scope);
     const result = await env.TEAM_AI_INVOCATIONS.get(id).fetch(new Request('https://team-ai.internal/' + (cancel ? 'cancel' : 'invoke'), {
-      method:'POST', headers:aiAccessRequest(request).headers, body:JSON.stringify({...body, actor}), signal:request.signal,
+      method:'POST', headers:checked.headers, body:JSON.stringify({...body, actor}), signal:request.signal,
     }));
     if (!result.ok || cancel) return result;
-    const current = await admit(aiAccessRequest(request));
+    const current = await admit(checked);
     if (!current.ok) return current;
     const subject = await current.json();
-    return subject.teamId === actor.teamId && subject.userId === actor.userId && sameAccess(actor.proof,subject.proof) ? result : reply({error:'TEAM_ACCESS_DENIED'}, 403);
+    return subject.teamId === actor.teamId && subject.userId === actor.userId && subject.accessRevision === actor.accessRevision && sameAccess(actor.proof,subject.proof) ? result : reply({error:'TEAM_ACCESS_DENIED'}, 403);
   } catch {
     return reply({error:'TEAM_AI_SERVICE_UNAVAILABLE'}, 503);
   }

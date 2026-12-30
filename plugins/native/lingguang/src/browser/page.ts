@@ -3,11 +3,13 @@ import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/p
 // The type brings `window.molisCopy` and `window.molisFit`, which the workbench page provides; nothing of the package is bundled.
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { UiClientScope, UiFailureSteps, UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { LingguangConversation, LingguangMessage, LingguangSpark, LingguangSparkSummary } from "../contract.js";
+import type { PlacementAssociation } from "@molis-ai/molis-work-contracts/services/placement";
+import type { LingguangConversation, LingguangMessage, LingguangSpark, LingguangSparkDetail, LingguangSparkSummary } from "../contract.js";
 
 const uiText = globalThis.t;
 
 export type Spark = LingguangSpark;
+export type SparkDetail = LingguangSparkDetail;
 /** A list row: the spark without its body, which is read when the spark is opened. */
 export type SparkSummary = LingguangSparkSummary;
 export type Conversation = LingguangConversation;
@@ -16,7 +18,7 @@ export type Message = LingguangMessage;
 export type Scope = UiClientScope;
 
 /** What the workbench hands 灵光's client: the shared host fields it uses, the mount scope and the closing registration. */
-export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor" | "showToast"> {
+export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "side" | "onRefresh" | "onOpenRecord" | "openItem" | "openBeside" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
   readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
 }
@@ -41,7 +43,9 @@ export interface Elements {
   readonly empty: HTMLElement;
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
-  readonly titleInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
+  readonly reader: HTMLElement;
+  readonly links: HTMLElement;
   readonly bodyInput: HTMLTextAreaElement;
   readonly editorPane: HTMLElement;
   readonly chatPane: HTMLElement;
@@ -60,7 +64,8 @@ export interface Elements {
   readonly linkDialog: HTMLDialogElement;
   readonly fileInput: HTMLInputElement;
   readonly askForm: HTMLFormElement;
-  readonly askInput: HTMLInputElement;
+  readonly askDialog: HTMLDialogElement;
+  readonly askInput: HTMLTextAreaElement;
 }
 
 /**
@@ -91,8 +96,10 @@ export interface LingguangState {
   /** Sparks 「记下」 made blank, with the title the Host gave them (W2-18 decision 6). */
   fresh: Map<string, string>;
   /** Where each spark went (a document, a Goal, a todo), filled after paint from the placement ledger. */
-  fates: Map<string, string>;
-  shownMessages: Message[];
+  fates: Map<string, { label: string; links: readonly PlacementAssociation[] }>;
+  discussion: SparkDetail["discussion"];
+  recent?: readonly Message[];
+  askTurn: number;
   loadingFor: Promise<void> | null;
   /** A spark asked for by link, a tab or a workflow step, and whether the workbench said so quietly. */
   wantedId: string | null;
@@ -124,7 +131,10 @@ export interface LingguangPage {
   /** Tells the placement bar a spark was made. */
   placed(detail: { verb: string; title: string; object: { kind: string; id: string } }): void;
   // Installed by the editor part.
-  fillEditor(record: Spark): void;
+  fillEditor(record: Spark, discussion?: SparkDetail["discussion"]): void;
+  showDiscussion(discussion: SparkDetail["discussion"]): void;
+  rememberReading(): void;
+  restoreReading(): void;
   resumeEditor(id: string): void;
   closeWorkspace(): void;
   save(): Promise<Spark | null>;
@@ -140,6 +150,8 @@ export interface LingguangPage {
   /** Puts a spark the Host returned into the list (first when new) and refreshes its row; `base` is the editor it was saved from. */
   remember(record: Spark, base: { record: Spark } | null): void;
   markSelected(id: string): void;
+  showLinks(): void;
+  step(direction: -1 | 1): Promise<void>;
   /** Paints the picked rows and the bar that acts on them. */
   paintPicks(): void;
   openWanted(signal?: AbortSignal | void): Promise<boolean>;
@@ -153,7 +165,7 @@ export interface LingguangPage {
   /** Talks about these sparks; about the open one, its text stays one press away. */
   openBrainstorm(ids: readonly string[]): Promise<void>;
   closeBrainstorm(): void;
-  handOver(purpose: string, text: string): void;
+  handOver(purpose: string, text: string): Promise<void>;
   copySparks(button: Element, ids: readonly string[]): Promise<void>;
 }
 
@@ -194,19 +206,20 @@ function elementsOf(workbench: HTMLElement): Elements {
   return {
     workbench, list: $("[data-lingguang=directory]"), rowsEl: $("[data-lingguang-rows]"), empty: $("[data-lingguang-empty]"),
     workspace: $("[data-lingguang-stage-workspace]"), titleEl: $("[data-lingguang-editor-title]"), titleInput: $("[data-lingguang-title]"),
+    reader: $("[data-lingguang-reader]"), links: $("[data-lingguang-links]"),
     bodyInput: $("[data-lingguang-body]"), editorPane: $("[data-lingguang-pane=editor]"), chatPane: $("[data-lingguang-pane=chat]"),
     selectionBar: $("[data-lingguang-selection]"), selectedCountEl: $("[data-selection-count]"), note: $("[data-lingguang-note]"),
     confirmDialog: $("[data-lingguang-confirm]"), saveStatus: $("[data-lingguang-save-status]"),
     views: $("[data-lingguang-views]"), talk: $("[data-lingguang-talk]"), contextEl: $("[data-lingguang-context]"), messagesEl: $("[data-lingguang-messages]"),
     chatForm: $("[data-lingguang-chat]"), chatInput: $("[data-lingguang-chat-input]"), readingDialog: $("[data-lingguang-reading]"),
     linkDialog: $("[data-lingguang-link]"), fileInput: $("[data-lingguang-file]"), askForm: $("[data-lingguang-ask]"),
-    askInput: $("[data-lingguang-ask-input]"),
+    askInput: $("[data-lingguang-ask-input]"), askDialog: $('[id="lingguang-ask"]'),
   };
 }
 
 const freshState = (): LingguangState => ({
   records: [], picks: new Set(), selected: null, editorBase: null, composing: false, conversation: null, saveTimer: undefined, listSeq: 0, nextCursor: null,
-  saveQueue: Promise.resolve(), saveState: "saved", writing: null, autosave: null, sending: false, fresh: new Map(), fates: new Map(), shownMessages: [], loadingFor: null,
+  saveQueue: Promise.resolve(), saveState: "saved", writing: null, autosave: null, sending: false, fresh: new Map(), fates: new Map(), discussion: undefined, askTurn: 0, loadingFor: null,
   wantedId: null, wantedByLink: false,
 });
 
@@ -232,6 +245,9 @@ export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElem
     showChat(on: boolean, several = false) {
       el.editorPane.hidden = on;
       el.chatPane.hidden = !on;
+      el.chatForm.hidden = !on;
+      el.workspace.toggleAttribute("data-several", several);
+      el.reader.scrollTop = 0;
       // What was said about the view just left does not follow to the next one.
       page.showNote("");
       // What acts on one open spark has nothing to act on while several are talked about.
@@ -243,9 +259,10 @@ export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElem
         tab?.setAttribute("aria-selected", String(current));
       }
     },
-    showAsk(open: boolean) {
-      el.askForm.hidden = !open;
-      el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.setAttribute("aria-expanded", String(open));
+    showDiscussion(discussion: SparkDetail["discussion"]) {
+      page.s.discussion = discussion;
+      page.s.recent = undefined;
+      required(el.workbench, "[data-lingguang-count]").textContent = discussion?.count ? String(discussion.count) : "";
     },
     ask(message: string, okLabel: string) {
       required(el.confirmDialog, "[data-confirm-text]").textContent = message;

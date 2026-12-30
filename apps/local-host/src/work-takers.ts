@@ -8,7 +8,7 @@ import type { DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { roundHanded } from "./assistant/assistant-action-policy.js";
 import { assistantFailureWords, TO_CONTROL, WorkExecutor } from "@molis-ai/molis-work-service-assistant";
-import { localOwnerContext } from "./local-web-actions.js";
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { knownExecutors } from "./executor-offers.js";
@@ -29,7 +29,7 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
   const person = async (space: string) => {
     // What the call going on here is for goes along: the conversation it opens there was opened for that (S-partition-wake-scope). A round is told by its own `start`.
     const behind = workBehind(currentPluginInvocation()?.caller), reference = await project(space);
-    const caller: ActionCallContext = { ...await localOwnerContext(localHost, reference), ...behind };
+    const caller: ActionCallContext = { ...await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS), ...behind };
     return { caller, client: (as: ActionCallContext = caller) => bindActionClient(localHost.actionClient(reference), () => as) };
   };
   const awake = (space: string, plugin_id: string) => outsidePluginAction(() => startPartitionPeer(homeDirectory, space, plugin_id));

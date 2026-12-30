@@ -26,7 +26,7 @@ export function isExternalSessionMaterial(material: Pick<AssistantMaterial, "obj
 }
 
 export function hasExternalSessionContext(context: AssistantContextSnapshot | null | undefined): boolean {
-  return Boolean(context && isExternalSessionMaterial(context));
+  return Boolean(context && (isExternalSessionObject(context.object) || isExternalSessionSurface(context.source)));
 }
 
 /** Whether a Send carries external session content (`@` reference, selection, or current object) that must stay single-round. */

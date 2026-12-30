@@ -38,6 +38,8 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
   const works = new Map<string, AssistantScheduledWork & { input: AssistantScheduledRunInput }>(), told: PluginNotificationPost[] = [], stopped: string[] = [], failures: unknown[] = [];
   const world = {
     open: async (): Promise<void> => {}, authority: () => {}, withheld: new Set<string>(),
+    /** As soon as the conversation is there, before Work Brief hears of its id. */
+    opened: (_work: AssistantScheduledWork): void => {},
     /** Actions Work Brief may not call now. */
     refused: new Set<string>(),
     /** Others that offer something to look up and no overview of their own. */
@@ -63,6 +65,7 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
       await world.open();
       const work_id = `work-${works.size + 1}`;
       works.set(work_id, { work_id, state: "running", reply: null, input: asked });
+      world.opened(works.get(work_id)!);
       return { work_id };
     }
     if (world.refused.has(definition.capability_id)) throw new ActionError("actions.forbidden", "Taken back", { text_key: "common.error.forbidden" });

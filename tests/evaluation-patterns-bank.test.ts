@@ -4,7 +4,7 @@ import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/servic
 import { answerInRoom, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
 import { EVALUATION_BANK } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
-import { sampleForArm } from "../scripts/evaluation/questions.mjs";
+import { sampleForArm } from "../scripts/evaluation/arms.mjs";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 

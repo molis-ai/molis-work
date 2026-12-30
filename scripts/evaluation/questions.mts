@@ -1,13 +1,12 @@
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundQuestion, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationSampleInput, type EvaluationRoundView, type EvaluationRunView,
+  EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, evaluationActions, type EvaluationAnswer, type EvaluationPointResult, type EvaluationRoundQuestion, type EvaluationRoundDetail, type EvaluationRoundScope, type EvaluationRoundView, type EvaluationRunView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { defaultPrefs, MEMORY_SETTING_KEYS, memorySettingActions } from "@molis-ai/molis-work-service-memory";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { EVALUATION_BANK, EVALUATION_BANK_NEEDS } from "@molis-ai/molis-work-service-evaluation";
 import { MolisWorkLocalHost, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { projectActionAvailability, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host/testing";
+import { ARMS, sampleForArm } from "./arms.mjs";
 import { configureIsolatedModelProvider, startEvaluationStandInServer, STAND_IN_DUMMY_TOKEN } from "./stand-in-server.mjs";
 import type { WorkloadModelConfig } from "./workload.mjs";
 
@@ -20,20 +19,9 @@ export function parseQuestionsScope(value: string): EvaluationRoundScope | undef
   return sample_ids.every(id => EVALUATION_BANK.some(sample => sample.sample_id === id && sample.task && !sample.awaits)) ? { kind: "samples", sample_ids } : undefined;
 }
 
-/**
- * `--memory off`: the same questions with the person's memories closed to the Assistant, before anything is said. It neither uses nor keeps any, and
- * still finds earlier conversations: what memory adds is the difference. `--memory by-day`: only what is noted as each round ends, with the nightly tidying
- * and summing up off: what the nights add is the difference. Both go on record as questions of their own, and are reported as what they are.
- */
-const CLOSED = (["personal", "project"] as const).map(scope => ({ capability_id: memoryActions.saveReader.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { scope, reader: "assistant", allowed: false } }));
-const BY_DAY = (["personal", "project"] as const).map(scope => ({ capability_id: memorySettingActions.write.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { key: MEMORY_SETTING_KEYS[scope], layer: "personal", request_id: `by-day-${scope}`, change: { set: { ...defaultPrefs(), auto_merge: false } } } }));
-const ARMS = { off: { name: "without-memory.", setup: CLOSED }, "by-day": { name: "by-day.", setup: BY_DAY } } as const;
 export type QuestionsMemory = "on" | keyof typeof ARMS;
 const inScope = (scope: EvaluationRoundScope) => EVALUATION_BANK.filter(sample => sample.task && !sample.awaits
   && (scope.kind === "all" || scope.kind === "set" && sample.set_id === scope.set_id || scope.kind === "samples" && scope.sample_ids.includes(sample.sample_id)));
-/** One question for one of them, as a question of one's own. */
-export const sampleForArm = (memory: keyof typeof ARMS, { set_id: _set, ...sample }: ReturnType<typeof inScope>[number]): EvaluationSampleInput =>
-  ({ ...sample, sample_id: `${ARMS[memory].name}${sample.sample_id}`, purpose: "own", task: { ...sample.task!, setup: [...sample.task!.setup ?? [], ...ARMS[memory].setup] } });
 const shippedOf = (sample_id: string) => EVALUATION_BANK.find(sample => Object.values(ARMS).some(arm => sample_id === `${arm.name}${sample.sample_id}`));
 
 /** A model that judges apart from the one that answers (`--judge-model`): its own provider in the scratch Home, with its own key. */

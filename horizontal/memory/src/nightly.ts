@@ -23,13 +23,15 @@ export function createNightlyCalls(ledger: Notes & Pick<MemoryLedgerPort, "trans
   const save = (actorId: string, row: Row) => ledger.savePrefsNote(actorId, PROFILE, LAST, row);
   return {
     last: (actorId: string): MemoryNightCalls | null => { const row = last(actorId); if (!row) return null; const { summing: _summing, ...said } = row; return said; },
-    /** Takes one more question for tonight. False: the person allows no more of them. `asked`: the person pressed for it, which no limit holds back. */
-    take: (actorId: string, what: NightlyAsk, asked = false): boolean => ledger.transaction(() => {
-      const { failed: _failed, ...row } = tonight(actorId), most = asked ? null : nightlyMost(ledger, actorId), others = row.calls - row.summing;
+    /** Takes one more question for tonight. False: the person allows no more of them. What they press for themselves is none of these. */
+    take: (actorId: string, what: NightlyAsk): boolean => ledger.transaction(() => {
+      const { failed: _failed, ...row } = tonight(actorId), most = nightlyMost(ledger, actorId), others = row.calls - row.summing;
       if (most !== null && (row.calls >= most || what !== "sum-up" && others >= most - Math.floor(most / 2))) { save(actorId, { ...tonight(actorId), put_off: true }); return false; }
       save(actorId, { ...row, calls: row.calls + 1, summing: row.summing + (what === "sum-up" ? 1 : 0) });
       return true;
     }),
+    /** The person had the rest done: none of it waits for the next night. */
+    reached: (actorId: string): void => { const row = last(actorId); if (row?.put_off) { const { put_off: _put_off, ...rest } = row; save(actorId, rest); } },
     /** The question just taken was not answered. */
     failed: (actorId: string, error: { code?: unknown; text_key?: unknown }): void => save(actorId, { ...tonight(actorId), failed: { code: String(error.code ?? "unknown"), ...(typeof error.text_key === "string" ? { text_key: error.text_key } : {}) } }),
   };

@@ -5,7 +5,7 @@ import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-d
 import type { AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   MEMORY_EVERYWHERE,
-  type MemoryFormalKind, type MemoryPair, type MemorySource, type MemorySpaces, type MemoryUpkeepReport,
+  type MemoryChangeKind, type MemoryFormalKind, type MemoryPair, type MemorySource, type MemorySpaces, type MemoryUpkeepReport,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isExpired, pairKey } from "./facts.js";
@@ -59,7 +59,8 @@ interface UpkeepRunContext {
 
 /** One question to the model, among those the person allows for a night. Undefined: not tonight. */
 async function askTonight<T>({ step: { ports }, caller, options }: UpkeepRunContext, what: NightlyAsk, ask: () => Promise<T>): Promise<T | undefined> {
-  if (!ports.nightly.take(caller.actor_id, what, options.asked)) return undefined;
+  if (options.asked) return ask();
+  if (!ports.nightly.take(caller.actor_id, what)) return undefined;
   try { return await ask(); } catch (error) { caller.signal?.throwIfAborted(); ports.nightly.failed(caller.actor_id, error as { code?: unknown }); throw error; }
 }
 
@@ -95,11 +96,12 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
     const boundaries = (one: Located) => [one.meta.kind, one.entry.meta.namespace, one.entry.meta.session_ref, one.entry.meta.classification, one.meta.applies, one.meta.expires_at];
     if (a.meta.source === "auto" && b.meta.source === "auto" && !takenBack(a) && !takenBack(b) && isDeepStrictEqual(boundaries(a), boundaries(b)) && a.meta.created_at !== null && b.meta.created_at !== null) {
       const [keep, drop] = a.meta.created_at <= b.meta.created_at ? [a, b] : [b, a];
-      if (await mergeUpkeepEntries(run.step, caller, aside, keep, drop, why, on)) { report.merged += 1; mergedAway.set(drop.entry.memory_id, keep); }
+      if (await mergeUpkeepEntries(run.step, caller, aside, keep, drop, why, on)) { report.merged += 1; mergedAway.set(drop.entry.memory_id, keep); ports.patterns.merged(caller.actor_id, drop.entry.memory_id, keep.entry.memory_id); }
     } else raise(a, b, "duplicate", why);
   };
   const lesson = (one: Located) => one.meta.kind === "experience" && one.meta.source === "auto" && one.meta.created_at !== null && !isAlways(one.entry.meta);
-  const putBack = (one: Located) => ports.ledger.changesOf(one.entry.memory_id).some(change => change.kind === "auto_disabled" && change.state === "undone");
+  /** When it got the words it has: it may have been written anew since it was first noted. */
+  const wordedAt = (one: Located) => ports.ledger.changesOf(one.entry.memory_id).reduce((last, { kind, at: then }) => WORDED.has(kind) && then > last ? then : last, one.meta.created_at ?? "");
   const active = located.filter(one => one.meta.state === "active");
   const fingerprint = located.map(one => `${one.entry.memory_id}:${one.entry.version}:${one.meta.state}`).sort().join("|");
   if (!options.tidy || !on() || active.length < 2 || readTask(ports.ledger, "tidy", caller.actor_id, tidyId)?.fingerprint === fingerprint) return;
@@ -116,10 +118,10 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
   for (const conflict of found.conflicts) {
     const a = standing(byId.get(conflict.a)), b = standing(byId.get(conflict.b));
     if (!a || !b || a === b) continue;
-    const why = conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other"), [earlier, later] = (a.meta.created_at ?? "") <= (b.meta.created_at ?? "") ? [a, b] : [b, a];
+    const why = conflict.why || (tryUiText("workbench.memory.upkeep.conflict-why") ?? "These two statements contradict each other"), [earlier, later] = wordedAt(a) <= wordedAt(b) ? [a, b] : [b, a];
     // What was found out later stands, where both were noted by the AI: the earlier is only switched off, and once the person put it back they are asked.
-    if ([a, b].every(lesson) && !putBack(earlier) && on() && left(a, b) && !run.waiting(earlier) && !raised(a, b, "conflict")) await run.attempt(async () => {
-      if (await setUpkeepMemoryState(run.step, caller, aside, earlier, "overturned", "disable", tryUiText("workbench.memory.upkeep.overturned", { text: later.entry.text }) ?? `Found otherwise later: ${later.entry.text}`, "auto_disabled", { action: "enable" })) report.overturned += 1;
+    if ([a, b].every(lesson) && !putBack(run, earlier) && on() && left(a, b) && !run.waiting(earlier) && !raised(a, b, "conflict")) await run.attempt(async () => {
+      if (await setUpkeepMemoryState(run.step, caller, aside, earlier, "overturned", "disable", tryUiText("workbench.memory.upkeep.overturned") ?? "A later lesson says otherwise", "auto_disabled", { action: "enable" }, later.entry.memory_id)) report.overturned += 1;
     }); else raise(a, b, "conflict", why);
   }
   caller.signal?.throwIfAborted();
@@ -130,6 +132,13 @@ async function tidyPlaceEntries(run: UpkeepRunContext, tidyId: string, spaces: s
     }, at);
   }
 }
+
+const WORDED: ReadonlySet<MemoryChangeKind> = new Set(["kept", "auto_kept", "replaced", "auto_replaced", "edited", "restored", "accepted", "imported"]);
+/** Switched off at night before, and the person has it back in use: it is not switched off again without asking. */
+const putBack = ({ step: { ports } }: UpkeepRunContext, one: Located): boolean => {
+  const changes = ports.ledger.changesOf(one.entry.memory_id);
+  return changes.some(change => change.kind === "auto_disabled" && (change.state === "undone" || changes.some(later => later.kind === "enabled" && later.by === "person" && later.at >= change.at)));
+};
 
 async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string[], located: Located[]): Promise<void> {
   const { ports } = run.step, { caller, options, now, report, aside } = run;
@@ -166,6 +175,10 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
   if (!ask || !allowed()) return;
   // As it stands once the duplicates are merged.
   const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place));
+  // One of what it was summed up from is no longer in use here: it is not told by the pattern either. What is left may be summed up again below.
+  for (const one of now_there) if (one.meta.state === "active" && ports.patterns.lost(caller.actor_id, one, now_there).length) await run.attempt(async () => {
+    if (await setUpkeepMemoryState(run.step, caller, aside, one, "basis_gone", "disable", tryUiText("workbench.memory.upkeep.pattern-basis-gone") ?? "Something it was summed up from is no longer in use", "auto_disabled", { action: "enable" })) report.basis_gone += 1;
+  });
   const id = (group: string) => JSON.stringify({ ...JSON.parse(tidyId) as object, patterns: group });
   const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask: (asked, where) => askTonight(run, "sum-up", () => ask(asked, where)), on: allowed },
     { get: group => readTask(ports.ledger, "tidy", caller.actor_id, id(group))?.fingerprint, set: (group, fingerprint) => saveTask(ports.ledger, "tidy", caller.actor_id, id(group), { fingerprint }, run.at) });
@@ -230,11 +243,12 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   const lookedAt = (tidyId: string) => ports.ledger.task("tidy", caller.actor_id, tidyId)?.at ?? "";
   for (const [tidyId, { spaces, located }] of [...places].sort(([a], [b]) => compareCodeUnits(lookedAt(a), lookedAt(b)))) if (await alive(spaces)) await attempt(() => upkeepPlace(run, tidyId, spaces, located));
   const { renames } = options;
-  if (renames) await attempt(() => ports.renames.learn({ caller, at, workName: renames.workName, ask: (asked, projectId) => askTonight(run, "sum-up", () => renames.ask(asked, projectId)) }));
+  if (renames) await attempt(() => ports.renames.learn({ caller, at, alive, attempt, workName: renames.workName, ask: (asked, projectId) => askTonight(run, "sum-up", () => renames.ask(asked, projectId)) }));
   caller.signal?.throwIfAborted();
   clearFinishedUpkeepTasks(ports.ledger, caller, now);
   for (const error of failures.slice(1)) options.onFailed?.(error);
   if (failures.length) throw failures[0];
+  if (options.asked) ports.nightly.reached(caller.actor_id);
   saveTask(ports.ledger, "upkeep", caller.actor_id, ONLY, report, at);
   return report;
 }

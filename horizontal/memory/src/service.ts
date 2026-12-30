@@ -10,6 +10,7 @@ import type {
   MemoryScope, MemorySignalReport, MemorySignalResult, MemoryNightCalls, MemoryWaitingQuestion, MemorySpaces, MemoryUndoPlan, MemoryUpkeepReport,
   MemoryWriteRequest, MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_EVERYWHERE } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMemoryCards, type MemoryCardsApi } from "./cards.js";
 import { createMemoryCandidates, type MemoryCandidatesApi, type ProposalInput, type ProposalOptions } from "./candidates.js";
@@ -19,7 +20,7 @@ import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type M
 import { createMemoryLearning } from "./formation.js";
 import { accountsOf, type MatterRound } from "./matters.js";
 import { createNightlyCalls, type MemoryNightlyApi } from "./nightly.js";
-import { createMemoryPatterns, createPatternBasis, type PatternBasisApi } from "./patterns.js";
+import { createMemoryPatterns, createPatternBasis, patternsOn, type PatternBasisApi } from "./patterns.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
@@ -114,8 +115,8 @@ export class MemoryService {
     this.preferences = createMemoryPreferences(ports.ledger);
     this.conversations = createMemoryConversations(ports.ledger, () => ports.now?.() ?? new Date(), ports.answersTo);
     this.nightly = createNightlyCalls(ports.ledger, now, ports.timeZone);
-    this.patternBasis = createPatternBasis(ports.ledger, id => this.forgetting.hidden("memory", id));
-    this.filing = createMemoryCards({ ledger: ports.ledger, backend: ports.backend, ...(ports.cards ? { cards: ports.cards } : {}), now, newId, waiting: actorId => this.patternBasis.waiting(actorId) });
+    this.patternBasis = createPatternBasis(ports.ledger);
+    this.filing = createMemoryCards({ ledger: ports.ledger, backend: ports.backend, ...(ports.cards ? { cards: ports.cards } : {}), now, newId });
     const cards = this.filing;
     this.promotions = createMemoryPromotion({ ledger: ports.ledger, now, prefsIn: this.preferences.prefsIn,
       cardEverywhere: (actor_id, cardId) => cards.chosen({ actor_id, project_id: null, consumer: "ui", person: true }, cardId)?.everywhere === true });
@@ -166,7 +167,7 @@ export class MemoryService {
         return change.undoable ? change.change_id : undefined;
       },
     });
-    this.soon = createMemoryForgetSoon({ basis: this.patternBasis, isForgotten: id => isForgotten("memory", id), ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, lastKnown: id => this.lastKnown(id), now, startedAt: ports.startedAt ?? now().toISOString(),
+    this.soon = createMemoryForgetSoon({ basis: this.patternBasis, ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, lastKnown: id => this.lastKnown(id), now, startedAt: ports.startedAt ?? now().toISOString(),
       bindEditTargets: ports.bindEditTargets, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }) });
     this.resumeUnfinished = createMemoryResume({
@@ -276,8 +277,8 @@ export class MemoryService {
     const given = this.ports.ledger.nameOf(actorId, thing, this.namesSince());
     return given?.name === name ? given.memory_ids.filter(id => !this.forgetting.hidden("memory", id)) : [];
   }
-  /** Whether an AI named it, and that is still its name if `title` says what it is called. */
-  nameGiven(actorId: string, thing: NamedThing, title?: string): boolean { const name = this.renames.given(actorId, thing); return name !== undefined && (title === undefined || title === name); }
+  /** Whether an AI named it, and, if `title` says what it is called, that is still its name or the one the person gave it since. */
+  nameGiven(actorId: string, thing: NamedThing, title?: string): boolean { return title === undefined ? this.renames.given(actorId, thing) !== undefined : this.renames.goesBy(actorId, thing, title); }
   /** What the person calls it now. */
   renamed(actorId: string, thing: NamedThing, now: string): void { this.renames.renamed(actorId, thing, now); }
   dropName(thing: NamedThing): void { this.ports.ledger.dropName(thing); this.renames.forget(LOCAL_PERSON_ACTOR_ID, thing); }
@@ -329,17 +330,15 @@ export class MemoryService {
   }
   async offer(caller: MemoryCaller, input: { text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string; evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult> { this.assertKept(caller); return this.writes.offer(caller, input); }
   async change(caller: MemoryCaller, request: MemoryChangeRequest, undoing = false): Promise<MemoryChangeResult> {
-    // A pattern that waits for the night (`PatternBasisApi.waits`): the person goes on with it as it is, on what is left of what it rests on.
-    if (caller.person && request.action === "enable" && this.patternBasis.waits(caller.actor_id, request.memory_id)) this.patternBasis.goOn(caller.actor_id, request.memory_id);
     if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase")
       // Only words can be from before 无痕 was turned off.
       this.assertKept(request.text === undefined ? { ...caller, said_at: (this.ports.now?.() ?? new Date()).toISOString() } : caller);
-    const beside = request.action === "erase" || request.action === "disable" && !caller.person ? await this.accountsBeside(caller, request) : [];
+    const beside = await this.tellingToo(caller, request);
     // The person's own memories are theirs wherever they are used; an AI has its own reach.
     const of = (step: string): MemoryCaller => ({ ...caller, ...(caller.person ? { project_id: null } : {}), operation_id: `${caller.operation_id ?? randomUUID()}:${step}` });
     const each = async (step: string, action: "disable" | "enable") => { for (const memory_id of beside) await this.writes.change(of(`${step}:${memory_id}`), { action, memory_id }); };
-    // What is erased is told by the account of its matter too, which goes out of use first: with the person's own erase it is forgotten, for a minute to
-    // take it back; for an AI, that names one memory only, it is switched off, and its line in the log puts it back.
+    // What is erased is told by the account of its matter and by what was summed up from it too, which go out of use first: with the person's own erase they are forgotten, for a minute to
+    // take it back; for an AI, that names one memory only, they are switched off, and their lines in the log put them back.
     const erases = request.action === "erase" && beside.length > 0;
     const also_forgotten = erases && caller.person ? await this.soon.forget(of("beside"), beside, request.memory_id) : undefined;
     if (erases && !also_forgotten) await each("beside", "disable");
@@ -352,19 +351,32 @@ export class MemoryService {
       } catch { /* `error` says why it stopped. */ }
       throw error;
     });
-    if (caller.person && request.action === "update" && result.memory?.source === "manual") this.patternBasis.letGo(caller.actor_id, request.memory_id);
-    // Put away by an AI for the person: the account is too.
+    // Put away, what tells it is too.
     if (!erases) await each("beside", "disable");
+    // No longer used somewhere, it is not told there by what was summed up from it. What cannot be put away now the next night sees to (`patterns.lost`).
+    if (request.action === "spaces" && result.memory) for (const memory_id of await this.outgrown(caller, result.memory)) await this.writes.change(of(`beside:${memory_id}`), { action: "disable", memory_id }).catch(() => undefined);
     return { ...result, ...(result.memory ? { memory: this.scopeCommands.shown(caller, result.memory) } : {}), ...(also_forgotten ? { also_forgotten } : {}) };
   }
-  /** The accounts that tell what this memory came from; the person's rewording of one is theirs and not among them. */
-  private async accountsBeside(caller: MemoryCaller, { memory_id, passage }: MemoryChangeRequest): Promise<string[]> {
-    const { ledger } = this.ports;
-    if (!ledger.sources(caller.actor_id, memory_id).length) return [];
-    const located = await refusedAsNothing(this.scopeCommands.located(caller, { deciding: true, ...(caller.person ? { leaving: true } : {}) })), text = located.find(one => one.entry.memory_id === memory_id)?.entry.text;
+  /**
+   * What else tells what is erased or put away here, in the AI's words: the account of its matter, when it is erased or an AI puts it away for the person,
+   * and what was summed up from it. What the person reworded is theirs and not among them.
+   */
+  private async tellingToo(caller: MemoryCaller, { action, memory_id, passage }: MemoryChangeRequest): Promise<string[]> {
+    if (action !== "erase" && action !== "disable") return [];
+    const { ledger } = this.ports, { actor_id } = caller, erases = action === "erase";
+    if (!ledger.sources(actor_id, memory_id).length && !this.patternBasis.restingOn(actor_id, [memory_id]).length) return [];
+    const located = await refusedAsNothing(this.scopeCommands.located(caller, { deciding: true, ...(caller.person && erases ? { leaving: true } : {}) })), text = located.find(one => one.entry.memory_id === memory_id)?.entry.text;
     // An erase of what is not there is refused as it always is, and nothing goes out of use for it.
     if (text === undefined || passage !== undefined && [passage].flat().some(one => !text.includes(one.trim()))) return [];
-    return accountsOf(ledger, caller.actor_id, [memory_id], located.filter(one => caller.person || one.meta.state === "active").map(one => one.entry)).accounts;
+    const entries = located.filter(one => caller.person && erases || one.meta.state === "active").map(one => one.entry), accounts = erases || !caller.person ? accountsOf(ledger, actor_id, [memory_id], entries).accounts : [];
+    return [...accounts, ...patternsOn(this.patternBasis, actor_id, [memory_id, ...accounts], entries).patterns];
+  }
+  /** What was summed up from this memory and is used where it is not any more. */
+  private async outgrown(caller: MemoryCaller, { memory_id, spaces, character_id }: MemoryItem): Promise<string[]> {
+    if (!this.patternBasis.restingOn(caller.actor_id, [memory_id]).length) return [];
+    const active = (await refusedAsNothing(this.scopeCommands.located({ ...caller, project_id: null }, { deciding: true }))).filter(one => one.meta.state === "active");
+    const { patterns } = patternsOn(this.patternBasis, caller.actor_id, [memory_id], active.map(one => one.entry));
+    return active.filter(one => patterns.includes(one.entry.memory_id) && (character_id !== null && one.meta.character_id !== character_id || !spaces.includes(MEMORY_EVERYWHERE) && !one.meta.spaces.every(space => spaces.includes(space)))).map(one => one.entry.memory_id);
   }
 
   forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> { return this.soon.forget(caller, memoryIds); }
@@ -396,9 +408,12 @@ export class MemoryService {
   async firstWaiting(caller: MemoryCaller): Promise<{ question: MemoryWaitingQuestion | null }> {
     // The Assistant's alone, which writes the report. Other suggestions may repeat what a page said, and are only for the person.
     if (!caller.person && caller.consumer !== "assistant") return { question: null };
-    const habit = (await this.candidates(caller)).find(one => one.from === "signal");
+    // Of the place the report is for, and none where memories do not come up by themselves.
+    const here = spaceOf(caller), { enabled, task_recall } = this.preferences.prefsIn(caller.actor_id, here), only = { spaces: [here] };
+    if (!enabled || !task_recall) return { question: null };
+    const habit = (await this.candidates(caller, only)).find(one => one.from === "signal");
     if (habit) return { question: { kind: "habit", text: habit.text, why: habit.why } };
-    const [pair] = await this.pairs(caller);
+    const pair = (await this.pairs(caller, only)).find(one => one.kind === "conflict");
     return { question: pair ? { kind: "pair", text: pair.a.text, other: pair.b.text, why: pair.why } : null };
   }
   /** How often the model was asked in the last night it was asked anything. */

@@ -240,7 +240,7 @@ function recordStep(ctx: UpkeepStepContext, caller: MemoryCaller, step: Step, en
       kind: step.change, memory_id: entry.memory_id, text: entry.text, by: "maintenance", rule: memoryUpkeepRuleText(),
       policy: { policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION },
       ...(step.trigger_evidence?.length ? { trigger_evidence: step.trigger_evidence } : {}),
-      reason: step.reason, work: null, at: step.at, undoable: step.undo !== null, state: "active", undo: step.undo,
+      reason: step.reason, work: null, at: step.at, undoable: step.undo !== null, state: "active", undo: step.undo, ...(step.overturned_by ? { overturned_by: step.overturned_by } : {}),
       ...(twin ? { merged: { memory_id: twin.memory_id, version: twin.version }, content: { reason: "merged" as const } } : {}),
     };
     ctx.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: step.kind === "merge" ? "merged" : "restored", by: "maintenance", at: step.at });
@@ -311,6 +311,7 @@ export async function setUpkeepMemoryState(
   reason: string,
   change: MemoryChangeKind,
   undo: Step["undo"],
+  overturned_by?: string,
 ): Promise<boolean> {
   assertCapacity(ctx, caller, aside);
   const operation = ctx.ports.operations.child(caller, `${count}:${one.entry.memory_id}`), existing = readStep(ctx, caller, operation.operation_id!);
@@ -321,7 +322,7 @@ export async function setUpkeepMemoryState(
     : one.meta.evidence.filter(item => item.kind === "object" && item.ref).map(({ text: _text, ...item }) => item);
   let step: Step = existing ?? {
     operation_id: operation.operation_id!, change_id: ctx.ports.newId(), spaces: one.meta.spaces,
-    memory_id: one.entry.memory_id, expected_version: one.entry.version, kind: action, count, reason, change, undo,
+    memory_id: one.entry.memory_id, expected_version: one.entry.version, kind: action, count, reason, change, undo, ...(overturned_by ? { overturned_by } : {}),
     ...(trigger_evidence.length ? { trigger_evidence } : {}), at, authority: authorityOf(caller), phase: "pending",
   };
   if (!existing) {

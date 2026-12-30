@@ -1927,11 +1927,8 @@
     "workbench.memory-page.only-for": "Only for {name}",
     "workbench.memory-page.open-when": "When AI should refer to this",
     "workbench.memory-page.from-pattern": "Summed up by AI from several of your memories. If it is off, edit it or forget it; once edited, it is yours.",
-    "workbench.memory-page.pattern-go-on": "Keep using it",
-    "workbench.memory-page.pattern-paused": "On hold",
     "workbench.memory-page.pattern-rests-on": "Summed up from {count} memories",
     "workbench.memory-page.pattern-tag": "AI summary · early",
-    "workbench.memory-page.pattern-waits": "You forgot one it rests on. Tonight it is rewritten from the rest; until then no AI reads it.",
     "workbench.memory-page.places-changed": {
       "plural_arg": "count",
       "forms": {
@@ -2043,6 +2040,7 @@
       }
     },
     "workbench.memory-page.did-new-card": "Made the card “{card}”",
+    "workbench.memory-page.did-overturned": "Noted later: “{text}”",
     "workbench.memory-page.did-changed": "Modified “{text}”",
     "workbench.memory-page.did-gone": "No text is available for this change",
     "workbench.memory-page.did-undone": "Undone",
@@ -16650,7 +16648,8 @@
     "workbench.memory.upkeep.expired-on": "Expired on {date}",
     "workbench.memory.upkeep.expiry-evidence": "Expires at {expiry}",
     "workbench.memory.upkeep.merged": "Merged memories with the same meaning",
-    "workbench.memory.upkeep.overturned": "Found otherwise later: “{text}”",
+    "workbench.memory.upkeep.overturned": "A later lesson says otherwise",
+    "workbench.memory.upkeep.pattern-basis-gone": "Something it was summed up from is no longer in use",
     "workbench.memory.upkeep.merged-text": "Merged duplicate memory “{text}”",
     "workbench.memory.usage.model-run": "Model run",
     "workbench.memory.use-title.plugin": "Plugin “{plugin}”",

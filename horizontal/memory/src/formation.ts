@@ -15,7 +15,7 @@ import { sameSuggestion } from "./candidates.js";
 import type { OperationMark } from "./operations.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import { fromEntryMeta, saidInWork, suggestionFromMemory, suggestionWithWords } from "./facts.js";
-import { automaticMemoryHold, CANDIDATE_TTL_MS, isMatter, newMemoryClassification, quotesOf } from "./policy.js";
+import { automaticMemoryHold, CANDIDATE_TTL_MS, isMatter, isPattern, newMemoryClassification, quotesOf } from "./policy.js";
 import { lookedId, matterMaterial, matterMessages, matterSlots, withinOneRequest, worthAccounting, type MatterMaterial, type MatterRound } from "./matters.js";
 import type { MemoryNightlyApi } from "./nightly.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
@@ -54,9 +54,9 @@ export function formationSlots(caller: MemoryCaller, snapshot: FormationSnapshot
   let room = MOST_DESTINATIONS - slots.length - snapshot.existing.length;
   for (const located of snapshot.existing) {
     // Unclassified memories remain readable, but are not silently assigned a new class by an automatic correction. The account of a matter is
-    // written anew from the person's messages, at night (`matterSlots`), and by nothing one round says.
+    // written anew from the person's messages, at night (`matterSlots`), and a pattern from what it rests on: neither by what one round says.
     const { meta } = located.entry;
-    if (!meta.classification || !accounts && isMatter(meta)) continue;
+    if (!meta.classification || isPattern(meta) || !accounts && isMatter(meta)) continue;
     // Each may be corrected as the kind it is; into another kind, the latest ones, as far as there is room.
     const others = place.kinds.filter(kind => kind !== meta.kind), turns = others.length <= room;
     if (turns) room -= others.length;
@@ -262,7 +262,7 @@ export function createMemoryLearning(ports: LearningPorts) {
     const backend = ports.backend.withCaller(caller), originals = portion.own, refs = originals.map(({ event_id, version }) => ({ event_id, version }));
     const all = await snapshot(caller), mark = ports.operations.begin(caller, key, { kind: "form" });
     // What was noted from one of its rounds may turn out to be of the same matter, and is then told with it.
-    const noted = !matters ? [] : all.existing.filter(({ entry, meta }) => meta.kind === "experience" && !isMatter(entry.meta)
+    const noted = !matters ? [] : all.existing.filter(({ entry, meta }) => meta.kind === "experience" && !isMatter(entry.meta) && !isPattern(entry.meta)
       && ports.ledger.sources(caller.actor_id, entry.memory_id).some(ref => refs.some(one => one.event_id === ref.event_id)));
     const snap = matters ? { ...all, existing: [...matters.accounts.map(one => one.memory), ...noted] } : all;
     const slots = matters ? matterSlots(caller, all, matters, noted, mark.at) : formationSlots(caller, snap, mark.at);

@@ -154,9 +154,9 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   };
   /** The same from Coding's own open page, as the shell sends what its frame asks for. */
   const pages = new Map<string, string>();
-  const onPage = async <Output>(projectId: string, path: string, body: unknown): Promise<{ status: number; body: Output }> => {
+  const onPage = async <Output>(projectId: string, path: string, body: unknown, method = "POST"): Promise<{ status: number; body: Output }> => {
     const { origin, controlToken } = current, key = JSON.stringify([origin, projectId]);
-    const post = (at: string, sent: unknown, page?: string) => fetch(origin + `/projects/${projectId}` + at, { method: "POST", body: JSON.stringify(sent), headers: { origin, "content-type": "application/json",
+    const post = (at: string, sent: unknown, page?: string) => fetch(origin + `/projects/${projectId}` + at, { method: page ? method : "POST", body: JSON.stringify(sent), headers: { origin, "content-type": "application/json",
       "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID(), ...(page ? { "x-molis-plugin-page": page } : {}) } });
     if (!pages.has(key)) {
       const opened = await post("/api/host/plugin-pages", { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" });

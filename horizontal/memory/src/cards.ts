@@ -17,6 +17,8 @@ export interface MemoryCardsPort {
   brought(): readonly BroughtCategories[];
   /** 谁会翻: how far one card opens to this reader now. */
   opens(card: Pick<MemoryCard, "card_id" | "category_id">, reader: MemoryReaderIdentity): MemoryCardAccess;
+  /** Whether the person closed it to anyone who would open it otherwise. */
+  closed(card: Pick<MemoryCard, "card_id" | "category_id">): boolean;
 }
 
 const OWN = "own/", PLACED = "placed";
@@ -31,10 +33,8 @@ interface Standing extends MemoryCard { parent: string | null; said: GuideWords;
  * 分类和卡片 (decision 122). What a plugin brings stays its Manifest's; the ledger keeps only what the person made or changed, and for what
  * holds a memory, what its plugin last said of it, so that a category outlives its plugin as the person's own.
  */
-export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string;
-  /** What waits to be summed up anew: until then no AI is let at it, whichever card it is on. */
-  waiting?(actorId: string): (memoryId: string) => boolean }) {
-  const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual" };
+export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string }) {
+  const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual", closed: () => false };
   /** For the Assistant doing a piece of a plugin's work, as far as it opens to that plugin, and not where it is closed to either. */
   const opens: MemoryCardsPort["opens"] = (card, reader) => { const all = reached(reader).map(one => port.opens(card, one)); return all.includes("none") ? "none" : all.at(-1)!; };
   const screenWords = async (caller: MemoryCaller, texts: readonly unknown[], message: string): Promise<void> => {
@@ -134,9 +134,8 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
     },
     /** How far a memory's cards let this reader at it: the most any one of them does. One on no card is as any other. */
     access: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin" | "person">): ((memoryId: string) => MemoryCardAccess) => {
-      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>(), waits = caller.person ? undefined : ports.waiting?.(caller.actor_id);
+      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>();
       return memoryId => {
-        if (waits?.(memoryId)) return "none";
         const cards = of(memoryId);
         if (!cards.length) return "usual";
         let most: MemoryCardAccess = "none";
@@ -192,7 +191,8 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       await screenWords(caller, [words.name, words.keeps, words.open_when], "Memory card carries a provider key");
       const category = live(caller.actor_id).get(card.category_id), same = category && [...live(caller.actor_id).values()].find(one => one.parent === category.card_id && one.name === words.name);
       if (!category || category.parent) return undefined;
-      if (same) return { card_id: same.card_id, made: false };
+      // One the person lets no AI add to takes nothing here either.
+      if (same) return same.ai_adds ? { card_id: same.card_id, made: false } : undefined;
       add(caller.actor_id, category, `${OWN}${id}`, words);
       return { card_id: `${OWN}${id}`, made: true };
     },
@@ -203,8 +203,11 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       return { card_id: card.card_id, everywhere: card.everywhere };
     },
     file: put,
-    /** What the person put on a card, or took off one, is where they want it: nothing at night changes that. */
+    has: (actorId: string, cardId: string): boolean => !!live(actorId).get(cardId)?.parent,
+    /** What the person put on a card, or took off one, is where they want it, and a card they reworded is theirs: nothing at night changes that. */
     placed: (actorId: string): ReadonlySet<string> => new Set(ports.ledger.prefsNotes(actorId, PLACED).map(one => one.name)),
+    /** What is on it stays there at night, and so does what is summed up from it: on another card it would be read by whom the person closed this one to. */
+    closed: (actorId: string, cardId: string): boolean => { const card = live(actorId).get(cardId); return !!card?.parent && port.closed(card); },
     /** At night: from the card it is on, if any, to this one. */
     move: (actorId: string, cardId: string, memoryId: string, from: string | undefined): void => ports.ledger.transaction(() => {
       put(actorId, cardId, [memoryId]);
@@ -220,7 +223,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
         ports.ledger.savePrefsNote(actorId, PLACED, id, {});
       }
       const card = there.get(card_id);
-      if (made && card && ![...ports.ledger.filed(actorId).values()].some(on => on.includes(card_id))) ports.ledger.saveCard(actorId, { ...rowOf(actorId, card), removed: true });
+      if (made && card && !ports.ledger.prefsNote(actorId, PLACED, card_id) && ![...ports.ledger.filed(actorId).values()].some(on => on.includes(card_id))) ports.ledger.saveCard(actorId, { ...rowOf(actorId, card), removed: true });
     }),
     /** A card an AI would add beside one it may file on. Nothing is made: it goes with a suggestion, for the person to accept. */
     proposed: (caller: MemoryCaller, card: { beside: string } & GuideWords): MemoryProposedCard => {
@@ -286,6 +289,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
           // Put back to what its plugin says, it is the plugin's words again, in whatever language the page is in.
           for (const key of ["name", "keeps", "open_when"] as const) if (words[key] !== undefined) if (current.from && words[key] === current.said[key]) delete set[key]; else set[key] = words[key];
           ports.ledger.saveCard(actorId, { ...row, set: { ...set, ...(request.everywhere === undefined ? {} : { everywhere: request.everywhere }), ...(request.ai_adds === undefined ? {} : { ai_adds: request.ai_adds }) } });
+          ports.ledger.savePrefsNote(actorId, PLACED, current.card_id, {});
           return done(current.card_id);
         }
         case "remove": case "restore": {

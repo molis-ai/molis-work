@@ -16,24 +16,24 @@ import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runti
 import { serveTestHost } from "./fixtures/test-home.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
 import { noteUse } from "./fixtures/memory-uses.js";
-import { prefsOf, savePrefs } from "./fixtures/memory-prefs.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
-async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }) {
+async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }, cards?: Parameters<typeof memoryServiceHome>[1]["cards"]) {
   const extraction = scriptedMemoryExtraction();
   const originals = originalMemorySources(["project-a"], () => clock.now.getTime());
-  const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => clock.now, sources: originals.port, generate: extraction.generate });
-  return { ...env, async automatic(memory: MemoryService, operation: string, place: "personal" | "project", text: string, kind: "preference" | "convention" | "experience") {
+  const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => clock.now, sources: originals.port, generate: extraction.generate, ...(cards ? { cards } : {}) });
+  return { ...env, async automatic(memory: MemoryService, operation: string, place: "personal" | "project", text: string, kind: "preference" | "convention" | "experience", instead?: { memory_id: string; text: string }) {
     savePrefs(memory, person(), place, "assisted");
     const project = place === "project" ? "project-a" : null;
     const sources = [originals.add(`${operation}:input-1`, text), originals.add(`${operation}:input-2`, text), originals.add(`${operation}:trigger`, "以后按这些要求执行")];
-    extraction.set([{ text, kind, basis: "explicit", quote: text }]);
+    extraction.set([{ text, kind, basis: "explicit", quote: text, ...(instead ? { supersedes: instead.memory_id, replaces_text: instead.text } : {}) }]);
     const learned = await memory.learnFromWork({ ...assistant(operation), project_id: project, operation_id: operation }, {
       said: sources.map(source => source.text), sources,
     });
     assert.equal(learned.formation.outcome, "completed");
     assert.equal(learned.recording_error, undefined);
     const [result] = learned.learned;
-    assert.equal(result!.outcome, "written", "upkeep starts with a real source-bound SDK promotion");
+    assert.equal(result!.outcome, instead ? "replaced" : "written", "upkeep starts with a real source-bound SDK promotion");
     return (await memory.list(person(project))).items.find(item => item.memory_id === result!.memory_id)!;
   } };
 }
@@ -356,15 +356,35 @@ test("a lesson the AI noted is switched off when a later one says otherwise, wit
   const state = async () => (await memory.list(person())).items.find(item => item.memory_id === early.memory_id)!;
   assert.deepEqual([(await state()).state, (await state()).state_reason, await memory.pairs(person())], ["disabled", "overturned", []]);
   const [change] = await memory.changes(person(), { limit: 1 });
-  assert.ok(change!.undoable && change!.reason!.includes("要清缓存"));
+  // The log names the later one and repeats none of its words: they go when it is forgotten.
+  assert.ok(change!.undoable && change!.overturned_by === late.memory_id && !JSON.stringify(change).includes("要清缓存"));
   await memory.undo({ ...person(), operation_id: "back" }, change!.change_id);
   assert.equal((await state()).state, "active");
   assert.equal((await memory.upkeep(person(), options)).overturned, 0);
   assert.deepEqual([(await state()).state, (await memory.pairs(person())).map(pair => pair.kind)], ["active", ["conflict"]]);
 });
 
-test("at night a memory leaves the card it is on only when the AI noted it and the person never placed it, and goes back when they say so", async t => {
-  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open(), change = (operation_id: string, request: Parameters<typeof memory.changeCards>[1]) => memory.changeCards({ ...person(), operation_id }, request);
+test("of two lessons the one worded later stands, and one the person switched on again is asked about", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open(), pass = () => { clock.now = new Date(clock.now.getTime() + 60_000); };
+  const first = await env.automatic(memory, "first", "project", "导出失败时重启就好", "experience");
+  pass();
+  const second = await env.automatic(memory, "second", "project", "导出失败重启没有用，要清缓存", "experience");
+  pass();
+  // Corrected in a later round, the first one is the newer word.
+  const corrected = await env.automatic(memory, "corrected", "project", "清缓存也没用，重启两次才好", "experience", first);
+  assert.equal(corrected.memory_id, first.memory_id);
+  const options = { tidy: async () => ({ duplicates: [], conflicts: [{ a: first.memory_id, b: second.memory_id, why: "两种说法" }] }) };
+  const states = async () => { const all = (await memory.list(person())).items; return [first, second].map(({ memory_id }) => all.find(one => one.memory_id === memory_id)!.state); };
+  assert.equal((await memory.upkeep(person(), options)).overturned, 1);
+  assert.deepEqual(await states(), ["active", "disabled"]);
+  pass();
+  await memory.change({ ...person(), operation_id: "on" }, { action: "enable", memory_id: second.memory_id });
+  assert.equal((await memory.upkeep(person(), options)).overturned, 0);
+  assert.deepEqual([await states(), (await memory.pairs(person())).length], [["active", "active"], 1]);
+});
+
+test("at night a memory leaves the card it is on only when the AI noted it, the person never placed it and the card is closed to nobody, and goes back when they say so", async t => {
+  const shut = new Set<string>(), clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock, { brought: () => [], opens: () => "usual", closed: card => shut.has(card.card_id) }), memory = await env.open(), change = (operation_id: string, request: Parameters<typeof memory.changeCards>[1]) => memory.changeCards({ ...person(), operation_id }, request);
   const category_id = (await change("cat", { action: "add-category", name: "写作", keeps: "怎么写东西", open_when: "要写东西时" })).id!, card = async (name: string) => (await change(name, { action: "add-card", category_id, name, keeps: name, open_when: name })).id!;
   const notices = await card("通知"), pictures = await card("图片"), at = clock.now.toISOString();
   const noted = await env.automatic(memory, "noted", "project", "图片放进附件里", "convention"), placed = await env.automatic(memory, "placed", "project", "图片名写日期", "convention");
@@ -374,6 +394,10 @@ test("at night a memory leaves the card it is on only when the AI noted it and t
   const cards = async () => { const all = (await memory.list(person())).items; return [noted, placed, mine!].map(({ memory_id }) => all.find(one => one.memory_id === memory_id)!.cards); };
   let asked = 0;
   const options = { patterns: async (data: PatternsAsked) => { asked += 1; return { patterns: [], new_cards: [], file: data.memories.map(one => ({ memory: one.id, card: data.cards.find(place => place.name === "图片")!.id })) }; } };
+  shut.add(notices);
+  assert.deepEqual([(await memory.upkeep(person(), options)).filed, asked], [0, 1], "elsewhere it would be read by whom this card is closed to");
+  shut.clear(); asked = 0;
+  await memory.write(person(), { text: "图片一律横版" }).then(({ memory: one }) => env.ledger().file(LOCAL_PERSON_ACTOR_ID, notices, one!.memory_id, at));
   assert.equal((await memory.upkeep(person(), options)).filed, 1);
   assert.deepEqual(await cards(), [[pictures], [notices], [notices]]);
   await memory.upkeep(person(), options);
@@ -397,7 +421,7 @@ test("the person's own limit for a night: half is kept for summing up, what is n
   assert.deepEqual(memory.askedLast(LOCAL_PERSON_ACTOR_ID), { night: "2026-09-30", calls: 2, put_off: true });
   assert.deepEqual(await night(), [], "the same night has no more");
   assert.deepEqual(await night({ asked: true }), ["tidy", "sum-up"], "pressed for, the rest is done now");
-  assert.equal(memory.askedLast(LOCAL_PERSON_ACTOR_ID)!.calls, 4);
+  assert.deepEqual(memory.askedLast(LOCAL_PERSON_ACTOR_ID), { night: "2026-09-30", calls: 2 }, "that is none of the night's, and nothing waits any more");
   clock.now = new Date("2026-10-01T04:00:00Z");
   assert.deepEqual(await night(), [], "nothing is new");
   await env.automatic(memory, "project-new", "project", "合同先发给法务", "convention");

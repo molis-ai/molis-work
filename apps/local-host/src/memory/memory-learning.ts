@@ -404,7 +404,8 @@ export function pluginMemoryLearning(input: PluginLearningPorts) {
       assert_current: () => { assertCurrent(); requireSynchronous(scope.caller.assert_authority_current?.()); check([{ event_id: "", version: "1", session_id }]); },
       beforeEffect: async () => { await context.beforeEffect(); if (await input.projectExists?.(owner.project_id) !== true) throw memoryErrors.forbidden("Source project is gone", { key: "workbench.memory.error.learning-changed" }); },
       bind: caller => formationSourceBinding(adapter, caller, check, input.assistantSourceWork) } });
-    if (put_off) await adapter.schedule?.enqueue({ ...tonight(keyForPluginConversation(owner, session_id), new Date()), session_id, kind: "memory.learn", payload: { ...payload }, max_attempts: 2 });
+    const next = tonight(keyForPluginConversation(owner, session_id), new Date());
+    if (put_off && !adapter.schedule?.find(next.key)) await adapter.schedule?.enqueue({ ...next, session_id, kind: "memory.learn", payload: { ...payload }, max_attempts: 2 });
     return { outcome: ran ? "completed" as const : "skipped" as const };
   };
   const run = async (task: AgentScheduledTask) => {

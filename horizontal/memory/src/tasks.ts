@@ -60,7 +60,7 @@ export function isSpaceClearPlan(value: unknown): value is SpaceClearPlan {
 
 export interface UpkeepStep {
   operation_id: string; change_id: string; spaces: string[]; memory_id: string; expected_version: number;
-  kind: "disable" | "resume" | "merge"; count: "expired" | "basis_gone" | "overturned" | "resumed" | "merged"; reason: string; change: MemoryChangeKind;
+  kind: "disable" | "resume" | "merge"; count: "expired" | "basis_gone" | "overturned" | "resumed" | "merged"; reason: string; change: MemoryChangeKind; overturned_by?: string;
   undo: MemoryUndoPlan | null; trigger_evidence?: MemoryEvidence[]; at: string;
   authority: { actor_id: string; project_id: string | null; consumer: string; plugin_id: string | null; character_id: string | null; session_id: string | null;
     current_scene: string | null; person: boolean; purpose: string };

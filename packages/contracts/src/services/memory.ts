@@ -155,11 +155,8 @@ export interface MemoryItem {
   check_first?: true;
   /** 每次都参考: every round that may read it is given it from the start. Only the person chooses it. */
   always?: true;
-  /**
-   * AI 归纳: summed up at night from the memories it names, as far as they are still there. `waits`: one of them was forgotten and it is not written
-   * anew yet, so no AI is given it. An AI is told only that it is one.
-   */
-  pattern?: { rests_on: string[]; waits?: true };
+  /** AI 归纳: summed up at night from the memories it names, as far as they are still there. An AI is told only that it is one. One the person reworded is theirs and has none. */
+  pattern?: { rests_on: string[] };
   /** For the Assistant, of the account of a matter: the conversation it was told in, as `conversations.read` takes it. */
   told_in?: string;
   /** Those an AI may read here that say otherwise, until the person settles which holds. Only an AI's listing names them. */
@@ -268,6 +265,8 @@ export interface MemoryChange {
   pattern?: true;
   /** `kind: "filed"`: at night, how many memories went on this card. `made`: it was new then. */
   filed?: { card_id: string; count: number; made?: true };
+  /** Switched off at night because this one, noted later, says otherwise. */
+  overturned_by?: string;
   /** Who took back the original change. */
   undone_by?: MemoryActor;
   /** The gate or upkeep rule behind an automatic change, e.g. "自动记住 · 规则 v1" or "整理 · 规则 v1". */

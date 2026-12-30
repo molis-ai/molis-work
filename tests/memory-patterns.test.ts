@@ -14,7 +14,7 @@ const nothing: PatternsTold = { patterns: [], file: [], new_cards: [] };
 
 async function nights(t: TestContext) {
   let at = Date.parse("2026-12-20T10:00:00.000Z");
-  const env = await memoryServiceHome(t, { projects: [PROJECT], now: () => new Date(at) }), service = await env.open(), asked: PatternsAsked[] = [];
+  const shut = new Set<string>(), env = await memoryServiceHome(t, { projects: [PROJECT], now: () => new Date(at), cards: { brought: () => [], opens: card => shut.has(card.card_id) ? "none" : "usual", closed: card => shut.has(card.card_id) } }), service = await env.open(), asked: PatternsAsked[] = [];
   let answer: (data: PatternsAsked) => PatternsTold | null = () => nothing;
   const { categories } = await service.changeCards({ ...person, operation_id: "cat" }, { action: "add-category", name: "写作", keeps: "怎么写东西", open_when: "要写东西时" });
   const category = categories.find(one => one.name === "写作")!.category_id;
@@ -27,7 +27,7 @@ async function nights(t: TestContext) {
     if (on) await service.changeCards({ ...person, operation_id: `file-${nth}` }, { action: "file", id: on, memory_ids: [memory!.memory_id] });
     return memory!.memory_id;
   };
-  return { service, category, card, asked, write, pass: (ms: number) => { at += ms; }, tell: (next: typeof answer) => { answer = next; },
+  return { service, category, card, shut, asked, write, pass: (ms: number) => { at += ms; }, tell: (next: typeof answer) => { answer = next; },
     night: async () => { at += 24 * 3_600_000; return service.upkeep({ ...person, operation_id: `night-${nth++}` }, { patterns: async data => { asked.push(data); return answer(data); } }); },
     list: async () => (await service.list(person)).items, seen: async () => (await service.list({ ...assistant, asked_for: true } as MemoryCaller, { query: "通知" })).items.map(one => one.text) };
 }
@@ -97,48 +97,101 @@ test("116-4: what is on no card goes on the one it fits, and on a new card where
   assert.deepEqual((await list()).find(one => one.memory_id === first)!.cards, []);
 });
 
-test("116-4: forgetting one it rests on takes along a pattern with too little left, and holds back from every AI one with enough until the night has written it anew", { timeout: 60_000 }, async t => {
+test("116-4: a pattern goes with anything it rests on, for the same minute; what is left is summed up again from its own words", { timeout: 60_000 }, async t => {
   const { service, card, asked, write, pass, tell, night, list, seen } = await nights(t);
   const time = await write(TIME, card); await write(ASK, card); await write(SHORT, card);
   tell(data => sum(data));
   await night();
-  const pattern = (await list()).find(one => one.pattern)!;
+  const pattern = (await list()).find(one => one.pattern)!, more = await write("通知发出前念一遍", card), FOUR = "写给别人的通知，先写要做的事，发之前念一遍。";
   assert.equal(pattern.pattern!.rests_on.length, 3);
   assert.equal((await list())[0]!.memory_id, pattern.memory_id, "it stands first");
-  const both = await service.forget({ ...person, operation_id: "forget-1" }, [time]);
-  assert.equal(both.memory_ids.length, 2);
-  service.takeBack(person, both.forget_id);
-  assert.ok((await seen()).includes(SUM));
-
-  const more = await write("通知发出前念一遍", card), FOUR = "写给别人的通知，先写要做的事，发之前念一遍。";
-  tell(data => ({ ...sum(data, { of: "p0", text: FOUR, rests_on: data.memories.map(one => one.id) }) }));
+  tell(data => sum(data, { of: "p0", text: FOUR, rests_on: data.memories.map(one => one.id) }));
   await night();
   assert.deepEqual(asked.at(-1)!.patterns!.map(one => one.rests_on.length), [3], "told by what it rests on, not by its own words");
   assert.ok(!JSON.stringify(asked.at(-1)).includes(SUM));
-  const one = await service.forget({ ...person, operation_id: "forget-2" }, [more]);
-  assert.deepEqual(one.memory_ids, [more], "three are left");
-  assert.ok(!(await seen()).some(text => text === FOUR), "no AI is given it now");
-  assert.equal((await list()).find(item => item.pattern)!.pattern!.waits, true);
-  service.takeBack(person, one.forget_id);
+  assert.equal((await list()).find(one => one.pattern)!.text, FOUR);
+
+  const both = await service.forget({ ...person, operation_id: "forget-1" }, [more]);
+  assert.deepEqual(new Set(both.memory_ids), new Set([more, pattern.memory_id]), "three are left, and it told the fourth all the same");
+  assert.ok(!(await seen()).includes(FOUR));
+  service.takeBack(person, both.forget_id);
   assert.ok((await seen()).includes(FOUR));
-  await service.forget({ ...person, operation_id: "forget-on" }, [more]);
-  await service.change({ ...person, operation_id: "go-on" }, { action: "enable", memory_id: pattern.memory_id });
-  assert.ok((await seen()).includes(FOUR), "the person goes on with it as it is");
-  service.takeBack(person, "forget-on");
-  tell(data => sum(data, { of: "p0", text: FOUR, rests_on: data.memories.map(one => one.id) }));
-  await write("通知用短句", card);
-  await night();
-  await service.forget({ ...person, operation_id: "forget-3" }, [more]);
+  await service.forget({ ...person, operation_id: "forget-2" }, [more]);
   pass(61_000);
   await service.resumeUnfinished(person);
-  tell(data => sum(data, { of: "p0" }));
+  tell(data => sum(data));
   await night();
-  assert.ok((await seen()).includes(SUM));
-  assert.equal((await list()).find(item => item.pattern)!.memory_id, pattern.memory_id);
+  const anew = (await list()).find(one => one.pattern)!;
+  assert.deepEqual([anew.text, anew.memory_id === pattern.memory_id], [SUM, false]);
+
+  // Part of one erased: it goes too, at once, and has its minute.
+  const erased = await service.change({ ...person, operation_id: "erase" }, { action: "erase", memory_id: time, passage: "和地点" });
+  assert.ok(erased.memory);
+  assert.ok(!(await list()).some(one => one.pattern) && !(await seen()).includes(SUM));
 });
 
-test("116-4: a pattern the person changed is theirs: nothing rewrites it, holds it back or takes it along", { timeout: 60_000 }, async t => {
+test("116-4: put away, or used in fewer places, what a pattern rests on takes it out of use; put back by the person it stays", { timeout: 60_000 }, async t => {
   const { service, card, write, tell, night, list, seen } = await nights(t);
+  const time = await write(TIME, card), ask = await write(ASK, card); await write(SHORT, card);
+  tell(data => sum(data));
+  await night();
+  const pattern = async () => (await list()).find(one => one.pattern)!, id = (await pattern()).memory_id;
+  await service.change({ ...person, operation_id: "off" }, { action: "disable", memory_id: time });
+  assert.equal((await pattern()).state, "disabled");
+  await service.change({ ...person, operation_id: "on" }, { action: "enable", memory_id: id });
+  assert.ok((await seen()).includes(SUM));
+  await night();
+  assert.equal((await pattern()).state, "active", "the person has it so, knowing that one is off");
+  await service.change({ ...person, operation_id: "on-too" }, { action: "enable", memory_id: time });
+  await service.change({ ...person, operation_id: "moved" }, { action: "spaces", memory_id: ask, spaces: ["personal"] });
+  assert.equal((await pattern()).state, "disabled");
+});
+
+test("116-4: what holds for a time or for some things only stands behind no pattern, and is told as such; no answer is asked for again the next night", { timeout: 60_000 }, async t => {
+  const { service, card, asked, write, tell, night, list } = await nights(t);
+  for (const text of [TIME, ASK]) await write(text, card);
+  const { memory } = await service.write({ ...person, operation_id: "short" }, { text: SHORT, kind: "preference", spaces: [PROJECT], applies: { object_kinds: ["issue"] } }, { originals: [SHORT] });
+  await service.changeCards({ ...person, operation_id: "file-short" }, { action: "file", id: card, memory_ids: [memory!.memory_id] });
+  tell(() => null);
+  await night();
+  tell(data => sum(data));
+  await night();
+  assert.equal(asked.length, 2);
+  assert.deepEqual(asked[1]!.memories.map(one => [one.text, one.limited ?? false]).sort(), [[TIME, false], [ASK, false], [SHORT, true]].sort());
+  assert.ok(asked[1]!.memories.every(one => /^2026-12-\d\d$/.test(one.noted_on!)));
+  assert.ok(!(await list()).some(one => one.pattern));
+  await night();
+  assert.equal(asked.length, 2, "answered, it is not");
+});
+
+test("116-4: what is summed up from a card the person closed to someone stays on that card", { timeout: 60_000 }, async t => {
+  const { category, card, shut, write, tell, night, list } = await nights(t);
+  for (const text of [TIME, ASK, SHORT]) await write(text, card);
+  shut.add(card);
+  tell(data => ({ ...sum(data, { card: "n0" }), new_cards: [{ id: "n0", category: data.categories[0]!.id, name: "开头", keeps: "开头怎么写", open_when: "写开头时" }] }));
+  const report = await night();
+  assert.deepEqual([category.length > 0, report.patterns, report.new_cards, (await list()).find(one => one.pattern)!.cards], [true, 1, 0, [card]]);
+});
+
+test("116-4: a card removed while the model is asked takes nothing any more, and the same memories bring no second pattern", { timeout: 60_000 }, async t => {
+  const { service, card, write, tell, night, list } = await nights(t);
+  for (const text of [TIME, ASK, SHORT]) await write(text, card);
+  tell(data => sum(data));
+  await night();
+  await write("通知用短句", card);
+  tell(data => sum(data, { text: "换个说法再说一遍：先事情，后来由。" }));
+  await night();
+  assert.deepEqual((await list()).filter(one => one.pattern).map(one => one.text), [SUM]);
+  const loose = await write("喜欢安静");
+  let gone: Promise<unknown> | undefined;
+  tell(data => { gone ??= service.changeCards({ ...person, operation_id: "remove" }, { action: "remove", id: card }); return { ...nothing, file: data.memories.filter(one => one.text === "喜欢安静").map(one => ({ memory: one.id, card: "c0" })) }; });
+  await night();
+  await gone;
+  assert.deepEqual((await list()).find(one => one.memory_id === loose)!.cards, []);
+});
+
+test("116-4: a pattern the person changed is theirs: nothing rewrites it or takes it along", { timeout: 60_000 }, async t => {
+  const { service, card, write, pass, tell, night, list, seen } = await nights(t);
   const time = await write(TIME, card); await write(ASK, card); await write(SHORT, card);
   tell(data => sum(data));
   await night();
@@ -148,5 +201,8 @@ test("116-4: a pattern the person changed is theirs: nothing rewrites it, holds 
   tell(data => sum(data, { of: "p0", text: "改写了" }));
   await night();
   assert.deepEqual((await service.forget({ ...person, operation_id: "forget" }, [time])).memory_ids, [time]);
+  pass(61_000);
+  await service.resumeUnfinished(person);
   assert.ok((await seen()).includes(MINE));
+  assert.ok(!(await list()).some(one => one.text === TIME));
 });

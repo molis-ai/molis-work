@@ -231,7 +231,8 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
       if (!told) recordKeptMemoryReply(input.homeDirectory, { actor_id: caller.actor_id, project_id }, MEMORY_PATTERNS.prompt_id, result);
       return told;
     }, renames: { workName: id => {
-      try { const choice = input.assistantSources?.choiceOf(caller.actor_id, id); return choice?.renamed ? choice.title : undefined; } catch { return undefined; }
+      // Nothing is learned from one that was ever in 无痕.
+      try { const choice = input.assistantSources?.choiceOf(caller.actor_id, id); return choice?.renamed && !choice.remembering?.incognito && !choice.remembering?.ended_at ? choice.title : undefined; } catch { return undefined; }
     }, ask: async (asked, project_id) => {
       signal?.throwIfAborted();
       const prompt = materialPrompt(input.homeDirectory, MEMORY_RENAMES, fencedMaterials(asked, randomBytes(8).toString("hex")));

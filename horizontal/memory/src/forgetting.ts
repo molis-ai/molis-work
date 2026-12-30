@@ -15,7 +15,7 @@ import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { personOriginals } from "./formation.js";
 import { accountsOf, matterStands, noteEditedAccounts, toldElsewhere } from "./matters.js";
-import { createPatternBasis, patternsLeftBare } from "./patterns.js";
+import { createPatternBasis, patternsOn } from "./patterns.js";
 import { automaticMemoryHold, isMatter, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, quotesOf } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { sameSpaces, spaceOf, usedIn } from "./spaces.js";
@@ -177,7 +177,7 @@ export function createMemoryForgetting(ports: {
   beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
   bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
 }): MemoryForgettingApi {
-  const isGone = (id: string): boolean => hiding(ports.ledger.forgetting.read(), "memory", id), basis = createPatternBasis(ports.ledger, isGone);
+  const basis = createPatternBasis(ports.ledger);
   const settled = (decision: MemoryForgettingDecision, id: string): boolean =>
     ports.ledger.removed(id) || ports.operations.tombstoned(decision.actor_id, decision.operation_id, id);
   const accepted = (caller: MemoryCaller): MemoryForgettingDecision | undefined =>
@@ -214,14 +214,13 @@ export function createMemoryForgetting(ports: {
       operation_id: prior.operation_id, forgetting: "accepted", cleanup: "pending" });
     throw error;
   };
-  /** What goes with these memories and the selection does not name yet: the duplicates merged into them, and the account of a matter that tells the same message. */
+  /** What goes with these memories and the selection does not name yet: the duplicates merged into them, the account of a matter that tells the same message, and what was summed up from them. */
   const alongWith = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
     const ids = memories.map(one => one.memory_id), twins = mergedInto(ports.ledger, caller.actor_id, ids);
     if (!twins.size && !ids.some(id => ports.ledger.sources(caller.actor_id, id).length) && !basis.restingOn(caller.actor_id, ids).length) return [];
-    // An erase deletes the one it names; the account beside it went out of use before (`MemoryService.change`).
+    // An erase deletes the one it names; what tells it too went out of use before (`MemoryService.change`).
     const entries = await current(), along = caller.erase_target ? [] : accountsOf(ports.ledger, caller.actor_id, ids, entries).accounts;
-    // An erase leaves the rest of the memory: what rests on it is written anew.
-    const bare = caller.erase_target ? [] : patternsLeftBare(basis, caller.actor_id, [...ids, ...along], entries, isGone), going = new Set([...along, ...bare]);
+    const going = new Set([...along, ...caller.erase_target ? [] : patternsOn(basis, caller.actor_id, [...ids, ...along], entries).patterns]);
     return entries.filter(entry => (isMergedAway(entry) && twins.has(entry.memory_id) || going.has(entry.memory_id)) && !ids.includes(entry.memory_id));
   };
   const prepareSelection = async (caller: MemoryCaller, memories: Selection,
@@ -273,7 +272,8 @@ export function createMemoryForgetting(ports: {
         mutation: { kind: "remove" }, ...optSignal(caller.signal) });
       const currentCandidates = await backend.candidates.list(), current = await backend.list();
       there?.(current, currentCandidates);
-      edited = accountsOf(ports.ledger, caller.actor_id, memories.map(one => one.memory_id), current).edited;
+      const ids = memories.map(one => one.memory_id), event_ids = ids.flatMap(id => ports.ledger.sources(caller.actor_id, id).map(one => one.event_id));
+      edited = [...accountsOf(ports.ledger, caller.actor_id, ids, current).edited, ...event_ids.length ? patternsOn(basis, caller.actor_id, ids, current).edited.map(memory_id => ({ memory_id, event_ids })) : []];
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       // Upkeep finished merging one in, or an account was kept, since the selection was made: accepted as it is, the decision would leave a duplicate hidden for good,

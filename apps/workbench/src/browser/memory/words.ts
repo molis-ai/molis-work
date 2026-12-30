@@ -20,7 +20,6 @@ export const untilText = (iso: string) => say("workbench.memory-page.until", { d
 export const guessed = (row: Pick<MemoryBoardRow, "source" | "basis">) => row.source === "auto" && row.basis === "inferred";
 /** The one thing a row says beside its words, when there is something to say. */
 export function tagOf(row: MemoryBoardRow): string {
-  if (row.pattern?.waits) return say("workbench.memory-page.pattern-paused");
   if (row.always) return say("workbench.memory-page.every-time");
   if (row.pattern) return say("workbench.memory-page.pattern-tag");
   if (row.expires_at) return untilText(row.expires_at);

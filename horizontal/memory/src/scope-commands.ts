@@ -15,7 +15,7 @@ import type { MemoryCardsApi } from "./cards.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryForgettingApi, SpaceClearResult } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
-import type { PatternBasisApi } from "./patterns.js";
+import { inAiWords, type PatternBasisApi } from "./patterns.js";
 import { belongsToMemorySession, checkFirst, isAlways, isMatter, isPattern } from "./policy.js";
 import { readMemoryInputSource } from "./sources.js";
 import { consumerLabel, type MemoryPreferencesApi } from "./preferences.js";
@@ -47,7 +47,7 @@ export interface ScopeCommandsPorts {
   ledger: MemoryLedgerPort;
   preferences: MemoryPreferencesApi;
   conversations: Pick<MemoryConversationsApi, "gives" | "opened" | "skipped">;
-  patternBasis: Pick<PatternBasisApi, "of" | "waits">;
+  patternBasis: Pick<PatternBasisApi, "of">;
   access: MemoryReaderAccess;
   cards: MemoryCardsApi;
   operations: MemoryOperations;
@@ -305,7 +305,7 @@ async function habitsOn(ctx: ScopeReadContext, given: MemoryCaller, { cards, obj
     && !out.has(entry.memory_id) && applies(meta.applies, about, now) && on(entry.memory_id).some(id => cards.includes(id)));
   const holds = holding(ctx.ports.ledger.pairs(caller.actor_id), found);
   let left = HABITS_CHARS;
-  return { reader: caller, habits: found.filter(({ entry }) => holds.has(entry.memory_id)).sort((a, b) => compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id))
+  return { reader: caller, habits: found.filter(({ entry }) => holds.has(entry.memory_id)).sort((a, b) => Number(isPattern(b.entry.meta)) - Number(isPattern(a.entry.meta)) || compareCodeUnits(b.meta.updated_at ?? "", a.meta.updated_at ?? "") || compareCodeUnits(a.entry.memory_id, b.entry.memory_id))
     .flatMap(({ entry: { memory_id, text } }) => text.length > left ? [] : (left -= text.length, [{ memory_id, text }])) };
 }
 
@@ -397,7 +397,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
   const item = (caller: MemoryCaller, one: Located): MemoryItem => {
     const meta = one.meta, use = ports.ledger.lastUse(one.entry.memory_id), used = use?.work === LOOKED_BY_PERSON ? ports.ledger.lastUse(one.entry.memory_id, LOOKED_BY_PERSON) : use, now = ports.now();
     const expired = meta.state === "active" && isExpired(meta, now);
-    const told_in = !caller.person && caller.consumer === "assistant" && isMatter(one.entry.meta) ? ports.ledger.sources(caller.actor_id, one.entry.memory_id).map(source => readMemoryInputSource(source)?.session_id).find(Boolean) : undefined;
+    const told_in = !caller.person && caller.consumer === "assistant" && isMatter(one.entry.meta) && meta.spaces.length === 1 && meta.spaces[0] === spaceOf(caller) ? ports.ledger.sources(caller.actor_id, one.entry.memory_id).map(source => readMemoryInputSource(source)?.session_id).find(Boolean) : undefined;
     const otherWork = !caller.person && (() => {
       const scene = memorySceneOfCaller(caller), scenes = one.entry.meta.classification?.scenes;
       if (scenes?.length && !scenes.includes(scene) && !scenes.includes("common")) return true;
@@ -414,7 +414,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       memory_id: one.entry.memory_id, version: one.entry.version, spaces: meta.spaces, cards: ports.cards.of(caller)(one.entry.memory_id),
       character_id: meta.character_id, character_title: meta.character_id ? ports.ledger.characterTitle(meta.character_id) : null,
       kind: meta.kind, text: one.entry.text, source: meta.source, basis: meta.basis, origin: one.entry.origin, evidence: meta.evidence, applies: meta.applies,
-      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}), ...(isPattern(one.entry.meta) ? { pattern: patternOf(caller, one.entry.memory_id) } : {}),
+      state: expired ? "disabled" : meta.state, state_reason: expired ? "expired" : meta.state_reason, expires_at: meta.expires_at, ...(checkFirst(one.entry.meta) ? { check_first: true as const } : {}), ...(isAlways(one.entry.meta) ? { always: true as const } : {}), ...(isPattern(one.entry.meta) && inAiWords(one.entry.meta) ? { pattern: patternOf(caller, one.entry.memory_id) } : {}),
       ...(otherWork ? { other_work: true as const } : {}), ...(told_in ? { told_in } : {}),
       approved_by: meta.approved_by, plugin_id: meta.plugin_id, created_at: meta.created_at, updated_at: meta.updated_at,
       last_used: used ? { at: used.at, consumer: used.consumer, title: used.title, ...(used.work_id ? { work_id: used.work_id } : {}) } : null,
@@ -423,8 +423,8 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
   };
 
   const patternOf = ({ actor_id, person }: MemoryCaller, id: string): NonNullable<MemoryItem["pattern"]> => {
-    const forgetting = ports.forgetting.readPhase(), rests_on = person ? (ports.patternBasis.of(actor_id, id) ?? []).filter(one => !forgetting.hidden("memory", one)) : [];
-    return { rests_on, ...(person && ports.patternBasis.waits(actor_id, id) ? { waits: true as const } : {}) };
+    const forgetting = ports.forgetting.readPhase();
+    return { rests_on: person ? (ports.patternBasis.of(actor_id, id) ?? []).filter(one => !forgetting.hidden("memory", one)) : [] };
   };
   const shown: MemoryScopeCommandsApi["shown"] = (caller, one) => {
     if (caller.person) return one;

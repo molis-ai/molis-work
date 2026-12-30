@@ -224,7 +224,8 @@ function memoryBackgroundWork(input: {
         alive: businessAlive, ...(ports.projectExists ? { projectExists: ports.projectExists } : {}),
         ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}) });
       logMemoryLearning(outcome);
-      if (outcome.put_off) await ports.agentHost.adapter(RUNTIME).schedule?.enqueue({ ...tonight(task.session_id, new Date()), session_id: task.session_id, kind: LEARN_KIND, payload: task.payload, max_attempts: 2 });
+      const { schedule } = ports.agentHost.adapter(RUNTIME), next = tonight(task.session_id, new Date());
+      if (outcome.put_off && !schedule?.find(next.key)) await schedule?.enqueue({ ...next, session_id: task.session_id, kind: LEARN_KIND, payload: task.payload, max_attempts: 2 });
       if (outcome.learned.length) told.get(task.key)?.();
       told.delete(task.key);
     } catch (error) {

@@ -26,7 +26,7 @@ const naming: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "pro
 
 test("only preferences and conventions of that card, in use and usable here: whole, the latest changed first, as many as stay short", { timeout: 60_000 }, async t => {
   let now = Date.parse("2026-12-01T08:00:00.000Z"), access: MemoryCardAccess = "usual";
-  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"], now: () => new Date(now), cards: { brought: () => [films], opens: () => access } }), service = await f.open();
+  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"], now: () => new Date(now), cards: { brought: () => [films], opens: () => access, closed: () => false } }), service = await f.open();
   const keep = async (text: string, spaces: MemorySpaces = ["*"], card_id = NAMES, kind: MemoryKind = "preference") => { now += 60_000; return (await service.write(spaces[0] === "project-b" ? { ...person, project_id: "project-b" } : person, { text, spaces, kind, card_id })).memory!; };
   const habits = async (caller = naming, more: { asked_in?: string } = {}) => (await service.habits(caller, { cards: [NAMES], object_kind: "sheet", ...more })).lines;
   assert.deepEqual(await habits(), []);
@@ -56,7 +56,7 @@ const names = { kind: "assistant_work", id: "work-1" };
 
 test("asked again before they are sent, they stand until the person takes one back or wants none from before", { timeout: 60_000 }, async t => {
   let access: MemoryCardAccess = "usual";
-  const f = await memoryServiceHome(t, { projects: ["project-a"], cards: { brought: () => [films], opens: () => access } }), service = await f.open();
+  const f = await memoryServiceHome(t, { projects: ["project-a"], cards: { brought: () => [films], opens: () => access, closed: () => false } }), service = await f.open();
   const keep = async (text: string, applies?: object) => (await service.write(person, { text, spaces: ["*"], kind: "preference", card_id: NAMES, ...(applies ? { applies } : {}) })).memory!;
   const read = (more: { asked_in?: string } = {}, caller = naming) => service.habits(caller, { cards: [NAMES], object_kind: "sheet", ...more });
   const first = await keep("先写日期");
@@ -151,7 +151,7 @@ test("a declaration names a few cards with a reason each, on an instruction", ()
 
 test("a name is noted with the habits it went by: one for each thing, two hundred for ninety days, and not once learning from what they do is off", { timeout: 60_000 }, async t => {
   let now = Date.parse("2026-12-01T08:00:00.000Z");
-  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"], now: () => new Date(now), cards: { brought: () => [films], opens: () => "usual" } }), service = await f.open();
+  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"], now: () => new Date(now), cards: { brought: () => [films], opens: () => "usual", closed: () => false } }), service = await f.open();
   const keep = async (text: string) => (await service.write(person, { text, spaces: ["*"], kind: "preference", card_id: NAMES })).memory!;
   const habit = await keep("写成「事｜要点」，别写林"), other = await keep("不写日期"), ids = [habit.memory_id, other.memory_id];
   const note = (id: string, name: string, went: readonly string[] = ids, project_id = "project-a") => { now += 1_000; service.noteName({ ...naming, project_id }, { name, by: FILMS, project_id, kind: "sheet", id }, went); };

@@ -129,6 +129,7 @@ export function memoryCardsPort(home: string, permissions: Pick<UnifiedPermissio
     brought: () => { const { assistant, plugins } = declared(); return [assistant, ...plugins.filter(one => one.categories.length)]; },
     // Only the category is agreed to at an install: a card switched on by itself, in a category closed since, gives what any card gives.
     opens: (at, reader) => { const key = keyOf(reader); return accessOf(permissions, at, key) === "deny" ? "none" : key && reader.plugin_id && permissions.memoryCard(at.category_id, [key]) === "allow" ? "full" : "usual"; },
+    closed: at => cardReaders(home).some(({ key }) => accessOf(permissions, at, key) === "deny"),
   };
 }
 

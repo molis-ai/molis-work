@@ -120,7 +120,9 @@ export function createMemoryPromotion(ports: {
         spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
         kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
         policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
-        reason: tryUiText("workbench.memory.change.promoted") ?? "Noted from what you said, checked against your own words", work: note.work ?? null, at: input.at, undoable: true, state: "active",
+        ...(note.matter ? { account: true as const } : {}),
+        reason: note.matter ? tryUiText("workbench.memory.change.accounted") ?? "From what you said over several rounds, each paragraph checked against your own words"
+          : tryUiText("workbench.memory.change.promoted") ?? "Noted from what you said, checked against your own words", work: note.work ?? null, at: input.at, undoable: true, state: "active",
         undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" },
         content: facts.evidence.length ? { evidence: true } : {} };
       ports.ledger.saveChange(change);

@@ -255,6 +255,8 @@ export interface MemoryChange {
   /** The memory is still there, but its stored record cannot be read. */
   text_unreadable?: true;
   by: MemoryActor;
+  /** At night, from what the person said over several rounds: the account of one matter. It belongs to no answer of the conversation. */
+  account?: true;
   /** Who took back the original change. */
   undone_by?: MemoryActor;
   /** The gate or upkeep rule behind an automatic change, e.g. "自动记住 · 规则 v1" or "整理 · 规则 v1". */

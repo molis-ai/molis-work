@@ -1975,6 +1975,7 @@
     "workbench.memory-page.did-put-away": "Disabled “{text}”",
     "workbench.memory-page.did-put-back": "Re-enabled “{text}”",
     "workbench.memory-page.did-moved": "Changed scope for “{text}”",
+    "workbench.memory-page.did-accounted": "Turned one matter into a lesson: “{text}”",
     "workbench.memory-page.did-changed": "Modified “{text}”",
     "workbench.memory-page.did-gone": "No text is available for this change",
     "workbench.memory-page.did-undone": "Undone",
@@ -16431,6 +16432,7 @@
     "workbench.memory.applies.until": "until {date}",
     "workbench.memory.applies.everywhere": "All spaces",
     "workbench.memory.applies.personal-space": "Only in My Workbench",
+    "workbench.memory.change.accounted": "From what you said over several rounds, each paragraph checked against your own words",
     "workbench.memory.change.assistant-disabled": "Paused by the Assistant at your request; you can undo it",
     "workbench.memory.change.cleared": {
       "plural_arg": "count",

@@ -66,7 +66,7 @@ test("116-4: what took several rounds is kept at night as one account in the per
   assert.deepEqual(await look("d2"), []);
   assert.equal(asked.length, 1, "nothing was said since");
   const [change] = await service.changes(person, { limit: 5 });
-  assert.ok(change?.undoable, "it can be taken back");
+  assert.ok(change?.undoable && change.account, "it can be taken back, and is told apart from what an answer left");
 });
 
 test("116-4: an account of one round, without how it ended, with a paragraph resting on nothing said, or sharing a message with another is not kept at all", { timeout: 60_000 }, async t => {

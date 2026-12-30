@@ -61,6 +61,7 @@ This glossary answers "what is the same thing called in this repository". It res
 | product entry | 产品入口 | One usable form of an external tool, one row each in the registry: CLI, IDE, desktop and cloud are separate, and so are the China and international editions | None | treating several entries of the same brand as one |
 | external session | 外部会话 | A conversation session an external tool keeps itself; within the read scope the person has opened, Molis only builds an index and reads the body live, read-only, from the source; it does not store the full conversation (except titles and short suggested quotes); only the person can send to it, stop it or hand it over (see 2.3) | External sessions (外部会话), history sessions (历史会话) | mixing it up with Coding sessions, the personal assistant's "work" or the retired old Sessions library |
 | session source | 会话来源 | The set of sessions one product entry has readable in one location (a local folder or a connected account) (`entry_id` + `location_key`) | Source (来源), read source (读取来源) | merging a brand's local and cloud sessions into one source |
+| following (external sessions) | 持续跟进 | The person's word, once per project, that Molis looks for what is new in the project's external sessions, those started later included. It only looks: it answers nothing, starts nothing and lets no AI read more | Following (持续跟进), new (新增) | the task-board line (a session put on a board is only shown there); a subscription; Goal follow-up |
 | read scope | 读取范围 | The switch, folder allowlist and account connection choice the person sets for each session source, plus each project's "Allow the personal assistant to read this project's external sessions" switch | Read scope (读取范围) | scanning everything by default; treating a project-folder grant as a grant to read external sessions |
 | unfiled | 待归类 | An external session not yet matched to exactly one existing project (no project clue, several possible projects, only the tool's own report, left unfiled by the person, original project deleted) | Unfiled (待归类) | 未分配 (unassigned), 孤儿会话 (orphan session) |
 | Agent role | Agent role | A way of working for an Agent, declared by a plugin or the system and frozen when the run starts | Role / Roles (`角色` / `Role` / `Roles` / `ロール`); section `系统和插件内置的角色` (`Built-in and plugin roles` / `システムとプラグインの組み込みロール`), `插件提供的角色` (`Roles from plugins` / `プラグイン提供のロール`) | 角色 (role), role, Character(s) (retired in consumer EN UI; kept in docs/code for personal Characters) |
@@ -386,6 +387,7 @@ This glossary answers "what is the same thing called in this repository". It res
 | Plugin (插件) | `plugin` |
 | Discussion (讨论) | `discussion` |
 | External session (外部会话) | `external_session` |
+| Following (持续跟进) | `sessions.follow` |
 | Session source (会话来源) | `session_source` |
 | Read scope (读取范围) | `read_scope` |
 | Unfiled (待归类) | `unfiled` |

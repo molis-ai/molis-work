@@ -4530,6 +4530,8 @@
     "workbench.agent-assistant-role.assistant-arrange.purpose": "目的に応じて必要な点を質問し、プラグインとロールを提案します。採用するまで有効になりません。",
     "workbench.agent-assistant-role.assistant-scheduled.name": "日時を指定した依頼",
     "workbench.agent-assistant-role.assistant-scheduled.purpose": "指定した時刻に新しい会話を開き、入力された依頼をそのまま 1 回、読み取り専用で実行します。会話を続けると通常のアシスタントに切り替わります。",
+    "workbench.agent-assistant-role.assistant-look.name": "先回りの確認",
+    "workbench.agent-assistant-role.assistant-look.purpose": "プロジェクトを開いたあと、読み取り専用で手元の作業を見渡し、伝える価値のあることだけを「提案」に入れます。",
     "workbench.agent-assistant-role.assistant-report.name": "バックグラウンドタスクの報告",
     "workbench.agent-assistant-role.assistant-report.purpose": "開始元の会話がないバックグラウンドタスクの結果を、新しい会話で報告します。読み取り専用です。",
     "workbench.agent-assistant-role.assistant.name": "パーソナルワークアシスタント",

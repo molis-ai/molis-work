@@ -4921,6 +4921,8 @@
     "workbench.agent-assistant-role.assistant-arrange.purpose": "Asks for any details needed to suggest plugins and roles for your goals. Nothing is enabled until you accept.",
     "workbench.agent-assistant-role.assistant-scheduled.name": "Scheduled request",
     "workbench.agent-assistant-role.assistant-scheduled.purpose": "Runs your request once in a new read-only turn at the scheduled time, preserving your wording. The regular Assistant takes over if you continue the conversation.",
+    "workbench.agent-assistant-role.assistant-look.name": "Proactive look",
+    "workbench.agent-assistant-role.assistant-look.purpose": "Looks over your work after you open a project, read-only, and puts only what is worth saying into Suggestions.",
     "workbench.agent-assistant-role.assistant-report.name": "Background task report",
     "workbench.agent-assistant-role.assistant-report.purpose": "Report the results of a background task in a new conversation when there’s no originating conversation. Read-only.",
     "workbench.agent-assistant-role.assistant.name": "Personal work assistant",

@@ -4530,6 +4530,8 @@
     "workbench.agent-assistant-role.assistant-arrange.purpose": "根据你的目标按需提问，推荐插件和角色。由你决定是否采用，采用前不会启用任何推荐项。",
     "workbench.agent-assistant-role.assistant-scheduled.name": "定时请求",
     "workbench.agent-assistant-role.assistant-scheduled.purpose": "到指定时间后，在新对话中按你的原话以只读方式执行一次。你继续对话时将由常规助理接手。",
+    "workbench.agent-assistant-role.assistant-look.name": "主动看一遍",
+    "workbench.agent-assistant-role.assistant-look.purpose": "打开项目后，以只读方式看一遍手上的事，只把值得说的放进「建议」。",
     "workbench.agent-assistant-role.assistant-report.name": "后台任务汇报",
     "workbench.agent-assistant-role.assistant-report.purpose": "后台任务没有发起对话时，在新对话中汇报结果，仅可读取信息。",
     "workbench.agent-assistant-role.assistant.name": "个人工作助理",

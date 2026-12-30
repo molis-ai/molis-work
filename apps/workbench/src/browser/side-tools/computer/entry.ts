@@ -99,19 +99,11 @@ function renderComputerStatus(statusBox: HTMLElement, state: ComputerState, proj
     failureWords: string | undefined;
   const box = (titleText: string, words: string) => "<h3>" + esc(titleText) + "</h3><p>" + esc(words) + "</p>";
   if (!state.enabled) {
-    const qs = new URLSearchParams();
-    if (projectId) qs.set("project", projectId);
-    const settingsHref = "/settings/assistant" + (qs.size ? "?" + qs.toString() : "") + "#assistant-computer-title";
     statusHtml =
       box(
         globalThis.t.text("workbench.side-panel-computer.assistants-use-computer-off"),
         globalThis.t.text("workbench.side-panel-computer.needs-system-permissions-affects-whole-computer-so-off"),
-      ) +
-      '<p><a class="mw-btn mw-btn--secondary mw-btn--sm" href="' +
-      esc(settingsHref) +
-      '">' +
-      esc(globalThis.t.text("workbench.side-panel-computer.open-assistant-settings")) +
-      "</a></p>";
+      );
   } else if (state.helper?.state === "unsupported") {
     failureWords = globalThis.t.text("workbench.side-panel-computer.using-computer-needs-mac-os-14-later");
     statusHtml = box(globalThis.t.text("workbench.side-panel-computer.unavailable"), failureWords);
@@ -161,7 +153,24 @@ function renderComputerStatus(statusBox: HTMLElement, state: ComputerState, proj
       ) +
       "</p>";
   }
-  statusBox.innerHTML = statusHtml;
+  const idle = !state.control || state.control.mode === "idle";
+  if (idle && (!state.enabled || !statusHtml)) {
+    const qs = new URLSearchParams();
+    if (projectId) qs.set("project", projectId);
+    const settingsHref = "/settings/assistant" + (qs.size ? "?" + qs.toString() : "") + "#assistant-computer-title";
+    if (state.enabled) statusHtml = box(
+      globalThis.t.text("workbench.side-panel-computer.assistant-has-not-started-using-computer-yet"),
+      globalThis.t.text("workbench.side-panel-computer.live-view"),
+    );
+    statusHtml += '<p><a class="mw-btn mw-btn--secondary mw-btn--sm" href="' + esc(settingsHref) + '">' +
+      esc(globalThis.t.text("workbench.side-panel-computer.open-assistant-settings")) + "</a></p>";
+  }
+  statusBox.toggleAttribute("data-setup", idle && !!statusHtml);
+  if (idle && statusHtml) {
+    statusHtml += '<p class="side-computer-policy">' +
+      esc(globalThis.t.text("workbench.side-panel-computer.confirmation-policy")) + "</p>";
+  }
+  if (statusBox.innerHTML !== statusHtml) statusBox.innerHTML = statusHtml;
   if (failureWords && problem) molisWorkRequest.show(statusBox.querySelector("p")!, problem, failureWords);
   statusBox.hidden = !statusHtml;
 }

@@ -5,7 +5,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderAlert } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { toastFailure } from "../browser-utils.js";
 import { watchSessionChanges } from "./changes.js";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
@@ -425,8 +425,20 @@ function createScopeLifecycle(
   organizer: ReturnType<typeof createSessionOrganizer>,
   undoEl: HTMLElement,
   attentionEl: HTMLElement,
+  staleEl: HTMLElement,
   signal?: AbortSignal,
 ) {
+  /** Says above the page that what it shows was read earlier; null once it was checked again. Drawn only when it changes, so the button keeps its focus. */
+  function sayStale(error: unknown) {
+    const html = error === null ? "" : renderAlert({
+      title: uiText.text("workbench.sessions.stale"), body: molisWorkRequest.text(error), role: null,
+      actions: [{ label: uiText.text("common.control.retry"), variant: "secondary" }],
+    });
+    ctx.root.toggleAttribute("data-stale", !!html);
+    if (staleEl.dataset.drawn === html) return;
+    staleEl.innerHTML = staleEl.dataset.drawn = html;
+  }
+  staleEl.onclick = event => { if ((event.target as Element).closest("button")) void recheck(true); };
   function resetOrganizer() {
     organizer.invalidate();
     void organizer.refresh();
@@ -447,15 +459,22 @@ function createScopeLifecycle(
       if (turned) resetOrganizer();
       ctx.scope = next;
       if (turned) ctx.follow?.paint();
-      if (refresh) await loadSurfaceList(ctx);
-    } catch {
+      const stale = ctx.root.hasAttribute("data-stale");
+      sayStale(null);
+      if (stale && !refresh) void ctx.follow?.refresh();
+      if (refresh || stale) await loadSurfaceList(ctx, true, refresh ? "reset" : "refresh");
+    } catch (error) {
       if (seq !== ctx.scopeSeq || before !== ctx.scope) return;
-      scopeSaved();
+      // Refused, so the person may no longer read this. With no answer nothing says the scope changed: what they are reading and writing stays.
+      const { status = 0 } = error as { status?: number };
+      if (status >= 400 && status < 500) scopeSaved();
+      else sayStale(error);
     }
   }
   function scopeSaved(scope?: SessionScopeWithMeta) {
     invalidateDirectory();
     ++ctx.scopeSeq;
+    sayStale(null);
     resetOrganizer();
     document.dispatchEvent(new Event("molis-work:sessions-scope-changed"));
     undoEl.replaceChildren();
@@ -584,7 +603,7 @@ function mountSessionsSurface(
     reloadScope: async () => { await loadSurfaceScopeMeta(ctx); },
     changed: () => void organizer.refresh(),
   });
-  lifecycle = createScopeLifecycle(ctx, organizer, q("[data-sessions-undo]"), q("[data-sessions-attention]"), signal);
+  lifecycle = createScopeLifecycle(ctx, organizer, q("[data-sessions-undo]"), q("[data-sessions-attention]"), q("[data-sessions-stale]"), signal);
   signal?.addEventListener("abort", () => {
     ctx.listRead?.controller.abort();
     ++ctx.scopeSeq;

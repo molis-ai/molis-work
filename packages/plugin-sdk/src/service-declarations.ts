@@ -8,7 +8,7 @@ import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui"
 import { isPluginUuid } from "./declaration-problems.js";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { eventTypeKey, hostEventType, isReservedEventType, isValidEventTypeId, isValidEventTypeVersion, ownsEventType, type PluginEventsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-events";
-import { isValidPortName, type PluginPortsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
+import { isValidPortName, type PluginPortDeclaration, type PluginPortsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 
 const LOCAL_TOOLS_FIELDS = new Set(["tools", "directories", "custom_executables"]);
 
@@ -235,24 +235,20 @@ export function inspectStateMachineDeclarations(value: unknown, pluginId: string
 export function inspectPortDeclarations(ports: PluginPortsDeclaration | undefined, pluginId: string): string[] {
   if (!ports) return [];
   const problems: string[] = [];
+  function validPort(port: PluginPortDeclaration, direction: "input" | "output", seen: Set<string>): boolean {
+    const label = direction === "input" ? "Input" : "Output";
+    if (!isValidPortName(port.port)) problems.push(`Invalid ${direction} port name`);
+    else if (seen.has(port.port)) problems.push(`${label} port is repeated: ${port.port}`);
+    else if (typeof port.artifact_type_id !== "string" || port.artifact_type_id.trim() === "") {
+      problems.push(`${label} port ${port.port} is missing its artifact type`);
+    } else if (!Number.isSafeInteger(port.schema_version) || port.schema_version < 1) {
+      problems.push(`${label} port ${port.port}: invalid schema_version`);
+    } else return true;
+    return false;
+  }
   const inputs = new Set<string>();
   for (const input of ports.inputs ?? []) {
-    if (!isValidPortName(input.port)) {
-      problems.push("Invalid input port name");
-      continue;
-    }
-    if (inputs.has(input.port)) {
-      problems.push(`Input port is repeated: ${input.port}`);
-      continue;
-    }
-    if (typeof input.artifact_type_id !== "string" || input.artifact_type_id.trim() === "") {
-      problems.push(`Input port ${input.port} is missing its artifact type`);
-      continue;
-    }
-    if (!Number.isSafeInteger(input.schema_version) || input.schema_version < 1) {
-      problems.push(`Input port ${input.port}: invalid schema_version`);
-      continue;
-    }
+    if (!validPort(input, "input", inputs)) continue;
     const source = input.default_source;
     // A platform producer (`system.materials`) is named by its own id, and only with a port it offers; any other id must be a plugin's.
     const system = typeof source?.plugin_id === "string" ? systemOutputSource(source.plugin_id) : undefined;
@@ -266,23 +262,7 @@ export function inspectPortDeclarations(ports: PluginPortsDeclaration | undefine
 
   const outputs = new Set<string>();
   for (const output of ports.outputs ?? []) {
-    if (!isValidPortName(output.port)) {
-      problems.push("Invalid output port name");
-      continue;
-    }
-    if (outputs.has(output.port)) {
-      problems.push(`Output port is repeated: ${output.port}`);
-      continue;
-    }
-    if (typeof output.artifact_type_id !== "string" || output.artifact_type_id.trim() === "") {
-      problems.push(`Output port ${output.port} is missing its artifact type`);
-      continue;
-    }
-    if (!Number.isSafeInteger(output.schema_version) || output.schema_version < 1) {
-      problems.push(`Output port ${output.port}: invalid schema_version`);
-      continue;
-    }
-    outputs.add(output.port);
+    if (validPort(output, "output", outputs)) outputs.add(output.port);
   }
 
   const groups = new Set<string>();

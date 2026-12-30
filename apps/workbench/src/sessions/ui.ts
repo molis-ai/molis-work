@@ -15,6 +15,9 @@ export function renderMolisWorkSessionsClientScript(): string {
 const SESSIONS_BODY_STYLES = `
 .sessions-surface{position:relative;height:100%;min-width:0;overflow:hidden;background:var(--paper);color:var(--ink)}
 .sessions-layout,.sessions-list-pane,.sessions-detail{height:100%;min-width:0;min-height:0}
+.sessions-surface[data-stale]:not([hidden]){display:flex;flex-direction:column}
+.sessions-surface[data-stale]>.sessions-layout{flex:1;height:auto;min-height:0}
+.sessions-stale:not(:empty){flex:none;padding:10px max(18px,(100% - 680px)/2) 0}
 .sessions-surface:not([data-sessions-active="project"]) [data-sessions-notes]{display:none}
 /* Positioned, so the words kept for a screen reader are clipped here too; past this pane they would let the whole surface scroll, the handoff with it. */
 .sessions-list-pane,.sessions-detail{position:relative;overflow:auto;overscroll-behavior:contain}
@@ -298,7 +301,7 @@ export const SESSIONS_SURFACE_STYLES = /* @__PURE__ */ (() => organizeStyles + S
 export function renderSessionsStage(projectId?: string): string {
   return [
     `<section class="desktop-work-surface sessions-surface" data-work-surface="sessions" data-work-surface-label="${uiText("workbench.sessions.navigation-name")}" data-deferred-surface data-expanded="false" hidden><template data-deferred-content>`,
-    `<div class="sessions-layout"><div class="sessions-list-pane"><div class="sessions-axis">`,
+    `<div class="sessions-stale" data-sessions-stale role="status"></div><div class="sessions-layout"><div class="sessions-list-pane"><div class="sessions-axis">`,
     `<header class="sessions-head"><h1>${uiText("workbench.sessions.navigation-name")}</h1>`,
     `<div data-sessions-intro-help>${renderHelpButton({ topic: "workbench-sessions", label: uiText.text("common.help.title"), size: "sm" })}</div>`,
     `<div class="sessions-head-actions" data-sessions-index hidden>`,

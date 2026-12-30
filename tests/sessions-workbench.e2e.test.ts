@@ -738,6 +738,53 @@ test("a session is handed over: what to carry can be dropped, nothing moves befo
   await waitFor("[...document.querySelectorAll('.mw-transcript [data-who=you]')].some(turn => turn.checkVisibility() && turn.textContent.includes('Check the light theme too'))");
 });
 
+test("coming back while the service cannot be reached keeps the list, the record and the handoff being written; a refusal clears them", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { withTools: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-key]').click()");
+  await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-handoff]').click()");
+  await waitFor("document.querySelector('[data-handoff-task]') && !document.querySelector('.sessions-handoff-waiting')");
+  await evaluate("(() => { const box = document.querySelector('[data-handoff-task]'); box.value = 'Check the light theme too'; box.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await evaluate(`(() => {
+    const original = window.fetch.bind(window);
+    window.__scope = "offline"; window.__scopeReads = 0;
+    window.fetch = async (input, init) => {
+      if (window.__scope === "on" || !new URL(input instanceof Request ? input.url : String(input), location.href).pathname.endsWith("/api/sessions/scope")) return original(input, init);
+      window.__scopeReads++;
+      if (window.__scope === "offline") throw new TypeError("Failed to fetch");
+      return Response.json({ error: "Not allowed", code: "actions.forbidden" }, { status: 403 });
+    };
+  })()`);
+  const state = () => evaluate(`(() => ({
+    rows: document.querySelectorAll('[data-sessions-body] [data-session-key]').length > 0,
+    record: document.querySelector('[data-sessions-detail]').textContent.includes('Updated contrast token cleanly'),
+    task: document.querySelector('[data-handoff-task]')?.value ?? null,
+    note: document.querySelector('[data-sessions-stale]').textContent.includes('以下是之前读到的内容'),
+  }))()`);
+  const kept = { rows: true, record: true, task: "Check the light theme too" };
+  await evaluate("window.dispatchEvent(new Event('focus'))");
+  await waitFor("document.querySelector('[data-sessions-stale] button')?.checkVisibility()");
+  assert.deepEqual(await state(), { ...kept, note: true });
+  assert.ok(await evaluate(`(() => { const pane = document.querySelector('[data-sessions-detail]').getBoundingClientRect(), page = document.querySelector('.sessions-surface').getBoundingClientRect(); return pane.height > 0 && pane.bottom <= page.bottom + 1; })()`), "the note takes its room from the page and pushes nothing out of it");
+  // Trying again while it is still away leaves the person on the button.
+  await evaluate("(() => { window.__scopeReads = 0; const again = document.querySelector('[data-sessions-stale] button'); again.focus(); again.click(); })()");
+  await waitFor("window.__scopeReads === 1");
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.equal(await evaluate("document.activeElement?.closest('[data-sessions-stale]') !== null"), true);
+  await evaluate("(() => { window.__scope = 'on'; document.querySelector('[data-sessions-stale] button').click(); })()");
+  await waitFor("!document.querySelector('[data-sessions-stale] button') && document.querySelector('[data-sessions-body] [data-session-key]')");
+  assert.deepEqual(await state(), { ...kept, note: false });
+  await evaluate("(() => { window.__scope = 'refused'; window.dispatchEvent(new Event('focus')); })()");
+  await waitFor("!document.querySelector('[data-sessions-body] [data-session-key], [data-sessions-detail] .mw-transcript')");
+  assert.deepEqual(await state(), { rows: false, record: false, task: null, note: false });
+});
+
 test("QEA-32: cloud scope A to B to save and off sends one account and reuses owner discovery", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { ports: { connections: {
     choices: () => ({ choices: [{ connection_id: "account-a", display_name: "Account A", account_label: "alice" },

@@ -99,7 +99,10 @@ function rename(page: Page, button: HTMLButtonElement) {
   field.value = before;
   field.setAttribute("aria-label", uiText.text("coding.session.name"));
   let open = true;
-  const close = () => { open = false; field.remove(); button.hidden = false; };
+  // What the name goes by, where an AI gave it by a habit of the person's: the platform says so there.
+  const habit = document.createElement("div");
+  habit.className = "coding-title-habit";
+  const close = () => { open = false; host.showKept(habit, null); habit.remove(); field.remove(); button.hidden = false; };
   const save = async () => {
     const title = field.value.trim();
     if (!open) return;
@@ -128,7 +131,8 @@ function rename(page: Page, button: HTMLButtonElement) {
   });
   lifetime.listen(field, "blur", () => void save());
   button.hidden = true;
-  button.after(field);
+  button.after(field, habit);
+  if (before) host.showKept(habit, { kind: "coding_session", id, name: before });
   field.focus();
   field.select();
 }

@@ -4,7 +4,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type PromptNamed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryCardReader, MemoryReaderCards, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryCardReader, MemoryNamed, MemoryReaderCards, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { HABITS_FIELD, MEMORY_HABITS } from "@molis-ai/molis-work-service-prompts";
@@ -12,16 +12,18 @@ import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
 import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { goingByHabits } from "../apps/local-host/dist/memory/memory-habits.js";
+import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
+import { namedThingGone } from "../apps/local-host/dist/memory/named-things.js";
 import { bodiesOf, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { servicesCode } from "./fixtures/code-package-services.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { isCodingSessionTitle } from "./fixtures/coding-session-title.js";
+import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./fixtures/coding-session-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { isWorkTitle } from "./fixtures/work-title.js";
+import { isWorkTitle, WORK_TITLE_ANSWER } from "./fixtures/work-title.js";
 
 // A name the platform has written goes by what the person said of how they like things named (116-4): declared on the prompt, one card of it,
 // and the same for the Assistant, a shipped plugin and one the platform never saw.
@@ -180,4 +182,77 @@ test("a package the platform never saw only declares it, and its install says so
   assert.deepEqual([mine!.opens, mine!.because, mine!.reason], [true, "asked", DECLARED.reason]);
   await f.web.post("/api/memory/card-readers", { card_id: NAMING, reader: PACKAGE_PLUGIN_ID, opens: false });
   assert.equal(await name(), undefined);
+});
+
+const titleOf = (answer: string) => (JSON.parse(answer) as { title: string }).title;
+test("what an AI named by a habit is shown beside it and where the name is changed, until either is gone; never of what was said in 无痕", { timeout: 120_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), project = f.project.project_id, title = titleOf(WORK_TITLE_ANSWER), coding = titleOf(CODING_SESSION_TITLE_ANSWER);
+  const keep = async (text: string) => (await f.web.post<MemoryWriteResult>("/api/memory/items", { text, kind: "preference", card_id: NAMING, spaces: ["*"] })).memory!.memory_id;
+  const send = async (body: object) => { const { status, body: { work } } = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, ...body }); assert.equal(status, 200); return work; };
+  const names = async (id: string) => (await f.web.get<{ names: MemoryNamed[] }>(`/api/memory/items/${id}/names`)).names;
+  const named = (thing: object, name: string) => f.web.get<{ memory_ids: string[] }>(`/projects/${project}/api/memory/named?${new URLSearchParams({ ...thing, name })}`).then(answer => answer.memory_ids);
+  const titled = (count: number) => untilSetup(async () => f.providerRequests.filter(isWorkTitle)[count - 1], "a title asked for");
+
+  await send({ text: "还没有习惯时说的" }); await titled(1);
+  const habit = await keep("对话名写成「事｜要点」"), other = await keep("名字里不写日期");
+  assert.deepEqual(await names(habit), [], "nothing is noted of a name given without any");
+  const work = await send({ text: "核对放映时长" }); await titled(2);
+  const [given] = await untilSetup(async () => { const found = await names(habit); return found.length ? found : undefined; }, "the name");
+  assert.deepEqual([given!.name, given!.by, (await names(other)).map(one => one.name)], [title, "助理", [title]]);
+  const thing = { kind: "assistant_work", id: work.work_id };
+  assert.deepEqual([(await named(thing, title)).toSorted(), await named(thing, "你自己起的"), await named({ ...thing, by: CODING }, title)], [[habit, other].toSorted(), [], []], "only while it still has that name, and only its own");
+
+  await send({ text: "悄悄说的", remembering: { incognito: true, no_earlier: false } }); await titled(3);
+  const { session: { session_id } } = await f.web.post<{ session: { session_id: string } }>(`/projects/${project}/api/plugins/${CODING}/sessions`, {});
+  assert.equal((await f.call(project, `/api/plugins/${CODING}/sessions/${session_id}/runs`, { task: "看看登录重试", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" })).status, 200);
+  await untilSetup(async () => (await names(habit)).length === 2 || undefined, "Coding's name");
+  assert.deepEqual((await names(habit)).map(one => [one.name, one.by]), [[coding, "Coding"], [title, "助理"]], "the latest first, and none from 无痕");
+
+  // Forgotten, a habit takes along what is said of it; the other still says it.
+  await f.web.post("/api/memory/change", { memory_id: habit, action: "remove", operation_id: randomUUID() });
+  await untilSetup(async () => (await named(thing, title)).length === 1 || undefined, "forgetting it");
+  assert.deepEqual(await named(thing, title), [other]);
+  // Renamed by the person, it is no longer a name the thing has.
+  assert.equal((await f.call(project, `/api/assistant/works/${work.work_id}/rename`, { title: "我自己起的" })).status, 200);
+  assert.deepEqual((await names(other)).map(one => one.name), [coding]);
+
+  // Its plugin does not answer: the names are shown as they were given, after a moment.
+  const context = t.mock.method(f.host, "localPersonContext", () => new Promise<never>(() => {})), from = Date.now(), slow = memoryHostFor(f.host)!.namesOf(other);
+  assert.deepEqual((await slow).map(one => one.name), [coding]);
+  assert.ok(context.mock.callCount() > 0 && Date.now() - from < 10_000);
+  context.mock.restore();
+
+  // 无痕 turned on while the name is on its way: it is given, and not noted.
+  const quiet = await send({ text: "说到一半才想起" }); await titled(4);
+  const again = async (before: () => Promise<unknown>) => goingByHabits(f.home, { project_id: project }, async settle => {
+    const prompt = materialPrompt(f.home, ASSISTANT_WORK_TITLE, fencedMaterials({ request: "说到一半才想起" }, "OWN"), undefined, undefined, { kind: "assistant_work", id: quiet.work_id });
+    await settle(prompt); await before();
+    return "说到一半";
+  }, undefined, answer => answer);
+  const noted = () => memoryHostFor(f.host)!.service.namesBy(LOCAL_PERSON_ACTOR_ID, other).map(one => one.name);
+  await again(async () => {});
+  assert.ok(noted().includes("说到一半"));
+  namedThingGone(f.home, { by: null, project_id: project, kind: "assistant_work", id: quiet.work_id });
+  await again(() => f.call(project, `/api/assistant/works/${quiet.work_id}/remembering`, { incognito: true, no_earlier: false }));
+  assert.ok(!noted().includes("说到一半"));
+});
+
+test("an issue's name is told while the issue has it; one only put to the person, or of an issue taken back, is not", { timeout: 60_000 }, async t => {
+  let title = "保存｜没有反应";
+  const f = await serveHomeRuntime(t, { completeText: async () => JSON.stringify({ status: "named", title, type: "bug" }) }), space = await f.personal([ISSUES]);
+  const post = async <T>(path: string, body: unknown) => { const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES}/${path}`, { method: "POST", body }); assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
+  const habit = (await f.web.post<MemoryWriteResult>("/api/memory/items", { text: "写成「事｜要点」", kind: "preference", card_id: NAMING, spaces: ["*"] })).memory!.memory_id;
+  const names = async () => (await f.web.get<{ names: MemoryNamed[] }>(`/api/memory/items/${habit}/names`)).names.map(one => one.name);
+  const record = async () => { const draft_id = randomUUID(); await post("prepare", { draft_id, description: "点保存没反应" }); return (await post<{ issue: { id: string; creation_token: string } }>("name-draft", { draft_id })).issue; };
+  const kept = await record();
+  assert.deepEqual(await names(), ["保存｜没有反应"]);
+  title = "只是建议";
+  await post("suggest-name", { id: kept.id, description: "点保存还是没反应" });
+  assert.deepEqual(await names(), ["保存｜没有反应"], "what is only put to the person takes nothing's place");
+  title = "记错了｜这条";
+  const wrong = await record();
+  assert.deepEqual(await names(), ["记错了｜这条", "保存｜没有反应"]);
+  await post("discard", { id: wrong.id, creation_token: wrong.creation_token });
+  assert.deepEqual(await names(), ["保存｜没有反应"]);
+  assert.deepEqual(memoryHostFor(f.host)!.service.namesBy(LOCAL_PERSON_ACTOR_ID, habit).map(one => one.name), ["保存｜没有反应"], "nothing of it is left");
 });

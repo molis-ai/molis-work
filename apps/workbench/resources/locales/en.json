@@ -1852,6 +1852,8 @@
     "workbench.memory-page.keeps-example": "Describe what belongs here in one sentence to help AI sort memories.",
     "workbench.memory-page.kept-on": "Saved on {date}",
     "workbench.memory-page.keys": "↑↓ move · Enter open · {select} select · / search · Delete forget",
+    "workbench.memory-page.names": "Names that follow it",
+    "workbench.memory-page.named-by": "Follows your naming habit",
     "workbench.memory-page.last-used": "Last opened in {what} ({date})",
     "workbench.memory-page.new-everywhere-hint": "New memories apply in My Workbench and all projects. Existing memories keep their current scope.",
     "workbench.memory-page.new-here": "Current space",

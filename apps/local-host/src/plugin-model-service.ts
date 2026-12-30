@@ -1,4 +1,4 @@
-import { goingByHabits } from "./memory/memory-habits.js";
+import { goingByHabits, nameInAnswer } from "./memory/memory-habits.js";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -259,7 +259,7 @@ export function createPluginModelPort(
       const sent = resolved(home.directory, owner, prompt, dispatch, declared(), methods?.());
       await settle(sent);
       return completePluginModelCall(home, prompt, sent, dispatch);
-    }, dispatch.signal),
+    }, dispatch.signal, (result, field) => "truncated" in result && result.truncated || result.json_invalid || "stop_reason" in result && result.stop_reason === "cancelled" ? undefined : nameInAnswer("value" in result ? result.value : undefined, result.text, field)),
   };
 }
 

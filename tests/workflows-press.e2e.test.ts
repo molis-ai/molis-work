@@ -98,13 +98,15 @@ test("a change that could not be saved stays and says so, over what is read agai
 
   await saves("off"); await name("改过的标题");
   await page.waitFor(`${says(words("workflows.page.unsaved"))} && ${NOTE}.checkVisibility()`, 20_000);
-  assert.equal(await page.evaluate(`document.querySelector('${ROW} .wf-row__note').textContent`), words("workflows.list.unsaved"));
   assert.equal(await page.evaluate("JSON.parse(document.querySelector('[data-assistant-context]').getAttribute('data-assistant-context')).unsaved"), true, "the platform asks before the page is left");
 
   // Saved from elsewhere, which the page is told of; and opened again by hand.
   const told = pageRead(t, browser, WORKFLOWS_PLUGIN_ID);
   await web.post(`${path}/${workflow_id}`, { steps: [{ ...steps[0], title: "再看一眼" }] }); await told();
-  await page.click(ROW); await page.waitFor(`${TITLE} === "改过的标题" && !!${NOTE}`, 20_000);
+  assert.equal(await page.evaluate(TITLE), "改过的标题");
+  await page.click("[data-wf=list]"); await page.waitFor(`document.querySelector('${ROW}')?.checkVisibility()`, 20_000);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${ROW} > span')].map(node => node.textContent)`), ["改过的标题", words("workflows.list.unsaved")]);
+  await page.click(ROW); await page.waitFor(`document.querySelector('[data-wf-title]')?.textContent === "改过的标题" && !!${NOTE}`, 20_000);
 
   // It would run as it was before the change.
   await saves("off"); await page.click("[data-wf=start]"); await tried();

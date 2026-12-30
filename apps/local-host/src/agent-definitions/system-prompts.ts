@@ -60,6 +60,14 @@ export const MEMORY_MATTER = definePlatformPrompt({
   body: promptBody("memory.matter"),
 });
 
+/** 夜里归纳: what several memories have in common, and the card each unfiled one fits (`horizontal/memory/src/patterns.ts`). */
+export const MEMORY_PATTERNS = definePlatformPrompt({
+  owner_id: MEMORY_OWNER, prompt_id: "memory.patterns", kind: "instruction", class: "editable", reply_language: "none",
+  title: { key: "workbench.agent-memory-prompt.memory-patterns.title" }, purpose: { key: "workbench.agent-memory-prompt.memory-patterns.purpose" },
+  used_by: [{ key: "workbench.agent-memory-prompt.memory-patterns.used-by-1" }],
+  body: promptBody("memory.patterns"),
+});
+
 /** Upkeep asks for possible duplicates and contradictions among one scope's memories; the person decides each pair. */
 export const MEMORY_TIDY = definePlatformPrompt({
   owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", kind: "instruction", class: "editable", reply_language: "follow",

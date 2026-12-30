@@ -31,10 +31,16 @@ export interface PatternBasisApi {
   restingOn(actorId: string, memoryIds: readonly string[]): { memory_id: string; basis: readonly string[] }[];
   /** Something it rests on was forgotten and it is not written anew yet: until then no AI is given it. */
   waits(actorId: string, patternId: string): boolean;
+  /** The same for many, read once. */
+  waiting(actorId: string): (memoryId: string) => boolean;
 }
 
 /** Kept beside the switches, one row for each pattern: ids only, and they stay when the pattern is forgotten, so that the same ones do not bring it back. */
 export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | "prefsNotes" | "savePrefsNote">, isForgotten: (memoryId: string) => boolean): PatternBasisApi {
+  const waiting = (actorId: string) => {
+    const rows = new Map(ledger.prefsNotes(actorId, BASIS).map(({ name, body }) => [name, (body as { memory_ids: string[] }).memory_ids]));
+    return (id: string) => rows.get(id)?.some(isForgotten) === true;
+  };
   const of = (actorId: string, id: string) => (ledger.prefsNote(actorId, BASIS, id) as { memory_ids: string[] } | null)?.memory_ids;
   return {
     of,
@@ -43,7 +49,7 @@ export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | 
       const basis = (body as { memory_ids: string[] }).memory_ids;
       return basis.some(id => ids.includes(id)) ? [{ memory_id: name, basis }] : [];
     }),
-    waits: (actorId, id) => { const basis = of(actorId, id); return !basis || basis.some(isForgotten); },
+    waits: (actorId, id) => of(actorId, id)?.some(isForgotten) === true, waiting,
   };
 }
 

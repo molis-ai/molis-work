@@ -473,6 +473,8 @@ export interface MemoryUpkeepReport {
   pairs: number;
   /** Whether the model was asked to find duplicates and conflicts this pass (only when something changed). */
   tidied: boolean;
+  /** Summed up from several, put on a card, and the cards made for them. */
+  patterns: number; filed: number; new_cards: number;
 }
 
 /* ---- export / import / clear ---- */

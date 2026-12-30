@@ -35,7 +35,7 @@ export function describeManagedBillingTask(type: "CHAT" | "TASK" | "DOCUMENT", t
 }
 
 export function withManagedBillingPurpose<T>(key: string | undefined, run: () => T): T {
-  const purpose = key === "memory.extract" || key === "memory.matter" ? "memory.extractor" : key === "memory.tidy" ? "memory.compactor" : key;
+  const purpose = key === "memory.extract" || key === "memory.matter" ? "memory.extractor" : key === "memory.tidy" || key === "memory.patterns" ? "memory.compactor" : key;
   const action = purpose && actions.get(purpose);
   const root = billingTasks.getStore()?.root ?? { id: randomUUID(), type: action || "OTHER" };
   return billingTasks.run({ root, callType: action || root.type,

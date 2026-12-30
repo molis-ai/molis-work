@@ -9,6 +9,8 @@ import {
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isExpired, pairKey } from "./facts.js";
 import { viewedSpaces, type Located } from "./scope-commands.js";
+import type { PatternsRun } from "./patterns.js";
+import { isPattern } from "./policy.js";
 import { placeKey, stillMeet, usedIn } from "./spaces.js";
 import { isErrorCode, memoryErrors, personOnly, type MemoryCaller } from "./support.js";
 import { ONLY, pendingUpkeepSteps, readTask, saveTask } from "./tasks.js";
@@ -22,6 +24,8 @@ import {
 export interface MemoryUpkeepOptions {
   /** `spaces`: where all of these are used. */
   tidy?: (entries: Array<{ memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource }>, spaces: MemorySpaces) => Promise<{ duplicates: Array<[string, string]>; conflicts: Array<{ a: string; b: string; why: string }> } | null>;
+  /** 夜里归纳: what several memories have in common, and the card each unfiled one fits (`patterns.ts`). */
+  patterns?: PatternsRun["ask"];
   /** Told why a deletion decided earlier still could not be finished. */
   onUnfinished?: (error: unknown) => void;
   /** Told of what could not be tidied beside the first failure, which the run itself ends with. */
@@ -138,7 +142,16 @@ async function upkeepPlace(run: UpkeepRunContext, tidyId: string, spaces: string
       }
     });
   }
-  await tidyPlaceEntries(run, tidyId, spaces, located, on);
+  // What sums up others says the same as they do, and is looked after below.
+  await tidyPlaceEntries(run, tidyId, spaces, located.filter(one => !isPattern(one.entry.meta)), on);
+  const { patterns: ask } = options, allowed = () => on() && spaces.every(space => ports.preferences.prefsIn(caller.actor_id, space).auto_merge);
+  if (!ask || !allowed()) return;
+  // As it stands once the duplicates are merged.
+  const place = { spaces, character_id: located[0]!.meta.character_id }, now_there = (await ports.scopes.located(caller)).filter(one => placeKey(one.meta) === placeKey(place));
+  const id = (group: string) => JSON.stringify({ ...JSON.parse(tidyId) as object, patterns: group });
+  const { patterns, filed, cards } = await ports.patterns.summarize({ caller, place, located: now_there, ask, on: allowed },
+    { get: group => readTask(ports.ledger, "tidy", caller.actor_id, id(group))?.fingerprint, set: (group, fingerprint) => saveTask(ports.ledger, "tidy", caller.actor_id, id(group), { fingerprint }, run.at) });
+  report.patterns += patterns; report.filed += filed; report.new_cards += cards;
 }
 
 async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCaller, options: MemoryUpkeepOptions): Promise<MemoryUpkeepReport> {
@@ -147,7 +160,7 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   const caller: MemoryCaller = { ...ports.operations.caller(rawCaller), project_id: null, person: true, purpose: "management" };
   caller.signal?.throwIfAborted();
   const now = ports.now(), at = now.toISOString();
-  const report: MemoryUpkeepReport = { at, expired: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false };
+  const report: MemoryUpkeepReport = { at, expired: 0, merged: 0, basis_gone: 0, resumed: 0, pairs: 0, tidied: false, patterns: 0, filed: 0, new_cards: 0 };
   const failures: unknown[] = [], aside = new Set<string>(), forGood = new Set<string>(), there = new Map<string, boolean>();
   /** One memory or space that cannot be tidied never keeps the others waiting; the run still says that something failed. */
   const attempt = async (work: () => Promise<void>): Promise<void> => {

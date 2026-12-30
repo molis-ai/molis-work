@@ -31,7 +31,9 @@ interface Standing extends MemoryCard { parent: string | null; said: GuideWords;
  * 分类和卡片 (decision 122). What a plugin brings stays its Manifest's; the ledger keeps only what the person made or changed, and for what
  * holds a memory, what its plugin last said of it, so that a category outlives its plugin as the person's own.
  */
-export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string }) {
+export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string;
+  /** What waits to be summed up anew: until then no AI is let at it, whichever card it is on. */
+  waiting?(actorId: string): (memoryId: string) => boolean }) {
   const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual" };
   /** For the Assistant doing a piece of a plugin's work, as far as it opens to that plugin, and not where it is closed to either. */
   const opens: MemoryCardsPort["opens"] = (card, reader) => { const all = reached(reader).map(one => port.opens(card, one)); return all.includes("none") ? "none" : all.at(-1)!; };
@@ -131,9 +133,10 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       return caller.person ? of : memoryId => of(memoryId).filter(id => opens(there.get(id)!, caller) !== "none");
     },
     /** How far a memory's cards let this reader at it: the most any one of them does. One on no card is as any other. */
-    access: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin">): ((memoryId: string) => MemoryCardAccess) => {
-      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>();
+    access: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin" | "person">): ((memoryId: string) => MemoryCardAccess) => {
+      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>(), waits = caller.person ? undefined : ports.waiting?.(caller.actor_id);
       return memoryId => {
+        if (waits?.(memoryId)) return "none";
         const cards = of(memoryId);
         if (!cards.length) return "usual";
         let most: MemoryCardAccess = "none";
@@ -178,9 +181,10 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
     },
     /** The categories a card may be added to for what is kept here, told apart as `places` does. */
     categories: (caller: MemoryCaller, items: readonly Pick<MemoryItem, "cards">[]): { category_id: string; name: string; keeps: string }[] => {
-      const there = live(caller.actor_id), here = new Set(items.flatMap(item => item.cards).flatMap(id => there.get(id)?.parent ?? []));
+      const there = live(caller.actor_id), of = (cards: readonly string[]) => new Set(cards.flatMap(id => there.get(id)?.parent ?? []));
+      const here = of(items.flatMap(item => item.cards)), used = of([...ports.ledger.filed(caller.actor_id).values()].flat());
       const theirs = new Set(ports.ledger.cards(caller.actor_id).filter(row => !row.brought || row.set.name || row.set.keeps !== undefined || row.set.open_when !== undefined).map(row => row.id));
-      return [...there.values()].flatMap(one => one.parent || !one.ai_adds || opens({ card_id: one.card_id, category_id: one.card_id }, caller) === "none" || theirs.has(one.card_id) && !here.has(one.card_id) ? [] : [{ category_id: one.card_id, name: one.name, keeps: one.model.keeps }]);
+      return [...there.values()].flatMap(one => one.parent || !one.ai_adds || opens({ card_id: one.card_id, category_id: one.card_id }, caller) === "none" || theirs.has(one.card_id) && used.has(one.card_id) && !here.has(one.card_id) ? [] : [{ category_id: one.card_id, name: one.name, keeps: one.model.keeps }]);
     },
     /** At night, a card for what fits none (decision 145). Undefined: its category is gone, or its words may not be kept. */
     madeFor: async (caller: MemoryCaller, card: MemoryProposedCard, id: string): Promise<string | undefined> => {

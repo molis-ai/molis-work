@@ -31,6 +31,6 @@ export function didHtml(change: MemoryChange): string {
   const row = change.memory_id ? store.row(change.memory_id) : undefined;
   // One past its day does not come back by reversing: its page says how long it is kept.
   const back = row && isOver(row) ? act(say("workbench.memory-page.did-look"), "open", row.memory_id) : change.undoable ? act(say("workbench.memory-page.did-undo"), "undo-did", change.change_id) : "";
-  const words = change.text ? say(change.account ? "workbench.memory-page.did-accounted" : DID[change.kind] ?? "workbench.memory-page.did-changed", { text: change.text }) : say("workbench.memory-page.did-gone");
+  const words = change.text ? say(change.account ? "workbench.memory-page.did-accounted" : change.pattern ? "workbench.memory-page.did-patterned" : DID[change.kind] ?? "workbench.memory-page.did-changed", { text: change.text }) : say("workbench.memory-page.did-gone");
   return `<li class="memory-line"><span>${e(words)}<small>${e([change.reason, shortDay(change.at)].filter(Boolean).join(" · "))}</small></span>${change.state === "undone" ? `<span class="memory-hint">${e(say("workbench.memory-page.did-undone"))}</span>` : back}</li>`;
 }

@@ -16,12 +16,14 @@ const act = (name: string) => `[data-schedule-act="${name}"]`;
 
 // Decision 129 ⑨: the person chooses who makes a task's changes, is asked once whether work may go there, and a time then hands it on with nobody there.
 test("a task's changes go to the plugin the person chose: they are asked once on the page, and a run hands the work to Coding and checks it", { timeout: 240_000 }, async t => {
-  const steps = { assistant: [{ name: "delegate-work", input: { title: "登录页按钮", brief: "按钮不是蓝色就改成蓝色", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } }, "交给 Coding 了。", "按钮已经是蓝色，我核对过。"], coding: ["改好了。"] };
+  const CHECKED = "按钮已经是蓝色，我核对过。", handing = { name: "delegate-work", input: { title: "登录页按钮", brief: "按钮不是蓝色就改成蓝色", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } };
+  let handed = false, changed = false;
   const home = await codingProductHost(t, request => {
     const tools = request.tools?.map(tool => tool.name) ?? [];
     if (!tools.length) return cogniaModelResponse("{}");
-    const next = steps[tools.includes("check-delegated-work") ? "assistant" : "coding"].shift() ?? "好的。";
-    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+    if (!tools.includes("check-delegated-work")) { changed = true; return cogniaModelResponse("改好了。"); }
+    if (!handed) { handed = true; return cogniaScriptedResponse(handing); }
+    return cogniaModelResponse(changed ? CHECKED : "交给 Coding 了。");
   }, { plugins: [CODING_PLUGIN_ID, SCHEDULE_PLUGIN_ID], memoryExtractAside: true });
   const project = home.project.project_id;
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
@@ -78,12 +80,14 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await frame.click(act("run"));
     await frame.waitFor("document.querySelector('[data-schedule-work]')", 30_000);
     const work_id = await frame.evaluate<string>("document.querySelector('[data-schedule-work]').dataset.scheduleWork");
+    // The round waits for the part and goes on itself where that is quick, and the Host begins another where it is not: either way what is said last comes after the check.
     let view!: AssistantWorkView;
+    const said = () => view.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").at(-1)?.text;
     for (const end = Date.now() + 60_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 200))) {
       view = await home.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${work_id}`);
-      if (view.rounds.length === 2 && view.work.state === "completed") break;
+      if (view.work.state === "completed" && said() === CHECKED) break;
     }
-    assert.deepEqual([view.work.state, view.rounds.length, view.reviews.length, view.delegated?.map(part => [part.title, part.state])], ["completed", 2, 0, [["登录页按钮", "completed"]]]);
+    assert.deepEqual([view.work.state, said(), view.reviews.length, view.delegated?.map(part => [part.title, part.state])], ["completed", CHECKED, 0, [["登录页按钮", "completed"]]]);
     await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(say("schedule.run.succeeded"))})`, 30_000);
     await shot("ran");
   } finally { await browser.close(); }

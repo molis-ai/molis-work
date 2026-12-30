@@ -83,6 +83,7 @@ test("115-3: a repository's checks are asked about after the round and looked at
     const pending = say("coding.checks.unseen", { count: 1 }), failed = say("coding.checks.failed", { name: "Page rules" });
     await frame.click(`[data-run="${first.run_id}"] [data-coding-after] .mw-made__name[data-coding-change-open]`);
     await frame.waitFor(`${evidence}?.includes(${JSON.stringify(pending)})`, 30_000);
+    await frame.evaluate("document.querySelector('[data-coding-checks]').scrollIntoView({ block: 'nearest' })");
     // A script cannot press it for the person: only a real press on the whole card, once it has been there to be read, turns anything on.
     await page.evaluate(`document.querySelector('${control("decide:all")}').click()`);
     assert.deepEqual((await list()).checks.map(row => row.on), [false]);

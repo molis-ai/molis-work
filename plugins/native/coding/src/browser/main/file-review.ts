@@ -108,7 +108,7 @@ export function mountFileReview(page: Page) {
 
   /** Read one turn for a direct history link or a lost save response. Never reload the draft. */
   async function read(view: Reading) {
-    const { run_id: id, origin } = view.data.change;
+    const { run_id: id, origin } = view.data.change, checks = view.run.checks;
     footer.textContent = t.text("coding.change.reading");
     try {
       const { runs } = await readPage(page, origin.session_id, view.index + 1, 1);
@@ -119,7 +119,9 @@ export function mountFileReview(page: Page) {
         return;
       }
       if (run.file_review) remember(id, run.file_review);
-      view.run = keepDecision(run, held);
+      // A repository check can finish while the answer to this read is still on its way.
+      const next = keepDecision(run, held);
+      view.run = view.run.checks === checks ? next : { ...next, checks: view.run.checks };
       show(view);
     } catch (error) {
       if (lifetime.alive && current === view && s.current === origin.session_id) retry(error);

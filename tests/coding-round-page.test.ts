@@ -31,6 +31,25 @@ test("the draft names the session worktree separately from project files and nev
   assert.match(lost, /原项目目录暂不可用/);
 });
 
+test("a delayed review read keeps checks refreshed while waiting and still reads a new verdict", async () => {
+  const context = page(), reply = Promise.withResolvers<unknown>(), rendered = Promise.withResolvers<string>();
+  context.molisWorkRequest = () => reply.promise;
+  const { mountFileReview } = runInContext(codingModule("main/file-review"), context) as { mountFileReview(page: object): (data: object) => void };
+  const run = { ref: { run_id: "r" }, phase: "completed", activity: [], checks: { runs: [], unseen: 1 } };
+  const state = { current: "s", allRuns: [run], olderViews: new Map([["r", run]]), windowRuns: [] };
+  const footer = node(), refs = node();
+  Object.defineProperty(footer, "innerHTML", { set: rendered.resolve });
+  const open = mountFileReview({ refs, s: state, host: { pluginRoute: (path: string) => path }, lifetime: node({ alive: true, visible: false }),
+    q: (selector: string) => selector === "[data-coding-verdict]" ? footer : node() });
+  open({ change: { run_id: "r", origin: { session_id: "s" }, applied: true, files: [{ review: { execution: "applied" } }] } });
+  refs.refreshFileChecks([{ ...run, checks: { runs: [{ when: "after-changes", check_id: "rules", display_name: "Page rules", files: ["cap.ts"], state: "failed", exit_code: 1 }] } }]);
+  reply.resolve({ runs: [{ ...run, file_review: { revision: 1, status: "accepted" } }] });
+  const html = await rendered.promise;
+  assert.match(html, /Page rules没过/);
+  assert.doesNotMatch(html, /等你看过/);
+  assert.match(html, /已验收/);
+});
+
 test("words another conversation's AI handed over are marked, and what the person typed is not", () => {
   const { turnNode } = runInContext(codingModule("main/run-turn"), page()) as { turnNode(page: unknown, block: unknown, turn: unknown, run: unknown, all: unknown[]): { marks: Set<string> } };
   const at = { host: { receipts: { line: () => null } }, turns: node(), s: { renderedText: new WeakMap(), current: "s" }, refs: { writerDirectories: { renderTurn: () => true }, inputReceipts: { act: () => rest } } };

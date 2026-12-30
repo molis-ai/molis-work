@@ -97,7 +97,7 @@
 | 121-2 在办圆钮（**已确认**，用户 2026-12-25，[决定 125](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-125)；[怎么做](#circle-121)，[源码](b-circle-121.js)） | 输入框左边那个圆点一次就看懂：批准看清后果，别人的话看原话，在做的看成果，助理的建议看依据，四种内容四种样子。一层平铺，只展开一件，答完自动换下一件。对话里先说这段对话，再说别处的 | `circle` `circle-split` `circle-ask` `circle-say` `circle-run` `circle-two` `circle-conv` `circle-max` `circle-chat` `circle-later` `circle-know` `circle-off` `circle-gone` `circle-bare` `circle-none` |
 | 121-3 自定义首页与工作卡（已确认，2026-12-27，[决定 132](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-132)；[怎么做](#home-121)，[源码](b-home-121.js)） | 首页是一张能自由摆的版：图片、文字、手绘、助理画的，和每个插件声明过的各种样子；拖到旁边就并排，拖角改宽度；说一句让助理排，先在原处看；对话里拼一张工作卡，点了就办，能留在首页 | `hm` `hm-free` `hm-free-ed` `hm-pic` `hm-add` `hm-edit` `hm-ask` `hm-pre` `hm-back` `hm-make` `hm-ink` `hm-draw` `hm-made` `hm-bad` `hm-kept` `wc` `wc-swap` `wc-send` `wc-text` `wc-plain` `wc-gone` `hm-fail` `hm-nomodel` `hm-save` `hm-split` `hm-me` |
 | 122-1 事项（2026-12-24 重做，**已确认**；[体检](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-review)） | 打开先是「顺着做」：一条线，办完的一段变实，眼前只有一件，用最大的字问，下面写明定下以后会带动什么。定下后先看见那几件动起来，再换下一件上来，回车就能一路走完，每件都能撤销。旗子是终点，写着「做到这里，就没你的事了」。旗子以后是虚线，列出到点会来找你的事，不用记。先后只看两件事：别的事在不在等它、日子近不近。理由写在旁边，点后面任意一件就能先做它，也能「先放一放」。中途来了新的排在后面，不打断眼前这件。日期和「顺着做 / 全部」固定在上面，只有线滚动，眼前这件一直停在同一个高度。去插件里写时，这条线平滑收到左边目录的位置陪着，写完点一下，下一件上来，右边也打开下一件的地方；要在原处定的就在右边定，线照样往下走。左边上方能换回目录，也能展开回整页。半屏和手机收成正文上面的一条。记一件事只要名字，页顶、项目菜单、跟助理说一句，三处都行；还没动的列在线的最后「还没开始的」，不催也不丢。空的事项点开后选去处：让助理看着办、写一篇文稿、建成待办、放进日历，建好的东西自动放进来。有东西的点开写明每样在哪个插件，点哪样去哪处理，只有一样就直接过去；事项只记着东西在哪，拿出去不动原件。「全部」是整理用的清单：分组、拖动、变成待办，名字旁的小图标就是它连着的插件。页名从「整理主线」改成「事项」，入口是项目菜单里的「全部事项」。跨项目和「撞上了」归 [122-3](#links-122-3) | `lines` `lines-go` `lines-ride` `lines-in` `lines-clear` `lines-new` `lines-start` `lines-where` `lines-all0` `lines-open` `lines-conv` `lines-group` `switch-matter` `lines-empty` `lines-load` `lines-error` `lines-off` |
-| 122-3 [事和事的关联](#links-122-3)（**项目里的事项页已定稿**，用户 2026-12-28；圆钮和对话、个人空间、助理提的部分待确认） | 关联只有五种：先后、抢同一样、受影响、该放一起、只是有关。项目里：两件事各引几根发丝线，收到后一件那一行右端的一句话；点开，两个名字走到前面，右边写共同修改的内容和能做的事；定好先后，各自走回原处。排好以后，前一件做完它自己上来。个人空间勾选项目才带进来，只能看，要办去那个项目办；项目之间的由助理提 | `rel-order` `rel-clash` `rel-source` `rel-pair` `rel-share` `rel-new` `rel-follow` `rel-why` `rel-after` `rel-first` `rel-turn` `rel-wait` `rel-in` `rel-ring` `rel-tell` `rel-say` `rel-me` `lines-all` `rel-go` `finds` `rel-give` `rel-look` `rel-none` `rel-off` `rel-recs` `rel-bad` |
+| 122-3 [事和事的关联](#links-122-3)（**①～⑥ 已定稿**，用户 2026-12-28，以实物为准） | 关联只有五种：先后、抢同一样、受影响、该放一起、只是有关。项目里：两件事各引几根发丝线，收到后一件那一行右端的一句话；点开，两个名字走到前面，右边写共同修改的内容和能做的事；定好先后，各自走回原处。排好以后，前一件做完它自己上来。个人空间勾选项目才带进来，只能看，要办去那个项目办；项目之间的由助理提 | `rel-order` `rel-clash` `rel-source` `rel-pair` `rel-share` `rel-new` `rel-follow` `rel-why` `rel-after` `rel-first` `rel-turn` `rel-wait` `rel-in` `rel-ring` `rel-tell` `rel-say` `rel-me` `lines-all` `rel-go` `finds` `rel-give` `rel-look` `rel-none` `rel-off` `rel-recs` `rel-bad` |
 | [123-1 文稿与数据](../../../specs/post-anticorruption-roadmap/reference/batches/123.md#batch-123-review)（**已确认**，2026-12-21） | 用[报名表](index.html#data)并入加映，再刷新、定稿。问卷可断开后补齐。文稿用原工具栏比较固定版本，选一版预览 Word，评论与出处各自留在右栏。模拟项在页末，切换场景重置样例 | `data` `data-rows` `data-save` `data-retry` `data-form` `chart-old` `chart-frozen` `template` `versions` `word` `origin` `doc-split` `flow` |
 | [123-5 出处与反查](../../../specs/content-origins/spec.md)（**本期暂停，未确认**，2026-12-22） | 接着 123-1 的「出处」一屏细化，那一屏不改。改动：相连的几段共用一个标签；点左侧细线也能打开出处；出处栏分「依据」「起草前读过」「数据来自」「引自」。可以试改字、拆段、让助理改写再撤销、引用原话、刷新图表、删页再撤销。后三屏各有一处待定，两种做法可以来回切 | `origin-doc` `origin-side` `origin-slides` `origin-todo` `origin-appendix` `origin-excerpt` `origin-rewrite` |
 | 124-1 资料与连接 | 资料与连接只有一页：每个服务两行字，看、找、写、盯着写成一句话；判断与搜索两句话；一个框连新的；要你做什么的只在那一行亮橙点。附件只存原件，列名字和大小，问到哪个才读哪个；资料变了逐条列出照旧版写的地方。细节见 [124-1 怎么做](#sources-124) | `links` `links-empty` `links-load` `service-off` `service-rate` `service-menu` `remove` `judge-key` `judge-clash` `judge-nomodel` `search-key` `nolink` `mcp` `mcp-try` `mcp-bad` `mcp-ok` `flow-unknown` `attach` `attach-ask` `recheck` `recheck-none` |
@@ -123,7 +123,7 @@
 
 **项目里的事项页已定稿（用户 2026-12-28），以实物为准**：做法写在[合同 §11](../../../specs/work-mainline/contract-design.md)，组件板「事项」一节有样例，画法参照项目列表首页和角色选择——单色底，只靠字、发丝线和运动，不出事项自己的内容栏，不用卡片和弹窗。下表里「五种关联」「原因」「定了谁先」「打开一件」这几行，以及对应的 `rel-*` 几屏，是定稿以前的画法和文案，不再照做；「本来就在等」「读不全」两行的做法不变，画法以实物为准。实物在 [#4501](https://github.com/molis-ai/molis-work/pull/4501)。
 
-**圆钮和对话、个人空间、项目之间这几部分仍待确认（2026-12-27）**，做到时按定稿的画法重画。口径见[决定 128](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-128)，条件和分工见[方案](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-3-plan)。在 122-1 已定的事项页上接着画，没有另起一页，都在 [b-time.js](b-time.js)；圆钮里那一条在 [b-circle-121.js](b-circle-121.js)。原来放在 122-1 的「跨项目」「撞上了」两屏移到这一组。
+**个人空间、助理提的部分（圆钮、对话、项目之间）2026-12-28 也已定稿**，按上面的画法重画过，以实物和[合同 §12、§13、§14](../../../specs/work-mainline/contract-design.md)为准，下表里对应的几屏不再照做。口径见[决定 128](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-128)，条件和分工见[方案](../../../specs/post-anticorruption-roadmap/reference/batches/122.md#batch-122-3-plan)。在 122-1 已定的事项页上接着画，没有另起一页，都在 [b-time.js](b-time.js)；圆钮里那一条在 [b-circle-121.js](b-circle-121.js)。原来放在 122-1 的「跨项目」「撞上了」两屏移到这一组。
 
 | 在哪 | 做法 | 屏 |
 | --- | --- | --- |
@@ -186,6 +186,21 @@
 | 补了没排成、没有模型、没存上、一块坏了、一样看不到了 | 121-1 只画了整理失败和首页读不到 |
 
 第一次进来、首页读取失败和没有权限沿用 121-1 的 `home-empty`、`home-error`、`home-off`。
+
+### 做成产品以后改的（用户 2026-12-29：「布局、UI、动效、交互都不好，要达到 Pages 的效果和顺畅度」）
+
+合入的那版没有照定稿做：正文只有 680 宽，栏目名是 12 号灰字加一条横线，行高 32；拖动时只有一条线，别的栏目不动，松手才一下子跳过去。这次版面回到定稿，下面几处比定稿多走一步，以产品为准。
+
+| 在哪 | 做法 | 为什么 |
+| --- | --- | --- |
+| 版面 | 正文 880 宽，和输入框同一条中线；栏目名 17 号、行 15 号、行高 40，不画横线；行首是状态圈或图标，时间靠右；顶上那句说过的，栏目名旁边不再说 | 定稿的比例落到产品字阶上；同一句话只说一次 |
+| 拖动 | 不用先进「自定义首页」。指到栏目，左边空白处出现把手，直接拖；自定义时整块都能拖。拿起来的那块跟着手，别的栏目当场让开，要落下的地方留一个虚线框，松手滑进去，Esc 滑回原处 | 和 Pages 里挪一段文字是同一种手感 |
+| 并排 | 放到谁的左右边就和它同一排，放不下就平分；离开的那一排自己补满。在左边空白处直着往下拖，只会换上下，不会误并排 | 原来第三块放不进去会把整排挤散，留下缺口 |
+| 改宽度 | 拖两块之间的那条线，一边多了另一边就少 | 原来只改一块，旁边那块会掉到下一排 |
+| 点把手 | 在原处展开这一栏的样式，顺带进入自定义 | 一个把手管两件事，不加菜单 |
+| 进出自定义 | 提示和「撤销、恢复默认、完成」就在页面最上面那一行里，别的都不动；「隐藏模块」指到才出现 | 原来整页往下掉一截，每栏还挂着一个带框按钮 |
+| 撤销 | 没进自定义时，挪完底下说一声并给「撤销」；把手上按 ⌘Z 也行 | 直接改的东西都要能退回 |
+| 键盘 | 上下键换排，左右键在排里换位置，或并到上一排后面 | 拖能做的，键盘都能做 |
 
 <a id="assistant-117"></a>
 

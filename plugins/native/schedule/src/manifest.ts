@@ -177,7 +177,7 @@ export const SCHEDULE_STYLES = `
   .sch-form .mw-toggle-group { flex-wrap: wrap; max-width: 100%; height: auto; }
   .sch-form .mw-rec-week { flex-wrap: wrap; }
   @container plugin-stage (max-width: 760px) {
-    .sch-form :is(.mw-toggle-group .mw-toggle, .mw-rec-day) { min-width: 44px; min-height: 44px; }
+    .sch-form :is(.mw-toggle-group .mw-toggle, .mw-rec-day) { min-width: var(--compact-h); min-height: var(--compact-h); }
   }
   @media (pointer: coarse) {
     .sch-form :is(.mw-toggle-group .mw-toggle, .mw-rec-day) { min-width: 44px; min-height: 44px; }

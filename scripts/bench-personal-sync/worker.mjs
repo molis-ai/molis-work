@@ -71,7 +71,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
   await module.evaluate();
   const teamBindings = teamAuth && {
     AuthInternal: new Fetcher(teamAuth.policy),
-    AUTH_INTERNAL_SECRET: 'fixture-secret',
+    AUTH_INTERNAL_SECRET: 'fixture-secret', BILLING_INTERNAL_SECRET:teamAuth.billingSecret ?? 'fixture-billing-secret',
     SYNC_PERMANENT_CLEANUP: 'enabled',
   };
   const worker = new module.namespace.default({ DB: db, FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(), ...teamBindings,

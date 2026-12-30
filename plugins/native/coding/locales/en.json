@@ -24,7 +24,6 @@
         "other": "Looked at {count} memories"
       }
     },
-    "coding.reading.memories-which": "See which ones",
     "coding.reading.unavailable": "Unavailable at the time",
     "coding.reading.checked-done": "Verified as completed · {what}",
     "coding.reading.checked-failed": "Verified as failed · {what}",
@@ -725,6 +724,7 @@
     "coding.material.capability-directory": "Available actions",
     "coding.material.reader-directory": "How to read originals",
     "coding.material.method-directory": "Available Skills",
+    "coding.material.memory-directory": "Memory cards",
     "coding.material.chosen": {
       "plural_arg": "count",
       "forms": {

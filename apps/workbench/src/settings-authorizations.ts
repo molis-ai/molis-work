@@ -198,13 +198,13 @@ export function renderAuthorizationSettings(
       <p>${escapeHtml(uiText.text("workbench.authorization.perm-lead"))}</p>
     </header>
     <div class="up-scope-wrap">
-      <div class="mw-toggle-group settings-segmented up-scope" role="group" aria-label="${escapeHtml(uiText.text("workbench.authorization.scope-label"))}" data-authorization-scope-bar>
+      <div class="mw-toggle-group settings-segmented up-scope" data-view-switch role="group" aria-label="${escapeHtml(uiText.text("workbench.authorization.scope-label"))}" data-authorization-scope-bar>
         <button class="mw-toggle" type="button" data-authorization-scope="all" aria-pressed="${String(initialScope === "all")}">${escapeHtml(uiText.text("workbench.authorization.scope-all"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="device" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-device"))}</button>
         <button class="mw-toggle" type="button" data-authorization-scope="home" aria-pressed="false">${escapeHtml(uiText.text("workbench.authorization.scope-home"))}</button>
-        ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}">${escapeHtml(uiText.text("workbench.authorization.project"))}</button>` : ""}
+        ${projects.length ? `<button class="mw-toggle" type="button" data-authorization-scope="space" aria-pressed="${String(initialScope === "space")}">${escapeHtml(uiText.text("workbench.authorization.scope-space"))}</button>` : ""}
       </div>
-      <select class="mw-select up-scope-select" data-authorization-project aria-label="${escapeHtml(uiText.text("workbench.authorization.project"))}">
+      <select class="mw-select up-scope-select" data-authorization-project aria-label="${escapeHtml(uiText.text("workbench.authorization.scope-label"))}">
         ${option("", uiText.text("workbench.authorization.scope-all"), initialScope === "all")}
         ${option("device", uiText.text("workbench.authorization.scope-device"), false)}
         ${option("home", uiText.text("workbench.authorization.scope-home"))}

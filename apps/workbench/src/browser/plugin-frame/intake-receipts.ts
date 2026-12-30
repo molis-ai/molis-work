@@ -71,6 +71,16 @@ export async function readCreated(subject: ActionSubject, receipt?: IntakeReceip
   return view;
 }
 
+const receiptVisible = (button: HTMLElement): boolean => {
+  if (button.checkVisibility()) return true;
+  const pop = button.closest<HTMLElement>("[popover]");
+  if (!pop || pop.hidden || !pop.parentElement?.checkVisibility()) return false;
+  for (let node: HTMLElement | null = button; node && node !== pop; node = node.parentElement) {
+    if (node.hidden) return false;
+  }
+  return true;
+};
+
 /** A plugin opts in by supplying the two localised labels. Its detail view may be re-rendered on return. */
 export function showIntakeReceipts(scope: FrameScope, port: MessagePort) {
   let stop: (() => void) | undefined;
@@ -89,7 +99,7 @@ export function showIntakeReceipts(scope: FrameScope, port: MessagePort) {
           const row = data.rows.find(row => row.intake === button.dataset.contextIntake && row.source === button.dataset.contextId);
           make.toggleAttribute("hidden", !!row);
           open.toggleAttribute("hidden", !row);
-          if (!row || !button.checkVisibility()) continue;
+          if (!row || !receiptVisible(button)) continue;
           if (!shown.has(row)) port.postMessage({ type: "context-receipt-shown", intake_id: row.intake, id: row.source } satisfies FrameUp);
           next.add(row);
         }
@@ -99,7 +109,11 @@ export function showIntakeReceipts(scope: FrameScope, port: MessagePort) {
       if (!data.rows.length) return;
       const watch = new MutationObserver(paint);
       watch.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "data-context-id", "data-context-intake"] });
-      return () => watch.disconnect();
+      document.addEventListener("toggle", paint, true);
+      return () => {
+        watch.disconnect();
+        document.removeEventListener("toggle", paint, true);
+      };
     });
   });
 }

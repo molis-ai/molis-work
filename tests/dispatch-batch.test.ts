@@ -49,6 +49,12 @@ const factsOf = (body: Body) => {
 const allows = async (w: World, n: number) => { for (let left = n; left; left--) { const { review_id, reference } = await until(() => w.queue.list(OWNER.project_id, "pending")[0], "the card"); await w.queue.respond({ review_id, version: reference.version, decision: "approve", actor_id: OWNER.actor_id } as never); } };
 /** It goes on waiting: read for as long as what would have it go on takes, which for the runtime's own wait is until it has gathered what comes close together. */
 const staysWaiting = async (w: World) => { for (const end = Date.now() + 2_000; Date.now() < end;) { const now = await wait(w); assert.deepEqual([now?.wait?.state, now?.continuation?.state], ["waiting", "armed"]); await new Promise(resolve => setTimeout(resolve, 20)); } };
+/** Deterministic convergence: wait until no open wait or armed/eligible/claimed continuation remains on `sessionId`, then yield one turn. */
+const settled = async (w: World, sessionId = w.session.session_id) => {
+  await until(async () => (await w.adapter.collaboration!.read(OWNER.project_id, sessionId))
+    .every(one => one.wait?.state !== "waiting" && !["armed", "eligible", "claimed"].includes(one.continuation?.state ?? "")), "no pending wait or continuation");
+  await new Promise(resolve => setImmediate(resolve));
+};
 
 for (const [what, first, second] of [["two roles", toRole, toRole], ["two helpers", toHelper, toHelper], ["a helper and a role", toHelper, toRole], ["a role and a helper", toRole, toHelper]] as const)
   test(`what one round handed to ${what} comes back together: the first to be back starts nothing, and one round is told of both`, { timeout: 60_000 }, async t => {
@@ -555,7 +561,7 @@ for (const sent of ["the round that went on early", "the very round that sent it
     assert.equal((await w.ended(cut)).phase, ends === "fails" ? "failed" : "stopped");
     await until(async () => (await w.rounds())[at + 1]?.ended_at, "the round with May");
     assert.deepEqual(factsOf(w.seen.parent.find(body => said(body).includes("May is right"))!), { state: "satisfied", pressed: false, seen: ["satisfied"] });
-    await new Promise(resolve => setTimeout(resolve, 2_500));
+    await settled(w);
     assert.deepEqual([(await w.rounds()).length, (await wait(w))?.wait, w.failures], [at + 2, undefined, []]);
   });
 
@@ -570,7 +576,7 @@ test("the model stays gone: a round that was told of what is back and fails as w
   await until(async () => (await w.adapter.subagents!.list(ref))[0]!.state === "completed", "May back");
   words.resolve();
   await until(async () => (await w.rounds())[1]?.ended_at, "the round with May");
-  await new Promise(resolve => setTimeout(resolve, 3_000));
+  await settled(w);
   assert.deepEqual((await w.rounds()).map(round => round.phase), ["failed", "failed"]);
 });
 
@@ -758,8 +764,8 @@ async function roleWithHelperBack(t: TestContext) {
 /** The part has failed, its conversation went on with that, and nothing of the part is left to go on from or for the person. */
 async function failedForGood(w: World, part_id: string) {
   await until(async () => (await w.rounds())[1]?.ended_at, "the round told of March");
-  await new Promise(resolve => setTimeout(resolve, 1_000));
-  assert.equal((await w.subtasks().list((await w.rounds())[0]!.ref)).find(one => one.subagent_id === part_id)?.state, "failed");
+  await until(async () => (await w.subtasks().list((await w.rounds())[0]!.ref)).find(one => one.subagent_id === part_id)?.state === "failed", "the part marked failed");
+  await settled(w, part_id);
   const [left] = await w.adapter.collaboration!.read(OWNER.project_id, part_id);
   assert.deepEqual([left?.wait?.state === "waiting", ["armed", "eligible", "claimed", "failed"].includes(left?.continuation?.state ?? "")], [false, false], JSON.stringify(left));
   assert.deepEqual([w.answers.filter(answer => "refused" in answer), w.toldEver.filter(([, what]) => what === "held"), w.failures], [[], [], []]);
@@ -787,7 +793,7 @@ for (const stops of ["the plugin goes to sleep before it is let go of", "the plu
     });
     fail();
     await stopped.promise; await w.ended(round);
-    await new Promise(resolve => setTimeout(resolve, 1_000));
+    await new Promise(resolve => setTimeout(resolve, 250));
     off();
     if (stops === "the app is killed right after") await w.kill();
     else {

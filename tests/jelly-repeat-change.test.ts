@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createJellyActionHandlers, jellyManifest, jellyActions as a } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, createJellyActionHandlers, jellyManifest, jellyActions as a } from "@molis-ai/molis-work-plugin-jelly";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { openJellyStore } from "./fixtures/plugin-home-stores.js";
+import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
 function calendar(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "jelly-repeat-"));
@@ -25,7 +25,7 @@ function calendar(t: TestContext) {
     db.close(); db = openJellyStore(home);
     return (await call.invoke(a.calendar, { start: "2027-07-01", end: "2027-07-31" })).items;
   };
-  return { call, reopen };
+  return { call, reopen, home };
 }
 
 const start = "2027-07-04", monday = "2027-07-05";
@@ -114,4 +114,43 @@ test("a failure to save the single occurrence also rolls back the earlier cut an
   ]);
   const { item } = await call.invoke(a.stopSeries, { ...request, patch: {} });
   assert.deepEqual((await reopen()).map(row => row.id), [series.id + "@" + start, item.id]);
+});
+
+test("P2-8: repeatItem validates dates before nextRecurrenceDates so invalid calendar dates on completed items return jelly.invalid", async t => {
+  const { call, reopen } = calendar(t);
+  const { item } = await call.invoke(a.createItem, { item: { title: "复诊", start_date: start, completed: true } });
+  await assert.rejects(
+    call.invoke(a.repeatItem, { request_id: "bad-date", id: item.id, rule: daily, patch: { start_date: "2027-02-30", end_date: "2027-02-30" } }),
+    { code: "jelly.invalid" },
+  );
+  assert.deepEqual((await reopen()).map(row => [row.id, row.start_date]), [[item.id, start]]);
+});
+
+test("P2-8: repeat, stop, resume and split preserve a synced missing category_id while still rejecting a brand-new unknown category_id", async t => {
+  const { call, reopen, home } = calendar(t);
+  const { category } = await call.invoke(a.saveCategory, { name: "SyncedCat", color: "#3366CC" });
+  const { item } = await call.invoke(a.createItem, { item: { title: "同步日程", start_date: start, category_id: category.id } });
+  // Simulate a synced item whose category has not arrived locally yet.
+  const raw = openPartitionLibraryDatabase(home, "personal", JELLY_PLUGIN_ID);
+  try { raw.prepare("DELETE FROM jelly_categories WHERE id = ?").run(category.id); } finally { raw.close(); }
+
+  // Brand-new bogus category is still refused.
+  await assert.rejects(
+    call.invoke(a.repeatItem, { request_id: "bogus-cat", id: item.id, rule: daily, patch: { category_id: "never-existed" } }),
+    { code: "jelly.invalid" },
+  );
+  // Existing synced category_id is preserved across repeatItem -> updateSeries (thisAndFuture split) -> stopSeries -> resumeSeries.
+  const { series } = await call.invoke(a.repeatItem, { request_id: "keep-cat", id: item.id, rule: daily, patch: {} });
+  assert.equal(series.category_id, category.id);
+
+  const split = await call.invoke(a.updateSeries, { id: series.id, original_date: monday, scope: "thisAndFuture", patch: { title: "同步日程（后段）" } });
+  assert.equal(split.series.category_id, category.id);
+
+  const stopped = await call.invoke(a.stopSeries, { request_id: "stop-keep-cat", id: split.series.id, original_date: monday, patch: {} });
+  assert.equal(stopped.item.category_id, category.id);
+  assert.ok(stopped.undo);
+
+  const resumed = await call.invoke(a.resumeSeries, stopped.undo);
+  assert.equal(resumed.series.category_id, category.id);
+  assert.equal((await reopen()).every(row => row.category_id === category.id), true);
 });

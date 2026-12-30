@@ -68,14 +68,14 @@ test("what was due the day it was kept is overdue the day after, without the pro
 test("a line read in part says so, and nothing read is not nothing there", () => {
   const some = drawn({ line: line({ partial: true, past: { title: "付清尾款", at: hours(30) } }) });
   assert.match(some, /部分内容未能读取/);
-  assert.doesNotMatch(some, /都办完了/);
+  assert.doesNotMatch(some, /事项已全部完成/);
   assert.match(drawn({ line: line({ partial: true }) }), /未能读取项目近况[\s\S]*data-act="retry-line"/);
 });
 
 test("nothing to show is said in one line, and never as nothing left when something is", () => {
-  assert.match(drawn({ line: line({ past: { title: "付清尾款", at: hours(30) } }) }), /都办完了/);
+  assert.match(drawn({ line: line({ past: { title: "付清尾款", at: hours(30) } }) }), /事项已全部完成/);
   const resting = drawn({ line: line({ rows: [{ title: "还没开始的一件", subjects: [], way: { code: "resting" }, open: null }] }) });
-  assert.doesNotMatch(resting, /都办完了/);
+  assert.doesNotMatch(resting, /事项已全部完成/);
   assert.match(resting, /当前没有需要你处理的事项[\s\S]*还没开始的一件/);
   assert.match(drawn({ line: line() }), /还没有事项。/);
   assert.match(drawn({ line: line({ about: "长期说明" }) }), /<span>长期说明<\/span>/);

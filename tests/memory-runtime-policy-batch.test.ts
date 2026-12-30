@@ -17,7 +17,7 @@ const reader: AgentMemoryCaller = { ...person, person: false, consumer: "agent",
 function owner(forgotten: Set<string> = new Set()) {
   const counts = { phases: 0, checks: 0 };
   const value: MemoryRuntimePolicyOwner = {
-    alive: () => true,
+    skipped: () => [], alive: () => true,
     forgettingPhase(): MemoryForgettingPhase {
       counts.phases++;
       const seen = new Set(forgotten);

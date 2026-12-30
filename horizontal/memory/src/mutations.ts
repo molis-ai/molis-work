@@ -11,7 +11,7 @@ import { ERASED_MARK, withoutPassages } from "@molis-ai/molis-work-contracts/ser
 import { changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, fromEntryMeta, isExpired, memoryActor, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
-import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./policy.js";
+import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta, givenAlways, isAlways } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import { reachedFrom, viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { covers, sameSpaces } from "./spaces.js";
@@ -26,16 +26,16 @@ export function memoryDuplicateState(item: Pick<MemoryMetaRecord, "expires_at" |
 
 /* ---- Single-memory edits (update, restore, renew, reclassify, where it is used) ---- */
 
-/** One version's facts with the spaces and the Character of another. */
+/** One version's facts with where it is used, for whom and whether every round is given it, of another. */
 function placedAs(meta: AgentMemoryMeta, now: AgentMemoryMeta): AgentMemoryMeta {
   const { spaces: _spaces, characters: _characters, ...when } = meta.applies_when ?? {}, { spaces, characters } = now.applies_when ?? {};
-  return { ...meta, applies_when: { ...(spaces ? { spaces } : {}), ...(characters ? { characters } : {}), ...when } };
+  return givenAlways({ ...meta, applies_when: { ...(spaces ? { spaces } : {}), ...(characters ? { characters } : {}), ...when } }, isAlways(now));
 }
 
 export function createMemoryEdits(ports: {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations; scopes: MemoryScopeCommandsApi;
   now(): Date; date(at: string): string; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
-  record(caller: MemoryCaller, input: Omit<MemoryChangeRecord, "actor_id" | "change_id" | "work" | "at" | "state" | "undoable"> & { character_id: string | null }): MemoryChangeRecord;
+  record(caller: MemoryCaller, input: Omit<MemoryChangeRecord, "actor_id" | "change_id" | "work" | "at" | "state" | "undoable"> & { character_id: string | null; expires_at?: string | null }): MemoryChangeRecord;
 }) {
   const renew = async (caller: MemoryCaller, located: Located, at: string): Promise<MemoryChangeResult> => {
     if (!caller.memory_session && (located.entry.meta.session_ref || located.entry.meta.classification?.lifecycle === "session"))
@@ -54,7 +54,7 @@ export function createMemoryEdits(ports: {
       ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
       ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
+      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, expires_at: facts.expires_at, memory_id: entry.memory_id,
         text: entry.text, by: memoryActor(caller), rule: null, applied_version: entry.version,
         reason: tryUiText("workbench.memory.change.renewed", { expiry }) ?? `Renewed until ${expiry}`, undo: null });
     });
@@ -89,7 +89,7 @@ export function createMemoryEdits(ports: {
       ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
       ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
+      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, expires_at: facts.expires_at, memory_id: entry.memory_id,
         text: entry.text, by: memoryActor(caller), rule: null, reason: null, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
     });
     return { memory: ports.scopes.item(caller, { ...located, entry, meta: facts }), change: changeView(change) };
@@ -134,6 +134,22 @@ export function createMemoryEdits(ports: {
           });
           return { memory: ports.scopes.item(caller, { entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
         }
+        case "always": {
+          if (typeof request.always !== "boolean") throw memoryErrors.invalid("Whether every round is given a memory is on or off", { key: "common.error.invalid" });
+          const before = ports.operations.find(caller, `always:${located.entry.memory_id}`)?.expected_version ?? located.entry.version, meta = givenAlways(located.entry.meta, request.always);
+          if (meta === located.entry.meta && located.entry.version === before) throw memoryErrors.conflict("Memory changed since it was read", { key: "workbench.memory.error.memory-changed" });
+          const entry = await ports.backend.withCaller(caller).update({ memory_id: located.entry.memory_id, ...ports.operations.formal(caller, located, "always", before), change: { text: located.entry.text, meta } });
+          const mark = ports.operations.find(caller, `always:${entry.memory_id}`)!, facts = fromEntryMeta(entry)!;
+          await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
+          const change = ports.ledger.transaction(() => {
+            ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
+            ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
+            disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
+            return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null,
+              applied_version: entry.version, undo: { action: "restore", version: before } });
+          });
+          return { memory: ports.scopes.item(caller, { entry, meta: facts }), change: changeView(change) };
+        }
         case "update": {
           const text = typeof request.text === "string" ? request.text.trim() : null;
           if (text !== null && !text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
@@ -150,7 +166,7 @@ export function createMemoryEdits(ports: {
             ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
             ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
             if (!undoing) disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-            return ports.record(caller, { kind: "edited", spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
+            return ports.record(caller, { kind: "edited", spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, expires_at: meta.expires_at, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
               undo: undoing ? null : { action: "restore", version: baseVersion } });
           });
           return { memory: ports.scopes.item(caller, { entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };
@@ -177,7 +193,8 @@ export function createMemoryEdits(ports: {
             ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
             ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "restored", by, at });
             if (!undoing) disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-            return ports.record(caller, { kind: "restored", spaces: entry.meta.applies_when!.spaces!, character_id: fromEntryMeta(entry)!.character_id, memory_kind: fromEntryMeta(entry)!.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null,
+            const restoredFacts = fromEntryMeta(entry)!;
+            return ports.record(caller, { kind: "restored", spaces: entry.meta.applies_when!.spaces!, character_id: restoredFacts.character_id, memory_kind: restoredFacts.kind, expires_at: restoredFacts.expires_at, memory_id: entry.memory_id, text: entry.text, by, rule: null,
               reason: tryUiText("workbench.memory.change.restored", { version: revision.version }) ?? `Restored to version ${revision.version}`,
               applied_version: entry.version, undo: undoing ? null : { action: "restore", version: baseVersion } });
           });
@@ -216,6 +233,8 @@ export function createMemoryErase(ports: {
   scopes: MemoryScopeCommandsApi; preferences: MemoryPreferencesApi;
   bindTarget?(target: { spaces: readonly string[] }): void;
   purge(caller: MemoryCaller, target: MemoryPurgeTarget, version: number): Promise<void>;
+  /** The copy goes by its own id: what named the original names it from here on (`MemoryConversationsApi.replaced`). */
+  replaced(actorId: string, was: string, now: string): void;
   /** `target`: null when the copy is gone too, so that all there is to say is that the original was removed. */
   record(caller: MemoryCaller, target: Located | null, original: MemoryPurgeTarget): MemoryChangeRecord;
 }) {
@@ -295,6 +314,7 @@ export function createMemoryErase(ports: {
           ledger.addSources(caller.actor_id, created.entry.memory_id, ledger.sources(caller.actor_id, memory_id), stamp.at);
           // It takes the original's place on every card.
           for (const card of ledger.filed(caller.actor_id).get(memory_id) ?? []) ledger.file(caller.actor_id, card, created.entry.memory_id, stamp.at);
+          ports.replaced(caller.actor_id, memory_id, created.entry.memory_id);
         });
       } catch (error) { unfinished(error); }
     }

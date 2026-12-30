@@ -8,12 +8,12 @@
     "plugin-builder.directory.view-directory": "Plugin Studio",
     "plugin-builder.workbench.plugin-studio": "Plugin Studio",
     "plugin-builder.help.title": "Plugin Studio",
-    "plugin-builder.help.what": "Describe a custom tool in plain language to design, build, test safely, and install only when you’re happy with it.",
-    "plugin-builder.help.example-1": "Describe a form or board your team uses often and review the proposed design",
-    "plugin-builder.help.example-2": "Try it with sample data in preview before installing to your project or Personal Space",
-    "plugin-builder.help.scope": "Design and build steps use your connected text model (billed according to provider rates). Generated plugins run in an isolated environment with only the permissions you explicitly grant.",
+    "plugin-builder.help.what": "Describe the tool you want in plain language and watch it come together. Try it first, then keep it when you’re happy with it.",
+    "plugin-builder.help.example-1": "Describe a form or board you use often, then pick one of several ways to see it",
+    "plugin-builder.help.example-2": "Bring the spreadsheet you use now and try the tool with your own data",
+    "plugin-builder.help.scope": "Building and checking use your connected model (billed according to provider rates). While it’s being checked, the plugin runs only in an isolated environment. Once you start trying it, it has only the permissions you agreed to.",
     "plugin-builder.help.advanced-summary": "Plugin permissions and updates",
-    "plugin-builder.help.advanced": "Previewing doesn’t change live project data. When you update a plugin later, you confirm the new version and keep your existing data.",
+    "plugin-builder.help.advanced": "A plugin on trial lives in My Workbench and uses real data. Changes you ask for go in as soon as they’re ready, and you’re asked first if one needs a new permission. Once you keep the plugin, you confirm each new version. Your data stays throughout.",
     "plugin-builder.agent-role.plugin-builder.name": "Plugin builder",
     "plugin-builder.agent-role.plugin-builder.purpose": "Discusses your requirements, writes the plugin in its draft folder, and verifies it in the isolated sandbox",
     "plugin-builder.agent-role.designer.name": "Designer",
@@ -79,14 +79,14 @@
     "plugin-builder.page.uses.will": {
       "plural_arg": "count",
       "forms": {
-        "one": "Will use one thing the workbench has",
+        "one": "Will use {count} thing the workbench has",
         "other": "Will use {count} things the workbench has"
       }
     },
     "plugin-builder.page.uses.does": {
       "plural_arg": "count",
       "forms": {
-        "one": "Uses one thing the workbench has",
+        "one": "Uses {count} thing the workbench has",
         "other": "Uses {count} things the workbench has"
       }
     },
@@ -150,7 +150,7 @@
     "plugin-builder.page.tool.cannot-start": "This version didn’t start. The assistant will keep fixing it.",
     "plugin-builder.page.tool.cannot-show": "It couldn’t be shown here.",
     "plugin-builder.page.tool.again": "Try again",
-    "plugin-builder.page.tool.elsewhere": "It’s in your personal space. Open it to use it.",
+    "plugin-builder.page.tool.elsewhere": "It’s in My Workbench. Open it to use it.",
     "plugin-builder.page.failed.read": "Couldn’t read this. Try again.",
     "plugin-builder.page.failed.send": "That didn’t go through. Try again.",
     "plugin-builder.page.failed.act": "That didn’t work. Try again.",

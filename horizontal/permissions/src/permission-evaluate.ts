@@ -11,6 +11,8 @@ import {
  * Who is calling, the space they call from, the call itself and its one-time grant are on `request.caller` and `request.once_grant_id`.
  */
 export interface PermissionHost {
+  /** Work team project access narrows every caller, including a direct human. */
+  projectAllows?(request: PermissionCheckRequest): boolean;
   /**
    * Whether the subject is enabled in this scope by the Host's own records; false is refused (C-09). A plugin is enabled while it is turned on
    * here; an outside MCP server only once the person added it here. An outside MCP client is enabled by the person's switch in the space
@@ -279,6 +281,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   //    everyone but the person acting directly.
   const floor = host.pathFloor(request) ?? (!person && request.resourcePath !== undefined && isCredentialPath(request.resourcePath) ? "C-03" : undefined);
   if (floor) return deny(floor, "floor");
+  if (host.projectAllows && !host.projectAllows(request)) return deny("explicit_deny", "explicit");
   const crossing = crossFloor(request, person, grants);
   if (crossing) return crossing;
   // 1. An explicit deny, a disabled plugin, or a write into a folder set to read-only.

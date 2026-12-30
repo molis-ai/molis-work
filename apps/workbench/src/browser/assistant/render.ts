@@ -12,7 +12,7 @@ import type { createReceipts } from "./receipts.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, workApiPath } from "./stage.js";
 import { openSide as openMemory } from "../memory/open.js";
-import { mayComeBack } from "./memory-ack.js";
+import { mayComeBack } from "../memory/noted.js";
 import { memoryPlace } from "./process.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { createTurnActs } from "./turn-acts.js";

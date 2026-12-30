@@ -6,8 +6,11 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantScheduledHand } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
-import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { bench, HAND, PROJECT, until, type Call } from "./fixtures/assistant-bench.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { scheduleHome } from "./fixtures/schedule-home.js";
 import { MAKER, TAKER } from "./fixtures/work-taker.js";
 
 const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", WORDS = "检查按钮，不是蓝色就改成蓝色", LINE = "nightly";
@@ -126,4 +129,26 @@ test("S-agent-handover set in a conversation, the Assistant asks the person ther
   await b.allow(work_id);
   await b.ended(work_id, 1);
   assert.deepEqual([answers, MAKER.startsWith(`plugin:${TAKER}`)], [[{ lets: true }], true]);
+});
+
+test("S-agent-handover C-11 the Host tells from the running call who chooses who makes a task's changes: the person or their Assistant, and nobody behind or beside them", { timeout: 60_000 }, async t => {
+  const f = await scheduleHome(t), OTHER = builtinPluginUuid("risk"), agent = { audience: "agent", permissions: ["schedule:read", "schedule:write"] };
+  const work_id = (await f.web.post<{ work: AssistantWork }>(`/projects/${f.project.project_id}/api/assistant/send`, { text: "你好", request_id: "say-hello-1", scope: f.project.project_id })).work.work_id;
+  // Nobody takes work in this project, so whoever may choose hears that, and whoever may not hears that first.
+  const choose = async (more: object) => {
+    try { await f.client.invoke({ ...f.person, ...more } as never, scheduleActions.create, { title: "每晚", instructions: "失败的测试修好", at: new Date(Date.now() + 3_600_000).toISOString(), hand_to: { plugin_id: builtinPluginUuid("coding") } }); return "chosen"; }
+    catch (error) { return (error as { text_key?: string }).text_key; }
+  };
+  const may = "workbench.assistant.error.scheduled-taker", mayNot = "workbench.assistant.error.scheduled-hand-person";
+  assert.deepEqual({
+    "the person on the page": await choose({}),
+    "their Assistant": await choose({ ...agent, principal: { kind: "assistant" }, audit_actor_id: `assistant:${work_id}` }),
+    "the Assistant in no conversation": await choose({ ...agent, principal: { kind: "assistant" } }),
+    "their Assistant in a conversation another plugin opened": await choose({ ...agent, principal: { kind: "assistant" }, audit_actor_id: `assistant:${work_id}`, answers_plugins: [OTHER] }),
+    "another plugin's Agent": await choose({ ...agent, principal: { kind: "plugin", plugin_uuid: OTHER }, audit_actor_id: "agent:prologue:one" }),
+    "a page of another plugin": await choose({ delegated_by: OTHER }),
+    "an outside tool": await choose({ audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } }),
+    "a workflow": await choose({ audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } }),
+  }, { "the person on the page": may, "their Assistant": may, "the Assistant in no conversation": mayNot, "their Assistant in a conversation another plugin opened": mayNot, "another plugin's Agent": mayNot, "a page of another plugin": mayNot, "an outside tool": mayNot, "a workflow": mayNot });
+  assert.deepEqual((await f.client.invoke(f.person, scheduleActions.list, {}) as { items: unknown[] }).items, [], "nothing is kept as a task that only looks when more was asked for");
 });

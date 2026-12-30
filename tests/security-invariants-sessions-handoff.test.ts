@@ -186,7 +186,7 @@ test("S-sessions-control-person: what a handed-over session says goes with a par
     assert.ok(card.some(([label, value]) => label === "你附上的" && value === "登录页的会话"), JSON.stringify(card));
     assert.doesNotMatch(JSON.stringify(card), new RegExp(SAID, "u"));
     // The person can read it from the card before they answer, as it would go: from its owner, and no card holds it.
-    const [{ review_id }] = (await b.read(id)).reviews as [{ review_id: string }], { document } = b.queue.get(review_id)!, at = document.kind === "tool-operation" && document.fields.find(field => field.reads)?.reads;
+    const { review_id } = (await b.read(id)).reviews[0]!, { document } = b.queue.get(review_id)!, at = document.kind === "tool-operation" && document.fields.find(field => field.reads)?.reads;
     assert.ok(at);
     assert.deepEqual(await b.service.outcomes.cardText(id, review_id, at), { text: SAID });
     const before = asked.length, [run, key] = JSON.parse(at);

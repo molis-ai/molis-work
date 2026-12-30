@@ -3054,6 +3054,18 @@ async function characterPage(
   return { ...settingsControls(doc), reads, offline: (value: boolean) => { offline = value; } };
 }
 
+function loseRoleReplies(...paths: string[]) {
+  const handle = requestHandler;
+  requestHandler = async (url, init) => {
+    const result = await handle(url, init);
+    if (paths[0] && url.endsWith(paths[0])) {
+      paths.shift();
+      throw Object.assign(new Error("Reply lost"), { recovery: "check_result" });
+    }
+    return result;
+  };
+}
+
 const projectRole = (original: ReturnType<typeof readerRole>, member_id: string, state: string) => ({ layer: "project", state,
   current: { kind: "project", member_id, original: original.ref }, sections: { work_style: { mode: "follow" }, capabilities: { mode: "follow" } } });
 
@@ -3107,6 +3119,11 @@ for (const action of ["add", "remove"]) test("Undo a role change once when the p
   const adding = action === "add";
   const ui = await projectRoleRoster(t, adding ? "absent" : "active");
   await ui.act(adding ? "add" : "more");
+  if (adding) {
+    loseRoleReplies("/members");
+    await ui.act("member-add");
+    assert.equal(ui.notice.textContent, "Reply lost");
+  }
   ui.offline(true);
   await ui.act("member-" + action);
   assert.equal(ui.state(), adding ? "active" : "removed");
@@ -3116,8 +3133,11 @@ for (const action of ["add", "remove"]) test("Undo a role change once when the p
   if (!adding) assert.ok(ui.notice.textContent.includes("Restored “Reader” to this project"));
   const members = "/projects/p/api/platform/characters/members";
   const removed = { url: members + "/new-id/state", body: { state: "removed" } };
+  const request_id = (ui.writes[0]!.body as { request_id?: string }).request_id;
+  if (adding) assert.ok(request_id);
+  const added = { url: members, body: { character_id: "orig", request_id } };
   const expected = adding
-    ? [{ url: members, body: { character_id: "orig" } }, removed]
+    ? [added, added, removed]
     : [removed, { url: members + "/new-id/state", body: { state: "active", restore: true } }];
   assert.deepEqual(ui.writes, expected);
   assert.equal(ui.notice.querySelector("[data-roles-undo]"), null);
@@ -3269,11 +3289,38 @@ test("Role skills for a new personal original ignore a late project directory", 
   assert.ok(page.get("[data-character-skills-list]").textContent.includes("Check a draft"));
   await page.click("[data-roles-drawer=back]");
   page.fill("title", "Note reader");
+  loseRoleReplies("/originals", "/members");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.save();
+    assert.equal(page.get("[data-character-drawer-notice]").textContent, "Reply lost");
+    assert.equal(page.get("[data-character-title]").value, "Note reader");
+  }
+  const previous = requestHandler;
+  const saved = { title: "Note reader", instructions: "", host_tools: null, action_tools: null, skills: [personalReview] };
+  let remote = { ...saved, instructions: "Changed elsewhere" };
+  requestHandler = async (url, init) => {
+    if (url.endsWith("/roles/content") && (init?.body as { role: { character_id?: string } }).role.character_id === "created") return remote;
+    if (url.endsWith("/originals/created")) {
+      remote = structuredClone(init!.body) as typeof saved;
+      page.writes.push({ url, body: remote });
+      return { character: remote };
+    }
+    return previous(url, init);
+  };
+  page.fill("instructions", "Keep  both lines");
   await page.save();
-  assert.deepEqual(page.writes, [
-    { url: "/projects/p/api/platform/characters/originals", body: { title: "Note reader", instructions: "", host_tools: null, action_tools: null, skills: [personalReview] } },
-    { url: "/projects/p/api/platform/characters/members", body: { character_id: "created" } },
-  ]);
+  assert.equal(remote.instructions, "Changed elsewhere");
+  assert.equal(page.writes.length, 3);
+  assert.equal(page.get("[data-character-instructions]").value, "Keep  both lines");
+  remote = saved;
+  await page.save();
+  const { request_id } = page.writes[0]!.body as { request_id: string };
+  assert.ok(request_id);
+  const original = { url: "/projects/p/api/platform/characters/originals", body: { request_id, ...saved } };
+  const member = { url: "/projects/p/api/platform/characters/members", body: { request_id, character_id: "created" } };
+  const edited = { url: original.url + "/created", body: { ...saved, instructions: "Keep  both lines" } };
+  assert.deepEqual(page.writes, [original, original, member, edited, member]);
+  assert.deepEqual(remote, edited.body);
 });
 
 for (const present of [false, true]) test("Role skills missing from this project require verification only when new to the original " + present, async t => {

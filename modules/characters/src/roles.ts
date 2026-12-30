@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { parseSkillRefs } from "@molis-ai/molis-work-contracts/services/skills";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
@@ -29,7 +30,7 @@ type StoredSections = {
 const SECTIONS: readonly CharacterRoleSection[] = ["work_style", "capabilities"];
 const FOLLOW: StoredSections = { work_style: { mode: "follow" }, capabilities: { mode: "follow" } };
 
-interface MemberRow { member_id: string; project_id: string; character_id: string; state: "active" | "disabled" | "removed"; updated_at: string;
+interface MemberRow { member_id: string; project_id: string; character_id: string; state: "active" | "disabled" | "removed"; created_at: string; updated_at: string;
   sections: StoredSections; origin: BlueprintPartOrigin | null }
 
 export const optionalCapabilities = (value: Pick<CharacterRoleContent, "action_tools" | "skills">) => ({
@@ -48,7 +49,7 @@ const roleContentOf = (draft: Pick<CharacterRecord, "title" | "instructions" | "
   ...(draft.import_snapshot ? { import_snapshot: draft.import_snapshot } : {}) });
 
 /** What two roles are the same by: what they are called and everything a model reads or may use. */
-const sameRole = (left: CharacterRoleContent, right: CharacterRoleContent): boolean => {
+export const sameRole = (left: CharacterRoleContent, right: CharacterRoleContent): boolean => {
   const said = ({ title, instructions, host_tools, action_tools, skills }: CharacterRoleContent) => canonicalJsonText({ title, instructions, host_tools: host_tools ?? null, action_tools: action_tools ?? null, skills: skills ?? [] });
   // A template carries no imported files or rules. Those would add instructions the template never declared.
   return !left.import_snapshot && !right.import_snapshot && said(left) === said(right);
@@ -67,8 +68,11 @@ const hasLiveMember = (db: DatabaseSync, actorId: string, projectId: string, cha
   Boolean(db.prepare("SELECT 1 FROM character_members WHERE owner_actor_id = ? AND project_id = ? AND character_id = ? AND state != 'removed'")
     .get(actorId, projectId, characterId));
 
+/** A named creation uses its own unchanged row as the receipt. Personal originals and project members have separate keys. */
+export const roleRequestId = (actor: string, request: string, project: string | null = null) => uuidFromDigest(requestDigest(["characters", actor, project, request]));
+
 const readMemberRow = (db: DatabaseSync, actorId: string, projectId: string, memberId: string): MemberRow | null => {
-  const row = db.prepare("SELECT member_id, project_id, character_id, state, updated_at, sections, origin FROM character_members WHERE member_id = ? AND owner_actor_id = ? AND project_id = ?")
+  const row = db.prepare("SELECT member_id, project_id, character_id, state, created_at, updated_at, sections, origin FROM character_members WHERE member_id = ? AND owner_actor_id = ? AND project_id = ?")
     .get(memberId, actorId, projectId) as (Omit<MemberRow, "sections" | "origin"> & { sections: string; origin: string | null }) | undefined;
   return row ? { ...row, sections: JSON.parse(row.sections) as StoredSections, origin: row.origin ? JSON.parse(row.origin) as BlueprintPartOrigin : null } : null;
 };
@@ -158,10 +162,18 @@ export class CharacterRoles {
   }
 
   /** A new member of this project following the original in both sections. One live member per original per project. */
-  addMember(projectId: string, characterId: string, origin: BlueprintPartOrigin | null = null): Extract<CharacterRole, { layer: "project" }> {
+  addMember(projectId: string, characterId: string, origin: BlueprintPartOrigin | null = null, requestId?: string): Extract<CharacterRole, { layer: "project" }> {
     if (!this.personalRole(characterId)) throw characterErrors.not_found("Character not found", { key: "workbench.characters.error.not-found" });
+    const memberId = requestId === undefined ? randomUUID() : roleRequestId(this.actorId, requestId, projectId);
+    const prior = requestId === undefined ? null : readMemberRow(this.db, this.actorId, projectId, memberId);
+    if (prior) {
+      const role = this.memberRole(projectId, memberId);
+      if (prior.character_id !== characterId || prior.updated_at !== prior.created_at || role?.state !== "active")
+        throw characterErrors.conflict("Project role changed after joining", { key: "common.error.conflict" });
+      return role;
+    }
     if (hasLiveMember(this.db, this.actorId, projectId, characterId)) throw characterErrors.conflict("Character is already a project member", { key: "workbench.characters.error.already-member" });
-    const memberId = randomUUID(), at = this.now();
+    const at = this.now();
     this.db.prepare("INSERT INTO character_members (member_id, owner_actor_id, project_id, character_id, state, sections, origin, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)")
       .run(memberId, this.actorId, projectId, characterId, JSON.stringify(FOLLOW), origin ? JSON.stringify(origin) : null, at, at);
     return this.memberRole(projectId, memberId)!;

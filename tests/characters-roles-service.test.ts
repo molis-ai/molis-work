@@ -190,6 +190,40 @@ function adoption(t: { after(callback: () => void): void }, mayEdit = (_id: stri
   return { service, handlers, create, revert, origin };
 }
 
+test("An unconfirmed original replays only its own saved input and never overwrites a later edit", async t => {
+  const { service, handlers } = adoption(t);
+  const request = { ...content, request_id: "new-role" };
+  const { character } = await handlers.create(request);
+  assert.deepEqual((await handlers.create(request)).character, character);
+  assert.equal(service.list().length, 1);
+  await assert.rejects(handlers.create({ ...request, instructions: "Another task" }), refused("characters.conflict"));
+  const another = await handlers.create(content);
+  assert.notEqual(another.character.character_id, character.character_id);
+  service.update(character.character_id, { ...content, instructions: "Changed elsewhere" });
+  await assert.rejects(handlers.create(request), refused("characters.conflict"));
+  assert.equal(service.get(character.character_id)?.instructions, "Changed elsewhere");
+});
+
+test("An unconfirmed join is the same member only in that project and does not restore an edited or removed member", async t => {
+  const { service, handlers } = adoption(t);
+  const { character_id } = service.create(content);
+  const join = { character_id, request_id: "join" };
+  const { role } = await handlers.memberAdd(join);
+  const { member_id } = role.current;
+  assert.deepEqual((await handlers.memberAdd(join)).role, role);
+  const other = service.roles.addMember("project-b", character_id, null, join.request_id);
+  assert.notEqual(other.current.member_id, member_id);
+  await assert.rejects(handlers.memberAdd({ character_id }), refused("characters.conflict"));
+  await assert.rejects(handlers.memberAdd({ ...join, character_id: service.create(content).character_id }), refused("characters.conflict"));
+  service.roles.saveMember(PROJECT, member_id, { work_style: { instructions: "Check the map first" } });
+  await assert.rejects(handlers.memberAdd(join), refused("characters.conflict"));
+  assert.equal(service.roles.content(PROJECT, role.current).content.instructions, "Check the map first");
+  service.roles.setMemberState(PROJECT, member_id, "removed");
+  await assert.rejects(handlers.memberAdd(join), refused("characters.conflict"));
+  assert.deepEqual(service.roles.memberIds(PROJECT), []);
+  assert.notEqual((await handlers.memberAdd({ character_id })).role.current.member_id, member_id);
+});
+
 test("undoing a project template leaves the person's chosen default available for new tasks", async t => {
   const { service, create, revert } = adoption(t);
   const { role } = await create("project");

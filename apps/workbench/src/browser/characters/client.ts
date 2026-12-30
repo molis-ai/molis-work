@@ -662,14 +662,20 @@ class RolesPage {
       allowUndo && previous !== state ? () => this.pluginState(key, previous, false) : undefined);
   }
 
+  private async adopt<T>(key: string, path: string, input: Record<string, string>): Promise<T> {
+    const request_id = this.adoptionRequests.get(key) ?? crypto.randomUUID();
+    this.adoptionRequests.set(key, request_id);
+    const result = await this.request<T>("POST", path, { ...input, request_id });
+    this.adoptionRequests.delete(key);
+    return result;
+  }
+
   /** Copies a plugin's role into one of the person's own; asking again after a lost reply makes no second copy. */
   private async copyPluginRole(key: string): Promise<void> {
     const entry = this.catalog && pluginRoleOf(this.catalog, key);
     if (!entry) return;
-    const { plugin_id, role_id } = entry.ref, request_id = this.adoptionRequests.get(key) ?? crypto.randomUUID();
-    this.adoptionRequests.set(key, request_id);
-    const { role: { current } } = await this.request<CharacterTemplateAdoptionResult>("POST", "/roles/templates/adopt", { plugin_id, role_id, request_id });
-    this.adoptionRequests.delete(key);
+    const { plugin_id, role_id } = entry.ref;
+    const { role: { current } } = await this.adopt<CharacterTemplateAdoptionResult>(key, "/roles/templates/adopt", { plugin_id, role_id });
     if (current.kind === "project") this.flash(this.scope === "project" ? "member:" + current.member_id : "original:" + current.original.character_id);
     await this.load("after-write");
     this.note(say("workbench.roles.plugin-copied", { name: entry.title }));
@@ -687,7 +693,7 @@ class RolesPage {
 
   private async addMember(characterId: string): Promise<void> {
     const title = this.catalog?.originals.find(entry => entry.ref.character_id === characterId)?.title ?? "";
-    const memberId = (await this.request<{ role: { current: { member_id: string } } }>("POST", "/members", { character_id: characterId })).role.current.member_id;
+    const memberId = (await this.adopt<{ role: { current: { member_id: string } } }>("member:" + characterId, "/members", { character_id: characterId })).role.current.member_id;
     this.ui.add = false; this.flash("member:" + memberId);
     await this.load("after-write");
     this.note(say("workbench.roles.joined", { name: title }), async () => {

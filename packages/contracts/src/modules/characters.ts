@@ -434,7 +434,7 @@ const memberResult = objectSchema({ role: memberRoleSchema });
 
 export type CharacterRoleListInput = Record<string, never>;
 export type CharacterContentReadInput = { role: CharacterChoiceRef };
-export type CharacterMemberAddInput = { character_id: string };
+export type CharacterMemberAddInput = { character_id: string; request_id?: string };
 export type CharacterSectionPatch = { work_style?: { instructions: string }; capabilities?: Pick<CharacterRoleContent, "host_tools" | "action_tools" | "skills"> };
 export type CharacterMemberSaveInput = CharacterSectionPatch & { member_id: string; original?: CharacterSectionPatch;
   follow?: CharacterRoleSection[] };
@@ -444,6 +444,7 @@ export type CharacterPluginRoleStateInput = Omit<PluginCharacterRef, "kind"> & {
 export type CharacterRoleResolveInput = { selection?: CharacterTaskSelection };
 type ProjectRole = Extract<CharacterRole, { layer: "project" }>;
 
+const observation = { type: "string", pattern: "\\S" } as const;
 const sectionPatch = {
   work_style: objectSchema({ instructions: { type: "string" } }),
   capabilities: objectSchema({ host_tools: hostTools, action_tools: actionTools, skills: roleSkills }, ["host_tools"]),
@@ -452,7 +453,7 @@ const sectionPatch = {
 export const CHARACTER_ROLE_SCHEMAS = {
   list: { input: inputSchemaFor<CharacterRoleListInput>()(objectSchema({})), output: CHARACTER_ROLE_CATALOG_SCHEMA },
   content: { input: inputSchemaFor<CharacterContentReadInput>()(objectSchema({ role: roleRef })), output: CHARACTER_ROLE_CONTENT_SCHEMA },
-  memberAdd: { input: inputSchemaFor<CharacterMemberAddInput>()(objectSchema({ character_id: nonEmptyString })), output: memberResult as ActionSchema },
+  memberAdd: { input: inputSchemaFor<CharacterMemberAddInput>()(objectSchema({ character_id: nonEmptyString, request_id: observation }, ["character_id"])), output: memberResult as ActionSchema },
   memberSave: {
     input: inputSchemaFor<CharacterMemberSaveInput>()(objectSchema({
       member_id: nonEmptyString, original: objectSchema(sectionPatch, []), follow: { type: "array", items: sectionName },
@@ -546,7 +547,6 @@ type CharacterTemplateRequest = { origin: BlueprintPartOrigin; request_id: strin
 /** Origin is provenance. The owner resolves the layer and references in the caller's trusted scope. */
 export type CharacterTemplateAdoptionInput = CharacterTemplateRequest & CharacterTemplateSelection<RoleTemplate>;
 
-const observation = { type: "string", pattern: "\\S" } as const;
 /** The Plugin's id (its `plugin_uuid`) and the role's id: what the person copies into a role of their own. */
 export type PluginRoleTemplateRef = Omit<PluginCharacterRef, "kind">;
 const pluginTemplateRef = { plugin_id: observation, role_id: observation };

@@ -172,7 +172,7 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       return roles.readablePluginContent(projectId, role);
     },
     rolesRead: (input: CharacterRoleReadInput) => ({ results: roles.read(projectId, input.queries) }),
-    memberAdd: (input: CharacterMemberAddInput) => write(() => ({ role: roles.addMember(requireProject(projectId), input.character_id) }), input.character_id),
+    memberAdd: (input: CharacterMemberAddInput) => write(() => ({ role: roles.addMember(requireProject(projectId), input.character_id, null, input.request_id) }), input.character_id),
     memberSave: (input: CharacterMemberSaveInput) => {
       const project = requireProject(projectId);
       const original = input.original ? roles.memberRole(project, input.member_id)?.current.original.character_id : undefined;
@@ -252,7 +252,7 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
   return {
     dispose: () => store.close(),
     ...recordHandlers(drafts),
-    create: (input: CharacterCreateInput) => write(() => ({ character: characterBrowserPreview(drafts.create(input)) }), "create"),
+    create: (input: CharacterCreateInput) => write(authorize => ({ character: characterBrowserPreview(drafts.create(input, authorize)) }), "create"),
     update: ({ id, ...patch }: CharacterUpdateInput) => write(() => ({ character: characterBrowserPreview(drafts.update(id, patch)) }), id),
     state: ({ id, state }: CharacterStateInput) => write(() => {
       const previous_state = drafts.get(id)?.state ?? "active";

@@ -133,6 +133,7 @@ interface CharacterRoute {
 }
 
 const a = charactersActions;
+const creationKey = ({ request_id }: Body) => request_id === undefined ? {} : { request_id };
 const editable = (body: Body) => ({ title: body.title, instructions: body.instructions,
   host_tools: body.host_tools, ...(body.action_tools === undefined ? {} : { action_tools: body.action_tools }),
   ...(body.skills === undefined ? {} : { skills: body.skills }) });
@@ -145,13 +146,13 @@ const ROUTES: readonly CharacterRoute[] = [
   { method: "POST", path: /^\/execution$/u, action: a.execution, input: body => ({ character_id: body().character_id }) },
   { method: "POST", path: /^\/execution\/native$/u, action: a.launch, input: body => body() },
   { method: "GET", path: /^\/originals\/([^/]+)\/runs$/u, action: a.runs, input: (_body, id) => ({ id }) },
-  { method: "POST", path: /^\/originals$/u, action: a.create, input: body => editable(body()) },
+  { method: "POST", path: /^\/originals$/u, action: a.create, input: body => ({ ...editable(body()), ...creationKey(body()) }) },
   { method: "POST", path: /^\/roles\/plugins\/state$/u, action: a.pluginRoleState, input: body => body() },
   { method: "POST", path: /^\/roles\/templates\/adopt$/u, action: a.adoptPluginTemplate, input: body => body() },
   { method: "GET", path: /^\/roles$/u, action: a.rolesList, input: () => ({}) },
   { method: "POST", path: /^\/roles\/content$/u, action: a.content, input: body => ({ role: body().role }) },
   { method: "POST", path: /^\/roles\/defaults$/u, action: a.defaults, input: body => body() },
-  { method: "POST", path: /^\/members$/u, action: a.memberAdd, input: body => ({ character_id: body().character_id }) },
+  { method: "POST", path: /^\/members$/u, action: a.memberAdd, input: body => ({ character_id: body().character_id, ...creationKey(body()) }) },
   { method: "PUT", path: /^\/members\/([^/]+)$/u, action: a.memberSave, input: (body, id) => ({ ...body(), member_id: id }) },
   { method: "POST", path: /^\/members\/([^/]+)\/section$/u, action: a.memberSection, input: (body, id) => ({ ...body(), member_id: id }) },
   { method: "POST", path: /^\/members\/([^/]+)\/state$/u, action: a.memberState, input: (body, id) => ({ ...body(), member_id: id }) },

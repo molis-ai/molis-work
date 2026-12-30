@@ -5,7 +5,7 @@ import { characterErrors, selectCharacterImportSnapshot, type CharacterImportSna
   type CharacterMemberSaveInput, type CharacterRoleContent, type CharacterState, type CharactersCommand, type CharactersQuery } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { CharacterCreateInput, CharacterUpdateInput } from "./actions.js";
-import { normalizeCapabilities, normalizeMemberSections, optionalCapabilities, type CharacterRoles } from "./roles.js";
+import { normalizeCapabilities, normalizeMemberSections, optionalCapabilities, roleRequestId, sameRole, type CharacterRoles } from "./roles.js";
 
 // A Character's instructions are the person's own prompt: the store the Host hands in keeps their text, the record here holds everything else.
 export const CHARACTER_TEXTS_OWNER = "system:characters";
@@ -60,15 +60,23 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   list(): CharacterRecord[] { return this.repository.list(); }
   get(id: string): CharacterRecord | null { return this.repository.get(id); }
 
-  create(patch: CharacterCreateInput): CharacterRecord {
+  create(patch: CharacterCreateInput, authorize?: (id: string) => void): CharacterRecord {
     const content = this.content(patch);
-    return this.repository.immediate(() => this.insertSaved(content));
+    return this.repository.immediate(() => {
+      if (patch.request_id === undefined) return this.insertSaved(content);
+      const id = roleRequestId(this.actorId, patch.request_id), prior = this.get(id);
+      if (!prior) return this.insertSaved(content, id);
+      authorize?.(id);
+      if (prior.state !== "active" || prior.updated_at !== prior.created_at || !sameRole(prior, content))
+        throw characterErrors.conflict("Original changed after creation", { key: "common.error.conflict" });
+      return prior;
+    });
   }
 
   /** Create the original within the caller's transaction. */
-  insertSaved(content: CharacterRoleContent): CharacterRecord {
+  insertSaved(content: CharacterRoleContent, character_id: string = crypto.randomUUID()): CharacterRecord {
     const at = this.now();
-    const record: CharacterRecord = { character_id: crypto.randomUUID(), owner_actor_id: this.actorId, state: "active",
+    const record: CharacterRecord = { character_id, owner_actor_id: this.actorId, state: "active",
       title: content.title, instructions: content.instructions, host_tools: content.host_tools,
       ...optionalCapabilities(content), ...(content.import_snapshot ? { import_snapshot: content.import_snapshot } : {}), created_at: at, updated_at: at };
     this.repository.insert(record);

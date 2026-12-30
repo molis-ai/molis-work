@@ -26,6 +26,15 @@ test("five files written in one reply are checked once, and the model gets the r
   assert.equal(told.length, 1, "said once, with the reply that changed the files");
 });
 
+test("the first time a check does not pass in a round the model hears that it is the person's, and which", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [batch("exit 1", { display_name: "Page rules" }), batch("true", { display_name: "Format" })],
+    turns: [write("a.ts", "1;\n", "w1"), write("b.ts", "2;\n", "w2"), say("done")] });
+  await round.written((await round.start(["read-file", "write"])).ref);
+  const heard = round.requests.map(({ messages }) => JSON.stringify(messages)), times = heard.map(text => text.split("one the person keeps for this folder").length - 1);
+  assert.deepEqual(times, [0, 1, 1], "with the result of the step, and once");
+  assert.ok(heard[1]!.includes("Page rules") && !heard[1]!.includes("Format"), "only the one that did not pass is named");
+});
+
 test("a check of each file runs for each, reads the file's name and never as part of its command", LIMIT, async t => {
   const odd = "src/a b;touch pwned.ts";
   const round = await afterWriteRound(t, { tier: "efficient", checks: [batch("printf '%s\\n' {file} >> names.log", { pace: "file", files: [".ts"] })],

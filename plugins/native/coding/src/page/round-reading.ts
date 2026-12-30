@@ -1,5 +1,5 @@
 import { capabilityStepName, isMiswrittenCall, isTerminalOrReconcilingAgentPhase, type AgentCheckRun, type AgentRunView, type AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { readTurn, renderTurn, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { readTurn, renderTurn, type ReadingCheck, type ReadingOutcome, type ReadingParts, type ReadingStep, type ReadingTurn } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { checkReasonText, dateArg, escapeHtml, format, listArg, renderMenuItem, t as uiText, type MwMadeRow, type PluginIconName, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { childStepLabel, materialLabel, type FailureFacts } from "../words.js";
 import type { FileReview, RoundCommits } from "../rounds.js";
@@ -206,7 +206,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       // One command line is one command, in the background or not; one still running there speaks for none that ended.
       // Its task board is the AI's to put right: a report that met a newer board and then went through is one thing done.
       ...(item.name === "board-report" ? { same: item.name } : command ? namesItsObject(item.target) ? { same: JSON.stringify([leftRunning(item) ? item.name : "command", item.target]) } : {} : namesItsObject(item.target) && kind.tally === "targets" ? { same: JSON.stringify([item.name, item.target]) } : {}),
-      ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(hook && !context.passive ? { action: settingOf(context, hook.check_id) } : {}),
+      ...(reason ? { reason } : {}), ...(hook || outcome === "failed" && item.error_code === "ROOT_PATH_PROTECTED" ? { held: true as const } : {}), ...(detail ? { detail } : {}), ...(hook && !context.passive ? { action: settingOf(context, hook.check_id) } : {}),
       ...(doubtful && matters ? settled ? { checked: settled } : context.passive ? {} : answer === "checking" ? { checked: answer }
         : { ...(answer === "no-word" ? { checked: answer } : {}), action: { label: uiText.text("coding.reading.check"), attrs: { "data-coding-check-step": item.call_id } } } : {}) };
   };
@@ -261,7 +261,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       ...(acts ? { changes: { id: `commits:${id}@${run.commits.to}`, label: uiText.text("coding.reading.see-commits"), closeLabel: uiText.text("coding.reading.hide-commits"), html: commitsHtml(run.commits) } } : {}), ...rowKey(run, "commits") }] : [])];
   };
 
-  const checkRows = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): MwMadeRow[] => {
+  const checkRows = (run: ReadRun, context: ReadContext, checks: ReturnType<typeof roundChecks>): ReadingCheck[] => {
     const { failed, passed, rerun, own, broke, clear, none } = checks;
     const row = (check: CommandCheck, more: Partial<MwMadeRow>): MwMadeRow => {
       const output = context.passive ? "" : checkOutput(run.activity[check.activityIndex]);
@@ -272,10 +272,10 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     };
     // Going to the setting is by the check's own row, where it can be changed or turned off.
     const setting = settingOf(context), open = (id: string) => settingOf(context, id);
-    const mine = ownCheckLines({ own: own.filter(one => one.state !== "running"), broke, clear }).map(({ key, kind, name, meta, check }): MwMadeRow => {
+    const mine = ownCheckLines({ own: own.filter(one => one.state !== "running"), broke, clear }).map(({ key, kind, name, meta, check }): ReadingCheck => {
       const output = context.passive || !check || check.state === "passed" ? "" : (check.run.output ?? "").trim();
       const fix = kind === "failed" && context.goesOn ? [{ variant: "secondary" as const, label: uiText.text("coding.checks.fix"), attrs: { "data-coding-fix-check": key, "data-coding-fix-run": run.ref.run_id } }] : [];
-      return { name, meta, ...OWN_MARK[kind], ...(output ? { changes: { id: `own-output:${run.ref.run_id}@${key}`, label: uiText.text("coding.review.output"), closeLabel: uiText.text("coding.review.hide-output"), html: shownText(output) } } : {}),
+      return { name, meta, own: true, ...OWN_MARK[kind], ...(output ? { changes: { id: `own-output:${run.ref.run_id}@${key}`, label: uiText.text("coding.review.output"), closeLabel: uiText.text("coding.review.hide-output"), html: shownText(output) } } : {}),
         ...(context.passive ? {} : { actions: [...fix, check ? open(check.run.check_id) : setting] }), ...rowKey(run, `own-check:${key}`) };
     });
     const unlooked = uncheckedLines(run.checks).map(({ key, name, meta }): MwMadeRow => ({ name, meta, mark: "idle", ...(context.passive ? {} : { actions: [setting] }), ...rowKey(run, `own-check:${key}`) }));

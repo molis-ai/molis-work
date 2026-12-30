@@ -58,6 +58,9 @@ test("S-42 no tool and no command of an AI changes the hooks file, or a script a
       run("echo x > tools/lint.sh; echo x > .molis/hooks.json; rm -rf .molis tools; mv .molis gone; mv tools gone; ln -sf /dev/null tools/lint.sh; true", "c1"), say("done")] });
   await round.written((await round.start(TOOLS)).ref);
   for (const id of ["w1", "w2"]) assert.match(round.result(id) ?? "", /ROOT_PATH_PROTECTED/);
+  assert.equal(JSON.stringify(round.requests[1]!.messages).includes("stays as it is"), false, "reading one is nothing to say anything of");
+  const told = JSON.stringify(round.requests[2]!.messages).split("stays as it is").slice(1);
+  assert.deepEqual([told.length, told.filter(one => one.includes("tools/lint.sh") && one.includes("Mark")).length], [2, 1], "why each stays, and whose check runs the script");
   assert.deepEqual([await text(join(round.project, ".molis/hooks.json")), await text(join(round.project, "tools/lint.sh"))], [file, script]);
 });
 
@@ -254,6 +257,8 @@ test("S-42 a script one project's check names is kept from an AI that works in t
   await round.adapter.checks!.change({ ...round.at, project_id: NEIGHBOUR }, { ...PERSON, project_id: NEIGHBOUR } as never, { save: { ...MARK, command: "bash tools/guard.sh" }, shared: false });
   await round.written((await round.start(TOOLS)).ref);
   assert.match(round.result("w1") ?? "", /ROOT_PATH_PROTECTED/);
+  const heard = JSON.stringify(round.requests.at(-1)!.messages);
+  assert.deepEqual([heard.includes("another project"), heard.includes("Mark")], [true, false], "that it is another project's, and no more of what is kept there");
   assert.equal(await text(join(round.project, "tools/guard.sh")), "exit 0\n");
 });
 

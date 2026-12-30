@@ -75,8 +75,8 @@ export async function conversationPage(t: TestContext, browser: AuditBrowser, se
   await new Promise<void>((resolve, reject) => { socket.once("open", () => resolve()); socket.once("error", reject); });
   send({ type: "auth", token: browser.controlToken });
   await until(() => messages.some(message => message.type === "ready"), Boolean, "the conversation's browser channel");
-  send({ type: "attach", project_id: browser.projectId!, conversation_id: session, viewport: { width: 800, height: 600, dpr: 1 } });
-  send({ type: "visible", visible: false });
+  // Only watched from here: the page takes its size from the panel.
+  send({ type: "watch", project_id: browser.projectId!, conversation_id: session });
   send({ type: "navigate", input: url });
   await until(() => messages.some(message => message.type === "state" && message.state.url === url), Boolean, "the conversation's page to go there");
   await browser.evaluate(`(() => {

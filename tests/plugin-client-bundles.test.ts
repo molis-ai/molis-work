@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { HOTKEY_OCCUPIED, HOTKEY_RECORDING, SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
+import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
 import { renderShelfWorkbench, SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
 import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -438,9 +438,7 @@ test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bu
   assert.equal(mountGit({ root: null }), null);
   // Goals has no legacy pageClient
   assert.equal("pageClient" in goalsWorkbench, false);
-  // Shelf recipes, hotkeys, settings bridge, and no @xterm deps
-  assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-occupied"), HOTKEY_OCCUPIED);
-  assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-recording"), HOTKEY_RECORDING);
+  // Shelf recipes, settings bridge, and no @xterm deps
   assert.ok(SHELF_BUTTONS.length > 0);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molisShelfSettingsBridge/u);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-settings/u);

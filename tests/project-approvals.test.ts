@@ -8,7 +8,7 @@ import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRuleScope, type 
 import { ActionService, withCallId, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
-import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
+import { createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
   PROJECT_APPROVALS_SCHEMA_SQL, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { capability, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
   type PermissionSubject, type UnifiedPermissionService, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -102,7 +102,7 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   receiver.receive(sent, { retry: true });
   sender.acknowledge(first.key, first.operationId, 1);
   assert.deepEqual(copy.read(originalRecord.decision_id), originalRecord);
-  assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), true);
+  assert.equal(projectApprovalRules(to, "p1").page().project_default_requires_person, true);
   await rules.change({ kind: "withdraw", id: saved.rules[0]!.id, reason: "ended" }, person.actor_id, at, current);
   const second = sender.next()!;
   const cursor = receiver.cursor();
@@ -112,7 +112,7 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   revoke = false;
   assert.equal(receiver.cursor(), cursor);
   receiver.receive({ ...second, revision: 2 });
-  assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), false);
+  assert.equal(projectApprovalRules(to, "p1").page().project_default_requires_person, false);
   assert.equal(projectApprovalRules(to, "p1").read().rules[0]?.change_reason, "ended");
   receiver.receive({ ...second, base: 2, revision: 3, operationId: "omit",
     value: { space_id: "same-space", project_id: "p1", decisions: [], rules: [] } });
@@ -172,25 +172,28 @@ test("APR-19 SUP-07: project rules keep history and revision, allow LWW local sa
   let policy = await make(project, true);
   // SUP-07 / D6: consecutive local rule saves succeed LWW without CAS blocking and keep replaced history for undo.
   policy = await make(project, false);
-  assert.equal(approvalRequiresPerson(policy), false);
+  assert.equal(p1.page().project_default_requires_person, false);
   policy = await make(project, true);
-  assert.equal(approvalRequiresPerson(policy), true);
+  assert.equal(p1.page().project_default_requires_person, true);
   const owner = { kind: "plugin", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" } as const;
+  const otherOwner = { kind: "plugin", plugin_id: "3879db7a-ed47-49e6-ae11-0e3b43c63c5d" } as const;
   const object = { kind: "object", owner, subject: { kind: "folder", id: "work" } } as const;
   policy = await make(object, false);
-  assert.equal(approvalRequiresPerson(policy, object), true);
+  assert.equal(p1.page().project_default_requires_person, true);
+  assert.equal(p1.read(false, owner).rules.some(rule => rule.scope.kind === "object" && rule.requires_person === false), true);
   policy = await make(project, false);
   const parent = { kind: "folder", id: "parent" };
   policy = await make({ kind: "ancestor_minimum", owner, subject: parent }, true);
-  assert.equal(approvalRequiresPerson(policy, object, [parent]), true);
-  assert.equal(approvalRequiresPerson(policy, object), false);
-  assert.equal(approvalRequiresPerson(policy, { ...object, owner: { ...owner, plugin_id: "3879db7a-ed47-49e6-ae11-0e3b43c63c5d" } }, [parent]), false);
-  assert.equal(approvalRequiresPerson(p2.read()), false);
+  assert.equal(p1.page().project_default_requires_person, false);
+  assert.equal(p1.read(false, owner).rules.some(rule => rule.scope.kind === "ancestor_minimum" && rule.requires_person === true), true);
+  assert.equal(p1.read(false, otherOwner).rules.some(rule => rule.scope.kind === "ancestor_minimum"), false);
+  assert.equal(p2.page().project_default_requires_person, false);
+  assert.deepEqual(p2.read(false).rules, []);
   const ancestor = policy.rules.find(rule => rule.scope.kind === "ancestor_minimum")!;
   await p1.change({ kind: "withdraw", id: ancestor.id, reason: "user removed" }, person.actor_id, at, current);
   const after = p1.read(), withdrawn = after.rules.find(rule => rule.id === ancestor.id)!;
   assert.equal(after.revision, p1.read(false).revision);
-  assert.equal(approvalRequiresPerson(after, object, [parent]), false);
+  assert.equal(p1.read(false, owner).rules.some(rule => rule.scope.kind === "ancestor_minimum"), false);
   assert.equal(withdrawn.reason, "original");
   assert.deepEqual([withdrawn.revision, withdrawn.changed_by, withdrawn.change_reason], [2, person.actor_id, "user removed"]);
   assert.equal(after.rules.filter(rule => rule.state === "replaced").length, 3);
@@ -342,7 +345,7 @@ test("F-horiz-runtime-23: sync rejects malformed rule state/revision and dual-ac
   assert.ok(outbound);
   receiver.receive({ ...outbound, revision: 1 });
   assert.equal(receiver.conflicts().length, 1);
-  assert.equal(approvalRequiresPerson(toRules.read()), true);
+  assert.equal(toRules.page().project_default_requires_person, true);
 
   for (const mutate of [
     (rule: Record<string, unknown>) => ({ ...rule, state: "active", revision: 2 }),
@@ -368,7 +371,6 @@ test("F-horiz-runtime-23: sync rejects malformed rule state/revision and dual-ac
     (id, project_id, scope_json, rule_order, requires_person, revision, state, created_by, created_at, reason)
     VALUES (?, ?, ?, ?, ?, 1, 'active', ?, ?, ?)`)
     .run("dual-false-later", "p1", "{\"kind\":\"project_default\"}", 99, 0, person.actor_id, at, "later-false");
-  assert.equal(approvalRequiresPerson(dualRules.read()), true);
   assert.equal(dualRules.page().project_default_requires_person, true);
 });
 

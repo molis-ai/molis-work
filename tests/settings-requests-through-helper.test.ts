@@ -12,16 +12,12 @@ const SOURCES = "../apps/workbench/src/";
 const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["settings-prompts", "browser/settings/prompts.ts"],
   ["settings-assistant entry", "browser/settings/assistant/entry.ts"],
-  ["settings-assistant preferences", "browser/settings/assistant/sections.ts"],
-  ["settings-assistant rows", "browser/settings/assistant/sections.ts"],
-  ["settings-assistant computer", "browser/settings/assistant/sections.ts"],
-  ["settings-assistant rules", "browser/settings/assistant/sections.ts"],
+  ["settings-assistant sections", "browser/settings/assistant/sections.ts"],
   ["settings-agent-diagnostics", "browser/settings/diagnostics.ts"],
   ["settings-memory", "browser/settings/memory/entry.ts"],
   ["memory page", "browser/memory/store.ts"],
   ["memory beside a conversation", "browser/memory/side.ts"],
   ["settings-models", "browser/settings/models/entry.ts"],
-  ["settings-models fallback", "browser/settings/models/entry.ts"],
   ["settings-web-service", "browser/settings/web-service.ts"],
   ["settings-reread", "browser/settings/reread.ts"],
   ["connectors-settings", "browser/settings/connectors/page.ts"],
@@ -32,10 +28,7 @@ const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["plugin enable", "browser/settings/elements.ts"],
   ["plugin settings submission", "browser/plugin-frame/parent-shell.ts"],
   ["project-settings entry", "browser/settings/project/entry.ts"],
-  ["project-settings identity", "browser/settings/project/entry.ts"],
-  ["project-settings delete", "browser/settings/project/entry.ts"],
   ["discussion", "browser/side-tools/discussion/room.ts"],
-  ["discussion connection", "browser/side-tools/discussion/room.ts"],
   // The programs the budget needed moved too (the helper is bytes in the same file): the panel's browser and files, the settings directory, and
   // the two that poll in the background.
   ["side-panel-browser", "browser/side-tools/browser/entry.ts"],

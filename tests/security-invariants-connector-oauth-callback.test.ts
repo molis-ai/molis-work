@@ -22,7 +22,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginInstanceRecord, PluginContribution, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import type { PluginInstallPreviewResult } from "../apps/local-host/dist/plugin-install-service.js";
 import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-executor.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";

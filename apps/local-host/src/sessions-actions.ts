@@ -9,7 +9,7 @@ import {
   type ExternalSessionHistoryInput, type ExternalSessionListInput, type ExternalSessionListOutput,
   type ExternalSessionScopeSource, type ExternalSessionScopeView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { SessionsService, evaluateSessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
+import { SessionsService } from "@molis-ai/molis-work-service-sessions";
 import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -351,12 +351,6 @@ export async function handleSessionsHttp(
           return true;
         }
         sendJson(response, 405, { error: "Method not allowed" });
-        return true;
-      }
-      case "/api/sessions/readiness": {
-        if (method !== "GET") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
-        const scope = await client.invoke(sessionsActions.scopeRead, { include_counts: false });
-        sendJson(response, 200, evaluateSessionsListReadiness(scope));
         return true;
       }
       case "/api/sessions/project-ai-read": {

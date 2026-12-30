@@ -2,6 +2,7 @@ import {
   actionDotPathValue, actionInputSubject, actionResultSubject, answersModel, isFileContentSource, isSubjectReader,
   type ActionCallContext, type ActionDefinition, type ActionInputAuthority, type ActionSubject,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord as isItem } from "@molis-ai/molis-work-contracts/platform/json";
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KnowledgeCardStorePort } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { knowledgeErrors, uniqueSubjects } from "./context.js";
@@ -45,7 +46,6 @@ export function assertGivenToAi(card: { readonly excluded: boolean } | null): vo
   if (card?.excluded) throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
 }
 
-const isItem = (value: unknown): value is Item => typeof value === "object" && value !== null && !Array.isArray(value);
 const text = (value: unknown): string | undefined => typeof value === "string" && value ? value : undefined;
 const asSubject = (value: unknown): ActionSubject | undefined => {
   const kind = isItem(value) ? text(value.kind) : undefined, id = isItem(value) ? text(value.id) : undefined;

@@ -2,6 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiFailureSteps, UiClientScope, UiClientTranslate } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentStepBoard, AgentStepProgressSummary, AgentStepReportAuthor } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { CodingPlanLookup } from "../page/recovery-parts.js";
 import { sessionTitleText, type SessionTitleSource } from "../words.js";
 
 /** A new element with the given text (none: empty) and class. */
@@ -108,7 +109,7 @@ export interface PlanEntry {
   readonly board_error?: string;
   readonly error?: string;
   readonly board?: { readonly taskboard_id: string; readonly plan: number; readonly version: number; readonly terminal?: boolean; readonly nodes: readonly StepNode[]; readonly progress_summary?: BoardProgressSummary };
-  readonly plan?: { readonly content: { readonly title?: string; readonly steps: readonly { readonly title: string; readonly acceptance: string; readonly parent?: number; readonly story_points?: number; readonly estimate_source?: "agent" | "human"; readonly estimate_reason?: string }[] } };
+  readonly plan?: CodingPlanLookup;
   readonly verdicts?: Readonly<Record<string, StepVerdict>>;
 }
 

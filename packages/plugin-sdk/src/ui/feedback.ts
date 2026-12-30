@@ -244,6 +244,43 @@ export function renderNoticeList(options: {
   </section>`;
 }
 
+export function renderDialogShell(options: {
+  slot: string;
+  dialogClass: string;
+  shellClass: string;
+  bodyClass?: string;
+  labelledBy: string;
+  title: string;
+  description?: string;
+  body: string;
+  footer?: string;
+  alwaysRenderFooter?: boolean;
+  attrs?: Record<string, AttrValue>;
+  closeLabel: string;
+}): string {
+  const close = renderButton({
+    variant: "ghost",
+    size: "icon",
+    icon: "x",
+    iconOnly: true,
+    label: options.closeLabel,
+    className: "mw-dialog__close",
+    attrs: { "data-dialog-close": true },
+  });
+  const footer = options.alwaysRenderFooter || options.footer
+    ? `<footer class="mw-form__footer">${options.footer ?? ""}</footer>`
+    : "";
+  return `<dialog class="${options.dialogClass}" data-slot="${escapeHtml(options.slot)}" aria-labelledby="${escapeHtml(options.labelledBy)}"${renderAttrs(options.attrs)}>
+    <form method="dialog" class="${cx("mw-form", options.shellClass)}">
+      <header class="mw-form__header"><div><h2 id="${escapeHtml(options.labelledBy)}">${escapeHtml(options.title)}</h2>${
+        options.description ? `<p>${escapeHtml(options.description)}</p>` : ""
+      }</div>${close}</header>
+      <div class="${cx("mw-form__body", options.bodyClass)}">${options.body}</div>
+      ${footer}
+    </form>
+  </dialog>`;
+}
+
 export function renderSheet(options: {
   labelledBy: string;
   title: string;
@@ -254,24 +291,19 @@ export function renderSheet(options: {
   attrs?: Record<string, AttrValue>;
   closeLabel?: string;
 }): string {
-  const close = renderButton({
-    variant: "ghost",
-    size: "icon",
-    icon: "x",
-    iconOnly: true,
-    label: options.closeLabel ?? trySharedUiText("common.control.close") ?? "×",
-    className: "mw-dialog__close",
-    attrs: { "data-dialog-close": true },
+  return renderDialogShell({
+    slot: "sheet",
+    dialogClass: cx("mw-sheet", options.className),
+    shellClass: "mw-sheet__shell",
+    labelledBy: options.labelledBy,
+    title: options.title,
+    description: options.description,
+    body: options.body,
+    footer: options.footer,
+    alwaysRenderFooter: true,
+    attrs: options.attrs,
+    closeLabel: options.closeLabel ?? trySharedUiText("common.control.close") ?? "×",
   });
-  return `<dialog class="${cx("mw-sheet", options.className)}" data-slot="sheet" aria-labelledby="${escapeHtml(options.labelledBy)}"${renderAttrs(options.attrs)}>
-    <form method="dialog" class="mw-form mw-sheet__shell">
-      <header class="mw-form__header"><div><h2 id="${escapeHtml(options.labelledBy)}">${escapeHtml(options.title)}</h2>${
-        options.description ? `<p>${escapeHtml(options.description)}</p>` : ""
-      }</div>${close}</header>
-      <div class="mw-form__body">${options.body}</div>
-      <footer class="mw-form__footer">${options.footer}</footer>
-    </form>
-  </dialog>`;
 }
 
 export function renderPopover(options: {

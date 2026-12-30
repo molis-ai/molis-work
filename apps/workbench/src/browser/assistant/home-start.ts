@@ -1,7 +1,25 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import type { BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { motionCurve, motionDuration, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el } from "./stage.js";
 import type { ReadText, Session } from "./types.js";
+
+type Pack = BlueprintLibraryResult["packs"][number];
+/** How many ready-made setups are named under the input; the page's own row leads to the rest. */
+const NAMED = 3;
+const wordsOf = (ref: Pack["title"] | undefined) => !ref ? "" : "literal" in ref ? ref.literal : globalThis.say.text({ owner: "workbench", ...ref });
+
+/** Whether the list of projects opened this project a moment ago; asked once, and the note is taken with it. */
+function cameFromList(): boolean {
+  try {
+    const note = sessionStorage.getItem("molis-work:entering");
+    if (!note) return false;
+    sessionStorage.removeItem("molis-work:entering");
+    const { id, at } = JSON.parse(note) as { id?: string; at?: number };
+    return id === document.body.dataset.projectId && typeof at === "number" && Date.now() - at < 15_000;
+  } catch { return false; }
+}
 
 interface Options {
   island: HTMLElement; panel: HTMLElement; session: Session; signal: AbortSignal; say: ReadText;
@@ -27,6 +45,11 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   hello.append(name); offers.setAttribute("role", "group"); offers.setAttribute("aria-label", say("workbench.home.start.ways")); why.setAttribute("aria-live", "polite");
   const wide = matchMedia("(min-width: 761px)");
   let on = false, queued = false, settled = false, shown = "", moving: Animation[] = [];
+  let packs: Pack[] = [], packsOf = "", opening = false;
+  /** The page has said what it holds at least once: before that, nothing here can tell an empty project from one not read yet. */
+  let read = false;
+  /** Opened from the list just now: the input is seen going to its place, as the list's own leaving was seen. A page opened any other way finds it there. */
+  let entering = cameFromList();
 
   const page = () => workspace.querySelector<HTMLElement>('[data-work-surface="home"]');
   const starts = () => [...page()?.querySelectorAll<HTMLElement>('[data-home-group="start"] .home-start__row') ?? []];
@@ -38,21 +61,55 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
       && !workspace.querySelector(".immersive-plugin-stage[data-split], .tab-workspace[data-exclusive]"));
   };
   const rest = () => { why.replaceChildren(about); };
+  /** One way to begin, as a word: what it does is said once, under the row, for the one pointed at or in focus. */
+  const offer = (label: string, words: string, run: () => void, mark?: Node | null) => {
+    const key = el("button", "home-offer");
+    key.type = "button";
+    if (mark) key.append(mark);
+    key.append(el("span", "", label));
+    const tell = () => { why.textContent = words; }, hush = () => { if (!offers.matches(":focus-within, :hover")) rest(); };
+    key.addEventListener("pointerenter", tell); key.addEventListener("focus", tell); key.addEventListener("pointerleave", hush); key.addEventListener("blur", hush);
+    key.onclick = run;
+    return key;
+  };
+  /**
+   * A ready-made setup named here opens the page that sets a project up, at the look over what it would open: a round for this project with
+   * that setup picked, exactly as choosing it there makes one. Nothing is opened until the person takes it on that page.
+   */
+  const openPack = async (pack: Pack) => {
+    const project = document.body.dataset.projectId;
+    if (!project || opening) return;
+    opening = true;
+    try {
+      const id = crypto.randomUUID();
+      await molisWorkRequest("/api/onboarding/context", { body: { id, project_id: project }, signal });
+      await molisWorkRequest("/api/onboarding/context/" + id + "/selection", { body: { sources: [], pick: { scene_id: sceneIdOf(pack.source), answer: null } }, signal });
+      location.assign("/onboarding?mode=new-project&project=" + encodeURIComponent(project) + "&journey=" + id);
+    } catch (error) { opening = false; why.textContent = molisWorkRequest.text(error); }
+  };
+  /** The setups this computer carries for a project, read once for the project in front. Unread, the page's own row still leads to them. */
+  const readPacks = () => {
+    const project = document.body.dataset.projectId ?? "";
+    if (!project || packsOf === project) return;
+    packsOf = project; packs = [];
+    void molisWorkRequest<BlueprintLibraryResult>("/projects/" + encodeURIComponent(project) + "/api/blueprints/library", { signal }).then(result => {
+      if (packsOf !== project) return;
+      packs = result.packs.filter(pack => pack.source.kind === "package" && pack.place !== "personal" && !pack.in_use).slice(0, NAMED);
+      ask();
+    }, () => { /* The row that opens the page stays. */ });
+  };
   const paintOffers = () => {
-    const rows = starts(), signature = rows.map(row => row.textContent).join("\n");
+    const rows = starts(), signature = [...rows.map(row => row.textContent), ...packs.map(pack => sceneIdOf(pack.source))].join("\n");
     if (signature === shown) return;
     shown = signature;
-    offers.replaceChildren(...rows.map(row => {
-      const key = el("button", "home-offer"), mark = row.querySelector("svg"), words = row.querySelector("span")?.textContent ?? "";
-      key.type = "button";
-      if (mark) key.append(mark.cloneNode(true));
-      key.append(el("span", "", row.querySelector("b")?.textContent ?? ""));
-      // What it does is said once, under the row, for the one pointed at or in focus.
-      const tell = () => { why.textContent = words; }, hush = () => { if (!offers.matches(":focus-within, :hover")) rest(); };
-      key.addEventListener("pointerenter", tell); key.addEventListener("focus", tell); key.addEventListener("pointerleave", hush); key.addEventListener("blur", hush);
-      key.onclick = () => row.click();
-      return key;
-    }));
+    // Beside setups named one by one, the page's row to that page is the way to the rest of them.
+    // It ends their list as one more word, so it carries no mark of its own there.
+    const last = (row: HTMLElement) => packs.length > 0 && row.dataset.homeStart === "scene";
+    const own = (row: HTMLElement) => offer(last(row) ? say("workbench.home.start.more") : row.querySelector("b")?.textContent ?? "", row.querySelector("span")?.textContent ?? "", () => row.click(),
+      last(row) ? null : row.querySelector("svg")?.cloneNode(true));
+    // What the person brings, then the setups by name, then the page's own way to all of them.
+    const [bring, ...others] = rows;
+    offers.replaceChildren(...(bring ? [own(bring)] : []), ...packs.map(pack => offer(wordsOf(pack.title), wordsOf(pack.work), () => void openPack(pack))), ...others.map(own), why);
     rest();
   };
   about.onclick = () => page()?.querySelector<HTMLElement>(".home-page-actions [data-mw-help-trigger]")?.click();
@@ -75,7 +132,7 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     // The name is the same name: it walks between the page's own heading and its place over the input.
     const lands = (on ? name : page()?.querySelector<HTMLElement>("h1")) ?? null, landed = lands?.getBoundingClientRect();
     if (lands && titled && landed?.height) moving.push(lands.animate([{ translate: `${titled.left - landed.left}px ${titled.top - landed.top}px` }, { translate: "0 0" }], timing));
-    if (on) for (const node of [offers, why]) moving.push(node.animate([{ opacity: 0 }, { opacity: 1 }], timing));
+    if (on) moving.push(offers.animate([{ opacity: 0 }, { opacity: 1 }], timing));
   };
   const paint = () => {
     queued = false;
@@ -85,11 +142,11 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
     if (next !== on) move(() => {
       on = next;
       document.body.toggleAttribute("data-home-start", on);
-      if (on) { island.append(hello, offers, why); shown = ""; } else for (const node of [hello, offers, why]) node.remove();
-    }, settled && document.visibilityState === "visible");
-    // The first look finds the input where it stands; from then on it is seen going.
-    settled = true;
-    if (on) paintOffers();
+      if (on) { island.append(hello, offers); shown = ""; } else for (const node of [hello, offers]) node.remove();
+    }, (settled || entering) && document.visibilityState === "visible");
+    // The first look, once the page was read, finds the input where it stands; from then on it is seen going.
+    if (read) { settled = true; entering = false; }
+    if (on) { readPacks(); paintOffers(); }
   };
   /** Many small changes of the page ask for one look, after they are all in. Not a frame's: a window nobody is looking at still has to end up right. */
   const ask = () => { if (queued) return; queued = true; queueMicrotask(paint); };
@@ -98,12 +155,12 @@ export function createHomeStart({ island, panel, session, signal, say, maximized
   watcher.observe(document.body, { attributes: true, attributeFilter: ["data-desktop-surface", "data-assistant-max", "data-project-id", "data-project-title"] });
   watcher.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
   watcher.observe(workspace, { subtree: true, attributes: true, attributeFilter: ["data-split", "data-exclusive"] });
-  document.addEventListener("molis:home-painted", ask, { signal });
+  document.addEventListener("molis:home-painted", () => { read = true; ask(); }, { signal });
   wide.addEventListener("change", ask, { signal });
   signal.addEventListener("abort", () => {
     watcher.disconnect();
     for (const motion of moving) motion.cancel();
-    for (const node of [hello, offers, why]) node.remove();
+    for (const node of [hello, offers]) node.remove();
     document.body.removeAttribute("data-home-start");
   }, { once: true });
   ask();

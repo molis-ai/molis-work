@@ -302,7 +302,8 @@ ${TALK_EDITOR_FIRST}  }
   & .home-offer > svg { flex:none; width:15px; height:15px }
   & .home-offer:is(:hover,:focus-visible) { background:var(--nav-hover); color:var(--ink) }
   & .home-offer:focus-visible, & .home-offer-about:focus-visible { outline:var(--focus-stroke); outline-offset:var(--focus-stroke-inset) }
-  & .home-offer-why { position:absolute; inset:calc(100% + 56px) 0 auto; margin:0; padding-inline:19px; color:var(--muted); font-size:13px; line-height:20px; overflow-wrap:anywhere }
+  /* Under the row however many lines it takes: it is the row's last piece. */
+  & .home-offer-why { flex:0 0 100%; box-sizing:border-box; min-height:20px; margin:8px 0 0; padding-inline:8px; color:var(--muted); font-size:13px; line-height:20px; overflow-wrap:anywhere }
   & .home-offer-about { appearance:none; padding:0; border:0; border-radius:4px; background:none; color:var(--faint); font:inherit; text-decoration:underline; text-underline-offset:3px; cursor:pointer }
   & .home-offer-about:hover { color:var(--ink) }
   /* The name and the ways to begin are said once, by the input. */

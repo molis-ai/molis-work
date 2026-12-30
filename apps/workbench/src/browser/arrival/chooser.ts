@@ -25,6 +25,8 @@ declare global {
 const PERSONAL = "personal";
 /** Set for the rest of this window's session once the opening has played, or the person has gone in. */
 const ARRIVED = "molis-work:arrived";
+/** Which project was just opened from the list, for its page to take up where the list left off (home-start.ts). */
+const ENTERING = "molis-work:entering";
 const CHOOSER_SEARCH_ASSET = "/assets/molis-work-chooser-search.js";
 
 const $ = <E extends HTMLElement = HTMLElement>(selector: string, scope: ParentNode = document) => scope.querySelector<E>(selector)!;
@@ -325,6 +327,8 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
   const stay = () => { clearTimeout(back); delete stage.dataset.leaving; list.querySelector("[data-opening]")?.removeAttribute("data-opening"); };
   const leave = (link: HTMLElement) => {
     writeStorage("session", ARRIVED, "1");
+    const opened = link.closest<HTMLElement>(".credit")?.dataset.id;
+    if (opened && opened !== "new" && opened !== PERSONAL) writeStorage("session", ENTERING, JSON.stringify({ id: opened, at: Date.now() }));
     link.closest(".credit")?.setAttribute("data-opening", "");
     stage.dataset.leaving = "";
     back = setTimeout(stay, LEAVING_MS);

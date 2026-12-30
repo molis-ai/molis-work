@@ -199,6 +199,8 @@ function watchHome(root: Element, visibility: () => void, reload: () => void, le
 function captionHomeStatus(status: HTMLElement, word?: string, button?: string, error?: unknown): void {
   status.innerHTML = (word || error ? "<p></p>" : "") + (button ? homeButton(button, homeWord(button === "refresh" ? "workbench.home.retry" : "workbench.home.open-result")) : "");
   const message = status.querySelector("p");
+  // A read that is over at once never says it is reading: the line waits a moment before it shows (styles).
+  status.toggleAttribute("data-waiting", word === "workbench.home.loading" && error === undefined);
   if (!message) return;
   if (error !== undefined) molisWorkRequest.show(message, error, word ? homeWord(word) : undefined);
   else if (word) message.textContent = homeWord(word);

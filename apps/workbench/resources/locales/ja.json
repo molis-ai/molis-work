@@ -7866,6 +7866,7 @@
     "workbench.home.start-new": "新規作成",
     "workbench.home.start-new-in": "{name}で新規作成",
     "workbench.home.start.about": "ホームに置けるもの",
+    "workbench.home.start.more": "ほかのテンプレート",
     "workbench.home.start.bring": "資料を取り込む",
     "workbench.home.start.bring-why": "ローカルフォルダーを連携すると、アシスタントが資料を読み取れるようになります",
     "workbench.home.start.plugins": "プラグインを追加",

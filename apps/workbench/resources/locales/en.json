@@ -8592,6 +8592,7 @@
     "workbench.home.start-new": "New",
     "workbench.home.start-new-in": "New in {name}",
     "workbench.home.start.about": "What a home page can hold",
+    "workbench.home.start.more": "More templates",
     "workbench.home.start.bring": "Bring in material",
     "workbench.home.start.bring-why": "Link a local folder so the Assistant can read your materials",
     "workbench.home.start.plugins": "Add plugins",

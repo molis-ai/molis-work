@@ -125,7 +125,8 @@ CREATE TABLE sync_heads (
   deleted_at INTEGER,purged_at INTEGER,
   PRIMARY KEY(space, namespace, key)
 );
-CREATE INDEX sync_heads_revision ON sync_heads(space, namespace, revision);
+-- Keep the revision lookup covering when a team scope filters on the project key.
+CREATE INDEX sync_heads_revision ON sync_heads(space, namespace, revision, key);
 CREATE INDEX sync_heads_trash ON sync_heads(space,deleted_at,purged_at,revision);
 CREATE INDEX sync_heads_expiry ON sync_heads(deleted_at,purged_at);
 CREATE INDEX sync_heads_purge ON sync_heads(purged_at,revision);
@@ -193,6 +194,83 @@ CREATE TRIGGER sync_events_release AFTER DELETE ON sync_events BEGIN
   UPDATE sync_usage SET used_bytes=used_bytes-OLD.content_bytes WHERE space=OLD.space;
 END;
 
+-- Work owns project grants. Each principal is a (user, membership) pair, never a team role.
+CREATE TABLE team_project_access (
+  space TEXT NOT NULL, project TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+  state TEXT NOT NULL CHECK(json_valid(state)), PRIMARY KEY(space,project)
+) WITHOUT ROWID;
+CREATE VIEW team_project_grants AS
+  SELECT a.space,a.project,g.value->>'userId' AS user_id,g.value->>'membershipId' AS membership,
+         g.value->>'role' AS role, a.state->>'$.lead.membershipId'=g.value->>'membershipId'
+           AND a.state->>'$.lead.userId'=g.value->>'userId' AS responsible
+  FROM team_project_access a,json_each(a.state,'$.members') g;
+CREATE TABLE team_project_epochs (
+  space TEXT NOT NULL, project TEXT NOT NULL, user_id TEXT NOT NULL, epoch INTEGER NOT NULL,
+  PRIMARY KEY(space,project,user_id)
+) WITHOUT ROWID;
+CREATE TRIGGER project_grants_changed AFTER UPDATE ON team_project_access BEGIN
+  -- A later invite at the same role must not release an old local queue.
+  INSERT INTO team_project_epochs(space,project,user_id,epoch)
+  SELECT OLD.space,OLD.project,g.value->>'userId',1 FROM json_each(OLD.state,'$.members') g
+    WHERE NOT EXISTS (SELECT 1 FROM json_each(NEW.state,'$.members') n
+      WHERE n.value->>'userId'=g.value->>'userId' AND n.value->>'membershipId'=g.value->>'membershipId'
+        AND (n.value->>'role'=g.value->>'role' OR n.value->>'role'='manager' OR g.value->>'role'='viewer'))
+  ON CONFLICT(space,project,user_id) DO UPDATE SET epoch=epoch+1;
+  INSERT INTO team_revocations(space,user_id,scope,version)
+  SELECT OLD.space,g.value->>'userId','projects',1 FROM json_each(OLD.state,'$.members') g
+    WHERE NOT EXISTS (SELECT 1 FROM json_each(NEW.state,'$.members') n WHERE n.value=g.value)
+  ON CONFLICT(space,user_id,scope) DO UPDATE SET version=version+1;
+END;
+CREATE TABLE team_project_audit (
+  id INTEGER PRIMARY KEY, space TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL,
+  operation TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL, result TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT(unixepoch()*1000), UNIQUE(space,actor,operation)
+);
+-- The inbox is a durable delivery queue. Read it only after rechecking the recipient grant.
+CREATE TABLE team_project_inbox (
+  event INTEGER NOT NULL REFERENCES team_project_audit(id), user_id TEXT NOT NULL,
+  membership TEXT NOT NULL, PRIMARY KEY(user_id,membership,event)
+) WITHOUT ROWID;
+-- An assignment identifier only fences old grants. Admission always calls Billing.
+CREATE TABLE team_project_seats (
+  space TEXT NOT NULL, user_id TEXT NOT NULL, seat TEXT NOT NULL,
+  PRIMARY KEY(space,user_id)
+) WITHOUT ROWID;
+CREATE TRIGGER project_first_refusal AFTER INSERT ON team_project_seats WHEN NEW.seat='' BEGIN
+  UPDATE team_project_access SET revision=revision+1, state=json_set(state,'$.pending',
+    (SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
+      WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id))
+    WHERE space=NEW.space AND EXISTS(SELECT 1 FROM json_each(state,'$.pending')
+      WHERE value->>'$.from.userId'=NEW.user_id OR value->>'$.to.userId'=NEW.user_id);
+END;
+CREATE TRIGGER project_seat_changed AFTER UPDATE OF seat ON team_project_seats
+WHEN OLD.seat<>NEW.seat BEGIN
+  INSERT INTO team_revocations(space,user_id,scope,version) VALUES(NEW.space,NEW.user_id,'membership',1)
+    ON CONFLICT(space,user_id,scope) DO UPDATE SET version=version+1;
+  INSERT INTO team_project_audit(space,project,actor,operation,action,detail,result)
+    SELECT space,project,'system:billing',lower(hex(randomblob(16))),'seat_revoked',
+      json_object('before',json_extract(state,'$.lead'),'target',NEW.user_id),'success'
+    FROM team_project_access WHERE space=NEW.space AND OLD.seat<>''
+      AND EXISTS(SELECT 1 FROM json_each(state,'$.members') WHERE value->>'userId'=NEW.user_id);
+  UPDATE team_project_access SET revision=revision+1,
+    state=json_set(state,
+      '$.members',(SELECT json_group_array(json(value)) FROM json_each(state,'$.members') WHERE value->>'userId'<>NEW.user_id),
+      '$.pending',(SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
+        WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id),
+      '$.assistant',json(CASE WHEN state->>'$.lead.userId'<>NEW.user_id AND state->>'assistant'=1 THEN 'true' ELSE 'false' END))
+    WHERE space=NEW.space AND OLD.seat<>'' AND (
+      EXISTS(SELECT 1 FROM json_each(state,'$.members') WHERE value->>'userId'=NEW.user_id)
+      OR EXISTS(SELECT 1 FROM json_each(state,'$.pending') WHERE value->>'$.from.userId'=NEW.user_id OR value->>'$.to.userId'=NEW.user_id));
+END;
+CREATE TABLE team_project_template (
+  space TEXT PRIMARY KEY, revision INTEGER NOT NULL, plugins TEXT NOT NULL CHECK(json_valid(plugins))
+);
+CREATE TABLE team_project_cas (ok INTEGER NOT NULL);
+CREATE TRIGGER check_project_revision BEFORE INSERT ON team_project_cas BEGIN
+  SELECT CASE WHEN NEW.ok IS NOT 1 THEN RAISE(ABORT,'TEAM_PROJECT_CONFLICT') END;
+  SELECT RAISE(IGNORE);
+END;
+
 -- The current catalog head, shared by guidance, discussion, approvals and live rooms.
 CREATE VIEW team_live_projects AS
   SELECT h.space,h.key AS project,e.value
@@ -256,3 +334,56 @@ CREATE TABLE team_ai_results (
   truncated INTEGER NOT NULL DEFAULT 0,
   cancelled INTEGER NOT NULL DEFAULT 0
 );
+
+-- Workbench custody always follows the live tenant owner. A member's access is
+-- bound to one Auth membership, never to a display name or the reserved local project.
+CREATE TABLE team_desks (
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  space TEXT NOT NULL, member TEXT NOT NULL, author TEXT NOT NULL, name TEXT NOT NULL,
+  tenant TEXT NOT NULL, checked INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER, custodian TEXT, UNIQUE(space, member)
+);
+CREATE INDEX desk_reconciliation ON team_desks(checked,id) WHERE archived IS NULL;
+CREATE TABLE team_desk_items (
+  desk TEXT NOT NULL REFERENCES team_desks(id), item TEXT NOT NULL, revision INTEGER NOT NULL,
+  title TEXT NOT NULL, kind TEXT NOT NULL, content TEXT NOT NULL, updated INTEGER NOT NULL,
+  source TEXT, trashed INTEGER NOT NULL DEFAULT 0 CHECK(trashed IN(0,1)),
+  PRIMARY KEY(desk,item)
+) WITHOUT ROWID;
+CREATE TRIGGER desk_charge AFTER INSERT ON team_desk_items BEGIN
+  INSERT INTO sync_usage(space,used_bytes)
+    SELECT space,length(CAST(NEW.content||NEW.title AS BLOB)) FROM team_desks WHERE id=NEW.desk
+    ON CONFLICT(space) DO UPDATE SET used_bytes=used_bytes+excluded.used_bytes;
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM sync_usage u JOIN team_desks d USING(space)
+    WHERE d.id=NEW.desk AND u.used_bytes>coalesce((SELECT limit_bytes FROM sync_quota WHERE space=u.space),0))
+    THEN RAISE(ABORT,'DESK_QUOTA') END;
+END;
+CREATE TRIGGER desk_resize AFTER UPDATE OF content,title ON team_desk_items BEGIN
+  UPDATE sync_usage SET used_bytes=used_bytes+length(CAST(NEW.content||NEW.title AS BLOB))-length(CAST(OLD.content||OLD.title AS BLOB))
+    WHERE space=(SELECT space FROM team_desks WHERE id=NEW.desk);
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM sync_usage u JOIN team_desks d USING(space)
+    WHERE d.id=NEW.desk AND u.used_bytes>coalesce((SELECT limit_bytes FROM sync_quota WHERE space=u.space),0)
+      AND length(CAST(NEW.content||NEW.title AS BLOB))>length(CAST(OLD.content||OLD.title AS BLOB)))
+    THEN RAISE(ABORT,'DESK_QUOTA') END;
+END;
+CREATE TABLE team_desk_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, space TEXT NOT NULL, desk TEXT NOT NULL, actor TEXT NOT NULL,
+  actor_member TEXT NOT NULL, actor_name TEXT NOT NULL, action TEXT NOT NULL, item TEXT,
+  target TEXT, operation TEXT, fingerprint TEXT, result TEXT NOT NULL,
+  created INTEGER NOT NULL DEFAULT (unixepoch()), UNIQUE(space,actor_member,operation)
+);
+CREATE INDEX desk_access_log ON team_desk_events(space,desk,id);
+CREATE TABLE team_desk_offers (
+  id TEXT PRIMARY KEY, space TEXT NOT NULL, desk TEXT NOT NULL, item TEXT NOT NULL, revision INTEGER NOT NULL,
+  issuer TEXT NOT NULL, issuer_member TEXT NOT NULL, issuer_version INTEGER NOT NULL,
+  owner_epoch INTEGER NOT NULL, issuer_seat TEXT NOT NULL,
+  recipient TEXT NOT NULL, recipient_member TEXT NOT NULL, recipient_seat TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('pending','accepted','withdrawn','declined','expired')),
+  delivery TEXT, FOREIGN KEY(desk,item) REFERENCES team_desk_items(desk,item)
+);
+CREATE UNIQUE INDEX desk_one_handover ON team_desk_offers(desk,item,revision) WHERE state IN ('pending','accepted');
+CREATE INDEX desk_recipient ON team_desk_offers(space,recipient_member,state);
+CREATE TRIGGER desk_seat_change AFTER UPDATE OF seat ON team_project_seats WHEN OLD.seat<>NEW.seat BEGIN
+ UPDATE team_desk_offers SET state='expired' WHERE space=NEW.space AND state='pending'
+   AND (issuer=NEW.user_id OR recipient=NEW.user_id);
+END;

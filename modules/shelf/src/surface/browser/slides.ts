@@ -19,7 +19,7 @@ export function showSlide(page: ShelfPage, body: HTMLElement, slide: ShelfSlide,
     '</strong><span>' + escText(lines.join("\n")) + '</span></div>';
   if (preview) {
     const image = document.createElement("img");
-    image.alt = uiText.text("shelf.ui.cover");
+    image.alt = text || uiText.text("shelf.ui.cover");
     image.className = "shelf-cover";
     image.onerror = () => image.remove();
     image.src = "data:" + preview.mime + ";base64," + preview.base64;

@@ -1,6 +1,8 @@
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 
+export { stripSkillFrontmatter } from "./skill-frontmatter.js";
+
 /** The definitions catalog and observation records identify a Skill by its owner and skill ID. */
 export const skillRefKey = (ref: SkillRef): string => `${ref.source.plugin_id}/${ref.skill_id}`;
 

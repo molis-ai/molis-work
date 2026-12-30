@@ -109,8 +109,9 @@ export const objectTabs = (doc: Document) => [
 ];
 
 export function fileOpener(itemTabs: readonly string[], tabs: () => Shell["tabWorkspace"]) {
-  return (plugin: string, id: string, title: string) =>
-    itemTabs.includes(plugin) ? tabs()?.openItem(plugin, id, title) : tabs()?.openPluginRecord(plugin, id);
+  return (plugin: string, id: string, title: string, page?: number) =>
+    itemTabs.includes(plugin) ? tabs()?.openItem(plugin, id, title)
+      : page ? tabs()?.openPluginRecord(plugin, id, page) : tabs()?.openPluginRecord(plugin, id);
 }
 
 function mountWorkLineAndSearch(
@@ -170,8 +171,8 @@ function mountWorkLineAndSearch(
   const openFileRecord = fileOpener(itemTabs, () => tw);
   mountFiles({
     readText, route, kit: materialsKit,
-    openRecord(plugin, id, title) {
-      openFileRecord(plugin, id, title);
+    openRecord(plugin, id, title, page) {
+      openFileRecord(plugin, id, title, page);
       const at = front();
       if (at?.surface !== plugin || (itemTabs.includes(plugin) && at.id !== id)) return false;
       if (document.body.hasAttribute("data-assistant-max")) ai()?.dialog(false);
@@ -241,8 +242,8 @@ function mountHomeAndDeferred(
     globalThis.molisWorkSurfaceText?.keep(route("/api/ui/locales"), text, signal) ?? Promise.resolve();
   refs.projectHome = globalThis.molisWorkHomeView?.mountHome({
     shown: () => refs.pageLifetime!.visible,
-    read: (suffix, body, signal) =>
-      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
+    read: (suffix, body, signal, readOnly) =>
+      molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal, readOnly }),
     navigationFrom: (source) => tw?.homeNavigationFrom(source) ?? (() => false),
     market: () => tw?.setExclusive("market"),
     picker: () => setTimeout(() => barMenus.open("plugins")),

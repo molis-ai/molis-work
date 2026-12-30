@@ -33,18 +33,6 @@ import type { Trail } from "./trail.js";
 export type DiscussionObjects = (container: HTMLElement) => DiscussionObjectBridge | undefined;
 
 type MessageAction = (message: ImMessage) => void;
-interface StreamActions {
-  own: Own;
-  /** Hands someone's words to the person's own assistant, below; nothing of it is sent by itself. */
-  ask(message: ImMessage): void;
-  paintAll(): void;
-  saveAttached(): void;
-  steps: Steps;
-  trail: Trail;
-  notes: Notes;
-  hold: Reading["hold"];
-}
-
 const excerptFrom = (text: string) => el("div", "mw-disc-excerpt-from", text);
 const assistantOf = (name = "") => globalThis.t.text("workbench.discussion.excerpt-assistant", { name });
 /** Words from outside the chat, whole, and under them where they came from. */
@@ -78,14 +66,19 @@ interface RowActions {
   ask: MessageAction;
   own: Own;
   newest(message: ImMessage): boolean;
-  follow(threadId: string, messageId: string, act: string): void;
+  follow(threadId: string, messageId: string, act: string, from: string): void;
 }
 
 /** What else can be done with a message: the person's own can also be changed or taken back. */
-function moreChoices(msg: ImMessage, mine: boolean, from: HTMLElement, { topic, share, revise, ask, own }: RowActions): Choice[][] {
+function moreChoices(msg: ImMessage, mine: boolean, from: HTMLElement, { topic, share, revise, ask, own, quote, note }: RowActions): Choice[][] {
   const { t } = globalThis,
     choice = (glyph: PluginIconName, label: string, pick: () => void): Choice => ({ glyph, label, pick });
+  const compact = !from.parentElement?.querySelector<HTMLElement>("[data-discussion-act=quote]")?.offsetWidth;
   return [
+    compact ? [
+      choice("undo", t.text("workbench.discussion.reply-quote"), () => quote(msg)),
+      ...(note && canCite(msg) ? [choice("flag", t.text("workbench.discussion.record-conclusion"), () => note(msg))] : []),
+    ] : [],
     [
       choice("sparkles", t.text("workbench.discussion.ask-assistant"), () => ask(msg)),
       msg.thread_id
@@ -106,13 +99,8 @@ function moreChoices(msg: ImMessage, mine: boolean, from: HTMLElement, { topic, 
   ];
 }
 
-function renderMessageRow(state: DiscussionState, msg: ImMessage, mine: boolean, actions: RowActions): HTMLElement {
-  const { quote: onQuote, note: onNote, follow: onFollow } = actions;
-  const row = el("article", "mw-disc-msg");
-  row.dataset.message = msg.id;
-  row.append(avatar(msg.author));
-  const head = el("div", "mw-disc-msg-head");
-  head.append(el("span", "mw-disc-msg-author", msg.author?.display_name || ""), el("span", "mw-disc-msg-time"));
+function messageActions(row: HTMLElement, msg: ImMessage, mine: boolean, actions: RowActions) {
+  const { quote: onQuote, note: onNote } = actions;
   const acts = el("span", "mw-disc-msg-acts");
   const act = (name: string, glyph: PluginIconName, label: string, run: (button: HTMLButtonElement) => void) => {
     acts.insertAdjacentHTML("beforeend", renderButton({ variant: "ghost", size: "sm", icon: glyph, iconOnly: true, label, attrs: { "data-discussion-act": name } }));
@@ -125,7 +113,17 @@ function renderMessageRow(state: DiscussionState, msg: ImMessage, mine: boolean,
   act("more", "more", globalThis.t.text("workbench.discussion.more"), (button) =>
     void openChoices({ from: button, within: row, title: globalThis.t.text("workbench.discussion.more"), groups: moreChoices(msg, mine, button, { ...actions, revise: actions.revise && actions.newest(msg) ? actions.revise : null }) }),
   ).setAttribute("aria-haspopup", "menu");
-  row.append(acts);
+  return acts;
+}
+
+function renderMessageRow(state: DiscussionState, msg: ImMessage, mine: boolean, actions: RowActions): HTMLElement {
+  const onFollow = (thread: string, id: string, act: string) => actions.follow(thread, id, act, msg.id);
+  const row = el("article", "mw-disc-msg");
+  row.dataset.message = msg.id;
+  const head = el("div", "mw-disc-msg-head");
+  const author = el("span", "mw-disc-msg-author", msg.author.display_name);
+  author.title = msg.author.display_name;
+  head.append(avatar(msg.author), author, el("span", "mw-disc-msg-time"), messageActions(row, msg, mine, actions));
   row.append(head);
   dateRow(row, msg);
   /** Someone's words from elsewhere: pressing them leads to the message itself. */
@@ -223,7 +221,9 @@ const goesOn = (before: ImMessage | undefined, { author, created_at, conclusion 
   before !== undefined && before.author.id === author.id && !conclusion && !before.conclusion && Date.parse(created_at) - Date.parse(before.created_at) < SAME_MS;
 function paintStream(
   state: DiscussionState,
-  { paintAll, saveAttached, steps, trail, notes, hold, own, ask }: StreamActions,
+  paintAll: () => void,
+  hold: Reading["hold"],
+  actions: RowActions,
   scrollEl: HTMLElement | null,
   emptyEl: HTMLElement | null,
 ) {
@@ -238,18 +238,6 @@ function paintStream(
   );
   // An empty conversation is said to be empty only once it has been read.
   if (emptyEl) emptyEl.hidden = !state.loaded || state.messages.length > 0 || Boolean(state.error);
-  const onQuote = (msg: ImMessage) => {
-    state.quote = {
-      id: msg.id,
-      sequence: msg.sequence,
-      state: "read",
-      author: msg.author?.display_name || "",
-      body: wordsOf(msg),
-    };
-    saveAttached();
-    paintAll();
-    focusBox();
-  };
   const keep = new Set(state.messages.map((msg) => msg.id));
   // Yesterday's page is still open today: what it shows then needs its date, so it is drawn anew.
   const day = keep.size ? today() : "",
@@ -266,32 +254,26 @@ function paintStream(
     existing.delete(id);
   }
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
-  let before: ImMessage | undefined;
+  let before: ImMessage | undefined, previousText: ImMessage | undefined;
   const mine = (msg: ImMessage) => msg.author.id === state.member?.id;
-  const followFrom = (from: string) => (threadId: string, messageId: string, act: string) =>
-    trail.follow(threadId, messageId, { message: from, act });
   for (const msg of state.messages) {
     const drawn = existing.get(msg.id),
       look = lookOf(msg);
     // Its words being changed right now stay under the person's hands.
-    const old = drawn && (looks.get(drawn) === look || own.editing(msg.id)) ? drawn : undefined;
+    const old = drawn && (looks.get(drawn) === look || actions.own.editing(msg.id)) ? drawn : undefined;
     if (drawn && !old) drawn.remove();
-    const node = old || renderMessageRow(state, msg, mine(msg), {
-      quote: onQuote,
-      topic: (source) => void steps.topic(source),
-      share: steps.share,
-      note: state.conclusions && notes.record,
-      revise: state.conclusions && notes.revise,
-      newest: (message) => isNewest(message, state),
-      ask,
-      own,
-      follow: followFrom(msg.id),
-    });
+    const node = old || renderMessageRow(state, msg, mine(msg), actions);
+    node.toggleAttribute("data-solo", mine(msg) && state.members.length < 2);
     if (!old) looks.set(node, look);
     node.toggleAttribute("data-same", goesOn(before, msg));
+    // A pinned decision has no visible row. Keep the minute on its first spoken line.
+    const previous = before?.conclusion ? previousText : before;
+    node.toggleAttribute("data-minute", !!previous && !msg.conclusion && previous.author.id === msg.author.id
+      && Math.floor(Date.parse(previous.created_at) / 60_000) === Math.floor(Date.parse(msg.created_at) / 60_000));
+    if (!msg.conclusion || before?.conclusion) previousText = msg.conclusion ? undefined : msg;
     before = msg;
-    paintNext(node, msg, state, followFrom(msg.id));
-      paintMatter(node, msg.id);
+    paintNext(node, msg, state, (thread, id, act) => actions.follow(thread, id, act, msg.id));
+    paintMatter(node, msg.id);
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
     const above = node.previousElementSibling;
     if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {
@@ -644,6 +626,29 @@ export function createView(
     }
     empty?.replaceChildren(el("strong", "", globalThis.t.text("workbench.discussion.empty-title")), el("span", "", emptyWords(state)));
   };
+  const onQuote = (msg: ImMessage) => {
+    state.quote = {
+      id: msg.id,
+      sequence: msg.sequence,
+      state: "read",
+      author: msg.author?.display_name || "",
+      body: wordsOf(msg),
+    };
+    drafts.saveAttached();
+    paintAll();
+    focusBox();
+  };
+  const rowActions = (): RowActions => ({
+    quote: onQuote,
+    topic: source => void steps().topic(source),
+    share: steps().share,
+    note: state.conclusions && notes().record,
+    revise: state.conclusions && notes().revise,
+    newest: message => isNewest(message, state),
+    ask,
+    own: own(),
+    follow: (threadId, messageId, act, message) => trail().follow(threadId, messageId, { message, act }),
+  });
   const paintAll = () => {
     const container = pane(),
       scroll = document.querySelector<HTMLElement>("[data-discussion-messages]"),
@@ -653,7 +658,7 @@ export function createView(
     paintPlace();
     paintStream(
       state,
-      { paintAll, saveAttached: drafts.saveAttached, steps: steps(), trail: trail(), notes: notes(), hold: reading.hold, own: own(), ask },
+      paintAll, reading.hold, rowActions(),
       scroll,
       document.querySelector<HTMLElement>("[data-discussion-empty]"),
     );
@@ -676,6 +681,7 @@ export function createView(
   document.addEventListener("visibilitychange", turnDay);
   window.addEventListener("focus", turnDay);
   return {
+    decisionActions: (row: HTMLElement, message: ImMessage) => messageActions(row, message, message.author.id === state.member?.id, rowActions()),
     paintAll,
     paintPlace,
     paintDraft,

@@ -21,7 +21,7 @@ import type { ExactRef } from "@prologue/sdk";
  * whether the effect was really authorized.
  */
 
-interface ProloguePendingRef { kind: "pending"; id: string; revision: number }
+export interface ProloguePendingRef { kind: "pending"; id: string; revision: number }
 
 export type ProloguePendingState = "open" | "settled" | "expired" | "cancelled";
 

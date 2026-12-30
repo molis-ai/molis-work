@@ -28,6 +28,10 @@ import { TerminalPanels } from "./terminal-launch.js";
 import { installationDataRoot, resolveConfiguredHome } from "./product-home.js";
 import { projectDeletedHooksFor } from "./project-deletion-service.js";
 import { notifySessionsDirectoriesChanged } from "./sessions-actions.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { evictReplicaKey, replicaHeadKeys } from "@molis-ai/molis-work-sync-journal";
+import { retireProjectUploads } from "./team-stale-uploads.js";
+import { catalogAuthorities } from "./team-project-scope.js";
 import { authorizeProjectCreation } from "./team-spaces.js";
 
 export type { CreateMolisWorkProjectInput };
@@ -223,6 +227,7 @@ async function openCatalogDatabase(options: MolisWorkProjectCatalogOptions): Pro
 
 /** Local catalog resource lifetime and explicit composition of Project, Session and platform owners. */
 export class MolisWorkProjectCatalog {
+  private readonly template = new AsyncLocalStorage<() => readonly string[]>();
   readonly homeDirectory: string;
   readonly projectsDirectory: string;
   readonly databasePath: string;
@@ -297,8 +302,8 @@ export class MolisWorkProjectCatalog {
       db, projects_directory: this.projectsDirectory, outputs_directory: outputsDirectory,
       // An account Home is `<root>/spaces/<space_id>`: a folder named for another device's directory stays out of the whole root (SSC-27).
       root_home_directory: space.kind === "local" ? realHome : installationDataRoot(realHome),
-      // A team create grants project creation only. Shared membership is an explicit team choice.
-      plugins: space.kind === "team" ? { ...registry, initial: () => [] } : registry,
+      // Scope the approved template to this creation. Replica provisioning never gets local defaults.
+      plugins: space.kind === "team" ? { ...registry, initial: () => [...(this.template.getStore()?.() ?? [])] } : registry,
       directory_access: storedDirectoryAccess(homeDirectory),
     });
     this.runtimeContexts = createRuntimeContextModule({ db, ledger, projects: this.projects, validation: contextBindingValidation });
@@ -431,7 +436,7 @@ export class MolisWorkProjectCatalog {
       registerProject: (record, eventType, actorId) => { beforeEffect(); this.projects.lifecycle.register(record, eventType, actorId); },
       provisionCreatedProject: async (created, commit) => {
         const guard = await authorizeProjectCreation(this.homeDirectory, beforeEffect);
-        return this.projectFiles.provisionCreatedProject(created, commit, guard.check, guard.beforeAcquire);
+        return this.template.run(guard.plugins, () => this.projectFiles.provisionCreatedProject(created, commit, guard.check, guard.beforeAcquire));
       },
     }));
   }
@@ -453,7 +458,11 @@ export class MolisWorkProjectCatalog {
   changeDirectories(input: ChangeDirectoriesInput): ProjectDirectories { return notifyAfter(this.homeDirectory, this.projects.commands.changeDirectories(input)); }
   async createProject(input: CreateMolisWorkProjectInput, beforeEffect?: () => void, author?: PermissionCaller): Promise<MolisWorkProjectRecord> {
     const guard = await authorizeProjectCreation(this.homeDirectory, beforeEffect);
-    return notifyAfterAsync(this.homeDirectory, this.projectFiles.createProject(input, false, guard.check, author, guard.beforeAcquire));
+    const project = await notifyAfterAsync(this.homeDirectory, this.template.run(guard.plugins, () => this.projectFiles.createProject(input, false, guard.check, author, guard.beforeAcquire)));
+    if (author?.principal.kind === "human" && author.principal.entry === "workbench") {
+      catalogAuthorities.get(this.homeDirectory)?.created?.(project.project_id);
+    }
+    return project;
   }
   /** The personal space, which every Home has from the catalog's first open: the same record each time. */
   async ensurePersonalSpace(actorId = LOCAL_PERSON_ACTOR_ID): Promise<MolisWorkProjectRecord> {
@@ -462,6 +471,43 @@ export class MolisWorkProjectCatalog {
   }
   /** Home initialization: makes the personal partition once, idempotently; a Home that has it changes nothing. */
   private async ensurePersonalPartition(): Promise<void> { await this.ensurePersonalSpace(LOCAL_PERSON_ACTOR_ID); }
+  /** A new, local-only project has no remote head. It cannot be evicted by a catalog listing. */
+  teamGrantChanged(project: string, epoch: string): boolean {
+    const old = this.storage.db.prepare("SELECT epoch FROM team_project_epochs WHERE project=?").get(project) as { epoch: string } | undefined;
+    return !!old && old.epoch !== epoch;
+  }
+
+  rememberTeamGrant(project: string, epoch: string) {
+    this.storage.db.prepare("INSERT INTO team_project_epochs(project,epoch) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET epoch=excluded.epoch WHERE epoch<>excluded.epoch").run(project,epoch);
+  }
+
+  retireTeamUploads(projectId: string, path: string, check: () => void) {
+    retireProjectUploads(this.homeDirectory, projectId, path, projectCatalogJournal(this.storage.db), check);
+  }
+
+  remoteTeamProjects(): string[] {
+    if (ensureStorageSpace(this.homeDirectory).kind !== "team") return [];
+    const journal = projectCatalogJournal(this.storage.db);
+    const observed = this.storage.db.prepare("SELECT 1 FROM team_project_epochs WHERE project=?");
+    return replicaHeadKeys(journal).filter(row => row.key !== PERSONAL_SPACE_PROJECT_ID &&
+      (row.revision > 0 || observed.get(row.key))).map(row => row.key);
+  }
+
+  async evictTeamProject(projectId: string, actorId: string, idempotencyKey: string, check: () => void) {
+    check();
+    if (!this.remoteTeamProjects().includes(projectId)) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+    const journal = projectCatalogJournal(this.storage.db);
+    return this.projectDeletion.deleteProject({
+      project_id: projectId, actor_id: actorId, delete_confirmed: true, output_files: "keep", idempotency_key: idempotencyKey,
+    }, {
+      beforeCommit: check, allowRecycled: this.recycle.isRecycled(projectId),
+      // Within the same catalog transaction, never emit a deletion of the company's copy.
+      evictReplica() {
+        evictReplicaKey(journal, projectId);
+      },
+    });
+  }
+
   async deleteProject(input: DeleteMolisWorkProjectInput, options?: { allowRecycled?: boolean; beforeCommit?: () => void }): Promise<MolisWorkProjectDeletionResult> {
     if (typeof input.project_id === "string" && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("Personal space cannot be deleted", { key: "workbench.project.error.personal-delete" });
     return notifyAfterAsync(this.homeDirectory, this.projectDeletion.deleteProject(input, options));

@@ -1,4 +1,3 @@
-import { isPositiveSafeInteger as positive } from '@molis-ai/molis-work-contracts/platform/json';
 import type { SyncBlobReference, SyncConflictInspection, SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { sha256Json } from '@molis-ai/molis-work-plugin-sdk';
 import { setImmediate } from 'node:timers/promises';
@@ -14,6 +13,7 @@ interface Inspection { event: SyncEvent & { attachments?: SyncBlobReference[] };
 interface Scope { registration: SyncRegistration; policyRevision: number; channel: BlobChannel }
 interface Ports { home: string; scope(namespace: string): Scope; run(): Promise<void> }
 
+const positive = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
 const keyValid = (key: unknown) => typeof key === 'string' && key.length > 0 && key.length <= 500;
 const invalid = () => syncError('invalid', 'sync.history_response_invalid');
 

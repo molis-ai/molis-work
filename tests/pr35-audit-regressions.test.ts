@@ -67,6 +67,8 @@ class FakeElement {
   disabled = false;
   open = false;
   value = "";
+  selectionStart?: number;
+  selectionEnd?: number;
   checked = false;
   type = "";
   rows = 0;
@@ -198,6 +200,7 @@ class FakeElement {
     return !event.defaultPrevented;
   }
   click() { this.dispatchEvent(new FakeEvent("click")); }
+  setSelectionRange(start: number, end: number) { this.selectionStart = start; this.selectionEnd = end; }
   focus() { this.focused = true; this.ownerDocument.activeElement = this; }
   showPopover() { this.open = true; }
   hidePopover() {
@@ -733,6 +736,10 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
     say() {},
   }, initial);
   const textarea = container.querySelector("textarea")!;
+  assert.ok(textarea.hidden, "open the prompt in reading mode");
+  container.querySelector("[data-markdown-toggle]")!.click();
+  assert.equal(textarea.hidden, false);
+  assert.deepEqual([textarea.selectionStart, textarea.selectionEnd], [0, 0], "start editing at the top of the prompt");
   textarea.value = "Edited prompt";
   container.querySelector(".mw-btn--primary")!.click();
   await new Promise(resolve => setImmediate(resolve));
@@ -755,7 +762,7 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
   let confirmCalls = 0;
   setGlobal("molisWorkPageConfirm", async () => { confirmCalls += 1; return confirmAnswer; });
   const root = doc.createElement("div");
-  const view: import("../apps/workbench/src/browser/kit/view.js").View = { query: "", kind: "all", group: "all", detail: true };
+  const view: import("../apps/workbench/src/browser/kit/view.js").View = { query: "", kind: "all", group: "all" };
   const writing = skillWriting({
     root: root as unknown as HTMLElement,
     project: "p1",
@@ -816,7 +823,7 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
   const ctx = writingContext({
     root: root as unknown as HTMLElement,
     project: "p1",
-    view: { query: "", kind: "all", group: "all", detail: true, item: "s1" },
+    view: { query: "", kind: "all", group: "all", item: "s1" },
     kit: () => ({ catalog: { packs: [], entries: [skillEntry] }, byKey: new Map([["s1", skillEntry]]) }) as unknown as import("../apps/workbench/src/browser/kit/common.js").Kit,
     load: async () => {},
     draw() {},

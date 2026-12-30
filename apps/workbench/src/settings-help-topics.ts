@@ -24,6 +24,10 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.authorizations.title", what: "workbench.settings-help.authorizations.what",
     how: "workbench.settings-help.authorizations.how", scope: "workbench.settings-help.authorizations.scope",
   },
+  scenes: {
+    title: "workbench.kit.scenes", what: "workbench.kit.scenes-note",
+    how: "workbench.settings-help.scenes.how", scope: "workbench.settings-help.scenes.scope",
+  },
   kit: {
     title: "workbench.settings-help.kit.title", what: "workbench.settings-help.kit.what",
     how: "workbench.settings-help.kit.how", scope: "workbench.settings-help.kit.scope",
@@ -116,10 +120,6 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.judgment-rules.title", what: "workbench.settings-help.judgment-rules.what",
     how: "workbench.settings-help.judgment-rules.how", scope: "workbench.settings-help.judgment-rules.scope",
   },
-  developer: {
-    title: "workbench.settings-help.developer.title", what: "workbench.settings-help.developer.what",
-    how: "workbench.settings-help.developer.how", scope: "workbench.settings-help.developer.scope",
-  },
   "call-history": {
     title: "workbench.settings-help.call-history.title", what: "workbench.settings-help.call-history.what",
     how: "workbench.settings-help.call-history.how", scope: "workbench.settings-help.call-history.scope",
@@ -166,6 +166,16 @@ export function settingsHelpDeclaration(sectionId: string): UiHelpDeclaration | 
 }
 
 export function workbenchSurfaceHelpDeclaration(surface: keyof typeof SURFACE_HELP): UiHelpDeclaration {
+  if (surface === "home") return {
+    default_topic: "workbench-home",
+    topics: [{ id: "workbench-home", title: { key: SURFACE_HELP.home.title }, sections: [
+      { id: "what", heading: { key: "workbench.settings-help.heading-what" }, body: { key: SURFACE_HELP.home.what } },
+      { id: "how", heading: { key: "workbench.surface-help.home.todo" }, body: { key: SURFACE_HELP.home.how } },
+      { id: "adjust", heading: { key: "workbench.surface-help.home.adjust" }, body: { key: "workbench.surface-help.home.arrange" } },
+      { id: "undo", heading: { key: "workbench.surface-help.home.undo" }, body: { key: "workbench.surface-help.home.restore" } },
+      { id: "scope", heading: { key: "workbench.surface-help.home.access" }, body: { key: SURFACE_HELP.home.scope } },
+    ] }],
+  };
   return helpDeclaration(`workbench-${surface}`, SURFACE_HELP[surface]);
 }
 

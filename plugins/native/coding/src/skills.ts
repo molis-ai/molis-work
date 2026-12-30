@@ -77,7 +77,8 @@ export const codingPrompts: readonly PromptDeclaration[] = [
   // A name for a conversation, written by the model: the person's first request stays whole and is never cut into a title (decision 91).
   { prompt_id: "coding.session-title", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-session-title.title" }, purpose: { key: "coding.agent-prompt.coding-session-title.purpose" },
-    used_by: [{ key: "coding.agent-prompt.coding-session-title.used-by-1" }] },
+    used_by: [{ key: "coding.agent-prompt.coding-session-title.used-by-1" }],
+    memory_cards: [{ provider_id: "system.assistant", category_id: "conversation", card_id: "naming", reason: "Names conversations the way you like", reason_text: { key: "coding.agent-prompt.coding-session-title.naming-reason" } }] },
 ];
 
 // Merged from ui.ts

@@ -168,6 +168,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
   // A round is live in its conversation until it ends, wherever it works. What a main round covers in a folder is its conversation's scope; a subtask's is its parent's.
   state.liveSessions.set(session.ref.id, started.run.ref.id);
+  if (at.root) await deps.folderChecks?.roundStarted(session.ref.id, started.run.ref.id).catch(() => { /* Without its folder's record a round has no checks to run; the write itself asks for the folder again. */ });
   if (at.projectDirectory) {
     const named = `${input.task}\n${(at.plan?.steps ?? []).map(step => `${step.title}\n${step.acceptance}`).join("\n")}`;
     // The scope carries the task's text: it is written only while the round's caller is still current (C-09).
@@ -199,6 +200,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   actionController.abort(roundOver(current)); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id); state.heldSteps.delete(started.run.ref.id);
+  void deps.folderChecks?.roundEnded(started.run.ref.id).catch(() => undefined);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
   // While the Host closes nothing more is settled: it is as it starts again.
   if (type === "failed") void settleOnBoard(deps, deps.workGraphs.port, started.run.ref.id).catch(() => undefined);
@@ -296,6 +298,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     }
     observeSupplement(event);
     at.reminders?.observe(event);
+    deps.folderChecks?.observe(input.session_id, started.run.ref.id, event);
     if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
     if (event.type === "command-receipt") {
       const events = deps.state.commandEvents.get(started.run.ref.id) ?? [];

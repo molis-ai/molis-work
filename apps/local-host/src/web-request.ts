@@ -47,9 +47,9 @@ import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { handleProjectReviewHttp } from "./project-review-entry.js";
 import {
-  agentNetworkRoute, agentReviewsRoute, assistantPortsFor, boardRoute, CATALOG_INDEX_ROUTES, directoryGrantRoute, directoryRoutes, handleLocalProjectReferenceHttp,
+  agentChecksRoute, agentNetworkRoute, agentReviewsRoute, assistantPortsFor, boardRoute, CATALOG_INDEX_ROUTES, directoryGrantRoute, directoryRoutes, handleLocalProjectReferenceHttp,
   homeDockRoute, installedPluginsRoute, pluginPageRoute, projectAssistantRoutes, projectNotFoundRoute,
-  projectProbeRoutes, projectRuntimeRoute, projectWriteCheckersRoute, runtimePluginsRoute, sideFilesRoute, sideViewRoute,
+  projectProbeRoutes, projectRuntimeRoute, runtimePluginsRoute, sideFilesRoute, sideViewRoute,
   workspaceMembershipRoute,
 } from "./web-project-platform-routes.js";
 
@@ -253,8 +253,11 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
     if (serverOptions.homeDirectory && readStorageSpace(serverOptions.homeDirectory)?.kind === "team") {
       const access = await readCatalogAccess(serverOptions.homeDirectory);
-      view = { ...view, discussion: false, can_manage_project_plugins: access.allows("manageProjectPlugins"),
-        project: view.project && { ...view.project, can_delete: access.allows("deleteProject") } };
+      const team = access.status;
+      const grant = team?.projectAccess.find(row => row.projectId === options.projectId && !row.deleted);
+      view = { ...view, discussion: false, can_manage_project_plugins: access.allows("manageProjectPlugins", { projectId: options.projectId }),
+        project: view.project && { ...view.project, can_delete: access.allows("deleteProject", { projectId: options.projectId }),
+          ...(team && grant && { sharing: { teamId: team.teamId, role: grant.role, readOnly: team.readOnly } }) } };
     }
     // Each shown plugin's stage reads its own data, as the person and with only that read's permissions (T-133).
     // A stage is given only the request parameters it names in `stage_data.input`, from its own plugin's declared page route (T-116).
@@ -344,7 +347,7 @@ const projectPageRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 /** Inside the project's open runtime, tried in this order; the last entry answers every address the project does not have. */
 const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   projectRuntimeRoute,
-  projectWriteCheckersRoute,
+ 
   installedPluginsRoute,
   // The platform's own pages (成果库, 角色, 外部会话), from their one registration.
   ...PLATFORM_SURFACE_ROUTES,
@@ -353,6 +356,7 @@ const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   ...projectSettingsRoutes,
   ...projectProbeRoutes,
   agentReviewsRoute,
+  agentChecksRoute,
   agentNetworkRoute,
   { id: "project-approvals", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
     handleProjectReviewHttp(request, response, url, localHost, hostReference, serverOptions.assertAccountCurrent) },

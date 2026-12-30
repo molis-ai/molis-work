@@ -91,7 +91,7 @@ export async function readExecutorPart(
       ...(original?.written_by === "host" ? { written_by: "host" } : {}),
     }, run, undefined);
     // Only the executor can re-ask its own question. Keep it in the step history after the run ends.
-    return { ...view, executor: "plugin" as const, awaiting_input: isTerminalAgentPhase(run.phase) ? [] : view.awaiting_input };
+    return { ...view, executor: "plugin" as const, ...(frozen?.continued_from ? { goes_on: true as const } : {}), awaiting_input: isTerminalAgentPhase(run.phase) ? [] : view.awaiting_input };
   }), new Map(visible.map(run => [run.ref.run_id, run])));
   const host = await ports.host();
   const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
@@ -364,7 +364,7 @@ function projectRoundView(
       return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
     }),
     phase: view?.phase ?? "unknown", turns, activity: withLateAnswers(presentActivity(stepWords?.(activity) ?? activity, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials), round.run_id, late),
-    ...(view?.pictures ? { pictures: view.pictures } : {}), ...(round.made?.length ? { made: round.made.map(madeView) } : {}), awaiting_input: view?.awaiting_input ?? [],
+    ...(view?.pictures ? { pictures: view.pictures } : {}), ...(round.made?.length ? { made: round.made.map(madeView) } : {}), ...(round.relations?.some(one => !one.answered) ? { relations: round.relations.flatMap(({ relation_id, answered }) => answered ? [] : [relation_id]) } : {}), awaiting_input: view?.awaiting_input ?? [],
     ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
     ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}), ...(view?.stop_category === "no-progress" ? { stuck: true as const } : {}),
     ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,

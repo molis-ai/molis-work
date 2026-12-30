@@ -46,7 +46,8 @@ pub(crate) async fn handle(
     trace.enter("room.access");
     let capability = match (&method, action) {
         (Method::Get, "bootstrap" | "changes" | "messages" | "threads" | "search") => access::READ,
-        (Method::Post, "messages" | "threads" | "read") => access::POST,
+        (Method::Post, "messages" | "threads") => access::POST,
+        (Method::Post, "read") => access::POSITION,
         (Method::Post, "archive" | "retract") => access::MANAGE,
         _ => return Err(Failure(404, "NOT_FOUND")),
     };

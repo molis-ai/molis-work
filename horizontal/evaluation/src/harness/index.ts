@@ -149,12 +149,6 @@ export function judgedIn(request: StandInRequest): { readonly request: string; r
   return Array.isArray(asked?.points) ? asked as unknown as ReturnType<typeof judgedIn> : undefined;
 }
 
-/** When this request asks which of the person's memories help with a round: all it was shown. */
-export function everyMemoryAsked(request: StandInRequest): StandInAnswer | undefined {
-  const candidates = askedOver(request)?.candidates;
-  return Array.isArray(candidates) ? { calls: [{ name: SUBMIT, input: { positions: candidates.map((candidate: { readonly position: number }) => candidate.position) } }], usage: { input: 30, output: 12 } } : undefined;
-}
-
 /** A scripted judge's answer: `holds` says, point by point, whether its statement is true of the text. */
 export function judgeAnswer(asked: NonNullable<ReturnType<typeof judgedIn>>, holds: (point: { readonly point_id: string; readonly statement: string }, text: string) => boolean): StandInAnswer {
   return { calls: [{ name: SUBMIT, input: { points: asked.points.map(point => ({ point_id: point.point_id, true_of_answer: holds(point, asked.text) ? "yes" : "no", quote: "" })) } }], usage: { input: 30, output: 12 } };

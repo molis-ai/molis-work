@@ -47,7 +47,7 @@ export const SHELF_STYLES = `
   [data-shelf-stage-shell][hidden], [data-shelf-stage-shell][data-shelf] [hidden] { display: none; }
   [data-shelf-stage-shell] > [data-shelf="directory"] {
     position: relative; flex: 1; display: flex; flex-direction: column;
-    min-height: 0; overflow: hidden; padding: 6px 8px 0; background: var(--paper); color: var(--da-text);
+    min-height: 0; overflow: hidden; padding: 2px 8px 0; background: var(--paper); color: var(--da-text);
   }
   [data-shelf-stage-shell] .plugin-stage-workspace {
     position: relative; flex: none; display: flex; flex-direction: column; min-width: 0; min-height: 0;
@@ -65,10 +65,10 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-side-head,
   [data-shelf] .shelf-stage-chrome {
     position: relative; display: flex; align-items: center; gap: 8px;
-    flex: none; height: 30px; min-height: 30px; margin: 0 0 2px;
+    flex: none; height: var(--compact-h); min-height: var(--compact-h); margin: 0 0 2px;
   }
   [data-shelf] .shelf-stage-chrome .shelf-search {
-    margin: 0; height: 30px; min-height: 30px; box-sizing: border-box; flex: 1; min-width: 0;
+    margin: 0; height: var(--compact-h); min-height: var(--compact-h); box-sizing: border-box; flex: 1; min-width: 0;
   }
   [data-shelf] .shelf-stage-chrome .shelf-search input {
     height: 100%; min-height: 0; padding: 0; line-height: 1;
@@ -76,21 +76,28 @@ export const SHELF_STYLES = `
   [data-shelf] {
     .shelf-tabs {
       display: flex; align-items: stretch; gap: 0 16px; flex: none; flex-wrap: wrap;
-      box-shadow: inset 0 -1px var(--da-line); margin-inline: -8px; padding-inline: 16px;
+      margin-inline: -8px; padding-inline: 16px;
+      [data-view-switch] { display: contents; }
     }
     .shelf-tabs button {
       background: transparent; border: none; color: var(--da-muted); font: inherit; font-size: 13px;
-      min-height: 38px; cursor: pointer; padding: 0; white-space: nowrap; position: relative;
+      min-height: var(--compact-h); cursor: pointer; padding: 0; white-space: nowrap;
     }
-    .shelf-tabs button:is(:hover, [aria-pressed=true]) { color: var(--da-text); }
-    [data-shelf-tab][aria-pressed=true] { font-weight: var(--weight-title, 600); }
-    [data-shelf-tab][aria-pressed=true]::after {
-      content: ""; position: absolute; bottom: 0; inset-inline: 0; height: 2px; border-radius: 2px; background: currentColor;
-    }
+    .shelf-tabs [data-shelf-multi]:is(:hover, [aria-pressed=true]) { color: var(--da-text); }
     .shelf-tabs [data-shelf-multi] { margin-left: auto; font-size: 12px; }
+    @container shelf (min-width: 265px) and (max-width: 420px) {
+      .shelf-stage-chrome { margin-inline: 4px; }
+      .shelf-tabs { gap: 0 12px; }
+      .shelf-row:not([aria-expanded=true]) .shelf-name:has(.shelf-name__stem) {
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
+        text-wrap: balance;
+        .shelf-name__stem { white-space: normal; }
+        .shelf-name__ext { display: inline-block; white-space: nowrap; }
+      }
+    }
   }
   [data-shelf] .shelf-side-op {
-    position: relative; display: grid; place-items: center; width: 30px; height: 30px; flex: none;
+    position: relative; display: grid; place-items: center; width: var(--compact-h); height: var(--compact-h); flex: none;
     box-sizing: border-box; margin: 0;
     border: 0; border-radius: 8px; background: transparent;
     color: var(--da-muted); cursor: pointer; transition: background var(--da-t) var(--ease-quint);
@@ -115,7 +122,7 @@ export const SHELF_STYLES = `
     .shelf-next { margin: 0 0 16px; }
   }
   [data-shelf] .shelf-search {
-    display: flex; align-items: center; gap: 8px; height: 30px; min-height: 30px;
+    display: flex; align-items: center; gap: 8px; height: var(--compact-h); min-height: var(--compact-h);
     margin: 0; padding: 0 8px; border-radius: 8px; box-sizing: border-box;
     background: var(--da-hover); border: 0;
   }
@@ -169,11 +176,13 @@ export const SHELF_STYLES = `
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--da-accent) 38%, transparent);
     }
     .shelf-row .shelf-glyph {
-      width: 28px; height: 33px; flex: none; display: grid; place-items: center; border-radius: 5px;
-      background: color-mix(in srgb, currentColor 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 28%, transparent);
+      width: 28px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 5px;
+      background: color-mix(in srgb, currentColor 10%, transparent);
     }
     .shelf-glyph:has([href="#icon-presentation"]) { color: var(--mark-clay); }
-    .shelf-glyph:has([href="#icon-grid"]) { color: var(--mark-blue); }
+    .shelf-glyph:has([href="#icon-grid"]) { color: var(--success,var(--mark-blue)); }
+    .shelf-glyph.tone-slate { color: var(--mark-blue); }
+    .shelf-glyph.tone-clay { color: var(--danger); }
     .shelf-row .shelf-glyph svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.7; }
     .shelf-file { min-width: 0; flex: 1; }
     .shelf-meta {
@@ -241,7 +250,7 @@ export const SHELF_STYLES = `
     }
     .shelf-row .shelf-op {
       box-sizing: border-box;
-      width: 27px; height: 30px; border: 0; border-radius: 5px; background: transparent;
+      width: var(--compact-h); height: var(--compact-h); border: 0; border-radius: 5px; background: transparent;
       color: var(--da-muted); display: grid; place-items: center; cursor: pointer;
     }
     .shelf-row .shelf-op:hover { color: var(--da-text); background: var(--da-hover); }
@@ -320,7 +329,7 @@ export const SHELF_STYLES = `
       margin-left: auto; flex: none; font-size: 11px; color: var(--da-muted);
     }
     [data-shelf-collapse] {
-      display: grid; place-items: center; width: 30px; height: 30px; flex: none; cursor: pointer;
+      display: grid; place-items: center; width: var(--compact-h); height: var(--compact-h); flex: none; cursor: pointer;
       background: transparent; color: var(--da-muted); padding: 0; border: 0; border-radius: 7px;
     }
     [data-shelf-collapse]:hover { color: var(--da-text); background: var(--da-hover); }
@@ -358,6 +367,7 @@ export const SHELF_STYLES = `
     .shelf-slide strong { font-size: clamp(15px, 5.5cqi, 24px); line-height: 1.4; font-weight: var(--weight-title, 600); }
     .shelf-slide strong::before { content: ""; display: block; margin-bottom: 9px; width: 24px; height: 3px; background: var(--mark-clay); }
     .shelf-cover { display: block; width: 100%; max-height: 35vh; object-fit: contain; border-radius: 8px; }
+    .plugin-stage-list:not(.is-detail) .shelf-cover + .shelf-slide { display: none; }
     .shelf-cover + .shelf-slide { min-height: 0; background: transparent; }
     .shelf-cover + .shelf-slide strong::before { display: none; }
     .shelf-stage .shelf-enlarge {
@@ -518,7 +528,7 @@ export const SHELF_STYLES = `
     .shelf-act {
       position: relative;
       box-sizing: border-box;
-      flex: none; height: 30px; padding: 0 8px; border: 0; border-radius: 8px;
+      flex: none; height: var(--compact-h); padding: 0 8px; border: 0; border-radius: 8px;
       background: transparent; color: var(--da-text); font-size: 12px; cursor: pointer;
       display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
       transition: background var(--da-t) var(--ease-quint);
@@ -686,7 +696,9 @@ export const SHELF_STYLES = `
       .shelf-tools .shelf-bar:not(.is-arranging) .shelf-act span { display: none; }
     }
     @media (max-height: 330px) and (pointer: fine) {
-      .shelf-tabs button { min-height: 30px; }
+      /* Leave room for two rows of translated tabs without pushing the file actions below the preview. */
+      .shelf-row[aria-expanded=true] { padding-block: 3px; }
+      .shelf-tools .shelf-act { height: var(--compact-h); }
       .plugin-stage-list:not(.is-detail) .shelf-preview { max-height: 30vh; }
       .shelf-slide { min-height: 30vh; }
     }

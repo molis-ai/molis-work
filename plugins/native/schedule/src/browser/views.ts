@@ -206,24 +206,27 @@ export function renderOther(row: AutomaticRow): string {
 
 /** Who makes the changes. Left out while nobody can and nobody was chosen: its times only read then, as the page says elsewhere. */
 function renderHandField({ hand }: Draft, state: Pick<ScheduleState, "takers" | "takersUnread">): string {
-  if (!state.takers) return state.takersUnread ? `<p class="sch-muted">${uiText("schedule.hand.unread")}</p>` : "";
+  if (!state.takers) return state.takersUnread ? `<p class="sch-muted sch-prop-note">${uiText("schedule.hand.unread")}</p>` : "";
   const able = state.takers.filter(one => !one.problem || one.plugin_id === hand.plugin_id), to = takerOf(state, hand.plugin_id), folders = to?.folders ?? [];
   if (!able.length && !hand.plugin_id) return "";
   const option = (value: string, label: string, chosen: string): string => `<option value="${esc(value)}"${value === chosen ? " selected" : ""}>${esc(label)}</option>`;
-  return `<label class="sch-field"><span>${uiText("schedule.form.hand-to")}</span><select class="mw-select" name="hand">${option("", uiText.text("schedule.form.hand-none"), hand.plugin_id)}${able.map(one => option(one.plugin_id, one.title, hand.plugin_id)).join("")}${hand.plugin_id && !to ? option(hand.plugin_id, uiText.text("schedule.form.hand-gone"), hand.plugin_id) : ""}</select><small>${uiText("schedule.form.hand-hint")}</small></label>${
-    folders.length > 1 ? `<label class="sch-field"><span>${uiText("schedule.form.hand-folder")}</span><select class="mw-select" name="folder">${folders.some(one => one.workspace_id === hand.folder) ? "" : option("", uiText.text("schedule.form.hand-folder-choose"), "")}${folders.map(one => option(one.workspace_id, one.name, hand.folder)).join("")}</select></label>` : ""}`;
+  const label = uiText("schedule.form.hand-to");
+  return `<div class="sch-prop"><span class="sch-prop__name">${label}</span><div class="sch-prop__value"><select class="mw-select" name="hand" aria-label="${label}">${option("", uiText.text("schedule.form.hand-none"), hand.plugin_id)}${able.map(one => option(one.plugin_id, one.title, hand.plugin_id)).join("")}${hand.plugin_id && !to ? option(hand.plugin_id, uiText.text("schedule.form.hand-gone"), hand.plugin_id) : ""}</select>${
+    folders.length > 1 ? `<select class="mw-select" name="folder" aria-label="${uiText("schedule.form.hand-folder")}">${folders.some(one => one.workspace_id === hand.folder) ? "" : option("", uiText.text("schedule.form.hand-folder-choose"), "")}${folders.map(one => option(one.workspace_id, one.name, hand.folder)).join("")}</select>` : ""}${
+    to && !to.lets ? `<small>${uiText("schedule.form.hand-hint")}</small>` : ""}</div></div>`;
 }
 
+/** Writing it down: the name and the words are written straight onto the card, and when it runs and who makes changes stand under them as two lines. */
 export function renderForm(draft: Draft, state: Pick<ScheduleState, "takers" | "takersUnread">): string {
   const modes = (["repeat", "once"] as const).map(mode => `<button type="button" class="mw-toggle" aria-pressed="${draft.mode === mode}" data-schedule-mode="${mode}">${uiText(mode === "once" ? "schedule.form.once" : "schedule.form.repeat")}</button>`).join("");
   const when = draft.mode === "repeat" ? `<details class="sch-repeat"${draft.id ? " open" : ""}>
-      <summary><span data-schedule-timing></span>${icon("chevron-down")}</summary>
+      <summary><span data-schedule-timing aria-live="polite"></span>${icon("chevron-down")}</summary>
       <div data-schedule-recurrence></div></details>`
     : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "aria-label": uiText.text("schedule.form.time") } })}</div>`;
-  return `${draft.id ? "" : `<h2 class="sch-new-title">${uiText("schedule.action.new")}</h2>`}<form class="sch-form" data-schedule-form novalidate>
-    <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea><small>${uiText("schedule.form.instructions-hint")}</small></label>
-    <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, placeholder: uiText.text("schedule.form.name-placeholder"), attrs: { name: "title", autocomplete: "off" } })}</label>
-    <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
-    ${when}${renderHandField(draft, state)}
-    </form>${problemSlot}<div class="sch-acts">${act("save", uiText.text("schedule.form.save"), "primary")}${act("back", uiText.text("schedule.action.cancel"), "ghost")}</div>`;
+  const name = uiText("schedule.form.name");
+  return `<form class="sch-form" data-schedule-form novalidate aria-label="${uiText(draft.id ? "schedule.action.change" : "schedule.action.new")}">
+    <div class="sch-write"><input class="sch-write__name" data-plain-field name="title" autocomplete="off" value="${esc(draft.title)}" placeholder="${name}" aria-label="${name}"><textarea class="sch-write__words" data-plain-field data-fit name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}" aria-label="${uiText("schedule.form.instructions")}">${esc(draft.instructions)}</textarea></div>
+    <div class="sch-props"><div class="sch-prop"><span class="sch-prop__name">${uiText("schedule.detail.when")}</span><div class="sch-prop__value">${when}<span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div></div>
+    ${renderHandField(draft, state)}</div>
+    </form><div class="sch-acts" data-end>${problemSlot}${act("back", uiText.text("schedule.action.cancel"), "ghost")}${act("save", uiText.text("schedule.form.save"), "primary")}</div>`;
 }

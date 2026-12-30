@@ -64,6 +64,12 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await shot("card-narrow");
     await page.viewport(1440, 900);
     await page.click(always);
+    // A lasting yes reaches past the card it stands on, so the Host asks once more in its own box. Nothing is allowed before that.
+    const again = "[data-page-dialog=confirm][open]";
+    await page.wait(`document.querySelector('${again} [type=submit]')?.checkVisibility()`, { timeoutMs: 15_000 });
+    assert.equal(await frame.evaluate(hand), say("schedule.hand.asking"));
+    await shot("again");
+    await page.click(`${again} [type=submit]`);
     await frame.waitFor(`${hand} === ${JSON.stringify(say("schedule.hand.to", { plugin: "Coding" }))}`, 30_000);
     await page.wait(`!document.querySelector('${always}')`, { timeoutMs: 15_000 });
     await shot("let");

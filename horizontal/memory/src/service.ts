@@ -22,6 +22,7 @@ import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
+import { memoryInputSource, readMemoryInputSource, type MemoryInputIdentity } from "./sources.js";
 import { bindableSpaces, readableBy, usedIn } from "./spaces.js";
 import { formatMemoryDate, memoryErrors, personOnly, type MemoryCaller, type MemoryServicePorts } from "./support.js";
 import { createMemoryUpkeep, type MemoryUpkeepOptions } from "./upkeep.js";
@@ -176,6 +177,18 @@ export class MemoryService {
     return { isForgotten: phase.hidden, cleanupPending: phase.pending };
   }
   sourceAllowed(actor: string, refs: readonly AgentMemorySourceRef[]): boolean { return this.promotions.sourceAllowed(actor, refs); }
+  /**
+   * Whether an AI in another conversation may be shown these words of an earlier one: not what was said while that was in 无痕, or before it was
+   * turned off, and not a message of the person's a memory they forgot rests on. `inputs`: which message it is, or for an AI's answer each one it answers.
+   */
+  mayBeShownLater(said: { actor_id: string; session_id: string; at: string; inputs: readonly Omit<MemoryInputIdentity, "actor_id">[] }): boolean {
+    const { actor_id, session_id, at, inputs } = said;
+    return this.conversations.keeps({ actor_id, session_id, said_at: at }) && (!inputs.length || this.promotions.sourceAllowed(actor_id, inputs.map(input => memoryInputSource({ actor_id, ...input }))));
+  }
+  /** Whether a memory the person forgot rests on something said in one of these sessions: what was drawn from the whole of it, as a title is, may tell it. */
+  forgottenFrom(actorId: string, sessionIds: readonly string[]): boolean {
+    return this.promotions.forgottenSources(actorId).some(event_id => sessionIds.includes(readMemoryInputSource({ event_id, version: "1" })?.session_id ?? ""));
+  }
   /** Which spaces this reader may bind now: the one rule every read is asked by, when it starts and again before it answers. */
   bindableSpaces(caller: Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id"> & { person?: boolean }, automatic = false): string[] {
     return bindableSpaces(caller, { prefsFor: this.preferences.prefsFor, access: this.ports.access, gives: this.conversations.gives }, automatic);

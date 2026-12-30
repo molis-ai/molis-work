@@ -12,6 +12,7 @@ import { CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
@@ -78,6 +79,14 @@ test("115-3: a repository's checks are asked about after the round and looked at
     assert.equal(await frame.evaluate("document.querySelector('[data-coding-checks]').childElementCount"), 0, "the page holds only the empty place");
     assert.deepEqual((await adapter.read(first)).checks, { runs: [], unseen: 1 });
     await shot("asked");
+    // The reader stays open beside the conversation while the repository catches up with this finished turn.
+    await page.viewport(1660, 860);
+    const say = pageTextForPacks(lang, [shippedPagePack("coding", lang)]);
+    const evidence = "document.querySelector('[data-coding-verdict] .coding-verdict-evidence')?.innerText";
+    const pending = say("coding.checks.unseen", { count: 1 }), failed = say("coding.checks.failed", { name: "Page rules" });
+    await frame.click(`[data-run="${first.run_id}"] [data-coding-after] .mw-made__name[data-coding-change-open]`);
+    await frame.waitFor(`${evidence}?.includes(${JSON.stringify(pending)})`, 30_000);
+    await frame.evaluate("document.querySelector('[data-coding-checks]').scrollIntoView({ block: 'nearest' })");
     // A script cannot press it for the person: only a real press on the whole card, once it has been there to be read, turns anything on.
     await page.evaluate(`document.querySelector('${control("decide:all")}').click()`);
     assert.deepEqual((await list()).checks.map(row => row.on), [false]);
@@ -95,6 +104,13 @@ test("115-3: a repository's checks are asked about after the round and looked at
       .catch(async cause => { throw new Error(JSON.stringify({ card: await page.evaluate(`document.querySelector('${area}')?.innerText ?? null`), round: (await adapter.read(first)).checks, on: (await list()).checks.map(row => row.on) }), { cause }); });
     const caught = (await adapter.read(first)).checks!;
     assert.deepEqual([caught.unseen, caught.runs.map(run => [run.display_name, run.state, run.files])], [undefined, [["Page rules", "failed", ["src/cap.ts"]]]]);
+    await frame.waitFor(`${evidence}?.includes(${JSON.stringify(failed)})`, 30_000);
+    assert.ok(!(await frame.evaluate<string>(evidence)).includes(pending));
+    await frame.click("[data-review-do=accepted]");
+    await frame.waitFor("document.querySelector('[data-review-do=revisit]')?.checkVisibility()", 30_000);
+    assert.ok((await frame.evaluate<string>(evidence)).includes(failed));
+    await frame.click("[data-coding-change-close]");
+    await page.viewport(1280, 860);
     await shot("caught-up");
 
     // The person's own check that cannot run holds the step; the card says why, and turning it off there lets the AI go on.

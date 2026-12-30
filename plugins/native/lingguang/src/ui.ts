@@ -81,7 +81,7 @@ export const LINGGUANG_STYLES = `${PLACEMENT_LINE_STYLES}
   }
   .lingguang-heading :is(.lingguang-title, h1) { margin: 0; font-size: 28px; line-height: 1.4; font-weight: var(--weight-title); letter-spacing: -.02em; overflow-wrap: anywhere; }
   .lingguang-heading .lingguang-title::placeholder { color: var(--muted); }
-  .lingguang-reader:has(.lingguang-chat[hidden]) .lingguang-heading h1,
+  .lingguang-reader:has(.lingguang-chat[hidden]) .lingguang-heading [data-lingguang-editor-title],
   .lingguang-reader:has(.lingguang-editor[hidden]) .lingguang-title,
   [data-several] .lingguang-meta { display: none; }
   .lingguang-meta {

@@ -2,12 +2,12 @@ import type { FeedJudgmentPorts } from "./waiting-judgments.js";
 import type { FeedSql } from "./store/sql.js";
 import { ActionError, type ActionErrorKind, isActionErrorKind, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderFailure, PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { attentionErrors, type AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { attentionErrors } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDeepStrictEqual } from "node:util";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandInSource } from "./constants.js";
+import { HAND_IN_SOURCES, isHandInSource } from "./constants.js";
 import { feedErrors, type FeedItemRecord as ModuleFeedItemRecord } from "./contract/feed.js";
 import type { ListenerCheckpoint, ListenerRunRecord } from "./contract/signals.js";
 import { pullSchedule } from "./source-plan.js";
@@ -257,27 +257,6 @@ export function toFeedPublicError(error: unknown): FeedPublicError {
   // The kind is the thrown error's own: a code it only reports is another failure's.
   const category = categoryOf(code, code === value.code && isActionErrorKind(value.kind) ? value.kind : platformErrorKind(code));
   return { code, category, ...PERSON_STEP[category] };
-}
-
-/** Feed's port over the host's Attention Module (used by fixtures where no platform serves Feed). */
-export function feedOwnedAttention(attention: AttentionApi): FeedAttentionPort {
-  const own = (projectId: string) => attention.query.list(projectId).filter(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID);
-  return {
-    query: {
-      list: own,
-      get: (projectId, entryId) => attention.query.get(projectId, entryId),
-      findForSubject: (projectId, subjectType, subjectId) => attention.query.findForSubject(projectId, subjectType, subjectId, FEED_PLUGIN_ID),
-      seenForSubject: (projectId, subjectType, subjectId) => attention.query.findForSubject(projectId, subjectType, subjectId, FEED_PLUGIN_ID),
-    },
-    commands: {
-      create: input => attention.commands.create({ ...input, owner_plugin_uuid: FEED_PLUGIN_ID }),
-      ensureFeedItem: (projectId, itemId, reason, detail) => attention.commands.create({
-        project_id: projectId, owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: "feed_item", subject_id: itemId, reason, detail,
-      }),
-      setStatus: (projectId, entryId, status) => attention.commands.setStatus(projectId, entryId, status),
-      deleteSubject: (projectId, subjectType, subjectId) => attention.commands.deleteSubject(projectId, subjectType, subjectId, FEED_PLUGIN_ID),
-    },
-  };
 }
 
 /** An ignored item comes back through restore, never by being admitted, reopened or reported on in the Inbox. */

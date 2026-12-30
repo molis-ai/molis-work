@@ -104,6 +104,10 @@
 
 同步到 `5b45065c0b` 后，新日历与记忆页使插件组再次超额 11,643 字节。只对独立打包的插件按压缩后的标识符长度估算前缀成本，包含分支匹配中的字符串值。比较各插件的原始和 gzip 大小。页面脚本的复用条件和独立小函数的边界不变，检查字典查找、分支与原值。
 
+本次 T1 的 SLIM-05 检查发现 #4707 引入的 `memory_names` 缺少表级项目清理声明。沿用现有 `memory` 步骤和原清理语句，不增加步骤、表或数据迁移。在隔离 Home 中运行 `tests/project-deletion-hooks.test.ts`、`tests/memory-habits-read.test.ts`，验证只清理目标项目的名称。
+
+新版日历快速添加行在输入前显示装饰加号，输入后仅显示提交按钮。限制样式只命中该行的装饰图标，用 `tests/style-has-scope.test.ts` 和 `tests/jelly-actions.e2e.test.ts` 检查实际切换和连续输入。
+
 ## 验证命令
 
 - `pnpm build`，用独立 Home 的 test-kit 实页复拍上述状态并测量标题、控件边界与触控范围。运行 `node scripts/run-tests.mjs tests/skill-directory.e2e.test.ts tests/characters-creation.e2e.test.ts tests/subscription-settings.e2e.test.ts tests/jelly-actions.e2e.test.ts tests/work-brief.e2e.test.ts`。

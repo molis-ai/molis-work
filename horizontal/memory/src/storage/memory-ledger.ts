@@ -61,10 +61,16 @@ CREATE TABLE IF NOT EXISTS memory_names (
 ) WITHOUT ROWID;
 `;
 
+function forgetProjectNames(db: DatabaseSync, projectId: string): void {
+  db.prepare("DELETE FROM memory_names WHERE project_id=?").run(projectId);
+}
+
 export const MEMORY_LEDGER_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "horizontal/memory",
   schema: MEMORY_LEDGER_SCHEMA,
+  // The Host takes over this same step to clear the ledger and the runtime together.
+  forgetProject: { id: "memory", label: null, forget: forgetProjectNames },
 };
 
 /** A row's identity inside its own kind of entry: a memory's version, and one memory in one piece of work. */
@@ -255,7 +261,7 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
       }
       const counted = signalSpacePrefix(input.space);
       db.prepare("DELETE FROM memory_events WHERE entry='signal' AND substr(signal, 1, ?)=?").run(counted.length, counted);
-      db.prepare("DELETE FROM memory_names WHERE project_id=?").run(input.space);
+      forgetProjectNames(db, input.space);
     })) as MemoryLedgerPort["forgetSpace"],
   };
 }

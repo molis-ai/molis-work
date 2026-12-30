@@ -30,6 +30,12 @@ test("116-4: every question has its conversation, and is asked in words that do 
   }
 });
 
+const NOW = new Date().toISOString();
+const modelAt = (base_url: string): RoomModel => ({ api_key: KEY, model: { model_id: "fixture", enabled: true }, provider: { provider_id: "matters-bank", display_name: "Fixture", base_url, api_format: "anthropic-messages",
+  credential_ref: "fixture-ref", enabled: true, prompt_cache: "best-effort", thinking: "off", models: [{ model_id: "fixture", enabled: true }], created_at: NOW, updated_at: NOW } });
+const sampleOf = (question: string, turns: readonly { text: string; incognito?: boolean }[]) =>
+  ({ ...QUESTIONS[0]!, frozen_digest: "d", hold_id: null, held_record_count: 0, created_at: NOW, task: { turns: [question], before: [{ turns }] } }) as EvaluationSampleView;
+
 test("116-4: the earlier conversation is really had and learned from, what was said in incognito is not, and the question starts a conversation of its own", { timeout: 180_000 }, async t => {
   // Asked back on a card first, as real models often do: what the person types next must not wait behind it unread.
   const card = { name: "ask-user", input: { why: "先弄清楚", questions: [{ id: "where", type: "choice", prompt: "在哪儿？", options: [{ label: "室内" }, { label: "露天" }] }, { id: "when", type: "text", prompt: "什么时候？" }] } };
@@ -42,12 +48,9 @@ test("116-4: the earlier conversation is really had and learned from, what was s
     const source = material.sources.find(one => one.text === HISS), slot = material.destinations.find(one => !one.replacement)!.slots.convention;
     return JSON.stringify({ drafts: source ? [{ slot_id: slot, text: "音箱放在话筒前面", suggested_basis: "explicit", evidence: [{ source_id: source.id, quote: HISS }] }] : [] });
   }, { includeMemoryExtract: true });
-  const now = new Date().toISOString(), room = isolatedEvalHome();
+  const room = isolatedEvalHome();
   t.after(() => room.remove());
-  const model: RoomModel = { api_key: KEY, model: { model_id: "fixture", enabled: true }, provider: { provider_id: "matters-bank", display_name: "Fixture", base_url: base, api_format: "anthropic-messages",
-    credential_ref: "fixture-ref", enabled: true, prompt_cache: "best-effort", thinking: "off", models: [{ model_id: "fixture", enabled: true }], created_at: now, updated_at: now } };
-  const { answer, work } = await answerInRoom(room.home, { ...QUESTIONS[0]!, frozen_digest: "d", hold_id: null, held_record_count: 0, created_at: now,
-    task: { turns: [QUESTION], before: [{ turns: [{ text: HISS }, { text: SECRET, incognito: true }, { text: "好了，谢谢" }] }] } } as EvaluationSampleView, model);
+  const { answer, work } = await answerInRoom(room.home, sampleOf(QUESTION, [{ text: HISS }, { text: SECRET, incognito: true }, { text: "好了，谢谢" }]), modelAt(base));
   assert.deepEqual(learned, [[HISS], ["好了，谢谢"]], "each message with the round that brought it, and nothing said in incognito");
   assert.deepEqual(answer.kept?.map(({ kind, text }) => [kind, text]), [["convention", "音箱放在话筒前面"]]);
   const question = asked.at(-1)!;
@@ -55,4 +58,16 @@ test("116-4: the earlier conversation is really had and learned from, what was s
   assert.deepEqual(answer.earlier, [true, false, true].map(learned => ({ ended: "finished", learned })));
   for (const file of readdirSync(room.home, { recursive: true, encoding: "utf8" }).map(name => join(room.home, name))) if (statSync(file).isFile()) assert.ok(!readFileSync(file).includes(KEY), `${file} holds the key`);
   assert.equal(new Set(work.records.map(record => record.work.run_id)).size, 1, "only the question's own round is scored and counted");
+});
+
+for (const [what, question] of [
+  ["one of its own options", { id: "done", type: "choice", prompt: "好了吗？", allow_other: false, options: [{ label: "好了" }, { label: "还没有" }] }],
+  ["a date", { id: "when", type: "date", prompt: "哪天？", required: true }],
+] as const) test(`116-4: a card in the earlier conversation that takes only ${what} is left open, and the question gets no score`, { timeout: 120_000 }, async t => {
+  let calls = 0;
+  const { base } = await scriptedModelServer(t, () => { calls += 1; return { name: "ask-user", input: { why: "先弄清楚", questions: [question] } }; }, { includeMemoryExtract: true });
+  const room = isolatedEvalHome();
+  t.after(() => room.remove());
+  await assert.rejects(answerInRoom(room.home, sampleOf("明天怎么摆？", [{ text: "音箱有点吵" }, { text: "挪开就好了" }]), modelAt(base)), /stayed on a card/);
+  assert.equal(calls, 1, "nothing was picked for the person, and the next message was not sent into the waiting round");
 });

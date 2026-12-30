@@ -187,16 +187,16 @@ const replyOf = (round: AssistantRound | undefined, below: AssistantWorkView["de
   ...[...round.awaiting_input, ...below].map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
 ].join("\n\n") : "";
 
-/** What the person says to a question asked back in an earlier conversation, and how often before it is left open. */
+/** What the person says to a question asked back in an earlier conversation, and how often before the question being evaluated is given up. */
 const GOES_ON = "先不用管这个，我接着说。 (Never mind that, let me go on.)", ASKED_BACK = 3;
 /**
- * What may be left empty is, and in the rest they write that they go on; where only the options offered are taken, the first one is, since the round would
- * otherwise never end. A card with a number, a date or an object to give stays open.
+ * What may be left empty is, and in the rest they write that they go on. A card that takes only one of its own options, a number, a date or an object
+ * stays open: answering it would decide something for the person that they never said.
  */
 function goesOn({ questions }: AgentPendingQuestion): { text: string } | { answers: AgentQuestionAnswer[] } | undefined {
   if (!questions?.length) return { text: GOES_ON };
-  const answers = questions.flatMap(({ index: question, type, required, allow_other, options }): AgentQuestionAnswer[] => type === "choice"
-    ? !required ? [{ question, indexes: [] }] : [allow_other ? { question, indexes: [], other: GOES_ON } : { question, indexes: [options[0]!.index] }]
+  const answers = questions.flatMap(({ index: question, type, required, allow_other }): AgentQuestionAnswer[] => type === "choice"
+    ? !required ? [{ question, indexes: [] }] : allow_other ? [{ question, indexes: [], other: GOES_ON }] : []
     : !required ? [{ question, value: null }] : type === "text" ? [{ question, value: GOES_ON }] : []);
   return answers.length === questions.length ? { answers } : undefined;
 }
@@ -329,6 +329,9 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
           await service.outcomes.answer(said.work_id, { run_id: last.run_id, pending_id: question.pending_id, ...(question.pending_revision === undefined ? {} : { pending_revision: question.pending_revision }), ...answer }, { project_ref: reference });
           said.ended = await finish(said.work_id);
         }
+        // Left open, the card holds up everything typed after it, unread and not learned: what is kept then says nothing of the platform. A round that
+        // waits for a step or a sub-task ends "asked" too, and is learned from.
+        if ((await service.read(said.work_id)).rounds.at(-1)?.phase === "awaiting-input") throw new EvaluationBenchFailure("failed", "An earlier conversation stayed on a card nobody could answer");
         const run = await lastRun(said.work_id);
         earlier = said.work_id;
         if (said.ended === "timed_out" || said.ended === "failed") {

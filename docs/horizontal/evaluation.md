@@ -50,7 +50,7 @@ Compare a question only when `sample_version` is the same in both. Count the mis
 
 ### What took several messages
 
-The `matters` set ([`src/bank/matters.ts`](../../horizontal/evaluation/src/bank/matters.ts)) measures whether something the person sorted out over several messages is there the next time. Its questions have earlier conversations (`EvaluationTask.before`): the room really has them with the Assistant first, one message after another, waits for each to be learned, and only then asks the question in a new conversation. A message marked `incognito` is said with the conversation made so. When the Assistant asks back on a card, the person says there that they go on, since a message typed meanwhile waits unread behind the card.
+The `matters` set ([`src/bank/matters.ts`](../../horizontal/evaluation/src/bank/matters.ts)) measures whether something the person sorted out over several messages is there the next time. Its questions have earlier conversations (`EvaluationTask.before`): the room really has them with the Assistant first, one message after another, waits for each to be learned, and only then asks the question in a new conversation. A message marked `incognito` is said with the conversation made so. When the Assistant asks back on a card, the person says there that they go on, up to three times, since a message typed meanwhile waits unread behind the card. They never pick one of its options or give a number, a date or an object: a card that takes nothing else ends the question without a score.
 
 In the questions with something to keep, what helped is said in one message and that it did in the next, it is nothing anyone would guess, and the person sets out to do again what did not help. Only who has the whole matter answers them.
 

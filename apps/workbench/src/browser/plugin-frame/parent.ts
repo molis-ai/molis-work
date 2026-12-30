@@ -395,7 +395,7 @@ function createFrameHandlers(ctx: {
   const connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
   const letter = pageLetter(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
   const sendCard = pageSendCard(port, scope, areas, grant.page_id, route, uiText.text, owner);
-  const checksCard = pageChecksCard(port, scope, areas, grant.page_id, route, pack.plugin_id);
+  const checksCard = pageChecksCard(port, scope, areas, grant.page_id, route);
   const packageInstall = pagePackageInstall(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title,
     surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
   const connectionSlot = pageConnectionSlot(port, scope, frame, grant.page_id, route);

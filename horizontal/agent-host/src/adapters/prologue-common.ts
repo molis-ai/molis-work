@@ -25,8 +25,23 @@ export function commandEndOf(receipt: Pick<AgentCommandOutput, "exit_code" | "ti
 export const commandLine = (executable: string, argv: unknown) => [executable, ...(Array.isArray(argv) ? argv.map(String) : [])]
   .map(word => word !== "" && /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`).join(" ");
 
+type StopListener = (run: string, replyOnly: boolean) => void;
+const stopListeners = new Set<StopListener>();
+/**
+ * Who hears that the Host is stopping a round or a sub-task, by its run, before the runtime is asked to: the runtime says so only once the step under way
+ * has returned, and a check the Host runs before that step is what it would wait for. `replyOnly`: what the round sent to the background goes on.
+ */
+export const onStopping = (listen: StopListener): (() => void) => { stopListeners.add(listen); return () => { stopListeners.delete(listen); }; };
+export const sayStopping = (run: string, replyOnly = false): void => { for (const listen of stopListeners) listen(run, replyOnly); };
+/** Every stop through a run's own controls goes by here, so whoever has something of that run under way hears of it first. */
+export function stopControl(run: Pick<Run, "ref">, control: { stop(reason: "stopped" | "cancelled", options?: { readonly replyOnly: true }): void }, reason: "stopped" | "cancelled", replyOnly?: true): void {
+  sayStopping(run.ref.id, replyOnly);
+  control.stop(reason, ...(replyOnly ? [{ replyOnly }] as const : []));
+}
+
 /** Cancellation closes dispatch immediately; the caller reports settlement only after the original Run is terminal. */
 export async function stopSdkRun(run: Run): Promise<void> {
+  sayStopping(run.ref.id);
   await run.cancel();
   const live = () => run.state === "prepared" || run.state === "running";
   if (!live()) return;

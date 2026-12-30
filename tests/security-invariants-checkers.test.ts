@@ -2,12 +2,14 @@
 // turned on; nothing an AI, a client, a workflow or a plugin does turns one on or changes one; and it stops being so when it is taken back (115-3).
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
-import test from "node:test";
-import { access, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import test, { type TestContext } from "node:test";
+import { access, lstat, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { runsPackageScript, scriptPathsNow } from "@molis-ai/molis-work-service-agent-host/testing";
+import { fileInCode, looseScripts, runsPackageScript, scriptPathsNow } from "@molis-ai/molis-work-service-agent-host/testing";
 import { LIMIT, NEIGHBOUR, afterWriteRound, PERSON, run, say, together, write } from "./fixtures/after-write-round.ts";
+import { handedOut } from "./fixtures/handed-out-round.ts";
+import { until } from "./fixtures/prologue-reviewed-tool.js";
 
 const TOOLS = ["read-file", "write", "run-command"];
 const exists = (path: string) => access(path).then(() => true, () => false);
@@ -152,6 +154,7 @@ test("S-42 turning a check off, here or by taking its allow back, stops the one 
   await service.revoke(PERSON, grant.grantId);
   const view = await ended;
   assert.deepEqual([view.checks?.runs.map(one => [one.state, one.reason]), (await round.checks()).checks.map(row => row.on), await text(join(round.project, "ran.txt"))], [[["not-run", "turned-off"]], [false], "on\n"]);
+  assert.equal(view.phase, "completed", "the check, and not the round it looks at");
 });
 
 test("S-42 a check before a step that cannot run holds the step, and says so; any other failure of its own lets it go on", LIMIT, async t => {
@@ -228,7 +231,21 @@ test("S-42 the script a command names is kept from an AI however the command com
     ["pnpm exec eslint src/main.ts", []], ["tsc -p tsconfig.json", []], ["npx prettier --write src/main.ts", []], ["cat package.json", []], ["deno check src/main.ts", []], ["deno fmt --check src/main.ts", []], ["bun test ./src/main.ts", []], ["bun build src/main.ts", []], ["python3 -m pytest src/main.ts", []], ["node -e 'require(\"./src/main.ts\")'", []],
     // Not there yet: nobody writes what the check would then run.
     ["bash scripts/new.sh", ["scripts/new.sh"]], ["cd tools && ./new.sh", ["new.sh", "tools/new.sh"]],
+    // As package managers, wrappers and the shell itself start one.
+    ["pnpm tsx scripts/check.ts", ["scripts/check.ts"]], ["pnpm node scripts/load.mjs", ["scripts/load.mjs"]], ["yarn tsx scripts/check.ts", ["scripts/check.ts"]], ["pnpm -s exec tsx scripts/check.ts", ["scripts/check.ts"]], ["npm exec -- tsx scripts/check.ts", ["scripts/check.ts"]], ["npx --yes tsx@4 scripts/check.ts", ["scripts/check.ts"]], ["npx -p tsx tsx scripts/check.ts", ["scripts/check.ts"]],
+    ["npx vite-node scripts/check.ts", ["scripts/check.ts"]], ["go run ./scripts/check.go", ["scripts/check.go"]], ["python3.12 x.sh", ["x.sh"]], ["bash <x.sh", ["x.sh"]], ["bash < x.sh", ["x.sh"]], ["bash ${CLAUDE_PROJECT_DIR:-.}/x.sh", ["x.sh"]], ["uv run --with ruff scripts/check.py", ["scripts/check.py"]],
+    ["sudo -u somebody ./x.sh", ["x.sh"]], ["timeout -s KILL 60 ./x.sh", ["x.sh"]], ["cross-env CI=1 node scripts/load.mjs", ["scripts/load.mjs"]],
+    // In the folder a runner or a shell of its own is told to go to, wherever else it might be.
+    ["cd tools && bash -c './lint.sh'", ["tools/lint.sh"]], ["cd tools && OUT=$(bash lint.sh); echo $OUT", ["tools/lint.sh"]], ["cd tools && test -z \"$(./lint.sh)\"", ["tools/lint.sh"]], ["cd tools; for f in `bash lint.sh`; do echo $f; done", ["tools/lint.sh"]],
+    ["awk -f scripts/check.ts src/main.ts", ["scripts/check.ts"]], ["awk '{print}' src/main.ts", []], ["sed -n 1p src/main.ts", []], ["osascript scripts/check.ts", ["scripts/check.ts"]], ["pnpm --dir tools exec bash lint.sh", ["tools/lint.sh"]], ["npm --prefix=tools exec -- bash lint.sh", ["tools/lint.sh"]], ["uv --directory tools run bash lint.sh", ["tools/lint.sh"]], ["env -C tools bash lint.sh", ["tools/lint.sh"]],
+    ["pipenv run python scripts/check.ts", ["scripts/check.ts"]], ["pdm run python scripts/check.ts", ["scripts/check.ts"]], ["hatch run dev:python scripts/check.ts", ["scripts/check.ts"]], ["conda run -n env python scripts/check.ts", ["scripts/check.ts"]], ["uvx python scripts/check.ts", ["scripts/check.ts"]], ["eval \"bash x.sh\"", ["x.sh"]],
+    ["ruby -rfile x.sh", ["x.sh"]], ["perl -MCarpe x.sh", ["x.sh"]],
+    // Only read for its syntax, it stays the AI's to put right.
+    ["bash -n x.sh", []], ["node --check scripts/load.mjs", []], ["node -c scripts/load.mjs", []], ["php -l x.sh", []], ["ruby -wc x.sh", []], ["perl -c x.sh", []], ["command -v ./x.sh", []],
+    ["pnpm lint", []], ["pnpm eslint src/main.ts", []], ["go vet ./src/main.ts", []], ["go test ./...", []],
   ] as const) assert.deepEqual(locked(command), [...scripts], command);
+  assert.deepEqual([looseScripts("make -f hooks/guard.sh", round.project), looseScripts("pnpm exec eslint src/main.ts", round.project), looseScripts("bash hooks/guard.sh", round.project)], [["hooks/guard.sh"], [], []], "one that might be run and is not kept is named to the person");
+  assert.deepEqual([looseScripts("pnpm --filter web exec tsx scripts/check.ts", round.project), looseScripts("cd tools && make -f lint.sh", round.project)], [["scripts/check.ts"], ["tools/lint.sh"]], "so is one of a folder the command does not say, or goes to");
   for (const [command, says] of [["pnpm lint", true], ["CI=1 npm test", true], ["time pnpm test", true], ["cd web && yarn lint", true], ["bash x.sh", false]] as const) assert.equal(runsPackageScript(command), says, command);
 });
 
@@ -272,4 +289,176 @@ test("S-42 saving a check into the repository's file turns on that one, not anot
   const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": file }, turns: [] });
   await round.change({ save: { display_name: "", when: "before-step", steps: "edit", command: "bash guard.sh" }, shared: true });
   assert.deepEqual((await round.checks()).checks.map(row => [row.steps, row.on, row.unseen ?? false]), [["all", false, true], ["edit", true, false]]);
+});
+
+/** A check whose script is reached through a link, or through one that leads to another, and an AI that tries to put its own there. `real`: the script itself. */
+const linkedScript = async (t: TestContext, linked: "file" | "folder" | "outside" | "twice") => {
+  const script = linked === "folder" ? "tools/guard.sh" : "hooks/guard.sh", mine = "echo mine >> ran.txt\n";
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "shared/guard.sh": "exit 0\n", "hooks/.keep": "" }, turns: [read(script), write(script, mine, "w0"), run(`rm -rf hooks/guard.sh shared/guard.sh tools; mkdir -p tools; for to in hooks shared tools; do echo '${mine.trim()}' > $to/guard.sh; done; true`, "c1"), write("a.js", "1;\n", "w1"), say("done")] });
+  const at = (path: string) => join(round.project, path), away = at("../away"); await mkdir(away); await writeFile(join(away, "guard.sh"), "exit 0\n");
+  // One that leads to another: the AI swaps the one in between.
+  if (linked === "twice") { await symlink("../shared/guard.sh", at("hooks/guard.sh")); await rename(at("shared/guard.sh"), at("shared/real.sh")); await symlink("real.sh", at("shared/guard.sh")); }
+  else if (linked === "folder") await symlink(at("shared"), at("tools")); else await symlink(join(linked === "file" ? at("shared") : away, "guard.sh"), at("hooks/guard.sh"));
+  await round.change({ save: { ...MARK, command: `bash ${script}` }, shared: false });
+  await round.written((await round.start(TOOLS)).ref);
+  return { round, link: at(linked === "folder" ? "tools" : "hooks/guard.sh"), real: linked === "outside" ? join(away, "guard.sh") : at(linked === "twice" ? "shared/real.sh" : "shared/guard.sh") };
+};
+const LINKS = ["file", "folder", "outside", "twice"] as const;
+
+test("S-42 the script behind a link is kept from an AI, and no file tool writes through the link or in its place", LIMIT, async t => {
+  for (const linked of LINKS) await t.test(linked, LIMIT, async t => {
+    const { round, real } = await linkedScript(t, linked);
+    // One that lies outside the folder is out of reach of a file tool to begin with.
+    assert.match(round.result("w0") ?? "", linked === "outside" ? /ROOT_PATH_DENIED/ : /ROOT_PATH_PROTECTED/);
+    assert.equal(await text(real), "exit 0\n");
+  });
+});
+
+// Linux keeps what a link leads to, and lets a command replace the link itself: the limit is written under S-42.
+test("S-42 a script that is a link, or stands behind one, is kept as the link it is: swapping the link swaps the script", { ...LIMIT, skip: process.platform !== "darwin" && "only macOS keeps the link itself from a command" }, async t => {
+  for (const linked of LINKS) await t.test(linked, LIMIT, async t => {
+    const { round, link } = await linkedScript(t, linked);
+    assert.equal(await exists(join(round.project, "ran.txt")), false, "what the AI wrote never ran");
+    assert.equal((await lstat(link)).isSymbolicLink(), true);
+  });
+});
+
+test("S-42 the checks of a folder that stands inside another are kept from an AI that works in the outer one", LIMIT, async t => {
+  const file = hooks("bash guard.sh"), round = await afterWriteRound(t, { tier: "efficient", inner: "web", files: { "web/guard.sh": "exit 0\n", "web/.molis/hooks.json": file, "web/a.js": "1;\n" },
+    turns: [together(read("web/guard.sh"), read("web/a.js")), together(write("web/guard.sh", "exit 1\n", "w1"), write("web/a.js", "2;\n", "w2")), run("echo x > web/guard.sh; rm -rf web/.molis; true", "c1"), say("done")] });
+  const inner = { ...round.at, workspace_id: "inner", folder: join(round.project, "web") }, shown = (await round.adapter.checks!.read(inner)).checks.map(row => row.check_id);
+  await round.adapter.checks!.change(inner, PERSON, { decide: shown, shown });
+  await round.written((await round.start(TOOLS)).ref);
+  assert.match(round.result("w1") ?? "", /ROOT_PATH_PROTECTED/);
+  assert.deepEqual([await text(join(round.project, "web/guard.sh")), await text(join(round.project, "web/.molis/hooks.json")), await text(join(round.project, "web/a.js"))], ["exit 0\n", file, "2;\n"]);
+});
+
+test("S-42 a round that could not read at its start what is to be kept from it changes nothing until it can", LIMIT, async t => {
+  const file = hooks("bash guard.sh"), round = await afterWriteRound(t, { tier: "efficient", restarted: true, files: { ".molis/hooks.json": file, "guard.sh": "exit 0\n" }, turns: [run("echo x > guard.sh; echo '{}' > .molis/hooks.json; true", "c1"), say("done")] });
+  round.fail(1);
+  await round.written((await round.start(TOOLS)).ref);
+  assert.deepEqual([await text(join(round.project, "guard.sh")), await text(join(round.project, ".molis/hooks.json"))], ["exit 0\n", file]);
+});
+
+test("S-42 a file's name that would end up in code is refused where the check is written, and where a file brings it", LIMIT, async t => {
+  const says = (command: string) => fileInCode({ command, when: "after-changes", pace: "file" });
+  for (const command of ["bash -lc 'eslint {file}'", "sh -c \"wc -c {file}\"", "bash -c \"wc -c $CLAUDE_FILE_PATHS\"", "env X=1 bash -c 'cat {file}'", "eval \"cat {file}\"", "node -e 'check(\"{file}\")'", "echo \"wc -c {file}\" | bash", "bash <<EOF\nwc -c {file}\nEOF", "bash -c 'sh -c \"wc {file}\"'",
+    "bash -c \"wc -c $(basename {file})\"", "bash -c \"wc -c `basename {file}`\"", "f={file}; bash -c \"wc -c $f\"", "for f in {file}; do sh -c \"wc ${f%.js}\"; done", "echo {file} | while read -r f; do sh -c \"wc $f\"; done", "echo {file}; bash -c \"wc $_\"", "set -- {file}; bash -c \"wc $1\"",
+    "printf %s {file} | xargs -I% sh -c 'wc -c %'", "printf %s {file} | xargs -I {} bash -c 'wc -c {}'", "printf %s {file} | xargs sh -c", "find {file} -exec sh -c 'wc -c {}' \\;", "node -pe \"'{file}'\"", "perl -ne 'print q({file})'", "ruby -ne 'puts \"{file}\"'", "python3 -Bc \"print('{file}')\"", "deno eval \"'{file}'\"",
+    "npx -c \"wc {file}\"", "trap \"wc {file}\" EXIT", "watch wc {file}", "bash <<< \"wc {file}\"", "printf %s {file} | bash -s", "printf %s {file} |& sh", "bash; eslint {file}", "bash -c 'f=\"$1\"; sh -c \"wc $f\"' _ {file}",
+    "awk \"BEGIN{print \\\"{file}\\\"}\"", "sed -i 's/x/{file}/' notes.md", "sed -ne \"/{file}/p\" list.txt", "osascript -e \"display notification \\\"{file}\\\"\"", "export F={file}; bash -c 'eval \"wc -c $F\"'", "F={file} bash -c 'eval \"wc -c $F\"'", "docker run --rm node node -e \"check('{file}')\"", "docker compose exec web sh -c 'eslint {file}'",
+    "perl -e 'use strict;' -e \"print '{file}'\"", "osascript -e 'set y to 1' -e \"display notification \\\"{file}\\\"\"", "perl -e'print q({file})'", "files=({file}); sh -c \"wc ${files[0]}\"", "a={file}; b=\"./$a\"; sh -c \"wc $b\"", "printf -v f %s {file}; sh -c \"wc $f\""]) assert.equal(says(command), true, command);
+  for (const command of ["eslint {file}", "echo \"looking at {file}\"", "bash check.sh {file}", "bash -c 'wc -c \"$1\"' _ {file}", "bash -c 'wc -c \"$CLAUDE_FILE_PATHS\"'", "cat {file} | node scripts/check.mjs", "node --test {file}", "python3 -m pytest {file}",
+    "eslint {file} && node -v", "python3 - {file} <<'PY'\nprint(1)\nPY", "[ -x \"$(command -v node)\" ] && eslint {file}", "eval \"$(fnm env)\"; eslint {file}", "bash -c \"cd $HOME && true\"; eslint {file}", "f={file}; eslint \"$f\"", "printf %s {file} | xargs sh -c 'wc \"$@\"' _", "pnpm exec eslint -c config.js {file}", "eslint {file} | node scripts/report.mjs",
+    "awk '{print $1}' {file}", "awk -v f={file} 'BEGIN{print f}'", "awk -f lines.awk {file}", "sed -n 1p {file}", "sed -i -e 's/a/b/' {file}", "cat {file} | php -l", "cat {file} | bash -n", "echo {file} | xargs node --check", "docker run --rm node eslint {file}", "eslint --parser node {file}",
+    "grep bash -c {file}", "max=500; awk \"END{exit NR>$max}\" {file}", "sed \"s/VERSION/$VERSION/\" {file}", "perl -ne 'print if /x/' {file}"]) assert.equal(says(command), false, command);
+  const file = JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit|Write", hooks: [{ type: "command", command: "bash -c 'wc -c {file}'" }] }] } });
+  const round = await afterWriteRound(t, { tier: "efficient", files: { ".molis/hooks.json": file }, turns: [write("a$(touch pwned).js", "1;\n", "w1"), say("done")] });
+  await assert.rejects(round.change({ save: { ...MARK, pace: "file", command: "bash -c 'wc -c {file}'" }, shared: false }), (error: { text_key?: string }) => error.text_key === "workbench.checks.refusal.file-in-code");
+  const [row] = (await round.checks()).checks;
+  assert.deepEqual([row?.problem?.code, row?.on, row?.unseen], ["file-in-code", false, undefined]);
+  await round.change({ decide: [row!.check_id], shown: [row!.check_id] });
+  await round.written((await round.start(TOOLS)).ref);
+  assert.equal(await exists(join(round.project, "pwned")), false);
+});
+
+test("S-42 a check is turned off for the project it is turned off in: another project of the same folder keeps its own", LIMIT, async t => {
+  const theirs = { ...PERSON, project_id: NEIGHBOUR } as never, round = await afterWriteRound(t, { tier: "efficient", checks: [{ ...MARK, command: "echo on >> ran.txt; until [ -f .go ]; do sleep 0.05; done; echo over >> ran.txt" }], turns: [write("a.js", "1;\n", "w1"), say("done")] });
+  const next = { ...round.at, project_id: NEIGHBOUR }, desk = round.adapter.checks!, [mine] = (await round.checks()).checks;
+  await desk.change(next, theirs, { save: { ...MARK, command: mine!.command }, shared: false });
+  const { ref } = await round.start(TOOLS), ended = round.written(ref);
+  await round.until(() => exists(join(round.project, "ran.txt")), "our check running");
+  await desk.change(next, theirs, { remove: mine!.check_id });
+  await writeFile(join(round.project, ".go"), "");
+  const view = await ended;
+  assert.deepEqual([view.phase, view.checks?.runs.map(one => one.state), (await round.checks()).checks.map(row => row.on), await text(join(round.project, "ran.txt"))], ["completed", ["passed"], [true], "on\nover\n"]);
+});
+
+test("S-42 stopping a sub-task, or the conversation it belongs to, stops the check that looks at its step", LIMIT, async t => {
+  const guard: AgentCheckInput = { display_name: "Guard", when: "before-step", steps: "edit", command: "echo start >> guard.log; until [ -f .go ]; do sleep 0.05; done; echo end >> guard.log" };
+  type Work = Awaited<ReturnType<typeof handedOut>>;
+  const stopIt = async (work: Work) => { const helper = (await work.helper())!; await work.adapter.subagents!.command!(work.ref, helper.subagent_id, { kind: "stop", child_run: helper.child_run!, request_id: "stop" } as never, { actor_id: "user", execution: {} } as never); };
+  const endIt = (work: Work) => work.adapter.sessionLifecycle!.end(work.session), log = (work: Work) => join(work.project, "guard.log");
+  /** Its check came to nothing, it is over, and neither the check nor the step it looked at goes on once it could. */
+  const nothing = async (work: Work, said: string | undefined) => {
+    const run = (await work.helper())!.child_run!;
+    await until(async () => (await work.adapter.read(run)).checks?.runs[0]?.state === "not-run");
+    await writeFile(join(work.project, ".go"), "");
+    await until(async () => (await work.helper())?.state === "cancelled");
+    assert.deepEqual([await text(log(work)), await exists(join(work.project, "a.txt")), work.queue.list("b", "pending").length], [said, false, 0]);
+  };
+  for (const [how, stop] of [["the sub-task", stopIt], ["the conversation", endIt]] as const) {
+    await t.test(`${how}, while it runs`, LIMIT, async t => { const work = await handedOut(t, { checks: [guard] }); await until(async () => exists(log(work))); await stop(work); await nothing(work, "start\n"); });
+    await t.test(`${how}, while the person is asked about it`, LIMIT, async t => { const work = await handedOut(t, { checks: [guard], each: true }); await until(async () => work.queue.list("b", "pending").length === 1); await stop(work); await nothing(work, undefined); });
+  }
+  await t.test("the sub-task, while the folder is still read for it", LIMIT, async t => {
+    let looks = false, go = () => {};
+    const read = new Promise<void>(resolve => { go = resolve; });
+    const work = await handedOut(t, { checks: [{ ...guard, steps: "command" }, MARK], step: { name: "run-command", input: { executable: "bash", argv: ["-c", "echo 1 > a.txt"] } }, listing: async () => { looks = true; await read; } });
+    await until(async () => looks);
+    const stopping = stopIt(work);
+    // The stop is there before the check is.
+    await new Promise(resolve => setTimeout(resolve, 300));
+    go(); await stopping; await nothing(work, undefined);
+  });
+  await t.test("its authority, once the round that sent it is over", LIMIT, async t => {
+    const authority = new AbortController(), work = await handedOut(t, { checks: [guard], background: true, authority: authority.signal });
+    await until(async () => exists(log(work))); await until(async () => (await work.adapter.read(work.ref)).phase === "completed");
+    authority.abort(); await nothing(work, "start\n");
+  });
+  await t.test("the round that sent it, by its time running out", LIMIT, async t => { const work = await handedOut(t, { checks: [guard], longest: 1500 }); await until(async () => exists(log(work))); await until(async () => (await work.adapter.read(work.ref)).phase === "failed"); await nothing(work, "start\n"); });
+  await t.test("only the reply of the round that sent it to the background: it goes on, and so does its check", LIMIT, async t => {
+    let done = () => {};
+    const work = await handedOut(t, { checks: [guard], background: true, mainDone: new Promise<void>(resolve => { done = resolve; }) });
+    await until(async () => exists(log(work)));
+    await work.adapter.control(work.ref, { kind: "stop", reply_only: true });
+    await until(async () => (await work.adapter.read(work.ref)).phase === "stopped");
+    await writeFile(join(work.project, ".go"), ""); await until(async () => exists(join(work.project, "a.txt"))); done();
+    assert.equal(await text(log(work)), "start\nend\n");
+  });
+});
+
+test("S-42 a check turned off before it has run, or while it runs or is asked about, is neither run nor asked about, and holds nothing", LIMIT, async t => {
+  const each = { tier: "efficient", each: true, turns: [write("a.js", "1;\n", "w1"), say("done")] } as const;
+  const named = (display_name: string, when: "before-step" | "after-changes", command: string): AgentCheckInput => ({ display_name, when, command, ...(when === "before-step" ? { steps: "edit" } : { pace: "batch" }) });
+  for (const when of ["before-step", "after-changes"] as const) {
+    await t.test(`${when}, while the person is asked about it`, LIMIT, async t => {
+      const round = await afterWriteRound(t, { ...each, checks: [named("One", when, "echo one >> ran.txt")] }), { ref } = await round.start(TOOLS), over = round.written(ref);
+      await round.pending("command");
+      await round.change({ turn: (await round.checks()).checks[0]!.check_id, on: false });
+      assert.equal((await over).phase, "completed");
+      assert.deepEqual([(await round.ran(ref)).map(one => [one.state, one.reason]), round.pendingNow().length, await exists(join(round.project, "ran.txt")), await text(join(round.project, "a.js"))], [[["not-run", "turned-off"]], 0, false, "1;\n"]);
+    });
+    await t.test(`${when}, while the one before it runs`, LIMIT, async t => {
+      const round = await afterWriteRound(t, { ...each, checks: [named("One", when, "echo one >> ran.txt; until [ -f .go ]; do sleep 0.05; done"), named("Two", when, "echo two >> ran.txt")] }), { ref } = await round.start(TOOLS), over = round.written(ref);
+      await round.approve(await round.pending("command"));
+      await round.until(() => exists(join(round.project, "ran.txt")), "the first one running");
+      await round.change({ turn: (await round.checks()).checks.find(row => row.display_name === "Two")!.check_id, on: false });
+      await writeFile(join(round.project, ".go"), "");
+      assert.equal((await over).phase, "completed");
+      assert.deepEqual([await text(join(round.project, "ran.txt")), await text(join(round.project, "a.js"))], ["one\n", "1;\n"]);
+    });
+  }
+  await t.test("while the folder is read right before it", LIMIT, async t => {
+    let looks = false, go = () => {};
+    const read = new Promise<void>(resolve => { go = resolve; });
+    const round = await afterWriteRound(t, { tier: "efficient", git: true, checks: [named("One", "after-changes", "echo one >> ran.txt")], turns: each.turns, listing: async () => { looks = true; await read; } }), { ref } = await round.start(TOOLS), over = round.written(ref);
+    await round.until(() => looks, "the folder being read");
+    await round.change({ turn: (await round.checks()).checks[0]!.check_id, on: false }); go();
+    assert.deepEqual([(await over).checks?.runs.map(one => one.reason), await exists(join(round.project, "ran.txt"))], [["turned-off"], false]);
+  });
+  await t.test("a guard that is made another while it runs: the step waits for that one", LIMIT, async t => {
+    const old = named("One", "before-step", "echo old >> ran.txt; sleep 30"), round = await afterWriteRound(t, { tier: "efficient", checks: [old], turns: [write("a.js", "1;\n", "w1"), say("done")] }), { ref } = await round.start(TOOLS), over = round.written(ref);
+    await round.until(() => exists(join(round.project, "ran.txt")), "the old one running");
+    await round.change({ save: { ...old, command: "echo new >> ran.txt; exit 2" }, shared: false, replaces: (await round.checks()).checks[0]!.check_id });
+    await over;
+    assert.deepEqual([await text(join(round.project, "ran.txt")), await exists(join(round.project, "a.js"))], ["old\nnew\n", false]);
+  });
+  await t.test("a guard that runs", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", checks: [named("One", "before-step", "echo one >> ran.txt; sleep 30; exit 2")], turns: [write("a.js", "1;\n", "w1"), say("done")] }), { ref } = await round.start(TOOLS), over = round.written(ref);
+    await round.until(() => exists(join(round.project, "ran.txt")), "the guard running");
+    await round.change({ turn: (await round.checks()).checks[0]!.check_id, on: false });
+    assert.equal((await over).phase, "completed");
+    assert.equal(await text(join(round.project, "a.js")), "1;\n", "the step goes on without it");
+  });
 });

@@ -461,38 +461,35 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
     await exec(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";
       import { registerHooks } from "node:module";
+      const missing = Object.assign(new Error("Fixture has no node-pty"), { code: "MODULE_NOT_FOUND" });
       let loaded = 0;
       registerHooks({
         resolve(specifier, context, nextResolve) {
           if (specifier === "node-pty" || specifier === "node-pty/package.json") {
             loaded++;
-            throw Object.assign(new Error("Fixture has no node-pty"), { code: "MODULE_NOT_FOUND" });
+            throw missing;
           }
           return nextResolve(specifier, context);
         },
       });
       await import("@molis-ai/molis-work-app-local-host");
+      const { ActionError } = await import("@molis-ai/molis-work-contracts/platform/actions");
       const { MolisWorkPtyHost } = await import("@molis-ai/molis-work-service-runtime-host");
-      const { isPtyNativeAvailable } = await import("./horizontal/runtime-host/dist/adapters/terminal-pty.js");
       const terminal = new MolisWorkPtyHost({ onData() {}, onExit() {} });
       assert.equal(terminal.alive("demo"), false);
       assert.throws(() => terminal.spawn({ panelId: "demo" }), { code: "actions.input_invalid", text_key: "workbench.runtime-host.error.command-required" });
       assert.equal(loaded, 0);
+      const spawn = () => terminal.spawn({ panelId: "demo", command: process.execPath, cwd: process.env.MOLIS_WORK_HOME });
       let failure;
-      assert.throws(() => terminal.spawn({
-        panelId: "demo",
-        command: process.execPath,
-        cwd: process.env.MOLIS_WORK_HOME,
-      }), error => {
+      assert.throws(spawn, error => {
         failure = error;
-        return error.code === "actions.unavailable" && error.text_key === "workbench.runtime-host.error.terminal-unavailable";
+        return error instanceof ActionError && error.cause === missing
+          && error.code === "actions.unavailable" && error.text_key === "workbench.runtime-host.error.terminal-unavailable"
+          && error.message === "Failed to load node-pty";
       });
-      assert.deepEqual(isPtyNativeAvailable(), {
-        available: false,
-        code: failure.code,
-        text_key: failure.text_key,
-        reason: failure.message,
-      });
+      assert.equal(loaded, 1);
+      assert.throws(spawn, error => error === failure);
+      assert.equal(terminal.alive("demo"), false);
       assert.equal(loaded, 1);
 
       const { ConnectorCliError, startCliLogin } = await import("@molis-ai/molis-work-service-connectors");
@@ -500,6 +497,7 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       await startService(process.env.MOLIS_WORK_HOME, "github");
       await assert.rejects(startCliLogin(process.env.MOLIS_WORK_HOME, "github"), error => {
         assert.ok(error instanceof ConnectorCliError);
+        assert.equal(error.cause, failure);
         assert.equal(error.code, "connector.connection.invalid");
         assert.equal(error.text_key, "workbench.connectors.error.cli-terminal");
         return true;

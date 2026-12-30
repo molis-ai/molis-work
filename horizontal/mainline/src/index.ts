@@ -2,7 +2,7 @@ import type { NotificationPutOff } from "@molis-ai/molis-work-contracts/services
 import { eventSaid, stoppedForPerson, taskStopped, waitingMark, rankWorkLineEvents, placedWorkLineEvent, toldOnce, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext,
+import { ActionError, actionSubjectKey as subjectKey, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionProvider, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection,
   type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskPhrase, type OpenTarget, type RetainedActionAuthority,
   type TaskServesRole, type WorkEvent, type WorkEventCollection, type WorkEventWindow, withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -273,7 +273,6 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
   }));
 }
 
-const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
 
 export async function workLineContains(caller: ActionCallContext, client: ActionClient, { subject, window }: WorkLineContainsRequest,

@@ -1,9 +1,9 @@
 {
   "revision": "fd56a719ece5e98b048ed97493c843c6eb176a59",
-  "generatedAt": "2026-12-30T16:28:49Z",
+  "generatedAt": "2026-12-30T17:03:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
+    "active": 6,
     "next": 3,
     "ready": 4,
     "design": 0,
@@ -16,12 +16,13 @@
       "115-4",
       "115-12",
       "117-5",
-      "122-4"
+      "122-4",
+      "115-5"
     ],
     "next": [
       "114-4",
-      "115-5",
-      "117-6"
+      "117-6",
+      "115-7"
     ],
     "ready": [
       "57",
@@ -8703,15 +8704,19 @@
       "batch": "115",
       "title": "分叉、旁问、脱敏导出、记忆和插件命令",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
+      "status": "实施中",
+      "progressText": "实施中",
       "condition": "等 115-4",
-      "group": "next",
-      "prs": [],
-      "openPrs": [],
+      "group": "active",
+      "prs": [
+        "4740"
+      ],
+      "openPrs": [
+        "4740"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4740 lane/115-5-fork-aside-export",
       "waiting": [
         "115-4"
       ],
@@ -8941,7 +8946,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 115-5",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -10172,6 +10177,14 @@
     {
       "number": 4737,
       "title": "补上执行链路的三处缺口：Coding 能调整步骤，插件的后台任务上任务板，等待后记住「不用技能」"
+    },
+    {
+      "number": 4739,
+      "title": "修好 S-42「停下子任务或对话」用例的偶发红：等检查写完日志再停"
+    },
+    {
+      "number": 4741,
+      "title": "风险插件 · 统一列表、详情和复查布局，分开进展与变更记录"
     }
   ]
 }

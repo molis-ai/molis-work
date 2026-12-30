@@ -151,8 +151,8 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, b.sessionId);
     await issue.until(`d.documentElement.dataset.resolvedTheme === '${theme}'`);
     await b.waitFor(`${outer}?.dataset.resolvedTheme === '${theme}'`);
-    const paper = await b.evaluate<string>(`getComputedStyle(${outer}.ownerDocument.body).backgroundColor`);
-    const colors = await issue.ask<[number[], number[]]>(`(() => {
+    const paper: string = await b.evaluate(`getComputedStyle(${outer}.ownerDocument.body).backgroundColor`);
+    const colors: [number[], number[]] = await issue.ask(`(() => {
       const field = $('[data-issue-composer] textarea');
       const layers = [];
       for (let el = field; el; el = el.parentElement) layers.unshift(getComputedStyle(el).backgroundColor);

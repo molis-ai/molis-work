@@ -75,7 +75,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-follow-line{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px;margin-top:4px;font-size:13px;color:var(--muted)}
 .sessions-axis .sessions-follow-line>button:not(.mw-btn){display:inline-flex;align-items:center;gap:8px;min-width:0;min-height:32px;margin-inline-start:-6px;padding:4px 6px;border-radius:var(--r-control);font-size:13px}
 .sessions-follow-line strong{font-weight:var(--weight-control);color:var(--ink)}
-.sessions-follow-line>button svg{transition:transform .2s ease}
+.sessions-follow-line>button svg{transition:transform var(--dur-move) var(--ease-quint)}
 .sessions-follow-line>[aria-expanded="true"] svg{transform:rotate(180deg)}
 .sessions-follow-line time{flex:none;font-size:12px;font-variant-numeric:tabular-nums}
 .sessions-follow-settings,.sessions-offer{border-radius:var(--r-card);background:var(--wash)}
@@ -83,7 +83,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-follow-settings>p{margin:10px 0 0;font-size:12px;line-height:1.7;color:var(--muted)}
 .sessions-axis .sessions-follow-settings>p button{font-size:12px;color:var(--ink-soft);text-decoration:underline;text-underline-offset:3px}
 .sessions-offer{margin-top:18px;padding:22px 24px 20px}
-.sessions-offer h2{margin:0 0 4px;font-size:18px;font-weight:var(--weight-title);line-height:1.5;text-wrap:balance}
+.sessions-offer h2{margin:0 0 4px;font-size:17px;font-weight:var(--weight-title);line-height:1.5;text-wrap:balance}
 .sessions-offer>p{margin:0;font-size:13px;line-height:1.7;color:var(--muted)}
 .sessions-offer .sessions-knob{margin-top:14px;border-top:1px solid var(--line)}
 .sessions-offer>div:last-child{margin-top:12px}

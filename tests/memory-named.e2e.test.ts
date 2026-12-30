@@ -20,7 +20,7 @@ test("renaming the Assistant's or Coding's conversation says what its name goes 
   const shot = async (name: string) => { if (!EVIDENCE) return; await mkdir(EVIDENCE, { recursive: true }); await writeFile(join(EVIDENCE, name + ".png"), Buffer.from((await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" })).data, "base64")); };
   const habit = (await home.web.post<MemoryWriteResult>("/api/memory/items", { text: HABIT, kind: "preference", card_id: NAMING, spaces: ["*"] })).memory!.memory_id;
   const { body: { work } } = await home.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text: "核对放映时长" });
-  const names = async () => (await home.web.get<{ names: { name: string }[] }>(`/api/memory/items/${habit}`)).names;
+  const names = async () => (await home.web.get<{ names: { name: string }[] }>(`/api/memory/items/${habit}/names`)).names;
   const title = (await untilSetup(async () => (await names())[0], "the Assistant's name")).name;
   const id = await frame.evaluate<string>(`document.querySelector("[data-coding-session]").dataset.codingSession`);
   memoryHostFor(home.host)!.service.noteName({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "agent", plugin_id: CODING_PLUGIN_ID }, { name: "Release review", by: CODING_PLUGIN_ID, project_id: project, kind: "coding_session", id }, [habit]);

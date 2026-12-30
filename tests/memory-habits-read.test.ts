@@ -12,6 +12,7 @@ import { ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-stora
 import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { bindHabits, goingByHabits, nameInAnswer } from "../apps/local-host/dist/memory/memory-habits.js";
+import { namesStanding } from "../apps/local-host/dist/memory/names-given.js";
 import { declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { savePrefs } from "./fixtures/memory-prefs.js";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
@@ -183,4 +184,13 @@ test("a name is noted with the habits it went by: one for each thing, two hundre
 
 test("a structured answer names nothing unless it is told which field does", () => {
   assert.deepEqual([nameInAnswer(undefined, "放映表"), nameInAnswer({ title: "放映表" }, '{"title":"放映表"}', "title"), nameInAnswer({ title: "放映表" }, '{"title":"放映表"}'), nameInAnswer({ title: 3 }, "{}", "title")], ["放映表", "放映表", undefined, undefined]);
+});
+
+test("S-partition-wake-scope: whether a thing still has its name is asked only where a project is open; one asleep, or awake for a plugin of its own, is left so", async t => {
+  const touched: string[] = [], touch = (what: string) => () => { touched.push(what); throw new Error(what); };
+  const localHost = { projects: () => [{ project_id: "woken", state: "ready" }, { project_id: "opening", state: "opening" }], quietly: (work: () => unknown) => work(),
+    observeProjectActivity: touch("held"), actionClient: touch("client"), localPersonContext: touch("context") };
+  const given = ["woken", "opening", "asleep"].map(project_id => ({ name: project_id, at: "2026-12-01T00:00:00.000Z", by: FILMS, project_id, kind: "sheet", id: project_id }));
+  // This Home has no project anybody opened: the one that is ready was woken by what fell due in it.
+  assert.deepEqual([await namesStanding({ home: emptyHome(t), localHost } as never, given), touched], [given, []]);
 });

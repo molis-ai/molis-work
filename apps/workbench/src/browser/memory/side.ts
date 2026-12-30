@@ -353,7 +353,9 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     const one = at.target;
     try {
       if (one.view === "one") {
-        const path = "/items/" + encodeURIComponent(one.id), { item, names } = await read<{ item: MemoryItem; names: MemoryNamed[] }>(path); if (mine === turn) { at.item = item; at.names = names; }
+        const path = "/items/" + encodeURIComponent(one.id), { item } = await read<{ item: MemoryItem }>(path); if (mine === turn) at.item = item;
+        // Shown once they are known; not read just now, those that were stay.
+        void read<{ names: MemoryNamed[] }>(path + "/names").then(({ names }) => { if (shown !== at || mine !== turn) return; at.names = names; settled(paint); }, () => undefined);
         const { revisions } = item.version > 1 ? await read<MemoryHistoryResponse>(path + "/history") : { revisions: [] };
         if (mine === turn) at.earlier = revisions.filter((one, index) => one.text && one.snapshot_available && one.text !== item.text && one.text !== revisions[index + 1]?.text).reverse().slice(0, 5);
       }

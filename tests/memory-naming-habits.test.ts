@@ -189,7 +189,7 @@ test("what an AI named by a habit is shown beside it and where the name is chang
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), project = f.project.project_id, title = titleOf(WORK_TITLE_ANSWER), coding = titleOf(CODING_SESSION_TITLE_ANSWER);
   const keep = async (text: string) => (await f.web.post<MemoryWriteResult>("/api/memory/items", { text, kind: "preference", card_id: NAMING, spaces: ["*"] })).memory!.memory_id;
   const send = async (body: object) => { const { status, body: { work } } = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, ...body }); assert.equal(status, 200); return work; };
-  const names = async (id: string) => (await f.web.get<{ names: MemoryNamed[] }>(`/api/memory/items/${id}`)).names;
+  const names = async (id: string) => (await f.web.get<{ names: MemoryNamed[] }>(`/api/memory/items/${id}/names`)).names;
   const named = (thing: object, name: string) => f.web.get<{ memory_ids: string[] }>(`/projects/${project}/api/memory/named?${new URLSearchParams({ ...thing, name })}`).then(answer => answer.memory_ids);
   const titled = (count: number) => untilSetup(async () => f.providerRequests.filter(isWorkTitle)[count - 1], "a title asked for");
 
@@ -216,6 +216,12 @@ test("what an AI named by a habit is shown beside it and where the name is chang
   assert.equal((await f.call(project, `/api/assistant/works/${work.work_id}/rename`, { title: "我自己起的" })).status, 200);
   assert.deepEqual((await names(other)).map(one => one.name), [coding]);
 
+  // Its plugin does not answer: the names are shown as they were given, after a moment.
+  const context = t.mock.method(f.host, "localPersonContext", () => new Promise<never>(() => {})), from = Date.now(), slow = memoryHostFor(f.host)!.namesOf(other);
+  assert.deepEqual((await slow).map(one => one.name), [coding]);
+  assert.ok(context.mock.callCount() > 0 && Date.now() - from < 10_000);
+  context.mock.restore();
+
   // 无痕 turned on while the name is on its way: it is given, and not noted.
   const quiet = await send({ text: "说到一半才想起" }); await titled(4);
   const again = async (before: () => Promise<unknown>) => goingByHabits(f.home, { project_id: project }, async settle => {
@@ -236,7 +242,7 @@ test("an issue's name is told while the issue has it; one only put to the person
   const f = await serveHomeRuntime(t, { completeText: async () => JSON.stringify({ status: "named", title, type: "bug" }) }), space = await f.personal([ISSUES]);
   const post = async <T>(path: string, body: unknown) => { const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES}/${path}`, { method: "POST", body }); assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
   const habit = (await f.web.post<MemoryWriteResult>("/api/memory/items", { text: "写成「事｜要点」", kind: "preference", card_id: NAMING, spaces: ["*"] })).memory!.memory_id;
-  const names = async () => (await f.web.get<{ names: MemoryNamed[] }>(`/api/memory/items/${habit}`)).names.map(one => one.name);
+  const names = async () => (await f.web.get<{ names: MemoryNamed[] }>(`/api/memory/items/${habit}/names`)).names.map(one => one.name);
   const record = async () => { const draft_id = randomUUID(); await post("prepare", { draft_id, description: "点保存没反应" }); return (await post<{ issue: { id: string; creation_token: string } }>("name-draft", { draft_id })).issue; };
   const kept = await record();
   assert.deepEqual(await names(), ["保存｜没有反应"]);

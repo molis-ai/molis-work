@@ -88,7 +88,7 @@ export const memoryConversationSkipAction: ActionDefinition<InferActionInput<typ
 };
 
 export interface MemoryHttpHost {
-  namesOf(memoryId: string, projectId?: string): Promise<MemoryNameGiven[]>;
+  namesOf(memoryId: string, projectId?: string, signal?: AbortSignal): Promise<MemoryNameGiven[]>;
   readonly service: Pick<MemoryService, "lastUpkeep" | "usedInSession" | "keptInSession" | "conversation" | "skippedInSession" | "sessionClear" | "nameWentBy">;
   bindSession(input: { caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string;
     mode: "read" | "write" | "delete";
@@ -245,8 +245,12 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
   if (parts.length === 2 && parts[0] === "items") {
     const item = (await call(memoryActions.list, {}) as MemoryListResponse).items.find(one => one.memory_id === parts[1]);
     if (!item) throw memoryErrors.not_found("Memory not found in the current scope", { key: "workbench.memory.error.not-found" });
-    const given = await hostOf()!.namesOf(item.memory_id, projectRef?.project_id), who = given.length ? await readerCards() : [];
-    return { status: 200, body: { item, names: given.map(({ name, at, by }): MemoryNamed => ({ name, at, by: who.find(one => one.reader === (by ?? "assistant"))?.name ?? "" })) } };
+    return { status: 200, body: { item } };
+  }
+  // Asked for apart: whether a thing still has its name is its plugin's to say, and the memory is not kept waiting for that.
+  if (parts.length === 3 && parts[0] === "items" && parts[2] === "names") {
+    const given = await hostOf()!.namesOf(parts[1]!, projectRef?.project_id, abort.signal), who = given.length ? await readerCards() : [];
+    return { status: 200, body: { names: given.map(({ name, at, by }): MemoryNamed => ({ name, at, by: who.find(one => one.reader === (by ?? "assistant"))?.name ?? "" })) } };
   }
   // What a name went by, asked where the person changes it: the Assistant's (`by` absent) or a plugin's.
   if (parts.length === 1 && parts[0] === "named") {

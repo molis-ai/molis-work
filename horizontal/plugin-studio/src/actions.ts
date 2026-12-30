@@ -16,7 +16,7 @@ import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from ".
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
-import { earlierSheets, ImportProblem, importIdOf, inPlaceOf, isIn, placeOneMore, placeSheet, reached, type StudioImport, type StudioImported, StudioImports, type StudioPlace, type StudioTable, takeOutOf } from "./tables.js";
+import { earlierSheets, everKnown, goneFrom, ImportProblem, importIdOf, inPlaceOf, placeOneMore, placeSheet, type StudioImport, type StudioImported, StudioImports, type StudioPlace, type StudioTable, takeOutOf, whereIs } from "./tables.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -370,9 +370,9 @@ export const pluginStudioActions = {
       replaces: { type: "object", properties: { ok: { type: "boolean" }, problems: { type: "array", items: problem } }, required: ["ok", "problems"] },
       placed: { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" }, problem: { type: "string" } }, required: ["sheet", "given"] } },
     }, required: ["ok", "problems", "actions", "views"] }),
-  tablesPlace: define<StudioImported & { also?: readonly StudioImported[]; left_out?: readonly { readonly sheet: string; readonly reason: string }[] }>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.place", "local_write", "Put a table into the plugin",
-    "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD; it keeps each row under import_id and row, so that a row handed over twice is kept once. `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. `remove` is an action that accepts { import_id } and takes this import out again: its entries, what was made of them, and what is remembered of its rows. Keep the name of `take` from build to build: by another name the table counts as another one, and the person is asked before it takes the place of what is in. A file handed over again under the same name takes the place of the one before: put one of its sheets in the same way, and those of its other sheets that were in before and changed go in with it (`also`); one that could not is in `left_out` with the reason, and stays as it was until you put it in by itself. instead_of names another sheet of this file that was put in by mistake: this one takes its place. Returns how many rows were given and how many entries were kept; compare them with the sheet.",
-    { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "The file's name, as plugin_builder.files.given lists it." }, sheet: idString, take: idString, progress: idString, remove: idString, instead_of: idString }, required: ["build_uuid", "file", "take", "progress", "remove"] }, { ...imported, properties: { ...imported.properties, also: { type: "array", items: imported }, left_out: { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, reason: { type: "string" } }, required: ["sheet", "reason"] } } } }),
+  tablesPlace: define<StudioImported & { also?: readonly StudioImported[]; left_out?: readonly { readonly sheet: string; readonly reason: string }[]; bring_back?: readonly string[] }>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.place", "local_write", "Put a table into the plugin",
+    "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD; it keeps each row under import_id and row, so that a row handed over twice is kept once. `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. `remove` is an action that accepts { import_id } and takes this import out again: its entries, what was made of them, and what is remembered of its rows. Keep the name of `take` from build to build: by another name the table counts as another one, and the person is asked before it takes the place of what is in. A file handed over again under the same name takes the place of the one before: put one of its sheets in the same way, and those of its other sheets that were in before and changed go in with it (`also`); one that could not is in `left_out` with the reason, and stays as it was until you put it in by itself. `bring_back` names actions the latest build dropped while the installed plugin still holds rows that went in under them: the person cannot swap the table before that is taken out, so put the two back beside the new ones, unless a `progress` of the build answers for those rows. instead_of names another sheet of this file that was put in by mistake: this one takes its place. Returns how many rows were given and how many entries were kept; compare them with the sheet.",
+    { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "The file's name, as plugin_builder.files.given lists it." }, sheet: idString, take: idString, progress: idString, remove: idString, instead_of: idString }, required: ["build_uuid", "file", "take", "progress", "remove"] }, { ...imported, properties: { ...imported.properties, also: { type: "array", items: imported }, left_out: { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, reason: { type: "string" } }, required: ["sheet", "reason"] } }, bring_back: { type: "array", items: { type: "string" } } } }),
   tablesMove: define<{ sheets: StudioImported[] }>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.move", "local_write", "Put my tables into the installed plugin",
     "Put the tables the person gave this draft into its installed plugin, as they are in the sandbox. Called again, it goes on from where it stopped and doubles nothing. A file that takes the place of one already in it stays out unless replace names it: then what came from the earlier one is taken out first, with what the person changed of it since.",
     { type: "object", properties: { build_uuid: idString, replace: { type: "array", items: { type: "string" } } }, required: ["build_uuid"] }, { type: "object", properties: { sheets: { type: "array", items: imported } }, required: ["sheets"] }),
@@ -922,13 +922,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         if (same && gone.length) left_out.push({ sheet: named, reason: `The latest build has no ${gone.join(", ")}: put it in by itself with the actions the build has for it, or leave it out if the plugin is no longer to keep it` });
         return same && !gone.length ? [{ sheet: same, table: tableOf(same, { take, progress, remove }), place: undefined, stands: import_id === importIdOf(input.file, same, take) }] : [];
       });
+      const known = everKnown([...all, main.table]), becomes = (table: StudioTable, place: StudioPlace | undefined) => inPlaceOf(all, table, place).find(({ import_id }) => import_id === table.import_id);
       const into = (where: SandboxDraftRef) => orThrow((capability_id, given) => sandbox().invoke(where, { capability_id, input: given }, caller.signal));
       const put = async ({ sheet: rows, table, place }: { sheet: StudioTableSheet; table: StudioTable; place: StudioPlace | undefined }, where: SandboxDraftRef, tried: boolean) => {
         const call = into(where);
         // A sandbox may have started with the earlier file by this name: that goes as this one comes.
-        for (const earlier of inPlaceOf(all, table, place).find(({ import_id }) => import_id === table.import_id)?.before ?? []) {
-          await takeOutOf(offered, earlier, table, call);
-        }
+        // What went in under actions this build does not have is in none of its sandboxes.
+        for (const earlier of becomes(table, place)?.before ?? []) if (await whereIs(earlier, known, offered, call) !== "unclear") await takeOutOf(earlier, known, offered, call);
         return placeSheet(rows, table, call, { tried, ...(caller.signal ? { signal: caller.signal } : {}) });
       };
       const refused = (error: unknown) => { caller.signal?.throwIfAborted(); return failed(error instanceof ImportProblem ? error.reason : "refused", reasonOf(error)); };
@@ -946,7 +946,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       // The person may have this very build open, in a sandbox of their own: their rows come in while they look, not at its next start.
       const theirs = { ...own, conversation: PERSON_SANDBOX };
       if (own.conversation !== PERSON_SANDBOX && sandbox().running(theirs) === sandbox().running(own)) for (const one of used) await put(one, theirs, false).catch((error: unknown) => { throw refused(error); });
-      return { ...placed, ...(also.length ? { also } : {}), ...(left_out.length ? { left_out } : {}) };
+      const bring_back = [...new Set(used.flatMap(({ table, place }) => goneFrom(offered, becomes(table, place))))];
+      return { ...placed, ...(also.length ? { also } : {}), ...(left_out.length ? { left_out } : {}), ...(bring_back.length ? { bring_back } : {}) };
     }),
     defineAction(pluginStudioActions.tablesMove, async (caller, input) => {
       const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid), port = requirePort(ports.installed, () => studioErrors.not_installed("Installed plugins cannot be reached", { key: "common.error.unavailable" }));
@@ -956,6 +957,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const sheets: StudioImported[] = [];
       const call = async (capability_id: string, given: unknown) => { await caller.beforeEffect(); return port.call(caller, plugin_uuid, capability_id, given); };
       const seen = new Set<string>();
+      let problem: ImportProblem | undefined;
       // Read again for each: the team may put a corrected one to use while a long one goes in, and what is no longer put to use stays out.
       for (;;) {
         const all = imports.of(build_uuid), item = all.find(({ import_id }) => !seen.has(import_id));
@@ -963,23 +965,27 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
         seen.add(item.import_id);
         // What is installed takes no such table, for it is an earlier version or the plugin is no longer to keep it: the others go in all the same.
         if (!takenBy(offered, item)) continue;
-        const sheet = await sheetOf(build_uuid, item, caller.signal);
+        const sheet = await sheetOf(build_uuid, item, caller.signal), known = everKnown(all);
         try {
           // What they made of the earlier file since would go with it: that is theirs to say, for this very file and all of its sheets.
           let waits = false;
           if (!replace.has(item.file)) for (const table of all.filter(one => one.file === item.file && !one.moved && takenBy(offered, one))) for (const earlier of table.replaces ?? []) {
-            const there = reached(earlier, table, offered);
-            if (there) waits ||= await isIn(there, call);
+            waits ||= await whereIs(earlier, known, offered, call) !== "out";
           }
           if (waits || !imports.begin(build_uuid, item, callGuard(caller).assertCurrent)) continue;
-          for (const earlier of item.replaces ?? []) await takeOutOf(offered, earlier, item, call);
+          for (const earlier of item.replaces ?? []) {
+            await takeOutOf(earlier, known, offered, call);
+            imports.out(build_uuid, earlier.import_id, callGuard(caller).assertCurrent);
+          }
           sheets.push(await placeSheet(sheet, item, call, caller.signal ? { signal: caller.signal } : {}));
           imports.moved(build_uuid, item, callGuard(caller).assertCurrent);
         } catch (error) {
           if (!(error instanceof ImportProblem)) throw error;
-          throw studioErrors.import_failed(error.message, { key: "workbench.plugin-studio.error.import-failed" }, { reason: error.reason });
+          // The others are none the worse for it, and go in.
+          problem ??= error;
         }
       }
+      if (problem) throw studioErrors.import_failed(problem.message, { key: "workbench.plugin-studio.error.import-failed" }, { reason: problem.reason });
       return { sheets };
     }),
     defineAction(pluginStudioActions.sandboxInvoke, async (caller, input) => {

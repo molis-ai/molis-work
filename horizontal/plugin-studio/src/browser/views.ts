@@ -169,11 +169,10 @@ function waitingView({ installed }: StudioFacts, { working, busy }: PanelState):
 function tablesView({ installed }: StudioFacts, { working, busy }: PanelState): string {
   if (!installed || working || busy === "sheet") return "";
   const { tables_waiting: count, tables_replacing: again, tables_untaken: untaken } = installed;
-  const say = (name: string, words: string, presses = "") => `<div class="as-look" ${key(name)}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(words)}</span>${presses}</div>`;
-  const ask = (name: string, words: string, act: string, label: string) => say(name, words, `<span class="as-buttons">${press(act, label, { variant: "secondary", loading: busy === act })}</span>`);
+  const ask = (name: string, words: string, act: string, label: string) => `<div class="as-look" ${key(name)}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(words)}</span><span class="as-buttons">${press(act, label, { variant: "secondary", loading: busy === act })}</span></div>`;
   return (count ? ask("tables", t("plugin-builder.page.tables.waiting", { count }), "put-in", t("plugin-builder.page.tables.put-in")) : "")
     + (again.length ? ask("tables-again", t("plugin-builder.page.tables.again", { names: listArg(again) }), "swap-tables", t("plugin-builder.page.tables.swap")) : "")
-    + (untaken.length ? say("tables-untaken", t("plugin-builder.page.tables.untaken", { names: listArg(untaken) })) : "");
+    + (untaken.length ? `<p class="as-line" ${key("tables-untaken")}>${esc(t("plugin-builder.page.tables.untaken", { names: listArg(untaken) }))}</p>` : "");
 }
 
 /** For whoever wants to see how: the way it was chosen, what it uses, what was tried, what it was before. Nothing where there is nothing yet. */

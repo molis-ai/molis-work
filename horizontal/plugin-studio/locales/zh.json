@@ -166,7 +166,7 @@
     "plugin-builder.page.update.try-anyway": "还是换上试试",
     "plugin-builder.page.tables.waiting": "你交来的 {count} 张表还没放进去。",
     "plugin-builder.page.tables.put-in": "放进去",
-    "plugin-builder.page.tables.again": "{names} 又交来一份，上一份已经放进去了。换成新的，会先去掉从上一份放进来的内容，包括你后来改过的。",
+    "plugin-builder.page.tables.again": "{names} 有了新的一份，上一份已经放进去了。换成新的，会先去掉从上一份放进来的内容，包括你后来改过的。",
     "plugin-builder.page.tables.swap": "换成新的",
     "plugin-builder.page.tables.untaken": "{names} 里有表没放进去：现在这一版没有地方放它。要放进去，在对话里说一声。",
     "plugin-builder.page.open-plugin": "打开",

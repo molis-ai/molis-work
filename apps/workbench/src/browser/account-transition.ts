@@ -26,7 +26,7 @@ const scopedNameEntry = (kind: "draft" | "state", base: string): AccountStorageE
 const exactStateKeys = /* @__PURE__ */ new Set([
   "molis-work:return-trips", "molis-work:return-window", "molis-work:return-window-handoff",
   "molis-work-decision-receipt", "molis-work:search-scope", "molis-work:search-landing",
-  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:kit-package", FIRST_TASK_KEY, OPENING_KEY,
+  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:kit-package", "molis-memory-side", FIRST_TASK_KEY, OPENING_KEY,
 ]);
 
 /**

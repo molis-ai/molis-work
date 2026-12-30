@@ -586,20 +586,28 @@ export class AssistantStore extends AssistantStoreEntries {
   addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
     // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
-    const joined = this.joining.get(round.run_id), added = this.adding.get(round.run_id), made = this.making.get(round.run_id), path = this.noting.get(workId), relations = this.relating.get(round.run_id) ?? this.relating.get(workId); this.relating.delete(round.run_id); this.relating.delete(workId); this.joining.delete(round.run_id); this.adding.delete(round.run_id); this.making.delete(round.run_id); this.noting.delete(workId);
+    const pending = this.relating.get(workId), byRun = pending?.get(round.run_id), byWork = pending?.get("");
+    const relations = byRun && byWork ? [...byWork, ...byRun] : byRun ?? byWork;
+    if (pending) { pending.delete(round.run_id); pending.delete(""); if (!pending.size) this.relating.delete(workId); }
+    const joined = this.joining.get(round.run_id), added = this.adding.get(round.run_id), made = this.making.get(round.run_id), path = this.noting.get(workId); this.joining.delete(round.run_id); this.adding.delete(round.run_id); this.making.delete(round.run_id); this.noting.delete(workId);
     this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs({ ...round, ...(joined ? { materials: [...round.materials, ...joined] } : {}), ...(added ? { added } : {}), ...(made ? { made } : {}), ...(path ? { path } : {}), ...(relations ? { relations } : {}) })));
     this.emitChange(workId, "round");
   }
 
-  private readonly relating = new Map<string, ToldRelation[]>();
+  private readonly relating = new Map<string, Map<string, ToldRelation[]>>();
   /** A relation between two matters that a round told the person of, shown under its reply, or answered for them. Without its number it is the conversation's latest round's. */
   relateInRound(workId: string, runId: string | undefined, relation_id: string, answered?: true): void {
-    const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId), later = runId ?? workId;
-    const told = round ? round.relations ?? [] : this.relating.get(later) ?? [], others = told.filter(one => one.relation_id !== relation_id || one.answered !== answered);
+    const round = runId === undefined ? this.rounds(workId, 1)[0] : this.round(workId, runId), later = runId ?? "";
+    const pending = this.relating.get(workId);
+    const told = round ? round.relations ?? [] : pending?.get(later) ?? [], others = told.filter(one => one.relation_id !== relation_id || one.answered !== answered);
     if (!answered && others.length < told.length) return;
     const all = [...others, { relation_id, at: new Date().toISOString(), ...(answered ? { answered } : {}) }];
     // As with what a round made: it can say so a moment before it is recorded.
-    if (!round) { this.relating.set(later, all); return; }
+    if (!round) {
+      if (pending) pending.set(later, all);
+      else this.relating.set(workId, new Map([[later, all]]));
+      return;
+    }
     this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, relations: all }), workId, round.run_id);
     this.emitChange(workId, "round");
   }
@@ -613,7 +621,8 @@ export class AssistantStore extends AssistantStoreEntries {
    * until then the answer is not the conversation's to give. What they said settles it once: an answer they took back is theirs to give again.
    */
   saidSince(workId: string, relation_id: string): boolean {
-    if ([...this.relating.values()].some(told => told.some(one => one.relation_id === relation_id))) return false;
+    const pending = this.relating.get(workId);
+    if (pending && [...pending.values()].some(told => told.some(one => one.relation_id === relation_id))) return false;
     const rounds = this.rounds(workId), at = rounds.map(round => round.relations?.filter(one => one.relation_id === relation_id).map(one => one.at).sort().at(-1)), last = at.map(one => one !== undefined).lastIndexOf(true);
     return last < 0 || rounds.slice(last).some((round, after) => (round.said_at ?? "") >= at[last]! || after > 0 && (round.written_by === undefined || round.written_by === "page"));
   }

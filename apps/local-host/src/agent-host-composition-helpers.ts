@@ -135,7 +135,11 @@ export function hostConditionChecks(options: AgentHostCompositionOptions, agentH
   return {
     directoryAuthorized: async (project, directory) => draft(project, directory) !== undefined || await runsIn(project, directory) !== undefined,
     workspaceAt: runsIn,
-    foldersOf: async project => (await runPlaces(options, project)).directories?.folders ?? [],
+    foldersOf: async project => {
+      const listed = options.directoriesFor ? await options.directoriesFor(project) : undefined;
+      const rows = listed ? listed.directories : await workspaceGrants(options, project);
+      return rows.filter(row => row.realpath_verified).map(row => ({ workspace_id: row.workspace_id, canonical_path: row.canonical_path }));
+    },
     folderState,
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
     holdWorkspaceDirectory: async (project, directory) => {

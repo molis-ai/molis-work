@@ -1,6 +1,6 @@
 # #4161 阶段一报告复查
 
-> **第一次复查的历史快照**　以下记录写于 #4168、#4172 和 #4162 合入之前。版本、PR 状态与本地保存说明仅对应当时。后续安排见[更新的收敛方案](../README.md)和[新版顺序表](../pr-sequence.tsv)。原文和探针文件均在[完整归档](../recheck-4161.zip)中。
+> **第一次复查的历史快照**　以下记录写于 #4168、#4172 和 #4162 合入之前。版本、PR 状态与本地保存说明仅对应当时。后续安排见[更新的收敛方案](../README.md)和[新版顺序表](../pr-sequence.tsv)。原文和探针文件原在 `recheck-4161.zip`（已移出工作树，SHA-256 见[复查页](../README.md#verification)）。
 
 2026-12-26 · [审查对象](https://github.com/molis-ai/molis-work/pull/4161) · [原报告](https://github.com/molis-ai/molis-work/blob/1fb1b43d74314ce2ef44e16f2424677ee2eaea1b/docs/reviews/platform-execution-audit-2026-12-26/report.md) · [原决策](https://github.com/molis-ai/molis-work/blob/1fb1b43d74314ce2ef44e16f2424677ee2eaea1b/docs/reviews/platform-execution-audit-2026-12-26/decisions.md) · [原顺序](https://github.com/molis-ai/molis-work/blob/1fb1b43d74314ce2ef44e16f2424677ee2eaea1b/docs/reviews/platform-execution-audit-2026-12-26/pr-sequence.tsv)
 
@@ -67,7 +67,7 @@
 两包版本号均为 rc.4。Work 的实际 vendor 未变。行为版本之后的八笔 Work 提交只做增量源码核对，包括 #4170 的测试更新和 #4157 的草稿修订。最后三笔为 #4140、#4144、#4145。[#4140](https://github.com/molis-ai/molis-work/pull/4140) 在 prologue-stream.ts 删除了从桌面事件正文推断 ID 的旧路径，只使用结构化元数据。这项瘦身已落地。X06 的流式用量累计、X05 的观察和等待、Coding 会话投影及 SDK 包在这八笔中未变。
 
 - 归档头 [CI](https://github.com/molis-ai/molis-work/actions/runs/51969608143) 和 [Roadmap](https://github.com/molis-ai/molis-work/actions/runs/51969608115) 通过。复查时没有评审线程、评审意见或评论。[开放 PR 快照](open-prs.tsv) 涵盖 Work 30 个含本 PR，Prologue 1 个。其余 Work PR 与报告文件路径交集为零。路径相交不代表行为重复。
-- [提交对照](commits.tsv) 包含自 T 起 Work 39 个提交和自实装源码起 Prologue 7 个。[定位对照](locations.tsv) 包含 21 个根因候选和已降级的 X07，共 683 条引用，按仓库与路径去重为 163 个文件。45 个文件有提交触及。676 条文本行可对齐，另外 7 条手工重新定位。原行仍在也可能被新调用方式改变。这里不含 K 类保留边界。
+- [提交对照](commits.tsv) 包含自 T 起 Work 39 个提交和自实装源码起 Prologue 7 个。定位对照（`locations.tsv`，原始明细表已移出工作树）包含 21 个根因候选和已降级的 X07，共 683 条引用，按仓库与路径去重为 163 个文件。45 个文件有提交触及。676 条文本行可对齐，另外 7 条手工重新定位。原行仍在也可能被新调用方式改变。这里不含 K 类保留边界。
 - 本次重新构建 Work 和独立 SDK。真实隔离 Host、任务板、已装插件与本机固定模型应答。第一轮 5 文件 11 例，追加读等待 1 文件 2 例，均完成。探针通过仅表示执行完毕和现有断言成立。重启后的状态是观察值。没有重跑 T1、Full、T2、真实模型和真实账号。
 - [运行记录](observations.json) 中 `coding` 取 Coding HTTP 列表的 `state`。补充探针里的布尔值 `queued` 仅记录可选字段是否返回，不能代替 `coding`。`waits[].stopped` 取自 `background_stopped`。见[分支计数](branches.tsv)和[复跑方法](reproduce.md)。
 

@@ -106,7 +106,7 @@ export class AssistantMemoryBridge {
     if (!choice || typeof choice.incognito !== "boolean" || choice.no_earlier !== undefined && typeof choice.no_earlier !== "boolean" || !this.remembering(work))
       throw assistantErrors.invalid("This work has no such choice", { key: "common.error.invalid" });
     const { incognito } = choice, before = work.remembering, ended_at = incognito ? undefined : before?.incognito ? new Date().toISOString() : before?.ended_at;
-    this.keepRemembering(workId, { incognito, no_earlier: incognito && choice.no_earlier === true, ...(ended_at ? { ended_at } : {}) });
+    this.keepRemembering(workId, { incognito, no_earlier: incognito && choice.no_earlier === true, ...(ended_at ? { ended_at } : {}), ...(before?.skipped?.length ? { skipped: [...before.skipped] } : {}) });
   }
 
   keepRemembering(workId: string, next: MemoryConversationState): void {

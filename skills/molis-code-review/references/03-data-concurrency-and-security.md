@@ -52,7 +52,7 @@
 9. **GUI 界面操控总开关与站点/应用「记住」授权**：
    - 侧栏浏览器总开关（`operate:browser`）、桌面操控总开关（`operate:computer`）、通用界面操控（`operate:surface`），以及对具体网站（`browser:<origin>`）和桌面应用（`desktop_app:<bundleId>`）的不可逆操作「记住」批准（及文件上传点名批准），是否统一归入 UPS 体系？**重点排查任何本地配置文件或连接器配置是否形成了绕过 UPS 撤权链与「设置 › 权限与放行」总表的法外孤岛（已退役磁盘残件不得再被读取生效）！**
 10. **跨时间工作委托与后台/工作流执行许可**：
-    - `createPrologueDelegations` 工作委托、`assistant.scheduled.run` 只读约束与 `workflow:<plugin_uuid>:<id>` 无人值守许可，是否全部落入 UPS、按各自独立主体/工作流隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。插件自主工作流须由本人在宿主原处授权卡（`host.grantCard` + `trusted_grant`）开启，仅放行卡上动作及 `reads_project` 同项目只读，永不放行删除与外发，撤权即停（`S-unattended-work`）；跨插件派活「始终允许」落于派活方保留权限 `hand:<plugin>`（`S-agent-handover`）。本人停下的助理工作仅可由本人在原工作内亲手动作（`isDirectLocalPerson`）沿停前权限开新 epoch 续开，定时/插件/子任务/旧队列与已归档或撤权工作一律拒绝（`S-stopped-work-reopen`）。
+    - `createPrologueDelegations` 工作委托、`assistant.scheduled.run` 定时运行约束（见[第四分册 §2.2](04-agent-os-and-working-pa.md#22-场景-skill-驱动安静准备与定时运行约束)）与 `workflow:<plugin_uuid>:<id>` 无人值守许可，是否全部落入 UPS、按各自独立主体/工作流隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。插件自主工作流须由本人在宿主原处授权卡（`host.grantCard` + `trusted_grant`）开启，仅放行卡上动作及 `reads_project` 同项目只读，永不放行删除与外发，撤权即停（`S-unattended-work`）；跨插件派活「始终允许」落于派活方保留权限 `hand:<plugin>`（`S-agent-handover`）。本人停下的助理工作仅可由本人在原工作内亲手动作（`isDirectLocalPerson`）沿停前权限开新 epoch 续开，定时/插件/子任务/旧队列与已归档或撤权工作一律拒绝（`S-stopped-work-reopen`）。
 
 ### 2.2 七大高频破窗点（逐处代码排查清单）
 
@@ -100,18 +100,19 @@
   - 静态 `node:sqlite` 边界与跨包表直写由 `pnpm boundary:check` + Health 2（`scripts/gates/table-owners.mjs`，见 [`tooling/gates/README.md`](../../../tooling/gates/README.md)）自动阻断；评审聚焦门禁盲区（动态拼接 SQL 表名、非 TS 文件与文件/缓存的多写者并发归属，对照 `docs/SSOT-MATRIX.md`）。
   - 平台级记录归 `home/home.db`，各分区（`projects/personal/` 与各项目）主库为 `molis-work.db`，有状态插件一律独立分库 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池）。
   - **个人空间即普通分区（`110`）**：个人空间唯一编码为 `PERSONAL_SPACE_PROJECT_ID`（严禁残留 `"home"` 别名或归一化双轨），与项目一样分「本空间层」与「本人层（`project_id: null`，不入分区事件）」。
-  - 严禁跨 SQLite 库 `ATTACH` 分布式提交；跨空间资产一律走**固定版本 `ArtifactReference = { version_uuid }`（固定不改原对象修订号，行 ID/版本号仅用于展示）+ Home 级不可变 `blobs/` + 项目侧 `AssetRef`「发布 + 引用」**（决定 72）；**跨空间读取权唯一以源空间的发布去向记录为真值，随同步到达的 `AssetRef` 绝不凭引用自身自动授予读取权**。
+  - 严禁跨 SQLite 库 `ATTACH` 分布式提交；跨空间固定版本与 `AssetRef`「发布 + 引用」单向授权细则见[第五分册 §2](05-plugin-platform.md#2-分档-extensionhost宿主联网转发口独立分库懒加载-srcdoc-与跨空间资产引用)。
 - **合同边界与缺报诚实性**：
   - 对照公开 TypeScript 类型、运行时 Schema、处理器、序列化与消费端解释，重点核查空值、`0`、`false`、缺省值、**缺报（必须记未知，严禁写成 `0`）**、未知枚举状态，以及带并列排序值（tied sort values）的真实第二页游标分页。
 - **真删除、一次性撤销令牌与卸载留数据**：
   - `*.discard` 撤销新建动作必须只认一次性创建凭据（`C-08` `D1`），防误删既有正式对象。
 - **替本人往外发、代本人办事的命令（`C-08` / `C-11`）**：
   - 自己往下走的过程（后台接续、定时）里不得直接对外发送：必须停在那一步，把将要发出的内容原样给本人看；命令声明 `trusted_send` 时，只能在平台自己的发送卡（`host.sendCard`）上点头：插件页面不得自己画确认再代提交，核对卡上读的是冻结的动作与输入、发出的就是那一份，且只放行一次。断在半路、结果不明的发送须标「待核对」，不得自动重发。团队空间里本人决定即其一票，仅认本人工作台页（`shellPageRead`）及经路由核验的宿主发送/授权卡（`shellCardRequest`），专用卡须先核验再投票并按原请求法定人数执行，CLI、管理入口、外部 MCP 与插件页自发请求一律拒投（`S-acceptance-person-decides`）；无论个人还是团队空间，验收认可与目标/待批决定均仅限本人工作台操作，CLI、管理入口与外部 MCP 对待批请求只读不可代批（决定 126 ⑦）。
+  - **团队项目权限、所有者只读查看与离职移交边界**：团队成员身份不等于项目权限，项目访问严格按成员角色档位（只读 / 编辑 / 管理 / 所有者）裁决且个人空间永不外露；团队所有者只读查看成员团队工作台必须先落审计日志（审计失败则硬拒）且被查看内容绝不混入所有者搜索或 AI 上下文；成员移交或离职自动移交团队工作台时，必须排除私密对话、未发输入、凭据与个人记忆；收回席位须立即失效其授权与未兑现邀请，不得据此推定或自动触发离职移交。
   - 插件让 AI 办一件活（`services.agents`，[S-agent-works](../../../docs/system/security-invariants/S-agent-works.md)）时，核对要出这个插件的活只有本人按下的、或本人在卡上打开的无人值守工作交给卡上写明的那个插件，才开得了，外部工具、定时与后台任务发起的调用进不来；交给别的插件的，第一次要在平台的卡上问过本人；插件只能看和停自己开的那些；停用、卸载、收回 `agent:run` 后它不再继续，等着接着做的也算，收回那张卡的授权后也一样。交活只有这一条路，不许另建；外部留话去修只认本人原话且提交推送仍须批准（`S-git-pull-notes`）。
   - 真删除对象或项目必须连带清理全部版本、后台作业输入、关联授权记录与孤立 Blob GC；而**普通卸载/停用插件（或普通卸载应用）必须完整保留用户原分区库文件、账号绑定与 UPS `permanent` 长期授权**，重新启用/重装后即刻恢复（不写 `:memory:` schema diff 或整块重建）。
   - 本人删掉自己写的内容后，同一份原文还可能留在幂等回执、检索索引、通知列表和草稿里：顺着写入路径找一遍，撤回期过了就一起清掉，只留「这里删过一条」。不拦：系统承诺保留的审计记录、别人自己另存的副本。
 - **预 1.0 零迁移铁律（决定 69）与 Postel 宽容度**：
-  - 对照 `docs/system/CONTRACT-CHANGES.md`，严查是否残留 `1.0.0` 前的历史格式兼容读取、`legacy`/`compat`/`backfill` 命名（`pnpm lint:ci` `no-compat-name`）、非空 `upgrades` 数组、`ALTER TABLE` / `ensureSqliteColumn(`，或退役的 Manifest 字段（`version` / `capabilities.consumes` / `signature`，`A1` 要求直接硬拒；`artifacts.consumes` 与 `process_items.consumes` 仍为现行类型消费声明）。
+  - 对照 `docs/system/CONTRACT-CHANGES.md`，严查是否残留 `1.0.0` 前的历史格式兼容读取、非空 `upgrades` 数组、`ALTER TABLE` / `ensureSqliteColumn(`，或退役的 Manifest 字段（`version` / `capabilities.consumes` / `signature`，`A1` 要求直接硬拒；`artifacts.consumes` 与 `process_items.consumes` 仍为现行类型消费声明）。
   - 同时检查演进块是否避免了锁死 `additionalProperties: false`，能宽容忽略未知扩展字段。
 
 ## 4. 并发交错、取消零写（C-09）、在途去重与休眠唤醒

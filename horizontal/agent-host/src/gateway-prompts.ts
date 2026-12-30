@@ -318,8 +318,6 @@ export const TOOL_PROMPTS = {
     "Invalid role instruction page. Provide a numeric offset and character count."),
   textSession: internalPrompt("system:agent-host", "tool.read-text.session",
     "This session cannot read the round's original text."),
-  textMissing: internalPrompt("system:agent-host", "tool.read-text.unavailable",
-    "No range is available for this id. Check the supplied range reference or use the text already included with the material."),
   textRange: internalPrompt("system:agent-host", "tool.read-text.invalid",
     "Invalid text range. Use an offset on a UTF-16 character boundary and a length within the declared limit."),
   progress: internalPrompt("system:agent-host", "tool.progress",

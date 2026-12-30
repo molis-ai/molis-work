@@ -5009,7 +5009,13 @@
     "workbench.checks.change": "Edit",
     "workbench.checks.see-script": "See script",
     "workbench.checks.hide-script": "Hide script",
-    "workbench.checks.script-omitted": {"plural_arg": "count", "forms": {"one": "{count} more character is not shown. Open the file to read all of it.", "other": "{count} more characters are not shown. Open the file to read all of it."}},
+    "workbench.checks.script-omitted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more character is not shown. Open the file to read all of it.",
+        "other": "{count} more characters are not shown. Open the file to read all of it."
+      }
+    },
     "workbench.checks.loose": "Could not lock {files}, so the AI can still make changes there",
     "workbench.checks.whole": "{files} is a linked folder: the AI can't change anything in it, or it could swap the script",
     "workbench.checks.detail.only": "{steps}, only {matcher}",
@@ -16086,7 +16092,13 @@
     "workbench.sharing.reinstate-confirm": "{name} will regain lead access once they accept.",
     "workbench.sharing.reinstate-self": "You’ll regain project lead access.",
     "workbench.sharing.blank": "No plugins are preset. Start with a blank project and ask an administrator to configure plugins.",
-    "workbench.sharing.plugins": "The new project will use the team's {count} preset plugins.",
+    "workbench.sharing.plugins": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The new project will use the team's {count} preset plugin.",
+        "other": "The new project will use the team's {count} preset plugins."
+      }
+    },
     "workbench.sharing.private": "Private AI summary",
     "workbench.sharing.cost": "Selected material goes to the team model and uses team credits. Only you can see the answer.",
     "workbench.sharing.question": "For example, summarize decisions and next steps",
@@ -17926,6 +17938,15 @@
     "workbench.kit.no-assignments": "No roles or scenes use this skill yet.",
     "workbench.kit.discard-prompt": "Leaving will discard your changes to this prompt.",
     "workbench.kit.all": "All",
-    "workbench.settings-help.scenes.scope": "You can choose skills for this space or restore the global selection. Adding a skill grants no tool permissions."
+    "workbench.settings-help.scenes.scope": "You can choose skills for this space or restore the global selection. Adding a skill grants no tool permissions.",
+    "workbench.side-panel-files.page-unavailable": "This page is no longer available",
+    "workbench.memory-page.naming-empty": "No naming habits yet. You can just tell the Assistant, for example “Name conversations Topic | point from now on”.",
+    "workbench.memory-page.always-usage-notice": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} memory is set to “Use every time”. Sending all of them with every turn can increase model usage.",
+        "other": "{count} memories are set to “Use every time”. Sending all of them with every turn can increase model usage."
+      }
+    }
   }
 }

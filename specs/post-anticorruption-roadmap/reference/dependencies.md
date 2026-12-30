@@ -303,7 +303,7 @@ flowchart LR
 
 ### 11-13 按插件同等地位复查后续批次
 
-用户 2026-11-13 要求把和 Goals 耦合深的后续批次都按最新设计（[插件同等地位](../../plugin-equal-standing/spec.md)，[决定 42](decisions.md#decision-42)）复查、改方案、理顺依赖。统筹分四组读了 12～90 与服务端批的批次文件和来源需求书，共 66 处冲突：多数是「默认项目里有 Goals」「要求、证据、决定存在 Goals 里」「平台合同或通用操作写死 Goal」「靠胶囊、CLI 的 Goals 命令或 `goal-advance`」。批次文件与需求书已按新设计改写（每处带出处），四个需要拍板的由用户定（[决定 43](decisions.md#decision-43)）。依赖上的变化：
+用户 2026-11-13 要求把和 Goals 耦合深的后续批次都按最新设计（[插件同等地位](../../archive/plugin-equal-standing/spec.md)，[决定 42](decisions.md#decision-42)）复查、改方案、理顺依赖。统筹分四组读了 12～90 与服务端批的批次文件和来源需求书，共 66 处冲突：多数是「默认项目里有 Goals」「要求、证据、决定存在 Goals 里」「平台合同或通用操作写死 Goal」「靠胶囊、CLI 的 Goals 命令或 `goal-advance`」。批次文件与需求书已按新设计改写（每处带出处），四个需要拍板的由用户定（[决定 43](decisions.md#decision-43)）。依赖上的变化：
 
 | 交付项 | 改成 | 原因 |
 | --- | --- | --- |

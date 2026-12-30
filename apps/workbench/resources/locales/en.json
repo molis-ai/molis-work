@@ -778,6 +778,7 @@
     "workbench.assistant.error.work-inaccessible": "The work is missing or you don’t have access to it.",
     "workbench.assistant.error.work-permissions-changed": "The work or its permissions changed while you waited. Check them again.",
     "workbench.assistant.error.work-state": "Can’t check the status of this work right now. Try again later.",
+    "workbench.assistant.scheduled.taken-back": "A permission it needed was taken back while it was writing, so nothing was kept.",
     "workbench.assistant.error.work-unavailable": "The original work is no longer available.",
     "workbench.action-gateway.error.disconnected": "Can’t reach the local service. Make sure the matching Workbench is running.",
     "workbench.action-gateway.error.replaced": "The service restarted and the original request wasn’t resent. Check the outcome first.",

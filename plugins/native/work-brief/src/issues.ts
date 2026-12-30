@@ -14,7 +14,7 @@ const REPORT_SKILL = { source: { kind: "plugin", plugin_id: "d2e673f9-2677-4066-
 
 /** One minute, so that what is waited for has been dealt with by the time it is looked at. */
 const MARGIN_MS = 60_000;
-const KIND_NAME = { daily: "work-brief.kind.daily", weekly: "work-brief.kind.weekly", monthly: "work-brief.kind.monthly", quarterly: "work-brief.kind.quarterly", yearly: "work-brief.kind.yearly" } as const satisfies Record<IssueKind, string>;
+export const KIND_NAME = { daily: "work-brief.kind.daily", weekly: "work-brief.kind.weekly", monthly: "work-brief.kind.monthly", quarterly: "work-brief.kind.quarterly", yearly: "work-brief.kind.yearly" } as const satisfies Record<IssueKind, string>;
 const LENGTH_ASKED = { three: "work-brief.request.three", page: "work-brief.request.page" } as const;
 
 /** What a call or a wake lets Work Brief do: asked right before every write and every call out (C-09). */
@@ -161,14 +161,18 @@ export class IssueWriter {
         const { work_id } = await this.ports.invokeOwn(assistantScheduledActions.run, input, authority);
         // Watched before it is written down, so that an end that comes at once is heard of too.
         this.ports.due.watch(endKey(run.run_id), { subject: { plugin_uuid: WORK_BRIEF_PLUGIN_ID, kind: ASSISTANT_SCHEDULED_KIND, id: work_id }, quiet_ms: 500 });
-        await this.ports.write(store => { store.issues.opened(run.run_id, work_id); }, { before: () => authority.beforeEffect() });
+        if (!await this.ports.write(store => store.issues.opened(run.run_id, work_id), { before: () => authority.beforeEffect() })) {
+          this.ports.due.cancel(endKey(run.run_id));
+          await this.#letGo(work_id, authority);
+          return run;
+        }
       } catch (error) {
         authority.signal.throwIfAborted();
         authority.assertCurrent();
         await this.#fail(run, problemOf(error), authority);
         if (asked === "now") throw error;
       }
-      return this.ports.read(store => store.issues.run(run.run_id));
+      return this.ports.read(store => store.issues.run(run.run_id)) ?? run;
     } finally { this.#opening.delete(run.run_id); }
   }
 
@@ -256,9 +260,10 @@ export class IssueWriter {
     this.ports.due.cancel(endKey(id));
     this.ports.changed(["self", "overview"]);
     // It is let go here already; a conversation that cannot be stopped now hands nothing in.
-    if (run.work_id) await this.ports.invokeOwn(assistantScheduledActions.stop, { work_id: run.work_id }, authority).catch(() => undefined);
+    if (run.work_id) await this.#letGo(run.work_id, authority);
     return true;
   }
+  #letGo(work_id: string, authority: IssueAuthority): Promise<unknown> { return this.ports.invokeOwn(assistantScheduledActions.stop, { work_id }, authority).catch(() => undefined); }
   async #stopOf(rhythmId: string, authority: IssueAuthority): Promise<void> {
     for (const run of this.ports.read(store => store.issues.writing(rhythmId))) await this.stop(run.run_id, authority);
   }

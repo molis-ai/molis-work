@@ -62,7 +62,8 @@ export class IssueRows {
     this.tx().run("INSERT INTO brief_runs (id, rhythm_id, due_at, asked, state, title, facts_json, started_at) VALUES (?, ?, ?, ?, 'writing', ?, ?, ?)", [run.run_id, run.rhythm_id, run.due_at, run.asked, run.title, JSON.stringify(run.facts), run.started_at]);
   }
   /** Its conversation, which may have handed the issue in already by the time that is known here. */
-  opened(id: string, workId: string): void { this.tx().run("UPDATE brief_runs SET work_id = ? WHERE id = ?", [workId, id]); }
+  /** False when it was stopped while its conversation was being opened: nothing waits for that one. */
+  opened(id: string, workId: string): boolean { return Number(this.tx().run("UPDATE brief_runs SET work_id = ? WHERE id = ?", [workId, id]).changes) === 1; }
   /** False when it is not being written any more: it was stopped, or ended before. */
   end(id: string, state: "written" | "failed", at: string, problem: IssueRun["problem"] = null): boolean {
     return Number(this.tx().run("UPDATE brief_runs SET state = ?, problem_json = ?, finished_at = ?, draft_json = NULL WHERE id = ? AND state = 'writing'", [state, problem ? JSON.stringify(problem) : null, at, id]).changes) === 1;

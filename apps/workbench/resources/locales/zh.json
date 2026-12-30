@@ -694,6 +694,7 @@
     "workbench.assistant.error.work-inaccessible": "找不到这项工作，或你无权查看。",
     "workbench.assistant.error.work-permissions-changed": "等待期间工作或权限已变化，请重新核对。",
     "workbench.assistant.error.work-state": "暂时无法读取此工作的状态，请稍后再试。",
+    "workbench.assistant.scheduled.taken-back": "写的时候收回了它要用的权限，所以没有保存。",
     "workbench.assistant.error.work-unavailable": "原来的工作已不可用。",
     "workbench.action-gateway.error.disconnected": "无法连接本机服务，请确认对应工作台正在运行。",
     "workbench.action-gateway.error.replaced": "服务已重启，系统未重发原请求。请先核对操作结果。",

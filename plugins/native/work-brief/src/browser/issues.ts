@@ -124,6 +124,9 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   async function write(id: string): Promise<void> {
     const failures = () => state.view?.runs.filter(run => run.state === "failed" && run.rhythm_id === id).length ?? 0, before = failures();
     state.asked = id; state.ready = null;
+    // Opening the conversation takes a while: the run is there before that is done, and can be stopped.
+    clearTimeout(timer);
+    timer = setTimeout(() => void load(), 400);
     try {
       const { run } = await change<{ run: RunLine }>("work-brief.issues.write", { rhythm_id: id });
       pressed = run.run_id; state.shown = null;
@@ -145,6 +148,22 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     if (!enabled) { await write(rhythm.rhythm_id); return; }
     focus(`fold:${rhythm.rhythm_id}`);
     toast(uiText.text("work-brief.issues.toast-on"), async () => { state.draft = { repeat: rhythm.timing, length: rhythm.length, focus: rhythm.focus }; await page.call("work-brief.rhythms.delete", { rhythm_id: rhythm.rhythm_id }); });
+  }
+  /** To another entry: its line is marked at once, and what is on the page gives way when the other one is read. */
+  async function turnTo(id: string | null): Promise<void> {
+    const to = id === null ? newestOf(entries()) : entries().find(one => one.id === id);
+    if (!to) return;
+    const turn = state.turning = to.id!;
+    page.render();
+    try {
+      const brief = to.is === "issue" ? await page.call<BriefView>("work-brief.briefs.get", { brief_id: turn }) : null;
+      if (state.turning !== turn || scope.signal.aborted) return;
+      if (brief) state.brief = brief;
+      state.shown = id;
+      if (id === null) state.ready = null;
+    } finally { if (state.turning === turn) state.turning = ""; }
+    page.render();
+    arrive();
   }
   const openBeside = (kind: string, id: string, title: string) => { const surface = host.surfaceFor(kind); if (surface) host.openBeside(surface, id, title); };
 
@@ -188,8 +207,13 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
         return;
       }
       case "write": await write(value); return;
-      case "stop": await change("work-brief.issues.stop", { run_id: value }); pressed = null; await load(); focus("heading"); toast(uiText.text("work-brief.issues.toast-stopped")); return;
-      case "read": case "show": case "latest": state.shown = action === "show" ? value : null; if (action !== "show") state.ready = null; await load(); arrive(); return;
+      case "stop":
+        // It is gone at the press; its conversation may take a while to end.
+        clearTimeout(timer); reads++; pressed = null; state.asked = "";
+        state.view = { ...state.view!, runs: state.view!.runs.filter(run => run.run_id !== value) };
+        try { await change("work-brief.issues.stop", { run_id: value }); } finally { await load(); }
+        focus("heading"); toast(uiText.text("work-brief.issues.toast-stopped")); return;
+      case "show": case "read": case "latest": await turnTo(action === "show" ? value : null); return;
       case "more": {
         const answer = await page.call<IssuesView>("work-brief.issues.list", { cursor: state.cursor });
         state.more = [...state.more, ...answer.issues.items.filter(line => !state.more.some(one => one.brief_id === line.brief_id))]; state.cursor = answer.issues.next_cursor;
@@ -261,6 +285,9 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     state, load, act, editing,
     render: loading => renderIssues(state, loading),
     drawn() {
+      // A menu at the end of a line would run out of a narrow page.
+      const menu = body.querySelector<HTMLElement>(".wi-menu:not(.wi-menu--end)"), out = menu ? menu.getBoundingClientRect().right - body.getBoundingClientRect().right + 4 : 0;
+      if (menu && out > 0) menu.style.translate = `${-Math.ceil(out)}px`;
       const box = body.querySelector<HTMLElement>("[data-wi-pattern]");
       if (editor && editor.box !== box) { editor.life.abort(); editor = null; }
       if (!box || editor) return;

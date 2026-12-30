@@ -5,6 +5,7 @@ import {
   bindActionClient,
   exactActionView,
   LOCAL_PERSON_ACTOR_ID,
+  PERSONAL_SPACE_PROJECT_ID,
   wasSetOffByItself,
   type ActionCallContext,
   type ActionClient,
@@ -14,7 +15,7 @@ import {
   type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { capability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, type CallPrincipal, type PermissionGrantQuery } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_SIDE_PANEL_PERMISSION, WORKSPACE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -142,6 +143,10 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
  * has, held to the same installation's own data. The round read as much as that plugin may, for it, so anything taken back from the plugin since it
  * was asked for ends the hand-in, also when it was given again meanwhile, and so does the plugin's own end (C-09).
  */
+/** Under what the person ticks the projects the personal space may read (`personal-access-http.ts`), and what is ticked now. */
+const PERSONAL_TICKS = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }), subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}` };
+const personalSpaceTicks = (service: { listGrantsSync(query: PermissionGrantQuery): readonly { readonly capability: string }[] }, effect: "allow" | "deny") => service.listGrantsSync({ ...PERSONAL_TICKS, capabilityPrefix: "space:", effect }).map(({ capability: tick }) => tick);
+
 export function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient" | "permissions" | "lifecycle">, runtimeId: string,
   owner: HostPluginCaller, project: LocalHostProjectReference, asked: { readonly action: string; readonly input?: Readonly<Record<string, unknown>> }) {
   const service = localHost.permissions?.service;
@@ -150,19 +155,25 @@ export function scheduledRoundReport(localHost: Pick<MolisWorkLocalHost, "inspec
   const scopes = [permissionScopeKey({ kind: "home" }), permissionScopeKey({ kind: "partition", partitionId: project.project_id })];
   const holds = (permission: string) => declaredAndHeld(service, owner.plugin_id, project.project_id, [permission]);
   const held = owner.declaration.manifest.permissions.map(({ permission }) => permission).filter(holds);
+  // In the personal space it reads the projects the person ticked: one they untick ends the report as well, whichever it was reading.
+  const personal = project.project_id === PERSONAL_SPACE_PROJECT_ID, ticked = personal ? personalSpaceTicks(service, "allow") : [];
+  const takenBack = () => localHost.permissions?.service !== service || held.some(permission => !holds(permission) || scopes.some(scope => service.revokedSince(epoch, scope, subjectKey, capability.service(permission))))
+    // One taken out while all are ticked was no tick of its own before.
+    || personal && [...ticked, ...personalSpaceTicks(service, "deny")].some(tick => service.revokedSince(epoch, PERSONAL_TICKS.scopeKey, PERSONAL_TICKS.subjectKey, tick));
   const stands = () => {
     owner.assertActive();
     if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
-    if (localHost.permissions?.service !== service || held.some(permission => !holds(permission) || scopes.some(scope => service.revokedSince(epoch, scope, subjectKey, capability.service(permission)))))
+    if (takenBack())
       throw new ActionError("actions.forbidden", "A permission was taken back from the plugin during the round", { text_key: "common.error.forbidden" });
   };
-  return async ({ session_id }: { readonly session_id: string }) => {
+  const bind = async ({ session_id }: { readonly session_id: string }) => {
     const actor: ActionCallContext = { actor_id: `agent:${runtimeId}`, audit_actor_id: `agent:${runtimeId}:${session_id}`, runtime_session_id: session_id, call_id, project_id: project.project_id,
       audience: "agent", principal: { kind: "plugin", plugin_uuid: owner.plugin_id }, permissions: [], locale: currentCallLocale(owner), assert_authority_current: stands };
     const view = (await localHost.inspectActions(actor, project)).find(one => one.capability_id === asked.action && one.provider.plugin_install_id === owner.install_id);
     if (!view) throw new ActionError("actions.forbidden", "Report action is not one of the plugin's own", { text_key: "common.error.forbidden" });
     return bindRoundReport(localHost, owner, project, actor, { reference: actionReferenceOf(view), ...(asked.input ? { input: structuredClone(asked.input) } : {}), beforeEffect: async () => stands(), assertCurrent: stands, accept: () => {} });
   };
+  return { bind, takenBack };
 }
 
 /**

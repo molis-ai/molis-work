@@ -84,13 +84,13 @@
     "work-brief.error.step-target-gone": "「{step}」对应的目标内容已被删除，无法执行此步骤。",
     "work-brief.error.sync-pending": "当前设备有结果未确认的操作，已保留本地简报。请先核对结果后再同步。",
     "work-brief.fixed.toast": "已保存为固定版本，可在「成果」中查看",
-    "work-brief.help.advanced": "个人空间和每个项目各有独立简报，仅汇总该空间内的内容；未配置文本模型时，基础概览仍可正常使用。",
-    "work-brief.help.advanced-summary": "每个空间各有一份首页简报",
-    "work-brief.help.example-1": "回到首页，查看上次更新以来的变化和待处理事项。",
+    "work-brief.help.advanced": "个人空间和每个项目各有独立简报，仅汇总该空间内的内容。到点时 Molis Work 没开着，那一期就不写，下一期从上次写好的地方讲起。定时写需要选好模型；没有模型时，基础概览仍可正常使用。",
+    "work-brief.help.advanced-summary": "每个空间各有一份简报，错过的时间不补写",
+    "work-brief.help.example-1": "设成每个工作日 08:30 写日报，早上打开就能读。",
     "work-brief.help.example-2": "从简报中的链接打开原插件，继续处理相应事项。",
-    "work-brief.help.scope": "按你的权限读取当前空间的插件概况和引用内容，并保存简报版本及引用信息。点击「执行」会调用对应插件，可能修改原数据。",
+    "work-brief.help.scope": "按你的权限读取当前空间的插件概况和引用内容，并保存简报版本及引用信息。定时写的那一轮只读，会读哪些私人内容列在简报页，可以在权限里收回。点击「执行」会调用对应插件，可能修改原数据。",
     "work-brief.help.title": "简报",
-    "work-brief.help.what": "简报汇总当前空间的近期变化、待处理事项与下一步建议，便于快速跟进。",
+    "work-brief.help.what": "简报用几句话讲清近期变化、等你处理的事和下一步。也可以定时写，到点就多一期。",
     "work-brief.leave.confirm-action": "放弃并切换",
     "work-brief.leave.confirm-body": "当前简报还有未保存的修改，现在切换将丢失这些内容。",
     "work-brief.leave.confirm-title": "放弃未保存的编辑？",
@@ -380,6 +380,8 @@
     "work-brief.issues.back": "定时简报",
     "work-brief.issues.today": "今天",
     "work-brief.issues.yesterday": "昨天",
-    "work-brief.issues.use-pattern": "用这个"
+    "work-brief.issues.use-pattern": "用这个",
+    "work-brief.presentation.latest-quiet": "{name}：没有变化",
+    "work-brief.presentation.summary-latest": "最新一期：{title}"
   }
 }

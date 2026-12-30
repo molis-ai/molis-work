@@ -46,7 +46,7 @@ interface HostedRequest {
   readonly text: string;
   readonly materials?: AssistantMaterial[];
   readonly project: LocalHostProjectReference;
-  readonly mark: Pick<StoredWork, "scheduled_by" | "handed_by" | "handed_for" | "caller_tells" | "told_as">;
+  readonly mark: Pick<StoredWork, "scheduled_by" | "hands_in" | "handed_by" | "handed_for" | "caller_tells" | "told_as">;
   readonly context: AssistantContextSnapshot | null;
   readonly intent: SendIntent;
   /** The conversation before its first round: the role it runs as. */

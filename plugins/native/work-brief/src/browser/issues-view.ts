@@ -28,8 +28,10 @@ export interface IssuesState {
   busy: boolean;
   /** The rhythm the person pressed for, until its run is known: the page says so at once. */
   asked: string;
+  /** The earlier one the person turned to, until it is read: its line is marked at once and the page keeps what it shows. */
+  turning: string;
 }
-export const issuesState = (): IssuesState => ({ view: null, more: [], cursor: null, error: null, shown: null, brief: null, ready: null, fold: "", menu: "", pattern: "", draft: null, busy: false, asked: "" });
+export const issuesState = (): IssuesState => ({ view: null, more: [], cursor: null, error: null, shown: null, brief: null, ready: null, fold: "", menu: "", pattern: "", draft: null, busy: false, asked: "", turning: "" });
 
 const KIND = { daily: "work-brief.kind.daily", weekly: "work-brief.kind.weekly", monthly: "work-brief.kind.monthly", quarterly: "work-brief.kind.quarterly", yearly: "work-brief.kind.yearly" } as const satisfies Record<IssueKind, string>;
 const LENGTH = { three: "work-brief.length.three", page: "work-brief.length.page" } as const satisfies Record<IssueLength, string>;
@@ -52,7 +54,7 @@ const spacer = `<span class="wi-space"></span>`;
 
 // ---- The rhythm, as one sentence ------------------------------------------------------------------------------------------------
 
-/** A sentence of the dictionary with its words made pressable: the order of the words is each language's own. */
+/** A sentence of the dictionary with its words made pressable: the order of the words is each language's own. Its open choices are blocks, so it cannot stand in a `<p>`. */
 function sentence(id: string, { repeat, length }: RhythmDraft, menu: string): string {
   const marks = { rule: "\u0001", time: "\u0002", length: "\u0003" }, words = { rule: ruleText(repeat.rule), time: repeat.time, length: uiText.text(LENGTH[length]) };
   const labels = { rule: "work-brief.issues.choose-rule", time: "work-brief.issues.choose-time", length: "work-brief.issues.choose-length" } as const;
@@ -60,7 +62,11 @@ function sentence(id: string, { repeat, length }: RhythmDraft, menu: string): st
     const name = `${id}:${part}`, open = menu === name;
     return `<span class="wi-at"><button type="button" class="wi-word" data-wb-act="menu" data-wb-value="${esc(name)}" data-wb-focus="${esc(`menu:${name}`)}" aria-haspopup="menu" aria-expanded="${open}" aria-label="${esc(uiText.text(labels[part], { value: words[part] }))}">${esc(words[part])}</button>${open ? choices(id, part, repeat, length) : ""}</span>`;
   };
-  return esc(uiText.text("work-brief.issues.say", marks)).replace(/[\u0001-\u0003]/gu, mark => token((Object.keys(marks) as (keyof typeof marks)[]).find(part => marks[part] === mark)!));
+  return esc(uiText.text("work-brief.issues.say", marks)).replace(/([\u0001-\u0003])([^\s\p{L}\p{N}\u0001-\u0003]?)/gu, (_, mark: string, after: string) => {
+    const word = token((Object.keys(marks) as (keyof typeof marks)[]).find(part => marks[part] === mark)!);
+    // A mark that follows a word never begins a line.
+    return after ? `<span class="wi-kept">${word}${after}</span>` : word;
+  });
 }
 function choices(id: string, part: "rule" | "time" | "length", repeat: RecurrenceTiming, length: IssueLength): string {
   const item = (label: string, value: string, checked: boolean) => renderMenuItem({ label, checked, attrs: { "data-wb-act": "choose", "data-wb-value": `${id}|${part}|${value}` } });
@@ -82,7 +88,7 @@ function readsShort(reads: IssuesView["reads"]): string {
 /** Before anything is written: one sentence, what will be read, and both ways to begin, on one screen. */
 function firstTimeHere({ reads }: IssuesView, draft: RhythmDraft, { menu, pattern, busy }: IssuesState): string {
   const rows = [["list", uiText.text("work-brief.issues.reads-project")] as const, ...reads.filter(one => one.held).map(one => [READS[one.permission][1], uiText.text(READS[one.permission][0])] as const)];
-  return `<section class="wi-first"><p class="wi-headline">${sentence("+", draft, menu)}</p>${patternBox("+", pattern === "+")}${focusField("+", draft.focus)}
+  return `<section class="wi-first"><div class="wi-headline">${sentence("+", draft, menu)}</div>${patternBox("+", pattern === "+")}${focusField("+", draft.focus)}
     <div class="wi-reads"><h2>${esc(uiText.text("work-brief.issues.reads"))}</h2><ul>${rows.map(([glyph, name]) => `<li>${icon(glyph)}${esc(name)}</li>`).join("")}</ul>
     <p class="wi-note">${esc(uiText.text("work-brief.issues.reads-only"))} ${link(uiText.text("work-brief.issues.permissions"), "permissions")}</p></div>
     <div class="wi-row wi-begin">${act(uiText.text("work-brief.issues.turn-on"), "turn-on", { variant: "primary", size: "md", disabled: busy })}${act(uiText.text("work-brief.issues.try"), "try", { variant: "ghost", size: "md", disabled: busy })}
@@ -93,7 +99,7 @@ function firstTimeHere({ reads }: IssuesView, draft: RhythmDraft, { menu, patter
 function rhythms(view: IssuesView, state: IssuesState): string {
   const { fold, menu, pattern, draft, busy } = state, soonest = view.rhythms.flatMap(one => one.next_at ?? []).sort()[0];
   const chip = (one: RhythmView) => `<button type="button" class="wi-chip" data-wb-act="fold" data-wb-value="${esc(one.rhythm_id)}" data-wb-focus="${esc(`fold:${one.rhythm_id}`)}" aria-expanded="${fold === one.rhythm_id}"${one.enabled ? "" : " data-off"}>${esc(whenText(one.timing))}<span>${esc(one.enabled ? kindName(one.kind) : uiText.text("work-brief.issues.off"))}</span>${icon("chevron-down")}</button>`;
-  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "") => `<div class="wi-panel"><div class="wi-row wi-top"><p class="wi-say">${sentence(id, asked, menu)}</p>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view.reads)}<div class="wi-row">${foot}</div></div>`;
+  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "") => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view.reads)}<div class="wi-row">${foot}</div></div>`;
   const under = (id: string, body: string) => `<div class="wi-fold" data-wb-key="fold-${esc(id)}"${fold === id ? " data-open" : " inert"}><div>${body}</div></div>`;
   return `<div class="wi-line">${view.rhythms.map(chip).join("")}<button type="button" class="wi-chip wi-chip--add" data-wb-act="add" data-wb-focus="add:" aria-expanded="${fold === "+"}">${icon("plus")}<span>${esc(uiText.text("work-brief.issues.add"))}</span></button>${spacer}
     <span class="wi-note wi-wide">${esc(soonest ? uiText.text("work-brief.issues.next", { at: comes(soonest) }) : uiText.text("work-brief.issues.all-off"))}</span></div>
@@ -205,5 +211,5 @@ export function renderIssues(state: IssuesState, loading: string): string {
     : front.is === "failed" ? notWritten(front.run, back, busy) : front.is === "issue" ? shown ? issue(front.line, shown, back, entries.filter(one => localDay(one.at) === localDay(front.at)).length > 1, state.brief!.work_id ?? null) : loading : "";
   // One was written to see what it is like, and nothing is on: asked once, below it.
   const [only] = view.rhythms, ask = only && !on.length && view.rhythms.length === 1 && view.issues.items.length === 1 && !writing ? `<div class="wi-ask"><span>${esc(uiText.text("work-brief.issues.keep-going", { when: whenText(only.timing) }))}</span>${act(uiText.text("work-brief.issues.on"), "switch-on", { value: only.rhythm_id, variant: "primary", disabled: busy })}</div>` : "";
-  return frame(`${rhythms(view, state)}${front ? strip(state, writing) : ""}${lead}${ask}${earlier(entries, front?.id ?? undefined, state)}${mainBrief()}`, head);
+  return frame(`${rhythms(view, state)}${front ? strip(state, writing) : ""}${lead}${ask}${earlier(entries, state.turning || (front?.id ?? undefined), state)}${mainBrief()}`, head);
 }

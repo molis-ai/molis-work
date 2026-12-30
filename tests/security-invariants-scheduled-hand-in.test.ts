@@ -116,6 +116,8 @@ for (const [what, takeBack] of [
   gate.resolve();
   await until("the round to be over", async () => (await w.web.get<{ work: { state: string } }>(`/projects/${w.project.project_id}/api/assistant/works/${work_id}`)).work.state === "completed");
   assert.deepEqual(w.taken, []);
+  // Its answer is in the conversation for the person; the plugin is not given it instead of what it could not hand in.
+  if (what !== "the plugin may not run Agents any more") assert.deepEqual(await w.read(work_id), { work_id, state: "failed", reply: null, problem: { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" } });
 });
 
 test("S-skill-delegation a time's round works by the Skills named for it that the Assistant may open by itself; naming a manual one opens nothing", { timeout: 120_000 }, async t => {

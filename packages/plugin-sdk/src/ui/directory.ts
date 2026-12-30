@@ -233,6 +233,14 @@ export const FIRST_PAGE_STYLES = `
 .mw-first-page__lede .is-yours{text-decoration:underline;text-decoration-color:var(--amber);text-decoration-thickness:2px;text-underline-offset:5px}
 .mw-first-page__lede .is-new{background:color-mix(in srgb,var(--accent) 14%,transparent);border-radius:4px;box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 14%,transparent)}
 .mw-first-page__lede .is-gap{color:var(--muted);border-block-end:1px dashed var(--line-strong)}
+.mw-first-page__latest{appearance:none;display:flex;align-items:baseline;gap:12px;box-sizing:border-box;inline-size:calc(100% + 20px);min-block-size:40px;margin:12px -10px 0;padding:9px 10px;border:0;border-radius:10px;background:none;color:var(--ink);font:inherit;font-size:14px;line-height:22px;text-align:start}
+.mw-first-page__latest>span{flex:none;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.mw-first-page__latest>strong{flex:1;min-inline-size:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400}
+.mw-first-page__latest>svg{flex:none;align-self:center;inline-size:12px;block-size:12px;margin-inline-start:auto;color:var(--muted)}
+button.mw-first-page__latest{cursor:pointer}
+button.mw-first-page__latest:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset)}
+@media (hover:hover) and (pointer:fine){button.mw-first-page__latest:hover{background:var(--surface-soft)}}
+@media (pointer:coarse){button.mw-first-page__latest{min-block-size:44px}}
 .mw-first-page__facts{margin:12px 0 0;font-size:15px;line-height:1.8;color:var(--ink-soft);overflow-wrap:anywhere;text-wrap:pretty}
 .mw-first-page__ask{display:flex;align-items:center;gap:16px;margin:14px 0 0;padding:14px 16px;border:1px dashed var(--line-strong);border-radius:12px;color:var(--ink-soft)}
 .mw-first-page__ask>span{flex:1;min-inline-size:0}

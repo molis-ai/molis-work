@@ -344,13 +344,24 @@ function pageLede(data: SurfaceHomeDisplay): { owner: string; lede: SurfaceLede;
   return group && { owner: group.owner_plugin_id!, lede: group.plugin_card!.lede!, ...(group.plugin_card!.open ? { open: group.plugin_card!.open } : {}) };
 }
 const citedSources = (lede: SurfaceLede | undefined) => [...new Set(lede?.sentences.flatMap(sentence => sentence.sources ?? []) ?? [])];
-const openControl = (owner: string, target: NonNullable<SurfacePluginCard["open"]>, controls: Map<string, HomeControl>) => {
-  const id = controlKey(owner, "open");
-  controls.set(id, { owner_plugin_id: owner, target });
+const openControl = (owner: string, target: NonNullable<SurfacePluginCard["open"]>, controls: Map<string, HomeControl>, subject?: SurfaceItem["subject"]) => {
+  const id = controlKey(owner, subject ? `open:${subject.kind}:${subject.id}` : "open");
+  // What the lede names is not a row of the page: its owner proves it when it is opened.
+  controls.set(id, { owner_plugin_id: owner, target: subject ? { kind: "open_result", installation: target.installation, subject } : target });
   return id;
 };
+/** The newest of what the plugin writes at times the person set: which one, when, and how it begins. */
+function latestHtml({ lede: { latest }, owner, open }: NonNullable<ReturnType<typeof pageLede>>, controls: Map<string, HomeControl>): string {
+  if (!latest) return "";
+  const at = globalThis.format.date(latest.at, sameDay(latest.at) ? "time" : thisYear(latest.at) ? "month-day-time" : "datetime");
+  const inside = `<span>${say(latest.label)} <time datetime="${e(latest.at)}">${e(at)}</time></span>${latest.text ? `<strong>${e(latest.text)}</strong>` : ""}`;
+  return open ? `<button type="button" class="mw-first-page__latest" data-home-latest data-home-control="${e(openControl(owner, open, controls, latest.subject))}">${inside}${icon("chevron-right")}</button>` : `<p class="mw-first-page__latest" data-home-latest>${inside}</p>`;
+}
 
 function ledeHtml(page: NonNullable<ReturnType<typeof pageLede>>, numbers: ReadonlyMap<string, number>, view: HomePageView, controls: Map<string, HomeControl>): string {
+  return sentencesHtml(page, numbers, view, controls) + latestHtml(page, controls);
+}
+function sentencesHtml(page: NonNullable<ReturnType<typeof pageLede>>, numbers: ReadonlyMap<string, number>, view: HomePageView, controls: Map<string, HomeControl>): string {
   const { lede, owner, open } = page;
   if (!lede.sentences.length) {
     if (!lede.invite) return "";
@@ -465,8 +476,8 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const lede = pageLede(data), groups = new Set(data.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : []));
   const numbers = new Map(citedSources(lede?.lede).filter(source => groups.has(source)).map((source, index) => [source, index + 1]));
   const head = lede ? ledeHtml(lede, numbers, view, controls) : "";
-  const inviting = Boolean(lede && !lede.lede.sentences.length && head);
-  const going = view.going ?? [], filled = Boolean(going.length || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
+  const inviting = Boolean(lede?.lede.invite && !lede.lede.sentences.length && head);
+  const going = view.going ?? [], filled = Boolean(going.length || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || lede?.lede.latest || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
   const proposal = view.cells.editing ? view.proposal : undefined, look: CellView = proposal ? { ...view.cells, editing: false, suggested: true } : view.cells;
   const blocks = proposal ? [...proposal.blocks] : homeBlocks(view.layout, [...groups]);
   const outlineVisible = blocks.some(block => block.kind === "platform" && block.block === "outline" && !block.hidden);
@@ -531,7 +542,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   // An empty page has nothing to arrange, so the way in to arranging it stays away until there is.
   const customizable = view.cells.editing || filled || isOwn || Boolean(view.layout);
   const margin = marginHtml(data, shown, view, controls, numbers, Boolean(lede));
-  const version = lede?.lede.sentences.length && lede.open ? `<button type="button" class="mw-first-page__version" data-home-control="${e(openControl(lede.owner, lede.open, controls))}">${
+  const version = lede?.lede.sentences.length && lede.open ? `<button type="button" class="mw-first-page__version" data-home-control="${e(openControl(lede.owner, lede.open, controls, lede.lede.subject))}">${
     say(lede.lede.label)}${icon("chevron-down")}</button>` : "";
   /** Everything that can stand on the page as it is called now, what was put away too, for whoever is asked to arrange it. */
   const standings = (): Standing[] => blocks.map(block => {

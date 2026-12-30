@@ -90,13 +90,13 @@
     "work-brief.error.step-target-gone": "The item for “{step}” was deleted, so this step can’t run.",
     "work-brief.error.sync-pending": "A step on this device still has an unconfirmed outcome. Your local brief is unchanged. Check the result before syncing.",
     "work-brief.fixed.toast": "Saved as a fixed version in Artifacts",
-    "work-brief.help.advanced": "Your Personal Space and each project have separate briefs. The basic overview works without a text model.",
-    "work-brief.help.advanced-summary": "One home brief per space",
-    "work-brief.help.example-1": "Open Home to review changes since the previous version and items needing your attention.",
+    "work-brief.help.advanced": "Your personal space and each project have their own briefs, covering only that space. If Molis Work is not running at the time, that issue is skipped and the next one picks up from the last. Scheduled writing needs a model; without one, the basic overview still works.",
+    "work-brief.help.advanced-summary": "Each space has its own brief; missed times are not made up",
+    "work-brief.help.example-1": "Have a daily written every weekday at 08:30, ready when you start.",
     "work-brief.help.example-2": "Follow a link in the brief to continue working in the original plugin.",
-    "work-brief.help.scope": "Reads plugin overviews and cited items in this space with your permissions. Saves brief versions and citation details. Choosing “Run” runs the plugin action and may modify original data.",
+    "work-brief.help.scope": "Reads plugin overviews and cited content in this space with your permissions, and saves brief versions with their sources. A scheduled round only reads; the private content it reads is listed on the page and can be withdrawn in Permissions. Pressing Run calls the plugin and may change its data.",
     "work-brief.help.title": "Work Brief",
-    "work-brief.help.what": "A brief brings together recent changes, items needing your attention, and suggested next steps in this space.",
+    "work-brief.help.what": "A brief tells you in a few sentences what changed, what waits for you and what could come next. It can also be written on a schedule.",
     "work-brief.leave.confirm-action": "Discard and switch",
     "work-brief.leave.confirm-body": "You have unsaved changes in this brief. Switching now will discard them.",
     "work-brief.leave.confirm-title": "Discard unsaved edits?",
@@ -383,7 +383,7 @@
     "work-brief.issues.next": "Next {at}",
     "work-brief.issues.all-off": "All off",
     "work-brief.issues.off": "off",
-    "work-brief.issues.add": "Add another",
+    "work-brief.issues.add": "Add",
     "work-brief.issues.cancel": "Cancel",
     "work-brief.issues.first-at": "First one {at}",
     "work-brief.issues.delete": "Delete this one",
@@ -440,6 +440,8 @@
     "work-brief.issues.back": "Scheduled briefs",
     "work-brief.issues.today": "Today",
     "work-brief.issues.yesterday": "Yesterday",
-    "work-brief.issues.use-pattern": "Use this"
+    "work-brief.issues.use-pattern": "Use this",
+    "work-brief.presentation.latest-quiet": "{name}: nothing changed",
+    "work-brief.presentation.summary-latest": "Latest: {title}"
   }
 }

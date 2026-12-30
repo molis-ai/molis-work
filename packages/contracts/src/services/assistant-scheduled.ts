@@ -26,7 +26,7 @@ const readInput = { type: "object", properties: {
 export type AssistantScheduledRunInput = InferActionInput<typeof runInput>;
 
 /** How the round a schedule opened a conversation with went. `waiting`: it stopped for the person. `gone`: deleted, or not one this plugin's times opened in this project. */
-export interface AssistantScheduledWork { work_id: string; state: "running" | "waiting" | "succeeded" | "failed" | "gone"; reply: string | null; /** With `failed`: why, where the platform has words for it. */ problem?: OwnedTextRef; /** With `with_reads`, in the order they were first asked. */ reads?: readonly AssistantScheduledRead[] }
+export interface AssistantScheduledWork { work_id: string; state: "running" | "waiting" | "succeeded" | "failed" | "gone"; /** Null as well for a round that hands in with `report` once something was taken back from the plugin during it, or the Host started again since: such a round `failed`, or its answer is only in the conversation. */ reply: string | null; /** With `failed`: why, where the platform has words for it. */ problem?: OwnedTextRef; /** With `with_reads`, in the order they were first asked. */ reads?: readonly AssistantScheduledRead[] }
 /** One source the round looked something up at, by its recorded steps and not by what it says: `failed` where every look-up there failed. */
 export interface AssistantScheduledRead { provider_id: string; plugin_id?: string; name: OwnedTextRef; state: "reading" | "read" | "failed" }
 /** What such a conversation is to `services.due.watch`: an object of the plugin whose time opened it, that changes as `state` does. */

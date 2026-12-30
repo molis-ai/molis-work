@@ -52,7 +52,7 @@
     "schedule.form.instructions-placeholder": "For example, summarize this week’s progress in three sentences and flag any missing information.",
     "schedule.form.instructions-hint": "Sent to the Assistant exactly as written.",
     "schedule.form.name": "Task name",
-    "schedule.form.name-placeholder": "For example: Monday brief",
+    "schedule.form.name-placeholder": "For example: Check for the venue’s reply",
     "schedule.form.repeat": "Repeat",
     "schedule.form.once": "Once",
     "schedule.form.date": "Date",

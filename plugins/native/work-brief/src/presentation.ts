@@ -1,4 +1,4 @@
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindTitleDirectoryHandler, bindPresentationOverviewHandler, collectPagesSync, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -6,6 +6,7 @@ import { bindPresentationValuesHandler, definePresentationOverviewAction, define
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { briefReader, type BriefPorts } from "./briefs.js";
 import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
+import { KIND_NAME } from "./issues.js";
 import { WORK_BRIEF_READ, workBriefActions, workBriefErrors } from "./store.js";
 
 const values = definePresentationValuesAction("work-brief.presentation.values", [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
@@ -50,10 +51,12 @@ function contentOf(version: BriefVersion | null): string {
 /**
  * The project's own brief as the head of the first page (`overview.lede`): its sentences as stored, the sources each stands on, and
  * one mark each: a source it stands on could not be read (`gap`), something it cites waits for the person (`yours`), or it differs
- * from the version before (`changed`). Before anything is written, one line that says so and the words of the button to this page.
+ * from the version before (`changed`). Under it the newest scheduled issue is one line. Before anything is written, one line that says so and
+ * the words of the button to this page.
  */
-function ledeOf(version: BriefVersion | null, before: BriefVersion | null): PresentationLede {
-  if (!version?.claims.length) return { label: { key: "work-brief.presentation.home-title" }, sentences: [],
+function ledeOf(home: BriefRecord | null, version: BriefVersion | null, before: BriefVersion | null, latest: PresentationLede["latest"]): PresentationLede {
+  // With an issue to read there is something here already, so nothing asks for a first one.
+  if (!home || !version?.claims.length) return latest ? { label: { key: "work-brief.presentation.home-title" }, sentences: [], latest } : { label: { key: "work-brief.presentation.home-title" }, sentences: [],
     invite: { text: { key: "work-brief.presentation.invite" }, action: { key: "work-brief.presentation.invite-action" } } };
   const unread = new Set(version.sources.filter(row => row.read !== "ok" && row.read !== "none").map(row => row.plugin_id));
   const waiting = new Set(version.attention.map(item => briefSubjectKey(item.subject)));
@@ -62,13 +65,20 @@ function ledeOf(version: BriefVersion | null, before: BriefVersion | null): Pres
   const changedCount = version.claims.filter(claim => changed(claim.claim_id, claim.text)).length;
   return { label: changedCount ? { key: "work-brief.presentation.lede-label-changed", args: [...count("version", version.version), ...count("count", changedCount)] }
       : { key: "work-brief.presentation.lede-label", args: count("version", version.version) },
-    as_of: version.as_of,
+    subject: { kind: BRIEF_KIND, id: home.brief_id }, as_of: version.as_of, ...(latest ? { latest } : {}),
     sentences: version.claims.map(claim => {
       const sources = [...new Set(claim.cites.map(cite => cite.owner_plugin_id).filter(Boolean))];
       const mark = claim.cites.some(cite => cite.gap === "gone" || cite.gap === "unreadable" || unread.has(cite.owner_plugin_id)) ? "gap" as const
         : claim.cites.some(cite => waiting.has(briefSubjectKey(cite.subject))) ? "yours" as const : changed(claim.claim_id, claim.text) ? "changed" as const : undefined;
       return { text: claim.text, ...(sources.length ? { sources } : {}), ...(mark ? { mark } : {}) };
     }) };
+}
+
+/** The newest issue: which one it is, when it was written and its first sentence, or that nothing had changed. */
+function latestOf(brief: BriefRecord | undefined, version: BriefVersion | null): PresentationLede["latest"] {
+  if (!brief?.issue) return undefined;
+  const name = KIND_NAME[brief.issue.kind], text = version?.claims[0]?.text;
+  return { label: text ? { key: name } : { key: "work-brief.presentation.latest-quiet", args: textArgs({ name: t.text(name) }) }, at: brief.created_at, ...(text ? { text } : {}), subject: { kind: BRIEF_KIND, id: brief.brief_id } };
 }
 
 export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "directory">): ActionHandlerBinding[] {
@@ -86,11 +96,11 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
       const { count: total, waiting, topics } = store.overviewSummary();
       const home = store.home(), version = home && store.version(home);
       const before = home && version?.base_version ? store.version(home, version.base_version) : null;
-      // The project's own brief is the head of the page, so it is not also listed among the page's objects.
-      const issues = store.latestIssues().slice(0, 1).map(brief => brief.brief_id);
-      return { lede: ledeOf(version, before), summary: !total ? { key: "work-brief.presentation.empty" } : waiting ? { key: "work-brief.presentation.summary-waiting", args: count("count", waiting) }
+      // The project's own brief and the newest issue are the head of the page, so neither is also listed among the page's objects.
+      const [newest] = store.latestIssues();
+      return { lede: ledeOf(home, version, before, latestOf(newest, newest ? store.version(newest) : null)), summary: !total ? newest ? { key: "work-brief.presentation.summary-latest", args: textArgs({ title: newest.title }) } : { key: "work-brief.presentation.empty" } : waiting ? { key: "work-brief.presentation.summary-waiting", args: count("count", waiting) }
         : { key: "work-brief.presentation.summary", args: count("count", total) },
-        subjects: [...issues, ...topics].map(id => ({ kind: BRIEF_KIND, id })), start: [] };
+        subjects: topics.map(id => ({ kind: BRIEF_KIND, id })), start: [] };
     })),
     bindTitleDirectoryHandler(workBriefActions.directoryList, () => read(store => {
       const briefs = collectPagesSync(cursor => store.list({ cursor }));

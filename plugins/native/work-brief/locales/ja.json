@@ -89,13 +89,13 @@
     "work-brief.error.step-target-gone": "「{step}」の対象が削除されたため、このステップは実行できません。",
     "work-brief.error.sync-pending": "この端末で結果未確認の操作があるため、ローカルのブリーフを保持しました。結果を確認してから同期してください。",
     "work-brief.fixed.toast": "固定版として「成果物」に保存しました",
-    "work-brief.help.advanced": "個人スペースと各プロジェクトには、それぞれ専用のブリーフがあります。テキストモデルがなくても基本の概要を確認できます。",
-    "work-brief.help.advanced-summary": "スペースごとのホーム用ブリーフ",
-    "work-brief.help.example-1": "ホームで前の版からの変更点と要対応の項目を確認します。",
+    "work-brief.help.advanced": "個人スペースと各プロジェクトには別々のブリーフがあり、そのスペースの内容だけをまとめます。時刻に Molis Work が起動していないとその回は書かれず、次の回が前回の続きから伝えます。定時の作成にはモデルが必要です。モデルがなくても基本の概要は使えます。",
+    "work-brief.help.advanced-summary": "ブリーフはスペースごとに 1 つ。逃した時刻は後から書きません",
+    "work-brief.help.example-1": "平日 08:30 に日報を書くようにして、朝に読みます。",
     "work-brief.help.example-2": "ブリーフ内のリンクから元のプラグインを開き、作業を続けます。",
-    "work-brief.help.scope": "現在の権限でこのスペースのプラグインの概要と引用元を読み取り、ブリーフの各版と引用情報を保存します。「実行」を押すと該当プラグインの操作が実行され、元のデータが変更される場合があります。",
+    "work-brief.help.scope": "現在のスペースのプラグイン概要と引用元をあなたの権限で読み、ブリーフの版と出典を保存します。定時の作成は読み取りだけです。読む個人の内容はページに表示され、許可のルールで取り消せます。「実行」を押すと該当プラグインを呼び出し、元のデータが変わることがあります。",
     "work-brief.help.title": "ワークブリーフ",
-    "work-brief.help.what": "ブリーフでは、現在のスペースでの最近の変化、要対応の項目、次のステップの提案をまとめて確認できます。",
+    "work-brief.help.what": "ブリーフは、最近の変化、対応待ち、次の一歩を数文で伝えます。決まった時刻に自動で書くこともできます。",
     "work-brief.leave.confirm-action": "破棄して切り替える",
     "work-brief.leave.confirm-body": "このブリーフに未保存の変更があります。切り替えると変更内容は失われます。",
     "work-brief.leave.confirm-title": "未保存の編集を破棄しますか？",
@@ -405,6 +405,8 @@
     "work-brief.issues.back": "定時ブリーフ",
     "work-brief.issues.today": "今日",
     "work-brief.issues.yesterday": "昨日",
-    "work-brief.issues.use-pattern": "これを使う"
+    "work-brief.issues.use-pattern": "これを使う",
+    "work-brief.presentation.latest-quiet": "{name}：変化なし",
+    "work-brief.presentation.summary-latest": "最新：{title}"
   }
 }

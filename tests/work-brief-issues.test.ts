@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PresentationLede } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { workBriefActions, workBriefPresentationActions } from "@molis-ai/molis-work-plugin-work-brief";
-import { issueActions } from "../plugins/native/work-brief/dist/issue-actions.js";
+import { issueActions, type RunLine } from "../plugins/native/work-brief/dist/issue-actions.js";
 import { timeBefore } from "../plugins/native/work-brief/dist/rhythm.js";
 import { briefIssueBench, fridays, MAIL, morning, SHOP, weekdays } from "./fixtures/brief-issue-bench.js";
 
@@ -147,6 +148,17 @@ test("C-09 an issue that was handed in is not kept either when its rhythm is tur
   assert.deepEqual([(await b.view()).issues.items, (await b.view()).runs, b.failures], [[], [], []]);
 });
 
+test("stopped while its conversation is still being opened, nothing is left of it and that conversation is stopped as well", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
+  b.world.open = async () => { b.world.open = async () => {}; const [run] = (await b.view()).runs; assert.deepEqual(await b.call(issueActions.stop, { run_id: run!.run_id }), { stopped: true }); };
+  const { run } = await b.call<{ run: RunLine }>(issueActions.write, { rhythm_id });
+  assert.deepEqual([run.work_id, (await b.view()).runs, b.stopped], [null, [], ["work-1"]]);
+  await assert.rejects(b.handIn(), code("work_brief.conflict"));
+  // Another one can be written right away.
+  await b.call(issueActions.write, { rhythm_id });
+  assert.equal((await b.view()).runs.length, 1);
+});
+
 test("only the round Work Brief had opened hands in: not the Assistant in another conversation, the person or another plugin", async t => {
   const b = await briefIssueBench(t);
   await b.rhythm();
@@ -209,8 +221,10 @@ test("a daily and a weekly rhythm each follow their own last issue; one pressed 
 test("after thirty issues the home shows the newest alone and adds nothing up; the directory has one line for each rhythm", async t => {
   const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
   for (let day = 0; day < 30; day++) { b.set(new Date(Date.parse(morning(17)) + day * 3_600_000).toISOString()); await b.call(issueActions.write, { rhythm_id }); await b.handIn(); await b.ends(); }
-  const page = await b.call<{ items: { id: string }[]; summary: { key: string } }>(overview, {}), newest = (await b.view({ page_size: 1 })).issues.items[0]!.brief_id;
-  assert.deepEqual([page.items.map(({ id }) => id), page.summary.key], [[newest], "work-brief.presentation.empty"]);
+  const page = await b.call<{ items: { id: string }[]; summary: { key: string }; lede: PresentationLede }>(overview, {}), newest = (await b.view({ page_size: 1 })).issues.items[0]!.brief_id;
+  // The newest is one line at the head of the page, so it is not among the objects under it; nothing asks for a first brief any more.
+  assert.deepEqual([page.items, page.summary.key], [[], "work-brief.presentation.summary-latest"]);
+  assert.deepEqual([page.lede.latest!.subject.id, page.lede.latest!.label, page.lede.latest!.text, page.lede.sentences, page.lede.invite], [newest, { key: "work-brief.kind.daily" }, "门票卖了 206 张。", [], undefined]);
   const { sections } = await b.call<{ sections: { rows: { id: string }[] }[] }>(workBriefActions.directoryList, { limit: 100 });
   assert.deepEqual(sections.flatMap(({ rows }) => rows.map(({ id }) => id)), [newest]);
   assert.equal((await b.call<{ items: unknown[] }>(workBriefActions.list, {})).items.length, 0);

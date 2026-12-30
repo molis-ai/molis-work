@@ -358,7 +358,12 @@ test("C-09 a kind of the person's own content they turn off is not read from the
   await assert.rejects(b.handIn(), code("work_brief.conflict"));
   await b.call(issueActions.write, { rhythm_id });
   assert.deepEqual(b.last().input.without, ["feed:read"], "the platform holds the round to it");
+  assert.match(b.last().input.text, /订阅和邮件不用看，也不用提/u);
+  // A sentence names something of it all the same: Work Brief, which may read it, looks up not even its title.
+  b.world.reads_by = ["feed:read"];
   await b.handIn(); await b.ends();
+  const { version } = await b.get((await b.view()).issues.items[0]!.brief_id);
+  assert.deepEqual(version!.claims[0]!.cites.map(({ title, gap }) => [title, gap]), [["", "unreadable"]]);
   assert.deepEqual((await b.view()).issues.items[0]!.issue.gaps, [{ permission: "feed:read", since: morning(16) }]);
   b.world.behind = ["x"];
   await assert.rejects(set(true), code("actions.forbidden"), "whoever else presses for them does not");
@@ -460,4 +465,15 @@ test("a source that is behind and left alone now stays behind without being call
   mail.read = () => ({ subjects: [] });
   await b.at(morning(22));
   assert.match(b.last().input.text, /订阅上次只读到/u);
+});
+
+test("a conversation that ends between being looked at and being waited for is not waited for in vain", async t => {
+  const b = await briefIssueBench(t);
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn();
+  // Turned off and on again, nothing waits for its end; it comes just after it was seen to be still at it.
+  b.due.clearInstall("brief-install", "personal");
+  b.world.answered = () => { b.world.answered = () => {}; Object.assign(b.last(), { state: "succeeded" }); };
+  await b.start();
+  assert.deepEqual([(await b.view()).runs, (await b.view()).issues.items.length], [[], 1]);
 });

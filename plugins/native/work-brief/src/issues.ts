@@ -7,7 +7,7 @@ import { actionErrorKind, collectPagesSync, nextRecurrenceTimes } from "@molis-a
 import { PLATFORM_TEXT_OWNER, dateArg, listArg, say, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkedDraft, withTurns, type BriefPorts } from "./briefs.js";
 import { issueActions, issueTellAction, issueWakeAction, type IssueDraft, type IssueHandedIn, type IssueLine, type IssuesView, type RhythmView, type RunLine } from "./issue-actions.js";
-import { BRIEF_KIND, PRIVATE_READS, WORK_BRIEF_PLUGIN_ID, emptyBriefBody, type BriefBody, type BriefRecord, type IssueFacts, type IssueGap, type IssueProblem, type IssueRun, type PrivateRead, type Rhythm, type SourceRow } from "./model.js";
+import { BRIEF_KIND, PRIVATE_READS, READ_NAME, WORK_BRIEF_PLUGIN_ID, emptyBriefBody, type BriefBody, type BriefRecord, type IssueFacts, type IssueGap, type IssueProblem, type IssueRun, type PrivateRead, type Rhythm, type SourceRow } from "./model.js";
 import { kindOf, nameOf, timeBefore, timingProblem } from "./rhythm.js";
 import { workBriefErrors, type BriefStore } from "./store.js";
 
@@ -170,11 +170,13 @@ export class IssueWriter {
   }
 
   /** What the Assistant is asked, as the person would put it: they read it in the conversation. Their own words go in as they are. */
-  #request(rhythm: Rhythm, facts: IssueFacts, joined: readonly { title: string }[]): string {
+  #request(rhythm: Rhythm, facts: IssueFacts, joined: readonly { title: string }[], without: readonly PrivateRead[]): string {
     const at = (iso: string) => dateArg(iso, "datetime");
     return [t.text("work-brief.request.period", { name: nameOf(facts.kind), from: at(facts.from), to: at(facts.to) }), t.text(LENGTH_ASKED[facts.length]), t.text(facts.first ? "work-brief.request.first" : "work-brief.request.later"),
       ...(joined.length ? [t.text("work-brief.request.joined", { names: listArg(joined.map(({ title }) => title)) })] : []),
       ...facts.behind.map(gap => t.text("work-brief.request.behind", { source: say.text(gap.name), since: at(gap.since) })),
+      // Kept from it either way; said, so that it neither goes looking nor writes of what it was not shown.
+      ...(without.length ? [t.text("work-brief.request.without", { names: listArg(without.map(permission => t.text(READ_NAME[permission]))) })] : []),
       ...(rhythm.focus ? [t.text("work-brief.request.focus", { focus: rhythm.focus })] : [])].join("\n");
   }
 
@@ -202,7 +204,7 @@ export class IssueWriter {
     this.ports.changed(["self", "overview"]);
     try {
       const { last, without } = this.ports.read(store => ({ last: store.lastIssue(rhythm.rhythm_id, run.facts.for ?? []), without: store.issues.readsOff() }));
-      const input: AssistantScheduledRunInput = { request_id: run.run_id, title: run.title, text: this.#request(rhythm, run.facts, this.ports.personal ? await this.joined(authority) ?? [] : []), skills: [REPORT_SKILL], report: { action: issueActions.take.capability_id, input: { run_id: run.run_id } },
+      const input: AssistantScheduledRunInput = { request_id: run.run_id, title: run.title, text: this.#request(rhythm, run.facts, this.ports.personal ? await this.joined(authority) ?? [] : [], without), skills: [REPORT_SKILL], report: { action: issueActions.take.capability_id, input: { run_id: run.run_id } },
         ...(without.length ? { without } : {}), ...(run.facts.for ? { for_plugins: [...run.facts.for] } : {}),
         tell: { done: "ready", failed: "failed", open: { id: run.run_id, title: run.title } },
         ...(last ? { about: { kind: BRIEF_KIND, id: last.brief.brief_id, title: t.text("work-brief.request.last", { title: last.brief.title }) } } : {}) };
@@ -292,7 +294,8 @@ export class IssueWriter {
     const { claims, next = [] } = handed.changed ? handed : { claims: [] };
     const behind = new Set(run.facts.behind.map(gap => gap.source));
     const draft = { claims: claims.map(({ text, cites }) => ({ text, ...(cites ? { cites } : {}) })), next: next.map(option => ({ ...option, act: { kind: "assistant" as const } })) };
-    const checked = await checkedDraft(draft, null, views, this.ports, this.stamp());
+    // Work Brief looks these up as itself, so it goes without what the round did: not even a title of what was left alone gets into the issue.
+    const checked = await checkedDraft(draft, null, views.filter(view => !readsWithout({ reads_without: work.without ?? [] }, view.action)), this.ports, this.stamp());
     return { facts: { ...facts, ...(claims.length ? {} : { quiet: true as const }) },
       body: { sources: withTurns(sources, checked.attention, last), attention: checked.attention, next: checked.next, claims: checked.claims.map((claim, index) => ({ ...claim, ...(claims[index]!.section && run.facts.length === "page" ? { section: claims[index]!.section } : {}),
         // Only what stands on a source that was behind makes up for one.
@@ -322,7 +325,7 @@ export class IssueWriter {
   async settle(run: IssueRun, authority: IssueAuthority): Promise<void> {
     if (run.state === "writing" && run.work_id) {
       let work: AssistantScheduledWork | undefined;
-      try { [work] = await this.works([run.work_id], authority, true); }
+      try { work = await this.#cameOf(run.run_id, run.work_id, authority); }
       catch (error) {
         authority.signal.throwIfAborted();
         // It may not run Agents, or ask of them, any more: nothing will come of this one, and the next is not to wait for it.
@@ -330,8 +333,7 @@ export class IssueWriter {
         await this.#fail(run, problemOf(error), authority);
         return;
       }
-      // What waits for its end was let go when Work Brief was turned off meanwhile, and goes with being woken by the clock.
-      if (!work || work.state === "running" || work.state === "waiting") { this.#watch(run.run_id, run.work_id); return; }
+      if (!work) return;
       const now = this.ports.read(store => ({ run: store.issues.run(run.run_id), handed: store.issues.handedIn(run.run_id) }));
       if (now.run?.state === "writing") {
         if (work.taken_back) await this.#void(now.run, work, authority);
@@ -340,6 +342,17 @@ export class IssueWriter {
       }
     }
     this.ports.due.cancel(endKey(run.run_id));
+  }
+  /**
+   * What came of its conversation; none while that is still at it, and then its end is waited for: what did was let go when Work Brief was turned off
+   * meanwhile, and goes with being woken by the clock. Looked at once more after that, since one that ended in between will not say so again.
+   */
+  async #cameOf(run_id: string, work_id: string, authority: IssueAuthority): Promise<AssistantScheduledWork | undefined> {
+    const over = async () => { const [work] = await this.works([work_id], authority, true); return work && work.state !== "running" && work.state !== "waiting" ? work : undefined; };
+    const came = await over();
+    if (came) return came;
+    this.#watch(run_id, work_id);
+    return over();
   }
   works(ids: readonly string[], authority: IssueAuthority, withReply = false): Promise<readonly AssistantScheduledWork[]> {
     return this.ports.invokeOwn(assistantScheduledActions.read, { work_ids: [...ids], with_reads: true, ...(withReply ? { with_reply: true } : {}) }, authority).then(read => read.works);

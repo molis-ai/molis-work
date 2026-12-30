@@ -41,6 +41,10 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
     open: async (): Promise<void> => {}, authority: () => {}, withheld: new Set<string>(),
     /** The other plugins that stand behind the calls made now, and what those may not read of the person's own. */
     behind: [] as string[], lacks: [] as string[],
+    /** What the shop's things are read by. */
+    reads_by: [] as string[],
+    /** What happens right after how the conversations stand was answered. */
+    answered: (): void => {},
     /** Actions Work Brief may not call now. */
     refused: new Set<string>(),
     /** Others that offer something to look up and no overview of their own. */
@@ -61,7 +65,7 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
         const provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: source.name, title_text: { literal: source.name } };
         return [{ ...lookup(id), provider, availability: stands(source.read) }, { ...overviews(id), provider, availability: { available: true } }];
       }),
-      { ...reader, provider: { provider_id: SHOP, plugin_id: SHOP, kind: "plugin" as const, title: "待办" }, availability: { available: true } }].filter(view => asking.getStore() !== "plugin" || view.action.audiences.some(audience => audience === "plugin" || audience === "agent"))),
+      { ...reader, action: { ...reader.action, permissions: world.reads_by }, provider: { provider_id: SHOP, plugin_id: SHOP, kind: "plugin" as const, title: "待办" }, availability: { available: true } }].filter(view => asking.getStore() !== "plugin" || view.action.audiences.some(audience => audience === "plugin" || audience === "agent"))),
     invoke: async (ref: { capability_id: string; provider_id?: string }, input: { subject_id?: string }) => {
       inCall();
       if (ref.capability_id === reader.capability_id) return { subject: { kind: "thing", id: input.subject_id }, revision: "1", title: `事 ${input.subject_id}`, content: "" };
@@ -82,7 +86,7 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
     }
     if (definition.capability_id === assistantScheduledActions.behind.capability_id) return { plugins: ((input.plugins as string[] | undefined) ?? world.behind).map(plugin_id => ({ plugin_id, name: `Plugin ${plugin_id}` })) };
     if (world.refused.has(definition.capability_id)) throw new ActionError("actions.forbidden", "Taken back", { text_key: "common.error.forbidden" });
-    if (definition.capability_id === assistantScheduledActions.read.capability_id) return { works: (input.work_ids as string[]).map((id): AssistantScheduledWork => works.get(id) ?? { work_id: id, state: "gone", reply: null }).map(({ work_id, state, reply, problem, reads, taken_back, without }) => ({ work_id, state, ...(taken_back ? { taken_back } : {}), ...(without ? { without } : {}), reply, ...(problem ? { problem } : {}), ...(reads ? { reads } : {}) })) };
+    if (definition.capability_id === assistantScheduledActions.read.capability_id) try { return { works: (input.work_ids as string[]).map((id): AssistantScheduledWork => works.get(id) ?? { work_id: id, state: "gone", reply: null }).map(({ work_id, state, reply, problem, reads, taken_back, without }) => ({ work_id, state, ...(taken_back ? { taken_back } : {}), ...(without ? { without } : {}), reply, ...(problem ? { problem } : {}), ...(reads ? { reads } : {}) })) }; } finally { world.answered(); }
     if (definition.capability_id === assistantScheduledActions.stop.capability_id) { stopped.push(input.work_id as string); return { stopped: true }; }
     if (definition.capability_id === "work-brief.times.wake" || definition.capability_id === "work-brief.times.tell") return call(definition, input, itself("plugin"));
     throw new ActionError("actions.missing", `No stand-in for ${definition.capability_id}`, { text_key: "common.error.unavailable" });

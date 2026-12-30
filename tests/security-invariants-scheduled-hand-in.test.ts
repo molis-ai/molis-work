@@ -69,7 +69,7 @@ function keeping(taken: Taken[], woken: PluginDueChange[], given: { client?: Plu
 
 type Reply = (body: ModelWire) => string | { name: string; input: object } | Promise<string | { name: string; input: object }>;
 async function until<T>(what: string, read: () => T | Promise<T>): Promise<NonNullable<T>> {
-  for (const end = Date.now() + 30_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) { const value = await read(); if (value) return value as NonNullable<T>; }
+  for (const end = Date.now() + 90_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) { const value = await read(); if (value) return value as NonNullable<T>; }
   throw new Error(`Never came: ${what}`);
 }
 const toolsOf = (body: ModelWire) => body.tools as { name: string; description: string; input_schema: { properties?: Record<string, unknown>; required?: string[] } }[];

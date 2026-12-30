@@ -85,6 +85,7 @@ export type IssueLength = (typeof ISSUE_LENGTHS)[number];
 /** The person's own content an issue may be written from, each a permission of Work Brief's that the person can have it do without, on its page. */
 export const PRIVATE_READS = ["feed:read", "sessions:history", "work-records:read", "workspace:read", "connections:use"] as const;
 export type PrivateRead = (typeof PRIVATE_READS)[number];
+export const READ_NAME = { "feed:read": "work-brief.read.feed", "sessions:history": "work-brief.read.sessions", "work-records:read": "work-brief.read.records", "workspace:read": "work-brief.read.files", "connections:use": "work-brief.read.accounts" } as const satisfies Record<PrivateRead, string>;
 /** When and how the person has issues written. It stays on this computer: on another they turn on their own. */
 export interface Rhythm { rhythm_id: string; timing: RecurrenceTiming; length: IssueLength; /** The person's own words about what they want to hear of, as written; empty when they gave none. */ focus: string; enabled: boolean;
   /** Other plugins that set it, changed it or turned it on: its issues are read from only what each of them may read too. */

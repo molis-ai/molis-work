@@ -433,6 +433,7 @@
     "work-brief.issues.writing-kind": "{name}を作成中",
     "work-brief.actions.reads-save.title": "定時ブリーフで読む内容を選ぶ",
     "work-brief.actions.reads-save.description": "ここの定時ブリーフで、個人の内容を種類ごとに読むかどうかを選びます。オフにすると、作成中の回は保存せずに停止し、以降の回では読んでいないことを示します。",
-    "work-brief.issues.reads-records": "このとき作業記録は、何をしたかだけを読み、本文は読みません。オフにした内容が含まれる場合があるためです。"
+    "work-brief.issues.reads-records": "このとき作業記録は、何をしたかだけを読み、本文は読みません。オフにした内容が含まれる場合があるためです。",
+    "work-brief.request.without": "{names}は見なくてかまいません。触れる必要もありません。"
   }
 }

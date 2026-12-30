@@ -4,15 +4,12 @@ import { defineErrorCodes } from "../platform/action-errors-and-client.js";
 import { BLUEPRINT_SOURCE_SCHEMA, type BlueprintSource } from "../platform/blueprints.js";
 
 /**
- * Arranging a space (118-2): the tools the Assistant holds only in an arranging conversation, which one of the arranging entries opens
- * (the first run, a new project, an empty project, a folder opened as a project). An ordinary conversation is never offered them
- * (`agent_session`), and none of them opens a plugin, makes a role or a project: a proposal is a scene draft, adopted by the person's own
- * press through `system.blueprints`.
+ * Arranging a space (118-2): the tools any of the Assistant's conversations holds for setting up a place to work, with the method that
+ * says how (`space-setup`). Which space a call arranges is the Host's to say, from the conversation it is made in: the round an arranging
+ * entry opened it for (the first run, a new project, a folder opened as a project), else the conversation's own space. None of them opens a
+ * plugin, makes a role or a project: a proposal is a scene draft, adopted by the person's own press through `system.blueprints`.
  */
 export const ARRANGEMENT_PROVIDER_ID = "system.arrangement";
-
-/** What kind of conversation an action is for, and a round's own kind: written by the Host from the work, never by an input. */
-export const ARRANGEMENT_SESSION = "arrangement";
 
 export const arrangementErrors = /* @__PURE__ */ defineErrorCodes("arrangement", {
   /** The round's conversation arranges nothing, or its arrangement was already adopted or left. */
@@ -126,7 +123,7 @@ const proposeInput = inputSchemaFor<ArrangementProposeInput>()(objectSchema({
 function arrangementAction<Input, Output>(capability_id: string, title: string, description: string, operation: "query" | "command",
   input_schema: ActionSchema, output_schema: ActionSchema, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> {
   return { capability_id, operation, action: {
-    title, description, audiences: ["agent"], plugin: false, agent_session: ARRANGEMENT_SESSION, input_schema, output_schema,
+    title, description, audiences: ["agent"], plugin: false, input_schema, output_schema,
     scope: "project", permissions: [], subject_kinds: [],
     kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", ...more,
   } };
@@ -148,7 +145,7 @@ export const arrangementActions = {
   /** An ordinary conversation's one way here: it tidies nothing itself, and offers the person the page that does. */
   tidy: arrangementAction<Record<string, never>, { opened: true }>("arrangement.tidy.open", "Open the tidy-up page",
     "Open the page where the person tidies up this project: what is open now, a list of changes to look over, and one undo for all of it. When they ask to tidy, reorganize or slim down the project's plugins, roles or setup, offer this with suggest-action instead of changing those yourself.",
-    "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
+    "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"],
       result_view: {
         summary: "Project organization page opened",
         summary_text: { owner: "workbench", key: "workbench.action-result.arrangement-tidy-opened" },
@@ -161,7 +158,7 @@ export const arrangementActions = {
   /** The other way out of an ordinary conversation: nothing is saved here, the person looks at what would be and saves it themselves. */
   setup: arrangementAction<Record<string, never>, { opened: true }>("arrangement.setup.open", "Look at this project as a setup to keep",
     "Open the view where the person looks over how this project is set up (open plugins, roles, workflows, how the panes stand) and keeps it as a setup to start other projects from. Documents, project guidance, chosen objects and accounts stay behind. When they ask to keep, save or reuse this arrangement, offer this with suggest-action; you cannot save it for them.",
-    "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
+    "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"],
       result_view: {
         summary: "Ready to review and save as a project template",
         summary_text: { owner: "workbench", key: "workbench.action-result.arrangement-setup-ready" },

@@ -1,6 +1,7 @@
 import { installedRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assistantRoundOpen, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantMethod, assistantRoundOpen, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import { hostMethodInstallId } from "./agent-definitions/host-methods.js";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { blueprintActions } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { arrangedSpace } from "./arrangement-host.js";
@@ -368,6 +369,10 @@ interface OnboardingHttpPorts {
   pageCsp: string;
 }
 
+/** The Assistant's own method for setting up a space, as a message names it for its round. */
+const setupMethod = (): AssistantMaterial => ({ material_id: "method-space-setup", kind: "method", explicit: true, title: readWorkbenchText("workbench.skill.space-setup.name", currentLocale()),
+  method: { kind: "skill", ref: { ...assistantMethod("space-setup"), install_id: hostMethodInstallId(ASSISTANT_PLUGIN_ID) } } });
+
 /** The round's conversation, the scene adopted for it and the folders brought to it: each the person's own call, in the space it is about. */
 function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, accountCurrent: (() => void) | undefined) {
   const reference = async (home: string, projectId: string) => {
@@ -377,7 +382,8 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
   const entry = accountCurrent ? { assertCurrent: accountCurrent } : {};
   return {
     converse: async (home, { arrangement, project_id, work_id, text, request_id, beforeStart, assertBeforeStart }) => {
-      const sent = await homeAssistant(home).send({ request_id, text, scope: project_id, ...(work_id ? { work_id } : {}) }, {
+      // An ordinary conversation, given the method that says how a space is set up the way a person gives one with “/”. Later messages go on in it.
+      const sent = await homeAssistant(home).send({ request_id, text, scope: project_id, ...(work_id ? { work_id } : { materials: [setupMethod()] }) }, {
         project_ref: await reference(home, project_id), arrangement, reply_locale: currentLocale(), beforeStart, assertBeforeStart,
         original_input: { input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID },
       });

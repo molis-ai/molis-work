@@ -2,7 +2,8 @@ import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { AssistantStore, assistantRoundActions, withContextJourneys } from "@molis-ai/molis-work-app-local-host/testing";
+import { ASSISTANT_WORK_KIND, AssistantStore, assistantRoundActions, withContextJourneys } from "@molis-ai/molis-work-app-local-host/testing";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
@@ -15,7 +16,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { hostWithProject, plugin, scene, states } from "./fixtures/scene-adoption.js";
 import { selectMaterials } from "./fixtures/arrangement.js";
 
-// 118-2: the arranging tools reach the rounds of an arranging conversation and nobody else, and what they save is an ordinary scene draft.
+// 118-2: the arranging tools reach the rounds of the Assistant's conversations and nobody else, and what they save is an ordinary scene draft.
 
 const todo = builtinPluginUuid("todo"), pages = builtinPluginUuid("pages");
 const ids = Object.values(tools).map(tool => tool.capability_id).sort().filter(id => id !== tools.tidy.capability_id && id !== tools.setup.capability_id);
@@ -44,29 +45,49 @@ async function served(t: TestContext) {
   return { ...all, ...arrange(all) };
 }
 
-test("118-2 an arranging conversation sees the arranging tools and nothing else; no other caller sees them", async t => {
-  const all = await served(t), round = await roundOf(all, all.work);
-  assert.deepEqual((await round.discover()).map(view => view.capability_id).sort(), ids);
+test("118-2 every conversation of the Assistant's holds the arranging tools beside its own, and nobody else is offered them", async t => {
+  const all = await served(t), round = await roundOf(all, all.work), linked = (await round.discover()).filter(view => view.availability.available).map(view => view.capability_id);
+  assert.ok(linked.length > 50 && ids.every(id => linked.includes(id)), "the conversation an arranging entry opened keeps its own actions as well");
 
   const ordinary = all.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "平时", scope: all.project.reference.project_id, origin: null, project_ref: all.project.reference });
-  const plain = await roundOf(all, ordinary), offered = (await plain.discover()).map(view => view.capability_id);
-  assert.ok(offered.length > 50, "an ordinary conversation keeps its own actions");
-  assert.deepEqual(offered.filter(id => ids.includes(id)), []);
-  assert.ok([tools.tidy, tools.setup].every(tool => offered.includes(tool.capability_id)), "it can offer the way to the tidy-up page and to keeping this setup, and only that");
-  await assert.rejects(call(plain, tools.state, {}), code("assistant.action_revoked"), "naming the tool does not open it either");
+  const plain = await roundOf(all, ordinary), offered = (await plain.discover()).filter(view => view.availability.available).map(view => view.capability_id);
+  assert.ok([...ids, tools.tidy.capability_id, tools.setup.capability_id].every(id => offered.includes(id)), "one no entry opened holds them too");
 
-  // The person's page, an outside client and a plugin's own Agent: none is in an arranging conversation, whatever it writes in its call.
+  // The person's page, an outside client and a plugin's own Agent: none is a conversation of the Assistant's, whatever it writes in its call.
   const person = (await all.user.discover()).map(view => view.capability_id).filter(id => ids.includes(id));
   assert.deepEqual(person, [tools.undo.capability_id], "the person can only take a proposal back");
   const client = all.host.actionClient(all.project.reference);
   for (const caller of [
     { actor_id: "outside", audience: "mcp", principal: { kind: "mcp", client_id: "outside" } },
     { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "plugin", plugin_uuid: pages } },
-  ] as Pick<ActionCallContext, "actor_id" | "audience" | "principal">[]) {
+    // Nor does a plugin's Agent that names one of the Assistant's conversations as the work it is doing.
+    { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "plugin", plugin_uuid: pages }, acting_for: { provider_id: ASSISTANT_PLUGIN_ID, kind: ASSISTANT_WORK_KIND, id: ordinary.work_id } },
+  ] as Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "acting_for">[]) {
     const context: ActionCallContext = { ...caller, project_id: all.project.reference.project_id, permissions: [] };
-    assert.deepEqual((await client.discover(context)).map(view => view.capability_id).filter(id => ids.includes(id)), [], caller.audience);
-    await assert.rejects(client.invoke(context, { capability_id: tools.state.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, {}), code("actions.forbidden"), caller.audience);
+    assert.deepEqual((await client.discover(context)).filter(view => view.availability.available).map(view => view.capability_id).filter(id => ids.includes(id)), [], caller.audience);
+    for (const tool of [tools.state, tools.undo])
+      await assert.rejects(client.invoke(context, { capability_id: tool.capability_id, provider_id: ARRANGEMENT_PROVIDER_ID }, tool === tools.undo ? { change_id: randomUUID() } : {}), code("actions.forbidden"), caller.audience);
   }
+});
+
+test("118-2 a conversation no entry opened arranges the space it is in, and nothing is kept of that until it proposes", async t => {
+  const all = await hostWithProject(t), store: AssistantStore = all.host.assistantStore!(), space = all.project.reference.project_id;
+  const talk = () => store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "平时", scope: space, origin: null, project_ref: all.project.reference });
+  const round = await roundOf(all, talk()), before = await all.open(), state = await call(round, tools.state, {});
+  assert.deepEqual([state.target, state.space?.title, state.materials, state.proposal], ["project", "采用", [], null]);
+  assert.ok((await call(round, tools.scenes, {})).scenes.length > 0);
+  assert.equal(withContextJourneys(all.home, journeys => journeys.arrangingIn(space)), null, "looking keeps nothing");
+
+  const proposed = await call(round, tools.propose, { understanding: "像是一次放映的筹备", title: "河岸放映会", plugins: [pages, todo], first_task: "写好周六的入场指引" });
+  assert.deepEqual(await all.open(), before, "saving a proposal opens nothing");
+  const kept = withContextJourneys(all.home, journeys => journeys.arrangingIn(space));
+  assert.deepEqual([kept?.phase, kept?.arrangement?.target, kept?.arrangement?.proposal], ["arranging", "project", proposed.proposal]);
+  // The space has one open proposal: another conversation there corrects the same one.
+  const other = await roundOf(all, talk());
+  assert.deepEqual((await call(other, tools.state, {})).proposal, proposed.proposal);
+  const again = await call(other, tools.propose, { understanding: "放映", title: "河岸放映会", plugins: [pages], first_task: "写指引" });
+  assert.ok(again.proposal.source.kind === "draft" && proposed.proposal.source.kind === "draft" && again.proposal.source.draft_id === proposed.proposal.source.draft_id);
+  assert.equal(withContextJourneys(all.home, journeys => journeys.arrangingIn(space))?.id, kept?.id);
 });
 
 test("118-2 a proposal opens nothing until the person adopts it, names what is missing, and adopts as any scene does", async t => {

@@ -122,7 +122,7 @@ export function createComposer(options: Options) {
     return JSON.stringify([session.project.id, session.curId, session.curEvent]);
   });
   /** Only the Assistant's own conversations hand on: there, @ names whom. */
-  const handsOn = () => { const work = getWork(); return !editorState.boundPage && (work ? work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by && !work.arrangement : true); };
+  const handsOn = () => { const work = getWork(); return !editorState.boundPage && (work ? work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by : true); };
   const names = namePicker(options.store, readText, () => "molis.assistant.names:" + choices.selectedPartition(), () => handsOn() ? choices.partitionApi<AssistantNameable[]>(choices.selectedPartition(), "names" + (session.curId ? "?work=" + encodeURIComponent(session.curId) : "")) : null);
   const namedIn = (words: string) => handsOn() ? names.named(words) : [];
   const withFiles = new WeakSet<Draft>(), attachments = new WeakMap<Draft, ReturnType<typeof createAttachments>>();

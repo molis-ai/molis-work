@@ -130,7 +130,7 @@ export class AssistantMemoryBridge {
         const current = whenThere(() => this.store.get(this.actorId, work.work_id));
         return memoryInputSnapshots(this.actorId, (current ? await Promise.resolve().then(() => this.link.assistantPart(current)).catch(() => null) : null)?.sourceViews ?? []);
       } });
-    return tools && work.arrangement ? { list: tools.list } : tools;
+    return tools;
   }
 
   /**

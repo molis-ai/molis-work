@@ -1,6 +1,6 @@
 {
-  "revision": "72c9459ba58d8b057ff6ac1bf4c53124d5067c45",
-  "generatedAt": "2026-12-30T15:07:21Z",
+  "revision": "5e4981dd22afe4aa0d75a4f48287f5c77fad770f",
+  "generatedAt": "2026-12-30T15:21:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -9150,7 +9150,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/72c9459ba58d8b057ff6ac1bf4c53124d5067c45/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5e4981dd22afe4aa0d75a4f48287f5c77fad770f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10133,10 +10133,6 @@
     {
       "number": 4692,
       "title": "预装插件打包时复用现有词条前缀压缩，回到资源预算内"
-    },
-    {
-      "number": 4702,
-      "title": "「自动」页面开着时跟上运行状态，不用重新进页面 (117-2)"
     },
     {
       "number": 4713,

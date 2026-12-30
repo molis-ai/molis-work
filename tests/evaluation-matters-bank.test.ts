@@ -61,7 +61,7 @@ test("116-4: the earlier conversation is really had and learned from, what was s
 });
 
 for (const [what, question] of [
-  ["one of its own options", { id: "done", type: "choice", prompt: "好了吗？", allow_other: false, options: [{ label: "好了" }, { label: "还没有" }] }],
+  ["one of its own options", { id: "done", type: "choice", prompt: "好了吗？", allowOther: false, options: [{ label: "好了" }, { label: "还没有" }] }],
   ["a date", { id: "when", type: "date", prompt: "哪天？", required: true }],
 ] as const) test(`116-4: a card in the earlier conversation that takes only ${what} is left open, and the question gets no score`, { timeout: 120_000 }, async t => {
   let calls = 0;

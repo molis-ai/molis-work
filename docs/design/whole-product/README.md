@@ -83,7 +83,7 @@
 | 114-2 创作台 | 一句话开始，最多问两句，三个样子挑一个；谁在搭哪块看得见，搭好的先能点；试用时要真做的事只列出来；验收分「行的、修过的、要你试的」 | `studio` `studio-ask` `studio-pick` `studio-make` `studio-qa` `studio-code` `studio-install` |
 | 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
 | 115-3 检查与 Hooks（**已确认**，2026-12-26，[决定 135](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-135)） | 设置 › Coding 里一张清单，自己加的和仓库 `.molis/hooks.json` 带来的放在一起，点一行就地展开，能试跑。只写命令就能加一条，其余都有默认。仓库的第一次用、或命令变了，先看再开。细节见 [115-3 怎么做](#hooks-115-3) | `hooks-why` `hooks-list` `hooks-open` `hooks-new` `hooks-edit` `hooks-repo` `hooks-first` `hooks-changed` `hooks-block` `hooks-import` `hooks-none` `hooks-readonly` `hooks-nobox` `hooks-bad` |
-| 115-5 分叉、旁问、导出（待确认；[源码](b-talk-115-5.js)） | 接着 115-1 定的分叉和 `/btw` 往下画，加上导出。分叉不弹窗，历史原地不动，只有没做完的退场；旁问的答案贴着输入框，不进对话；导出在「更多」菜单里换一面做完。细节见 [115-5 怎么做](#talk-115-5) | `talk-try` `fork-new` `fork-turn` `fork-both` `fork-go` `fork-gone` `btw-ask` `btw-more` `btw-look` `btw-fail` `export-pick` `export-file` |
+| 115-5 分叉、旁问、导出（待确认；[源码](b-talk-115-5.js)） | 接着 115-1 定的分叉和 `/btw` 往下画，加上导出。分叉和旁问都在右边分屏打开，原对话留在左边照常跑；导出在「更多」菜单里换一面做完。细节见 [115-5 怎么做](#talk-115-5) | `talk-try` `fork-new` `fork-turn` `fork-both` `fork-go` `fork-alone` `fork-gone` `btw-ask` `btw-more` `btw-look` `btw-fail` `export-pick` `export-file` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；2026-12-24 按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改过一版；2026-12-27 按用户「不分栏、不喧宾夺主」[整组重画](#memory-116-4)） | 一栏：先分类，再卡，卡里是一条条，点哪条就在哪条下面展开。一条只有一份，适用范围三选一，项目可多选，不复制；新记的默认只在当时的项目用；有期限的写到哪天，会变的写「用前先查」，AI 推断的标明并附原话，只给某个角色用的标「仅限…」；忘掉后原地留一行，1 分钟内能撤销；擦除部分内容先看结果再确认，没有撤销；不常动的（保留期限、适用角色、所属卡片、擦除）收在「更多」；卡和分类的设置也在原处展开；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、Delete 忘掉；日文写全 | `knows` `mem-one` `mem-long` `mem-short` `mem-guess` `mem-role` `mem-undo` `mem-erase` `mem-cat` `mem-find` `mem-many` `mem-said` `mem-inc` `mem-inc-ask` `mem-inc-old` `mem-none` `mem-load` `mem-bad` |
@@ -772,12 +772,14 @@ AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。�
 
 | 定样要点 | 怎么做 |
 | --- | --- |
+| 分屏 | 分叉和旁问都开在右边一半，原对话滑到左边、照常跑（用户 2026-12-30：「分叉或者side chat不是应该分屏吗?」）。窗口窄于 840 或在手机上放不下两边，换成页签，旁问带一个返回 |
 | 入口 | 标题栏三个：旁问、分叉、更多（导出在里面）。输入 `/` 也能找到。指到某一轮，末尾出现「从这里分叉」 |
-| 分叉以后 | 新对话开在旁边的页签。分叉点之前的几轮留在原处、淡一点；没做完的那一轮不带过来。下面一块写明从哪来，点它回到原对话分出来的地方 |
-| 名字 | 刚分出来沿用原名，页签换成分叉的图标；做完第一轮，按这边在做的事改名 |
+| 分叉以后 | 右边写明从哪一轮分出来；前面几轮和左边一样，收成一行，点开就地看。单独打开时直接显示前面几轮，淡一点。左边那一轮末尾留着新对话的名字，关掉以后点它再打开 |
+| 名字 | 刚分出来叫「新的分叉」，免得和原对话分不清；做完第一轮，按这边在做的事改名 |
+| 输入框 | 两边共用一个，里面写着这句给哪一边，点一下就换；点哪一边的正文也会换过去 |
 | 文件夹 | 两边默认用同一个。能随时换成单独的文件夹；只有原来那段正在改同一个文件时才问，问在对话里，不弹窗 |
-| 旁问 | 答案贴在输入框上面，正文让出同样高的地方，正在跑的那一步一直看得见。能接着问；「带进对话」变成输入框上的一条材料，等本人说要做什么；Esc 丢掉，可撤销 |
+| 旁问 | 问的话只有细边、没有底色，和对话里说的分得开。能接着问；「带进对话」变成输入框上的一条材料，等本人说要做什么；Esc 或关掉就丢掉，可撤销 |
 | 旁问只能看 | 让它改东西，它说改不了，请带进对话；不弹批准 |
 | 导出 | 菜单里选格式就存，写明存到哪、遮住几处密钥。没做完的那一轮不导出。遮住的地方写 `[REDACTED]`，和全平台一样 |
 
-和 115-1 原稿不同的地方：旁问的答案原来排在对话末尾，任务一有新进展就会被顶走，所以改成贴着输入框；分叉出来的对话原来只写一行说明，现在接着显示原来的几轮。
+和 115-1 原稿不同的地方：分叉原来开成新页签，旁问的答案原来排在对话末尾，两样都要来回翻才能对着看，所以改成分屏；分叉出来的对话原来只写一行说明，现在看得到原来的几轮。

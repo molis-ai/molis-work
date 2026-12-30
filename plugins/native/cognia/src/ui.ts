@@ -6,7 +6,7 @@ export const cogniaUiContribution: UiPageContribution = definePrimaryPageContrib
 
 export const COGNIA_STYLES = `
 /* The list: one line to search or ask with, the drafts waiting for the person, then the library. */
-body.immersive-workbench .plugin-stage-shell[data-expanded=false] > .plugin-stage-list.cognia-list { display: flex; flex-direction: column; padding: 16px max(18px, (100% - 700px)/2) 60px; > * { flex: none; } }
+body.immersive-workbench .plugin-stage-shell[data-expanded=false] > .plugin-stage-list.cognia-list { display: flex; flex-direction: column; padding-block: 16px 60px; > * { flex: none; } }
 .cognia-find { --control-h: var(--compact-h, 28px); margin: 0 0 4px; }
 .cognia-query { display: flex; align-items: start; gap: 8px; margin-bottom: 8px; }
 .cognia-search {

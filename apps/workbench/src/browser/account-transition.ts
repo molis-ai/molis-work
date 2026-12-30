@@ -77,7 +77,6 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
 
 export const isAccountStorageOwned = (key: string): boolean => ACCOUNT_STORAGE_ENTRIES.some(entry => entry.match(key));
 const draftEntry = (key: string) => ACCOUNT_STORAGE_ENTRIES.find(entry => entry.kind === "draft" && entry.match(key));
-export const isAccountDraftKey = (key: string): boolean => !!draftEntry(key);
 const isLasting = (key: string): boolean => draftEntry(key)?.lasting === true;
 
 /**

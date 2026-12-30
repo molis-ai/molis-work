@@ -226,11 +226,11 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "assistant", handle: async ({ request, response, url, assistant, serverOptions }) =>
     Boolean(assistant) && url.pathname.startsWith("/api/assistant/") && await handleAssistantHttp(request, response, url, assistant!, serverOptions.assertAccountCurrent) },
   { id: "attention", handle: async ({ request, response, url, assistant, localHost, runtimeIntegrations }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,
-    { ...backgroundTaskAttention(localHost), notifications: surface => assistantNotifications(assistant!, surface), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
+    { ...backgroundTaskAttention(localHost), notifications: () => assistantNotifications(assistant!), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
   // The person's own, whichever project the page is in (125-3a).
   { id: "notifications", handle: async ({ request, response, url, serverOptions, localHost, composition, agentHost, assistant }) => Boolean(assistant)
     && await handleNotificationsHttp(request, response, url, { host: localHost, home: serverOptions.homeDirectory!, pages: installedPagesPort(composition.withCatalog, serverOptions.homeDirectory!),
-      current: () => assistantNotifications(assistant!, null),
+      current: () => assistantNotifications(assistant!),
       placeOf: id => { const asked = agentHost.reviews.get(id); return asked ? waitingPlace(asked) : undefined; }, assertAccountCurrent: serverOptions.assertAccountCurrent }) },
   { id: "side-files", handle: async ({ request, response, url, serverOptions, localHost }) => Boolean(serverOptions.homeDirectory)
     && url.pathname.startsWith("/api/side/files/") && await handleUnscopedComputerFiles(request, response, url, bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS)) },
@@ -401,16 +401,11 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
   return handleProjectPluginHttp(request, response, url, pluginPorts);
 } };
 
-/** Small reads the shell and the desktop app poll: health, which runtimes exist, the terminal client, the board cursor. */
+/** Small reads the shell and the desktop app poll: health, the terminal client, the board cursor. */
 export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "health", handle: ({ request, response, url, options }) => {
     if (request.method !== "GET" || url.pathname !== "/health") return false;
     sendJson(response, 200, { status: "ok", process_id: process.pid, service_process_id: serviceProcessId(), project_id: options.projectId, desktop_tui: true });
-    return true;
-  } },
-  { id: "runtime-availability", handle: async ({ request, response, url, composition }) => {
-    if (request.method !== "GET" || url.pathname !== "/api/runtime-availability") return false;
-    sendJson(response, 200, await composition.desktopRuntimeAvailability());
     return true;
   } },
   { id: "pty-client", handle: ({ request, response, url, composition }) => {
@@ -571,7 +566,7 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
     const { request, response, url, store, options, localHost, hostReference, serverOptions } = context;
     const home = url.searchParams.get("view") === "home" && !pluginPageRequest(request);
     return Boolean(assistant) && await handleAttentionHttp(request, response, url, {
-      notifications: surface => assistantNotifications(assistant!, surface), personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
+      notifications: () => assistantNotifications(assistant!), personalAccess: personalAccessAttention(localHost, context.runtimeIntegrations),
       ...(home ? backgroundTaskAttention(localHost)
         : { boardCursor: () => projectBoardCursor(store, options.projectId, serverOptions.homeDirectory), mainline: mainlineAttention(request, localHost, hostReference, true) }),
     });

@@ -1,5 +1,5 @@
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
-// T-116 (PG-060, RAC-2683): Goals' GET pages are answered through the routes Goals declares in its Manifest and the one matcher the Host runs
+// T-116 (PG-060, PEQ-10, RAC-2683, RAC-2685): Goals' GET pages are answered through the routes Goals declares in its Manifest and the one matcher the Host runs
 // over every registered plugin's declarations. The matcher functions Goals used to export for the Host are gone; Goals reads the match.
 import assert from "node:assert/strict";
 import test from "node:test";

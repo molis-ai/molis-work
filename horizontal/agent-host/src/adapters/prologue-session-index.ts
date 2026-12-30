@@ -162,7 +162,7 @@ export interface SessionIndexStore {
    * Every index of one owner's, newest change first. Whose each record is stands beside its sealed body, so another owner's is never opened. One
    * of the owner's that cannot be read is named with why; `damaged`: records too broken to say whose they are.
    */
-  listOf(owner: SessionIndex["owner"]): Promise<{ found: Array<{ id: string; changed_at: string } & ({ index: SessionIndex } | { unreadable: unknown })>; damaged: number }>;
+  listOf(owners: readonly SessionIndex["owner"][]): Promise<{ found: Array<{ id: string; owner: SessionIndex["owner"]; changed_at: string } & ({ index: SessionIndex } | { unreadable: unknown })>; damaged: number }>;
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
   /** All of it but what only the boards know: which board is whose. */
@@ -308,17 +308,20 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     } while (cursor);
     return ids;
   };
-  const listOf: SessionIndexStore["listOf"] = async owner => {
-    const mark = ownerMark(owner), rows: Array<{ id: string; at: number }> = [];
+  const listOf: SessionIndexStore["listOf"] = async owners => {
+    const marks = new Map(owners.map(owner => [ownerMark(owner), owner])), rows: Array<{ id: string; owner: SessionIndex["owner"]; at: number }> = [];
     let cursor: string | undefined, damaged = 0;
     do {
       const page = await host.storage.list({ kind: indexKind, limit: 100, ...(cursor ? { cursor } : {}) });
       damaged += page.damaged?.length ?? 0;
-      for (const record of page.records) if (!record.tombstoned && record.metadata.owner === mark) rows.push({ id: record.id, at: record.updatedAtMs });
+      for (const record of page.records) {
+        const owner = marks.get(String(record.metadata.owner));
+        if (owner && !record.tombstoned) rows.push({ id: record.id, owner, at: record.updatedAtMs });
+      }
       cursor = page.cursor;
     } while (cursor);
-    const found = await Promise.all(rows.sort((a, b) => b.at - a.at).map(async ({ id, at }) => {
-      const row = { id, changed_at: new Date(at).toISOString() };
+    const found = await Promise.all(rows.sort((a, b) => b.at - a.at).map(async ({ id, owner, at }) => {
+      const row = { id, owner, changed_at: new Date(at).toISOString() };
       try {
         const index = await read(id);
         // Gone since it was listed.

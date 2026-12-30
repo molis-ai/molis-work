@@ -26,6 +26,28 @@ test("five files written in one reply are checked once, and the model gets the r
   assert.equal(told.length, 1, "said once, with the reply that changed the files");
 });
 
+test("the first time a check does not pass in a round the model hears that it is the person's, and which", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [batch("exit 1", { display_name: "Page rules" }), batch("true", { display_name: "Format" })],
+    turns: [write("a.ts", "1;\n", "w1"), write("b.ts", "2;\n", "w2"), say("done")] });
+  await round.written((await round.start(["read-file", "write"])).ref);
+  const heard = round.requests.map(({ messages }) => JSON.stringify(messages)), times = heard.map(text => text.split("one the person keeps for this folder").length - 1);
+  assert.deepEqual(times, [0, 1, 1], "with the result of the step, and once");
+  assert.match(heard[1]!, /Page rules\W+command\W+exit 1\b/u, "by its name and its command, which is what the result is known by");
+  assert.ok(!heard[1]!.includes("Format"), "one that passed is not named");
+});
+
+test("what was said of a round's checks and never read is not said in the next round, where it may be true no more", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "tools/rules.sh": "exit 1\n" }, checks: [batch("bash tools/rules.sh", { display_name: "Page rules" })],
+    turns: [together(write("a.ts", "1;\n", "w1"), write("tools/rules.sh", "exit 0\n", "w2")), { broken: true }, say("done")] });
+  const first = await round.start(["read-file", "write"]);
+  assert.equal((await round.written(first.ref)).phase, "failed");
+  const before = round.requests.length;
+  await round.written((await round.start(["read-file", "write"], undefined, undefined, "carry")).ref);
+  const next = round.requests.slice(before).map(({ messages }) => JSON.stringify(messages));
+  assert.ok(next.length > 0);
+  for (const words of ["one the person keeps for this folder", "stays as it is"]) assert.ok(JSON.stringify(round.requests[before - 1]!.messages).includes(words) && next.every(text => !text.includes(words)), words);
+});
+
 test("a check of each file runs for each, reads the file's name and never as part of its command", LIMIT, async t => {
   const odd = "src/a b;touch pwned.ts";
   const round = await afterWriteRound(t, { tier: "efficient", checks: [batch("printf '%s\\n' {file} >> names.log", { pace: "file", files: [".ts"] })],

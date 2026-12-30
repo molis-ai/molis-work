@@ -238,9 +238,11 @@ export type FrameUp =
   | { type: "review-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "review-close"; id: number }
   | { type: "workspace"; id: number; operation: "add" | "set_read_write" | "read_instructions"; value: string; credential?: string }
-  | { type: "embed-open"; id: number; target: { surface: string; itemId: string; title?: string } }
+  | { type: "embed-open"; id: number; target: import("@molis-ai/molis-work-contracts/platform/ui").UiEmbedTarget }
   | { type: "embed-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "embed-close"; id: number }
+  | { type: "embed-mark"; id: number; mark: number; way: import("@molis-ai/molis-work-contracts/platform/ui").UiEmbedMarkWay; credential?: string }
+  | { type: "embed-mark-end"; id: number; mark: number }
   | { type: "open-record-result"; id: number; shown: boolean }
   | { type: "locate-text-result"; id: number; found: boolean }
   | ConnectionNeedUp | LetterUp | SendCardUp | ChecksCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
@@ -308,6 +310,7 @@ export type FrameDown =
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }
   | { type: "workspace-result"; id: number; workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings; error?: string; status?: number }
   | { type: "embedded"; id: number; error?: string }
+  | { type: "embed-marked"; mark: number; shown?: import("@molis-ai/molis-work-contracts/platform/ui").UiEmbedMark | null; error?: string }
   /** What became of a `download` or `print`: `done` is false when the person closed the card that asked for one more press. */
   | { type: "output-done"; id: number; done: boolean; error?: string }
   | ConnectionNeedDown | LetterDown | SendCardDown | ChecksCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown

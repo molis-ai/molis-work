@@ -9,7 +9,7 @@ import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import type { SkillCaseStore } from "./agent-definitions/skill-settings.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
-import { confirmInput, disableInput, enableInput, noInput, permissionsInput, previewInput, repairInput, restoreInput, uninstallInput, uninstallTarget } from "./installed-plugin-consent-actions.js";
+import { confirmInput, disableInput, enableInput, noInput, permissionsInput, previewInput, repairInput, restoreInput, trialKeepInput, uninstallInput, uninstallTarget } from "./installed-plugin-consent-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, PLUGIN_INSTALL_WRITE } from "./local-provider-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
@@ -52,7 +52,8 @@ const installedView = {
     consents: { type: "array", items: consentRow },
     pending_defaults: { type: "array", items: { type: "object", required: ["port", "source_plugin_id", "source_name", "source_port"],
       properties: { port: text, source_plugin_id: text, source_name: text, source_port: text } } },
-    recovery_error: { type: ["string", "null"] }, recovery_holder: { type: "string" }, uninstall_target: uninstallTarget, pending_keep_data: { type: "boolean" } },
+    recovery_error: { type: ["string", "null"] }, recovery_holder: { type: "string" }, uninstall_target: uninstallTarget, pending_keep_data: { type: "boolean" },
+    trial: { type: "object", required: ["since"], properties: { since: text } } },
 };
 
 export const pluginInstallActions = {
@@ -80,6 +81,8 @@ export const pluginInstallActions = {
       // Predecessor plugin declared by `supersedes` (S14): read-only consent on install, optional grant inheritance.
       predecessor: { type: "object", required: ["plugin_id", "name", "can_inherit_grants"], properties: { plugin_id: text, name: { type: ["string", "null"] }, can_inherit_grants: { type: "boolean" } } },
       closed_permissions: closedPermissions,
+      // What installing it does to a trial (batch 114-2): starts one, carries it on, or ends the one that stands.
+      trial: { type: "object", required: ["state"], properties: { state: { enum: ["starts", "goes_on", "ends"] }, renews: { type: "boolean" } } },
       preview: { type: "object", required: ["plugin_id", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text,
         dependencies: { type: "array", items: { type: "object", required: ["reason", "optional", "status"], properties: {
@@ -144,6 +147,9 @@ export const pluginControlActions = {
   permissions: { capability_id: "plugins.installed.permissions", operation: "command",
     action: { ...controlled("重新打开收回过的权限", "本人在宿主设置入口，重新打开自己为一个已装插件关掉的权限，或撤销刚才的打开。只动他看到的那几项。"),
       input_schema: permissionsInput, output_schema: { type: "object", required: ["permissions"], properties: { permissions: closedPermissions } } } } as ActionDefinition<InferActionInput<typeof permissionsInput>, { permissions: readonly ClosedPluginPermission[] }>,
+  keepTrial: { capability_id: "plugins.trial.keep", operation: "command",
+    action: { ...controlled("把试用中的插件转为正式", "本人在平台自己画的确认处，把试用中的插件留下来正式使用。数据、权限和安装都不变；之后的新版本每次都要本人确认。只认看到的那一份安装。"),
+      input_schema: trialKeepInput, output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<InferActionInput<typeof trialKeepInput>, { plugin_id: string }>,
   repair: { capability_id: "plugins.installed.repair", operation: "command",
     action: { ...controlled("装回插件的已安装版本", "本人在宿主设置入口装回损坏的插件包。核对安装记录与完整包摘要，沿用已授予的权限和现有数据。"),
       input_schema: repairInput, output_schema: { type: "object", required: ["plugin_id"], properties: { plugin_id: text } } } } as ActionDefinition<InferActionInput<typeof repairInput>, { plugin_id: string }>,
@@ -226,6 +232,7 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       pluginPermissionSettingsDoor.entryOf(caller);
       return service.permissions(input, pluginInstallPerson(caller).project_id, caller);
     }),
+    bindActionHandler(pluginControlActions.keepTrial, (input, caller) => service.keepTrial(input, pluginInstallPerson(caller).project_id, caller)),
     bindActionHandler(pluginControlActions.repair, async ({ plugin_id, target, bundle }, caller) => {
       pluginPermissionSettingsDoor.entryOf(caller);
       return service.repair({ plugin_id, expected_installation: { scope: "project", ...target }, bundle }, caller);

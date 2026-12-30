@@ -277,7 +277,8 @@ export function doubtfulStep(item: Pick<AgentToolActivity, "state" | "error_code
 
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
 export function presentActivity(activity: readonly AgentToolActivity[], ended = false, materials?: StoredRound["materials"], checks?: AgentRoundChecks): AssistantActivity[] {
-  const holding = new Map(checks?.runs.flatMap(one => one.when === "before-step" && one.call_id && (one.state === "stopped-step" || one.state === "not-run") ? [[one.call_id, one] as const] : []));
+  // One turned off meanwhile held nothing back: what became of the step is the step's own.
+  const holding = new Map(checks?.runs.flatMap(one => one.when === "before-step" && one.call_id && (one.state === "stopped-step" || one.state === "not-run" && one.reason !== "turned-off") ? [[one.call_id, one] as const] : []));
   return activity.flatMap(item => {
     if (item.name === "reasoning" || item.name === "context-remaining") return [];
     if (item.activity_kind && NOT_OWN_STEPS.has(item.activity_kind)) return [];

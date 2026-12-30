@@ -41,8 +41,10 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // The Studio's drafts (`plugin_builder.drafts.create`, `.list`, `.get`, `.delete`, batch 113 K2-a), `plugin_builder.build` and
   // `plugin_builder.package` (3b: the latest build as an install package; installing it is the install sheet's own action) use this catalog exit.
   // So do its Advanced Settings (`plugin_builder.settings.get`, `.save`, `.reset`), its builder's conversation (`plugin_builder.session.send`,
-  // `.continue`, `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is), its requirement list and QA
-  // (`plugin_builder.requirements.save`, `.get`, `plugin_builder.qa.record`, `.browser.look`, `.browser.act`, `.browser.download`) and its sandbox
+  // `.continue`, `.get`, `.control`; the rounds themselves are the Agent Host's runs, recorded as every round is), its plan (`plugin_builder.plan.save`, `.get`,
+  // `.choose`), earlier builds and source (`plugin_builder.builds.list`, `.restore`, `plugin_builder.files.read`, `.attach`, `.given`, `plugin_builder.types.find`), what it uses
+  // (`plugin_builder.capabilities.find`, `plugin_builder.uses.read`), its requirement list and QA
+  // (`plugin_builder.requirements.save`, `.get`, `plugin_builder.qa.record`, `.person`, `.browser.look`, `.browser.act`, `.browser.download`, `.watch`), the person's tables (`plugin_builder.tables.place`, `.move`) and its sandbox
   // (`plugin_builder.sandbox.test`, `.invoke`, `.reset`; the sandboxed plugin's own calls are feedback inside that action, not the person's records).
   // Author advisories are part of the build result.
   // A plugin's evidence holds (`services.evidence`, batch 109-1, in place of a plugin's own content-ledger actions) are part of its own

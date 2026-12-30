@@ -46,7 +46,7 @@ const isBlockedEntry = (entry: Grant) =>
 export const originKindOf = (entry: Grant) => {
   if (isBlockedEntry(entry)) return "deny";
   if (entry.kind === "directory-grant") return "hand";
-  if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "install";
+  if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin" || entry.owner === "trial-renewal") return "install";
   if (
     entry.source?.kind === "approval" ||
     ["work-delegation", "agent-review", "desktop-app", "command", "browser", "unattended-work", "plugin-handover"].includes(entry.owner)
@@ -58,7 +58,7 @@ export const originKindOf = (entry: Grant) => {
 export const groupKindOf = (entry: Grant) => {
   if (isBlockedEntry(entry)) return "deny";
   if (entry.kind === "directory-grant" || entry.owner === "local-directory" || entry.owner === "workspace") return "folders";
-  if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin") return "plugins";
+  if (entry.owner === "plugin" || entry.owner === "uninstalled-plugin" || entry.owner === "trial-renewal") return "plugins";
   if (["work-delegation", "assistant-policy", "command", "unsandboxed-commands", "assistant", "agent", "plugin-handover"].includes(entry.owner)) return "ai";
   if (["cross-space", "reference", "automation", "unattended-work"].includes(entry.owner)) return "time";
   return "ext";

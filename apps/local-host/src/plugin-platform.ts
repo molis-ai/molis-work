@@ -488,6 +488,7 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
     || stored.retain_private_data !== next.retain_private_data
     || (stored.holds_owner_files === true) !== (next.holds_owner_files === true)
     || stored.package_source !== next.package_source
+    || stored.trial?.since !== next.trial?.since || stored.trial?.source.plugin_id !== next.trial?.source.plugin_id || stored.trial?.source.ref !== next.trial?.source.ref
     || stored.grants.length !== next.grants.length
     || stored.grants.some((grant, index) => grant !== next.grants[index]);
 }

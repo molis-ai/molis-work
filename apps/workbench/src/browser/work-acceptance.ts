@@ -359,7 +359,13 @@ export interface EventCardLine {
   acceptance(slot: HTMLElement, subject: ActionSubject): AcceptanceOverview;
   press(event: WorkLineEvent): LineEventPress;
 }
-type ReceiversCache = { asked: boolean; targets?: Parameters<typeof renderCardResult>[0]["targets"] };
+type ReceiversCache = {
+  asked: boolean;
+  targets?: Parameters<typeof renderCardResult>[0]["targets"];
+  pending: Map<string, { id: string; busy: boolean }>;
+};
+
+const deliveryOf = (event: WorkLineEvent) => JSON.stringify([event.id, event.subject.kind, event.subject.id, event.occurred_at, event.title, event.content]);
 
 function paintCardHeader(
   facts: HTMLElement, now: HTMLElement | null, nothing: HTMLElement | null, factOwner: HTMLElement | null, factState: HTMLElement | null,
@@ -412,7 +418,7 @@ function mountEventCard(
   const rest = slot.querySelector<HTMLElement>("[data-card-body-home]"), own = slot.querySelector<HTMLElement>("[data-card-own]")!, nothing = slot.querySelector<HTMLElement>("[data-card-nothing]");
   const factOwner = slot.querySelector<HTMLElement>("[data-fact-owner]"), factState = slot.querySelector<HTMLElement>("[data-fact-state]");
   const accepting = line.acceptance(slot.querySelector<HTMLElement>("[data-card-acceptance]")!, card.subject);
-  let rows = "", named = "", asks = "", offered = "", owned = "", composed = !card.composed, shelf: "" | "busy" | "done" = "", placed = "", choosing = false;
+  let rows = "", named = "", asks = "", offered = "", owned = "", composed = !card.composed, shelf: "" | "busy" | "done" = "", placed = "", choosing = false, delivery = "";
   const objects = card.composed ? host.positions?.()?.mount(body, ((b, signal) => host.positionRead!("/api/mainline/event/surfaces", b, signal)) as Parameters<PositionViews["mount"]>[1], {
     source: () => ({ subject: card.subject }), visibilityRoot: slot, onPaint: () => { composed = true; paint(); },
   }) : undefined;
@@ -422,19 +428,29 @@ function mountEventCard(
     if (target?.closest("[data-event-open]") && event.open) openEventTarget(host, event.open);
     else if (target?.closest("[data-event-receive-more]") && !shelf) { choosing = !choosing; paint(); }
     else if (target?.closest("[data-event-receive]") && !shelf && request) {
-      choosing = false;
+      if (event.wing !== "done" || deliveryOf(event) !== delivery) { paint(); return; }
       const place = target.closest<HTMLElement>("[data-event-receive]")!.dataset.eventReceive ?? "";
       const to = event.open && event.open.kind !== "surface" && event.open.id ? { surface: event.open.surface, id: event.open.id, title: event.open.title } : event.subject;
       const address = location.origin + objectLink(document.body.dataset.projectId ?? "", to);
-      shelf = "busy"; paint();
-      void request(host.route("/api/mainline/receive"), { body: { place, source: { kind: event.subject.kind, id: event.subject.id }, title: event.title, text: [event.title, event.content, address].filter(Boolean).join("\n"),
+      // An unacknowledged conversion can be retried from another card of this same delivery.
+      const sent = delivery, key = JSON.stringify([sent, place]);
+      const attempt = place === PLATFORM_RECEIVE_STATION ? null : receivers.pending.get(key) ?? { id: crypto.randomUUID(), busy: false };
+      if (attempt?.busy) return;
+      if (attempt) { attempt.busy = true; receivers.pending.set(key, attempt); }
+      choosing = false; shelf = "busy"; paint();
+      void request(host.route("/api/mainline/receive"), { body: { place, ...(attempt ? { request_id: attempt.id } : {}), source: { kind: event.subject.kind, id: event.subject.id }, title: event.title, text: [event.title, event.content, address].filter(Boolean).join("\n"),
         // A long text is not on the line: the Host asks the event's owner for the whole of it.
         event: { source: event.source, event_id: event.event_id, address } } })
         .then((answer) => {
-          shelf = "done"; placed = place;
+          receivers.pending.delete(key);
+          if (sent === delivery) { shelf = "done"; placed = place; }
           const went = place === PLATFORM_RECEIVE_STATION ? { kind: "shelf" as const } : placeOfObject((answer as { open?: { surface?: string; project_id?: string } } | null)?.open, document.body.dataset.projectId ?? null);
           if (went) requestTransfer({ to: went });
-        }, (error: unknown) => { shelf = ""; request.toast?.(document.querySelector("[data-toast]") as never, error); }).finally(paint);
+        }, (error: unknown) => {
+          if (attempt) attempt.busy = false;
+          if (sent === delivery) shelf = "";
+          request.toast?.(document.querySelector("[data-toast]") as never, error);
+        }).finally(paint);
     }
   }, { signal: gone.signal });
   if (!parked && !page) slot.addEventListener("click", event => { if (event.target instanceof Element && event.target.closest("[data-event-park]")) { park(card); host.parked?.(card.subject); } }, { signal: gone.signal });
@@ -448,7 +464,10 @@ function mountEventCard(
     if (body.parentElement !== home) { if (owners) askBody.append(body); else if (rest) rest.prepend(body); else facts.after(body); }
     const slim = composed && !body.querySelector(".mw-presentation:not(.mw-presentation--chip)");
     // Beside a conversation its own card only says how it stands: a round that ended was answered, and what it made is under its answer.
-    const done = event?.wing === "done", offer = done && card.composed ? renderCardResult({ id: line.keyOf(card.subject), preview: slim ? event.content.trim() : "", open: Boolean(event.open), shelf, placed, choosing, ...(receivers.targets ? { targets: receivers.targets } : {}) }) : "";
+    const done = event?.wing === "done";
+    const shown = done && card.composed ? deliveryOf(event) : "";
+    if (shown !== delivery) { delivery = shown; shelf = placed = ""; choosing = false; }
+    const offer = done && card.composed ? renderCardResult({ id: line.keyOf(card.subject), preview: slim ? event.content.trim() : "", open: Boolean(event.open), shelf, placed, choosing, ...(receivers.targets ? { targets: receivers.targets } : {}) }) : "";
     if (done && card.composed && !receivers.asked && request) {
       receivers.asked = true;
       void request(host.route("/api/mainline/receive/targets"), { body: {} }).then(answer => { receivers.targets = (answer as { targets?: typeof receivers.targets }).targets; paint(); }, () => { receivers.asked = false; });
@@ -483,7 +502,7 @@ function mountEventCard(
 }
 
 export function installEventCards(host: WorkBarHost, line: EventCardLine): { mount(slot: HTMLElement, card: EventCardOpen): EventCardHandle; page(slot: HTMLElement, card: EventCardOpen): EventCardHandle; park(card: EventCardOpen): void; paint(): void; setItem(item: string | null): void; sideChanged(): void } {
-  const receivers: ReceiversCache = { asked: false };
+  const receivers: ReceiversCache = { asked: false, pending: new Map() };
   const { molisWorkRequest: request } = globalThis as typeof globalThis & { molisWorkRequest?: UiRequest };
   const live = new Set<() => void>(), baseKey = `molis.work-line.parked:${document.body.dataset.projectId ?? ""}`;
   let key = baseKey;

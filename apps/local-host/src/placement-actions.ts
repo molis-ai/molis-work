@@ -428,11 +428,15 @@ function pruneEarlyStopped(earlyStopped: Map<string, number>, now: number): void
   }
 }
 
-function convertKey(projectId: string | null | undefined, requestId: unknown): string {
+export function placementRequestId(requestId: unknown): string {
   if (typeof requestId !== "string" || !requestId.trim()) {
     throw new ActionError("actions.input_invalid", "Placement conversion requires a non-empty request_id", { text_key: "common.error.invalid" });
   }
-  return JSON.stringify([projectId ?? null, requestId]);
+  return requestId;
+}
+
+function convertKey(projectId: string | null | undefined, requestId: unknown): string {
+  return JSON.stringify([projectId ?? null, placementRequestId(requestId)]);
 }
 
 export async function handlePlacementHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: () => BoundActionClient, scope?: PlacementHttpScope): Promise<boolean> {

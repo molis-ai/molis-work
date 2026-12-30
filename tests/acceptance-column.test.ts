@@ -9,6 +9,11 @@ import { MiniElement } from "./fixtures/mini-element.js";
 import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { browserBundle } from "./fixtures/workbench-browser-module.js";
 
+function acceptanceModule(globals: Record<string, unknown>) {
+  return runInNewContext(pageTextScriptForPacks("zh", chinesePagePacks()) + "\n" + browserBundle("browser/work-acceptance"),
+    { Element: MiniElement, CustomEvent, queueMicrotask, crypto, setTimeout, clearTimeout, AbortController, ...globals });
+}
+
 const subject = { provider_id: "fixture", subject: { kind: "task", id: "trip" } };
 async function openColumn(t: TestContext) {
   const db = openSqliteConnection(":memory:");
@@ -24,8 +29,7 @@ async function openColumn(t: TestContext) {
   await deliver("edition-1");
 
   const column = new MiniElement("div"), document = Object.assign(new EventTarget(), { documentElement: {}, body: { dataset: {} }, querySelector: () => column });
-  const { installAcceptance } = runInNewContext(pageTextScriptForPacks("zh", chinesePagePacks()) + "\n" + browserBundle("browser/work-acceptance"),
-    { document, Element: MiniElement, CustomEvent, queueMicrotask, crypto, setTimeout, clearTimeout });
+  const { installAcceptance } = acceptanceModule({ document });
   const decisions: AcceptanceDecideRequest[] = [], errors: unknown[] = [], writes: AcceptanceSetRequest[] = [], reads: (string | null)[] = [];
   const lost = { reply: false, read: false, delay: undefined as Promise<void> | undefined };
   const request = async (path: string, { body }: { body: AcceptanceReadRequest | AcceptanceDecideRequest | AcceptanceSetRequest }) => {
@@ -141,4 +145,54 @@ for (const readFails of [false, true]) test("an added requirement survives a los
   assert.equal(field(), null);
   assert.deepEqual(writes.map(one => one.subject.subject.id), readFails ? ["trip", "showcase"] : ["trip"]);
   assert.deepEqual(view().requirements.map(item => item.statement), ["route", "map", readFails ? later : statement]);
+});
+
+test("putting a finished result elsewhere retries just its destination even after reopening the card", async () => {
+  const slot = new MiniElement("div"), body = new MiniElement("body"), pending = Promise.withResolvers<void>();
+  body.dataset.projectId = "p";
+  body.append(slot);
+  const document = Object.assign(new EventTarget(), { documentElement: {}, body, querySelector: (query: string) => body.querySelector(query), createElement: (tag: string) => new MiniElement(tag) });
+  const { subject: object } = subject, sent: { place: string; request_id: string }[] = [];
+  let event = { subject: object, id: "v1", event_id: "v1", title: "地铁路线", content: "北门集合", wing: "done" };
+  const molisWorkRequest = async (path: string, { body }: { body: typeof sent[number] }) => {
+    if (path.endsWith("/targets")) return { targets: ["system.shelf", "todo", "notes"].map(place => ({ place, title: place, icon: "plus" })) };
+    assert.equal(path, "/api/mainline/receive");
+    sent.push(body);
+    if (sent.length <= 2) throw new Error("reply lost");
+    return pending.promise;
+  };
+  const { installEventCards } = acceptanceModule({ document, molisWorkRequest, location: { origin: "https://example.test" } });
+  const cards = installEventCards({ route: (path: string) => path }, {
+    keyOf: () => "trip", event: () => event, facts: () => "", parts: () => ({ owner: "", state: "", glyph: "done" }), press: () => event,
+    decisions: () => ({ html: "" }), rows: () => ({ html: "" }), acceptance: () => ({ update() {}, destroy() {} }),
+  });
+  const mount = () => cards.mount(slot, { subject: object, composed: true });
+  const send = (place: string, from = slot) => {
+    from.querySelector("[data-event-receive-more]")!.click();
+    from.querySelector('[data-event-receive="' + place + '"]')!.click();
+    return settled();
+  };
+  const first = mount();
+  await settled();
+  await send("todo");
+  await send("notes");
+  first.destroy();
+  const second = mount();
+  await send("todo");
+  assert.deepEqual(sent.map(call => call.place), ["todo", "notes", "todo"]);
+  const [a, b, retry] = sent.map(call => call.request_id);
+  assert.ok(a && b && a !== b);
+  assert.equal(retry, a);
+  const also = new MiniElement("div");
+  const page = cards.page(also, { subject: object, composed: true });
+  await send("todo", also);
+  assert.equal(sent.length, 3, "two views of the same request cannot send twice");
+  page.destroy();
+  event = { ...event, id: "v2", event_id: "v2" };
+  cards.paint();
+  pending.resolve();
+  await settled();
+  await send("todo");
+  assert.ok(sent[3]?.request_id && sent[3].request_id !== a);
+  second.destroy();
 });

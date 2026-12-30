@@ -65,6 +65,15 @@ test("a plugin that declares once that it takes text is a place in every list, t
   const described = await home.web.post<PlacementDescription>(`${prefix}/placement/describe`, { object: made.object });
   assert.ok(described.associations.some(one => one.type === "derived_from"), "and its own bar says where it came from");
 
+  const receive = (text: string) => home.web.post<PlacementConvertResponse>(`${prefix}/mainline/receive`, {
+    place: `${todo!.kind}:${todo!.id}`, source, title: "放映结果", text, request_id: "c1",
+  });
+  const placed = await receive("放映结果\n带回延长线");
+  assert.notEqual(placed.object.id, made.object.id, "the card and Convert have independent requests");
+  assert.equal((await receive("放映结果\n新版")).object.id, placed.object.id);
+  const listed = await invoke<{ items: { id: string; notes: string }[] }>("todo.items.list", { view: "all" });
+  assert.deepEqual(listed.items.filter(item => item.id !== made.object.id).map(item => item.notes), ["放映结果\n带回延长线"]);
+
   await convert(note!.to, "c2");
   await home.web.post(`${prefix}/mainline/receive`, { place: `${note!.kind}:${note!.id}`, source, title: "放映结果", text: "放映结果\n来了 12 人" });
   assert.deepEqual((await invoke<{ text: string; from: string }[]>(PACKAGE_ACTIONS.list, {})).map(({ text, from }) => [text, from]), [["露台放映\n周六先试一次。\n带延长线。", `lingguang_spark:${spark.id}`], ["放映结果\n来了 12 人", `lingguang_spark:${spark.id}`]]);

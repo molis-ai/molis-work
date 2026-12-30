@@ -9,6 +9,7 @@ import { BrowserSurfaceNodes } from "./surface-nodes.js";
 
 // Namespace for range references issued by this driver, independent of page content.
 export const OBSERVATION_ID_PREFIX = "browser-";
+export const PERSON_OBSERVATION_PREFIX = OBSERVATION_ID_PREFIX + "person-";
 const unavailable = () => browserErrors.load_failed("Browser observation expired", { key: "workbench.computer.error.observation-expired" });
 
 /** How a round reads its page. */
@@ -17,6 +18,8 @@ export interface SurfaceReading {
   readonly framed?: true;
   /** Whoever asks takes the whole text: it has no way to read the rest of a partial one. */
   readonly whole?: true;
+  /** The person's own page: nothing about it says that somebody looks (`createPersonPageLook`). */
+  readonly looksOnly?: true;
 }
 
 /** The retained observation, screenshot allowlist and activity timer belong to this context, never a session name. */
@@ -83,6 +86,7 @@ export class BrowserSurfaceRound {
 
   mark(summary: string, point: { x: number; y: number } | null): void {
     this.assertCurrent();
+    if (this.reading.looksOnly) return;
     this.page.setControl({ mode: "assistant", work_id: this.context.session_id, ...(this.context.plugin_id ? { plugin_id: this.context.plugin_id } : {}), activity: { summary, point, at: new Date().toISOString() } });
     clearTimeout(this.idle);
     this.idle = setTimeout(() => { if (this.live) this.releaseControl(); }, 60_000);
@@ -102,7 +106,7 @@ export class BrowserSurfaceRound {
 
   beginObservation(assertCurrent: () => void) {
     assertCurrent();
-    const observation: NonNullable<BrowserSurfaceRound["observation"]> = { id: OBSERVATION_ID_PREFIX + randomUUID(), assertCurrent };
+    const observation: NonNullable<BrowserSurfaceRound["observation"]> = { id: (this.reading.looksOnly ? PERSON_OBSERVATION_PREFIX : OBSERVATION_ID_PREFIX) + randomUUID(), assertCurrent };
     this.observation = observation;
     return {
       id: observation.id, whole: this.reading.whole === true,

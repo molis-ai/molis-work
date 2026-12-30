@@ -1,6 +1,6 @@
 import { type ExactRef, type Runtime, type UiAction, type UiExpectedTarget, type UiSurface, createPrologueError, createSurfaceRefusal, isPrologueError, surfaceRefusalOf, type EffectKind, type PolicyRule } from "@prologue/sdk";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { SURFACE_DENIED, SURFACE_FAILURE, SURFACE_READONLY, SURFACE_WORDS } from "../run-prompts.js";
+import { SURFACE_DENIED, SURFACE_FAILURE, SURFACE_PERSON_PAGE, SURFACE_READONLY, SURFACE_WORDS } from "../run-prompts.js";
 import { GATEWAY_FEEDBACK, toolReply } from "../gateway-prompts.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type HostSurfaceAction, type HostSurfaceContext, type HostSurfaceDriver, type HostSurfaceExpectedTarget, type HostSurfacePointerTarget, type HostSurfaceRoundEnd, isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
@@ -187,6 +187,8 @@ export interface PrologueSurfacePorts {
    * stays the same when the conversation goes on in a fresh session, and so does its page (Decision 138).
    */
   driverFor(owner: string, conversation: string): HostSurfaceDriver | null | Promise<HostSurfaceDriver | null>;
+  /** The page the person has open themselves in that project, to look at (`HostSurfaceDriver.looks_only`); null while they have none. */
+  personPage?(owner: string): HostSurfaceDriver | null;
   /**
    * The one desktop desk, when the person turned AI's use of the computer on; null when it is off or this
    * process has no desk (specs/computer-use). One computer per Home, so the same driver is offered to every round.
@@ -244,8 +246,8 @@ export interface SurfaceAttachment {
 
 export interface PrologueSurfaces {
   /**
-   * Attach the surfaces this round may use: its conversation's browser page, the one desktop desk, or both. A read-only round
-   * only looks. Attaching takes neither: the driver gives its page or computer to the first round that looks, until that round
+   * Attach the surfaces this round may use: its conversation's browser page, the person's own to look at, and the one desktop desk, in
+   * this order, which is the order the model finds them in. A read-only round only looks. Attaching takes neither: the driver gives its page or computer to the first round that looks, until that round
    * ends, and any other waits for it (`beforeLook`). `allowed` is asked again before each look and act.
    */
   attach(session: { readonly ref: ExactRef<"session"> }, owner: string, sessionId: string, options: { readonly readOnly: boolean; readonly allowed: () => boolean; readonly pluginId?: string; readonly control: ReviewDecisionControl; readonly goal?: string; readonly vision?: boolean; readonly projectId?: string | null; readonly selectPrompt?: SelectPrompt; /** The session the conversation began in; this one when it says nothing. */ readonly conversation?: string }): Promise<SurfaceAttachment>;
@@ -262,6 +264,8 @@ export interface PrologueSurfaces {
    * ahead, and otherwise why there is none, for the model.
    */
   beforeLook(sessionRefId: string, targetId: string, signal: AbortSignal | undefined): Promise<string | null>;
+  /** Why nothing may be done on this target at all, before anybody is asked to allow it; null when it is an ordinary step. */
+  beforeAct(sessionRefId: string, targetId: string): string | null;
   /** The step whose look begins now. A round's looks come one after another, so a screenshot is of the last one named. */
   looking(sessionRefId: string, step: SurfaceLook): void;
   /** The live run of this session that was given the panel. */
@@ -410,16 +414,17 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
         // Offline there is no browser to offer, and the computer stays the round's.
         const browser = networkOpen(session.ref.id) ? await ports.driverFor(owner, options.conversation ?? session.ref.id) : null; round.assertCurrent();
         const browserBinding = browser ? attachDriver(round, browser, session.ref, sessionId, options) : undefined;
-        const readObservation = browserBinding?.driver.readObservationText;
-        const readObservationText: SurfaceAttachment["readObservationText"] = browserBinding && readObservation
-          ? async (id, offset, length) => browserBinding.driver.holdsObservationText?.(id) === false ? undefined
-            : browserBinding.checked(() => readObservation(id, offset, length, browserBinding.context))
-          : undefined;
+        const theirs = browserBinding && ports.personPage?.(owner);
+        const readable = [browserBinding, theirs ? attachDriver(round, theirs, session.ref, sessionId, options) : undefined].filter(binding => binding?.driver.readObservationText);
+        const readObservationText: SurfaceAttachment["readObservationText"] = readable.length ? async (id, offset, length) => {
+          const binding = readable.find(item => item!.driver.holdsObservationText?.(id) !== false);
+          return binding?.checked(() => binding.driver.readObservationText!(id, offset, length, binding.context));
+        } : undefined;
         const desktop = ports.desktop?.(); round.assertCurrent();
         const desk = desktop ? attachDriver(round, desktop, session.ref, sessionId, options) : undefined;
         if (desk) desk.driver.describeRound?.(desk.context, { run_id: null, project_id: options.projectId ?? null, goal: options.goal ?? "" });
         round.assertCurrent();
-        const present = round.bindings.map(binding => binding.driver.kind);
+        const present = [...new Set(round.bindings.map(binding => binding.driver.kind))];
         const notices = present.length && options.readOnly ? [SURFACE_READONLY] : [];
         return { tools: !present.length ? [] : options.readOnly ? SURFACE_TOOL_NAMES.filter(name => name !== "surface-act") : SURFACE_TOOL_NAMES,
           notices, surfaces: present, ...(desk ? { desktop_target: desk.target.id } : {}),
@@ -433,7 +438,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
     review(runId, sessionRefId, effect, subject) {
       const round = runs.get(runId);
       const original = runtime().surfaces.reviewTarget(effect);
-      const binding = round?.bindings.find(item => item.driver.kind === subject.surface);
+      const binding = round?.bindings.find(item => item.driver.kind === subject.surface && !item.driver.looks_only);
       // A switch, and a navigation that leaves for another site, are approved for their destination (the SDK's own scope for them).
       // The driver still checks the window or page they leave.
       const leaving = subject.surface === "desktop" ? subject.action === "app" : subject.action === "navigate";
@@ -448,7 +453,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
     current(runId, sessionRefId, kind) {
       const round = runs.get(runId);
       return !!round && round.session === sessionRefId && round.current()
-        && round.bindings.some(binding => binding.driver.kind === kind && binding.current());
+        && round.bindings.some(binding => binding.driver.kind === kind && !binding.driver.looks_only && binding.current());
     },
     async beforeLook(session, targetId, signal) {
       const round = sessions.get(session), binding = round?.bindings.find(item => item.target.id === targetId);
@@ -456,6 +461,10 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       const outcome = await waitForSurface(binding.driver, binding.context, { signal, current: binding.current, words: round.words,
         tell: waiting => { if (round.run) waits?.(round.run, waiting); } });
       return outcome === "words" ? toolReply(SURFACE_WORDS, round.selectPrompt) : null;
+    },
+    beforeAct(session, targetId) {
+      const round = sessions.get(session), binding = round?.bindings.find(item => item.target.id === targetId);
+      return binding?.driver.looks_only ? toolReply(SURFACE_PERSON_PAGE, round!.selectPrompt) : null;
     },
     looking(session, step) {
       const round = sessions.get(session);

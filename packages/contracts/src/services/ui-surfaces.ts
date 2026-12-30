@@ -107,6 +107,8 @@ export interface HostSurfaceDriver {
   readonly kind: HostSurfaceKind;
   /** The project whose page this is: a surface serves only works in that project. The desktop serves every project: null. */
   readonly project_id: string | null;
+  /** Rounds only look here, and `perform` always refuses: the page the person has open themselves (Decision 138). */
+  readonly looks_only?: true;
   /** Opaque, exact: the current page (full address and page identity). Never shown or stored by the caller. */
   identity(context: HostSurfaceContext): Promise<string>;
   /** scheme://host[:port] of the current page, what site rules match; `about:blank` while it has not opened a site. */

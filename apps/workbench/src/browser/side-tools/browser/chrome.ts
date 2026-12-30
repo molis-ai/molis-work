@@ -282,7 +282,8 @@ function controlLine(state: BrowserPageState, place: PagePlace): ControlLine | n
     };
   }
   if (mode === "taken-over") return {
-    mode: "you", title: you, sub: globalThis.t.text("workbench.side-panel-browser.looks-again-after"),
+    mode: "you", title: you,
+    sub: waits ? globalThis.t.text("workbench.side-panel-browser.looks-again-after") : globalThis.t.text("workbench.side-panel-browser.left-alone-until"),
     answer: browserButton("handback", globalThis.t.text("workbench.side-panel-browser.hand-back-assistant"), "primary"),
   };
   if (waits) return {

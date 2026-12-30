@@ -16,6 +16,7 @@ import { createRoundRelations } from "./round-relations.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
+import { surfaceWaitWords } from "./process.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText, workApiPath } from "./stage.js";
 import type { TerminalPane } from "./terminal.js";
@@ -256,10 +257,12 @@ function updateRoundStatus(
   const ownStop = round.stop_reason && round.stop_reason_code !== "person" ? round.stop_reason : "";
   const active = phase === "running" || phase === "starting" || phase === "compacting";
   const retry = active && round.retry_wait ? round.retry_wait : null;
+  // The step that waits is under way, and says only that it looks: why it takes so long is said here.
+  const held = active ? surfaceWaitWords(round.surface_wait) : "";
   const waiting = active && !run.some(item => item.state === "started") && entries.at(-1)?.turn?.kind !== "assistant";
   const since = waiting ? run.at(-1)?.at || round.started_at : undefined;
   kit.retries.mark(statusText, retry, since);
-  setText(statusText, active ? retry || waiting ? kit.retries.line(statusText) : ""
+  setText(statusText, held ? held : active ? retry || waiting ? kit.retries.line(statusText) : ""
     : round.phase === "failed" ? (round.stop_reason ? globalThis.t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: round.stop_reason }) : globalThis.t.text("workbench.assistant-conversation.turn-did-not-finish"))
     : phase === "stopped" || phase === "cancelled" ? ownStop
     // A step that is in doubt says so itself, with its own check. This is for a round whose record names none.

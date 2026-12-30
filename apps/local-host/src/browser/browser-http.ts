@@ -28,6 +28,8 @@ interface SurfaceSiteDecision { readonly scope: string; readonly decision: "allo
 
 interface BrowserSurfaceProvider {
   driverFor(projectId: string, conversation: string): Promise<HostSurfaceDriver | null>;
+  /** The person's own page there, to look at; null while they have been nowhere on it. */
+  personPage?(projectId: string): HostSurfaceDriver | null;
 }
 
 const providers = new WeakMap<object, BrowserSurfaceProvider>();

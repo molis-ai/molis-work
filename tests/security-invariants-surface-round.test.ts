@@ -64,7 +64,7 @@ type SdkSurface = Parameters<RuntimePort["surfaces"]["attach"]>[0];
 const sdkTarget = { identity: "original-page", scope: "https://example.com", assertCurrent() {} };
 
 /** Only the SDK attachment boundary is a fixture; the Molis owner and every per-round wrapper are production code. */
-function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: HostSurfaceDriver) {
+function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: HostSurfaceDriver, theirs?: HostSurfaceDriver) {
   const targets = new Map<string, SdkSurface>(), attached: Array<{ id: string; surface: SdkSurface }> = [];
   const closing = new Map<string, Promise<void>>();
   let online = true, allowed = true;
@@ -93,7 +93,7 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
       },
     },
   };
-  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
+  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), ...(theirs ? { personPage: () => theirs } : {}), ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
   t.after(() => host.close());
   const attach = (id: string, control: ReviewDecisionControl = authority().control) => host.attach(session(id), "project", id, { readOnly: false, allowed: () => allowed, control });
   return { host, attached, targets, attach,
@@ -116,6 +116,23 @@ test("S-agent-network with the network off a page's text is not read, and an id 
   assert.equal(await round.readObservationText("call-1", 0), undefined);
   await assert.rejects(async () => round.readObservationText!("page-1", 0), { code: "EFFECT_NOT_AUTHORIZED" });
   assert.deepEqual(asked, ["page-1"], "nothing was asked of the browser while it is off");
+});
+
+test("S-surface-round the person's own page comes after the conversation's, is read by its own ids, and a step on it is refused before anybody is asked", async t => {
+  const own = driver(), theirs = driver(), text = (words: string) => async () => ({ text: words, offset: 0, total: words.length }) as never;
+  const f = assembly(t, { ...own.surface, holdsObservationText: id => id.startsWith("own-"), readObservationText: text("Own words") }, undefined,
+    { ...theirs.surface, looks_only: true, holdsObservationText: id => id.startsWith("theirs-"), readObservationText: text("Their words") });
+  const round = await f.attach("session"); round.noteRun("run-1");
+  assert.deepEqual([f.attached.map(one => one.surface.kind), round.surfaces], [["browser", "browser"], ["browser"]], "one browser guidance, the conversation's page first");
+  assert.deepEqual([(await round.readObservationText!("own-1", 0))?.text, (await round.readObservationText!("theirs-1", 0))?.text, await round.readObservationText!("call-1", 0)], ["Own words", "Their words", undefined]);
+  const [mine, other] = f.attached.map(one => one.id);
+  assert.equal(f.host.beforeAct("session", mine!), null);
+  assert.match(f.host.beforeAct("session", other!)!, /only look/u);
+  assert.throws(() => f.host.review("run-1", "session", { kind: "effect", id: other!, revision: 1 }, { surface: "browser", scope: sdkTarget.scope, action: "pointer" }), { text_key: "workbench.prologue.error.surface-mismatch" });
+  await round.release("completed");
+  const offline = assembly(t, own.surface, undefined, { ...theirs.surface, looks_only: true });
+  offline.network(false);
+  assert.deepEqual((await offline.attach("session")).surfaces, [], "with the network off neither page is the round's");
 });
 
 test("APR-11: each Surface round gets a new target; delayed old close cannot clear the new round", async t => {

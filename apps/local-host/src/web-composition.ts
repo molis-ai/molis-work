@@ -5,7 +5,7 @@ import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platfor
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { hostLog, runBackgroundWork, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { createBrowserSurfaceDriver, homeBrowser, lazyBrowserHost, locateBrowser, type BrowserPage } from "@molis-ai/molis-work-service-browser";
+import { createBrowserSurfaceDriver, createPersonPageLook, homeBrowser, lazyBrowserHost, locateBrowser, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 import { readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createLocalArtifactHttp } from "./artifact-library-http.js";
 import type { AssistantService } from "@molis-ai/molis-work-service-assistant";
@@ -217,6 +217,13 @@ export function createWebStorageResources(options: {
       let driver = drivers.get(page);
       if (!driver) drivers.set(page, driver = createBrowserSurfaceDriver(page, origin => sites.blocked(origin), () => sites.enabled));
       return driver;
+    },
+    personPage(projectId) {
+      const page = sites.enabled ? browserHost.current()?.existingPage(projectId) : undefined;
+      if (!page?.opened) return null;
+      let look = drivers.get(page);
+      if (!look) drivers.set(page, look = createPersonPageLook(page, origin => sites.blocked(origin), () => sites.enabled));
+      return look;
     },
   });
   resources.push(["browser-surfaces", unregister]);

@@ -125,8 +125,12 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   container: reader / inline-size; position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0;
   --control-h: var(--compact-h, 28px); --col: min(700px, 100% - 92px);
 }
+/* The frame supplies the window axis. Keep room for the index and, when docked, the references. */
+.cognia-pane :is(.cognia-reading, .plugin-stage-detail-bar) {
+  --cognia-start: clamp(46px, var(--mw-page-center, 50%) - var(--col) / 2, 100% - var(--col) - var(--cognia-end, 46px));
+}
 .cognia-pane .plugin-stage-detail-bar {
-  position: relative; z-index: 20; width: var(--col); margin: 0 auto; padding: 0; min-height: 56px; gap: 6px;
+  position: relative; z-index: 20; width: var(--col); margin: 0 auto 0 var(--cognia-start); padding: 0; min-height: 56px; gap: 6px;
   > .cognia-steps, > .plugin-stage-back:has(+ .cognia-steps[hidden]) { margin-inline-end: auto; }
   > .cognia-sources { margin-left: 0; }
   .mw-btn { font-size: 13px; padding: 0 9px; min-height: var(--control-h); gap: 5px; white-space: nowrap; }
@@ -152,7 +156,7 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
 .cognia-bar-set { display: contents; &[hidden] { display: none; } }
 .cognia-pane .cognia-condensed { display: none; }
 .cognia-reading { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: grid;
-  grid-template-columns: 1fr var(--col) 1fr; align-content: start; padding-block: 14px 80px; overflow-wrap: anywhere; }
+  grid-template-columns: var(--cognia-start) var(--col) minmax(0, 1fr); align-content: start; padding-block: 14px 80px; overflow-wrap: anywhere; }
 .cognia-page { grid-column: 2; min-width: 0; }
 .cognia-pane .cognia-reading .cognia-title[data-cognia-heading]:focus { outline: none; }
 .cognia-reading :is(h2,h3,h4,h5,h6)[tabindex="-1"]:focus-visible { outline: var(--focus-stroke); outline-offset: 3px; border-radius: 3px; }
@@ -219,6 +223,8 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   .cognia-link { text-decoration-color: transparent; }
 }
 @container reader (min-width: 1160px) {
+  /* At the docking threshold the links have (1160px - 700px) / 2 beside the article. */
+  .cognia-pane:has(> .cognia-reading:not([hidden]) > .cognia-aside .cognia-link) :is(.cognia-reading, .plugin-stage-detail-bar) { --cognia-end: 230px; }
   .cognia-reading { container-type: size; }
   .cognia-aside:has(.cognia-link) { grid-area: 1 / 3; align-self: start; position: sticky; top: 0; max-width: 248px; max-height: max(44px, 100cqh - 68px); margin: 68px 0 0 40px; padding: 0 16px 0 8px; overflow: auto; }
   .mw-heading-index:not([hidden]) + .cognia-reading .cognia-aside { padding-right: 52px; }
@@ -293,7 +299,7 @@ dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, cal
 .plugin-stage-shell[data-dropping] .cognia-drop { background: var(--accent-soft); }
 
 @container reader (max-width: 640px) {
-  .cognia-pane :is(.cognia-reading, .plugin-stage-detail-bar) { --col: calc(100% - 36px); }
+  .cognia-pane :is(.cognia-reading, .plugin-stage-detail-bar) { --col: calc(100% - 36px); --cognia-start: 18px; }
   .cognia-title { font-size: 24px; }
   .cognia-pane .cognia-organize { display: none; }
   .cognia-pane .cognia-condensed { display: flex; }

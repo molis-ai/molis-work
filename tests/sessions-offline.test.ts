@@ -109,7 +109,10 @@ const EXTERNAL_SESSIONS_WORKBENCH_FILES = new Set([
   "apps/workbench/src/browser/onboarding/selection.ts",
   "apps/workbench/src/browser/onboarding/state.ts",
   "apps/workbench/src/browser/sessions/detail-view.ts",
-  "apps/workbench/src/browser/sessions/detail-view.ts",
+  // The project's home lists the followed sessions with something new in them (115-12).
+  "apps/workbench/src/browser/home/sessions.ts",
+  "apps/workbench/src/browser/project-home-render.ts",
+  "apps/workbench/src/browser/project-home.ts",
   "apps/workbench/src/browser/assistant/materials.ts",
   "apps/workbench/src/browser/shell/initialization.ts",
   "apps/workbench/src/sessions/ui.ts",

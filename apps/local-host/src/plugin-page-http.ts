@@ -406,9 +406,9 @@ async function handlePluginPageStreamOrDirect(
       throw new ActionError("actions.forbidden", "Board stream requires the current plugin page", { text_key: "common.error.forbidden" });
     markSyncUnchanged(response);
     await context.agentReady();
-    const scene = context.agentHost.dispatches(page);
+    const { project_id } = page, scene = project_id === null ? undefined : context.agentHost.dispatches({ ...page, project_id });
     await followPluginBoard(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, response, scene && { shown: view => scene.withJobs(view),
-      changed: hear => pluginPagesFor(homeDirectory).events.raised(({ owner }) => { if (owner.partition_id === page.project_id) hear(owner.provider_id); }) });
+      changed: hear => pluginPagesFor(homeDirectory).events.raised(({ owner }) => { if (owner.partition_id === project_id) hear(owner.provider_id); }) });
     return true;
   }
   if (routes.drafts) {

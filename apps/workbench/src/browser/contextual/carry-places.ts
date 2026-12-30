@@ -52,15 +52,13 @@ function shelf(focus: SurfaceFocus, ports: CarryPorts): LightPlace[] {
   }, whole(focus) ? text("workbench.carry.text-only") : undefined);
 }
 
-interface Mainline { readonly mainline: { readonly items: readonly { readonly item_id: string; readonly name?: string }[] }; readonly resolved: Readonly<Record<string, { readonly title?: string } | undefined>> }
-
 function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace {
   const text = globalThis.t.text, subjects = objectsOf(focus)!.map(({ kind, id }) => ({ kind, id }));
   const post = <T>(path: string, body: object) => molisWorkRequest<T>(ports.route(path), { body });
   const changed = () => document.dispatchEvent(new CustomEvent("molis-work:work-item-holds-changed"));
   const release = async (those: typeof subjects, id: string) => { for (const subject of those) await post("/api/mainline/holds/release", { subject, target: { kind: "work_item", id } }); changed(); };
   return { id: "work-item", title: text("workbench.mainline.hold-dialog-title"), face: glyph("flag"), async put(at) {
-    const [found, view] = await Promise.all([Promise.all(subjects.map(subject => globalThis.molisWorkMainline.workItemCandidates(post, subject))), post<Mainline>("/api/mainline/items/view", {})]), items = found[0]!;
+    const found = await Promise.all(subjects.map(subject => globalThis.molisWorkMainline.workItemCandidates(post, subject))), items = found[0]!;
     // One it is already in is not offered, and of several only what is new to one goes in: putting it back out again would undo what the person did before.
     const news = (id: string) => subjects.filter((_, index) => !found[index]!.some(item => item.current && item.subject.id === id));
     const hold = async (id: string) => {
@@ -78,8 +76,8 @@ function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlac
     const open = items.map(item => item.subject.id).filter(id => news(id).length);
     if (!open.length) { ports.refused(text(items.length ? "workbench.carry.already-in" : "workbench.mainline.empty-title"), ""); return; }
     if (open.length === 1) return hold(open[0]!);
-    const name = (id: string) => view.resolved[id]?.title || view.mainline.items.find(item => item.item_id === id)?.name || id;
-    pick(text("workbench.mainline.hold-dialog-title"), open.map(id => ({ title: name(id), run: () => void hold(id).catch(ports.failed) })), at);
+    const names = await globalThis.molisWorkMainline.workItemNames(post, open);
+    pick(text("workbench.mainline.hold-dialog-title"), open.map(id => ({ title: names.get(id)!, run: () => void hold(id).catch(ports.failed) })), at);
   } };
 }
 

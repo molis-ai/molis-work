@@ -4,8 +4,8 @@ import { afterPress, collectPages, stepOf } from "@molis-ai/molis-work-plugin-sd
 import { toggleMatterFolder } from "./matter-folders.js";
 import { runBusy } from "./browser-utils.js";
 import {
-  escapeHtml as e, icon, renderButton, t as uiText,
-  type MainlineContentEntryView, type WorkItemChangedDetail, type WorkItemSummary,
+  buildWorkItemSummaries, escapeHtml as e, icon, renderButton, t as uiText,
+  type MainlineContentEntryView, type MainlineViewResponse, type WorkItemChangedDetail, type WorkItemSummary,
 } from "./mainline-ui.js";
 import { showUndoOrToast } from "./mainline-names.js";
 import { requestTransfer } from "./shell/spatial-transfer.js";
@@ -88,6 +88,19 @@ export function workItemCandidates(api: MainlineApi, subject: ActionSubject, sig
     api<PlacementRelationCandidates>("/api/mainline/holds/candidates", { subject, ...(cursor ? { cursor } : {}) }, signal), { signal });
 }
 
+/** Resolve names after the last candidate page. A matter may have been created during the read. */
+export async function workItemNames(api: MainlineApi, ids: readonly string[], panel?: { items(): readonly WorkItemSummary[]; refresh(): Promise<unknown> }) {
+  const titles = (items: readonly WorkItemSummary[]) => new Map(items.map(item => [item.item_id, item.name]));
+  let names = titles(panel?.items() ?? []);
+  const unnamed = () => ids.some(id => !names.get(id));
+  if (unnamed()) {
+    if (panel) await panel.refresh();
+    names = titles(panel?.items() ?? buildWorkItemSummaries(await api<MainlineViewResponse>("/api/mainline/items/view", {})));
+    if (unnamed()) throw new Error(uiText.text("workbench.mainline.error.items-unavailable"));
+  }
+  return names;
+}
+
 async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHost, items: () => readonly WorkItemSummary[], subject: ActionSubject, title?: string): Promise<void> {
   const dlg = document.createElement("dialog"), controller = new AbortController();
   try {
@@ -111,15 +124,8 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
     dlg.showModal();
     const candidates = await workItemCandidates(api, subject, controller.signal);
     if (!dlg.open) return;
-    const titles = () => new Map(items().map(item => [item.item_id, item.name]));
-    let names = titles();
-    const unnamed = () => candidates.some(item => !names.get(item.subject.id));
-    if (unnamed()) {
-      await host.refreshMainline();
-      if (!dlg.open) return;
-      names = titles();
-      if (unnamed()) throw new Error(uiText.text("workbench.mainline.error.items-unavailable"));
-    }
+    const names = await workItemNames(api, candidates.map(item => item.subject.id), { items, refresh: () => host.refreshMainline() });
+    if (!dlg.open) return;
     const rows = candidates.map((t) => `<label class="mw-check-row ml-hold-choice"><input class="mw-check" type="checkbox" name="item" value="${e(t.subject.id)}"${t.current ? " checked" : ""}><span>${e(names.get(t.subject.id)!)}</span></label>`).join("");
     dlg.querySelector("[data-hold-list]")!.innerHTML = rows || `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.empty-title"))}</p>`;
     dlg.addEventListener("change", async (ev) => {

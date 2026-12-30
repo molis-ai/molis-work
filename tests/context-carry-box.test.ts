@@ -180,6 +180,24 @@ test("words are not put under a conclusion that covers the discussion's box; whi
   }
 });
 
+test("dropping an object offers the actual names of matters added during the drag", async t => {
+  const candidates = Promise.withResolvers<unknown>(), first = { item_id: "a", name: "场地" }, second = { item_id: "b", name: "路线" };
+  let items = [first], offered: string[] = [];
+  const { ports, asked } = setup(t, { read: input => Object.hasOwn(input as object, "subject") ? candidates.promise
+    : { mainline: { items, groups: [], completed: [] }, counts: { items: {} }, resolved: {} } });
+  const previous = globalThis.molisWorkMainline;
+  t.after(() => { globalThis.molisWorkMainline = previous; });
+  globalThis.molisWorkMainline = await import("../apps/workbench/src/browser/mainline-entry.js");
+  const { placesAtOnce } = await import("../apps/workbench/src/browser/contextual/carry-places.js");
+  const place = placesAtOnce(whole(), ports, (_, choices) => { offered = choices.map(one => one.title); }).find(one => one.id === "work-item")!;
+  const put = place.put({ x: 0, y: 0 });
+  items = [first, second];
+  candidates.resolve({ items: items.map(item => ({ subject: { kind: "work_item", id: item.item_id }, current: false })), next_cursor: null });
+  await put;
+  assert.deepEqual(offered, ["场地", "路线"]);
+  assert.deepEqual(asked.map(one => one.url), ["/api/mainline/holds/candidates", "/api/mainline/items/view"]);
+});
+
 test("the list of places keeps a box that takes nothing of this, with why: the bottom's and the discussion's on the right", async t => {
   const s = setup(t, {}), { ASIDE, BOX, listed } = await import("../apps/workbench/src/browser/contextual/carry-places.js"), place = (id: string, refused?: string) => ({ id, title: id, face: "", ...(refused ? { refused } : {}), put: () => undefined });
   assert.deepEqual(listed([place(BOX, "no"), place(ASIDE, "no"), place("shelf", "no"), place("work-item")], { x: 0, y: 0 }, s.ports).map(({ title, refused }) => [title, Boolean(refused)]),

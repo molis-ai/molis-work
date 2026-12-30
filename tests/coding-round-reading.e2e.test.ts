@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
-import { CODING_PLUGIN_ID, SESSION_WINDOW } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID, SESSION_PAGE, SESSION_WINDOW } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX } from "./fixtures/coding-composer.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -397,6 +397,22 @@ test("reviewing an older turn from results leaves the conversation paged and ret
   const turn = `[data-run="${first.run_id}"]`, changes = `[data-coding-outcome="${first.run_id}"] [data-coding-change-open]`;
   await visible("[data-coding-earlier]");
   assert.equal(await frame.evaluate(`!!document.querySelector('${turn}')`), false);
+  // Delay only the response, after the real host has finished reading or persisting the turn.
+  const delay = (request: "page" | "return") => frame.evaluate(`(() => {
+    const send = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, options) => {
+      const result = await send(url, options);
+      if (${request === "page"} ? url.includes("/runs?before=1&limit=${SESSION_PAGE}") : options?.body?.action === "needs-work") {
+        window.molisWorkRequest = send;
+        await new Promise(resolve => { window.resumeReview = resolve; });
+      }
+      return result;
+    }, send);
+  })()`);
+  const release = () => frame.evaluate("window.resumeReview(); delete window.resumeReview");
+  await delay("page");
+  await frame.evaluate("document.querySelector('[data-coding-earlier]').click()", undefined, "person");
+  await frame.waitFor("!!window.resumeReview", 30_000);
   await frame.click("[data-coding-results-open]");
   await visible(changes);
   await frame.click(changes);
@@ -410,7 +426,7 @@ test("reviewing an older turn from results leaves the conversation paged and ret
   const saved = await read();
   assert.equal(saved.body.runs.length, SESSION_WINDOW + 1);
   assert.equal((saved.body.runs[0] as { file_review?: { status: string } }).file_review?.status, "needs-work");
-  await frame.evaluate("document.querySelector('[data-coding-earlier]').click()", undefined, "person");
+  await release();
   await frame.waitFor(`(${words(turn + " [data-coding-after]")})?.includes("已退回修改")`, 40_000);
 
   // Another reader revises the already loaded older turn. The latest window no longer includes it.
@@ -418,10 +434,26 @@ test("reviewing an older turn from results leaves the conversation paged and ret
   const other = await home.call<{ change: { files: { review: { review_id: string } }[] } }>(home.project.project_id,
     "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/" + id + path + "/changeset");
   assert.equal(other.status, 200);
-  await conversation.post(path + "/file-review", { revision: 1, reviews: other.body.change.files.map(file => file.review.review_id), action: "accepted" });
-  await frame.click(turn + " [data-coding-after] .mw-made__name[data-coding-change-open]");
+  const accept = (revision: number) => conversation.post(path + "/file-review", { revision, reviews: other.body.change.files.map(file => file.review.review_id), action: "accepted" });
+  const openFirst = () => frame.click(turn + " [data-coding-after] .mw-made__name[data-coding-change-open]");
+  await accept(1);
+  await openFirst();
   await visible("[data-review-do=revisit]");
   assert.match(await frame.evaluate<string>(words("[data-coding-verdict]")), /已验收/);
+
+  // A late return response belongs to the closed reader. It cannot close a new one or undo a newer acceptance.
+  await frame.click("[data-review-do=revisit]");
+  await delay("return");
+  await frame.click("[data-review-do=needs-work]");
+  await frame.waitFor("!!window.resumeReview", 30_000);
+  await frame.click("[data-coding-change-close]");
+  await accept(3);
+  await openFirst();
+  await visible("[data-review-do=revisit]:disabled");
+  await release();
+  await visible("[data-review-do=revisit]:enabled");
+  assert.match(await frame.evaluate<string>(words("[data-coding-verdict]")), /已验收/);
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), draft);
 });
 
 test("an applied file stays readable when another change was declined, without accepting the whole turn", { timeout: 180_000 }, async t => {

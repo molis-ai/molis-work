@@ -6,7 +6,7 @@ import type { ChangeData } from "../change-view.js";
 import { showFailure } from "../dom.js";
 import { api, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
-import { readPage } from "./read.js";
+import { keepDecision, readPage } from "./read.js";
 import { uncoverConversation } from "./report.js";
 import type { RunView } from "./shapes.js";
 
@@ -78,7 +78,10 @@ export function mountFileReview(page: Page) {
     if ((run.file_review?.revision ?? 0) < review.revision) {
       const updated = { ...run, file_review: review };
       s.allRuns[index] = updated;
-      if (run.light) return;
+      if (run.light) {
+        s.earlierRuns[index] = updated;
+        return;
+      }
       if (s.olderViews.has(id)) s.olderViews.set(id, updated);
       s.windowRuns = s.windowRuns.map(item => item.ref.run_id === id ? updated : item);
       page.refs.hooks.drawRounds(page, [updated]);
@@ -98,7 +101,7 @@ export function mountFileReview(page: Page) {
         return;
       }
       if (run.file_review) remember(id, run.file_review);
-      view.run = held.file_review && held.file_review.revision > (run.file_review?.revision ?? 0) ? { ...run, file_review: held.file_review } : run;
+      view.run = keepDecision(run, held);
       show(view);
     } catch (error) {
       if (lifetime.alive && current === view && s.current === origin.session_id) retry(error);
@@ -116,19 +119,26 @@ export function mountFileReview(page: Page) {
       if (!lifetime.alive || s.current !== session) return;
       remember(id, review);
       if (current?.data.change.run_id !== id || s.allRuns[current.index]?.ref.run_id !== id) return;
-      if (review.status === "needs-work") {
+      const latest = s.allRuns[current.index]!;
+      const active = current === view && latest.file_review?.revision === review.revision;
+      if (active && review.status === "needs-work") {
         page.refs.changeReview.close();
         uncoverConversation(page);
         status(page, t.text("coding.review.rework", { number: view.index + 1 }));
         page.refs.composer.focus();
       } else if (!current.run.light) {
         pending.delete(id);
-        current.run = { ...current.run, file_review: s.allRuns[current.index]!.file_review ?? review };
+        current.run = keepDecision(current.run, latest);
         show(current);
-        footer.querySelector<HTMLButtonElement>("[data-review-do]")?.focus({ preventScroll: true });
+        if (active) footer.querySelector<HTMLButtonElement>("[data-review-do]")?.focus({ preventScroll: true });
       }
     } catch (error) {
-      if (lifetime.alive && s.current === session && current?.data.change.run_id === id) retry(error);
+      if (!lifetime.alive || s.current !== session || current?.data.change.run_id !== id) return;
+      if (current === view) retry(error);
+      else if (!current.run.light) {
+        pending.delete(id);
+        show(current);
+      }
     } finally { pending.delete(id); }
   }
 

@@ -295,7 +295,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   const loc = { origin: "http://127.0.0.1:4310", pathname: "/projects/proj-1/", search: "", hash: "", href: "http://127.0.0.1:4310/projects/proj-1/" };
   const themeValues = new Map([["--ink", "#241905"], ["--accent", "#937b64"], ["--line", "none"], ["--private", "#001100"]]);
   const win = Object.assign(new EventTarget(), {
-    location: loc, history: { replaceState() {}, pushState() {} },
+    location: loc, history: { replaceState() {}, pushState() {} }, setInterval: () => 0, clearInterval() {},
   });
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "en", dataset: { theme: "light", resolvedTheme: "light", uiSkin: "paper" } },
@@ -394,6 +394,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     queueMicrotask,
     setTimeout,
     clearTimeout,
+    molisWorkRequest: async () => ({ sessions: [], sources: [], total: 0 }),
     console,
   });
   vm.runInContext(homeBundle, ctx);

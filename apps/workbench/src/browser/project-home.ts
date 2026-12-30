@@ -672,11 +672,11 @@ export function mountHome(host: HomeHost) {
     going = now; if (visible()) redraw();
   };
 
-  /** Sessions of other tools with something new in them. A home that cannot read them shows none; their own page says why. */
+  /** Sessions of other tools with something new in them. What a failed read leaves is what was read before; their own page says why. */
   async function readSessions(): Promise<void> {
     if (!visible() || host.projectKey === PERSONAL_SPACE_PROJECT_ID) return;
-    const out = await molisWorkRequest<ExternalSessionListOutput>((host.routePrefix ?? "") + "/api/sessions/list", { method: "POST", body: { view: "project", limit: SESSIONS_READ }, readOnly: true, signal: life.signal }).catch(() => null);
-    const next = out ? sessionNews(out) : undefined;
+    const next = await molisWorkRequest<ExternalSessionListOutput>((host.routePrefix ?? "") + "/api/sessions/list", { method: "POST", body: { view: "project", limit: SESSIONS_READ }, readOnly: true, signal: life.signal })
+      .then(sessionNews).catch(() => sessions);
     if (JSON.stringify(next) === JSON.stringify(sessions)) return;
     sessions = next; if (visible()) redraw();
   }

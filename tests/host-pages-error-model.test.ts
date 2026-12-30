@@ -365,7 +365,7 @@ test("the 成果 browser's route failures carry a code and the status of their k
   const badId = await edge.send("GET", "/artifacts/versions/%E0%A4%A", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
   assert.deepEqual([badId.status, badId.body], [400, { error: pageText("zh")("common.error.invalid"), code: "artifacts.reference_invalid", text_key: "common.error.invalid" }]);
   const artifactsErrors = declared(artifactsModule, "artifactsErrors");
-  assert.deepEqual(Object.keys(artifactsErrors).sort(), ["continue_unavailable", "file_missing", "reference_invalid", "version_not_found", "workspace_unconfirmed"]);
+  assert.deepEqual(Object.keys(artifactsErrors).sort(), ["continue_unavailable", "file_missing", "import_changed", "reference_invalid", "version_not_found", "workspace_unconfirmed"]);
   const status = (reason: string) => actionHttpStatus(artifactsErrors[reason]!("x"));
   assert.deepEqual(["reference_invalid", "version_not_found", "file_missing", "continue_unavailable", "workspace_unconfirmed"].map(status), [400, 404, 404, 400, 409]);
   // The plugin-facing client's two codes moved to the Artifacts module with the client (ac-artifacts A2).

@@ -5152,7 +5152,13 @@
     "workbench.agent-review.deck-always-tool": "Always allow",
     "workbench.agent-review.deck-always-tool-desc": "You won’t be asked about this action again. Change it any time in Settings › Permissions.",
     "workbench.agent-review.group-label": "What this covers",
-    "workbench.agent-review.group-count": "{n} items",
+    "workbench.agent-review.group-count": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} item",
+        "other": "{n} items"
+      }
+    },
     "workbench.agent-review.group-nth": "Item {n}",
     "workbench.agent-review.group-out": "{n} left out won’t run",
     "workbench.agent-review.deck-skip": "Skip this time",

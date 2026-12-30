@@ -1624,7 +1624,7 @@ test("122-2 the calendar tells the line what is not over yet and starts inside t
   const f = fixture(t), action = (id: string) => jellyManifest.actions!.find(one => one.capability_id === id)! as never;
   const make = (input: object) => f.bound.invoke(action("jelly.work-item.create"), input as never) as Promise<{ subject: { kind: string; id: string } }>;
   const made = await make({ name: "开放日", request_id: "r-1", date: "2026-09-20" });
-  assert.deepEqual(await make({ name: "开放日", request_id: "r-1", date: "2026-09-20" }), made, "the same request, the same entry");
+  assert.deepEqual(await make({ name: "开放日", request_id: "r-1", date: "2026-09-20" }), { subject: made.subject }, "the same request, the same entry, and nothing new to take back");
   await assert.rejects(make({ name: "没有日子", request_id: "r-2" }), { code: "actions.input_invalid" });
   await make({ name: "已经过了", request_id: "r-3", date: "2026-09-10" });
   await make({ name: "太远了", request_id: "r-4", date: "2026-11-01" });

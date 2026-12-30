@@ -3,10 +3,11 @@ import test from "node:test";
 import { integrationLiveFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { BLUEPRINTS_PROVIDER_ID, blueprintsErrors } from "@molis-ai/molis-work-contracts/services/blueprints";
 
-test("the scene owner declares the three refusals the spec names, once", () => {
+test("the scene owner declares the refusals the spec names, once", () => {
   const kinds: ReadonlyArray<[string, string]> = [
     ["part_unsupported", "invalid"],
     ["step_conflict", "conflict"],
+    ["draft_changed", "conflict"],
     ["dependency_unmet", "unavailable"],
   ];
   assert.deepEqual(Object.keys(blueprintsErrors).sort(), kinds.map(([name]) => name).sort());

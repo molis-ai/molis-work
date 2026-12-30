@@ -383,13 +383,13 @@ test("restoring a conversation preserves both kinds of pending material, and it 
   assert.deepEqual(await search("待发文字的正文"), { items: [], next_cursor: null });
   await archiveWork(page, first);
   await click("[data-archive-undo]");
-  await waitFor(`shown('${reopen}')`);
+  await waitFor("shown('[data-round]')");
   await page.reloadPage();
   await waitFor("document.querySelector('[data-assistant-composer] textarea')");
   await openWork(page, first);
   await evaluate(helpers);
   await click("[data-assistant-expand]");
-  await waitFor(`shown('${reopen}') && shown('[data-round]')`);
+  await waitFor(`shown('[data-round]')`);
   assert.equal(page.model!.requests.length, 3);
 });
 

@@ -25,8 +25,8 @@ test("what was deleted is listed with who deleted it, is put back by the person 
   assert.deepEqual(await list(), []);
 
   const idOf = async (title: string) => (await items()).find(item => item.title === title)!.id;
-  await person.invoke(todoActions.delete, { id: await idOf("买牛奶") });
-  await assistant.invoke(todoActions.delete, { id: await idOf("寄合同") });
+  await person.invoke(todoActions.remove, { id: await idOf("买牛奶") });
+  await assistant.invoke(todoActions.remove, { id: await idOf("寄合同") });
   assert.deepEqual(await titles(), []);
   const rows = await list();
   assert.deepEqual(rows.map(row => row.title), ["寄合同", "买牛奶"], "the latest first");
@@ -43,7 +43,7 @@ test("what was deleted is listed with who deleted it, is put back by the person 
   await assert.rejects(f.web.post(path, { id: rows[1]!.id }), { code: "actions.missing" });
 
   // Deleted again and put back somewhere else than in the list: it leaves the list as well.
-  const again = await person.invoke(todoActions.delete, { id: await idOf("买牛奶") }), { undo } = todoActions.delete.action;
+  const again = await person.invoke(todoActions.remove, { id: await idOf("买牛奶") }), { undo } = todoActions.remove.action;
   assert.equal((await list()).length, 2);
   await person.invoke({ capability_id: undo!.capability_id, provider_id: TODO_PLUGIN_ID } as never, Object.fromEntries(Object.entries(undo!.input).map(([field, at]) => [field, at.split(".").reduce<unknown>((value, key) => (value as Record<string, unknown>)[key], again)])) as never);
   assert.deepEqual([await titles(), (await list()).map(row => row.title)], [["买牛奶"], ["寄合同"]]);

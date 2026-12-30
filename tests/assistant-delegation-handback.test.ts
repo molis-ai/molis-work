@@ -223,7 +223,7 @@ test("assistant close withdraws a hand-back already waiting for start authority 
 // A delegation the person closed does not come back by itself: the work they stopped, or a sub-task someone stopped,
 // waits for their next round, which is told what happened.
 test("APR-11: no automatic hand-back after stop; the next round with a renewed permission receives the sub-task results", { timeout: 90_000 }, async t => {
-  const { service, adapter, parentId, children, release, later, rounds, root } = await fixture(t, "stopped", ["开头", "结尾"]);
+  const { service, store, adapter, parentId, children, release, later, rounds, root } = await fixture(t, "stopped", ["开头", "结尾"]);
   // The person stops the work: its wait ends before the sub-tasks still running stop with it, so their stop is not what
   // the work waited for, and nothing moves it on.
   await service.control(parentId, { kind: "stop" });
@@ -237,7 +237,7 @@ test("APR-11: no automatic hand-back after stop; the next round with a renewed p
   const next = { work_id: parentId, text: "子任务做得怎么样？", request_id: "req-stopped-ask" };
   await assert.rejects(service.send(next, {}), { code: "agent.work_ended" });
   assert.equal(rounds().length, 1);
-  const lifetime = () => assistantLifetime(host, store.get("web-user", parentId)), ended = await lifetime();
+  const lifetime = () => assistantLifetime({ workLifetimes: () => adapter.workLifetimes }, store.get("web-user", parentId)), ended = await lifetime();
   assert.equal(ended?.lifecycle, "ended");
   await service.send(next, { own_act: true });
   assert.notEqual((await lifetime())!.epoch, ended.epoch);

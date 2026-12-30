@@ -82,4 +82,5 @@ export const ASSISTANT_READING_STYLES = `${CONVERSATION_READING_STYLES}
   ${PANEL} .assistant-library-card > h4 { margin:0 8px 6px; color:var(--muted); font-size:12px; font-weight:600; line-height:16px }
   ${PANEL} > .assistant-made-menu { position:fixed; inset:auto; margin:0; min-width:168px }
   @media(pointer:coarse) { ${PANEL} .assistant-library-key { min-height:44px } }
+  @media(max-width:760px),(pointer:coarse) { ${PANEL} .assistant-review-group__item { display:flex; align-items:center; min-height:44px; min-width:44px } ${PANEL} .assistant-review-group__item > input { margin-top:0 } }
 `;

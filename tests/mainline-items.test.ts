@@ -407,7 +407,7 @@ test("MLC-11 MLC-14 placing a task into an item, into another, or into none chan
   const { me, notes, client, projectId } = await rigged(t, background);
   notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
   const one = (await me.invoke(mainlineItemActions.create, { name: "第一件" })).item, two = (await me.invoke(mainlineItemActions.create, { from: N1 })).item;
-  const place = (item: unknown) => me.invoke(mainlineActions.place, { task: T1, item } as never);
+  const place = async (item: unknown) => { const { undo: _undo, ...placed } = await me.invoke(mainlineActions.place, { task: T1, item } as never) as { undo?: unknown }; return placed; };
   assert.deepEqual(await place({ kind: "item", item_id: one.item_id }), { task: T1, serves: [N1], items: [{ kind: WORK_ITEM_KIND, id: one.item_id }] });
   assert.deepEqual(await place({ kind: "item", item_id: two.item_id }), { task: T1, serves: [N1], items: [{ kind: WORK_ITEM_KIND, id: two.item_id }] }, "into another: only that one");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: T1 }), { targets: [{ kind: WORK_ITEM_KIND, id: two.item_id }] });

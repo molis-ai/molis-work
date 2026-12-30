@@ -647,6 +647,7 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
   );
   const fakeFeed = standIn<FeedApplication>({
     getFeedItem: () => ({ item_id: "item-1", revision: 1, disposition: "unread" }),
+    manualEntry: () => undefined,
     ensureInboxEntryForFeedItem: () => {
       write("ensure");
       return { entry: { entry_id: "entry-1", status: "done", revision: 1 }, created: false };

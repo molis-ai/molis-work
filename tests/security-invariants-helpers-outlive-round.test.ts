@@ -16,7 +16,6 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
 import { asked, changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
-import { freely } from "./fixtures/work-lifetimes.js";
 
 for (const who of ["the Assistant", "Coding"] as const) test(`S-agent-handout a helper goes on through all its steps after the reply that sent it is over, and the conversation goes on with what it found: ${who}`, { timeout: 180_000 }, async t => {
   const over = Promise.withResolvers<void>(), refused: string[] = [];
@@ -184,7 +183,7 @@ test("P1-5 & P2-1: a queued clone helper starting after the parent round ends ke
   assert.match(JSON.stringify(secondRequests[1]), /VERIFY_TAX_LEDGER_2026/, "outliving clone helper looks project memory up after parent round ends without memory_read_changed");
 });
 
-test("P1-5: narrowing a work delegation after the parent round ends stops an actively running outliving Assistant helper", { timeout: 180_000 }, async t => {
+test("P1-5: the person stopping the work after the parent round ended stops an Assistant helper that outlived it", { timeout: 180_000 }, async t => {
   const over = Promise.withResolvers<void>();
   t.after(() => over.resolve());
   let helper = 0, sent = false;
@@ -193,7 +192,7 @@ test("P1-5: narrowing a work delegation after the parent round ends stops an act
     const said = JSON.stringify(request.messages);
     if (said.includes("CHECK_DELEGATION_REVOKE") && !said.includes("START_DELEGATION_REVOKE")) {
       if (++helper === 1) await over.promise;
-      return cogniaScriptedResponse(undefined, "Should not complete after delegation narrowed.");
+      return cogniaScriptedResponse(undefined, "Should not complete after the stop.");
     }
     if (!said.includes("START_DELEGATION_REVOKE")) return cogniaScriptedResponse(undefined, "Nothing to do.");
     if (!sent) {
@@ -213,14 +212,9 @@ test("P1-5: narrowing a work delegation after the parent round ends stops an act
   const parent = await until(async () => { const all = await runs(); return all[0]?.ended_at && helper === 1 ? all[0] : undefined; });
   assert.equal(parent.phase, "completed");
 
-  // The work ends after the parent's round is over, while the helper is still at it.
-  const { agentHost } = ensureSystemAgentService(f.host, f.home), lifetimes = agentHost.workLifetimes("prologue")!;
-  const { owner } = await adapter().readSession({ runtime_id: "prologue", session_id: session });
-  const subject = { actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id: body.work.work_id },
-    executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: owner.install_id, role_id: parent.frozen.role_id } };
-  const open = await lifetimes.read(subject);
-  assert.equal(open?.lifecycle, "open");
-  await lifetimes.beginEnd(subject, open.epoch, "stopped", freely);
+  // The person stops the work after the parent's round is over, while the helper is still at it.
+  const { status } = await f.call(project, `/api/assistant/works/${body.work.work_id}/control`, { kind: "stop" }, "zh");
+  assert.equal(status, 200);
 
   try {
     const stopped = await until(async () => {

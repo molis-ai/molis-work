@@ -4,8 +4,6 @@ import test from "node:test";
 import { ActionError, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, type ActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
-import { WorkDelegationStore } from "@molis-ai/molis-work-service-agent-host";
-import type { WorkDelegationStorage } from "@molis-ai/molis-work-service-agent-host/testing";
 import { directoriesIdle } from "../horizontal/agent-host/dist/adapters/prologue-node-port.js";
 import { createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-round-lifecycle.js";
 import { bindPluginRecovery } from "../horizontal/agent-host/dist/adapters/prologue-plugin-operations.js";
@@ -287,11 +285,7 @@ test("P2-10 & G-06: conversation continue forwards acknowledgeUnknown, modelRece
   cleanup.abort();
   assert.equal(modelRequests.size, 0);
 
-  // 3. WorkDelegationStore rejects construction without UnifiedPermissionService
-  const storage: WorkDelegationStorage = { read: async () => undefined, compareAndSet: async () => {}, list: async () => [] };
-  assert.throws(() => new (WorkDelegationStore as unknown as new (s: WorkDelegationStorage) => WorkDelegationStore)(storage), /requires UnifiedPermissionService/);
-
-  // 4. G-06 originalRunEvents delegates to readSdkRunEvents (terminal replay + non-terminal progress fallback)
+  // 3. G-06 originalRunEvents delegates to readSdkRunEvents (terminal replay + non-terminal progress fallback)
   const calls: string[] = [];
   const fakeSession = {
     terminalRuns: async () => [{ kind: "run", id: "r-done", revision: 2 }],

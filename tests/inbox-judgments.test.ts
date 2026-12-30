@@ -232,7 +232,9 @@ test("FI-1 RAC-482 Inbox is given a saved rule through its own action, which ref
     }));
     await actions.discover(caller); // the project's plugins register the uses they judge in, and a use's rule is written when it does
     const typed = bindActionClient(actions, () => caller), slot = async () => (await typed.invoke(inboxActions.judgmentSlots, {})).slots[0]!;
-    assert.deepEqual(await actions.invoke(caller, inboxActions.writeJudgment, { function_key: target.function_key }), { function_key: "fi1_target" });
+    const { change, ...written } = await typed.invoke(inboxActions.writeJudgment, { function_key: target.function_key }) as { change?: unknown };
+    assert.deepEqual(written, { function_key: "fi1_target" });
+    assert.ok(change, "what it replaced, to take it back");
     const used = await slot();
     assert.deepEqual([used.rule, used.enabled], [{ capability_id: "functions.rule.fi1_target", provider_id: "system.functions" }, true]);
     for (const [key, code] of [[pageless.function_key, "actions.binding_invalid"], ["fi1_missing", "actions.binding_invalid"], ["system_admit_inbox", "actions.judgment_incompatible"]] as const) {

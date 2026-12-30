@@ -13,7 +13,7 @@ import { sameProjectBoards } from "./board-permission.js";
 import { cogniaScriptedResponse as reply } from "./cognia-model-response.js";
 import { compactionAnswer } from "./compaction.js";
 import { titleReply } from "./background-calls.js";
-import { testPermissionService, withTestPermissions } from "./test-permissions.js";
+import { withTestPermissions } from "./test-permissions.js";
 
 export async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -55,7 +55,8 @@ export async function assistantGateway(t: TestContext, script: Array<(body: any,
     const next = script[turn++] ?? (() => reply());
     return next(body, init);
   }, options.chatCompletions ? "/v1/chat/completions" : undefined);
-  const permissions = testPermissionService();
+  // One permission service, as a Host has: what the person says of an action is asked by the round, its cards and the Assistant alike.
+  const permissions = local.permissions.service;
   const open = async () => {
     const queue = new AgentReviewQueue({ permissions }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
     const adapter = await createPrologueNodeAdapter({
@@ -69,7 +70,7 @@ export async function assistantGateway(t: TestContext, script: Array<(body: any,
     return { host, adapter, queue };
   };
   let { host, adapter, queue } = await open();
-  const store = new AssistantStore(options.database ?? new DatabaseSync(":memory:"));
+  const store = new AssistantStore(options.database ?? new DatabaseSync(":memory:"), undefined, () => local.permissions.service);
   const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, (offer, views) => service.offers.recordOffer(work, offer, views),
       (view, input, output, step) => service.outcomes.recordResult(work, view, input, output, undefined, step), undefined,

@@ -476,8 +476,8 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
         read: async () => [],
       },
     },
-    delegations: {
-      read: async () => null,
+    workLifetimes: {
+      read: async () => undefined,
       beginEnd: async (subject: { work: { id: string } }) => ({ epoch: `ep-${subject.work.id}` }),
       finishEnd: async (subject: { work: { id: string } }, _epoch: string, control: { beforeEffect(): Promise<void>; assertCurrent(): void }) => {
         try {

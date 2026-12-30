@@ -165,7 +165,8 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   const { preview } = await uploaded.invoke(actions.preview, input);
   assert.equal((await f.read()).items.length, 0);
   const [a, b] = await Promise.all([uploaded.invoke(actions.commit, { preview_id: preview.id }), uploaded.invoke(actions.commit, { preview_id: preview.id })]);
-  assert.deepEqual(a, b); assert.equal(a.receipt.added, 2);
+  assert.deepEqual(a.receipt, b.receipt); assert.equal(a.receipt.added, 2);
+  assert.equal([a, b].filter(one => "undo_id" in one && one.undo_id).length, 1, "the one that imported can be taken back, its retry made nothing");
   const material = (await f.read()).items.find(m => m.path === "source.md")!;
   const svg = (await f.read()).items.find(m => m.path === "active.svg")!;
   assert.equal(Buffer.from((await uploaded.invoke(actions.download, { id: svg.id })).data, "base64").toString(), '<svg onload="alert(1)"></svg>');

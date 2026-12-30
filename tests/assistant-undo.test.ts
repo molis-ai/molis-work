@@ -96,10 +96,10 @@ test("a change that can be undone runs when asked without a confirmation, and th
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-undo-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const store = new AssistantStore(new DatabaseSync(":memory:"), undefined, () => local.permissions.service);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     authority: async work => assistantRoundActions(local, work, undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
-      undefined, undefined, undefined, () => store.confirmAlways("web-user")),
+      undefined, undefined, undefined, store.policies.forRound("project")),
     // The person's own actions, for taking a change back by their click.
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),
@@ -203,11 +203,11 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-undo-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => flags.model ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const store = new AssistantStore(new DatabaseSync(":memory:"), undefined, () => local.permissions.service);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
     stepWords: async work => { wordReads.push(work.work_id); return capabilityStepReader({ homeDirectory: home }); },
     authority: async work => assistantRoundActions(local, work, undefined, (view, input, output) => service.outcomes.recordResult(work, view, input, output),
-      undefined, undefined, undefined, () => store.confirmAlways("web-user")),
+      undefined, undefined, undefined, store.policies.forRound("project")),
     scopeActions: async () => ({ discover: async () => local.actionClient(project).discover({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }),
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");

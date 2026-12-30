@@ -4,9 +4,11 @@ import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external
 import type { PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { RUN_MATERIAL_BYTES } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
+import { PROJECT_COMMAND_FILES, projectCommands, screenModelMaterial, type ProjectCommand } from "@molis-ai/molis-work-service-agent-host";
 import { evidenceKey, fencedProjectDocument } from "./fit.js";
 
+/** The commands one folder's project already has for looking at a change, and the file that names them. */
+export interface ScannedCommands { readonly workspace_id: string; readonly path: string; readonly commands: readonly ProjectCommand[] }
 export interface ScanDirectory { readonly id: string; readonly title: string }
 /** A service's declared `project_hints`, as its declaration gives them (specs/automation-recommender §7). */
 export interface ScanServiceHints extends PluginServiceProjectHints { readonly service_id: string }
@@ -180,6 +182,7 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
   /** What each manifest declares, by `evidenceKey`: for the text model only, never in a report. */
   const dependencies = new Map<string, readonly string[]>();
   const projectDocuments = new Map<string, string>();
+  const commands: ScannedCommands[] = [], packages = new Map<string, unknown>();
   let bytes = 0, documentBytes = 0, textReads = 0, directoryReads = 0, budget = directories.length > MAX_WORKSPACES;
   if (!directories.length) gaps.push({ code: "no-workspace" });
   const add = (id: string) => { if (existing.size < 4096 && /^[a-z][a-z0-9_.-]{1,119}$/i.test(id)) existing.add(id.toLowerCase()); };
@@ -238,6 +241,7 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
       fingerprint = undefined;
     }
     configNames(entry, json, add);
+    if (entry.path.length === 1 && entry.name === "package.json") packages.set(directory.id, json);
     const declared = dependenciesOf(entry, text, json), hints = hintsOf(entry, text, declared, services);
     if (!(entry.path[0] !== GIT_CONFIG[0] && isEvidence(entry, text)) && !hints.length) return;
     if (evidence.length >= MAX_EVIDENCE) { budget = true; return; }
@@ -256,6 +260,9 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
     const root = await request(directory, [], "directory");
     if (root.outcome !== "directory") continue;
     for (const entry of root.entries) await inspect(directory, entry);
+    const names = new Set(root.entries.flatMap(entry => entry.kind === "file" && PROJECT_COMMAND_FILES.includes(entry.name) ? [entry.name] : []));
+    const found = projectCommands(file => names.has(file), packages.get(directory.id));
+    if (found) commands.push({ workspace_id: directory.id, path: found.from, commands: found.commands });
     // A Git remote on a host a service declares: only the repository's own config is read, and only its remote hosts are kept.
     if (services.some(service => service.git_hosts?.length) && root.entries.some(item => item.kind === "directory" && item.name === GIT_CONFIG[0])) {
       await inspect(directory, { name: GIT_CONFIG[1], path: [...GIT_CONFIG], kind: "file" });
@@ -280,5 +287,5 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
     }
   }
   if (budget) gaps.push({ code: "budget" });
-  return { evidence, dependencies, projectDocuments, gaps, existing };
+  return { evidence, dependencies, projectDocuments, commands, gaps, existing };
 }

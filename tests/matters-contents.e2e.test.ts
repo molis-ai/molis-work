@@ -241,13 +241,17 @@ test("a linked folder belongs to one work item and remains available from that i
     await browser.reloadPage();
     await foldConversation(browser);
     await waitFor(opened);
+    await waitFor("document.querySelector('[data-side-block=item-contents] [data-side-ic-empty]')?.checkVisibility()");
     await settled();
     const headerFits = () => evaluate(`(() => {
       const button = document.querySelector('[data-ic-add="${item.item_id}"]');
-      const title = button.parentElement.querySelector('strong');
+      const title = button.closest('[data-side-block]').querySelector('.side-ic-head strong');
+      const hint = button.parentElement.querySelector('[data-side-ic-empty]');
       const action = button.getBoundingClientRect();
       return title.textContent === ${JSON.stringify(name)} && title.clientWidth > 0 && title.scrollWidth <= title.clientWidth
-        && title.scrollHeight <= title.clientHeight && title.getBoundingClientRect().right <= action.left
+        && title.scrollHeight <= title.clientHeight && title.getBoundingClientRect().bottom <= action.top
+        && hint?.getBoundingClientRect().bottom <= action.top && button.textContent.trim() === button.ariaLabel
+        && action.height === 28 && action.left >= button.closest('[data-side-block]').getBoundingClientRect().left
         && action.width > 0 && action.right <= button.closest('[data-side-block]').getBoundingClientRect().right
         && !!button.ariaLabel && button.title === button.ariaLabel;
     })()`);
@@ -255,7 +259,7 @@ test("a linked folder belongs to one work item and remains available from that i
     await shot("restored-plugin");
     await browser.setViewport(800, 860);
     await settled();
-    assert.ok(await headerFits(), "the item name can wrap beside the add action in a narrow column");
+    assert.ok(await headerFits(), "the item name can wrap above the add action in a narrow column");
     await shot("narrow-item");
     await click(`[data-ic-add="${item.item_id}"]`);
     await waitFor("document.querySelector('[data-pick-folder]')?.checkVisibility()");

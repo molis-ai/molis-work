@@ -293,6 +293,9 @@ export const FILE_ENTRIES_INPUT_TYPE = "molis.files.entries.window.v1";
 export const FILE_ENTRIES_OUTPUT_TYPE = "molis.files.entries.page.v1";
 export const FILE_CONTENT_INPUT_TYPE = "molis.files.content.request.v1";
 export const FILE_CONTENT_OUTPUT_TYPE = "molis.files.content.v1";
+/** A document reader can also return a single slide, under its own extraction permissions. */
+export const SLIDE_REQUEST_TYPE = "molis.files.slide.request.v1";
+export const SLIDE_CONTEXT_TYPE = "molis.files.slide.context.v1";
 
 export interface FileSourceKind { kind: string; title: string; surface: string }
 export interface FileSourceDeclaration { readonly kinds: readonly FileSourceKind[]; readonly role: "entries" | "content" }
@@ -304,6 +307,8 @@ export interface FileEntry {
   revision: string;
   /** The name the person knows the file by. */
   title: string;
+  /** The owner can deliver individual pages to the reader. */
+  paged?: true;
   /** Where it sits, for grouping (folders, a document's collection); empty at the top. */
   folder: string[];
   /** IANA media type; the panel previews text, Markdown, images and PDF, and names the rest. */
@@ -326,6 +331,8 @@ export interface FileContent {
   media_type: string;
   encoding: "utf8" | "base64";
   data: string;
+  /** When present, data holds just this page's plain text, never the bytes of the original file. */
+  page?: { number: number; total: number; preview?: { mime: "image/jpeg" | "image/png"; base64: string } };
   /** The preview is the start of a longer file. */
   truncated: boolean;
   /** Whether its owner keeps it from plugins and AI (C-03): shown to the person, never handed on. A file whose owner does not say is not handed on either. */
@@ -342,6 +349,7 @@ const open = { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] };
 export const FILE_ENTRIES_INPUT_SCHEMA = { type: "object", properties: { cursor: nullableText, limit: { type: "integer", minimum: 1 } },
   required: ["cursor", "limit"] } as const;
 export const FILE_ENTRY_SCHEMA = { type: "object", properties: {
+  paged: { const: true },
   subject: ACTION_SUBJECT_SCHEMA, revision: { ...fileSourceId }, title: { type: "string", minLength: 1 },
   folder: { type: "array", items: { type: "string", minLength: 1 } }, media_type: mediaType,
   size: { type: ["integer", "null"], minimum: 0 }, updated_at: nullableText, open,

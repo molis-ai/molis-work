@@ -51,6 +51,11 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await main.waitFor("document.activeElement?.hasAttribute('data-issue-id')");
   await capture.chord();
   await capture.composerFocused();
+  await capture.press("[data-issue-find]");
+  await capture.type("no-such-recent-record");
+  await capture.until("$('.issues-recent [role=status]').checkVisibility() && !$('[data-issue-id]').checkVisibility()");
+  await capture.escape();
+  await capture.until("d.activeElement === $('[data-issue-find]') && $('[data-issue-id]').checkVisibility()");
   await capture.press("[data-issue-id]");
   await capture.press("[data-issue-edit]");
   await capture.until("$('[data-issue-editor] [name=title]').checkVisibility()");

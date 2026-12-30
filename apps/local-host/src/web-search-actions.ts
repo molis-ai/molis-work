@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialSourceContent } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
@@ -80,8 +80,6 @@ export interface WebQueryRun {
   hold(contentRefs: readonly string[]): Promise<void>;
 }
 
-const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
-
 /** The provider receives the query exactly as the person wrote it. */
 export function webQuery(value: string): string {
   if (!value.trim()) throw new ActionError("actions.input_invalid", "Web query is empty", { text_key: "workbench.web.error.search-query" });
@@ -91,7 +89,7 @@ export function webQuery(value: string): string {
 /** The fingerprint of the pull the request would make, with nothing fetched or written: the query and how many pages the plugin asked to be read. */
 export function webQueryFingerprint(request: WebQueryRequest): string {
   // The intent's identity folds spaces, as the Feed does, so the same search spaced differently is one pull; the search itself sends the query as written.
-  return `sha256:${sha256(JSON.stringify({ kind: "web_query", query: webQuery(request.query).trim().replace(/\s+/gu, " "), read_pages: request.read_pages }))}`;
+  return `sha256:${sha256Hex(JSON.stringify({ kind: "web_query", query: webQuery(request.query).trim().replace(/\s+/gu, " "), read_pages: request.read_pages }))}`;
 }
 
 /** Only what the search service itself refused (its default source unusable, its key refused, not reached) ends the pull as failed. */
@@ -138,7 +136,7 @@ export async function pullWebQuery(home: string, request: WebQueryRequest, run: 
     await run.hold([contentRef]);
     run.current();
     ports.content.write(text);
-    const candidate = sha256(result.url);
+    const candidate = sha256Hex(result.url);
     materials.push({
       id: `web_query:${candidate}`, candidate_id: candidate, canonical_url: result.url, title: result.title || page.title || result.url,
       source_name: result.site ?? new URL(result.url).hostname,

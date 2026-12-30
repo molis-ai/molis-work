@@ -1,5 +1,5 @@
 import { ActionError, pluginMayNameTextKey, requireSynchronous, RUN_MISSED_GRACE_MS, runIsMissed, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDatabaseTransaction, type PluginDueDelivery, type PluginHostServices, type PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDatabase, type PluginDatabaseTransaction, type PluginDueDelivery, type PluginHostServices, type PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -47,7 +47,7 @@ export class ScheduleRuntime {
 
   constructor(private readonly services: Pick<PluginHostServices, "database" | "due" | "actions" | "notifications">, readonly projectId: string, private readonly now: () => number = Date.now) {}
 
-  get db() { return this.services.database!; }
+  get db(): Pick<PluginDatabase, "get" | "all" | "requests"> { return this.services.database!; }
   clock(): number { return this.now(); }
 
   /** One Schedule write. The due entries of `touched` and the notices follow it. */

@@ -173,7 +173,7 @@
     "schedule.other.open": "Open in {name}",
     "schedule.other.stopped": "Stopped. Turn it back on in {name}.",
     "schedule.new.recovered": "Found the task you added.",
-    "schedule.new.review": "This task was added for {when}. Your changes below haven’t been saved.",
+    "schedule.new.review": "This task is scheduled for {when}. The changes below haven’t been saved.",
     "schedule.new.confirm": "Confirm changes",
     "schedule.new.done": "Added",
     "schedule.sentence.placeholder": "When and what to do, e.g. every day at 8 AM, check Saturday’s weather",

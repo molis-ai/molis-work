@@ -386,7 +386,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-cell__away { flex: none; margin-inline-end: -8px; color: var(--muted); }
   /* The grip stands in the margin beside the name, and the edge between two blocks in the space between them. Both come with the pointer and are
      never in the way of the words; while the page is customized they stay. */
-  .home-cell__grip { position: absolute; z-index: 2; inset-block-start: 4px; inset-inline-start: -28px; display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); &:hover { color: var(--ink); background: var(--nav-hover); } svg { inline-size: 16px; block-size: 16px; } }
+  .home-cell__grip { position: absolute; z-index: 2; inset-block-start: 4px; inset-inline-start: -28px; display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: grab; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); &:hover { color: var(--ink); background: var(--nav-hover); } svg { inline-size: 16px; block-size: 16px; } @media (pointer: coarse) { inline-size: 44px; block-size: 44px; min-inline-size: 44px; min-block-size: 44px; inset-block-start: 0; } }
   .home-cell__resize { position: absolute; z-index: 1; inset-block: 40px 0; inset-inline-end: -22px; inline-size: 22px; min-block-size: 24px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint);
     &::after { content: ""; position: absolute; inset-inline-end: 4px; inset-block: max(0px, 50% - 28px); inline-size: 4px; border-radius: 2px; background: var(--line-strong); transition: background-color var(--dur-hover) var(--ease-quint); }
     &:is(:hover, :focus-visible, .is-held)::after { background: var(--accent); } }
@@ -405,7 +405,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-cell.is-carried { position: absolute; z-index: 6; inset-block-start: 0; inset-inline-start: 0; margin: 0; pointer-events: none; transition: scale var(--dur-move) var(--ease-quint); will-change: translate; &::before { opacity: 1; background: var(--paper); box-shadow: var(--lift-3); transition: none; } > :is(.home-cell__grip, .home-cell__resize), .home-cell__away { opacity: 0; } }
   /* The place kept for it. */
   .home-slot { min-block-size: 48px; border-radius: 14px; background: color-mix(in srgb, var(--ink-soft) 7%, transparent); outline: 1px dashed color-mix(in srgb, var(--ink-soft) 32%, transparent); outline-offset: -1px; }
-  .home-stretch { position: absolute; z-index: 5; pointer-events: none; &::before { content: ""; position: absolute; inset: -10px -14px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--accent); } &::after { content: attr(data-said); position: absolute; inset-block-start: 0; inset-inline-end: -4px; min-inline-size: 28px; box-sizing: border-box; padding: 2px 8px; border-radius: 999px; text-align: center; background: var(--accent); color: var(--paper); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; } }
+  .home-stretch { position: absolute; z-index: 5; pointer-events: none; &::before { content: ""; position: absolute; inset: -10px -14px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--accent); } &::after { content: attr(data-said); position: absolute; inset-block-start: 0; inset-inline-end: -4px; min-inline-size: 28px; box-sizing: border-box; padding: 2px 8px; border-radius: 999px; text-align: center; background: var(--accent); color: var(--on-accent); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; } }
   /* A narrow page has no room beside its column: the grip stands before the name, and there is no edge to draw. */
   @container home-column (max-width: 559px) {
     .home-cell__resize { display: none; }
@@ -457,7 +457,12 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   @media (max-width: 760px), (pointer: coarse) {
     .home-cell__grip, .home-ask__change button, .home-pens__tone { min-inline-size: 44px; min-block-size: 44px; }
     .home-cell__head, .home-cell__title { block-size: 44px; line-height: 44px; }
-    .home-cell.home-cell.is-editing > .home-cell__grip { inset-block-start: 0; }
+    .home-cell:not(.is-bare).is-editing > .home-cell__grip { inset-block-start: 0; }
+    .home-cell.is-bare.is-editing > .home-cell__grip { inset-block-start: -44px; }
+    @container home-column (max-width: 559px) {
+      .home-cell.is-editing > .home-cell__head { padding-inline-start: 44px; }
+      .home-cell.is-bare.is-editing > .home-cell__grip { inset-block-start: 0; }
+    }
   }
   .home-add__said { margin: 10px 0 0; font-size: var(--type-note-size, 12px); line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
   .home-custom-block__slot { min-inline-size: 0; }

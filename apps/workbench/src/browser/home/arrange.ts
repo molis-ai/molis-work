@@ -47,6 +47,24 @@ function trial(groups: HTMLElement, carried: string) {
     start, wide, show, now: () => now, slot: () => slot,
     boxes: () => [...cells.filter(cell => cell.dataset.homeCell !== carried).map(cell => ({ id: cell.dataset.homeCell!, cell })), ...slot ? [{ id: carried, cell: slot }] : []]
       .map(({ id, cell }) => ({ id, left: cell.offsetLeft, top: cell.offsetTop, width: cell.offsetWidth, height: cell.offsetHeight })),
+    /** Reorders DOM cell children to match `next` and clears inline `order`, so a follow-up drag before repaint sees the right DOM order. */
+    commit(next: readonly Placed[]) {
+      slot?.remove(); slot = null;
+      const byId = new Map(cellsOf(groups).map(cell => [cell.dataset.homeCell!, cell]));
+      const mover = groups as HTMLElement & { moveBefore?(node: Node, before: Node | null): void };
+      let anchor: ChildNode | null = cellsOf(groups)[0] ?? null;
+      for (const item of next) {
+        const node = byId.get(item.id);
+        if (!node) continue;
+        node.dataset.homeWidth = String(item.width);
+        if (node !== anchor) {
+          if (mover.moveBefore) mover.moveBefore(node, anchor);
+          else groups.insertBefore(node, anchor);
+        }
+        anchor = node.nextSibling;
+      }
+      for (const child of [...groups.children] as HTMLElement[]) child.style.order = "";
+    },
     /** The page is drawn as it is saved. */
     clear() { slot?.remove(); slot = null; for (const child of [...groups.children] as HTMLElement[]) child.style.order = ""; },
   };
@@ -200,8 +218,13 @@ export function bindArranging(groups: HTMLElement, port: ArrangingPort): Arrangi
       end(kept: boolean) {
         const seen = cell.getBoundingClientRect(), next = kept ? page.now() : page.start, stays = sameCells(next, page.start);
         page.show(next, undefined, () => { cell.classList.remove("is-carried"); Object.assign(cell.style, { width: "", scale: "", translate: "", transformOrigin: "" }); });
-        // The page draws it at once, or shows it like this until what is being saved is done.
-        if (stays) page.clear(); else port.edit({ kind: "place", id, before: nextAfter(next, id), widths: changedWidths(page.start, next) }, gripOf(id), page.clear);
+        // The page draws it at once, or commits the DOM order immediately if the save is queued behind an in-flight write.
+        if (stays) page.clear();
+        else {
+          let done = false;
+          port.edit({ kind: "place", id, before: nextAfter(next, id), widths: changedWidths(page.start, next) }, gripOf(id), () => { done = true; page.clear(); });
+          if (!done) page.commit(next);
+        }
         settle(cell, seen);
       },
     };
@@ -229,7 +252,12 @@ export function bindArranging(groups: HTMLElement, port: ArrangingPort): Arrangi
         const next = kept ? page.now() : page.start;
         frame.remove(); edge.classList.remove("is-held");
         if (!kept) page.show(next);
-        if (sameCells(next, page.start)) page.clear(); else port.edit({ kind: "widths", widths: changedWidths(page.start, next) }, edgeOf(id), page.clear);
+        if (sameCells(next, page.start)) page.clear();
+        else {
+          let done = false;
+          port.edit({ kind: "widths", widths: changedWidths(page.start, next) }, edgeOf(id), () => { done = true; page.clear(); });
+          if (!done) page.commit(next);
+        }
       },
     };
   }

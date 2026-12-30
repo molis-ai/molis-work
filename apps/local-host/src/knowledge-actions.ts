@@ -188,12 +188,13 @@ async function buildKnowledgeCatalogSnapshot(
   const caller = await ports.ownerContext(projectId), client = ports.clientFor(caller);
   const current = await ports.search.indexedCatalog({ caller, client: selectedActionClient(client, view => isKnowledgeSourceAction(view) && (!isSearchEntriesSource(view.action) || allowedForPlugin(view))) });
   if (isClosed()) return null;
-  const unsettled = new Set(current.unsettled());
+  // Each read of `views` checks every source's authority again. What follows runs without a pause, so one check covers all the pieces; `prepareRead` checks anew.
+  const unsettled = new Set(current.unsettled()), views = current.views;
   const pieces = knowledgeCatalog(current, projectId).map(piece => { piece.assertCurrent = current.assertCurrent; return piece; });
   return {
     unsettled,
     pieces: pieces.flatMap(piece => {
-      const owner = subjectOwner(current.views, projectId, piece.subject, piece), previous = store.get(projectId, piece.subject);
+      const owner = subjectOwner(views, projectId, piece.subject, piece), previous = store.get(projectId, piece.subject);
       if (!owner || !owner.state && previous && knowledgeCardSource(previous).state_required) return [];
       if (!owner.state) return [piece];
       return [{ ...piece, revision: `content-v1:${searchRevisionOf([piece.title, piece.summary, piece.content])}`,

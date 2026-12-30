@@ -670,6 +670,20 @@ test("bringing a project's sources current looks nothing up: one reading of the 
   read = 0;
   await f.search.query({ ...access, client }, { query: "试用", scope: "project", limit: 1 });
   assert.equal(read, 2);
+test("one pass over the catalog checks its sources' authority once however many pieces there are, and writes no card once it is withdrawn", async t => {
+  const f = await fixture(t); await f.indexAll();
+  let current = true, checks = 0;
+  const assertCurrent = () => { checks++; if (!current) throw new ActionError("actions.forbidden", "source withdrawn", { text_key: "" }); };
+  const organizer = new KnowledgeOrganizer({ store: f.cards, writer: () => null,
+    catalog: async project => settled(knowledgeCatalog(f.index, project).map(piece => ({ ...piece, assertCurrent }))) });
+  t.after(() => organizer.close());
+  current = false;
+  await assert.rejects(organizer.reconcile("a"), { code: "actions.forbidden" });
+  assert.deepEqual(f.cards.list("a"), []);
+  current = true; checks = 0;
+  await organizer.reconcile("a");
+  assert.ok(f.cards.list("a").length > 1);
+  assert.equal(checks, 1);
 });
 
 test("D0244-06 source withdrawal during model preparation is checked again at actual dispatch", async t => {

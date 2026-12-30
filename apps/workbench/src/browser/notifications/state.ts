@@ -184,6 +184,9 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     if (!signal.aborted) changed();
     ui?.update();
   };
+  /** A quiet time holds its banner back: everywhere now, or on the page in front. */
+  const quietHere = (one: Notice): boolean => one.held === true
+    || one.quiet_on?.includes(document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]")?.dataset.workSurfaceOpen ?? "") === true;
   /** The conversation, the discussion or the page in front changed. */
   const look = () => { seeInFront(); paint(); };
   /**
@@ -193,7 +196,7 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
    */
   const offerBanners = async () => {
     if (document.hidden) return;
-    const news = read.items.filter(one => one.unseen && !offered.has(arrival(one))), due = news.filter(one => one.banner), held = system && !behind() ? news.filter(one => one.held) : [];
+    const news = read.items.filter(one => one.unseen && !offered.has(arrival(one))), due = news.filter(one => one.banner && !quietHere(one)), held = system && !behind() ? news.filter(quietHere) : [];
     if (!due.length && !held.length) return;
     const away = due.filter(one => !inFront(one));
     for (const one of due) offered.add(arrival(one));
@@ -236,7 +239,8 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     if (fresh) { lost = notifications === null; if (notifications) read = notifications; }
     seeInFront(); paint(); if (fresh) { void offerBanners(); if (notifications) void goToPressed().catch(() => { /* The same. */ }); }
   }, { signal });
-  document.addEventListener("molis-work:place-changed", () => queueMicrotask(look), { signal });
+  // A banner held back on the page they leave is offered on the next one.
+  document.addEventListener("molis-work:place-changed", () => queueMicrotask(() => { look(); void offerBanners(); }), { signal });
   document.addEventListener("molis-work:attention-unreachable", () => { lost = true; ui?.update(); }, { signal });
   if (system) {
     const active = new MutationObserver(() => { look(); void offerBanners(); });

@@ -1,10 +1,10 @@
-import { isTerminalAgentPhase, type AgentToolActivity, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isTerminalAgentPhase, type AgentCheckRun, type AgentRoundChecks, type AgentToolActivity, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { checkReasonText, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 
 /**
- * What a round's commands and after-write checks came to, judged once for the page and for the saved report. Only receipts are read, never what
- * a command printed or what the model says of it. A receipt does not say whether a command was a check or a look around, so the round's own
+ * What a round's commands and the person's own checks came to, judged once for the page and for the saved report. Only receipts are read, never
+ * what a command printed or what the model says of it. A receipt does not say whether a command was a check or a look around, so the round's own
  * order decides: only what ran since its first change speaks for the change.
  */
 
@@ -17,17 +17,7 @@ export interface WriteRun {
     readonly text_materials?: readonly unknown[] | undefined;
   };
   readonly turn_changes?: readonly Pick<AgentTurnChanges, "sequence" | "files">[];
-  readonly write_checks?: readonly WriteCheck[];
-}
-
-/** One write's after-write check as its receipt has it (CodingWriteCheck); a receipt that could not be read says so. */
-export interface WriteCheck {
-  readonly call_id: string;
-  readonly checker?: string | null;
-  readonly exit_code?: number | null;
-  readonly timed_out?: boolean;
-  readonly cancelled?: boolean;
-  readonly unreadable?: boolean;
+  readonly checks?: AgentRoundChecks;
 }
 
 /** How a finished command ended; `unknown`: it has no receipt that can be read. */
@@ -57,6 +47,17 @@ export interface CommandCheck {
   readonly failed_before: boolean;
 }
 
+/** One check of the person's over what the round changed: the worst of its newest runs, one that looks at each file by itself counted once. */
+export interface OwnCheck {
+  readonly check_id: string;
+  readonly name: string;
+  readonly state: "passed" | "failed" | "not-run" | "running";
+  /** The run that says so: the first that did not pass, else the newest. */
+  readonly run: AgentCheckRun;
+  /** Something changed after it ran, and it did not run again. */
+  readonly stale: boolean;
+}
+
 export interface RoundChecks {
   /** The files the round wrote, each once, in the order they were first written. */
   readonly edited: readonly string[];
@@ -65,11 +66,9 @@ export interface RoundChecks {
   readonly passed?: CommandCheck;
   /** The success to run again, when its receipt names it. */
   readonly rerun?: string;
-  /** The after-write checks of each file's newest write; `unchecked` counts files only in a round that had such checks at all. */
-  readonly writes: { readonly passed: number; readonly failed: number; readonly unknown: number; readonly unchecked: number };
-  /** A receipt with more than one possible write cannot establish a result for any of them. */
-  readonly writeByStep: ReadonlyMap<Step, WriteCheck>;
-  /** Files changed, and nothing was run or checked since. Never said of a round whose after-write checks were not read, nor of one with subtasks: what they ran is in their own records. */
+  /** The person's checks and hooks after changes, each once, in the order they first ran. */
+  readonly own: readonly OwnCheck[];
+  /** Files changed, and nothing was run or checked since. Never said of a round with subtasks: what they ran is in their own records. */
   readonly none: boolean;
 }
 
@@ -98,14 +97,10 @@ function normalizeWritePath(raw: string, root?: string): string {
 }
 
 const isAbsolutePath = (value: string): boolean => value.startsWith("/") || /^[a-zA-Z]:\//u.test(value);
-const checkFailedOrUnknown = (check: WriteCheck | undefined): boolean =>
-  Boolean(check && !check.cancelled && (check.timed_out || check.exit_code !== 0));
 
-/** A write of identical content also returns successfully. When the runtime reports changes, only a write through
- * that file's last receipt can have changed it. A later no-op must not cover the check on the actual write. */
+/** A write of identical content also returns successfully. When the runtime reports changes, only a write through that file's last receipt can have changed it. */
 function fileWrites(run: WriteRun) {
   const root = run.frozen?.directory?.canonical_path;
-  const writeByCall = new Map(run.write_checks?.map(one => [one.call_id, one]));
   if (!run.turn_changes) {
     return run.activity.flatMap((item, at) => {
       if (item.activity_kind !== "file-change" || item.state !== "completed") return [];
@@ -154,82 +149,21 @@ function fileWrites(run: WriteRun) {
     return suffixMatches.length === 1 ? suffixMatches[0]! : normalized;
   };
 
-  type Candidate = { readonly item: Step; readonly at: number; readonly path: string; readonly turnIndex: number; readonly receiptFiles?: readonly TurnFile[]; readonly bucketKey: string };
-  const candidates: Candidate[] = [];
-  for (const [at, item] of run.activity.entries()) {
-    if (item.activity_kind !== "file-change" || item.state !== "completed") continue;
-    const path = resolvePath(item.target);
-    const hasCheck = writeByCall.has(item.call_id);
-    const seq = item.sequence;
-    const ownTurnIndex = seq !== undefined ? turns.findIndex(turn => turn.sequence >= seq) : -1;
-
-    // 1. Prefer exact pre-redaction `file_number` match within the owning turn window.
-    if (item.file_number !== undefined && lastTurnForNumber.has(item.file_number)) {
-      const targetTurn = seq === undefined ? lastTurnForNumber.get(item.file_number)! : ownTurnIndex;
-      const matched = targetTurn >= 0 ? turns[targetTurn]!.byNumber.get(item.file_number) : undefined;
-      if (matched?.length) {
-        candidates.push({ item, at, path: matched[0]!.path || path, turnIndex: targetTurn, receiptFiles: matched, bucketKey: `${targetTurn}:#${item.file_number}` });
-        continue;
-      }
-    } else if (lastTurnForPath.has(path)) {
-      // 2. Match by unified normalized path only when there is no file number match.
-      const targetTurn = seq === undefined ? lastTurnForPath.get(path)! : ownTurnIndex;
-      const matched = targetTurn >= 0 ? turns[targetTurn]!.byPath.get(path) : undefined;
-      if (matched?.length) {
-        candidates.push({ item, at, path, turnIndex: targetTurn, receiptFiles: matched, bucketKey: `${targetTurn}:p:${path}` });
-        continue;
-      }
-    }
-
-    // 3. Never drop a completed write that carries an after-write check receipt (e.g. failed/cancelled/unreadable) due to path mismatch.
-    if (hasCheck) {
-      candidates.push({ item, at, path, turnIndex: -1, bucketKey: `unmatched:${at}` });
-    }
-  }
-
-  // Group matched candidates per `(turn, file)` bucket so turn boundaries stay isolated and a passing check never masks a later unchecked edit.
-  const buckets = new Map<string, Candidate[]>();
-  for (const candidate of candidates) {
-    const list = buckets.get(candidate.bucketKey) ?? [];
-    list.push(candidate);
-    buckets.set(candidate.bucketKey, list);
-  }
-
-  const kept = new Map<Candidate, string | number>();
-  for (const list of buckets.values()) {
-    const receiptFiles = list[0]!.receiptFiles;
-    if (!receiptFiles) {
-      for (const entry of list) kept.set(entry, entry.item.file_number ?? entry.path);
-      continue;
-    }
-    const checkedCount = list.filter(entry => writeByCall.has(entry.item.call_id)).length;
-    let lastChecked: WriteCheck | undefined;
-    const filtered: Candidate[] = [];
-    for (const entry of list) {
-      const check = writeByCall.get(entry.item.call_id);
-      if (check) {
-        lastChecked = check;
-        filtered.push(entry);
-        continue;
-      }
-      // Keep unchecked writes unless every turn receipt in this bucket is already accounted for by checked writes
-      // AND keeping this unchecked call would hide an earlier failed/unknown check (identical no-op retry in the same batch).
-      if (checkedCount < receiptFiles.length || !checkFailedOrUnknown(lastChecked)) {
-        filtered.push(entry);
-      }
-    }
-    let next = 0;
-    for (const entry of filtered) {
-      const key = entry.item.file_number !== undefined
-        ? entry.item.file_number
-        : receiptFiles[Math.min(next++, receiptFiles.length - 1)]!.key;
-      kept.set(entry, key);
-    }
-  }
-
-  return candidates.flatMap(entry => {
-    const key = kept.get(entry);
-    return key === undefined ? [] : [{ item: entry.item, at: entry.at, path: entry.path, key }];
+  const named = new Map<string, number>();
+  return run.activity.flatMap((item, at) => {
+    if (item.activity_kind !== "file-change" || item.state !== "completed") return [];
+    const path = resolvePath(item.target), number = item.file_number, seq = item.sequence;
+    // The file's own number, kept from before its path was shortened, says more than the path.
+    const byNumber = number === undefined ? undefined : lastTurnForNumber.get(number), last = byNumber ?? lastTurnForPath.get(path);
+    if (last === undefined) return [];
+    const turn = seq === undefined ? last : turns.findIndex(one => one.sequence >= seq);
+    const files = turn < 0 ? undefined : byNumber === undefined ? turns[turn]!.byPath.get(path) : turns[turn]!.byNumber.get(number!);
+    if (!files?.length) return [];
+    if (number !== undefined) return [{ item, at, path: byNumber === undefined ? path : files[0]!.path || path, key: number as string | number }];
+    // Two files can have one shown path; each write of it in turn is another of them.
+    const bucket = `${turn}:${path}`, next = named.get(bucket) ?? 0;
+    named.set(bucket, next + 1);
+    return [{ item, at, path, key: files[Math.min(next, files.length - 1)]!.key }];
   });
 }
 
@@ -252,33 +186,34 @@ export const delegated = (run: { readonly activity: readonly Step[] }): boolean 
 /** Only a whole command line, file or folder names the same thing twice. */
 export const namesItsObject = (target: string): boolean => target !== "" && !target.endsWith("…");
 
+/** The person's checks after changes, by the newest run over each thing one looked at. */
+function ownChecks(run: WriteRun, wrote: number): OwnCheck[] {
+  const newest = new Map<string, Map<string, AgentCheckRun>>(), calls = new Map(run.activity.map((item, at) => [item.call_id, at]));
+  // It is known by the reply it looked at, not by the clock: the results of a reply are told only once its checks are over.
+  const since = (one: AgentCheckRun) => one.call_id === undefined ? Infinity : calls.get(one.call_id) ?? Infinity;
+  for (const one of run.checks?.runs ?? []) {
+    if (one.when !== "after-changes") continue;
+    const kept = newest.get(one.check_id) ?? new Map<string, AgentCheckRun>();
+    // A check of all of them stands for all of them; one of each file, for that file.
+    kept.set(one.files.length === 1 ? one.files[0]! : "", one);
+    if (one.files.length !== 1) for (const key of kept.keys()) if (key !== "") kept.delete(key);
+    newest.set(one.check_id, kept);
+  }
+  return [...newest].map(([check_id, runs]) => {
+    const all = [...runs.values()], said = (["running", "failed", "not-run"] as const).map(state => all.find(one => one.state === state)).find(Boolean) ?? all.at(-1)!;
+    return { check_id, name: said.display_name, state: said.state === "stopped-step" ? "failed" : said.state, run: said, stale: all.every(one => since(one) < wrote) };
+  });
+}
+
 export function roundChecks(run: WriteRun): RoundChecks {
   const writes = fileWrites(run), first = writes[0]?.at ?? Infinity, last = writes.at(-1)?.at ?? -1;
   const ran = run.activity.flatMap((item, at) => { const end = commandEnd(item); return end === 0 || didNotPass(end) ? [{ item, at, end: end!, key: namesItsObject(item.target) ? item.target : item.call_id }] : []; });
   const newest = [...new Map(ran.map(one => [one.key, one])).values()].filter(one => one.at > first).sort((a, b) => a.at - b.at);
   const check = ({ item, at, end, key }: (typeof ran)[number]): CommandCheck => ({ call_id: item.call_id, command: item.target, end, stale: at < last, failed_before: ran.some(other => other.key === key && other.at < first && didNotPass(other.end)) });
   const good = newest.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
-  const files = new Map<string | number, Step>(), seen = new Set<string>();
-  const writeByCall = new Map(run.write_checks?.map(one => [one.call_id, one]));
-  for (const { key, item } of writes) {
-    const { call_id } = item;
-    files.set(key === "" ? call_id : key, item);
-    if (seen.has(call_id) && writeByCall.has(call_id)) writeByCall.set(call_id, { call_id, unreadable: true });
-    seen.add(call_id);
-  }
-  const writeByStep = new Map<Step, WriteCheck>();
-  for (const { item } of writes) {
-    const receipt = writeByCall.get(item.call_id);
-    if (receipt) writeByStep.set(item, receipt);
-  }
-  const checks = [...files.values()].flatMap(item => writeByStep.get(item) ?? []);
-  const failed = checks.filter(one => one.timed_out || !one.cancelled && typeof one.exit_code === "number" && one.exit_code !== 0).length;
-  const cancelled = checks.filter(one => !one.timed_out && one.cancelled).length;
-  const unknown = checks.filter(one => !one.timed_out && !one.cancelled && typeof one.exit_code !== "number").length;
-  const writesPassed = checks.filter(one => !one.timed_out && !one.cancelled && one.exit_code === 0).length;
-  return { edited: pathsOf(writes), failed: newest.filter(one => one.end !== 0).map(check), ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}),
-    writeByStep, writes: { passed: writesPassed, failed, unknown, unchecked: writeByCall.size ? files.size - checks.length + cancelled : 0 },
-    none: writes.length > 0 && run.write_checks?.length === 0 && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
+  const own = ownChecks(run, last);
+  return { edited: pathsOf(writes), failed: newest.filter(one => one.end !== 0).map(check), ...(passed ? { passed } : {}), ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own,
+    none: writes.length > 0 && !own.length && !run.checks?.unseen && !run.checks?.blind && !delegated(run) && !run.activity.some((item, at) => at > first && mayHaveRun(item)) };
 }
 
 /** A finished command's end from its verified receipt: its exit code, or why it has none. */
@@ -289,9 +224,22 @@ export const endWords = (end: CommandEnd): string => typeof end === "number" ? e
 export const checkWords = (check: CommandCheck): string => check.end === 0 ? uiText.text(check.stale ? "coding.reading.check-stale" : "coding.reading.check-passed")
   : [uiText.text(check.stale ? "coding.reading.check-failed-stale" : "coding.reading.check-failed", { end: endWords(check.end) }), ...(check.failed_before ? [uiText.text("coding.reading.check-failed-before")] : [])].join(" · ");
 
-/** What the after-write checks of a round's files came to, as its rows under the answer and the saved report both say it. */
-export const writeCheckWords = ({ passed, failed, unknown, unchecked }: RoundChecks["writes"]): readonly { readonly kind: "failed" | "unknown" | "unchecked" | "passed"; readonly text: string }[] => [
-  ...(failed ? [{ kind: "failed" as const, text: uiText.text("coding.round.write-checks-failed", { count: failed }) }] : []),
-  ...(unknown ? [{ kind: "unknown" as const, text: uiText.text("coding.reading.write-checks-unknown", { count: unknown }) }] : []),
-  ...(unchecked ? [{ kind: "unchecked" as const, text: uiText.text("coding.round.unchecked-files", { count: unchecked }) }] : []),
-  ...(passed && !failed && !unknown && !unchecked ? [{ kind: "passed" as const, text: uiText.text("coding.round.write-checks-passed", { count: passed }) }] : [])];
+const FAILED = { running: "coding.checks.running", passed: "coding.checks.passed", failed: "coding.checks.failed", "not-run": "coding.checks.not-run" } as const;
+/** One check of the person's and what it came to, in one phrase. */
+export const ownCheckName = ({ state, name }: Pick<OwnCheck, "state" | "name">): string => uiText.text(FAILED[state], { name });
+
+/** What the person's own checks came to, as the rows under the answer and the saved report both say it: each that did not pass by itself, the rest in one. */
+export function ownCheckLines(own: readonly OwnCheck[]): readonly { readonly key: string; readonly kind: "failed" | "not-run" | "stale" | "passed"; readonly name: string; readonly meta: string; readonly check?: OwnCheck }[] {
+  const amiss = own.filter(one => one.state === "failed" || one.state === "not-run"), good = own.filter(one => one.state === "passed"), fresh = good.filter(one => !one.stale), stale = good.filter(one => one.stale);
+  const names = (checks: readonly OwnCheck[]) => format.list.text(checks.map(one => one.name)), loosened = [...new Set(fresh.flatMap(one => one.run.loosened_by ?? []))];
+  const facts = (one: OwnCheck) => [one.state === "not-run" ? checkReasonText(one.run.reason) : one.run.exit_code === undefined ? "" : endWords(one.run.exit_code), one.stale ? uiText.text("coding.checks.stale") : ""].filter(Boolean).join(" · ");
+  return [...amiss.map(one => ({ key: one.check_id, kind: one.state as "failed" | "not-run", name: ownCheckName(one), meta: facts(one), check: one })),
+    ...(stale.length ? [{ key: "stale", kind: "stale" as const, name: names(stale), meta: uiText.text("coding.reading.check-stale") }] : []),
+    ...(fresh.length ? [{ key: "passed", kind: "passed" as const, name: amiss.length || stale.length ? uiText.text("coding.checks.passed", { name: names(fresh) }) : uiText.text("coding.checks.all-passed"),
+      meta: [amiss.length || stale.length ? "" : names(fresh), loosened.length ? uiText.text("coding.checks.loosened", { files: format.list.text(loosened) }) : ""].filter(Boolean).join(" · ") }] : [])];
+}
+
+/** What of the round's changes nothing of the person's looked at, and why. */
+export const uncheckedLines = (checks: AgentRoundChecks | undefined): readonly { readonly key: string; readonly name: string; readonly meta: string }[] => [
+  ...(checks?.unseen ? [{ key: "unseen", name: uiText.text("coding.checks.unseen", { count: checks.unseen }), meta: uiText.text("coding.checks.unseen-why") }] : []),
+  ...(checks?.blind ? [{ key: "blind", name: uiText.text("coding.checks.blind"), meta: uiText.text("coding.checks.blind-why") }] : [])];

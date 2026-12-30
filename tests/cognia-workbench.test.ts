@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
+import { materialFileRules, materialFormats } from "@molis-ai/molis-work-contracts/services/materials";
+import { COGNIA_LIMITS, fileType, ignoredPath } from "../plugins/native/cognia/src/types.js";
 import { pageText } from "./fixtures/page-text.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -26,6 +28,26 @@ test("RAC-43: the Cognia library follows project membership", async t => {
   const again = await library();
   assert.equal(again.status, 200);
   assert.deepEqual((await again.json()).items, []);
+});
+
+test("the folder picker reads only files the host accepts, at the same byte limits", () => {
+  const root = join(process.cwd(), "plugins/native/cognia");
+  const script = buildSync({
+    stdin: { resolveDir: root, contents: 'export { skipReason } from "./src/browser/importing.ts";' },
+    inject: [join(root, "dist/picker.mjs")], bundle: true, platform: "browser", format: "iife", globalName: "picker", write: false,
+  }).outputFiles[0]!.text;
+  const skip = runInNewContext(script + "\npicker.skipReason", { t: pageText("zh", "cognia") }) as (path: string, size: number, total: number) => string;
+  for (const ext of [...materialFormats.flatMap(item => item.extensions), ".unknown", ""]) {
+    const path = "notes/report.v1" + ext.toUpperCase();
+    const type = fileType(path);
+    assert.equal(skip(path, type?.limit ?? 1, 0), type ? "" : "unsupported", path);
+    if (type) assert.equal(skip(path, type.limit + 1, 0), "too_large", path);
+  }
+  for (const name of [...materialFileRules.directories.flatMap(group => group.names), ".private", "public", "Cache"]) {
+    const path = "notes/" + name + "/file.md";
+    assert.equal(skip(path, 1, 0), ignoredPath(path) ? "hidden" : "", path);
+  }
+  assert.equal(skip("file.md", 1, COGNIA_LIMITS.batch_bytes), "too_large");
 });
 
 function pageModule<T>(contents: string, globals: Record<string, unknown> = {}): T {

@@ -3,7 +3,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextEdge, ContextEdgeInput, ContextEdgeQuery, ContextScope, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import { isIsoTimestamp, parseJson, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   FEED_CONTENT_REPLICA_ID, FEED_ITEM_PROVIDERS, feedErrors,
   type FeedAttentionReason, type FeedItemDisposition, type FeedItemPage, type FeedItemProvider,
@@ -286,6 +286,7 @@ const REPLICA_RESEARCH_REF = /^research:\S+$/;
 const ITEM_COLUMNS = "item_id source_id signal_id signal_revision kind title summary body source_kind source_label provider external_id url origin_status priority tags_json author disposition ignored_from ignored_attention_json body_omitted read_at revision source_created_at source_updated_at imported_at updated_at".split(" ");
 const MATERIAL_COLUMNS = "material_id item_id canonical_url title source_name published_at preview content_hash content_ref content_available content_type character_count captured_at provenance_json imported_at updated_at".split(" ");
 const ATTACHMENT_COLUMNS = "item_id attachment_id position name media_type byte_length".split(" ");
+const isReplicaDate = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v));
 const isReplicaId = (v: unknown) => typeof v === "string" && !!v.trim();
 const isNullableText = (v: unknown) => v === null || typeof v === "string";
 const validContentRef = (ref: string) => REPLICA_EVIDENCE.test(ref) || REPLICA_RESEARCH_REF.test(ref);
@@ -317,8 +318,8 @@ function validateFeedReplica(rows: ProjectReplicaRows): void {
     if (!FEED_ITEM_PROVIDERS.includes(row.provider as FeedItemProvider)) invalidReplica();
     if (!isReplicaId(row.item_id) || items.has(String(row.item_id)) || !REPLICA_DISPOSITIONS.includes(String(row.disposition)) || !Number.isSafeInteger(row.revision) || Number(row.revision) < 1
       || ![0, 1].includes(row.body_omitted as number) || ["source_id", "signal_id", "body", "external_id", "url", "author"].some(k => !isNullableText(row[k]))
-      || ["source_created_at", "source_updated_at"].some(k => row[k] !== null && !isIsoTimestamp(row[k]))
-      || ["imported_at", "updated_at"].some(k => !isIsoTimestamp(row[k])) || (row.read_at !== null && !isIsoTimestamp(row.read_at))) invalidReplica();
+      || ["source_created_at", "source_updated_at"].some(k => row[k] !== null && !isReplicaDate(row[k]))
+      || ["imported_at", "updated_at"].some(k => !isReplicaDate(row[k])) || (row.read_at !== null && !isReplicaDate(row.read_at))) invalidReplica();
     if (row.signal_id === null ? row.signal_revision !== null : !Number.isSafeInteger(row.signal_revision) || Number(row.signal_revision) < 1) invalidReplica();
     const tags: unknown = JSON.parse(String(row.tags_json));
     if (!Array.isArray(tags) || tags.some(v => typeof v !== "string")) invalidReplica();
@@ -337,7 +338,7 @@ function validateFeedReplica(rows: ProjectReplicaRows): void {
   for (const row of rows.feed_materials!) {
     assertStringFields(row, ["title", "source_name", "preview"]);
     if (!isReplicaId(row.material_id) || !items.has(String(row.item_id)) || ["canonical_url", "content_hash", "content_ref", "content_type"].some(k => !isNullableText(row[k]))
-      || !isIsoTimestamp(row.imported_at) || !isIsoTimestamp(row.updated_at) || ["published_at", "captured_at"].some(k => row[k] !== null && !isIsoTimestamp(row[k]))
+      || !isReplicaDate(row.imported_at) || !isReplicaDate(row.updated_at) || ["published_at", "captured_at"].some(k => row[k] !== null && !isReplicaDate(row[k]))
       || ![0, 1].includes(row.content_available as number) || (row.character_count !== null && (!Number.isSafeInteger(row.character_count) || Number(row.character_count) < 0))) invalidReplica();
     if ((row.content_ref !== null && !validContentRef(String(row.content_ref))) || (row.content_available === 1 && row.content_ref === null)) invalidReplica();
     assertJsonObject(row.provenance_json);
@@ -348,7 +349,7 @@ function validateFeedReplica(rows: ProjectReplicaRows): void {
   }
   const events = ["created", "updated", "read", "restored", "saved", "promoted", "archived", "inbox", "deleted"].map(v => `feed_item.${v}`);
   for (const row of rows.feed_item_events!) {
-    if (!isReplicaId(row.event_id) || !isReplicaId(row.item_id) || !events.includes(String(row.type)) || !isIsoTimestamp(row.at)) invalidReplica();
+    if (!isReplicaId(row.event_id) || !isReplicaId(row.item_id) || !events.includes(String(row.type)) || !isReplicaDate(row.at)) invalidReplica();
     assertJsonObject(row.payload_json);
   }
 }

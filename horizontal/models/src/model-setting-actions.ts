@@ -1,5 +1,5 @@
 import type { ActionAvailability, ActionCallContext, ActionDefinition, ActionHandlerBinding, ActionProviderRegistration, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindActionHandler, assertAuthorityThenCheckAbort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING, JUDGMENT_MODEL_SETTING, MODEL_CHOICE_SCHEMA, MODEL_FALLBACK_SCHEMA, MODEL_FALLBACK_SETTING, MODEL_IDLE_MINUTES_SCHEMA, MODEL_IDLE_SETTING,
 } from "@molis-ai/molis-work-contracts/services/models";
@@ -167,7 +167,8 @@ export function modelSettingsProvider(home: string): ActionProviderRegistration 
     })),
     bindActionHandler(modelStatusReadAction, (_input, caller) => {
       if (caller.audience !== "user" && caller.audience !== "agent") throw refusal;
-      assertAuthorityThenCheckAbort(caller);
+      requireSynchronous(caller.assert_authority_current?.());
+      caller.signal?.throwIfAborted();
       return readModelStatus(home);
     }),
   ];

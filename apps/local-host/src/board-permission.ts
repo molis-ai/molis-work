@@ -1,8 +1,8 @@
 import type { IncomingMessage } from "node:http";
 import { ActionError, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  ASSET_MANAGE_PERMISSIONS, capability, permissionScopeForProject, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
-  type CallPrincipal, type EditableAssetKind, type EffectClass, type UnifiedPermissionService,
+  ASSET_MANAGE_PERMISSIONS, capability, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  type CallPrincipal, type EditableAssetKind, type EffectClass, type PermissionScope, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROLOGUE_RUNTIME_ID, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -50,6 +50,7 @@ export function hostBoardPermission(service: UnifiedPermissionService | undefine
   };
 }
 
+const editScope = (project_id: string | null): PermissionScope => project_id ? { kind: "partition", partitionId: project_id } : { kind: "home" };
 
 /** Who may change one asset of `kind` (`asset:edit:<kind>:<id>`), as the Home's permission service answers it; only an allow lets it through. */
 export function hostAssetEditPermission(
@@ -62,7 +63,7 @@ export function hostAssetEditPermission(
     try {
       return service.check({
         // The asset is the Home's, but the caller is enabled (C-09) in the space it calls from: a project plugin is enabled in its project.
-        scope: permissionScopeForProject(project_id),
+        scope: editScope(project_id),
         subject: permissionSubjectOf(effectivePrincipal),
         caller: { principal, project_id, delegated_by, judgment_use, user_action, call_id },
         capability: capability.assetEdit(kind, id),
@@ -90,7 +91,7 @@ export function holdAssetEditPermission(
   return (id, caller, effect = "local_write", principalOverride) => {
     if (!service) return () => false;
     const since = capturedEpoch ?? service.revocationEpoch?.();
-    const scopeKey = permissionScopeKey(permissionScopeForProject(caller.project_id));
+    const scopeKey = permissionScopeKey(editScope(caller.project_id));
     const subject = permissionSubjectOf(principalOverride ?? caller.principal);
     const subjectKey = subjectKeyOf(subject);
     const assetCapability = capability.assetEdit(kind, id);

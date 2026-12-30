@@ -678,12 +678,14 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     assert.throws(()=>insert.run('bob',ns,'one','doc',0,'{}',1),/SYNC_POLICY_CONFLICT/);
     // Exercise the deployed query, including its durable high-water mark after pruning.
     const headsSql=readFileSync('server/src/sync/round_heads.sql','utf8');
-    const head=db.prepare(headsSql);
-    assert.equal(head.get('alice')?.revision,1);
-    const plan=db.prepare('EXPLAIN QUERY PLAN '+headsSql).all('alice') as Array<{detail:string}>;
+    const heads=db.prepare(headsSql);
+    const guidance=JSON.stringify(['system.project-guidance','guidance']);
+    const head=(scope:string|null=null)=>heads.get('alice',scope,guidance);
+    assert.equal(head()?.revision,1);
+    const plan=db.prepare('EXPLAIN QUERY PLAN '+headsSql).all('alice',null,guidance) as Array<{detail:string}>;
     assert.ok(plan.some(row=>/USING COVERING INDEX sync_heads_revision/i.test(row.detail)),`expected covering index sync_heads_revision in EXPLAIN QUERY PLAN, got ${JSON.stringify(plan)}`);
     const page=db.prepare(readFileSync('server/src/sync/change_page.sql','utf8'));
-    const read=(account:string,after:number)=>page.all(account,ns,after,21,20,2*1024*1024,0);
+    const read=(account:string,after:number,scope:string|null=null)=>page.all(account,ns,after,21,20,2*1024*1024,scope,0);
     assert.deepEqual(read('bob',0),[]);
     const guarded=db.prepare(readFileSync('server/src/sync/insert_event.sql','utf8'));
     for(let i=0;i<20;i++){
@@ -696,19 +698,28 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
     assert.equal(first[20]?.value,null);
     assert.deepEqual(read('alice',20).map(row=>row.revision),[21]);
     assert.equal(read('alice',21)[0]?.revision,null);
-    const small=page.all('alice',ns,0,21,20,1,0);
+    // A restricted round and a change page must agree even when a hidden key is newer.
+    const oneKey=JSON.stringify({all:{doc:1},live:{doc:1}});
+    const noKeys=JSON.stringify({all:{},live:{}});
+    assert.equal(head(oneKey)?.revision,1);
+    assert.deepEqual(read('alice',0,oneKey).map(row=>row.key),['doc']);
+    assert.equal(head(noKeys)?.revision,0);
+    assert.equal(read('alice',0,noKeys)[0]?.revision,null);
+    const small=page.all('alice',ns,0,21,20,1,null,0);
     assert.equal(small[0]?.value,'{}');
     assert.equal(small[1]?.value,null);
     db.exec("DELETE FROM sync_events WHERE revision>1");
-    assert.equal(head.get('alice')?.revision,21);
-    assert.equal(head.get('alice')?.purged_count,0);
+    assert.equal(head()?.revision,21);
+    assert.equal(head()?.purged_count,0);
     assert.equal(guarded.get('alice',ns,'write19','item19',0,'{}','[]',1,'fp','write',null),undefined);
     // Tombstone purged_at is surfaced by round_heads.sql and change_page.sql only when purged_at IS NOT NULL and value='null'.
     insert.run('alice',ns,'del-doc','doc',1,'null',1);
-    const delRev=Number(head.get('alice')!.revision);
+    const delRev=Number(head()!.revision);
     assert.equal(read('alice',1).find(row=>row.revision===delRev)?.purged_at,null);
     db.prepare("UPDATE sync_heads SET purged_at=1766000000000 WHERE space='alice' AND namespace=? AND key='doc'").run(ns);
-    assert.equal(head.get('alice')?.purged_count,1);
+    assert.equal(head()?.purged_count,1);
+    assert.equal(head(oneKey)?.purged_count,1);
+    assert.equal(head(noKeys)?.purged_count,0);
     assert.equal(read('alice',1).find(row=>row.revision===delRev)?.purged_at,1766000000000);
     db.exec("UPDATE sync_policy SET revision=2,namespaces='[]'");
     assert.throws(()=>insert.run('alice',ns,'three','doc',delRev,'{}',1),/SYNC_POLICY_CONFLICT/);

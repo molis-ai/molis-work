@@ -163,6 +163,15 @@ export function todoCollection(projectId: string, followUps: FollowUpChanges = n
   return {
     statusScope: "library",
     tracking: todoTracking,
+    workProduct(value) {
+      const item = (value as { item?: Row })?.item;
+      // Linked sources and their auto-filled text must be resolved under the reader's own permissions.
+      if (!item || typeof item.title !== "string" || typeof item.sources_json !== "string") return null;
+      const sources: unknown = JSON.parse(item.sources_json);
+      if (!Array.isArray(sources) || !sources.every(source => source.manually_entered === true &&
+        !source.subject && !source.open && !source.excerpt)) return null;
+      return { kind: "task", title: item.title, content: String(item.notes ?? "") };
+    },
     create(db, context) {
       const decode = (key: string): string => {
         let parts: unknown;

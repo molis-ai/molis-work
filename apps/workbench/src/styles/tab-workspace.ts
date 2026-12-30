@@ -39,7 +39,7 @@ const TAB_WORKSPACE_HEAD = /* @__PURE__ */ (() => `
   body.immersive-workbench .tab-item-trigger { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; border-radius: 4px; color: inherit; background: transparent; font: inherit; cursor: pointer; text-align: left; }
   body.immersive-workbench .tab-item-trigger span { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   body.immersive-workbench .tab-item:has(.tab-item-trigger:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  body.immersive-workbench .tab-item-trigger:focus-visible { outline: none; }
+  body.immersive-workbench .tab-item > .tab-item-trigger:focus-visible { outline: none; }
   body.immersive-workbench .tab-item-close { width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); display: grid; place-items: center; flex: none; cursor: pointer; }
   body.immersive-workbench .tab-item-close:hover { background: var(--nav-active); color: var(--ink); }
   body.immersive-workbench .tab-item-close svg { width: 12px; height: 12px; }
@@ -318,6 +318,7 @@ ${T} .tab-item-name{display:none;min-width:0;overflow:hidden;white-space:nowrap;
 ${T}.is-grown{width:max-content;max-width:208px;padding:0 calc(var(--glyph-tab) / 2 - 7px) 0 calc(var(--glyph-tab) / 2 - 6px)}
 ${T}.is-grown .tab-item-name{display:block;animation:craft-fade-in var(--dur-hover) var(--ease-quint) both}
 /* The count of unfinished work on a glyph (background tasks). */
+.tab-count-badge{position:absolute;top:-1px;right:-1px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--action);color:var(--action-ink);font-size:11px;font-weight:600;line-height:15px;text-align:center;font-variant-numeric:tabular-nums;pointer-events:none}
 /* A touch target folds to 44 × 44, as the generic tab grows to 44px high there; the open padding follows from the same width.
    The corner stays: a pointer changes a target's size, not its shape. */
 @media (max-width:760px),(pointer:coarse){${T}{--glyph-tab:44px;height:44px}}

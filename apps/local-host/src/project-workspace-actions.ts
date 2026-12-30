@@ -2,7 +2,7 @@ import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects
 import { realpathSync } from "node:fs";
 import { pageCaller, pageSize } from "@molis-ai/molis-work-plugin-sdk";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { platformActionUnavailable, actionErrorFromAvailability, ActionError, bindActionHandler, assertAuthorityThenCheckAbort, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, actionErrorFromAvailability, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories, type ProjectDirectoryPage, type SetPartitionPluginsInput, type VersionedPartitionPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -210,9 +210,10 @@ export function projectPluginMembershipActionProvider(
     await caller.beforeEffect();
     let access: CatalogAccess;
     const { before, removed, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
-      access.require("manageProjectPlugins");
+      access.require("manageProjectPlugins", { projectId });
       const before = catalog.enabledPartitionPlugins(projectId), members = catalog.partitionPluginMembership(projectId).plugins;
-      assertAuthorityThenCheckAbort(caller);
+      requireSynchronous(caller.assert_authority_current?.());
+      caller.signal?.throwIfAborted();
       const saved = catalog.setPartitionPlugins(projectId, caller.actor_id, input);
       for (const { plugin_id } of switchesOn) catalog.setPartitionPluginDisabled(projectId, plugin_id, caller.actor_id, false);
       const now = switchesOn.length ? catalog.partitionPluginMembership(projectId) : saved;
@@ -220,7 +221,7 @@ export function projectPluginMembershipActionProvider(
     }, async () => {
       await caller.beforeEffect();
       access = await readCatalogAccess(catalog.homeDirectory);
-      access.require("manageProjectPlugins");
+      access.require("manageProjectPlugins", { projectId });
     }));
     // What is on, before and after; a member taken out while it was off moves too, so that what it left running ends.
     const on = saved.plugins.filter(id => !saved.switched_off?.includes(id)), from = [...new Set([...before, ...removed])];
@@ -228,7 +229,8 @@ export function projectPluginMembershipActionProvider(
     // never leaves the membership saved with the refresh below skipped.
     const enabled = isDirectHuman(caller) ? on.filter(key => !before.includes(key)) : [];
     if (enabled.length) {
-      assertAuthorityThenCheckAbort(caller);
+      requireSynchronous(caller.assert_authority_current?.());
+      caller.signal?.throwIfAborted();
       recordConsent(caller, enabled);
     }
     const home = catalogOwner()?.home;

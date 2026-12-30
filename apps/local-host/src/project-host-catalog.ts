@@ -13,7 +13,7 @@ import { createWebCatalogAccess } from "./web-routing.js";
 import { projectPluginJudge } from "./project-plugin-state.js";
 import { prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import { spaceName } from "./personal-space.js";
+import { isPersonalSpace, personalSpaceTitle } from "./personal-space.js";
 import { catalogCallGate } from "./home-storage-lifetime.js";
 import type { WorkspacePathCheck } from "./project-capabilities.js";
 
@@ -207,7 +207,7 @@ export class HostHomeCatalog {
     const home = this.planningHome;
     if (!home || !this.runner) return [];
     const rows = await this.runner({ homeDirectory: home }, catalog => catalog.listPartitions());
-    return rows.map(row => ({ project_id: row.project_id, display_name: spaceName(row) }));
+    return rows.map(row => ({ project_id: row.project_id, display_name: isPersonalSpace(row) ? personalSpaceTitle() : row.display_name }));
   }
 
   /** The catalog's projects that are not open now, the ones whose library is there; none without a catalog. */

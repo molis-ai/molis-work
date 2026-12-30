@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { terminalPalette } from "../apps/workbench/src/terminal-palette.js";
-import { BASELINE_SKIN, CATEGORY_LABEL_KEYS } from "@molis-ai/molis-work-design-system";
+import { BASELINE_SKIN, CATEGORY_LABEL_KEYS, CRAFT_FINISH_STYLES } from "@molis-ai/molis-work-design-system";
 import { parse } from "postcss";
 import { CATEGORY_COLORS, CATEGORY_COLOR_IDS, categoryPickerStyles, STANDALONE_PAGE_COLORS } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
@@ -145,4 +145,16 @@ test("offline HTML uses the default skin in both modes and keeps print light", (
     modes.add(mode);
   });
   assert.equal(modes.size, 2);
+});
+
+test("P1-22 .assistant-side-action uses --accent-strong for WCAG AA text contrast", () => {
+  const colors: string[] = [];
+  parse(CRAFT_FINISH_STYLES).walkRules(/\.assistant-side-action$/u, rule => {
+    rule.walkDecls("color", decl => {
+      colors.push(decl.value);
+    });
+  });
+  assert.ok(colors.length > 0, ".assistant-side-action declares a text color");
+  assert.ok(colors.every(value => value.includes("--accent-strong")), `expected --accent-strong, got ${colors.join(", ")}`);
+  assert.ok(colors.every(value => !/var\(--accent(?=[,)])/u.test(value)), `must not use low-contrast --accent for text: ${colors.join(", ")}`);
 });

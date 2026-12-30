@@ -3,6 +3,16 @@ import type { CustomPageBlockRefreshDetail } from "./project-home-custom-block.j
 
 // The opaque document runs this function in its own realm via Function.prototype.toString(). Only the configuration is passed in.
 function installBlockBridge(cfg: { challenge: string; assetId: string; origin: string; tokens: Record<string, string> }) {
+  // What opens the line to the page is not left in the document for the block's own script to read.
+  document.currentScript?.remove();
+  // Only a press inside this document counts here: one on the page around it does not reach a frame of another origin.
+  const activation = navigator.userActivation as UserActivation | undefined;
+  let lastTrustedAt = 0;
+  if (!activation) {
+    const noteTrusted = (event: Event) => { if (event.isTrusted) lastTrustedAt = Date.now(); };
+    window.addEventListener("pointerdown", noteTrusted, true);
+    window.addEventListener("keydown", noteTrusted, true);
+  }
   let port: MessagePort | null = null;
   const root = document.documentElement;
   let previous: string[] = [];
@@ -71,7 +81,8 @@ function installBlockBridge(cfg: { challenge: string; assetId: string; origin: s
     channel.start();
     while (readyQueue.length) channel.postMessage(readyQueue.shift());
     const reportSize = () => {
-      const h = Math.max(120, document.documentElement.scrollHeight || document.body.scrollHeight || 160);
+      // The document's own scroll height is never less than the frame's, so a block that got shorter would keep the room it had.
+      const h = Math.max(120, Math.ceil(document.documentElement.getBoundingClientRect().height), document.body.scrollHeight);
       channel.postMessage({ type: "resize", height: h });
     };
     if (typeof ResizeObserver === "function") new ResizeObserver(reportSize).observe(document.documentElement);
@@ -87,7 +98,7 @@ function installBlockBridge(cfg: { challenge: string; assetId: string; origin: s
     value: Object.freeze({
       assetId: cfg.assetId,
       readData: (query: unknown) => rpc("readData", { query: query ?? {} }),
-      invokeAction: (reference: ActionReference, input: unknown) => rpc("invokeAction", { reference, input }),
+      invokeAction: (reference: ActionReference, input: unknown) => rpc("invokeAction", { reference, input, pressed: activation ? activation.isActive : lastTrustedAt > 0 && Date.now() - lastTrustedAt <= 5_000 }),
       onRefresh: (listener: (detail: CustomPageBlockRefreshDetail) => void) => {
         if (typeof listener !== "function") return () => {};
         refreshListeners.add(listener);

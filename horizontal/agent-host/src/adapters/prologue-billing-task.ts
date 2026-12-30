@@ -12,7 +12,7 @@ function register(type: BillingKind, ...keys: string[]): void {
 }
 register("CHAT", "general.chat", "team-ai.reply");
 register("TITLE", "assistant.work-title");
-register("MEMORY", "memory.extractor", "memory.compactor", "memory.recall");
+register("MEMORY", "memory.extractor", "memory.compactor");
 register("SUMMARY", "shelf.summarize", "sessions.handoff.prepare");
 register("DOCUMENT", "shelf.extract-structure", "shelf.extract-structure.source", "knowledge.organize", "sessions.organize", "knowledge.locate");
 register("TASK", "skills.draft", "skills.revise", "skills.trial", "automation.fit");

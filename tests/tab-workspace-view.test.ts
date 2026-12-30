@@ -248,7 +248,7 @@ test("the search palette groups the same plugin's results by the labels on the h
   debounce();
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(requested, "/api/search/query");
-  for (const place of ["Editorial", "Personal Space", "Home"]) {
+  for (const place of ["Editorial", "My Workbench", "Home"]) {
     assert.ok(results.innerHTML.includes("<h3>Notes · " + place + "</h3>"), results.innerHTML);
   }
 });
@@ -291,7 +291,7 @@ test("shipped layout menu placement stays inside a short viewport and scrolls wh
   assert.equal(desktop.maxHeight, null);
 });
 
-test("pane-clones strips data-preview-directory from templates and falls back to insertBefore when moveBefore is absent", async () => {
+test("pane-clones strips data-preview-directory from templates and keeps embedded documents in place when moveBefore is absent", async () => {
   type MiniNode = {
     attrs: Record<string, string>;
     dataset: Record<string, string>;
@@ -375,7 +375,7 @@ test("pane-clones strips data-preview-directory from templates and falls back to
   assert.equal(containerA.children.length, 0);
 });
 
-test("#3329 side-panel cancels GIVE_WAY animation on resize/draw(false), preserves givenBack in toggleAll/open, and falls back to insertBefore", () => {
+test("#3329 side-panel cancels GIVE_WAY animation on resize/draw(false), preserves givenBack in toggleAll/open, and keeps embedded documents in place", () => {
   type MockEl = {
     attrs: Record<string, string>;
     dataset: Record<string, string>;
@@ -454,7 +454,7 @@ test("#3329 side-panel cancels GIVE_WAY animation on resize/draw(false), preserv
       closest(sel) {
         for (let cur: MockEl | null = el; cur; cur = cur.parentElement) {
           if (sel === "[data-side-block]" && "sideBlock" in cur.dataset) return cur;
-          if (sel === "[data-side-fold]" && "sideFold" in cur.dataset) return cur;
+          if (sel === "[data-side-switch]" && "sideFold" in cur.dataset) return cur;
         }
         return null;
       },
@@ -480,7 +480,7 @@ test("#3329 side-panel cancels GIVE_WAY animation on resize/draw(false), preserv
     const fold = makeEl({ dataset: { sideFold: "" } });
     const frame = makeEl({ dataset: { sideFrame: "" } });
     block.append(fold, frame);
-    block.querySelector = sel => sel === "[data-side-fold]" ? fold : sel === "iframe[data-side-frame]" ? frame : null;
+    block.querySelector = sel => sel === "[data-side-switch]" || sel === "[data-side-label]" ? fold : sel === "iframe[data-side-frame]" ? frame : null;
     return { tool, block, fold, frame };
   };
   const a = makeSide("files"), b = makeSide("browser");
@@ -534,10 +534,11 @@ test("#3329 side-panel cancels GIVE_WAY animation on resize/draw(false), preserv
   const pane = createSidePane({ ops, getState: () => state, place: () => ({ url: "/", title: null }) });
   assert.ok(pane);
 
-  // Opening creates a GIVE_WAY animation and reorders blocks via insertBefore fallback (no moveBefore on panel).
+  // Opening creates a GIVE_WAY animation. Switching must not move or reload embedded frames.
   pane.open("files");
   pane.open("browser");
-  assert.deepEqual(panel.children, [a.block, b.block], "insertBefore fallback orders blocks when moveBefore is absent");
+  assert.deepEqual(panel.children, [b.block, a.block], "keep both original frames in place");
+  assert.deepEqual([a.block.hidden, b.block.hidden], [true, false]);
   assert.equal(activeAnimations.length, 1);
   assert.equal(activeAnimations[0]!.cancelled, false);
 

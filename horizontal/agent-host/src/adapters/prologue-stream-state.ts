@@ -80,6 +80,7 @@ export interface PrologueStreamState {
   command_preview?: AgentRunView["command_preview"];
   /** What the round took of a page for the person, oldest first. */
   pictures?: AgentRunView["pictures"];
+  checks?: AgentRunView["checks"];
   submission?: { call_id: string; input?: Record<string, unknown>; accepted: boolean };
   turns: AgentTurnView[];
   activity: AgentToolActivity[];
@@ -259,6 +260,7 @@ export interface RoundDesk {
   readonly step_subjects?: StepSubjects;
   readonly memories_answered?: NonNullable<AgentRunView["memory_recalled"]>["answered"];
   readonly pictures?: AgentRunView["pictures"];
+  readonly checks?: AgentRunView["checks"];
   /** The model the person last switched the round to, with its provider: asked for until the round's own events say it was taken. */
   readonly switched_to?: { readonly provider_id: string; readonly model_id: string };
   readonly desktop_target?: string;
@@ -276,6 +278,7 @@ export function runStreamState(desk: RoundDesk, frozen?: Pick<AgentFrozenStart, 
   if (desk.step_subjects) state.step_subjects = desk.step_subjects;
   if (desk.memories_answered) state.memories_answered = desk.memories_answered;
   if (desk.pictures?.length) state.pictures = desk.pictures;
+  if (desk.checks) state.checks = desk.checks;
   if (desk.switched_to) { state.model_requested = desk.switched_to.model_id; state.model_requested_provider = desk.switched_to.provider_id; }
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
   if (frozen?.directory?.canonical_path) streamRoots.set(state, frozen.directory.canonical_path);

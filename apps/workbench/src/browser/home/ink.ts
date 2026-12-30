@@ -21,6 +21,23 @@ export function strokePath({ points }: Pick<HomeInkStroke, "points">): string {
   return `${path}L${at(points.at(-2)!)} ${at(points.at(-1)!)}`;
 }
 
+/** The stroke nearest to a point, among those within `reach` of it: a thin line on a small screen is narrower than a fingertip. */
+export function strokeNear(strokes: readonly HomeInkStroke[], x: number, y: number, reach: number): number {
+  let best = -1, least = Infinity;
+  strokes.forEach(({ points, size }, index) => {
+    for (let i = 0; i < points.length; i += 2) {
+      const [ax, ay] = [points[i]!, points[i + 1]!], bx = points[i + 2] ?? ax, by = points[i + 3] ?? ay, across = bx - ax, down = by - ay, long = across * across + down * down;
+      const along = long ? Math.min(1, Math.max(0, ((x - ax) * across + (y - ay) * down) / long)) : 0;
+      const away = Math.max(0, Math.hypot(x - ax - along * across, y - ay - along * down) - size / 2);
+      // The later of two lies on top.
+      if (away <= reach && away <= least) { best = index; least = away; }
+    }
+  });
+  return best;
+}
+/** How far from a line, in the page's own pixels, a press still rubs it out. */
+const REACH_PX = 12;
+
 /** `live` is the block the person is drawing in; elsewhere it is a picture with a name. */
 export const inkHtml = (ink: InkContent, label: string, live?: string): string =>
   `<svg class="home-ink${live ? " is-live" : ""}" viewBox="0 0 ${Number(ink.view_width)} ${Number(ink.view_height)}" role="img" aria-label="${e(label)}"${live ? ` data-home-ink="${e(live)}"` : ""}>${
@@ -35,15 +52,15 @@ export function bindInk(groups: HTMLElement, port: { pen(): InkPen; ink(id: stri
     if (!sheet || !id || event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     const pen = port.pen(), ink = port.ink(id);
+    const box = sheet.getBoundingClientRect(), clamp = (value: number, most: number) => at(Math.min(Math.max(value, 0), most));
+    const pointAt = (from: PointerEvent) => [clamp((from.clientX - box.left) / box.width * ink.view_width, ink.view_width), clamp((from.clientY - box.top) / box.height * ink.view_height, ink.view_height)] as const;
     if (pen.erasing) {
-      const hit = (event.target as Element).closest<SVGPathElement>("[data-home-stroke]");
-      if (hit) port.change(id, ink.strokes.filter((_, index) => index !== Number(hit.dataset.homeStroke)));
+      const hit = strokeNear(ink.strokes, ...pointAt(event), REACH_PX / box.width * ink.view_width);
+      if (hit >= 0) port.change(id, ink.strokes.filter((_, index) => index !== hit));
       return;
     }
     mine?.abort();
     const held = mine = new AbortController(), until = AbortSignal.any([bound.signal, held.signal]);
-    const box = sheet.getBoundingClientRect(), clamp = (value: number, most: number) => at(Math.min(Math.max(value, 0), most));
-    const pointAt = (from: PointerEvent) => [clamp((from.clientX - box.left) / box.width * ink.view_width, ink.view_width), clamp((from.clientY - box.top) / box.height * ink.view_height, ink.view_height)] as const;
     const stroke: HomeInkStroke = { tone: pen.tone, size: pen.size, points: [...pointAt(event)] };
     const line = sheet.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path");
     line.dataset.tone = stroke.tone; line.setAttribute("stroke-width", String(stroke.size)); line.setAttribute("d", strokePath(stroke));

@@ -1,4 +1,3 @@
-import {sha256Text} from '../team-content.mjs';
 import {GatewayError} from './errors.mjs';
 
 /**
@@ -6,6 +5,11 @@ import {GatewayError} from './errors.mjs';
  * sent on, several copies at a time. Past this it is refused before the rest is read.
  */
 export const CHAT_BODY_BYTES = 16 * 1024 * 1024;
+
+async function digest(text) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
 // The same limiter and the same buckets as `server/src/admission.rs`: a caller has one allowance, whichever entrance.
 async function admit(env, key) {
@@ -17,12 +21,12 @@ async function admit(env, key) {
 }
 
 export async function admitIp(request, env) {
-  await admit(env, 'ip:' + await sha256Text(request.headers.get('CF-Connecting-IP') ?? 'unknown'));
+  await admit(env, 'ip:' + await digest(request.headers.get('CF-Connecting-IP') ?? 'unknown'));
 }
 
 export async function admitAccount(env, userId) {
   const origin = String(env.AUTH_ORIGIN ?? '').replace(/\/+$/u, '');
-  await admit(env, 'account:space_' + await sha256Text(JSON.stringify([origin, env.APPLICATION_ID, userId])));
+  await admit(env, 'account:space_' + await digest(JSON.stringify([origin, env.APPLICATION_ID, userId])));
 }
 
 /** Reads a body whole, stopping as soon as it passes `limit` bytes. */
@@ -50,7 +54,7 @@ export async function boundedText(request, limit, tooLarge) {
  */
 export async function admitTeamAi(request, admit, teamId) {
   const headers = new Headers({'X-Molis-Team-Id': teamId});
-  for (const name of ['Authorization', 'CF-Connecting-IP']) {
+  for (const name of ['Authorization', 'X-Molis-Project-Id', 'CF-Connecting-IP']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }

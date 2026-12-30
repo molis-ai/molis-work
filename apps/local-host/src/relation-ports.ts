@@ -19,7 +19,8 @@ export function relationPorts(host: {
 }): RelationPorts {
   const runtime = async () => { const agents = await host.agents(); return agents?.runs(RUNTIME) ? { agents, adapter: agents.adapter(RUNTIME) } : undefined; };
   return {
-    touches: async (caller, since) => await host.observation?.layer.objectTouches(caller, since) ?? { touches: [], missing: [{ code: "lost" }] },
+    touches: async (caller, since, about) => await host.observation?.layer.objectTouches(caller, since, about) ?? { touches: [], missing: [{ code: "lost" }] },
+    views: async (caller, since) => await host.observation?.layer.objectViews(caller, since) ?? [],
     async conversations(caller, sessions) {
       // A plugin that carries work on says by its own declaration which of its objects is a conversation. Where the platform answers for one that only
       // takes work, the conversation goes by its session.

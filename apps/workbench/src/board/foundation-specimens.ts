@@ -1,4 +1,3 @@
-import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import { readFileSync } from "node:fs";
 import { RUNTIME_DISPLAY_NAMES } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { UI_FORMAT_VERSIONS, type UiLocalePack, type UiSkinFile, type UiSpecFile } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -31,7 +30,7 @@ const VIEW_KEYS = [
 ] as const;
 
 function strip(label: string, items: readonly string[], attrs = ""): string {
-  const group = renderToggleGroup({ label, items: items.map((text, index) => ({ value: String(index), label: text, current: index === 0 })) });
+  const group = renderToggleGroup({ viewSwitch: true, label, items: items.map((text, index) => ({ value: String(index), label: text, current: index === 0 })) });
   return group.replace(/^<(\w+) /, `<$1 data-overflow-fade data-catalog-fade${attrs} `);
 }
 
@@ -56,7 +55,7 @@ function streamBursts(say: CatalogSay) {
     bursts.push([render(open + close)]);
     prefix += open + close + "\n\n";
   }
-  return jsonForScriptText(bursts);
+  return JSON.stringify(bursts).replaceAll("<", "\\u003c");
 }
 
 export function renderFoundationSection(explicitSay?: CatalogSay): string {
@@ -413,7 +412,7 @@ export function renderEnvironmentSection(render: string, lang: WebLocale): strin
   const pack = pluginTextForOwner(WORKBENCH_OWNER)?.pack(lang);
   const packs = [...(pack ? [{ ...pack, messages: Object.fromEntries(Object.entries(pack.messages).filter(([key]) => key.startsWith("workbench.env."))) }] : []), ...SAMPLE_PACKS];
   const snapshots = { [lang]: resolveUiEnvironment({ spec: SPEC_IDENTITY, skin: SKIN_IDENTITY, locale: { tag: lang, source: "explicit" } }) };
-  const data = jsonForScriptText({ locale: lang, packs, environment: { spec: SPEC_IDENTITY, skin: SKIN_IDENTITY, snapshots } });
+  const data = JSON.stringify({ locale: lang, packs, environment: { spec: SPEC_IDENTITY, skin: SKIN_IDENTITY, snapshots } }).replace(/</gu, "\\u003c");
   const languages = renderToggleGroup({ label: t.text("workbench.env.switch"), items: WORKBENCH_LANGUAGES.languages.map(({ tag, name }) => ({ value: tag, label: name, current: tag === lang, attrs: { "data-board-env-lang": tag } })) });
   return `<section class="mw-catalog__section" id="environment" data-primitive="environment">
     <div class="mw-board-env__bar">${languages}</div>

@@ -119,22 +119,22 @@ export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "c
 export function bindArtifactCompare(definition: ActionDefinition<ArtifactCompareInput, ArtifactCompareResult>, artifactTypeId: string,
   current: (objectId: string, caller: ActionExecutionContext) => unknown | null, same: (payload: unknown, object: unknown) => boolean,
   elsewhere?: (objectId: string, caller: ActionCallContext) => boolean, kept?: KeptVersionReader): ActionHandlerBinding {
-  const pinnedSource = (input: ArtifactCompareInput) => {
+  if (kept) return bindActionHandler(definition, async (input, caller) => {
     const artifact = input.artifact;
     const objectId = artifact?.origin?.kind === "pinned" ? artifact.origin.subject?.id : undefined;
     if (artifact?.artifact_type_id !== artifactTypeId || typeof objectId !== "string" || objectId.length === 0) {
       throw new ActionError("actions.input_invalid", "Version was not pinned by this plugin", { text_key: "workbench.plugin-runtime.error.own-version" });
     }
-    return { artifact, objectId };
-  };
-  if (kept) return bindActionHandler(definition, async (input, caller) => {
-    const { artifact, objectId } = pinnedSource(input);
     const object = await current(objectId, caller);
     if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
     return { state: same(await artifactContentOf(artifact, kept), object) ? "same" : "changed" } satisfies ArtifactCompareResult;
   });
   return bindActionHandler(definition, (input, caller) => {
-    const { artifact, objectId } = pinnedSource(input);
+    const artifact = input.artifact;
+    const objectId = artifact?.origin?.kind === "pinned" ? artifact.origin.subject?.id : undefined;
+    if (artifact?.artifact_type_id !== artifactTypeId || typeof objectId !== "string" || objectId.length === 0) {
+      throw new ActionError("actions.input_invalid", "Version was not pinned by this plugin", { text_key: "workbench.plugin-runtime.error.own-version" });
+    }
     const object = current(objectId, caller);
     if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
     return { state: same(artifact.payload, object) ? "same" : "changed" } satisfies ArtifactCompareResult;

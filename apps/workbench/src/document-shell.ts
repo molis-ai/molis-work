@@ -57,6 +57,7 @@ export interface MolisWorkWebView {
   /** A team's space has no discussion on this computer: its page then offers none. */
   discussion?: false;
   team_composer_drafts?: true;
+  workbench_space?: "local" | "personal" | "team";
   first_run?: import("./project-home.js").FirstRunCard;
   plugin_stages?: readonly string[];
   unavailable_plugin_stages?: readonly UnavailablePluginStage[];

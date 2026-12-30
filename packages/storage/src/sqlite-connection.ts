@@ -37,7 +37,7 @@ export function sqliteVersionRefusal(path: string, found: number, expected: numb
   const store = sqliteStoreLabel(path, home);
   return storageErrors.schema_version_mismatch(
     `Store schema version mismatch: found ${found}, expected ${expected}`,
-    found === 0
+    !Number.isSafeInteger(found) || found <= 0
       ? { key: "workbench.storage.error.format-unreadable", args: { store } }
       : { key: "workbench.storage.error.version-mismatch", args: { store, found, expected } },
     { path: store, found, expected });
@@ -566,7 +566,10 @@ class ProjectConnection implements SqliteDatabase {
       try {
         const result = run(...args);
         // A `transaction(async …)` would commit at its first `await` and write the rest outside the transaction.
-        if (isThenable(result)) throw new TypeError("Transaction function cannot return a promise");
+        if (isThenable(result)) {
+          void Promise.resolve(result).catch(() => undefined);
+          throw new TypeError("Transaction function cannot return a promise");
+        }
         this.database.exec(nested ? `RELEASE ${name}` : "COMMIT");
         if (!nested && !this.inTransaction) this.flushAfterCommit();
         return result;
@@ -662,6 +665,7 @@ export function runImmediateTransaction<T>(
   try {
     const result = work();
     if (isThenable(result)) {
+      void Promise.resolve(result).catch(() => undefined);
       throw new TypeError("Transaction function cannot return a promise");
     }
     db.exec(useSavepoint ? `RELEASE ${name}` : "COMMIT");

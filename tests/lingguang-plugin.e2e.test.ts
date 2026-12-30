@@ -34,6 +34,12 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   assert.equal(await side.evaluate(`document.querySelector('${create}').textContent.trim()`), pageText("en", "lingguang")("lingguang.action.capture"));
   await side.click("[data-lingguang-id]");
   await side.waitFor(`document.querySelector('[data-lingguang-body]').value === ${JSON.stringify(text)}`);
+  assert.deepEqual(await side.evaluate(`(() => {
+    const bar = document.querySelector('.plugin-stage-detail-bar');
+    const body = document.querySelector('[data-lingguang-body]').getBoundingClientRect();
+    return [bar.getBoundingClientRect().top >= body.bottom, document.querySelector('[data-lingguang-keep-group] summary').offsetHeight,
+      document.querySelector('[data-lingguang-title]').checkVisibility(), document.querySelector('[data-lingguang-editor-title]').checkVisibility()];
+  })()`), [true, 28, true, false]);
   // Nothing in the bar runs past a side pane, and what is folded into its menu is reached with the keyboard.
   assert.deepEqual(await side.evaluate("[...document.querySelectorAll('.plugin-stage-detail-bar > *')].filter(part => part.checkVisibility()).filter(part => { const r = part.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).map(part => part.className)"), []);
   await side.evaluate("document.querySelector('[data-lingguang-keep-group] summary').focus()", undefined, "person");

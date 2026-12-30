@@ -9,6 +9,7 @@ import { installerErrors, writeAtomic } from "./errors.js";
 import {
   INSTALLER_ID,
   isCurrentReleaseManifest,
+  lstatContained,
   readJsonIfPresent,
   readOwnedJson,
   REQUIRED_RELEASE_FILES,
@@ -187,14 +188,14 @@ export async function inspectRelease(
   }
   const required = [...REQUIRED_RELEASE_FILES, "package.json", ...(usesBundledNode ? ["runtime/node"] : [])];
   const [modules, ...files] = await Promise.all(
-    ["node_modules", ...required].map(item => lstatOrNull(path.join(releaseDirectory, item))),
+    ["node_modules", ...required].map(item => lstatContained(releaseDirectory, item)),
   );
   if (!modules?.isDirectory() || !files.every(file => file?.isFile())) return "repairable";
   if (usesBundledNode && process.platform !== "win32" && !(files.at(-1)!.mode & 0o100)) return "repairable";
 
-  async function present(source: string, installed: string): Promise<boolean> {
-    const copied = await lstatOrNull(installed);
-    if (!copied) return false;
+  async function present(source: string, installed: string, root?: string, rel?: string): Promise<boolean> {
+    const copied = root !== undefined && rel !== undefined ? await lstatContained(root, rel) : await lstatOrNull(installed);
+    if (!copied || copied.isSymbolicLink()) return false;
     if (!(await fs.stat(source)).isDirectory()) return copied.isFile();
     if (!copied.isDirectory()) return false;
     const [original, actual] = await Promise.all([fs.readdir(source, { withFileTypes: true }), fs.readdir(installed, { withFileTypes: true })]);
@@ -208,10 +209,11 @@ export async function inspectRelease(
   }
   async function complete(root: string, packages: readonly RuntimeDependencyPackage[]): Promise<boolean> {
     for (const dependency of packages) {
-      const target = path.join(root, "node_modules", ...dependency.name.split("/"));
-      if (!(await lstatOrNull(target))?.isDirectory()) return false;
+      const rel = path.join("node_modules", ...dependency.name.split("/"));
+      const target = path.join(root, rel);
+      if (!(await lstatContained(root, rel))?.isDirectory()) return false;
       for (const entry of await runtimeDependencyReleaseEntries(dependency.directory)) {
-        if (!await present(path.join(dependency.directory, entry), path.join(target, entry))) return false;
+        if (!await present(path.join(dependency.directory, entry), path.join(target, entry), target, entry)) return false;
       }
       if (dependency.nests && !await complete(target, dependency.nests)) return false;
     }

@@ -409,18 +409,26 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
     page.style.cssText = "position:fixed;z-index:20;right:0;bottom:40px;width:320px;height:400px"; })()`);
   const offer = "document.getElementById('offer').contentDocument", turnOn = `${offer}.querySelector("[data-side-enable-confirm]")`;
   await browser.waitFor(`${turnOn}?.checkVisibility()`, 30_000);
-  await browser.evaluate(`void (view => { window.written = 0; view.fetch = () => { window.written++; return Promise.reject(new TypeError("stub")); }; })(document.getElementById("offer").contentWindow)`);
+  // The page also asks for things nobody pressed for (its sign-in check, whenever that comes), and those go through. Turning the plugin on reads what the space has and
+  // then writes: either one is a press that got through, and only the write, which is turned down, is one that did its work.
+  await browser.evaluate(`void (view => { const real = view.fetch; window.asked = [];
+    view.fetch = function (input, init) {
+      const path = new URL(input?.url ?? input, view.location.href).pathname;
+      if (path === "/api/settings/project-plugins") { window.asked.push("read"); return Promise.resolve(new view.Response(JSON.stringify({ projects: [] }), { headers: { "content-type": "application/json" } })); }
+      if (path !== "/api/settings/projects/personal/plugins") return real.apply(view, arguments);
+      window.asked.push(JSON.parse(init.body).plugin_id); return Promise.reject(new TypeError("stub"));
+    }; })(document.getElementById("offer").contentWindow)`);
   const turn = async () => { const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const outer = document.getElementById("offer").getBoundingClientRect(), box = ${turnOn}.getBoundingClientRect(); return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + box.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await browser.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, browser.sessionId); };
   await stage.evaluate(`pageHost.showToast(${JSON.stringify(LONG.repeat(2).slice(0, 4000))}, { duration: 30000 })`);
   await browser.waitFor(`(() => { const toast = document.querySelector(".is-visible:is([data-toast], [data-molis-host-toast])")?.getBoundingClientRect(), outer = document.getElementById("offer").getBoundingClientRect(); return toast && toast.top < outer.y + ${turnOn}.getBoundingClientRect().y; })()`);
   await turn();
   await browser.waitFor(`${offer}.querySelector("[data-side-enable-error]").textContent === ${JSON.stringify(SHOW_WHOLE)}`);
-  assert.equal(await browser.evaluate("window.written"), 0);
+  assert.deepEqual(await browser.evaluate("window.asked"), []);
   await stage.evaluate("pageHost.showToast('好了', { duration: 1200 })");
   await browser.waitFor("![...document.querySelectorAll('[data-toast], [data-molis-host-toast]')].some(toast => toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }))");
   await turn();
-  await browser.waitFor("window.written > 0");
+  await browser.waitFor(`window.asked.includes(${JSON.stringify(builtinPluginUuid("issues"))})`);
 });
 
 test("P2-10a S-47 multi-card deck steady-time guard checks the visible card and summary sheet when a deck slides", async t => {

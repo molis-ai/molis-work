@@ -13,7 +13,7 @@ import type {
   ExternalSessionSourceState,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
-  homeSqlitePath, openHomeBlockDatabase, homeTransaction, type HomeTables, type HomeDatabaseResult,
+  homeSqlitePath, openHomeBlockDatabase, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
 import {
   expandHomeRelativePath,
@@ -37,6 +37,7 @@ export {
 } from "./store-decisions.js";
 
 /** The Home store of external AI tool sessions in the unified `home` block (`<Home>/home/home.db`, SLIM-05). */
+export const EXTERNAL_SESSIONS_STORE = "home";
 
 const EXTERNAL_SESSIONS_SCHEMA = `
   CREATE TABLE IF NOT EXISTS external_sessions (
@@ -142,6 +143,8 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     value TEXT NOT NULL
   );
 `;
+
+export const EXTERNAL_SESSIONS_BASELINE: SqliteBaseline = { version: 1, schema: EXTERNAL_SESSIONS_SCHEMA };
 
 export const EXTERNAL_SESSIONS_HOME_TABLES: HomeTables = {
   block: "home",

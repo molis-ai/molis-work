@@ -10,7 +10,7 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import type { HostActionClients, HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPrice, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/services/models";
-import { ActionError, defineErrorCodes, assertAuthorityThenCheckAbort, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, requireSynchronous, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -159,7 +159,7 @@ export const modelWebSettingsActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    const assertCurrent = () => assertAuthorityThenCheckAbort(caller);
+    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
     return executeModelProviderDelete(entry, input, assertCurrent);
   }),
   setManaged: modelSettingsDoor.define({
@@ -177,7 +177,7 @@ export const modelWebSettingsActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    const assertCurrent = () => assertAuthorityThenCheckAbort(caller);
+    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
     return executeManagedModelSet(entry, input, assertCurrent);
   }),
   testProvider: modelSettingsDoor.define({
@@ -197,7 +197,7 @@ export const modelWebSettingsActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    const assertCurrent = () => assertAuthorityThenCheckAbort(caller);
+    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
     return executeModelProviderTest(entry, input, assertCurrent, caller.signal);
   }),
   setPrice: modelSettingsDoor.define({
@@ -229,7 +229,7 @@ export const modelWebSettingsActions = {
     },
   }, async (entry, input, caller) => {
     await caller.beforeEffect();
-    const assertCurrent = () => assertAuthorityThenCheckAbort(caller);
+    const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); caller.signal?.throwIfAborted(); };
     return executeModelPriceSet(entry, input, assertCurrent);
   }),
 };
@@ -331,12 +331,12 @@ async function handleModelListGet(
 
 function parseModelProviderSave(providerId: string, body: Record<string, unknown>): ModelProviderSave {
   if (typeof body.display_name !== "string" || typeof body.base_url !== "string"
-    || !ALL_MODEL_API_FORMATS.includes(String(body.api_format) as ModelApiFormat)
+    || typeof body.api_format !== "string" || !ALL_MODEL_API_FORMATS.includes(body.api_format as ModelApiFormat)
     || typeof body.enabled !== "boolean" || !Array.isArray(body.models)
     || (body.expected_updated_at !== undefined && body.expected_updated_at !== null && typeof body.expected_updated_at !== "string")
     || (body.expected_connection_updated_at !== undefined && typeof body.expected_connection_updated_at !== "string")
-    || (body.prompt_cache !== undefined && !["off", "best-effort", "required"].includes(String(body.prompt_cache)))
-    || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
+    || (body.prompt_cache !== undefined && (typeof body.prompt_cache !== "string" || !["off", "best-effort", "required"].includes(body.prompt_cache)))
+    || (body.auth_mode !== undefined && (typeof body.auth_mode !== "string" || !["key", "none"].includes(body.auth_mode)))
     || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
     || (body.connection_id !== undefined && typeof body.connection_id !== "string")
     || (body.check_connection !== undefined && typeof body.check_connection !== "boolean")

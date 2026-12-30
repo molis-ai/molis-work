@@ -1,4 +1,4 @@
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { internalPrompt, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ProjectGuidanceEntryRecord } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -6,7 +6,7 @@ import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 
 /** The hash a body is known by. It stands in for a version: a body that changed has another hash, and nobody has to raise anything. */
 export function promptHash(body: string): string {
-  return sha256Hex(body);
+  return createHash("sha256").update(body, "utf8").digest("hex");
 }
 
 /** One prompt from a shared base and what is added to it: each part whole, in order, one blank line between. */

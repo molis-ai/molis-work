@@ -36,10 +36,14 @@ test("storage is measured when its page is opened: real sizes by space and by pl
     }, request);
   })()`);
   const program = "performance.getEntriesByType('resource').filter(entry => entry.name.endsWith('/assets/molis-work-settings-storage.js')).length";
-  // A page that stands under another is opened from there.
-  const section = async (id: "storage" | "usage" | "diagnostics" | "work-records") => {
-    const parent = { storage: "update", usage: "assistant", diagnostics: "developer", "work-records": "developer" }[id], link = `[data-settings-panel=${parent}] a[href^="/settings/${id}"]`;
-    await page.click(`[data-directory-panel=settings] [data-settings-section="${parent}"]`);
+  const section = async (id: "storage" | "diagnostics") => {
+    if (id === "diagnostics") {
+      await page.click("[data-directory-panel=settings] [data-settings-section=diagnostics]");
+      await page.wait("document.querySelector('[data-settings-panel=diagnostics] [data-call-history-link]')?.checkVisibility()");
+      return;
+    }
+    const link = '[data-settings-panel=update] a[href^="/settings/storage"]';
+    await page.click("[data-directory-panel=settings] [data-settings-section=update]");
     await page.wait(`document.querySelector(${JSON.stringify(link)})?.checkVisibility()`);
     await page.click(link);
   };

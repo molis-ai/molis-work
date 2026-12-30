@@ -1,4 +1,3 @@
-import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomePageData, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { CATEGORY_COLOR_IDS, escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -34,7 +33,8 @@ export interface MountedCustomPageBlock {
 
 export interface CustomPageBlockHost {
   readData(query: unknown, signal: AbortSignal): Promise<unknown>;
-  invokeAction(reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown>;
+  /** `pressed`: the person pressed something inside the block just before it asked. */
+  invokeAction(reference: ActionReference, input: unknown, signal: AbortSignal, pressed: boolean): Promise<unknown>;
   onCrash?(reason: string): void;
 }
 
@@ -74,7 +74,7 @@ function sanitizeBodyHtml(html: string): string {
 }
 
 function buildCustomBlockBridge(challenge: string, assetId: string, origin: string, tokens: Readonly<Record<string, string>>): string {
-  const cfg = jsonForScriptText({ challenge, assetId, origin, tokens });
+  const cfg = JSON.stringify({ challenge, assetId, origin, tokens }).replaceAll("<", "\\u003c");
   return `(${blockBridgeSource})(${cfg});`;
 }
 
@@ -180,7 +180,7 @@ export async function mountCustomPageBlock(options: {
       try {
         const result = msg.type === "readData"
           ? await options.host.readData(msg.query, abort.signal)
-          : await options.host.invokeAction(msg.reference as ActionReference, msg.input, abort.signal);
+          : await options.host.invokeAction(msg.reference as ActionReference, msg.input, abort.signal, msg.pressed === true);
         if (!disposed) port.postMessage({ type: "reply", id: msg.id, ok: true, result });
       } catch (error) {
         if (!disposed) {
@@ -259,7 +259,7 @@ export function createCustomBlockController(
   ports: {
     display(): SurfaceHomeDisplay | null;
     /** What a block asks to have done. The page shows the person what would run and runs it only on their press. */
-    invoke(blockId: string, reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown>;
+    invoke(blockId: string, reference: ActionReference, input: unknown, signal: AbortSignal, pressed: boolean): Promise<unknown>;
     crashed(blockId: string, assetId: string, reason: string): void;
   },
 ) {
@@ -270,7 +270,7 @@ export function createCustomBlockController(
   // The page keeps what it has read current by itself, so a block reads that and never sends the plugins a question of its own.
   const blockHost = (blockId: string, assetId: string): CustomPageBlockHost => ({
     readData: async () => homePageData(ports.display()),
-    invokeAction: (reference, input, signal) => ports.invoke(blockId, reference, input, signal),
+    invokeAction: (reference, input, signal, pressed) => ports.invoke(blockId, reference, input, signal, pressed),
     onCrash: reason => ports.crashed(blockId, assetId, reason),
   });
   const disposeOne = (blockId: string) => {

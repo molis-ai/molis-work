@@ -143,6 +143,10 @@ export type SurfaceSlotDown = { type: "surface-slot-ready"; id: number; error?: 
 export type AgentNetworkUp = { type: "agent-network-show"; id: number; session: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef | null }
   | { type: "agent-network-layout"; id: number; box: FrameBox | null } | { type: "agent-network-close"; id: number };
 export type AgentNetworkDown = { type: "agent-network-size"; id: number; width: number; height: number };
+/** What the platform kept in the person's memory, on a place the page keeps under its latest answer (memory-kept.ts, 116-4). */
+export type MemoryKeptUp = { type: "memory-kept-show"; id: number; about: import("@molis-ai/molis-work-contracts/platform/ui").UiKeptMemoryAbout | import("@molis-ai/molis-work-contracts/platform/ui").UiLookedMemoryAbout }
+  | { type: "memory-kept-layout"; id: number; box: (FrameBox & { clip?: { left: number; top: number; right: number; bottom: number } }) | null } | { type: "memory-kept-close"; id: number };
+export type MemoryKeptDown = { type: "memory-kept-size"; id: number; height: number; /** The person has just opened it: all of it is brought into view. */ opened?: true };
 export type ConnectionNeedUp = { type: "connection-need-open"; id: number; target: unknown }
   | { type: "connection-need-layout"; id: number; box: FrameBox | null } | { type: "connection-need-close"; id: number };
 export type ConnectionNeedDown = { type: "connection-need-size"; id: number; height: number }
@@ -165,6 +169,10 @@ export type LetterDown = { type: "letter-size"; id: number; height: number } | {
 export type SendCardUp = { type: "send-card-open"; id: number; target: unknown; grants?: true; drops?: true } | { type: "send-card-layout"; id: number; box: FrameBox | null } | { type: "send-card-close"; id: number };
 export type SendCardDown = { type: "send-card-size"; id: number; height: number } | { type: "send-card-shown"; id: number; grants?: true } | { type: "send-card-reveal"; id: number }
   | { type: "send-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiSendCardOutcome; error?: string };
+/** The checks card on a place the page keeps for it (checks-card.ts, S-42). Up: which round it is about, a place and closing. Down: its height and what the person decided; never a command, a check or a result. */
+export type ChecksCardUp = { type: "checks-card-open"; id: number; target: unknown } | { type: "checks-card-layout"; id: number; box: FrameBox | null } | { type: "checks-card-close"; id: number };
+export type ChecksCardDown = { type: "checks-card-size"; id: number; height: number } | { type: "checks-card-shown"; id: number } | { type: "checks-card-reveal"; id: number }
+  | { type: "checks-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiChecksCardOutcome; error?: string };
 /**
  * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the
  * package as the page holds it, a place and closing. Down: the element's height (what the package asks adds up to, or 0 when too
@@ -224,6 +232,7 @@ export type FrameUp =
   | PlacementUp
   | { type: "open-behind"; itemId: string; title: string }
   | AgentNetworkUp
+  | MemoryKeptUp
   /** `nonce` counts this slot's shows; the Host answers `review-shown` with the nonce of the query it actually showed (BL-1016). */
   | { type: "review-show"; id: number; nonce: number; query: UiPageReviewQuery }
   | { type: "review-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
@@ -234,7 +243,7 @@ export type FrameUp =
   | { type: "embed-close"; id: number }
   | { type: "open-record-result"; id: number; shown: boolean }
   | { type: "locate-text-result"; id: number; found: boolean }
-  | ConnectionNeedUp | LetterUp | SendCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
+  | ConnectionNeedUp | LetterUp | SendCardUp | ChecksCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
   | { type: "interaction"; at?: number } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "page-data-cancel"; id: number }
@@ -293,6 +302,7 @@ export type FrameDown =
   | { type: "connection-slot"; id: number; value?: UiConnectionSlotChoice | null; error?: string; need?: true }
   | PlacementDown
   | AgentNetworkDown
+  | MemoryKeptDown
   | { type: "review-size"; id: number; height: number }
   | { type: "review-shown"; id: number; nonce: number; error?: string }
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }
@@ -300,10 +310,10 @@ export type FrameDown =
   | { type: "embedded"; id: number; error?: string }
   /** What became of a `download` or `print`: `done` is false when the person closed the card that asked for one more press. */
   | { type: "output-done"; id: number; done: boolean; error?: string }
-  | ConnectionNeedDown | LetterDown | SendCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
+  | ConnectionNeedDown | LetterDown | SendCardDown | ChecksCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; directoryBeside: boolean; theme: Record<string, string> }
   | { type: "page-column-edge"; id: number; end: number }
-  | { type: "page-column"; center: number | null; width: number; gap: number; frame: number }
+  | { type: "page-column"; center: number | null; width: number; gap: number; frame: number; side?: boolean }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
   | { type: "page-data"; id: number; page?: UiPageView["initial"]; error?: FrameReadError }
   | { type: "copied"; id: number; error?: string }

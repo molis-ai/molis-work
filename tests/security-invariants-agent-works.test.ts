@@ -24,7 +24,6 @@ import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { openActionPage } from "./fixtures/page-actions.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { systemTextOf } from "./fixtures/prompt-body.js";
@@ -106,13 +105,9 @@ const person = (project_id: string): ActionCallContext => ({ actor_id: LOCAL_PER
 /** One project with all of them. `script`: what the rounds of each place answer their model calls with, in order. */
 async function world(t: TestContext, script: Partial<Record<Place, Reply[]>> = {}, plugins = [desk(), shop()], shipped: string[] = [], lets = true) {
   problems.length = asked.length = answered.length = 0;
-  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-agent-works-"))), folder = join(home, "work"), seen: Record<Place, string[]> = { own: [], shop: [], assistant: [] }, picks: string[] = [];
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-agent-works-"))), folder = join(home, "work"), seen: Record<Place, string[]> = { own: [], shop: [], assistant: [] };
   await recordingTextModel(t, home, async body => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
-    // Which of the memories a round may be told of it opens with: all of them.
-    const chosen = memorySelectionAnswer(body as never);
-    if (chosen) picks.push(JSON.stringify(body.messages));
-    if (chosen) return cogniaScriptedResponse({ name: "submit_answer", input: chosen });
     const system = systemTextOf(body as never), who: Place = system.includes("You work at the desk.") ? "own" : system.includes("You make what is asked.") ? "shop" : "assistant", said = JSON.stringify(body.messages);
     seen[who].push(said);
     let next: string | Call | Response = "Done.";
@@ -127,7 +122,7 @@ async function world(t: TestContext, script: Partial<Record<Place, Reply[]>> = {
   // After whichever serves it last.
   const down = async () => { await up.close(); await up.host.close(); };
   t.after(async () => { await down(); await rm(home, { recursive: true, force: true }); });
-  return { ...up, seen, script, picks, restart: async () => { await down(); return up = await served(t, home, folder, plugins, shipped, up.project); } };
+  return { ...up, seen, script, restart: async () => { await down(); return up = await served(t, home, folder, plugins, shipped, up.project); } };
 }
 /** The Home as it is served, and again after a restart. */
 async function served(t: TestContext, home: string, folder: string, plugins: PluginDefinition[], shipped: string[], existing?: TestProject) {
@@ -1133,6 +1128,8 @@ type Kept = keyof typeof KEPT;
 const ALL = Object.keys(KEPT) as Kept[], THEIRS: Kept[] = ["rule", "fact"];
 const memoryTools = (body: ModelWire) => (body.tools as { name: string }[]).map(({ name }) => name).filter(name => /memor|remember/u.test(name)).sort();
 const LOOK = { name: "list-memories", input: { query: "Figures" } };
+/** Where a round is told of the cards. */
+const CARDS = "memory-cards";
 /** Looks up what is kept, where it can, and answers with it; `offered`: the memory tools it had. */
 const looksUp = (offered: string[][] = []): Reply[] => [(_said, body) => { offered.push(memoryTools(body)); return offered.at(-1)!.includes(LOOK.name) ? LOOK : "Nothing."; }, said => given([said]).join(" ") || "Nothing."];
 /** What of it came to the model in these requests, as the round opened or as it looked it up. */
@@ -1144,7 +1141,7 @@ async function remembers(w: Awaited<ReturnType<typeof world>>) {
 }
 
 test("S-agent-works S-memory-spaces a plugin's work is given of the person's memory only what that plugin may have, wherever it is done, and nothing where whoever does it is closed", { timeout: 240_000 }, async t => {
-  const w = await world(t), close = await remembers(w), table: Record<string, Partial<Record<Place, Kept[][]>>> = {}, offered: Partial<Record<Place, string[][]>> = {};
+  const w = await world(t), close = await remembers(w), table: Record<string, Partial<Record<Place, [Kept[], boolean, Kept[]]>>> = {}, offered: Partial<Record<Place, string[][]>> = {};
   for (const closed of ["nobody", "plugins", "assistant"]) {
     if (closed !== "nobody") await close(closed);
     for (const where of PLACES) {
@@ -1152,15 +1149,22 @@ test("S-agent-works S-memory-spaces a plugin's work is given of the person's mem
       w.script[where] = looksUp(closed === "nobody" ? offered[where] = [] : []);
       await w.over(await w.start(where, { request_id: `${closed}-${where}` }));
       const [opening, looked = ""] = w.seen[where].slice(had);
-      (table[closed] ??= {})[where] = [given([opening!]), given([looked])];
+      (table[closed] ??= {})[where] = [given([opening!]), opening!.includes(CARDS), given([looked])];
     }
     if (closed !== "nobody") await close(closed, true);
   }
-  const some = [THEIRS, THEIRS], none = [[], []];
-  assert.deepEqual(table, { nobody: { own: some, shop: some, assistant: some }, plugins: { own: none, shop: none, assistant: none }, assistant: { own: some, shop: some, assistant: none } }, "as it opens, and as it looks up");
-  assert.deepEqual(given(w.picks), THEIRS, "nor is any other put to the model that chooses what a round opens with");
+  const some = [[], true, THEIRS], none = [[], false, []];
+  assert.deepEqual(table, { nobody: { own: some, shop: some, assistant: some }, plugins: { own: none, shop: none, assistant: none }, assistant: { own: some, shop: some, assistant: none } }, "as it opens, whether it is told of the cards, and as it looks up");
   // Nobody of theirs spoke: the AI may only suggest, and what it suggests waits for the person.
   assert.deepEqual(offered, { own: [["list-memories", "remember"]], shop: [["list-memories", "remember"]], assistant: [["list-memories", "suggest-memory"]] });
+  // A role of its own that only reads, or says nothing of itself, is held to less, and looks up the same.
+  for (const role of ["reader", "plain"]) {
+    const had = w.seen.own.length, tools: string[][] = [];
+    w.script.own = looksUp(tools);
+    await w.over(await w.start(role, { request_id: `held-${role}` }));
+    const [opening, looked = ""] = w.seen.own.slice(had);
+    assert.deepEqual([tools, given([opening!]), opening!.includes(CARDS), given([looked])], [[["list-memories"]], [], true, THEIRS], role);
+  }
 });
 
 test("S-agent-works S-memory-spaces in the Assistant, what the person says while the work is open is answered to its plugin and given no more than that; what they go on with afterwards is theirs, and the plugin reads nothing of it", { timeout: 180_000 }, async t => {
@@ -1216,7 +1220,7 @@ for (const [how, takeBack] of [["the plugin is closed", (_w, close) => close(DES
     const w = await world(t), close = await remembers(w);
     w.script.assistant = [() => LOOK, async () => { await takeBack(w, close); return LOOK; }, () => "Too late."];
     const { state, reply } = await w.over(await w.start("assistant"));
-    assert.deepEqual([state, reply, w.seen.assistant.map(one => given([one]).length)], ["failed", null, [2, 2]]);
+    assert.deepEqual([state, reply, w.seen.assistant.map(one => given([one]).length)], ["failed", null, [0, 2]]);
   });
 
 test("S-agent-works S-memory-spaces what a conversation in 无痕 has a plugin's own AI do is in it too, also turned on meanwhile, until the person chooses in that one", { timeout: 180_000 }, async t => {
@@ -1229,25 +1233,25 @@ test("S-agent-works S-memory-spaces what a conversation in 无痕 has a plugin's
   const runs = async (request_id: string, remembering?: object, during?: () => Promise<unknown>, work_id?: string) => {
     const had = w.seen.own.length, hold = held();
     w.script.assistant = [() => ({ name: "change-capability", input: { capability_id: begin.capability_id, provider_id: DESK, input: { request_id, title: "Figures", task: "Check the figures.", role: "worker" } } }), () => "Asked for."];
-    w.script.own = [async (said, body) => { await hold.words; return keeps[0]!(said, body); }, said => said.slice(-1200)];
+    w.script.own = [() => LOOK, async (said, body) => { await hold.words; return keeps[0]!(said, body); }, said => said.slice(-1200)];
     const { work } = await w.web.post<{ work: { work_id: string } }>(`${at}/send`, { text: "Have the figures checked.", request_id: crypto.randomUUID(), ...(work_id ? { work_id } : { scope: w.project.project_id }), ...(remembering ? { remembering } : {}) });
     asker = work.work_id;
-    await until("the plugin's AI to work", async () => { await w.approveAll(); return w.seen.own.length > had; });
+    await until("the plugin's AI to work", async () => { await w.approveAll(); return w.seen.own.length > had + 1; });
     await during?.();
     hold.release();
-    await until("it to be done", () => w.seen.own.length > had + 1);
-    return { opening: given([w.seen.own[had]!]), told: /Incognito mode preserves the conversation/u.test(w.seen.own.at(-1)!), waiting: await waiting() };
+    await until("it to be done", () => w.seen.own.length > had + 2);
+    return { cards: w.seen.own[had]!.includes(CARDS), looked: given(w.seen.own.slice(had, had + 2)), told: /Incognito mode preserves the conversation/u.test(w.seen.own.at(-1)!), waiting: await waiting() };
   };
-  assert.deepEqual(await runs("quiet", { incognito: true, no_earlier: true }), { opening: [], told: true, waiting: 0 });
+  assert.deepEqual(await runs("quiet", { incognito: true, no_earlier: true }), { cards: false, looked: [], told: true, waiting: 0 });
   await choose(false);
-  assert.deepEqual(await runs("after", undefined, undefined, asker), { opening: THEIRS, told: true, waiting: 0 }, "turned off, what nobody said since is still not kept");
-  assert.deepEqual(await runs("later", undefined, () => choose(true)), { opening: THEIRS, told: true, waiting: 0 });
+  assert.deepEqual(await runs("after", undefined, undefined, asker), { cards: true, looked: THEIRS, told: true, waiting: 0 }, "turned off, what nobody said since is still not kept");
+  assert.deepEqual(await runs("later", undefined, () => choose(true)), { cards: true, looked: THEIRS, told: true, waiting: 0 });
   const { service } = memoryHostFor(w.host)!, there = (await w.read(await w.start("own", { request_id: "later" }))).open!.id, from = await w.session("assistant", { surface: "assistant", id: asker });
   const quiet = () => [there, from].map(id => service.conversation(LOCAL_PERSON_ACTOR_ID, id).incognito);
   assert.deepEqual(quiet(), [true, true]);
   service.saveConversation({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true }, there, { incognito: false, no_earlier: false });
   assert.deepEqual(quiet(), [false, true], "chosen there, it holds there alone, as in a branch");
-  assert.deepEqual(await runs("open"), { opening: THEIRS, told: false, waiting: 1 });
+  assert.deepEqual(await runs("open"), { cards: true, looked: THEIRS, told: false, waiting: 1 });
 });
 
 test("S-agent-works work that ends on a letter nobody knows was sent is over in all three places: nobody is kept up for it, and the person is told once and asked there, also after a restart", { timeout: 240_000 }, async t => {

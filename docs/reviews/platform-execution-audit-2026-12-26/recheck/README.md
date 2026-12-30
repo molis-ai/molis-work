@@ -1,6 +1,6 @@
 # 平台执行逻辑分叉复查与收敛顺序
 
-[新版 PR 顺序](pr-sequence.tsv) · [第一次增量复查](snapshot/README.md) · [完整增量包](recheck-4161.zip) · [换包后复跑](rerun.json) · [原始总表](../report.md) · [原始离线包](../phase1.zip)
+[新版 PR 顺序](pr-sequence.tsv) · [第一次增量复查](snapshot/README.md) · [完整增量包](recheck-4161.zip) · [换包后复跑](rerun.json) · [原始总表](../report.md)
 
 ## 一、结论与范围
 
@@ -77,7 +77,7 @@
 
 |下载|SHA-256|
 |---|---|
-|[原始归档](../phase1.zip)|`9c958171c42f28f0734d2e8a8923b64a61dfddda776483b46f0b47f8a07e1f17`|
+|原始归档 `phase1.zip`（已移出工作树，可经 `git show c84b0a0ae6:docs/reviews/platform-execution-audit-2026-12-26/phase1.zip` 取回，详见[总表](../report.md)）|`9c958171c42f28f0734d2e8a8923b64a61dfddda776483b46f0b47f8a07e1f17`|
 |[增量复查，含全部脚本与校验清单](recheck-4161.zip)|`da26c6efffc1314f1f978ea4fae8fac84ad6af21f1e21d2e5877a474483d3f5d`|
 |[第二次复跑所用的主干 SDK](https://github.com/molis-ai/molis-work/blob/9cf9ba958bb1eae208dc9bff301520e92dce2592/vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz)|`07787d0230716933149b73ffadc8a59266735acb98ea86530296dfe7dbc47b7a`|
 

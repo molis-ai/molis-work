@@ -16,6 +16,7 @@ import {
   renderConnectionNeedSection, renderLetterCardSection, renderPackageInstallSection, renderServiceConnectionSection,
 } from "./service-connection-specimens.js";
 import { renderGrantCardSection } from "./grant-card-specimens.js";
+import { CHECKS_CARD_SECTION_STYLES, renderChecksCardSection } from "./checks-card-specimens.js";
 import { renderSendCardSection, SEND_CARD_SECTION_STYLES } from "./send-card-specimens.js";
 import {
   COLLAB_SECTION_SCRIPT, COLLAB_SECTION_STYLES, REVIEW_DECK_SECTION_STYLES, SESSION_SOURCE_SECTION_STYLES, SUBTASK_SPECIMEN_STYLES,
@@ -157,6 +158,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
     { chapter: "platform", id: "letter-card", title: boardSay("workbench.letter-card.board-title"), render: () => renderLetterCardSection(boardSay) },
     { chapter: "platform", id: "send-card", title: boardSay("workbench.send-card-specimens.section"), render: () => renderSendCardSection(boardSay) },
     { chapter: "platform", id: "grant-card", title: boardSay("workbench.grant-card-specimens.section"), render: () => renderGrantCardSection(boardSay) },
+    { chapter: "platform", id: "checks-card", title: boardSay("workbench.checks-card-specimens.section"), render: () => renderChecksCardSection() },
     { chapter: "platform", id: "install-sheet", title: boardSay("workbench.package-install-specimens.install-sheet-in-place-platform-area"), render: () => renderPackageInstallSection(say) },
     { chapter: "platform", id: "return-trips", title: boardSay("workbench.return-trip-specimens.back-where-were"), render: () => renderReturnTripSection(say) },
     { chapter: "platform", id: "onboarding", title: boardSay("workbench.catalog-onboarding.title"), render: () => renderOnboardingSection(boardSay) },
@@ -193,7 +195,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   ${renderInlinePageText([catalogInlinePageText(lang)])}${renderLanguageHead(lang)}
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-settings.css">${appearanceHead(appearance)}
-  <style>${MATTERS_SECTION_STYLES}${ONBOARDING_SECTION_STYLES}${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${REVIEW_DECK_SECTION_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${WORK_LINE_SECTION_STYLES}${NOTIFICATION_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_SECTION_STYLES}${SEND_CARD_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}${studio.css}</style>
+  <style>${MATTERS_SECTION_STYLES}${ONBOARDING_SECTION_STYLES}${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${REVIEW_DECK_SECTION_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${WORK_LINE_SECTION_STYLES}${NOTIFICATION_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_SECTION_STYLES}${SEND_CARD_SECTION_STYLES}${CHECKS_CARD_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}${studio.css}</style>
 </head>
 <body class="mw-catalog-page settings-page" data-studio="${studio.scope}" data-ui-skin="${studio.scope}">
   <script>${studio.script}</script>

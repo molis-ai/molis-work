@@ -5,7 +5,7 @@ import { bindActionHandler, type ActionExecutionContext, type ActionHandlerBindi
 import { GOALS_ACTIONS, type GoalContextSnapshot, type GoalRequirementTerms } from "./goals-actions.js";
 import { acceptanceActions, type AcceptanceSubject, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { codingArtifacts } from "./artifacts.js";
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { planTextMaterial, type AgentRunRef, type AgentTextMaterial, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -26,7 +26,7 @@ const GOAL_MATERIAL = "coding-goal";
 function serialize(value: unknown, indent?: number): string {
   return JSON.stringify(canonicalJsonValue(value), undefined, indent);
 }
-const digestOf = (value: unknown) => sha256Hex(serialize(value));
+const digestOf = (value: unknown) => createHash("sha256").update(serialize(value)).digest("hex");
 /** What was read is kept under all of it, how far the Goal had come included: the same reading is one artifact. */
 const lineOf = (snapshot: GoalContextSnapshot) => PREFIX + digestOf(snapshot);
 const stored = (snapshot: GoalContextSnapshot) => JSON.parse(JSON.stringify(snapshot));

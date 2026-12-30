@@ -1,4 +1,4 @@
-import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
+import { createHash } from "node:crypto";
 import type { CreateGoalIntentRequirementInput, GoalHungRequirement } from "./contract/goals.js";
 
 /**
@@ -7,7 +7,7 @@ import type { CreateGoalIntentRequirementInput, GoalHungRequirement } from "./co
  */
 export function goalIntentRequirements(goalId: string, requirements: readonly CreateGoalIntentRequirementInput[] | undefined): GoalHungRequirement[] {
   return (requirements ?? []).map((requirement, index) => ({
-    requirement_id: requirement.requirement_id?.trim() || `req-${sha256Hex(`${goalId}\u0000${index}`).slice(0, 16)}`,
+    requirement_id: requirement.requirement_id?.trim() || `req-${createHash("sha256").update(`${goalId}\u0000${index}`).digest("hex").slice(0, 16)}`,
     statement: requirement.statement.trim(),
     human_decision_required: requirement.human_decision_required === true,
   }));

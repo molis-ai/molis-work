@@ -13,7 +13,8 @@ export interface PieceView {
   pen: InkPen;
   /** What the assistant is doing for a block it draws. */
   drawing(blockId: string): Drawing | undefined;
-  /** What the person has written for it so far. */
+  /** Whether this piece goes to none of the person's other devices. */
+  staysHere(pieceId: string): boolean;
 }
 
 /** The caption stands under the picture and is its text for whoever cannot see it, so it is read out once. */
@@ -48,7 +49,7 @@ export function pieceTools(block: Extract<HomeBlock, { kind: "piece" }>, piece: 
     return `<div class="home-draw">${asked?.state === "making"
       ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.draw.making"))}</span>${act(word("workbench.home.ask.stop"), "ask:stop:" + of)}`
       : `<p class="mw-first-page__quiet">${e(word(piece.html ? "workbench.home.draw.change-below" : "workbench.home.draw.what-below"))}</p>`}${
-      asked?.state === "failed" ? troubleHtml(asked.reason ?? "", asked.fault) : ""}</div>`;
+      asked?.state === "failed" ? troubleHtml(asked.reason ?? "", asked.fault) : ""}${view.staysHere(block.piece_id) ? `<p class="mw-first-page__quiet">${e(word("workbench.home.draw.stays-here"))}</p>` : ""}</div>`;
   }
   if (piece?.kind !== "ink") return "";
   const { pen } = view;

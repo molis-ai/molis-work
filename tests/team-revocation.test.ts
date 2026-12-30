@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { bindDeskMember,deskFiles,deskIdentity } from "../apps/local-host/dist/team-workbench-files.js";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,7 +17,9 @@ import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, r
 import { TEAM_PUBLICATION_TABLES, teamPageDraft } from "../apps/local-host/dist/team-page-drafts.js";
 import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { CloudImClient } from "../apps/local-host/dist/cloud-im-client.js";
-import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
+import { DatabaseSync } from "node:sqlite";
+import { ProjectDeletionService } from "../apps/local-host/dist/project-deletion-service.js";
+import { bindTeamCatalogAuthority, recoverRevokedProject } from "../apps/local-host/dist/team-spaces.js";
 import { openTestShelfFiles, testShelfRoot } from "./shelf-direct-actions.js";
 
 test("T2 revocation preserves only this member's pending words, resumes after interrupted Shelf transfer and removes the replica", async t => {
@@ -36,7 +39,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     async readStatus() {
       return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
         limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
-        abilities: { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+        membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess: [], abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
     },
   });
   t.after(unbindCatalogAuthority);
@@ -118,6 +121,9 @@ test("T2 revocation preserves only this member's pending words, resumes after in
   client.close();
   send.mock.restore();
   const authorize = () => {};
+  const identity = deskIdentity({membershipId:"old-member",workbenchEpoch:0});
+  bindDeskMember(teamHome,identity);
+  deskFiles(teamHome,identity,authorize).put("pending",{item:"unsent",title:"draft",revision:0,kind:"document",operationId:"op",content:"device-only changes"});
   const input = {personalHome, teamHome, userId, assertCurrent: authorize};
   assert.throws(() => markTeamRevoked({...input, userId: "other"}), /SPACE_OWNERSHIP_MISMATCH/);
   markTeamRevoked(input);
@@ -132,7 +138,11 @@ test("T2 revocation preserves only this member's pending words, resumes after in
   assert.ok(existsSync(join(memberRoot, other.spaceId)));
   const shelf = openShelfService(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
     storage: {...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize)}});
+  const retained = readdirSync(join(teamHome,"..")).filter(name=>name.startsWith(".held-workbench-"));
+  assert.equal(retained.length,1);
+  assert.equal(JSON.parse(readFileSync(join(teamHome,"..",retained[0]!,"pending","unsent.json"),"utf8")).content,"device-only changes");
   const recovered = shelf.snapshot().materials.map(item => shelf.readFile(item.item_id).bytes.toString("utf8"));
+  assert.ok(recovered.every(text=>!text.includes("device-only changes")));
   const bodies = recovered.map(file => {
     const separator = file.indexOf("\n\n"), source = JSON.parse(file.slice(0, separator));
     assert.equal(source.teamId, team.teamId); assert.equal(source.userId, userId);
@@ -381,4 +391,104 @@ test("P1-15: T7 revocation recovers Goals KeptForm, Goals plan:* JSON strings, a
     assert.equal(body.includes("team-secret"), false);
     assert.equal(body.includes("Team context"), false);
   }
+});
+
+test("team revocation keeps readable replicas and IM links, retires stale writes, and queues no team deletion", async t => {
+  const installation = realpathSync(mkdtempSync(join(tmpdir(), "team-revocation-")));
+  t.after(() => rmSync(installation, {recursive: true, force: true}));
+  const issuer = "https://auth.example.test", userId = "alice", app = "work", teamId = "team-7";
+  const personal = personalStorageSpace(issuer, app, userId), team = teamStorageSpace(issuer, app, teamId);
+  const personalHome = join(installation, "spaces", personal.spaceId);
+  const memberRoot = join(installation, "teams", personal.spaceId), teamHome = join(memberRoot, team.spaceId);
+  ensureStorageSpace(personalHome, personal);
+  (await openMolisWorkProjectCatalog({homeDirectory: personalHome})).close();
+  ensureStorageSpace(teamHome, team);
+  const unbindCatalogAuthority = bindTeamCatalogAuthority(teamHome, {
+    assertCurrent() {},
+    async readStatus() {
+      return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+        limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
+        membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess: [], abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
+    },
+  });
+  t.after(unbindCatalogAuthority);
+  const projects = await openMolisWorkProjectCatalog({homeDirectory: teamHome});
+  t.after(() => projects.close());
+  const author = {principal: {kind: "human", entry: "workbench"}, project_id: null} as const;
+  const create = async (display_name: string) => (await projects.createProject({ display_name, actor_id: LOCAL_PERSON_ACTOR_ID }, undefined, author)).project_id;
+  const removed = await create("withdrawn draft"), retained = await create("still shared"), pending = await create("not uploaded");
+  const db = new DatabaseSync(join(teamHome, "projects", "catalog.db"));
+  t.after(() => db.close());
+  const rejoined = await create("before access changed");
+  const room = {id:"rejoined-room",projectId:rejoined,tenantId:teamId,title:"Still readable",lastSequence:0};
+  withImCache(teamHome, cache=>{
+    cache.bind(rejoined,room);
+    cache.enqueue(room.id,"old","messages",{body:"old message",clientId:"old"},"old message");
+  });
+  projects.rememberTeamGrant(rejoined,"membership-v1");
+  projects.rememberTeamGrant(retained,"stable");
+  for (const id of [removed, retained, rejoined]) db.prepare("INSERT INTO project_catalog_replica_heads(key,revision) VALUES (?,1)").run(id);
+  const authorize = () => {};
+  const service = new ProjectDeletionService(async (_options, work) => work(projects), {
+    isPanelAlive: () => false, isProjectBusy: () => false, releaseProject: async () => {},
+  });
+  for (let retry = 0; retry < 2; retry++) {
+    await service.evictRevokedProjects(teamHome, new Set([retained, rejoined]), authorize, (id, readable) =>
+      recoverRevokedProject({personalHome, teamHome, userId, assertCurrent: authorize}, id, readable), new Map([[retained,"stable"],[rejoined,"membership-v2"]]));
+  }
+  assert.deepEqual(projects.remoteTeamProjects().sort(), [retained, rejoined].sort());
+  assert.equal(projects.listProjects().some(row => row.project_id === removed), false);
+  assert.equal(projects.getProject(retained).display_name, "still shared");
+  assert.equal(projects.getProject(pending).display_name, "not uploaded");
+  assert.equal(projects.getProject(rejoined).display_name,"before access changed");
+  assert.equal(db.prepare("SELECT count(*) n FROM project_catalog_replica_changes WHERE key=?").get(rejoined)?.n, 0);
+  withImCache(teamHome, cache=>{
+    assert.equal(cache.link(rejoined)?.revoked,0);
+    assert.equal(cache.link(rejoined)?.room,room.id);
+    assert.deepEqual(cache.pending(room.id),[]);
+  });
+  assert.equal(projects.teamGrantChanged(rejoined,"membership-v2"),false);
+  assert.equal(db.prepare("SELECT count(*) n FROM project_catalog_replica_changes WHERE key=?").get(removed)?.n, 0);
+  const root = testShelfRoot(personalHome), catalog = join(root, SHELF_DOCUMENT_PATH);
+  const shelf = openShelfService(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
+    storage: {...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize)}});
+  assert.deepEqual(shelf.snapshot().materials.map(item => shelf.readFile(item.item_id).bytes.toString("utf8").split("\n\n")[1]).sort(), ["before access changed", "old message", "withdrawn draft"]);
+});
+
+test("a held team message already in memory cannot inherit a replacement grant", async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "team-im-fence-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const authOrigin = "https://auth.example.test", applicationId = "work", teamId = "team", userId = "alice";
+  ensureStorageSpace(home, teamStorageSpace(authOrigin, applicationId, teamId));
+  let epoch = "old";
+  t.after(bindTeamCatalogAuthority(home, { assertCurrent() {}, uploadEpoch: () => epoch, async readStatus() { throw new Error("unused"); } }));
+  const client = new CloudImClient(home, "https://sync.invalid", {
+    userId, authOrigin, applicationId, signal: new AbortController().signal,
+    assertCurrent() {}, async accessToken() { return "test"; },
+  }, teamId);
+  t.after(() => client.close());
+  const link = client.cache(cache => {
+    cache.bind("p", {id:"room",projectId:"p",tenantId:teamId,title:"Project",lastSequence:0});
+    for (const id of ["first","second"]) cache.enqueue("room",id,"messages",{body:id,clientId:id},id);
+    return cache.link("p")!;
+  });
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const sent: string[] = [];
+  t.mock.method(globalThis,"fetch",async (_url: unknown, init: RequestInit) => {
+    if (!init.body) return new Response(null,{status:304});
+    const {clientId} = JSON.parse(String(init.body));
+    sent.push(clientId);
+    started.resolve();
+    await release.promise;
+    return Response.json({message:{roomId:"room",authorUserId:userId,clientId,id:clientId,sequence:1,body:clientId}});
+  });
+  const sending = client.refresh(link);
+  await started.promise;
+  client.cache(cache => cache.holdProjectWrites(link.room));
+  epoch = "replacement";
+  release.resolve();
+  await sending;
+  assert.deepEqual(sent,["first"]);
+  assert.deepEqual(client.cache(cache => cache.pending("room")),[]);
+  assert.equal(client.cache(cache => cache.link("p")?.revoked),0);
 });

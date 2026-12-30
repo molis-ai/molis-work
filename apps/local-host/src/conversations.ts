@@ -1,7 +1,7 @@
 import { ActionError, answersModel, bindActionClient, bindActionHandler, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginBehind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionProviderRegistration, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentFoundPassage, AgentRunView, AgentRuntimeAdapter, AgentSaidInput, AgentSessionOwner, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentFoundPassage, AgentRunView, AgentRuntimeAdapter, AgentSaidInput, AgentSessionOwner, AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { CONVERSATION_ROUNDS_MAX, CONVERSATIONS_PROVIDER_ID, conversationActions, type ConversationFound, type ConversationPassage, type ConversationReadRequest, type ConversationReadResult, type ConversationSearchRequest, type ConversationSearchResult, type ConversationSource } from "@molis-ai/molis-work-contracts/services/conversations";
 import { sessionsActions, type ExternalSessionEntryRole, type ExternalSessionSourceState } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -291,7 +291,8 @@ export async function readConversation(ports: ConversationPorts, caller: ActionC
   // One that went on in a fresh session is read as the one conversation it is, back to where its record can be read.
   let cut = false;
   for (let at: string | undefined = one.session_id; at; ) {
-    const ref = { runtime_id: RUNTIME, session_id: at }, session: AgentSessionView | undefined = await kept(() => adapter.readSession(ref)).catch(error => { if (ref.session_id === one.session_id) throw error; cut = true; return undefined; });
+    const ref: AgentSessionRef = { runtime_id: RUNTIME, session_id: at };
+    const session: AgentSessionView | undefined = await kept(() => adapter.readSession(ref)).catch(error => { if (ref.session_id === one.session_id) throw error; cut = true; return undefined; });
     rounds.unshift(...session?.runs ?? []);
     at = session?.continues?.session_id;
   }

@@ -101,7 +101,7 @@ test("a part the person takes back is not waited for, and the board says it was 
   const { work_id } = await until(() => b.part(id), "the part");
   await until(async () => (await b.read(id)).work.state !== "running" && (await standing(b, id)).done === 1, "its own step");
   assert.deepEqual(await standing(b, id), { state: "open", done: 1, total: 2, open: 1, stopped: 0 });
-  await b.service.takeBack(work_id, { subtask: (await b.service.readSubtask(work_id)).binding!, request_id: randomUUID() });
+  await b.service.takeBack(work_id, { subtask: (await b.service.workSubtasks.conversation(work_id)).binding!, request_id: randomUUID() });
   await until(async () => (await standing(b, id)).state === "met", "it to be reached");
   assert.deepEqual(await standing(b, id), { state: "met", done: 1, total: 1, open: 0, stopped: 1 });
 });
@@ -120,7 +120,7 @@ for (const how of ["stopped", "taken back"] as const) test(`a sub-task of the As
   const { work_id } = await until(() => b.part(id), "the part");
   await b.ended(id, 1);
   await until(async () => (await b.part(id))!.state === "running", "it to run");
-  const subtask = (await b.service.readSubtask(work_id)).binding!;
+  const subtask = (await b.service.workSubtasks.conversation(work_id)).binding!;
   if (how === "stopped") await b.service.control(work_id, { kind: "stop", subtask, request_id: randomUUID() } as never); else await b.service.takeBack(work_id, { subtask, request_id: randomUUID() });
   await until(async () => (await standing(b, id)).stopped === 1, "it to be left out");
   await b.say("顺便把字号改大", id);

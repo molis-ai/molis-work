@@ -93,6 +93,29 @@ test("SAI-05: explicit continue only enables this stopped execution; opening or 
 });
 
 
+test("what an owner adds: its own words for how it stands, a draft it keeps itself, and an action of its own that is a request like any other until its outcome is known", async () => {
+  const f = fixture(), kept = new Map([["A", "kept with the conversation"]]), asked: string[] = [], opened: string[] = [];
+  let outcome: "applied" | "lost" = "lost";
+  const source = createAgentSubtaskSource({ ...f.ports,
+    read: async (target, at) => ({ ...await f.ports.read(target, at), note: "waits for the one before it", actions: [{ id: "take-back", ref: "r", label: "Take back" }, { id: "open", ref: "o", label: "Open" }] }),
+    draft: target => target === "A" ? { read: async () => kept.get(target)!, write: async text => { kept.set(target, text); }, sent: async () => {}, flush: async () => {} } : undefined,
+    own: (view, action) => action.id !== "take-back" ? undefined : async id => { asked.push(id); if (outcome === "lost") throw new Error("reply lost"); return { state: "applied", run: JSON.parse(view.binding) }; },
+    action: async (_view, action) => { opened.push(action.id); return { state: "applied" }; },
+    check: async () => ({ state: "unknown" }) });
+  const view = await f.view(source, "A"), [back, open] = view.actions!.slice(-2);
+  assert.equal(view.status.label, "waits for the one before it");
+  assert.equal(await source.composer(view).draft.adapter.read(signal()), "kept with the conversation");
+  assert.equal(await source.composer(await f.view(source, "B")).draft.adapter.read(signal()), "", "another one's stays in the page");
+  assert.equal((await source.act(view, open!, "open-1", signal())).state, "applied");
+  assert.equal((await f.view(source, "A")).pending, undefined, "one that changes nothing there is no request");
+  assert.equal((await source.act(view, back!, "back-1", signal())).state, "unknown");
+  assert.equal((await f.view(source, "A")).pending?.requestId, "back-1");
+  assert.equal((await source.act(view, back!, "back-2", signal())).state, "not-applied", "not asked twice while nobody knows");
+  outcome = "applied";
+  assert.equal((await source.act(await f.view(source, "B"), back!, "back-3", signal())).state, "applied");
+  assert.deepEqual([asked, opened], [["back-1", "back-3"], ["open"]]);
+});
+
 test("SAI-08: a permission refusal is explicit denial, not a transient failure that retains an accessible view", async () => {
   const f = fixture(), source = createAgentSubtaskSource({ ...f.ports, read: async () => { throw Object.assign(new Error("no longer permitted"), { status: 403 }); } });
   assert.deepEqual(await source.read("A", signal()), { state: "denied", reason: "unavailable" });

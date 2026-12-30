@@ -84,7 +84,7 @@ export function assistantSubtaskReviews(ports: { mountPluginClient: MountPluginC
     if (!review || !view) return;
     const lifetime = ports.mountPluginClient(root); if (!lifetime) return;
     const content = document.createElement("div"), up = () => lifetime.alive && lifetime.visible; root.replaceChildren(content);
-    content.className = "assistant-card assistant-review"; content.dataset.followHead = "";
+    content.className = "assistant-card assistant-review"; content.dataset.followHead = ""; content.dataset.review = review.review_id;
     const error = (err: unknown) => {
       if (!up()) return;
       let note = root.querySelector<HTMLElement>("[data-review-load-error]");

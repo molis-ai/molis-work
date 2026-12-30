@@ -170,13 +170,13 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     assert.equal(await browser.evaluate(`${childInput}.value`), followUpText);
     assert.equal(childCalls, before);
     // The original turn entered recovery just before dispatch. The Host refused this Send before handing it off.
-    const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+    const barrier = await sendBarrier(browser, [{ urlPattern: `*${workPath}/subtasks/part`, requestStage: "Request" }], "POST");
     const refused = pageText("zh")("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first");
     try {
       await browser.click(retry);
       const attempt = await barrier.next();
-      const body = JSON.stringify({ code: "assistant.needs_check", recovery: "check_result", error: refused });
-      await browser.command("Fetch.fulfillRequest", { requestId: attempt.requestId, responseCode: 409,
+      const body = JSON.stringify({ state: "not-applied", reason: refused, recovery: "check_result" });
+      await browser.command("Fetch.fulfillRequest", { requestId: attempt.requestId, responseCode: 200,
         responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(body).toString("base64") }, browser.sessionId);
       const own = `${childInput}.closest(".mw-composer")`;
       await browser.waitFor(`${own}.matches("[data-state=unknown],[data-state=failed]")`);
@@ -246,17 +246,17 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     const stop = "[data-child-record] [data-subtask-action=stop]", check = "[data-child-record] [data-subtask-check]";
     await browser.waitFor(`document.querySelector('${stop}') && document.querySelector('[data-child-record]').textContent.includes('WAIT_FOR_CHILD_STOP')`);
     const originalRounds = (await read()).rounds.map(round => round.run_id), originalCalls = parentCalls;
-    const control = await sendBarrier(browser, [{ urlPattern: `*${workPath}/control`, requestStage: "Response" }]);
+    const control = await sendBarrier(browser, [{ urlPattern: `*${workPath}/subtasks/part*`, requestStage: "Response" }], "POST");
     try {
       await browser.click(stop);
-      const first = await control.next(), command = JSON.parse(first.request.postData!);
+      const first = await control.next(), { command, part } = JSON.parse(first.request.postData!);
       assert.equal(command.kind, "stop");
       assert.ok(command.request_id);
-      assert.equal(command.subtask.work_id, current!.delegated![0]!.work_id);
+      assert.deepEqual([part.work_id, part.run], [current!.delegated![0]!.work_id, command.child_run], "exactly the round and the assignment on show");
       await control.drop(first);
       const auto = await control.next();
-      const original = { kind: "check-stop", request_id: command.request_id };
-      assert.deepEqual(JSON.parse(auto.request.postData!), original);
+      const original = `${workPath}/subtasks/part/requests/${command.request_id}`;
+      assert.equal(new URL(auto.request.url).pathname, original);
       await control.drop(auto);
       await browser.waitFor(`document.querySelector('${check}')`);
       await browser.click(".assistant-records [data-current] [data-record-close]");
@@ -265,16 +265,12 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
       await browser.waitFor(`document.querySelector('${check}')`);
       await browser.click(check);
       const manual = await control.next();
-      assert.deepEqual(JSON.parse(manual.request.postData!), original);
+      assert.equal(new URL(manual.request.url).pathname, original);
       assert.equal(manual.responseStatusCode, 200);
       await control.release(manual);
       await browser.waitFor(`!document.querySelector('${check}') && document.querySelector('[data-child-record] [data-subtask-action=continue]')`);
       assert.equal((await read()).delegated![0]!.state, "stopped");
-      const receipt = await browser.evaluate<{ state: string; result: { outcome: string; work: { state: string } } }>(
-        `fetch(${JSON.stringify(workPath + "/subtask/requests/")}+${JSON.stringify(command.request_id)}).then(r=>r.json())`);
-      assert.equal(receipt.state, "applied");
-      assert.equal(receipt.result.outcome, "stopped");
-      assert.equal(receipt.result.work.state, "stopped");
+      assert.equal((await browser.evaluate<{ state: string }>(`fetch(${JSON.stringify(original)},{method:'POST',headers:molisWorkControlHeaders(),body:'{}'}).then(r=>r.json())`)).state, "applied");
       assert.equal(parentCalls, originalCalls, "checking the original stop does not invoke the parent again");
       assert.deepEqual((await read()).rounds.map(round => round.run_id), originalRounds);
     } finally { last.resolve(); await control.close(); }
@@ -364,7 +360,7 @@ for (const continued of [false, true]) test(`CUI-21/22: a child question reaches
     await evaluate(`window.originRow = document.querySelector("${row}")`);
     // Replay the same real question as history, then during the instant a
     // handover leaves no current target. Neither can acquire the new editor.
-    const childPath = "/api/assistant/works/" + (await read()).delegated![0]!.work_id + "/subtask";
+    const childPath = "/api/assistant/works/" + (await read()).delegated![0]!.work_id + "/subtasks/part";
     await evaluate(`(async () => {
       const original = await fetch("${childPath}").then(response => response.json());
       window.savedTransport = window.molisWorkUiTransport;
@@ -374,8 +370,9 @@ for (const continued of [false, true]) test(`CUI-21/22: a child question reaches
         if (path.endsWith("/question-draft")) window.historyDraftWrites++;
         if (path !== "${childPath}") return window.savedTransport?.(url, init);
         const record = structuredClone(original);
-        if (window.handover) record.binding = null;
-        else record.view.rounds[0].run_id = "earlier-round";
+        record.part.unconfirmed = true; record.conversation.input_unavailable = "changed meanwhile";
+        for (const question of record.conversation.questions) question.answerable = false;
+        if (window.handover) { delete record.part.binding; delete record.conversation.child.child_run; }
         return Promise.resolve(Response.json(record));
       };
     })()`);
@@ -451,7 +448,10 @@ for (const continued of [false, true]) test(`CUI-21/22: a child question reaches
         window.previousTransport = window.molisWorkUiTransport;
         window.molisWorkUiTransport = (url, init) => {
           if (new URL(url, location.href).pathname !== "${childPath}") return window.previousTransport?.(url, init);
-          return fetch(url, init).then(r => r.json()).then(view => Response.json({ ...view, binding: null }));
+          return fetch(url, init).then(r => r.json()).then(view => {
+            view.part.unconfirmed = true; view.conversation.input_unavailable = "changed meanwhile"; delete view.part.binding; delete view.conversation.child.child_run;
+            return Response.json(view);
+          });
         };
       })()`);
       const note = "请补上每段讨论的时长";
@@ -522,12 +522,12 @@ test("CUI-21/22: a parked child can take its original answer after restarting, w
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await browser.navigate(() => command("Page.navigate", { url: browser.origin + "/" }, sessionId));
   await waitFor("document.querySelector('[data-assistant-composer] textarea')");
-  const read = () => evaluate<{ view: AssistantWorkView; input_unavailable?: string }>(`fetch("${task}/subtask").then(r=>r.json())`);
+  const read = () => evaluate<{ view: AssistantWorkView; unconfirmed?: true }>(`Promise.all(["", "/subtasks/part"].map(path => fetch("${task}" + path).then(r => r.json()))).then(([view, { part }]) => ({ view, unconfirmed: part.unconfirmed }))`);
   const looked = await read();
   const before = looked.view.rounds.at(-1)!;
   assert.equal(before.phase, "awaiting-input");
   assert.equal(before.awaiting_input[0]?.parked, true);
-  assert.equal(looked.input_unavailable, undefined);
+  assert.equal(looked.unconfirmed, undefined);
   await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open",{detail:{work_id:"${owner}"}}))`);
   const row = ".assistant-board button[data-task]";
   const card = ".assistant-task-record [data-subtask-owner-mounted]";
@@ -583,7 +583,7 @@ async function openNotes(t: TestContext, answer: (body: ModelWire, write: (text:
 }
 
 // The card is read after the conversation has been drawn at its end. The person sees what is asked and the answer, both on opening the conversation and while following it.
-test("an SDK child's approval card is given the room to stand whole, under what was decided before, and leaves a reader who went back in place", { timeout: 120_000 }, async t => {
+test("a helper's approval card is the conversation's own, is given the room to stand whole, and leaves a reader who went back in place", { timeout: 120_000 }, async t => {
   const story = (name: string) => Array.from({ length: 30 }, (_, line) => `${name}第 ${line + 1} 段核对说明。`).join("\n\n");
   const steps = ["第一条", "第二条", "第三条"], third = Promise.withResolvers<void>();
   let sent = false, asked = 0;
@@ -610,15 +610,15 @@ test("an SDK child's approval card is given the room to stand whole, under what 
     assert.equal(asked, count); assert.ok(review);
     return review;
   }, { timeout: 40_000 });
-  const thread = `document.querySelector(".assistant-task-record [data-subtask-thread]")`, list = ".assistant-task-record [data-agent-review-item]";
+  const thread = `document.querySelector(".assistant-task-record [data-subtask-thread]")`, list = ".assistant-task-record .assistant-review[data-review]";
   const shown = () => evaluate(`(() => { const thread=${thread}, own=thread?.getBoundingClientRect();
-    return { cards:[...document.querySelectorAll("${list}")].map(card=>{const at=card.getBoundingClientRect();return [card.dataset.agentReviewItem,card.dataset.agentReviewPhase,Math.round(at.top-own.top),Math.round(own.bottom-at.bottom)]}),
+    return { cards:[...document.querySelectorAll("${list}")].map(card=>{const at=card.getBoundingClientRect();return [card.dataset.review,Math.round(at.top-own.top),Math.round(own.bottom-at.bottom)]}),
       follow:thread?.dataset.follow, left:thread && thread.scrollHeight-thread.clientHeight-thread.scrollTop, height:thread?.clientHeight, panel:document.querySelector(".assistant-panel")?.offsetHeight, details:[...document.querySelectorAll("[data-subtask-detail]")].map(node=>node.dataset.subtaskDetail) }; })()`);
   const seen = async (id: string, whole = true) => {
-    const card = `document.querySelector('${list}[data-agent-review-item="${id}"]')`;
+    const card = `document.querySelector('${list}[data-review="${id}"]')`;
     try {
       // The panel makes room for the whole of it. Where the window has none, it stands with its head at the top, never with only its foot in view.
-      await waitFor(`(() => { const card=${card}, approve=card?.querySelector("[data-deck-choice=approve]"), at=approve?.getBoundingClientRect(), own=${thread}?.getBoundingClientRect(), all=card?.closest("${whole ? "[data-agent-review-deck]" : "[data-deck-sheet]"}")?.getBoundingClientRect();
+      await waitFor(`(() => { const card=${card}, approve=card?.querySelector("[data-assistant-decision=approve]"), at=approve?.getBoundingClientRect(), own=${thread}?.getBoundingClientRect(), all=card?.getBoundingClientRect();
         return Boolean(at) && all.top >= own.top - 1 && all.bottom <= own.bottom === ${whole} && approve.contains(document.elementFromPoint(at.x+at.width/2,at.y+at.height/2)); })()`, 15_000);
     } catch (error) { t.diagnostic(JSON.stringify(await shown())); throw error; }
     assert.equal(await evaluate(`Math.max(...[...document.querySelectorAll("${list}")].map(card=>card.getBoundingClientRect().bottom)) === ${card}.getBoundingClientRect().bottom`), true, "nothing stands under the card that waits");
@@ -628,7 +628,7 @@ test("an SDK child's approval card is given the room to stand whole, under what 
 
   const first = await waiting(1);
   await waitFor(`document.querySelector("${row}")?.offsetWidth > 0`, 15_000);
-  await watch(`${list}[data-agent-review-item="${first.review_id}"] [data-deck-choice=approve]`);
+  await watch(`${list}[data-review="${first.review_id}"] [data-assistant-decision=approve]`);
   await click(row);
   await seen(first.review_id);
   // It is drawn, and brought into view in the next frame.
@@ -647,7 +647,7 @@ test("an SDK child's approval card is given the room to stand whole, under what 
 
   // A window with room for two thirds of the card gives what it has, and the card stands in it from its head.
   await windowHeight(await evaluate(`(() => { const panel=document.querySelector(".assistant-panel");
-    return Math.round(innerHeight - parseFloat(getComputedStyle(panel).maxHeight) + panel.offsetHeight - ${thread}.clientHeight + document.querySelector("${list}").closest("[data-deck-sheet]").offsetHeight * 2 / 3); })()`));
+    return Math.round(innerHeight - parseFloat(getComputedStyle(panel).maxHeight) + panel.offsetHeight - ${thread}.clientHeight + document.querySelector("${list}").offsetHeight * 2 / 3); })()`));
   await seen(first.review_id, false);
   assert.equal(await evaluate("document.querySelector('.assistant-panel').getBoundingClientRect().top >= 0"), true);
   // A line above the card that goes takes the card with it only until the next thing drawn.
@@ -661,10 +661,10 @@ test("an SDK child's approval card is given the room to stand whole, under what 
   assert.ok(foot > head);
   await evaluate(`window.molisFollow(${thread}).pin()`);
   assert.equal(await rest(), foot);
-  // Someone who went back a little and pressed in the card keeps their place when the list is drawn again: it asks about the same card.
+  // Someone who went back a little and pressed in the card keeps their place when the page is read again: it asks about the same card.
   const near = await wheel(-60);
-  await click(`${list} textarea`);
-  await evaluate(`(() => { const deck=document.querySelector(".assistant-task-record [data-agent-review-deck]"); deck.replaceWith(deck.cloneNode(true)); })()`);
+  await click(`${list} .assistant-card-title`);
+  await evaluate("window.dispatchEvent(new Event('focus'))");
   assert.equal(await rest(), near);
   await evaluate(`window.molisFollow(${thread}).toLatest()`);
   await windowHeight(960);
@@ -672,11 +672,11 @@ test("an SDK child's approval card is given the room to stand whole, under what 
   await decide(first);
   const second = await waiting(2);
   await seen(second.review_id);
-  assert.equal(await evaluate(`document.querySelectorAll("${list}").length`), 2, "what was decided before is still listed");
+  assert.equal(await evaluate(`document.querySelectorAll("${list}").length`), 1, "as in the conversation, what was decided stands among the steps and no longer as a card");
 
   // Someone who went back to read is left there; the card is where they come back to.
   await decide(second);
-  await waitFor(`!document.querySelector("${list}[data-agent-review-phase=pending]")`, 15_000);
+  await waitFor(`!document.querySelector("${list}")`, 15_000);
   // The model has not answered yet: the conversation already says the child goes on, and that it waits again once it asks.
   const stands = (state: string) => waitFor(`document.querySelector(".assistant-task-record .mw-subtask__state [data-mw-state]")?.dataset.mwState === "${state}"`, 15_000);
   await stands("running");
@@ -687,13 +687,13 @@ test("an SDK child's approval card is given the room to stand whole, under what 
   assert.equal(await evaluate(`${thread}.dataset.follow`), "detached");
   third.resolve();
   const last = await waiting(3);
-  await waitFor(`document.querySelector('${list}[data-agent-review-item="${last.review_id}"]')`, 15_000);
+  await waitFor(`document.querySelector('${list}[data-review="${last.review_id}"]')`, 15_000);
   await stands("approval");
   await evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))");
   assert.equal(await evaluate(`${thread}.scrollTop`), place);
   assert.equal(await height(), usual, "the panel does not move under someone reading");
   // Back at the card's head they are at the newest again, though its foot is still further down.
-  await wheel(await evaluate<number>(`document.querySelector('${list}[data-agent-review-item="${last.review_id}"]').getBoundingClientRect().top - ${thread}.getBoundingClientRect().top - 10`));
+  await wheel(await evaluate<number>(`document.querySelector('${list}[data-review="${last.review_id}"]').getBoundingClientRect().top - ${thread}.getBoundingClientRect().top - 10`));
   assert.equal(await evaluate(`${thread}.dataset.follow`), "following");
   await seen(last.review_id);
   assert.ok(await height() > usual);

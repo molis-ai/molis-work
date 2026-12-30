@@ -1,0 +1,24 @@
+{
+  "plugin_uuid": "569ebb10-0571-4056-bce1-dae6dae761fd",
+  "name": "主动帮手",
+  "summary": "打开项目后看一遍手上的事，只说值得说的：快到的日子还缺什么、等太久的、两边对不上的、可以交给工具做的。每条都带依据。",
+  "publisher_id": "molis-work",
+  "name_text": {
+    "key": "proactive-help.directory.name"
+  },
+  "summary_text": {
+    "key": "proactive-help.directory.summary"
+  },
+  "locales": {
+    "default": "zh",
+    "text_prefix": "proactive-help",
+    "available": [
+      "zh",
+      "en",
+      "ja"
+    ]
+  },
+  "system": {
+    "default_state": "auto"
+  }
+}

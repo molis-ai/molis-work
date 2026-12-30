@@ -167,7 +167,7 @@ function entry(skill: CatalogSkill, setting: SkillSetting | undefined, scope: st
   const excerptSource = isOwnSkill(skill) ? skill.body : stripSkillFrontmatter(skill.body);
   return { ref: skill.ref, name: words.name, description: words.description, applies_to: d.applies_to,
     ...(words.when_to_use ? { when_to_use: words.when_to_use } : {}), ...(words.when_not_to_use ? { when_not_to_use: words.when_not_to_use } : {}),
-    ...(words.argument_hint ? { argument_hint: words.argument_hint } : {}), user_invocable: d.user_invocable ?? true, tools: [...d.tools],
+    ...(words.argument_hint ? { argument_hint: words.argument_hint } : {}), user_invocable: d.user_invocable ?? true, ...(d.proactive ? { proactive: true as const } : {}), tools: [...d.tools],
     resources: resources.map(({ path, role, bytes }) => ({ path, role, bytes })), connector_categories: [...d.connector_categories ?? []],
     runs_scripts: resources.some(resource => resource.role === "script"), excerpt: cutCharacters(excerptSource, SKILL_EXCERPT_CHARS),
     pack: skill.pack, state: stateOf(skill, setting), settings_revision: setting?.revision ?? 0, availability: skill.availability,

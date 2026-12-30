@@ -222,6 +222,7 @@ export { homeAgentDefinitions, homePrompts, preparePrompt, promptEditor } from "
 export { placementCallPorts } from "./placement-actions.js";
 export { ASSISTANT_STORE_NAME } from "@molis-ai/molis-work-service-assistant";
 export { HostAssistantStore as AssistantStore } from "./assistant/assistant-host-store.js";
+export { ProactiveGate, forgetProactiveProject, type ProactiveAsk } from "@molis-ai/molis-work-service-assistant";
 export { raiseConnectionNotice } from "./notifications/platform-notices.js";
 export { assistantSurroundings } from "@molis-ai/molis-work-service-assistant";
 export { assistantConnectionCard } from "./assistant/assistant-connection-card.js";

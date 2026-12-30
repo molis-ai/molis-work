@@ -20,7 +20,7 @@ const RESOURCE_ROLES = Object.keys(SKILL_RESOURCE_FOLDERS) as Array<keyof typeof
 
 /** Every key a method in Manifest `methods` may write; any other is refused by name, so a packaged method carries nothing unread (S-105). */
 const METHOD_KEYS: ReadonlySet<string> = new Set<keyof PluginMethodDeclaration>([
-  "skill_id", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable",
+  "skill_id", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable", "proactive",
   "argument_hint", "native_only_reason", "body", "resources", "connector_categories",
 ]);
 
@@ -79,6 +79,7 @@ function skillFieldProblems(skill: AgentSkillDeclaration): PluginDeclarationProb
   const say = (reason: string, path?: string) => problems.push({ skill_id, ...(path === undefined ? {} : { path }), reason: `Skill ${skill_id} ${reason}` });
   if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`applies_to can only be ${APPLIES_TO_WORDS}`);
   if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("user_invocable can only be a boolean");
+  if (skill.proactive !== undefined && typeof skill.proactive !== "boolean") say("proactive can only be a boolean");
   if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("argument_hint cannot be empty");
   if (skill.native_only_reason !== undefined && !boundedText(skill.native_only_reason, 512)) say("native_only_reason is limited to 1-512 characters");
   if (skill.description !== undefined && (typeof skill.description !== "string" || !skill.description.trim())) say("description cannot be empty");
@@ -188,7 +189,7 @@ const BLOCK = /^([|>])([1-9][+-]?|[+-][1-9]?)?[ \t]*(?:#.*)?$/u;
 const SUMMARY_UNITS = 300;
 
 /** The keys this reading takes. Each is written with underscores, as in the declaration: `argument-hint` is not `argument_hint`. */
-const KEYS = new Set(["name", "summary", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable", "argument_hint", "native_only_reason", "tools", "connector_categories"]);
+const KEYS = new Set(["name", "summary", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable", "proactive", "argument_hint", "native_only_reason", "tools", "connector_categories"]);
 
 /** The keys whose value is the author's own words: a plain value is kept whole, ` #` included (decision 91). The others are identifiers, flags and numbers, where a ` #` starts a YAML comment. */
 const WORDS = new Set(["summary", "description", "when_to_use", "when_not_to_use", "argument_hint", "native_only_reason"]);
@@ -209,7 +210,7 @@ export interface SkillFrontmatterOptions {
 
 /**
  * The declaration a SKILL.md says it is. `name` is the Skill's id (as in a Skills folder) and its name; `summary` is the frontmatter's,
- * else the head of `description`; `description`, `when_to_use`, `when_not_to_use`, `applies_to`, `user_invocable`, `argument_hint`,
+ * else the head of `description`; `description`, `when_to_use`, `when_not_to_use`, `applies_to`, `user_invocable`, `proactive`, `argument_hint`,
  * `native_only_reason`, `tools` and `connector_categories` are taken as written; `body` is always `skills/<id>/SKILL.md`. Other keys are left to the tools
  * that wrote them. The frontmatter is the flat subset Skills folders use: `key: value`, where a value is plain text, a quoted string,
  * `true`/`false` or a `[a, b]` list, and may go on over the indented lines under its key (`|` keeps the lines, `>` folds them); a nested
@@ -238,7 +239,7 @@ export function readSkillHeader(markdown: string, options: SkillFrontmatterOptio
     tools: listOf(fields.get("tools")) ?? [],
     ...optional("description", description), ...optional("when_to_use", text("when_to_use")), ...optional("when_not_to_use", text("when_not_to_use")),
     ...optional("applies_to", (fields.get("applies_to") as AgentSkillDeclaration["applies_to"]) ?? options.applies_to),
-    ...optional("user_invocable", fields.get("user_invocable") as boolean | undefined), ...optional("argument_hint", text("argument_hint")),
+    ...optional("user_invocable", fields.get("user_invocable") as boolean | undefined), ...optional("proactive", fields.get("proactive") as boolean | undefined), ...optional("argument_hint", text("argument_hint")),
     ...optional("native_only_reason", text("native_only_reason")),
     body: skillBodyPath(skill_id),
     ...optional("resources", resources?.length ? resources.map(resource => ({ ...resource })) : undefined),

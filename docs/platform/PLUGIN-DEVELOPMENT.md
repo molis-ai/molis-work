@@ -1060,6 +1060,7 @@ The Host checks the registered source and body before dispatch, and records the 
 | `when_to_use` | Optional. Suitable tasks and triggers. |
 | `when_not_to_use` | Optional. Situations it does not fit. |
 | `user_invocable` | Optional. Boolean; by default the person may name it. |
+| `proactive` | Optional. Boolean; `true` lets the Assistant take the Skill up when it looks work over with nobody asking ([decision 141](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-141)). It is then one kind of thing the Assistant may say, listed by its name with its own switch in the settings of proactive help. Say in the body what counts, what it rests on, when to keep quiet and what to do once the person says go. |
 | `argument_hint` | Optional. Which arguments to give when naming it. |
 | `native_only_reason` | Optional. Why it can only run in its native environment. |
 | `tools` | Optional. List of business tools it uses; empty by default; grants no extra permissions. |

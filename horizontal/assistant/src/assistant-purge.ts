@@ -4,6 +4,7 @@ import { forgetOwnedAttachments } from "@molis-ai/molis-work-service-materials";
 import { homeTransaction, SQLITE_BUSY_TIMEOUT_MS, type openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_ATTACHMENT_OWNER } from "./assistant-attachments.js";
 import { identity, type AssistantRelations } from "./assistant-relations.js";
+import { forgetProactiveProject } from "./assistant-proactive.js";
 import { assistantReceiptPrefix } from "./assistant-setting-records.js";
 import { readStoredWork } from "./assistant-store.js";
 import { workConnectionsKey } from "./assistant-work-connections.js";
@@ -56,6 +57,7 @@ export async function purgeAssistantWorks({ home, db, relations, live }: {
   homeTransaction(db, () => {
     const prefix = assistantReceiptPrefix(projectId);
     db.prepare("DELETE FROM assistant_settings WHERE substr(key,1,length(?))=?").run(prefix, prefix);
+    forgetProactiveProject(db, projectId);
     for (const work of works) {
       const id = identity(work);
       for (const related of relations.forWork(id)) relations.unlink(id, related.relation, related.object, "assistant.project_deleted");

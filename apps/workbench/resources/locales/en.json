@@ -3706,6 +3706,8 @@
     "workbench.settings-assistant.budget-auto-rounds-hint": "Stops and notifies you once reached. Scheduled tasks don’t count.",
     "workbench.settings-assistant.budgets": "Execution limits",
     "workbench.settings-assistant.budgets-invalid": "Enter a whole number within the allowed range for each limit.",
+    "workbench.settings-assistant.proactive": "Proactive help",
+    "workbench.settings-assistant.proactive-invalid": "These proactive help settings aren’t valid. Check them and try again.",
     "workbench.settings-assistant.budgets-effect": "All projects, conversations and roles share the delegation limit. Changes take effect immediately without interrupting running tasks. Follow-up and turn limits apply on the next action. General execution settings take effect after restart.",
     "workbench.settings-assistant.budget-materials-per-send": "Non-image materials per send",
     "workbench.settings-assistant.budget-material-chars": "Inline characters per attachment",

@@ -1,0 +1,156 @@
+import { randomUUID } from "node:crypto";
+import type { AssistantProactive, ProactiveHold } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { homeTransaction, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+
+type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
+
+/** Decision 141 ①: a project is looked over when it is first opened in a day, and once more when this much later something changed. */
+const LOOKS_A_DAY = 2, AGAIN_AFTER_MS = 4 * 3_600_000;
+
+/** One time the Assistant looked a project over by itself. `day`: the person's own, when it began; what it used and said counts there. */
+export interface ProactiveLook { readonly look_id: string; readonly project_id: string; readonly day: string; readonly nth: number; readonly started_at: string; readonly ended_at: string | null; readonly work_id: string | null }
+export type SuggestionAnswer = "started" | "declined" | "withdrawn";
+export interface StoredSuggestion<Body = unknown> {
+  readonly suggestion_id: string; readonly project_id: string; readonly look_id: string; readonly said_at: string;
+  /** When it spoke up above the composer: once, whichever window did. */
+  readonly spoken_at: string | null;
+  readonly answer: SuggestionAnswer | null; readonly answered_at: string | null; readonly body: Body;
+}
+/** What the looks of one day used. `tokens`: read at full price and written; none when a round did not say. */
+export interface ProactiveUse { readonly tokens: number | null; readonly looks: number }
+
+/** What the gate is asked with, besides what it keeps itself. */
+export interface ProactiveAsk {
+  readonly project_id: string;
+  readonly preference: AssistantProactive;
+  /** Whether a Skill that may be used proactively is on. */
+  readonly skills: boolean;
+  /** Until when the person holds back everything that runs by itself in the project (`automatic.hold`). */
+  readonly held_until: string | null;
+  /** Whether something in the project changed since then, leaving out what a look did itself. Null: the records cannot tell. */
+  changedSince(at: string): Promise<boolean | null>;
+}
+export type ProactiveAnswer = { readonly look: ProactiveLook } | { readonly hold: ProactiveHold };
+
+const COLUMNS = "look_id, project_id, day, nth, started_at, ended_at, work_id";
+const pauseKey = "proactive/paused-until", leftOutKey = (project: string) => `proactive/left-out/${project}`;
+type Settings = { get(actor: string, key: string): string | null; set(actor: string, key: string, value: string): void };
+
+/** A deleted project takes along when it was looked over, what was said there and the person's choice about it. */
+export function forgetProactiveProject(db: DatabaseSync, project: string): void {
+  for (const table of ["assistant_suggestions", "assistant_looks"] as const) db.prepare(`DELETE FROM ${table} WHERE project_id=?`).run(project);
+  db.prepare("DELETE FROM assistant_settings WHERE key=?").run(leftOutKey(project));
+}
+
+/**
+ * The one gate for work the Assistant begins with nobody asking (decision 141; 117-7 and 120-4 go through it too): whether it may look now, and what
+ * it may still say today. Asked again inside the write that begins a look, so two windows or two projects at once never begin one too many.
+ */
+export class ProactiveGate {
+  constructor(private readonly db: DatabaseSync, private readonly settings: Settings, private readonly actorId: string, private readonly now: () => Date, private readonly zone: () => string) {}
+
+  private today(): string { return localDate(this.now(), this.zone()); }
+
+  /** Holds everything back until then; an instant that has passed holds nothing. */
+  pause(until: string | null): void { this.settings.set(this.actorId, pauseKey, until ?? ""); }
+  pausedUntil(): string | null { const until = this.settings.get(this.actorId, pauseKey); return until && until > this.now().toISOString() ? until : null; }
+  /** Whether the person said this project is not to be looked over. */
+  leaveOut(project: string, out: boolean): void { this.settings.set(this.actorId, leftOutKey(project), out ? "1" : ""); }
+  leftOut(project: string): boolean { return this.settings.get(this.actorId, leftOutKey(project)) === "1"; }
+
+  private looksOf(project: string, day: string): ProactiveLook[] {
+    return this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks WHERE actor_id=? AND project_id=? AND day=? ORDER BY nth`).all(this.actorId, project, day) as unknown as ProactiveLook[];
+  }
+  /** The last time each project was looked over, the latest first. */
+  latest(): ProactiveLook[] {
+    return this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks a WHERE actor_id=? AND started_at=(SELECT MAX(started_at) FROM assistant_looks b WHERE b.actor_id=a.actor_id AND b.project_id=a.project_id) ORDER BY started_at DESC`)
+      .all(this.actorId) as unknown as ProactiveLook[];
+  }
+  said(day = this.today()): number {
+    return Number(this.db.prepare("SELECT COUNT(*) AS n FROM assistant_suggestions WHERE actor_id=? AND day=?").get(this.actorId, day)!.n);
+  }
+  /** Rounds that ended are settled into the usage table first by whoever asks (`UsageStats`). */
+  used(day = this.today()): ProactiveUse {
+    const row = this.db.prepare(`SELECT COUNT(DISTINCT l.look_id) AS looks, COALESCE(SUM(u.fresh + u.output), 0) AS tokens,
+      COUNT(*) FILTER (WHERE l.ended_at IS NOT NULL AND l.work_id IS NOT NULL AND (u.fresh IS NULL OR u.output IS NULL)) AS untold
+      FROM assistant_looks l LEFT JOIN assistant_usage u ON u.actor_id=l.actor_id AND u.work_id=l.work_id WHERE l.actor_id=? AND l.day=?`).get(this.actorId, day)!;
+    return { looks: Number(row.looks), tokens: Number(row.untold) ? null : Number(row.tokens) };
+  }
+
+  /** What holds it back by what stands in the records, in the order a person would ask. `again`: it looked already and may only for a change. */
+  private standing({ project_id, preference, skills, held_until }: ProactiveAsk): { hold: ProactiveHold } | { again?: ProactiveLook; nth: number } {
+    const now = this.now();
+    if (!preference.enabled) return { hold: "off" };
+    if (!skills) return { hold: "no_skill" };
+    if (this.pausedUntil()) return { hold: "paused" };
+    if (held_until !== null && Date.parse(held_until) > now.getTime()) return { hold: "held" };
+    if (this.leftOut(project_id)) return { hold: "left_out" };
+    if (this.db.prepare("SELECT 1 FROM assistant_looks WHERE actor_id=? AND ended_at IS NULL LIMIT 1").get(this.actorId)) return { hold: "looking" };
+    const looks = this.looksOf(project_id, this.today()), last = looks.at(-1);
+    if (looks.length >= LOOKS_A_DAY) return { hold: "looked" };
+    if (last && now.getTime() - Date.parse(last.started_at) < AGAIN_AFTER_MS) return { hold: "looked" };
+    if (this.said() >= preference.daily_suggestions) return { hold: "said_enough" };
+    if (preference.daily_tokens !== null) {
+      const { tokens } = this.used();
+      if (tokens === null) return { hold: "use_unknown" };
+      if (tokens >= preference.daily_tokens) return { hold: "used_enough" };
+    }
+    return { ...(last ? { again: last } : {}), nth: looks.length + 1 };
+  }
+
+  /** Begins a look, or says why not. */
+  async begin(ask: ProactiveAsk): Promise<ProactiveAnswer> {
+    const first = this.standing(ask);
+    if ("hold" in first) return first;
+    if (first.again && await ask.changedSince(first.again.started_at) !== true) return { hold: "unchanged" };
+    return homeTransaction(this.db, () => {
+      const now = this.standing(ask);
+      if ("hold" in now) return now;
+      // Another window began the first one meanwhile: this was asked about that one, not about a change since.
+      if (now.nth !== first.nth) return { hold: "looked" as const };
+      const look: ProactiveLook = { look_id: randomUUID(), project_id: ask.project_id, day: this.today(), nth: now.nth, started_at: this.now().toISOString(), ended_at: null, work_id: null };
+      this.db.prepare("INSERT INTO assistant_looks(look_id,actor_id,project_id,day,nth,started_at) VALUES (?,?,?,?,?,?)").run(look.look_id, this.actorId, look.project_id, look.day, look.nth, look.started_at);
+      return { look };
+    });
+  }
+  /** The conversation the look runs in: what it uses is counted by it. */
+  runsIn(lookId: string, workId: string): void { this.db.prepare("UPDATE assistant_looks SET work_id=? WHERE actor_id=? AND look_id=?").run(workId, this.actorId, lookId); }
+  end(lookId: string): void { this.db.prepare("UPDATE assistant_looks SET ended_at=? WHERE actor_id=? AND look_id=? AND ended_at IS NULL").run(this.now().toISOString(), this.actorId, lookId); }
+  /** A look that never reached the model did not take place. */
+  drop(lookId: string): void { this.db.prepare("DELETE FROM assistant_looks WHERE actor_id=? AND look_id=? AND work_id IS NULL").run(this.actorId, lookId); }
+  /** Looks an earlier Host left open are over: nothing goes on with them, and they are not made up for. */
+  endLeftOpen(): void { this.db.prepare("UPDATE assistant_looks SET ended_at=? WHERE actor_id=? AND ended_at IS NULL").run(this.now().toISOString(), this.actorId); }
+
+  /** Keeps what a look hands in, as many as the day still has room for. Nothing from a look that is over, or once the person switched it off. */
+  keep<Body>(lookId: string, bodies: readonly Body[], preference: AssistantProactive): StoredSuggestion<Body>[] {
+    return homeTransaction(this.db, () => {
+      const look = this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks WHERE actor_id=? AND look_id=? AND ended_at IS NULL`).get(this.actorId, lookId) as unknown as ProactiveLook | undefined;
+      if (!look || !preference.enabled || this.pausedUntil() || this.leftOut(look.project_id)) return [];
+      const said_at = this.now().toISOString(), room = Math.max(0, preference.daily_suggestions - this.said(look.day));
+      return bodies.slice(0, room).map(body => {
+        const suggestion_id = randomUUID();
+        this.db.prepare("INSERT INTO assistant_suggestions(suggestion_id,actor_id,project_id,look_id,day,said_at,body) VALUES (?,?,?,?,?,?,?)")
+          .run(suggestion_id, this.actorId, look.project_id, look.look_id, look.day, said_at, JSON.stringify(body));
+        return { suggestion_id, project_id: look.project_id, look_id: look.look_id, said_at, spoken_at: null, answer: null, answered_at: null, body };
+      });
+    });
+  }
+  /** What was said in a project, the oldest first; `open`: only what the person has not answered. */
+  suggestions<Body>(project: string, open = true): StoredSuggestion<Body>[] {
+    return this.db.prepare(`SELECT suggestion_id, project_id, look_id, said_at, spoken_at, answer, answered_at, body FROM assistant_suggestions WHERE actor_id=? AND project_id=? ${open ? "AND answer IS NULL" : ""} ORDER BY said_at, rowid`)
+      .all(this.actorId, project).map(row => ({ ...row, body: JSON.parse(String(row.body)) as Body }) as unknown as StoredSuggestion<Body>);
+  }
+  /** Whether this one may speak up now: the first to ask, and only while the person has not answered it. */
+  speak(id: string): boolean {
+    return Number(this.db.prepare("UPDATE assistant_suggestions SET spoken_at=? WHERE actor_id=? AND suggestion_id=? AND spoken_at IS NULL AND answer IS NULL").run(this.now().toISOString(), this.actorId, id).changes) > 0;
+  }
+  /** False when it was answered before. */
+  answer(id: string, answer: SuggestionAnswer): boolean {
+    return Number(this.db.prepare("UPDATE assistant_suggestions SET answer=?, answered_at=? WHERE actor_id=? AND suggestion_id=? AND answer IS NULL").run(answer, this.now().toISOString(), this.actorId, id).changes) > 0;
+  }
+  /** Takes back an answer the person gave, as their undo. */
+  reopen(id: string): boolean {
+    return Number(this.db.prepare("UPDATE assistant_suggestions SET answer=NULL, answered_at=NULL WHERE actor_id=? AND suggestion_id=? AND answer='declined'").run(this.actorId, id).changes) > 0;
+  }
+}

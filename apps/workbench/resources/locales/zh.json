@@ -3442,6 +3442,8 @@
     "workbench.settings-assistant.budget-auto-rounds-hint": "达到上限后将暂停并通知你。定时任务不计入此上限。",
     "workbench.settings-assistant.budgets": "执行限制",
     "workbench.settings-assistant.budgets-invalid": "请为每项限制填写允许范围内的整数。",
+    "workbench.settings-assistant.proactive": "主动帮手",
+    "workbench.settings-assistant.proactive-invalid": "主动帮手的设置无效，请重新填写。",
     "workbench.settings-assistant.budgets-effect": "同时可委派的子任务数由所有项目、对话和角色共用。保存后立即生效，调低上限不会中断进行中的任务。追问和轮次限制从下次操作生效，通用运行设置在重启应用后生效。",
     "workbench.settings-assistant.budget-materials-per-send": "每次发送的非图片材料数",
     "workbench.settings-assistant.budget-material-chars": "每份附件直接展示的字符数",

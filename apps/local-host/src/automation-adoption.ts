@@ -6,7 +6,7 @@ import {
   type ActionUserAction, type ExactActionReference, assertCallerCurrent
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectLocalPerson, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions as actions,
   type AutomationAdoptInput, type AutomationAdoptResult, type AutomationGap, type AutomationUndoResult,
@@ -23,11 +23,12 @@ import { observedSkillCatalog } from "./agent-definitions/skill-catalog-host.js"
 import { withSkillSettingReceipt } from "./agent-definitions/skill-catalog.js";
 import {
   changeOfferRecord, hideAutomationSuggestions, readOfferRecord,
-  type AdoptedSkill, type AutomationCandidate, type OfferedItem, type ScanServiceHints,
+  type AdoptedSkill, type AutomationCandidate, type OfferedItem, type ScannedCommands, type ScanServiceHints,
 } from "./automation-recommender/index.js";
 import { assertPassiveProjectAvailable } from "./directory-access.js";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { integrationRegistryFor } from "./integration-registry.js";
+import { PREINSTALLED_LIST } from "./preinstalled-packages.js";
 import {
   connectorDirectory, connectorManagementActions, connectorSetupAction, type IntegrationDeclarationsView, listConnectorSettingsCards,
   withConnectorConnections,
@@ -260,6 +261,7 @@ export function automationAdoptionProvider(ports: AutomationAdoptionPorts): Acti
 
 // ---- Automation candidates & project snapshots ----
 
+const CHECK_KINDS = { types: "workbench.checks.suggest.types", lint: "workbench.checks.suggest.lint", test: "workbench.checks.suggest.test" } as const;
 const changed = () => new ActionError("actions.conflict", "Suggested provider changed", { text_key: "workbench.automation.item-changed" });
 
 function skillCandidate(skill: SkillCatalogEntry, loc: string): AutomationCandidate {
@@ -314,8 +316,11 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
   const tracked = new Map<string, ScopeInstallation>();
   const settingsRevisions = new Map<string, number>();
   const settingsKey = (install: string, skill: string) => install + "\0" + skill;
+  const scope = await observedScopeInstallations(source, project);
+  // The project may not have been opened yet, so its plugins are asked by what they declare and what it has switched on, not by what runs.
+  const checksPage = [...scope.installations.flatMap(({ manifest }) => manifest ?? []), ...PREINSTALLED_LIST.map(({ manifest }) => manifest)]
+    .find(manifest => manifest.ui.views?.some(view => view.settings_checks) && projectAllows(manifest.plugin_uuid) === true)?.plugin_uuid;
   if (definitions) {
-    const scope = await observedScopeInstallations(source, project);
     const installations = new Map(scope.installations.map(row => [row.record.install_id, row]));
     const track = (id: string) => {
       const row = installations.get(id), record = row?.record;
@@ -342,8 +347,17 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
         next: { kind: "role", owner_id: row.ref.owner_id, role_id: row.ref.role_id } });
     }
   } else gaps.push({ code: "directory-unavailable", category: "skills" }, { code: "directory-unavailable", category: "roles" });
-  gaps.push({ code: "directory-unavailable", category: "hooks" }, { code: "directory-unavailable", category: "commands" });
-  return { rows, gaps, hints: connectors.hints, assertCurrent: () => {
+  // The person's checks stand on the settings page of a plugin that gives them a place: with none in use here there is nowhere to add one.
+  const permissions = source.localHost?.permissions?.service;
+  if (!permissions || !checksPage) gaps.push({ code: "directory-unavailable", category: "hooks" });
+  gaps.push({ code: "directory-unavailable", category: "commands" });
+  const checks = (found: readonly ScannedCommands[]): AutomationCandidate[] => !permissions || !checksPage ? [] : found.flatMap(({ workspace_id, path, commands }) => {
+    const existing = permissions.listGrantsSync({ subjectKey: subjectKeyOf({ kind: "folder_checks", workspaceId: workspace_id }), effect: "allow" }).length > 0;
+    return commands.map(({ command, kind }): AutomationCandidate => ({ category: "hooks", key: JSON.stringify([workspace_id, command]), title: readWorkbenchText(CHECK_KINDS[kind], loc), names: [], named_in: { workspace_id, path }, existing,
+      reason: readWorkbenchText("workbench.automation-candidates.check-reason", loc), effect: readWorkbenchText("workbench.automation-candidates.check-effect", loc), requirements: [command],
+      risk: readWorkbenchText("workbench.automation-candidates.check-risk", loc), next: { kind: "check", plugin_id: checksPage } }));
+  });
+  return { rows, gaps, checks, hints: connectors.hints, assertCurrent: () => {
     const settings = definitions?.skills.effectiveSettings(project.project_id);
     for (const [key, revision] of settingsRevisions) if ((settings?.get(key)?.revision ?? 0) !== revision) throw changed();
     for (const row of tracked.values()) row.assertCurrent();

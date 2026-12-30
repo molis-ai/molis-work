@@ -232,9 +232,9 @@ const freeFrameKey = (side, key, id) => side.blocks.some(block => block.itemId =
  * The right side (decision 101; docs/design/whole-product): the blocks open beside the work, one under another in the order they
  * were opened, `state.side`. A block is a view the page offers (置物架, 资料, the browser, the discussion, a plugin's `slot: "side"`
  * view), keyed by the view (`itemId`), or a tab moved out of the main area (`kind: "pane"`, with a stable "pane:" frame key;
- * withLayout). Each is there once. The state keeps which are open, which the person folded to its name, which was touched last
+ * withLayout). Each is there once. The state keeps which are open, which was touched last
  * (`recent`, the last one in front), whether the column shows and how wide it was dragged; a reload, a space switch and ⌘\
- * keep them (PFG-22, PFG-24). How many fit, and which fold for want of room, is the page's to work out when it draws.
+ * keep them (PFG-22, PFG-24). The most recently used available view occupies the whole column.
  */
 export function withSidePane(base) {
   const createSide = () => ({ id: "side", blocks: [], recent: [], open: false, width: null });
@@ -259,7 +259,6 @@ export function withSidePane(base) {
       block = { id: tabUid(), kind: "side", plugin: view.plugin || "", itemId: key, title: view.title };
       side.blocks.push(block);
     }
-    delete block.folded;
     touch(side, block.id);
     side.open = true;
     return block;
@@ -267,12 +266,6 @@ export function withSidePane(base) {
   const touchSide = (state, key) => {
     const block = blockOf(state.side, key);
     if (block) touch(state.side, block.id);
-    return block;
-  };
-  const foldSide = (state, key, folded) => {
-    const block = blockOf(state.side, key);
-    if (!block) return null;
-    if (folded) block.folded = true; else { delete block.folded; touch(state.side, block.id); }
     return block;
   };
   const closeSide = (state, id) => {
@@ -310,7 +303,7 @@ export function withSidePane(base) {
   const setSideWidth = (state, width) => { state.side.width = Number.isFinite(width) ? Math.round(width) : null; return state.side.width; };
   const sideFront = (state) => state.side.blocks.find((block) => block.id === state.side.recent.at(-1)) || state.side.blocks.at(-1) || null;
   return { ...base, create: () => ({ ...base.create(), side: createSide() }),
-    syncSide, openSide, touchSide, foldSide, closeSide, reopenSide, selectSideRecord, setSideOpen, setSideWidth, sideFront };
+    syncSide, openSide, touchSide, closeSide, reopenSide, selectSideRecord, setSideOpen, setSideWidth, sideFront };
 }
 
 /*
@@ -457,7 +450,7 @@ function readPane(pane) {
 function readBlock(block) {
   if (!block || ![block.id, block.itemId, block.title, block.plugin].every(text)) return null;
   const { id, kind, plugin, itemId, title } = block;
-  const read = { id, kind, plugin, itemId, title, ...(block.folded === true ? { folded: true } : {}) };
+  const read = { id, kind, plugin, itemId, title };
   if (kind === "side") return read;
   if (kind !== "pane" || !itemId.startsWith("pane:")) return null;
   return { ...read, ...(text(block.item) ? { item: block.item } : {}), ...(text(block.view) ? { view: block.view } : {}) };

@@ -34,6 +34,12 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   assert.equal(await side.evaluate(`document.querySelector('${create}').textContent.trim()`), pageText("en", "lingguang")("lingguang.action.capture"));
   await side.click("[data-lingguang-id]");
   await side.waitFor(`document.querySelector('[data-lingguang-body]').value === ${JSON.stringify(text)}`);
+  assert.deepEqual(await side.evaluate(`(() => {
+    const bar = document.querySelector('.plugin-stage-detail-bar');
+    const body = document.querySelector('[data-lingguang-body]').getBoundingClientRect();
+    return [bar.getBoundingClientRect().top >= body.bottom, document.querySelector('[data-lingguang-keep-group] summary').offsetHeight,
+      document.querySelector('[data-lingguang-title]').checkVisibility(), document.querySelector('[data-lingguang-editor-title]').checkVisibility()];
+  })()`), [true, 28, true, false]);
   // Nothing in the bar runs past a side pane, and what is folded into its menu is reached with the keyboard.
   assert.deepEqual(await side.evaluate("[...document.querySelectorAll('.plugin-stage-detail-bar > *')].filter(part => part.checkVisibility()).filter(part => { const r = part.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).map(part => part.className)"), []);
   await side.evaluate("document.querySelector('[data-lingguang-keep-group] summary').focus()", undefined, "person");
@@ -83,6 +89,15 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   await menuFits();
   await side.click("[data-lingguang-back]");
   await side.waitFor("document.querySelector('[data-lingguang-id]').checkVisibility()");
+  await side.click("[data-lingguang-id]");
+  await side.waitFor(`document.querySelector('[data-lingguang-body]').value === ${JSON.stringify(text)}`);
+  const edited = "A new line written in the side panel.";
+  await side.click("[data-lingguang-body]");
+  await side.frameCommand("Input.insertText", { text: edited });
+  const latest = await side.evaluate<string>("document.querySelector('[data-lingguang-body]').value");
+  assert.ok(latest.includes(edited));
+  await side.click("[data-lingguang-other-pane]");
+  await stage.waitFor(`document.querySelector('[data-lingguang-body]').checkVisibility() && document.querySelector('[data-lingguang-body]').value === ${JSON.stringify(latest)}`);
 });
 
 test("91B-3 Lingguang: several sparks are picked in the list, a failed save is retried in place, and text and brainstorm are two views of one spark with nothing over what is being written", { timeout: 100_000 }, async t => {
@@ -104,6 +119,15 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   await open();
   await waitFor(`document.querySelector('${row(lamp)}')?.checkVisibility()`);
   assert.equal(await evaluate(`document.querySelector('${row(untitled)} [data-lingguang-snippet]').textContent`), "", "a spark named after its own line is not said to have no body");
+
+  const searchButton = ".mw-page-head [data-mw-open-directory]";
+  assert.deepEqual(await evaluate(`['${searchButton}', '.mw-page-head [data-lingguang-capture]'].map(s => document.querySelector(s).offsetHeight)`), [28, 28]);
+  await click(searchButton);
+  await waitFor("document.activeElement.matches('[data-page-directory-query]')");
+  await frameCommand("Input.insertText", { text: lamp.title });
+  await waitFor(`document.querySelector('[data-page-directory-row]')?.textContent.includes(${JSON.stringify(lamp.title)}) && document.querySelectorAll('[data-page-directory-row]').length === 1`);
+  await evaluate("document.querySelector('[data-page-directory-query]').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true}))");
+  await waitFor(`document.querySelector('${row(lamp)}').checkVisibility()`);
 
   // Picked together, they are talked about together, and nothing on the bar acts on a spark that is not open.
   const pick = (spark: { id: string }) => evaluate(`document.querySelector('${row(spark)}').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`);
@@ -190,6 +214,40 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   await waitFor(`(async () => (await (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${id}/sparks/${lamp.id}`)}, { headers: molisWorkControlHeaders() })).json()).spark.body === ${JSON.stringify(written)})()`);
   await waitFor("!document.querySelector('[data-lingguang-note]').checkVisibility()");
 
+  // The title is edited in place. Go to the other idea and back without borrowing a draft or moving the caret.
+  const title = "[data-lingguang-title]", body = "[data-lingguang-body]";
+  const switcher = async () => {
+    const forward = await evaluate<boolean>("!document.querySelector('[data-lingguang-next]').disabled");
+    await click(forward ? "[data-lingguang-next]" : "[data-lingguang-previous]");
+    await waitFor(`document.querySelector('[data-lingguang-${forward ? "next" : "previous"}]').disabled`);
+  };
+  assert.equal(await left(title), await left(body));
+  assert.equal(await evaluate("document.querySelector('[data-lingguang-editor-title]').checkVisibility()"), false);
+  await evaluate("document.querySelector('[data-lingguang-body]').setSelectionRange(4, 9)");
+  await click("[data-lingguang-ask-toggle]");
+  await frameCommand("Input.insertText", { text: "Check the lamp" });
+  await click("[data-lingguang-ask-cancel]");
+  await switcher();
+  assert.equal(await evaluate("document.querySelector('[data-lingguang-title]').value"), untitled.title);
+  assert.equal(await evaluate("document.querySelector('[data-lingguang-ask-input]').value"), "");
+  await browser.setViewport(390, 844);
+  await waitFor("innerWidth <= 390");
+  assert.deepEqual(await evaluate(`(() => {
+    const controls = ['[data-lingguang-back]', '[data-lingguang-ask-toggle]', '[data-lingguang-keep-group] summary'];
+    const rects = controls.map(s => document.querySelector(s).getBoundingClientRect());
+    const title = document.querySelector('[data-lingguang-title]');
+    return [rects.every(r => r.height === 28 && Math.abs(r.y - rects[0].y) < 1 && r.left >= 0 && r.right <= innerWidth),
+      title.scrollHeight <= title.clientHeight + 1, title.scrollWidth <= title.clientWidth + 1,
+      document.querySelector('[data-lingguang-reader]').scrollWidth <= innerWidth];
+  })()`), [true, true, true, true]);
+  await switcher();
+  await click("[data-lingguang-ask-toggle]");
+  assert.equal(await evaluate("document.querySelector('[data-lingguang-ask-input]').value"), "Check the lamp");
+  await click("[data-lingguang-ask-cancel]");
+  assert.deepEqual(await evaluate("((el) => [el.selectionStart, el.selectionEnd])(document.querySelector('[data-lingguang-body]'))"), [4, 9]);
+  await browser.setViewport(1440, 900);
+  await waitFor("innerWidth > 640");
+
   // The text and the talk stand on one edge, and what is half written survives looking at the other.
   const edge = await left("[data-lingguang-title]") + 12;
   await click("[data-lingguang-brainstorm-current]");
@@ -201,6 +259,14 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   await click("[data-lingguang-brainstorm-current]");
   await waitFor(seen("[data-lingguang-chat-input]"));
   const input = "document.querySelector('[data-lingguang-chat-input]').value";
+  assert.equal(await evaluate(input), "Which moment to keep?");
+  await switcher();
+  await click("[data-lingguang-brainstorm-current]");
+  await waitFor(seen("[data-lingguang-chat-input]"));
+  assert.equal(await evaluate(input), "");
+  await switcher();
+  await click("[data-lingguang-brainstorm-current]");
+  await waitFor(seen("[data-lingguang-chat-input]"));
   assert.equal(await evaluate(input), "Which moment to keep?");
 
   // Sent: the words stand in the talk as the person's own, and Stop takes Send's place. Stopped: they are back in the box.

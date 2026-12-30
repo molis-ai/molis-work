@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { hostJudgment } from "@molis-ai/molis-work-app-local-host/testing";
+import { hostTextGeneration, ModelProviderStore } from "@molis-ai/molis-work-service-models";
+import { hostJudgment, initializeCatalog } from "@molis-ai/molis-work-app-local-host/testing";
+import { askJudgment } from "../apps/local-host/dist/judgment-model.js";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { ensureStorageSpace, LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { setLiveObservation } from "../apps/local-host/dist/observation-live.js";
 import { JUDGMENT_ANSWER, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -172,4 +175,116 @@ test("63-1: hostJudgment records agent.usage once whether or not the caller supp
 
   const { totals } = await home.summary({ all_projects: true, group_by: "model" });
   assert.equal(totals.model.requests, 2);
+});
+
+test("P2-4① askJudgment accepts choice:null for optional TypeSafe questions and exposes assertCurrent() for text judgments", async t => {
+  const prevBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
+  t.after(() => {
+    if (prevBackend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND;
+    else process.env.MOLIS_WORK_SECRET_BACKEND = prevBackend;
+  });
+
+  // 1) TypeSafe provider returning choice: null is accepted when optional: true and rejected when required.
+  const tsHome = await realpath(await mkdtemp(join(tmpdir(), "host-judgment-ts-")));
+  t.after(() => rm(tsHome, { recursive: true, force: true }));
+  ensureStorageSpace(tsHome);
+  await mkdir(join(tsHome, "projects"), { recursive: true, mode: 0o700 });
+  const tsCatalog = new LocalSqliteStorage(join(tsHome, "projects", "catalog.db"));
+  try {
+    initializeCatalog(tsCatalog, "local");
+    const conn = withConnectorConnections(tsHome, store => {
+      const created = store.createToken({ serviceId: "model-api", displayName: "ts-key", token: "ts-secret" });
+      store.assertTarget(created.connection_id, "model-api", "https://typesafe.example");
+      return created;
+    });
+    const models = new ModelProviderStore({ db: tsCatalog.db, secrets: { get: () => "ts-secret" } });
+    models.upsert({
+      provider_id: "typesafe-1",
+      display_name: "TypeSafe",
+      base_url: "https://typesafe.example/v1",
+      api_format: "typesafe",
+      credential_ref: conn.credential_ref!,
+      enabled: true,
+      models: [{ model_id: "system-one", enabled: true }],
+    });
+  } finally {
+    tsCatalog.close();
+  }
+  const fakeTsInference = async () => ({
+    evaluateTypeSafe: async () => ({
+      model: "system-one",
+      answers: { pick: { choice: null, probabilities: { yes: 0.2, no: 0.2 }, confidence: 0.2 } },
+    }),
+  }) as never;
+
+  const optResult = await askJudgment(tsHome, fakeTsInference)({
+    state: "ambiguous text",
+    questions: { pick: { type: "choice", instructions: "Pick one", options: { yes: "Yes", no: "No" }, optional: true } },
+  });
+  assert.deepEqual(optResult.answers.pick, { choice: null, probabilities: { yes: 0.2, no: 0.2 }, confidence: 0.2 });
+
+  await assert.rejects(
+    askJudgment(tsHome, fakeTsInference)({
+      state: "ambiguous text",
+      questions: { pick: { type: "choice", instructions: "Pick one", options: { yes: "Yes", no: "No" } } },
+    }),
+    { code: "actions.output_invalid" },
+  );
+
+  // 2) Text model path exposes assertCurrent() that fails once the provider configuration changes or is disabled.
+  const textHome = await realpath(await mkdtemp(join(tmpdir(), "host-judgment-text-")));
+  t.after(() => rm(textHome, { recursive: true, force: true }));
+  ensureStorageSpace(textHome);
+  await mkdir(join(textHome, "projects"), { recursive: true, mode: 0o700 });
+  const textCatalog = new LocalSqliteStorage(join(textHome, "projects", "catalog.db"));
+  try {
+    initializeCatalog(textCatalog, "local");
+    const models = new ModelProviderStore({ db: textCatalog.db, secrets: { get: () => null } });
+    models.upsert({
+      provider_id: "local-judge",
+      display_name: "Local Judge",
+      base_url: "http://127.0.0.1:11434/v1",
+      api_format: "openai-chat-completions",
+      auth_mode: "none",
+      enabled: true,
+      models: [{ model_id: "judge-text", enabled: true }],
+    });
+  } finally {
+    textCatalog.close();
+  }
+  const fakeTextInference = async () => ({
+    async completeTextResult(input: PrologueTextInput) {
+      await input.beforeDispatch?.();
+      const receipt = { state: "completed" as const, run_ref: { kind: "run" as const, id: "j-text", revision: 1 }, configuredModel: "judge-text", reportedModels: [], usage: [], attempts: [] };
+      input.onReceipt?.(receipt);
+      return { ...receipt, value: '{"keep":"yes"}', structured: { keep: "yes" } };
+    },
+  }) as never;
+
+  const textResult = await askJudgment(textHome, fakeTextInference)({
+    state: "important note",
+    questions: { keep: { type: "choice", instructions: "Keep?", options: { yes: "Yes", no: "No" } } },
+  });
+  assert.deepEqual(textResult.answers, { keep: { choice: "yes" } });
+  assert.equal(typeof textResult.assertCurrent, "function", "askText must expose assertCurrent()");
+  assert.doesNotThrow(() => textResult.assertCurrent!());
+
+  // Disable the model provider after judgment completes -> assertCurrent() must throw configuration_changed.
+  const disableCatalog = new LocalSqliteStorage(join(textHome, "projects", "catalog.db"));
+  try {
+    const models = new ModelProviderStore({ db: disableCatalog.db, secrets: { get: () => null } });
+    models.upsert({
+      provider_id: "local-judge",
+      display_name: "Local Judge",
+      base_url: "http://127.0.0.1:11434/v1",
+      api_format: "openai-chat-completions",
+      auth_mode: "none",
+      enabled: false,
+      models: [{ model_id: "judge-text", enabled: true }],
+    });
+  } finally {
+    disableCatalog.close();
+  }
+  assert.throws(() => textResult.assertCurrent!(), { code: "actions.configuration_changed" });
 });

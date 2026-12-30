@@ -4,7 +4,7 @@ import {basename,join} from 'node:path';
 import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
-import {IncomingMessage,ServerResponse} from 'node:http';
+import {get,IncomingMessage,ServerResponse} from 'node:http';
 import {connect,Socket} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {WebSocketServer} from 'ws';
@@ -16,6 +16,60 @@ import {builtinRegistrations} from '../apps/local-host/dist/agent-definitions/bu
 import type {PersonalAccountLease} from '../apps/local-host/dist/personal-auth.js';
 import type {PluginRealtimeRooms} from '../apps/local-host/dist/plugin-stage-data-http.js';
 
+function memberStatus(teamId:string,readOnly=false,createProject=false) {
+  return {teamId,role:'MEMBER',active:!readOnly,syncEnabled:!readOnly,readOnly,seatAssigned:true,usedBytes:0,limitBytes:1000,
+    membershipId:'m-alice',workbenchEpoch: 0, projectEpoch:'1'.repeat(64),projectTemplate:{revision:0,plugins:[]},projectAccess:[],
+    abilities:{invokeAI:false,manageAI:false,createProject,deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}};
+}
+
+test('a team member with no project grants can open their private partition but not other project URLs', async t => {
+  const f = await accountRefreshFixture(t, (_home,options) => createSingleHomeTestCore(options));
+  const previousOrigin = process.env.MOLIS_WORK_SYNC_ORIGIN;
+  const origin = 'https://sync.example.test', teamId = 'private-partition';
+  process.env.MOLIS_WORK_SYNC_ORIGIN = origin;
+  const fixtureFetch = fetch;
+  t.mock.method(globalThis,'fetch',(async(input,init) => {
+    const url = new URL(String(input));
+    if (url.origin !== origin) return fixtureFetch(input,init);
+    assert.equal(url.pathname,'/v1/team/status');
+    return Response.json(memberStatus(teamId));
+  }) as typeof fetch);
+  try {
+    await f.login('alice');
+    const prepared = await f.prepare('switch');
+    const selected = await f.request('/api/personal/space?kind=team&teamId='+teamId+prepared,'POST');
+    assert.equal(selected.status,200);
+    const personal = personalStorageSpace(f.authOrigin,'work','alice'), team = teamStorageSpace(f.authOrigin,'work',teamId);
+    const directory = join(f.home,'teams',personal.spaceId,team.spaceId);
+    const proof = {'x-molis-work-control-token':readFileSync(join(directory,'config','web-control-token'),'utf8').trim()};
+    const navigate = async (path:string) => {
+      const req = get(f.origin+path,{headers:{cookie:f.cookie,'sec-fetch-mode':'navigate','sec-fetch-dest':'document','sec-fetch-site':'same-origin'}});
+      const [response] = await once(req,'response') as [IncomingMessage];
+      response.resume();
+      await once(response,'end');
+      return response;
+    };
+    const ownPage = await navigate('/projects/personal/');
+    assert.equal(ownPage.statusCode,200);
+    assert.match(ownPage.headers['content-type'] ?? '',/^text\/html/);
+    const personalApi = await f.request('/projects/personal/api/contextual/places','GET',proof);
+    assert.equal(personalApi.status,200);
+    assert.ok(Array.isArray((await personalApi.json()).places));
+    const absent = await navigate('/projects/personal-other/');
+    assert.equal(absent.statusCode,303);
+    assert.equal(absent.headers.location,'/#page-not-found');
+    const absentApi = await f.request('/projects/personal-other/api/contextual/places','GET',proof);
+    assert.equal(absentApi.status,404);
+    assert.equal((await absentApi.json()).code,'actions.missing');
+    assert.equal((await navigate('/projects/personal%2Fother/')).statusCode,303);
+    assert.equal((await navigate('/projects/%ZZ/')).statusCode,303);
+  } finally {
+    if (previousOrigin===undefined) delete process.env.MOLIS_WORK_SYNC_ORIGIN;
+    else process.env.MOLIS_WORK_SYNC_ORIGIN=previousOrigin;
+    await f.close();
+  }
+});
+
 test('T6/T7 the team Home enforces live Billing state and retires scoped sessions and Agent stores before regrant', async t => {
   const scopedLeases = new Map<string, PersonalAccountLease>();
   const f = await accountRefreshFixture(t, (home, options) => {
@@ -25,6 +79,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
   const previousOrigin = process.env.MOLIS_WORK_SYNC_ORIGIN;
   const origin = 'https://sync.example.test', teamId = 'team-home-retirement';
   process.env.MOLIS_WORK_SYNC_ORIGIN = origin;
+  const projectAccess: import('@molis-ai/molis-work-contracts/platform/storage').TeamProjectAccess[] = [];
   let mode: 'unconfirmed' | 'active' | 'read-only' | 'revoked' = 'unconfirmed';
   const fixtureFetch = fetch;
   t.mock.method(globalThis, 'fetch', (async (input, init) => {
@@ -35,8 +90,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     if (mode==='unconfirmed') return Response.json({error:'TEAM_SEAT_UNCONFIRMED'}, {status:503});
     if (mode==='revoked') return Response.json({error:'TEAM_SEAT_REVOKED'}, {status:403});
     const readOnly = mode==='read-only';
-    return Response.json({teamId,role:'MEMBER',active:!readOnly,syncEnabled:!readOnly,readOnly,seatAssigned:true,usedBytes:0,limitBytes:1000,
-      abilities:{createProject:true,deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}});
+    return Response.json({...memberStatus(teamId,readOnly,true),projectAccess});
   }) as typeof fetch);
   try {
     await f.login('alice');
@@ -65,6 +119,8 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     const created = await f.request('/api/settings/projects','POST',proof(),{display_name:'Writable team project'});
     assert.equal(created.status,201,await created.clone().text());
     const {project} = await created.json();
+    // The server has accepted the new project. Renewal restores the creator's manager grant.
+    projectAccess.push({projectId:project.project_id,role:'manager',explicitRole:'manager',responsible:1,deleted:0,epoch:0,revision:1});
     const projectDirectories = () => readdirSync(join(directory,'projects'), {withFileTypes:true})
       .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
     const before = projectDirectories();
@@ -102,6 +158,7 @@ test('T6/T7 the team Home enforces live Billing state and retires scoped session
     assert.equal((await f.request('/api/settings/projects','GET',oldProof)).status,409);
 
     mode='active';
+    projectAccess.length=0;
     assert.equal((await teamSelection()).status,200);
     const newProof = proof();
     assert.notDeepEqual(newProof,oldProof,'regrant uses a new scope credential');
@@ -148,8 +205,7 @@ test('T7 a revoked room immediately verifies current authority even during an ol
     return accountProbeCore(home);
   });
   const fixtureFetch=fetch;
-  const active={teamId,role:'MEMBER',active:true,syncEnabled:true,readOnly:false,seatAssigned:true,usedBytes:0,limitBytes:1000,
-    abilities:{createProject:false,deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}};
+  const active=memberStatus(teamId);
   const started=Promise.withResolvers<void>(), stale=Promise.withResolvers<Response>();
   let next:'active'|'previous read'|'revoked'='active', rechecked=0;
   t.mock.method(globalThis,'fetch',(async(input,init)=>{
@@ -216,8 +272,7 @@ test('F2 an upgrade reset while the account space is changing ends only that con
   });
   const fixtureFetch=fetch;
   t.mock.method(globalThis,'fetch',(async(input,init)=>new URL(String(input)).origin===origin
-    ? Response.json({teamId,role:'MEMBER',active:true,syncEnabled:true,readOnly:false,seatAssigned:true,usedBytes:0,limitBytes:1000,
-      abilities:{createProject:false,deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}})
+    ? Response.json(memberStatus(teamId))
     : fixtureFetch(input,init)) as typeof fetch);
   const address=f.server.address();
   assert.ok(address&&typeof address==='object');
@@ -583,4 +638,66 @@ test('WUA-29 idle forms have no login owner, a reloaded form gets its own attemp
   const fresh=await post(start,current);assert.equal(fresh.status,200);
   assert.notEqual(new URL((await fresh.json()).loginUrl).searchParams.get('accountLogin'),current);
  }finally{await f.close();}
+});
+test('team workbench is scoped to the selected seat, and a pending conflict can be saved as a separate copy',async t=>{
+  const f=await accountRefreshFixture(t, (_home,options)=>createSingleHomeTestCore(options));
+  const old=process.env.MOLIS_WORK_SYNC_ORIGIN;
+  const origin='https://sync.example.test',teamId='team-desk';
+  const fixtureFetch=fetch, received:Record<string,unknown>[]=[];
+  let offline=false, conflict=false;
+  process.env.MOLIS_WORK_SYNC_ORIGIN=origin;
+  t.mock.method(globalThis,'fetch',(async(input,init)=>{
+    const url=new URL(String(input));
+    if(url.origin!==origin) return fixtureFetch(input,init);
+    if(url.pathname==='/v1/team/status')return Response.json(memberStatus(teamId));
+    if(url.pathname!=='/v1/team/workbench')return Response.json({}, {status:503});
+    if(offline)throw new Error('offline');
+    if(init?.method==='POST'){
+      const row=JSON.parse(String(init.body));received.push(row);
+      if(conflict)return Response.json({}, {status:409});
+      return Response.json({accepted:true});
+    }
+    return Response.json({member:'m-alice',rows:[]});
+  }) as typeof fetch);
+  try{
+    await f.login('alice');
+    const prepared=await f.prepare('switch');
+    assert.equal((await f.request('/api/personal/space?kind=team&teamId='+teamId+prepared,'POST')).status,200);
+    const page=await fetch(f.origin+'/projects/personal/',{headers:{Cookie:f.cookie,'sec-fetch-mode':'navigate','sec-fetch-site':'same-origin','sec-fetch-dest':'document'}});
+    const html=await page.text();
+    assert.ok(html.includes('data-my-workbench') && html.includes('data-workbench-space="team"'));
+    const token=/<meta name="molis-work-page-session" content="([^"]+)"/.exec(html)?.[1];
+    assert.ok(token);
+    const cookies=page.headers.getSetCookie().map(value=>value.split(';')[0]);
+    const headers=()=>({Origin:f.origin,Cookie:[f.cookie,...cookies].join('; '),'content-type':'application/json',
+      'x-molis-work-page-session':token,'x-molis-work-idempotency-key':randomUUID()});
+    const post=(row:unknown)=>fetch(f.origin+'/api/team-workbench',{method:'POST',headers:headers(),body:JSON.stringify(row)});
+    const get=(action:string)=>fetch(f.origin+'/api/team-workbench?teamId='+teamId+'&action='+action,{headers:headers()});
+    const data={action:'save',teamId,member:'m-alice',workbenchEpoch:0,kind:'document',item:'original',title:'Draft',content:'first draft',revision:0,operationId:'save-1'};
+    assert.equal((await get('list&desk=another')).status,403);
+    assert.equal((await post({...data,workbenchEpoch:2})).status,403);
+    assert.equal((await post({...data,teamId:'other'})).status,403);
+    assert.equal((await post({...data,member:'old'})).status,403);
+    assert.equal(received.length,0);
+    offline=true;
+    const pending=await post({...data,conversation:'not saved'});
+    assert.equal(pending.status,200,await pending.clone().text());
+    assert.equal((await pending.json()).pending,true);
+    assert.equal((await post({...data,content:'different'})).status,409);
+    const queue=await (await get('pending')).json();
+    assert.equal(queue.rows[0].content,data.content);
+    assert.equal(queue.rows[0].conversation,undefined);
+    offline=false;conflict=true;
+    assert.equal((await post(data)).status,409);
+    conflict=false;
+    const copy={...data,item:'copy',operationId:'save-2',replaces:{item:data.item,operationId:data.operationId}};
+    assert.equal((await post(copy)).status,200);
+    assert.equal(received.at(-1)?.replaces,undefined);
+    assert.deepEqual((await (await get('pending')).json()).rows,[]);
+    offline=true;
+    assert.equal((await (await get('read&item=copy')).json()).rows[0].content,data.content);
+  } finally {
+    if(old===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=old;
+    await f.close();
+  }
 });

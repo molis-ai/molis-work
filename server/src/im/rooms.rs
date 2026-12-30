@@ -122,7 +122,7 @@ pub(super) async fn authorized(
         require(capability != access::MANAGE, 403, "FORBIDDEN")?;
         access::team(auth, db, user, tenant, capability != access::READ).await?
     } else {
-        access::catalog_member(env, auth, user, tenant, capability).await?
+        access::catalog_member(env, auth, user, tenant, project, capability).await?
     };
     require(
         row["catalog_space"].as_str() == member.catalog_space.as_deref(),
@@ -172,7 +172,7 @@ pub(super) async fn ensure(
         }
     };
     let member = if catalog {
-        access::catalog_member(env, auth, user, tenant, access::READ).await?
+        access::catalog_member(env, auth, user, tenant, project, access::READ).await?
     } else {
         access::team(auth, db, user, tenant, false).await?
     };
@@ -189,7 +189,7 @@ pub(super) async fn ensure(
     }
     // Opening a discussion can read an existing room. Allocating one is a write.
     let member = if catalog {
-        access::catalog_member(env, auth, user, tenant, access::POST).await?
+        access::catalog_member(env, auth, user, tenant, project, access::POST).await?
     } else {
         write_mode::require_write(env)?;
         access::team(auth, db, user, tenant, true).await?

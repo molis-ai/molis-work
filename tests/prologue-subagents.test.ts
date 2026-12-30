@@ -18,6 +18,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { PERSON } from "./fixtures/after-write-round.js";
 import { DatabaseSync } from "node:sqlite";
 
 /** How many SQLite statements `work` runs: the SDK keeps its session and run ledgers in SQLite. */
@@ -622,7 +623,7 @@ test("a sub-task the person continues works as it was handed out: its conversati
     checks: { workspaceAt: async (_project, path) => path === project ? "app" : undefined, holdWorkspaceDirectory: async (_project, path) => path === project ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", context_tokens: 48_000 }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  await adapter.writeCheckers.save("b", "app", 0, [{ checker_id: "node", display_name: "Node", executable: "node", args: ["--check", "{file}"], applies_to: [".js"], cwd: "." }]);
+  await adapter.checks.change({ project_id: "b", workspace_id: "app", folder: project, read_only: false }, PERSON, { save: { display_name: "Marks", when: "after-changes", command: "echo looked; exit 1" }, shared: false });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, used: string[] = [];
   const host = new AgentHost({ reviews: queue, prompts: { recordUse: use => { used.push(use.key); }, inForce: (plugin, id, declared) =>
     declaredPrompts.inForce(plugin, id, declared ?? (id === "coding-compaction" ? codingPrompts.find(prompt => prompt.prompt_id === id) : undefined)) } });
@@ -634,8 +635,8 @@ test("a sub-task the person continues works as it was handed out: its conversati
   const { ref } = await host.start("prologue", { ...owner, session, directory: { canonical_path: project, realpath_verified: true }, role_id: "builder", task: "Hand out the notes." }, authority);
   const helper = async () => (await adapter.subagents!.list(ref))[0];
   await until(async () => (await helper())?.state === "completed");
-  const first = (await helper())!, notChecked = /not checked: No checker applies to this file/u;
-  assert.match(child[1]!, notChecked);
+  const first = (await helper())!, looked = /looked/u;
+  assert.match(child[1]!, looked);
   assert.ok(child.every(sent => sent.includes("House rule")));
 
   const view = await adapter.read(ref);
@@ -646,7 +647,7 @@ test("a sub-task the person continues works as it was handed out: its conversati
   assert.equal(second.state, "completed", JSON.stringify(second));
   assert.ok(summaries > 0, "the earlier part was summed up");
   assert.ok(used.includes(`${owner.plugin_id}/coding-compaction`), "in the plugin's own words too");
-  assert.match(child.at(-1)!, notChecked, "a change is checked as it was before");
+  assert.match(child.at(-1)!, looked, "a change is checked as it was before");
   assert.ok(child.at(-1)!.includes("House rule"));
 });
 

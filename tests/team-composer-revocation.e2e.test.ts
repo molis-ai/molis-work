@@ -39,13 +39,12 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
   const assertTeamCurrent = () => {
     if (revoked) throw new ActionError("actions.forbidden", "Team access ended", { text_key: "" });
   };
-  t.after(bindTeamCatalogAuthority(teamHome, {
-    assertCurrent: assertTeamCurrent,
-    async readStatus() {
-      return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+  const projectAccess: import("@molis-ai/molis-work-contracts/platform/storage").TeamProjectAccess[] = [];
+  const currentStatus = () => ({ teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
         limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
-        abilities: { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
-    },
+        membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess, abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } } as const);
+  t.after(bindTeamCatalogAuthority(teamHome, {
+    assertCurrent: assertTeamCurrent, currentStatus, readStatus: async () => currentStatus(),
   }));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: teamHome });
   let projectId: string, otherProjectId: string;
@@ -55,6 +54,9 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
     catalog.addProjectPlugin({ project_id: projectId, plugin_id: PAGES_PLUGIN_ID, actor_id: "teammate" });
   } finally {
     catalog.close();
+  }
+  for (const id of [projectId, otherProjectId]) {
+    projectAccess.push({ projectId: id, role: "manager", explicitRole: "manager", responsible: 1, deleted: 0, epoch: 0, revision: 1 });
   }
   const projectPath = "/projects/" + encodeURIComponent(projectId);
   const pages = openPagesStore(teamHome, projectId);
@@ -304,13 +306,12 @@ test("T7: held team assistant messages preserve base across in-flight typing and
   const assertTeamCurrent = () => {
     if (revoked) throw new ActionError("actions.forbidden", "Team access ended", { text_key: "" });
   };
-  t.after(bindTeamCatalogAuthority(teamHome, {
-    assertCurrent: assertTeamCurrent,
-    async readStatus() {
-      return { teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+  const projectAccess: import("@molis-ai/molis-work-contracts/platform/storage").TeamProjectAccess[] = [];
+  const currentStatus = () => ({ teamId, role: "OWNER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
         limitBytes: 0, usedBytes: 0, planCode: null, creditBalance: null,
-        abilities: { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } };
-    },
+        membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess, abilities: { invokeAI: true, manageAI: false, createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: true } } as const);
+  t.after(bindTeamCatalogAuthority(teamHome, {
+    assertCurrent: assertTeamCurrent, currentStatus, readStatus: async () => currentStatus(),
   }));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: teamHome });
   let projectId: string;
@@ -319,6 +320,7 @@ test("T7: held team assistant messages preserve base across in-flight typing and
   } finally {
     catalog.close();
   }
+  projectAccess.push({ projectId, role: "manager", explicitRole: "manager", responsible: 1, deleted: 0, epoch: 0, revision: 1 });
   const projectPath = "/projects/" + encodeURIComponent(projectId);
   const key = "molis.assistant.new-drafts:" + projectId;
   const host = await serveTestHost(null, { home: teamHome, assertAccountCurrent: assertTeamCurrent });

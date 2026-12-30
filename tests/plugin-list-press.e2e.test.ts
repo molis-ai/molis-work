@@ -72,7 +72,7 @@ const SIMPLE: readonly { name: string; title: string; attr: string; list: string
     create: (home, project, title) => written(openPptStore(home, project), store => store.create({ title })) },
   { name: "dataset", title: "a table", attr: "data-dataset-id", list: "[data-dataset-rows]", heading: "[data-dataset-editor-title]",
     create: (home, project, title) => written(openDatasetStore(home, project), store => store.create({ title })) },
-  { name: "lingguang", title: "a spark", attr: "data-lingguang-id", list: "[data-lingguang-rows]", heading: "[data-lingguang-editor-title]",
+  { name: "lingguang", title: "a spark", attr: "data-lingguang-id", list: "[data-lingguang-rows]", heading: "[data-lingguang-title]",
     create: (home, project, title) => written(openLingguangStore(home, project), store => store.create({ title, body: "想到的事" })) },
   { name: "pages", title: "a document", attr: "data-page-id", list: "[data-pages-rows]", heading: "[data-pages-editor-title]",
     create: (home, project, title) => written(openPagesStore(home, project), store => store.create({ title })) },

@@ -466,6 +466,8 @@ test("PG-060 RAC-606 the side panel's 打开 opens an object-tab plugin's item a
   open(builtinPluginUuid("pages"), "a", "Title");
   open(builtinPluginUuid("git"), "b", "Change");
   assert.deepEqual(calls, [["item", builtinPluginUuid("pages"), "a", "Title"], ["record", builtinPluginUuid("git"), "b"]]);
+  open("system.shelf", "c", "Slides", 3);
+  assert.deepEqual(calls.at(-1), ["record", "system.shelf", "c", 3]);
   assert.doesNotThrow(() => fileOpener(objectTabs, () => null)(builtinPluginUuid("pages"), "a", "Title"));
 });
 

@@ -112,6 +112,10 @@ export function viewPlacementProblems(view: UiViewDeclaration, readables: Readon
     if (view.slot !== "settings") problems.push(`View ${id} settings_mcp_connections is only allowed on settings views`);
     if (view.settings_mcp_connections !== true) problems.push(`View ${id} settings_mcp_connections must be true`);
   }
+  if (view.settings_checks !== undefined) {
+    if (view.slot !== "settings") problems.push(`View ${id} settings_checks is only allowed on settings views`);
+    if (view.settings_checks !== true) problems.push(`View ${id} settings_checks must be true`);
+  }
   const address: unknown = view.settings_address;
   if (address !== undefined) {
     if (view.slot !== "settings") problems.push(`View ${id} settings_address is only allowed on settings views`);

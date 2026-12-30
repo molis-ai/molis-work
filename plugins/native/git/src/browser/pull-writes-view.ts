@@ -11,7 +11,9 @@ export interface Note extends LinePlace { readonly text: string; readonly commit
 /** A review the person is writing: it stays with the platform's drafts until it is sent. `jot` is the note being written, `was` the kept one it changes. */
 export interface ReviewDraft { readonly verdict: Verdict; readonly summary: string; readonly notes: readonly Note[]; readonly jot: Note & { readonly was?: Note } | null;
   /** When the person last changed it, to tell a draft that has gone out since from one written after. */
-  readonly at?: number }
+  readonly at?: number;
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly original?: Readonly<Record<string, string>>; }
 export const NO_REVIEW: ReviewDraft = { verdict: "comment", summary: "", notes: [], jot: null };
 
 /** What is on its way to GitHub from this page. */
@@ -118,7 +120,7 @@ export function mergePart(state: WritesState, pull: PullDetail, said: string): s
 export const reviewOut = (state: WritesState): boolean => state.card?.place === placeOf("review") || state.sends.some(send => send.kind === "review" && send.state !== "waiting");
 /** A note kept for the review, or the one being written, under the line it is about. */
 export const noteHtml = (note: Note, out = false) => `<div class="pr-find"><span><b>${uiText("git.pulls.your-note")}</b>${esc(note.text)}</span>${out ? "" : button("note-edit", uiText("git.pulls.note-edit"), { value: lineTarget(note) }) + button("note-drop", uiText("git.pulls.note-drop"), { value: lineTarget(note) })}</div>`;
-export const jotHtml = (jot: NonNullable<ReviewDraft["jot"]>) => `<div class="pr-jot" data-pull-anchor="jot"><textarea class="mw-textarea" rows="1" data-fit data-pull-jot data-pull-anchor="jot-text" aria-label="${uiText("git.pulls.note")}" placeholder="${uiText("git.pulls.note-hint")}">${esc(jot.text)}</textarea><div class="pr-acts">${button("jot-keep", uiText("git.pulls.note-keep"), { look: "secondary" })}${button("jot-close", uiText("git.pulls.note-close"))}</div></div>`;
+export const jotHtml = (jot: NonNullable<ReviewDraft["jot"]>) => `<div class="pr-jot" data-pull-anchor="jot"><textarea class="mw-textarea" rows="1" name="note" id="git-pull-note:${esc(lineTarget(jot))}" data-fit data-pull-jot data-pull-anchor="jot-text" aria-label="${uiText("git.pulls.note")}" placeholder="${uiText("git.pulls.note-hint")}">${esc(jot.text)}</textarea><div class="pr-acts">${button("jot-keep", uiText("git.pulls.note-keep"), { look: "secondary" })}${button("jot-close", uiText("git.pulls.note-close"))}</div></div>`;
 
 /** The review with the note being written kept with the rest, unless nothing is written in it. */
 export function folded(review: ReviewDraft): ReviewDraft {
@@ -141,7 +143,7 @@ export const movedHtml = (note: Note, inFile = false) => { const act = (name: st
 export function reviewPart(state: WritesState, head: string): string {
   const { review } = state, count = folded(review).notes.length, stale = moved(review, head), below = outgoing(state, "review"), verdicts = [["comment", uiText("git.pulls.verdict.comment-only")], ["approve", uiText("git.pulls.verdict.approve")], ["changes", uiText("git.pulls.verdict.request")]] as const;
   if (!free(state, "review")) return below;
-  return `${below}<div class="pr-post">${stale.length ? `<p class="pr-hint">${uiText("git.pulls.note-moved")}</p>${stale.map(note => movedHtml(note)).join("")}` : ""}<textarea class="mw-textarea" rows="1" data-fit data-pull-summary data-pull-anchor="summary" aria-label="${uiText("git.pulls.summary")}" placeholder="${uiText("git.pulls.summary-hint")}">${esc(review.summary)}</textarea>
+  return `${below}<div class="pr-post">${stale.length ? `<p class="pr-hint">${uiText("git.pulls.note-moved")}</p>${stale.map(note => movedHtml(note)).join("")}` : ""}<textarea class="mw-textarea" rows="1" name="summary" data-fit data-pull-summary data-pull-anchor="summary" aria-label="${uiText("git.pulls.summary")}" placeholder="${uiText("git.pulls.summary-hint")}">${esc(review.summary)}</textarea>
     <div><span class="mw-toggle-group" role="group" aria-label="${uiText("git.pulls.verdict")}">${verdicts.map(([value, label]) => `<button type="button" class="mw-toggle" data-pull-do="verdict" data-value="${value}" aria-pressed="${review.verdict === value}">${label}</button>`).join("")}</span>
     ${button("review", count ? uiText("git.pulls.post-notes", { count }) : uiText("git.pulls.post"), { look: "primary", disabled: !canPost(review, head) || state.card !== null })}</div></div>`;
 }

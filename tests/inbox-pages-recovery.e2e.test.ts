@@ -68,10 +68,12 @@ async function prepareInbox(t: TestContext) {
     await b.navigate(() => command("Page.navigate", { url }, sessionId));
     await inbox.waitFor("document.querySelector('[data-inbox-row]:not([hidden])')");
     await inbox.click("[data-inbox-row]:not([hidden])");
-    await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden]) [aria-haspopup=menu]')?.checkVisibility()");
+    await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-more]')?.checkVisibility()");
   };
   const choose = async (mode: "compose" | "verify") => {
-    await inbox.click("[data-inbox-detail]:not([hidden]) [aria-haspopup=menu]");
+    const detail = "[data-inbox-detail]:not([hidden])";
+    const direct = await inbox.evaluate(`document.querySelector('${detail} .inbox-ai')?.checkVisibility()`);
+    await inbox.click(detail + (direct ? " .inbox-ai" : " [data-inbox-more]"));
     await inbox.click(`[data-inbox-detail]:not([hidden]) [data-inbox-compose-mode="${mode}"]`);
   };
   const checkEditor = async (expected: string, name: string) => {
@@ -238,19 +240,21 @@ test("Inbox opens the directory's attention entry in the page and keeps its deta
     const { width, measure, offset, aligned } = await inbox.evaluate<{ width: number; measure: number; offset: number; aligned: boolean }>(`(() => {
       const entry = document.querySelector('[data-inbox-detail]:not([hidden])');
       const title = entry.querySelector('h1').getBoundingClientRect();
-      const first = entry.querySelector('[data-inbox-action=done]').getBoundingClientRect();
+      const last = entry.querySelector('[data-inbox-more]').getBoundingClientRect();
+      const done = entry.querySelector('[data-inbox-action=done]').getBoundingClientRect();
       const preview = entry.querySelector('.inbox-summary').getBoundingClientRect();
       const pane = entry.getBoundingClientRect();
       return { width: pane.width, measure: title.width, offset: (title.left + title.right) / 2 - ${axis},
-        aligned: Math.abs(title.left - first.left) < 1 && Math.abs(title.left - preview.left) < 1 };
+        aligned: Math.abs(title.right - last.right) < 1 && Math.abs(title.left - preview.left) < 1 &&
+          done.bottom <= title.top && title.bottom < preview.top };
     })()`);
-    assert.equal(measure, 680);
+    assert.equal(measure, 700);
     assert.ok(Math.abs(offset) < 1);
     assert.ok(aligned);
     return width;
   };
   const withDirectory = await centered();
-  assert.ok(withDirectory > 680);
+  assert.ok(withDirectory > 700);
   await b.click("[data-directory-toggle]");
   await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
   await inbox.waitFor(`document.querySelector('[data-inbox-detail]:not([hidden])').clientWidth > ${withDirectory}`);
@@ -263,11 +267,23 @@ test("Inbox opens the directory's attention entry in the page and keeps its deta
   await inbox.waitFor("innerWidth <= 390 && matchMedia('(pointer: coarse)').matches");
   assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail"), key);
   assert.ok(await inbox.evaluate(`(() => {
-    const actions = [...document.querySelectorAll('[data-inbox-detail]:not([hidden]) .inbox-actions > button')];
+    const bar = document.querySelector('[data-inbox-detail]:not([hidden]) .inbox-bar');
+    const actions = [...bar.querySelectorAll('button')].filter(button => button.checkVisibility());
     const boxes = actions.map(button => button.getBoundingClientRect());
-    return boxes.length === 4 && boxes.every(box => box.top === boxes[0].top && box.left >= 0 && box.right <= innerWidth &&
-      box.height >= 44 && box.width >= 44 && box.bottom <= innerHeight);
-  })()`), "all four Chinese actions fit in one row with touch targets");
+    return boxes.length === 3 && actions[0].hasAttribute('data-inbox-collapse') && actions[1].dataset.inboxAction === 'done' &&
+      actions[2].hasAttribute('data-inbox-more') && boxes.every(box => box.top === boxes[0].top && box.left >= 0 && box.right <= innerWidth &&
+        box.height >= 44 && box.width >= 44 && box.bottom <= innerHeight);
+  })()`), "back, handle and more fit in one touch row for a single entry");
+  await inbox.click("[data-inbox-detail] [data-inbox-more]");
+  await inbox.waitFor("document.activeElement?.dataset.contextIntake === 'todo'");
+  assert.ok(await inbox.evaluate(`(() => {
+    const menu = document.querySelector('[data-inbox-overflow]:popover-open');
+    const choices = [...menu.querySelectorAll('[role=menuitem]')];
+    return choices.length === 5 && choices[1].dataset.inboxComposeMode === 'compose' && choices[2].dataset.inboxComposeMode === 'verify'
+      && choices[3].hasAttribute('data-inbox-original-choice') && choices[4].dataset.inboxAction === 'dismissed'
+      && choices.every(item => item.checkVisibility() && item.getBoundingClientRect().height >= 44);
+  })()`));
+  await inbox.click("[data-inbox-detail] [data-inbox-more]");
   await inbox.click("[data-inbox-detail] [data-inbox-action=done]");
   await b.waitFor(`document.querySelector('[data-tab-kind=plugin][data-plugin="${owner}"][aria-current]')`);
   await inbox.waitFor("document.querySelector('[data-inbox-empty]')?.checkVisibility()");
@@ -313,7 +329,7 @@ test("Inbox follows partial source reads through recovery without losing the ope
   await refresh(false);
   assert.deepEqual(await notices(), []);
   await inbox.click("[data-inbox-row]");
-  await inbox.click("[data-inbox-detail] [aria-haspopup=menu]");
+  await inbox.click("[data-inbox-detail] .inbox-ai");
   await inbox.waitFor("document.activeElement?.dataset.inboxComposeMode === 'compose'");
   feed.setInboxEntryStatus(b.projectId!, entry.entry_id, "done");
   await refresh(false);

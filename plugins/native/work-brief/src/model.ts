@@ -1,5 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionCard, ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -15,7 +16,8 @@ export const BRIEF_ARTIFACT_TYPE_ID = "io.molis.work.work-brief.brief";
 /** Identifier lengths: a format, not a cap on what a brief holds (decision 70 keeps no business limit on sentences, cites or versions). */
 export const BRIEF_LIMITS = { id: 200, request_id: 200 } as const;
 
-export type BriefScope = "home" | "topic";
+/** `issue`: one of the briefs written at a time the person set, each a brief of its own that later ones never change. */
+export type BriefScope = "home" | "topic" | "issue";
 /** Who made a version: the person, the assistant's work, or a task (an object reference the page can open). */
 export type ProducedBy = { kind: "person" } | { kind: "assistant" } | { kind: "task"; subject: ActionSubject };
 
@@ -35,7 +37,9 @@ export interface Cite {
  * A sentence. `supplied_by: "owner"` marks what the person said themselves: it carries no cite and never passes for something read.
  * `no_basis` marks a drafted sentence that came with no basis and no owner mark: it is kept and shown as such, never refused (WBR-03).
  */
-export interface Claim { claim_id: string; text: string; cites: Cite[]; supplied_by?: "owner"; no_basis?: true; edited?: true }
+export interface Claim { claim_id: string; text: string; cites: Cite[]; supplied_by?: "owner"; no_basis?: true; edited?: true;
+  /** In an issue of a page: the heading of the part this sentence begins. */ section?: string;
+  /** In an issue: it makes up for a source the issue before could not read. */ catch_up?: true }
 /** How one source read at the time. `turn` comes only from this brief's own content and the comparison with the version before. */
 export interface SourceRow {
   plugin_id: string;
@@ -73,6 +77,42 @@ export const emptyBriefBody = (): BriefBody => ({ sources: [], claims: [], atten
 export interface BriefFixed { version_uuid: string; ordinal: number; at: string }
 export const briefFixed = (pin: PluginFixedVersion): BriefFixed => ({ version_uuid: pin.version_uuid, ordinal: pin.ordinal, at: pin.fixed_at });
 
+/** What an issue is called by how often it comes; when exactly is its rhythm's timing. */
+export const ISSUE_KINDS = ["daily", "weekly", "monthly", "quarterly", "yearly"] as const;
+export type IssueKind = (typeof ISSUE_KINDS)[number];
+export const ISSUE_LENGTHS = ["three", "page"] as const;
+export type IssueLength = (typeof ISSUE_LENGTHS)[number];
+/** The person's own content an issue may be written from, each a permission they can take back. */
+export const PRIVATE_READS = ["feed:read", "sessions:history", "work-records:read", "workspace:read", "connections:use"] as const;
+export type PrivateRead = (typeof PRIVATE_READS)[number];
+/** When and how the person has issues written. It stays on this computer: on another they turn on their own. */
+export interface Rhythm { rhythm_id: string; timing: RecurrenceTiming; length: IssueLength; /** The person's own words about what they want to hear of, as written; empty when they gave none. */ focus: string; enabled: boolean; created_at: string; updated_at: string }
+/** What an issue lacks: a source that could not be read then (`source`), or a kind of the person's content they took back (`permission`). `since`: from when on it has not been read. */
+export type IssueGap = { source: string; name: OwnedTextRef; since: string } | { permission: PrivateRead; since: string };
+/** What an issue is about, frozen as it is written. */
+export interface IssueFacts {
+  rhythm_id: string; kind: IssueKind; length: IssueLength;
+  /** The changes it tells of: from the end of the one before, to when its sources were read. */
+  from: string; to: string;
+  /** None came before it. */ first?: true;
+  /** How many times nobody was running since the one before. */ missed?: number;
+  /** Nothing changed. */ quiet?: true;
+  /** It came as one text with no sources to its sentences, and is kept whole. */ raw?: true;
+  gaps: IssueGap[];
+  /** What the one before could not read, and this one went back for. */
+  behind: Extract<IssueGap, { source: string }>[];
+}
+/**
+ * One issue being written, or one that was not. `run_id` is the id of the brief it becomes. It stays on this computer, with the conversation that
+ * writes it; a written one's facts are the brief's own.
+ */
+export interface IssueRun {
+  run_id: string; rhythm_id: string; due_at: string; asked: "due" | "now"; state: "writing" | "written" | "failed";
+  title: string; facts: IssueFacts; work_id: string | null; problem: IssueProblem | null; started_at: string; finished_at: string | null;
+}
+/** Why one was not written. `model`: none is chosen, which the person can put right at once. */
+export interface IssueProblem { text: OwnedTextRef; model?: true }
+
 export interface BriefRecord {
   brief_id: string;
   project_id: string;
@@ -83,6 +123,8 @@ export interface BriefRecord {
   created_at: string;
   updated_at: string;
   fixed: Record<string, BriefFixed>;
+  /** Only an issue has it. */
+  issue?: IssueFacts;
 }
 export interface BriefVersionHead { version: number; base_version: number | null; as_of: string; created_at: string; produced_by: ProducedBy; fixed: BriefFixed | null }
 export interface BriefVersion extends BriefVersionHead, BriefBody { brief_id: string; edition_id: string }

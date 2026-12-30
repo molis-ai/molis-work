@@ -12,6 +12,7 @@ import { assistantErrors, reportedTask } from "./assistant-errors.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { followedJobKey } from "./assistant-jobs.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { BindRoundReport } from "./assistant-inputs.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 /**
@@ -338,13 +339,14 @@ export const REPORT_SURFACE = "assistant-report";
 /**
  * The authority of a round that only reports (a task no conversation started ended): it may read what its round may read, and
  * nothing else — no command, no sub-task, no proposal, no delivery, no memory written. The words the round is given say so too;
- * what holds it is this, not the words.
+ * what holds it is this, not the words. `report`: the one command a plugin whose time came takes the result with (S-task-grant-subjects),
+ * a tool of its own beside these reads; a call of it through them is refused as any other command is.
  */
-export function reportOnlyAuthority(authority: AgentStartAuthority): AgentStartAuthority {
+export function reportOnlyAuthority(authority: AgentStartAuthority, report?: BindRoundReport): AgentStartAuthority {
   const actions = authority.actions;
   if (!actions) return authority;
   return { ...authority, actions: async (...args: Parameters<NonNullable<AgentStartAuthority["actions"]>>) => {
-    const all = await actions(...args);
+    const all = await actions(...args), session = args[1]?.session;
     const reads = async () => (await all.discover()).filter(view => view.operation === "query");
     const readOne = async (action: ActionReference) => {
       const view = await exactBoundActionView(all, action);
@@ -361,6 +363,7 @@ export function reportOnlyAuthority(authority: AgentStartAuthority): AgentStartA
       check: async (action, input) => { await readable(action); await all.check?.(action, input); },
       invoke: async (action, ...args) => { await readable(action); return all.invoke(action, ...args); },
       ...(all.budgetSkills ? { budgetSkills: all.budgetSkills.bind(all) } : {}),
+      ...(report && session ? { bindRoundReport: () => report(session) } : {}),
     };
     return client;
   } };

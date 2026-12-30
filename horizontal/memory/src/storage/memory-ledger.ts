@@ -1,6 +1,6 @@
 import {
   SQLITE_BUSY_TIMEOUT_MS, assertStorageOwner, homeSqlitePath, openHomeBlockDatabase, openHomeSqliteFile, readDatabaseSpace, readSnapshotFile, readStorageSpace,
-  snapshotFileStat, homeTransaction, type HomeTables, type StorageOwner, type HomeDatabaseResult,
+  snapshotFileStat, homeTransaction, type HomeTables, type SqliteBaselineDatabase, type StorageOwner, type HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
 import {
   isMemoryActor,
@@ -61,17 +61,14 @@ CREATE TABLE IF NOT EXISTS memory_names (
 ) WITHOUT ROWID;
 `;
 
-function forgetProjectNames(db: DatabaseSync, projectId: string): void {
-  db.prepare("DELETE FROM memory_names WHERE project_id=?").run(projectId);
-}
-
 export const MEMORY_LEDGER_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "horizontal/memory",
   schema: MEMORY_LEDGER_SCHEMA,
-  // The Host takes over this same step to clear the ledger and the runtime together.
-  forgetProject: { id: "memory", label: null, forget: forgetProjectNames },
+  // The Host runs memory's own step under this id instead (`MEMORY_OWNER`): it also clears the store and what the other tables keep of the project.
+  forgetProject: { id: "memory", label: { key: "workbench.project-deletion.memory" }, forget: (db, projectId) => { forgetProjectNames(db, projectId); } },
 };
+const forgetProjectNames = (db: SqliteBaselineDatabase, projectId: string): void => { db.prepare("DELETE FROM memory_names WHERE project_id=?").run(projectId); };
 
 /** A row's identity inside its own kind of entry: a memory's version, and one memory in one piece of work. */
 const versionId = (memoryId: string, version: number) => JSON.stringify([memoryId, version]);

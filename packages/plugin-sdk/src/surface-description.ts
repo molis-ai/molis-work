@@ -251,8 +251,9 @@ function checkedPluginCard(value: SurfacePluginCard, owner: string | undefined, 
 
 /** A card's lede: the owner's own label (and invitation), and a few stored sentences, each standing on a few named sources. */
 function checkCardLede(value: unknown, owner: string, at: string): void {
-  const lede = closed(value, at, ["label", "as_of", "sentences", "invite"]);
+  const lede = closed(value, at, ["label", "subject", "as_of", "sentences", "invite", "latest"]);
   cardWord(lede.label, owner, `${at}.label`, false);
+  if (lede.subject !== undefined && !isSubject(lede.subject)) throw malformed(`${at}.subject`);
   if (lede.as_of !== undefined) timestamp(lede.as_of, `${at}.as_of`);
   if (!Array.isArray(lede.sentences)) throw malformed(`${at}.sentences`);
   lede.sentences.forEach((entry, index) => {
@@ -267,6 +268,13 @@ function checkCardLede(value: unknown, owner: string, at: string): void {
     const invite = closed(lede.invite, `${at}.invite`, ["text", "action"]);
     cardWord(invite.text, owner, `${at}.invite.text`, false);
     cardWord(invite.action, owner, `${at}.invite.action`, false);
+  }
+  if (lede.latest !== undefined) {
+    const latest = closed(lede.latest, `${at}.latest`, ["label", "at", "text", "subject"]);
+    cardWord(latest.label, owner, `${at}.latest.label`, false);
+    timestamp(latest.at, `${at}.latest.at`);
+    if (latest.text !== undefined && (typeof latest.text !== "string" || !latest.text.trim())) throw malformed(`${at}.latest.text`);
+    if (!isSubject(latest.subject)) throw malformed(`${at}.latest.subject`);
   }
 }
 

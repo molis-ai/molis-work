@@ -67,15 +67,15 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
       ${stageList}
       ${renderMomentumPlaceholder()}
       ${renderGoalKanban(view, selected?.goal.goal_id || "", view.goals)}
-      ${renderPageHead({ directory: true, title: uiText.text("goals.directory.name"), className: "goal-stage-chrome", attrs: { "data-goal-stage-chrome": "" },
+      ${renderPageHead({ directory: true, title: uiText.text("goals.directory.name"), count: String(view.goals.length), countAttrs: { "data-goal-total": true }, className: "goal-stage-chrome", attrs: { "data-goal-stage-chrome": "" },
         actions: renderButton({ label: uiText.text("goals.tree-ui.new-goal"), icon: "plus", variant: "primary", attrs: { "data-open-create": "" } }),
         more: { id: "goals-page-more", help: true, items: `<a class="mw-menu__item" role="menuitem" href="__PROJECT_RULES_SETTINGS__" data-goals-rules>${icon("shield")}<span data-slot="menu-item-label">${uiText("goals.workbench-stage.work-rules")}</span></a>` },
-        views: `${goalsTreeRenderer.renderTreeChrome(view)}
+        views: `
       <div class="mw-toggle-group goal-board-switch" data-slot="toggle-group" data-view-switch data-board-switch role="group" aria-label="${uiText("goals.workbench-stage.list")} / ${uiText("goals.workbench-stage.canvas")} / ${uiText("goals.workbench-stage.board")}">
         <button class="mw-toggle is-current" type="button" data-board-view-tab="list" aria-pressed="true" aria-current="page" aria-label="${uiText("goals.workbench-stage.list")}" title="${uiText("goals.workbench-stage.list")}">${icon("rows")}<span class="goal-board-switch-label">${uiText("goals.workbench-stage.list")}</span></button>
         <button class="mw-toggle" type="button" data-board-view-tab="canvas" aria-pressed="false" aria-label="${uiText("goals.workbench-stage.canvas")}" title="${uiText("goals.workbench-stage.canvas")}">${icon("network")}<span class="goal-board-switch-label">${uiText("goals.workbench-stage.canvas")}</span></button>
         <button class="mw-toggle" type="button" data-board-view-tab="kanban" aria-pressed="false" aria-label="${uiText("goals.workbench-stage.board")}" title="${uiText("goals.workbench-stage.board")}">${icon("columns")}<span class="goal-board-switch-label">${uiText("goals.workbench-stage.board")}</span></button>
-      </div>` })}
+      </div>${goalsTreeRenderer.renderTreeChrome(view)}` })}
       ${goalWorkspace}
       ${renderHelpDeclarationScript(GOALS_UI_HELP)}
     </div>` : `<div class="goal-collection-shell" data-goal-collection-shell data-surface-stage data-record-owner="${GOALS_PLUGIN_ID}">${collection.visibleGoals.length ? "" : `<div class="goal-collection-empty">${goalsDocumentRenderer.renderEmptyGoalCollection(trashView, true)}</div>`}${stageList}${goalWorkspace}</div>`;
@@ -116,12 +116,13 @@ export function composeGoalsPage(host: Pick<UiPluginClientHost, "projectId" | "p
   const page = createGoalsPage(ports);
   const { selected } = data;
   const artifact = context.artifacts;
-  const states = new Map(data.presentation_states.map(({ goal_id, status }) => [goal_id, status]));
+  const states = new Map(data.presentation_states.map(state => [state.goal_id, state]));
   const decorate = (item: GoalsPageView["goals"][number]) => ({ ...item,
     ...(item.goal.goal_id === selected?.goal_id ? { event_document: selected.document } : {}),
     ...(artifact && item.goal.goal_id === artifact.subject_id
       ? { artifact_embed_html: renderSubjectArtifacts(artifact), artifact_outputs: artifact.outputs, artifact_proposed_outputs: artifact.proposed_outputs, artifact_inputs: artifact.inputs } : {}),
-    ...(states.has(item.goal.goal_id) ? { presentation_status: states.get(item.goal.goal_id) } : {}),
+    presentation_status: states.get(item.goal.goal_id)?.status,
+    requirement_counts: states.get(item.goal.goal_id)?.requirements,
   });
   const projectId = host.projectId();
   const project = projectId ? { project_id: projectId, display_name: host.projectTitle() } : null;

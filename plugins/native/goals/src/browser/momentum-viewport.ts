@@ -35,12 +35,25 @@ const isPoint = (value: unknown): value is Point => Boolean(value) && typeof val
 
 const viewportOf = (host: ViewportHost) => host.graphElement()?.querySelector<HTMLElement>("[data-graph-viewport]") ?? null;
 const stageOf = (host: ViewportHost) => host.graphElement()?.querySelector<HTMLElement>("[data-graph-stage]") ?? null;
-const nodesOf = (host: ViewportHost) => [...(stageOf(host)?.querySelectorAll<HTMLElement>("[data-graph-node]") || [])];
+const nodesOf = (host: ViewportHost) => [...(stageOf(host)?.querySelectorAll<HTMLElement>("[data-graph-node]:not([hidden])") || [])];
 const idOf = (node: HTMLElement) => node.dataset.goalId || "";
 const pointOf = (state: ViewportState, node: HTMLElement): Point => state.positions[idOf(node)] || { x: Number(node.dataset.nodeX), y: Number(node.dataset.nodeY) };
 const sizeOf = (host: ViewportHost, node: HTMLElement) => host.isExpanded() && idOf(node) === host.getSelected()
   ? { w: Math.max(0, (viewportOf(host)?.clientWidth || 0) - 36), h: Math.max(0, (viewportOf(host)?.clientHeight || 0) - 36) }
   : { w: node.offsetWidth, h: node.offsetHeight };
+
+/** A direct dependency can skip a column. Give it a separate port and use the gap above the row,
+ * so it cannot disappear behind an unrelated Goal or look like that Goal's own outgoing line. */
+function dependencyPath(x1: number, y1: number, x2: number, y2: number, card: { w: number; h: number }): string {
+  const span = x2 - x1;
+  if (card.w && span > card.w && Math.abs(y2 - y1) < 1) {
+    const port = y1 - card.h / 4, lane = y1 - card.h / 2 - 16;
+    const turn = Math.min(32, span / 6);
+    return `M ${x1} ${port} C ${x1 + turn} ${port} ${x1 + turn} ${lane} ${x1 + 2 * turn} ${lane} H ${x2 - 2 * turn} C ${x2 - turn} ${lane} ${x2 - turn} ${port} ${x2} ${port}`;
+  }
+  const bend = Math.max(48, Math.abs(span) * .48);
+  return `M ${x1} ${y1} C ${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`;
+}
 
 function drawGoalGraphCanvas(host: ViewportHost, state: ViewportState): void {
   const world = stageOf(host);
@@ -62,7 +75,7 @@ function drawGoalGraphCanvas(host: ViewportHost, state: ViewportState): void {
     node.toggleAttribute("aria-current", selected);
     if (selected) node.setAttribute("aria-current", "true");
   });
-  const edges = [...world.querySelectorAll<SVGElement>("[data-graph-edge]")];
+  const edges = [...world.querySelectorAll<SVGElement>("[data-graph-edge]:not([hidden])")];
   const upstream = new Set([host.getSelected()]);
   const downstream = new Set([host.getSelected()]);
   const from = (edge: SVGElement) => edge.dataset.edgeFrom || "", to = (edge: SVGElement) => edge.dataset.edgeTo || "";
@@ -85,8 +98,7 @@ function drawGoalGraphCanvas(host: ViewportHost, state: ViewportState): void {
     if (!start || !end) return;
     const a = pointOf(state, start), b = pointOf(state, end), aSize = sizeOf(host, start), bSize = sizeOf(host, end);
     const x1 = a.x + aSize.w, y1 = a.y + aSize.h / 2, x2 = b.x, y2 = b.y + bSize.h / 2;
-    const bend = Math.max(48, Math.abs(x2 - x1) * .48);
-    edge.querySelector("path")?.setAttribute("d", "M " + x1 + " " + y1 + " C " + (x1 + bend) + " " + y1 + ", " + (x2 - bend) + " " + y2 + ", " + x2 + " " + y2);
+    edge.querySelector("path")?.setAttribute("d", dependencyPath(x1, y1, x2, y2, aSize));
     edge.classList.toggle("is-selected-path", (upstream.has(from(edge)) && upstream.has(to(edge))) || (downstream.has(from(edge)) && downstream.has(to(edge))));
   });
 }

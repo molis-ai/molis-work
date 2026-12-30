@@ -12,6 +12,7 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { publishingProject } from "./fixtures/published-object.js";
 import { createWorkBriefPlugin, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
+import { issueActions } from "../plugins/native/work-brief/dist/issue-actions.js";
 import { workbench as workBriefWorkbench } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -1028,6 +1029,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   const actionMap = new Map<string, { capability_id: string }>([
     ["work-brief.briefs.get", workBriefActions.get],
     ["work-brief.versions.list", workBriefActions.versions],
+    ["work-brief.issues.list", issueActions.read],
   ]);
   const stop = new AbortController();
   const cleanups: Array<() => void> = [];
@@ -1084,7 +1086,11 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     }
     assert.fail(`timed out waiting for ${label}; html=${inspect().slice(0, 600)}`);
   };
-  await waitUntil(() => bodyHtml.includes("wb-claims"), "Work Brief initial load", () => bodyHtml);
+  // The page opens on the scheduled issues; the main brief is one press from there.
+  await waitUntil(() => bodyHtml.includes('data-wb-act="main"'), "Work Brief initial load", () => bodyHtml);
+  const toMain = { ...{ dataset: { wbAct: "main" }, disabled: false, matches: () => false, getAttribute: () => null }, closest: (selector: string): unknown => selector === "[data-wb-act]" ? toMain : null };
+  for (const fn of bodyListeners.get("click") ?? []) fn({ target: toMain, preventDefault() {} });
+  await waitUntil(() => bodyHtml.includes("wb-claims"), "the main brief", () => bodyHtml);
 
   // Open the footnote citation popover so the Risk owner's title renders inside .wb-pop as well.
   const citeKey = `cite:${claimId}:0`;
@@ -1556,6 +1562,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
   const actionMap = new Map<string, { capability_id: string }>([
     ["work-brief.briefs.get", workBriefActions.get],
     ["work-brief.versions.list", workBriefActions.versions],
+    ["work-brief.issues.list", issueActions.read],
   ]);
   const stop = new AbortController();
   const cleanups: Array<() => void> = [];
@@ -1611,7 +1618,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     assert.fail(`timed out waiting for ${label}; html=${bodyHtml.slice(0, 400)}`);
   };
 
-  await waitUntil(() => bodyHtml.includes("Home brief body"), "initial home brief render");
+  await waitUntil(() => bodyHtml.includes('data-wb-act="main"'), "the scheduled issues come first");
   assert.ok(openRecordSlot.fn, "client registers onOpenRecord");
 
   // Open topic brief via host.onOpenRecord (matching UiPluginClientHost OpenRecordRequest).
@@ -1634,7 +1641,9 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
   rootNode.dispatchEvent(new CustomEvent("molis-work:select-item", {
     detail: { itemId: null },
   }));
-  await waitUntil(() => bodyHtml.includes("Home brief body") && home.brief.brief_id.length > 0, "return to home brief");
+  await waitUntil(() => bodyHtml.includes('data-wb-act="main"'), "return to the scheduled issues");
+  assert.equal(await openRecordSlot.fn!({ kind: "brief", id: home.brief.brief_id, reason: "link" }, new AbortController().signal), true);
+  await waitUntil(() => bodyHtml.includes("Home brief body"), "the main brief by its id");
 
   // P2-9: molis-work:select-item guards active claim editing: cancels switch when confirm returns false, switches when confirmed.
   let confirmAnswer = false;

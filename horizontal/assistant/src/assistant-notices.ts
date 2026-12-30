@@ -30,6 +30,7 @@ export type AssistantNoticesLinks = Pick<AssistantWorkReads, "assistantPart" | "
  * other collaborators come through `link`.
  */
 export class AssistantNotices {
+  readonly #learnedBeforeWait = new Map<string, string>();
   constructor(private readonly store: Pick<AssistantStore, "hasWorkGraph" | "get" | "list" | "observed" | "notices" | "relations" | "rounds" | "setSetting" | "setting">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly link: AssistantNoticesLinks, private readonly lifetime: AbortSignal) {}
 
   /** Original child executions identify news; reading or restarting must not raise it again. */
@@ -47,6 +48,7 @@ export class AssistantNotices {
     if (assistantStateUnknown(state)) return;
     if (work.executor.kind === "plugin") { this.#carried(work, state); return; }
     const before = this.store.observed.of(this.actorId, work.work_id);
+    if ((state === "running" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
@@ -75,7 +77,7 @@ export class AssistantNotices {
     else if (state === "completed" && assistantRoundOpen(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
     // words are the delegating work's, not the person's, so it never learns from those).
-    if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") this.#learn(work, round);
+    if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") void this.#learn(work, round);
   }
 
   /** It could not go on by itself: told with why, in place of the plain word that it waits for them. */
@@ -124,7 +126,7 @@ export class AssistantNotices {
     if (kind === "confirm") return notices.raise(kind, partition, notice, once);
     const asked = this.store.rounds(work.work_id).length === 1 ? work.told_as : undefined;
     if (!asked) return !notices.told(partition, once) && notices.raise(kind, partition, notice, once);
-    return !notices.all.told(asked.plugin_id, partition, `work:${once}`) && notices.say({ ...asked, partition_id: partition }, asked[kind], notice, `work:${once}`).outcome !== "same";
+    return !notices.all.told(asked.plugin_id, partition, `work:${once}`) && notices.say({ ...asked, partition_id: partition }, asked[kind], asked.open ? { text: notice.text, open: { surface: asked.plugin_id, ...asked.open, project_id: partition } } : notice, `work:${once}`).outcome !== "same";
   }
 
   /** Not knowing whether the delegating work can answer is no reason to keep the question from the person. */
@@ -137,8 +139,22 @@ export class AssistantNotices {
     void this.link.continuations.fromParts(work, rounds).catch(() => null).then(out => { if (!out && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
   }
 
-  #learn(work: StoredWork, run_id: string): void {
-    void this.link.assistantPart(work).then(part => part.sourceViews, () => []).then(views => this.ports.learnFromRound?.({ work, run_id, ...memoryLearningSources(views) }));
+  /** A round that ended to wait is over, and learned as any other, though the work goes on: what comes after the wait is a round of its own. */
+  #learnBeforeWait(work: StoredWork): void {
+    if (work.delegated_by || this.link.phases.get(work.work_id) !== "completed") return;
+    const run_id = this.store.rounds(work.work_id, 1)[0]?.run_id;
+    if (!run_id || this.#learnedBeforeWait.get(work.work_id) === run_id) return;
+    this.#learnedBeforeWait.set(work.work_id, run_id);
+    // A round only just begun is seen here beside the end of the one before it: it is asked about again.
+    void this.#learn(work, run_id).then(over => { if (!over && this.#learnedBeforeWait.get(work.work_id) === run_id) this.#learnedBeforeWait.delete(work.work_id); });
+  }
+
+  /** Hands over what the person said in a completed round; false when it is not over. */
+  async #learn(work: StoredWork, run_id: string): Promise<boolean> {
+    const views = await this.link.assistantPart(work).then(part => part.sourceViews, () => []);
+    if (!views.some(view => view.ref.run_id === run_id && view.phase === "completed")) return false;
+    this.ports.learnFromRound?.({ work, run_id, ...memoryLearningSources(views, run_id) });
+    return true;
   }
 
   /**

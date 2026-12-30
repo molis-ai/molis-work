@@ -8,7 +8,7 @@ import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentActions, askedNow, PERSON_SAID, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_REQUEST } from "./assistant-agent.js";
+import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_HAND_IN, SCHEDULED_REQUEST } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import type { AssistantDispatch, AssistantDispatchLinks } from "./assistant-dispatch.js";
 import { assistantErrors, controlRefused, delegationError, reaskBusy } from "./assistant-errors.js";
@@ -203,7 +203,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
     const file = chosenFile(item);
     return file ? [structuredClone(file)] : [];
   });
-  const roundAuthority = async () => { const authority = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return intent?.report_only ? reportOnlyAuthority(authority) : authority; };
+  const roundAuthority = async () => { const authority = await ports.authority(work, intent?.byHost ? { source: "host", ...(intent.goes_on_from ? { goes_on_from: intent.goes_on_from } : {}) } : undefined, replyLocale, namedSkills, autoSkills, intent?.connector_categories, { files, materials, context }); return intent?.report_only ? reportOnlyAuthority(authority, intent.report) : authority; };
   let base = await roundAuthority();
   const original_input = !intent?.byHost ? intent?.original_input : undefined;
   const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
@@ -355,7 +355,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       // What a round is held to goes with its own rules and is gone with it: a report only reads, and the person's next round does not. What to
       // do with a task the Host wrote stands with that task.
       if (event && intent?.report_only) directives.push(event.prompt);
-      if (intent?.schedule_label) directives.push(intent.report_only ? SCHEDULED_CONVERSATION : SCHEDULED_REQUEST);
+      if (intent?.schedule_label) directives.push(!intent.report_only ? SCHEDULED_REQUEST : intent.report ? SCHEDULED_HAND_IN : SCHEDULED_CONVERSATION);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
         ...(!autoSkills ? { auto_skills: false as const } : {}),

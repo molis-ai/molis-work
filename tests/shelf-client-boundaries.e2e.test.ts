@@ -266,8 +266,10 @@ test("a presentation opens between its neighbours, remembers the slide, and reli
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   await waitFor(el(row(newer.item_id)));
   await press(row(deck.item_id));
-  await showing(1, "年度工作总结");
-  await waitFor("document.querySelector('.shelf-cover')?.naturalWidth > 0");
+  // In the list the file's own cover stands for the slide; its words are the picture's description.
+  await waitFor(`${el("[data-shelf-page]")}.textContent === '1 / 3' && ${el(".shelf-cover")}?.naturalWidth > 0`);
+  assert.equal(await evaluate("document.querySelector('.shelf-cover').alt"), "年度工作总结");
+  assert.equal(await evaluate("document.querySelector('.shelf-slide').checkVisibility()"), false);
   assert.equal(await evaluate("document.querySelector('[data-shelf-prev]').disabled"), true);
   await press("[data-shelf-next]");
   await showing(2, "展览与教育项目");

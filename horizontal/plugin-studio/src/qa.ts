@@ -16,6 +16,10 @@ export interface StudioRequirement {
 export const STUDIO_QA_RESULTS = ["passed", "failed", "unverifiable"] as const;
 export type StudioQaResult = (typeof STUDIO_QA_RESULTS)[number];
 
+/** What the person found when they tried it themselves. It is their own word, never QA's. */
+export const STUDIO_PERSON_RESULTS = ["right", "wrong"] as const;
+export interface StudioPersonFinding { readonly requirement_id: string; readonly result: (typeof STUDIO_PERSON_RESULTS)[number]; readonly note?: string }
+
 export interface StudioQaFinding {
   readonly requirement_id: string;
   readonly result: StudioQaResult;
@@ -29,20 +33,27 @@ export interface StudioRequirementState extends StudioRequirement {
   readonly result: StudioQaResult | null;
   readonly evidence?: string;
   readonly carried_from?: string;
+  /** What the person last said of it, and on which build. */
+  readonly person?: Omit<StudioPersonFinding, "requirement_id"> & { readonly version: string };
 }
 
 /** The whole list on the latest build. `version` is null while the draft has no build that worked. */
 export interface StudioQaState {
   readonly version: string | null;
+  /** The look the person asked for, in their words; null while its pages are made of the workbench's component board, as they are unless asked. */
+  readonly look: string | null;
+  /** What the pages draw themselves though nobody asked for that. The work is not done while there is any. */
+  readonly drawn: readonly string[];
   readonly requirements: readonly StudioRequirementState[];
 }
 
 /**
  * Whether the work is done: every requirement passed on the latest build. One that failed or that nobody checked sends the team on; where
- * only what cannot be verified here is left, it stops and the person is told, and that is never called passed.
+ * only what cannot be verified here is left, it stops and the person is told, and that is never called passed. Nor is it done while a page has a
+ * look of its own that nobody asked for.
  */
-export function studioQaVerdict({ version, requirements }: StudioQaState): AgentGoalCheckResult["status"] {
-  if (version === null || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
+export function studioQaVerdict({ version, requirements, drawn }: StudioQaState): AgentGoalCheckResult["status"] {
+  if (version === null || drawn.length || !requirements.length || requirements.some(({ result }) => result === null || result === "failed")) return "continue";
   return requirements.some(({ result }) => result === "unverifiable") ? "park" : "met";
 }
 
@@ -64,12 +75,14 @@ export class StudioQa {
 
   /**
    * Replaces the whole list. An entry left as it was keeps its id, and with it what QA found; one that was reworded is another requirement
-   * with an id nothing had before, so no earlier pass counts for it.
+   * with an id nothing had before, so no earlier pass counts for it. `look` is what the person asked of its looks; left out, that stays as it was.
    */
-  save(buildUuid: string, given: readonly Omit<StudioRequirement, "requirement_id">[], assertCurrent: () => void = () => {}): StudioRequirement[] {
+  save(buildUuid: string, given: readonly Omit<StudioRequirement, "requirement_id">[], assertCurrent: () => void = () => {}, look?: string | null): StudioRequirement[] {
     this.db(({ writer }) => {
       assertCurrent();
       if (!writer.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) return;
+      if (look === null) writer.prepare("DELETE FROM plugin_studio_looks WHERE build_uuid = ?").run(buildUuid);
+      else if (look !== undefined) writer.prepare("INSERT INTO plugin_studio_looks (build_uuid, asked) VALUES (?, ?) ON CONFLICT(build_uuid) DO UPDATE SET asked = excluded.asked").run(buildUuid, look);
       const before = writer.prepare("SELECT requirement_id, statement, expected FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[];
       const used = writer.prepare(`SELECT requirement_id FROM plugin_studio_requirements WHERE build_uuid = ?1
         UNION SELECT requirement_id FROM plugin_studio_qa_records WHERE build_uuid = ?1`).all(buildUuid) as { requirement_id: string }[];
@@ -104,13 +117,29 @@ export class StudioQa {
     });
   }
 
-  state(buildUuid: string, version: string | null): StudioQaState {
+  /** Records what the person found on one build, beside what QA recorded. */
+  said(buildUuid: string, version: string, { requirement_id, result, note }: StudioPersonFinding, assertCurrent: () => void = () => {}): void {
+    this.db(({ writer }) => {
+      assertCurrent();
+      writer.prepare(`INSERT INTO plugin_studio_person_records (build_uuid, requirement_id, version, result, note, created_at)
+        SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM plugin_studio_requirements WHERE build_uuid = ?1 AND requirement_id = ?2)
+        ON CONFLICT(build_uuid, requirement_id) DO UPDATE SET version = excluded.version, result = excluded.result, note = excluded.note, created_at = excluded.created_at`)
+        .run(buildUuid, requirement_id, version, result, note ?? null, this.now().toISOString());
+    });
+  }
+
+  /** `drawn`: what the latest build's pages draw themselves; it counts only while the person asked for no look. */
+  state(buildUuid: string, version: string | null, drawn: readonly string[] = []): StudioQaState {
+    const look = (this.db(({ reader }) => reader.prepare("SELECT asked FROM plugin_studio_looks WHERE build_uuid = ?").get(buildUuid)) as { asked: string } | undefined)?.asked ?? null;
     const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, carried_from FROM plugin_studio_qa_records
       WHERE build_uuid = ? AND version = ? ORDER BY record_id`).all(buildUuid, version)) as RecordRow[];
     const last = new Map(found.map(row => [row.requirement_id, row]));
-    return { version, requirements: this.requirements(buildUuid).map(requirement => {
-      const row = last.get(requirement.requirement_id);
-      return { ...requirement, result: row?.result ?? null, ...(row ? { evidence: row.evidence } : {}), ...(row?.carried_from ? { carried_from: row.carried_from } : {}) };
+    const said = new Map((this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result, note FROM plugin_studio_person_records WHERE build_uuid = ?").all(buildUuid)) as
+      { requirement_id: string; version: string; result: StudioPersonFinding["result"]; note: string | null }[]).map(row => [row.requirement_id, row]));
+    return { version, look, drawn: look === null ? drawn : [], requirements: this.requirements(buildUuid).map(requirement => {
+      const row = last.get(requirement.requirement_id), person = said.get(requirement.requirement_id);
+      return { ...requirement, result: row?.result ?? null, ...(row ? { evidence: row.evidence } : {}), ...(row?.carried_from ? { carried_from: row.carried_from } : {}),
+        ...(person ? { person: { result: person.result, version: person.version, ...(person.note === null ? {} : { note: person.note }) } } : {}) };
     }) };
   }
 }

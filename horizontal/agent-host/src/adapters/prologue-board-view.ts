@@ -8,7 +8,7 @@ import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-boa
 import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort } from "./prologue-followed-sessions.js";
 import { boardGoal, wholeGoal, type GoalScope } from "./prologue-goal.js";
-import { addedByPerson, boardOrder, handedOver, hasPartOut, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-board-nodes.js";
+import { addedByPerson, boardOrder, handedOver, hasPartOut, isJobStep, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-board-nodes.js";
 import { followedJobOf } from "./prologue-work-graphs.js";
 import { stepWorkReader } from "./prologue-step-work.js";
 import { isPartStep } from "../dispatch/parts.js";
@@ -219,8 +219,8 @@ type Verifier = NonNullable<NonNullable<Parameters<typeof import("@prologue/sdk"
 /** A round's own check of its goal: the plugin's `done_action`, called with the round's grant. */
 export type GoalCheck = (input: AgentGoalCheckInput, signal: AbortSignal) => Promise<AgentGoalCheckResult>;
 
-/** This conversation's to do: nobody's yet, a role's it hands work to, or its own; not the person's, a sub-task's or another conversation's. */
-const isMine = ({ assignee }: Node, session: string) => !assignee || assignee.kind === "character" || assignee.kind === "session" && assignee.id === session;
+/** This conversation's to do: nobody's yet, a role's it hands work to, or its own; not the person's, a sub-task's, another conversation's or a background job's. */
+const isMine = ({ id, assignee }: Node, session: string) => !isJobStep({ id }) && (!assignee || assignee.kind === "character" || assignee.kind === "session" && assignee.id === session);
 
 /** This run took the step up and reported it blocked. The board lets it take up no other one meanwhile, so it has nothing left to go on with. */
 const holdsBlocked = (board: Board, run: string) => board.nodes.some(node => node.state === "blocked"
@@ -281,8 +281,8 @@ async function goalStanding(board: Board, scope: GoalScope, session: string, run
     return !holdsBlocked(board, run) && open.some(cutLoose) ? "continue" : standing(open);
   }
   const within = (node: Node) => {
-    // Another tool's session is followed for its news; the goal neither waits for it nor is met by it. The work's own root ends with the work.
-    if (followedOf(node) || isWorkRoot(node, session)) return false;
+    // Another tool's session and a background job are followed for their news; the goal neither waits for them nor is met by them. The work's own root ends with the work.
+    if (followedOf(node) || isJobStep(node) || isWorkRoot(node, session)) return false;
     if (!scope.task) return !handedOver(node, board.ref.id) && !scope.before?.includes(node.id);
     for (let at: Node | undefined = node; at; at = at.parent ? byId.get(at.parent) : undefined) if (at.id === scope.task) return true;
     return false;

@@ -30,7 +30,7 @@ test("114-1 one package of a draft goes into a project and into the personal spa
   assert.deepEqual(built.errors, []);
   const { bundle, build_ok, qa } = await call<{ bundle: PluginPackageBundle; build_ok: boolean; qa: StudioQaState }>("package", { build_uuid: draft.build_uuid });
   assert.equal(build_ok, true);
-  assert.deepEqual(qa, { version: built.version, requirements: [] }, "nothing was asked to be verified, and that keeps nobody from installing");
+  assert.deepEqual(qa, { version: built.version, look: null, drawn: [], requirements: [] }, "nothing was asked to be verified, and that keeps nobody from installing");
 
   const spaces = [project.project_id, PERSONAL_SPACE_PROJECT_ID];
   for (const space of spaces) {

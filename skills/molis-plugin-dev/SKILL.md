@@ -21,6 +21,7 @@ For a right panel tool, [declare a side view](elements.md#side-views), [handle v
 | --- | --- |
 | Opt-In Manifest blocks, `presentation.blocks`, `push.kinds`, `refresh`, `invalidates`, `services.due`, team collaboration rooms | [elements.md](elements.md) |
 | `srcdoc` views, `presentation.blocks` on home/other pages, choosing a layout, optional directory rows, shared controls, drafts, feedback and recovery | [ui.md](ui.md) |
+| The controls, lists, tables, notices and charts of a page, by what each is for, with how it is called | [parts.md](parts.md) |
 | Action errors, text ownership, language files, dates and checks in each declared language | [text-and-appearance.md](text-and-appearance.md) |
 | CLI setup, packaging and installation, one schema per action input, `localizeManifestActions` | [authoring.md](authoring.md) |
 | Reference plugin families | [examples.md](examples.md) |

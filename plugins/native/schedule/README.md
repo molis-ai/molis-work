@@ -54,8 +54,9 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
   - There is no limit on how many tasks are kept, nor on how far ahead a time may be.
 - Personal-space sync can carry tasks. On the receiving device they arrive turned off; the registry's entries and the runs are not copied.
 - The page reads its first screen with the frame (`stage_data`) and again on `host.onRefresh`. A refresh keeps the selected task, filters, expanded run, loaded pages and unsaved draft. Search and filters cover loaded tasks and the page offers to load more when needed.
+- An open page follows a run by itself (running, waiting for your reply, done or failed). The Host sends `host.assistant.work.changed@1` to the plugin whose time opened a conversation, and the `directory` view names that event in `refresh.triggers`. The page keeps no timer for it.
 - Run after a change: `node scripts/run-tests.mjs tests/schedule.test.ts tests/schedule-host.test.ts tests/schedule-replication.test.ts tests/schedule-resident-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts`
-- Also run for page changes (needs local Chrome): `node scripts/run-tests.mjs tests/schedule-isolated-page.e2e.test.ts`
+- Also run for page changes (needs local Chrome): `node scripts/run-tests.mjs tests/schedule-isolated-page.e2e.test.ts tests/schedule-live-status.e2e.test.ts`
 - Related handbooks: [docs/horizontal/scheduler.md](../../../docs/horizontal/scheduler.md), [skills/molis-plugin-dev/elements.md](../../../skills/molis-plugin-dev/elements.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 ## Local development

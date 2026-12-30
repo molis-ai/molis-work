@@ -101,8 +101,8 @@ export interface StudioCall {
   readonly call_id?: string;
   readonly beforeEffect?: () => Promise<void>;
   readonly signal?: AbortSignal;
-  /** Called each time the work this is for has come to its own end: not while it goes on by itself, nor when the person stopped it or it broke off. */
-  readonly finished?: () => void;
+  /** Called each time the work this is for has come to its own end: not while it goes on by itself, nor when the person stopped it or it broke off. Absent unless the person themselves asked for it. */
+  readonly finished?: (() => void) | undefined;
 }
 
 export interface StudioRound extends StudioCall {

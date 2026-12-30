@@ -6,7 +6,11 @@ import type { PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-c
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PluginPackageStore, pluginTrialRenewalOf } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createProjectsSchema, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { trialAdditions } from "../apps/local-host/dist/plugin-trial.js";
 import { codeBundle, packageAuthor, type PackageFiles } from "./fixtures/code-package.js";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -113,6 +117,17 @@ test("S-plugin-trial a better version from the same source takes its place and t
     assert.ok(answer.status === "asks_more" && answer.added.some(item => item.kind === kind), `${kind}: ${JSON.stringify(answer)}`);
     assert.equal(h.record().package_digest, second.package_digest, `${kind}: nothing was replaced`);
   }
+  // What the sheet would name beside those: compared by the two declarations alone.
+  const plain = h.version("3").payload as never as { manifest: PluginManifest }, installed = plain.manifest ?? JSON.parse(h.version("3").payload as string).manifest as PluginManifest, card = { provider_id: "system.memory", category_id: "names", reason: "Yours" };
+  const asks = (change: object, view: object = {}) => trialAdditions(installed, { ...installed, ...change } as PluginManifest, view as never).map(({ kind, id }) => `${kind} ${id}`);
+  const goesBy = (...cards: string[]) => ({ prompts: [{ prompt_id: "write", memory_cards: cards.map(card_id => ({ ...card, card_id })) }] });
+  assert.deepEqual(asks({}), []);
+  assert.deepEqual(asks({ memory: { reads: [card] } }), ["memory system.memory/names"]);
+  assert.deepEqual(asks(goesBy("projects")), ["memory system.memory/names/projects"], "how the person likes things done, which a prompt goes by");
+  assert.deepEqual(trialAdditions({ ...installed, ...goesBy("projects") } as never, { ...installed, ...goesBy("projects", "files") } as never, {} as never).map(({ id }) => id), ["system.memory/names/files"]);
+  assert.deepEqual(asks({ supersedes: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" }), ["earlier_data 0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca"]);
+  assert.deepEqual(asks({ runtime: { scope: "home" } }), ["scope home"]);
+  assert.deepEqual(asks({}, { skills: [{ skill_id: "tidy", runs_scripts: true, change: "added" }], turns_on_ids: ["another"], origins: [{ added: ["https://a.example"] }] }), ["address https://a.example", "skill_code tidy", "turns_on another"]);
   // The person agrees to it on the sheet: the trial goes on, and so does the agreement.
   assert.deepEqual((await h.agree(h.version("3", asksFor("network:api.example.test")))).trial, { state: "goes_on", renews: true });
   assert.equal((await h.renew(h.version("4", asksFor("network:api.example.test")))).status, "replaced");
@@ -256,4 +271,17 @@ test("S-plugin-trial uninstalling it, or putting another package in its place, e
   assert.equal(h.agreement().length, 1);
   await uninstall();
   assert.deepEqual([h.record().trial, h.agreement().length], [undefined, 0]);
+});
+
+test("S-plugin-trial a project that is copied here with its plugins comes without the one the person is only trying", t => {
+  const db = openTestSqlite(":memory:"), other = "6a0c7a52-1f6b-4b0e-9a55-3f6d0f6a7c12";
+  t.after(() => db.close());
+  createProjectsSchema(db);
+  const joins = { asked: [] as string[] }, plugins = { has: () => true, companions: () => [], assertMayJoin: (id: string, partition: string) => { joins.asked.push(partition);
+    if (id === ID) throw pluginErrors.trial_only("A plugin on trial joins no project", { key: "workbench.plugin-trial.error.keep-first" }); } };
+  const projects = new ProjectsModule({ db, projects_directory: "/unused", outputs_directory: "/unused", plugins }), record = projects.lifecycle.prepareRecord({ display_name: "A copy" });
+  projects.lifecycle.register(record, "project.created", "owner");
+  projects.lifecycle.syncStagedPlugins(record.project_id, [ID, other], "owner", []);
+  assert.deepEqual(projects.query.listProjectPlugins(record.project_id), [other]);
+  assert.ok(joins.asked.every(partition => partition === record.project_id));
 });

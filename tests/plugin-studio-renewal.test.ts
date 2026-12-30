@@ -24,14 +24,14 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   const over = new Promise<void>(resolve => { settled = resolve; });
   const ports = {
     // The Host says when the work a message is for is done (`StudioCall.finished`).
-    agent: () => ({ speaker: () => undefined, lastSaid: () => null, async send(round: StudioRound) { finished = round.finished!; return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
+    agent: () => ({ speaker: () => undefined, lastSaid: () => null, async send(round: StudioRound) { finished = round.finished ?? (() => {}); return { session_id: "s", run_id: "r" }; }, whileStill: (_build: string, _session: string, work: () => Promise<unknown>) => work() }),
     catalog: () => ({ installed: () => ({ manifest: {}, trial: given.trial ?? true, content: "one", off: [] }) }),
     sandbox: () => ({ async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!ok) queueMicrotask(settled); return { ok, problems: ok ? [] : [{ code: "read-failed", text: reason }] }; } }),
     trials: () => ({ current: () => current, async renew(_version: unknown, call: { assertCurrent(): void }) { call.assertCurrent(); done.push("renewed"); if (given.outcome === undefined || given.outcome === null) current = true; queueMicrotask(settled); return given.outcome ?? null; } }),
   } as unknown as PluginStudioPorts;
   service.registerProvider(pluginStudioActionProvider(home, partition, ports));
-  const caller = (audience: "user" | "agent"): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : "agent:prologue", project_id: null, audience, principal: audience === "user" ? simulatedPrincipal("user") : { kind: "system" }, permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale: "en" });
-  const call = <T>(name: string, input: object, audience: "user" | "agent" = "user") => service.invoke(caller(audience), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, input) as Promise<T>;
+  const caller = (audience: "user" | "agent" | "mcp"): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : "agent:prologue", project_id: null, audience, principal: audience === "user" ? simulatedPrincipal("user") : audience === "mcp" ? simulatedPrincipal("mcp", "mcp:x") : { kind: "system" }, permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale: "en" });
+  const call = <T>(name: string, input: object, audience: "user" | "agent" | "mcp" = "user") => service.invoke(caller(audience), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: `plugin_builder.${name}` }, input) as Promise<T>;
   await writeExpenses(drafts.folders(build_uuid).draft, draft.plugin_uuid);
   assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
   await call("session.send", { build_uuid, text: "Add a row" });
@@ -104,6 +104,16 @@ test("what the person keeps for good is replaced by nobody but them", async t =>
   h.finish();
   await later();
   assert.deepEqual(h.done, []);
+});
+
+test("what an outside tool asked for is made and checked, and waits for the person to put it in", async t => {
+  const h = await studio(t);
+  await h.call("session.send", { build_uuid: h.build_uuid, text: "Change the total" }, "mcp");
+  h.record("passed");
+  h.finish();
+  await later();
+  assert.deepEqual(h.done, []);
+  assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: null }, "the page offers it");
 });
 
 test("going back to an earlier version puts that one in, tried on a copy like any other", async t => {

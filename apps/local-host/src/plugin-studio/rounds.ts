@@ -60,7 +60,7 @@ interface Bound {
   /** The latest message itself: what the team works on now is for it. */
   said: string | null;
   /** What the Studio does once that work is done. */
-  finished?: () => void;
+  finished?: (() => void) | undefined;
   /** The latest round a message of the person's began. */
   theirs?: string;
   /** While above zero nobody of the team may do anything: the draft's folder is being swapped (`whileStill`). */
@@ -114,7 +114,14 @@ export class PluginStudioRounds implements StudioAgentPort {
     const bound = this.#bind(round.draft, round.session_id);
     bound.locale = round.locale;
     bound.said = round.task;
-    if (round.finished) bound.finished = round.finished;
+    // What is to happen at the end goes by who asked for the work last. A message that starts nothing leaves the work, and that, as they were.
+    const before = bound.finished;
+    bound.finished = round.finished;
+    try { return await this.#begin(bound, round); }
+    catch (error) { bound.finished = before; throw error; }
+  }
+
+  async #begin(bound: Bound, round: StudioRound) {
     // Said while a round of theirs is on, it goes to that round, which takes it up after the step it is at. A round the team went on with by
     // itself may not touch the requirements, and files come only with a start: that round ends, and the message begins the next.
     const on = round.person && round.session_id ? await this.#roundOn(round.session_id) : undefined;
@@ -158,6 +165,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     const words = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given?.text ?? last.original_input?.text;
     if (!words) return { session_id, run_id: null };
     bound.said ??= words;
+    bound.finished = call.finished;
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, words), continued_from: last.ref, resume: "from-stop" },
       this.#authority(bound, { words, mayEditRequirements: false, call }));
     return { session_id, run_id: ref.run_id };

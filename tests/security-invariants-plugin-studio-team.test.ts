@@ -169,3 +169,16 @@ test("S-studio-sandbox-contained: a team goes on by itself only so far, and not 
   assert.deepEqual(await goOn({ ...request, rounds_alone: 0, stopped: true }), { refused: { code: "agent.stopped_by_person" } });
   assert.equal(world.calls.length, 1, "no model call");
 });
+
+test("S-plugin-trial only work the person themselves asked for says at its end that its version may go in: not what an outside tool asked for, though the person asked before", { timeout: 60_000 }, async t => {
+  const world = await studioWorld(t, { lead: [() => "One.", () => "Two.", () => "Three."] }), { build_uuid } = await world.draft("Counter"), ended: string[] = [];
+  const send = world.rounds.send.bind(world.rounds);
+  t.mock.method(world.rounds, "send", (round: Parameters<typeof send>[0]) => send({ ...round, ...(round.finished ? { finished: () => { ended.push(round.task); } } : {}) }));
+  await world.send(build_uuid, "Make it");
+  await world.until(() => ended.length);
+  await world.send(build_uuid, "Change it", { ...world.person, audience: "mcp", principal: simulatedPrincipal("mcp", "mcp:x") });
+  await world.until(async () => { const { latest_run } = await world.session(build_uuid); return latest_run?.ended_at && latest_run.turns.some(({ text }) => text === "Two."); });
+  await world.send(build_uuid, "Again");
+  await world.until(() => ended.length > 1);
+  assert.deepEqual(ended, ["Make it", "Again"]);
+});

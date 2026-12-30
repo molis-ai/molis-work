@@ -1,22 +1,15 @@
-import type { ActionCallContext, ActionReference, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionReference, actionReachesNetwork, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { externalEffectOf } from "@molis-ai/molis-work-service-evaluation";
 import { MolisWorkLocalHost } from "./project-host.js";
 import type { MolisWorkLocalHostOptions } from "./project-host-options.js";
+import { leavesRoom } from "./room-reach.js";
 
 export const capabilityKey = (providerId: string, capabilityId: string): string => `${providerId}:${capabilityId}`;
 
-const isExternalRoomPermission = (perm: string): boolean =>
-  perm === "web_search:query"
-  || perm === "local:network"
-  || perm.startsWith("network.")
-  || perm.startsWith("network:")
-  || perm.startsWith("connector.")
-  || perm.startsWith("connectors:");
-
 /**
  * Determines whether an action can reach outside the room (`S-evaluation-isolation`, `S-studio-sandbox-contained`):
- * blocks all external reachability even when `effect === "read"` (declared `external: true`, MCP
- * providers, or network/connector/web-search permissions), plus anything `externalEffectOf` blocks.
+ * blocks all external reachability even when `effect === "read"` (what the platform itself counts as reaching the network,
+ * `actionReachesNetwork`, or a permission that does or that runs another program), plus anything `externalEffectOf` blocks.
  */
 function roomExternalReachOf(view: ActionView | undefined): string | null {
   const effectBlock = externalEffectOf(view);
@@ -24,14 +17,14 @@ function roomExternalReachOf(view: ActionView | undefined): string | null {
   if (!view) return "isolated_replay_blocks_undeclared_action";
   if (view.action.external === true) return "evaluation_room_blocks_external_declared_action";
   if (view.provider.kind === "mcp") return "evaluation_room_blocks_mcp_action";
-  if (view.action.permissions.some(isExternalRoomPermission)) return "evaluation_room_blocks_external_permissioned_action";
+  if (actionReachesNetwork(view) || view.action.permissions.some(leavesRoom)) return "evaluation_room_blocks_external_permissioned_action";
   return null;
 }
 
 /**
  * A Host in an empty Home of its own, for work that must not touch the person's: a question of the evaluation, and what stands beside a
  * plugin draft in its sandbox. Any action that can reach outside (an external read or write, a send, an MCP action,
- * a network/connector/web-search capability, or one it cannot read the declaration of) is refused when
+ * one that reaches the network or runs another program, or one it cannot read the declaration of) is refused when
  * called through either `actionClient()` or `homeActionClient()`, unless whoever made the room answers it:
  * whatever was allowed inside, nothing leaves.
  */

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -25,6 +27,9 @@ export interface RoomPlugin {
   call(capability_id: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
+/** Outside every call: the room serves the sandboxes after the one whose call made it, and nothing it starts is a part of that call. */
+const outsideCalls = AsyncLocalStorage.snapshot();
+
 /** How long the room stands empty before it is taken down: a build that is tested again and again finds it standing. */
 const EMPTY_MS = 5 * 60_000;
 
@@ -32,9 +37,10 @@ interface Opened { readonly host: RoomHost; readonly home: string; readonly with
 
 /**
  * Where the plugins a draft works with run while it is tried (S-studio-sandbox-contained): a Host like the person's own, in a Home that is
- * empty and temporary. There they have every service they have when installed, and nothing of the person's: no account, no secret, no file, no
- * data. Each sandbox gets a project of its own in it, so what one of them does never shows in another. There is one room for a Home; it is
- * made when a draft first needs a plugin beside it.
+ * empty and temporary. There they have the services they have when installed, but for what reaches beyond the room: no network, no other program
+ * and nothing of this computer (`pluginRoomInstallOf`). Nothing of the person's is there: no account, no secret, no file, no data. Each sandbox
+ * gets a project of its own in it, which goes with the sandbox, so what one of them does never shows in another. There is one room for a Home;
+ * it is made when a draft first needs a plugin beside it.
  */
 export class SandboxRoom {
   #opened: Promise<Opened> | undefined;
@@ -49,29 +55,31 @@ export class SandboxRoom {
   async project(packages: readonly InstalledPackageRef[], signal?: AbortSignal): Promise<{ readonly plugins: readonly RoomPlugin[]; close(): void }> {
     clearTimeout(this.#empty);
     this.#using += 1;
-    let left = false;
+    let left = false, leave = () => {};
     const close = () => {
       if (left) return;
       left = true;
       this.#using -= 1;
+      leave();
       if (this.#using || this.#closed) return;
       this.#empty = setTimeout(() => { void this.#takeDown(); }, EMPTY_MS);
       this.#empty.unref();
     };
     try {
-      const opened = await (this.#opened ??= this.#open().catch(error => { this.#opened = undefined; throw error; }));
+      const opened = await (this.#opened ??= outsideCalls(() => this.#open()).catch(error => { this.#opened = undefined; throw error; }));
       signal?.throwIfAborted();
       const { host, withCatalog, home } = opened;
       const reference = await withCatalog({ homeDirectory: home }, async catalog => {
         const { project_id } = await catalog.createProject({ display_name: "Sandbox", actor_id: LOCAL_PERSON_ACTOR_ID });
         return molisWorkHostProjectReference({ projectId: project_id, databasePath: catalog.getProject(project_id).database_path });
       });
+      leave = () => { void this.#forget(opened, reference); };
       const plugins: RoomPlugin[] = [];
       for (const { manifest, package_digest } of packages) {
         const call: RoomPlugin["call"] = async (capability_id, input, asked) =>
           host.actionClient(reference).invoke(await host.localPersonContext(reference, asked), { capability_id, provider_id: manifest.plugin_uuid }, input);
         try {
-          await this.#add(opened, reference, manifest.plugin_uuid, package_digest);
+          await this.#add(opened, reference, manifest, package_digest);
           await this.#answers(opened, reference, manifest);
           plugins.push({ manifest, call });
         } catch (error) { plugins.push({ manifest, call, problem: error }); }
@@ -111,11 +119,21 @@ export class SandboxRoom {
   }
 
   /** What the app ships is in the room already. Anything else is put there with the contents the person has. */
-  async #add({ host, home, withCatalog }: Opened, reference: LocalHostProjectReference, plugin_id: string, package_digest: string): Promise<void> {
-    const join = () => withCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID }); });
-    if (preinstalledPackageOf(plugin_id, package_digest) || new PluginPackageStore(home).record(plugin_id)?.package_digest === package_digest) return join();
-    const bundle = JSON.parse(new PluginPackageStore(this.person.directory).keptText(plugin_id, package_digest)) as never;
-    await pluginRoomInstallOf(host)(reference.project_id, bundle);
+  async #add({ host, home, withCatalog }: Opened, { project_id }: LocalHostProjectReference, manifest: PluginManifest, package_digest: string): Promise<void> {
+    const { plugin_uuid: plugin_id } = manifest, install = pluginRoomInstallOf(host);
+    if (!preinstalledPackageOf(plugin_id, package_digest) && new PluginPackageStore(home).record(plugin_id)?.package_digest !== package_digest) {
+      return install(project_id, manifest, JSON.parse(new PluginPackageStore(this.person.directory).keptText(plugin_id, package_digest)));
+    }
+    await install(project_id, manifest);
+    await withCatalog({ homeDirectory: home }, catalog => { catalog.addProjectPlugin({ project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID }); });
+  }
+
+  /** A sandbox is over: what ran for it stops, and its project goes with what it held. */
+  async #forget({ host, home, withCatalog }: Opened, reference: LocalHostProjectReference): Promise<void> {
+    try {
+      await host.closeProject(reference);
+      await withCatalog({ homeDirectory: home }, catalog => catalog.deleteProject({ project_id: reference.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, delete_confirmed: true, idempotency_key: randomUUID() }));
+    } catch (error) { if (!this.#closed) hostLog.warn("plugin-studio", "sandbox_room_project_close_failed", error); }
   }
 
   /** A plugin starts when it is first asked for something; one that cannot says so here, before the draft counts on it. */

@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { type ActionCallContext, type ActionDefinition, ActionError, type ActionProviderRegistration, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { declaresOnly, pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -28,6 +28,7 @@ import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitio
 import { PluginInstallService } from "./plugin-install-service.js";
 import { projectCompanions } from "./plugin-registry.js";
 import { trialConsent } from "./plugin-trial.js";
+import { closedInRoom } from "./room-reach.js";
 import { readPartitionMembership } from "./project-plugin-state.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { readKeptPackage } from "./plugin-package.js";
@@ -135,13 +136,23 @@ export function pluginTrialRenewalOf(localHost: object): PluginInstallService["r
   return renew;
 }
 
-const roomInstalls = new WeakMap<object, (projectId: string, bundle: unknown) => Promise<void>>();
+/** `bundle`: the package of a plugin the app does not ship; one it ships is in every Home, and only joins the project. */
+type RoomInstall = (projectId: string, manifest: PluginManifest, bundle?: unknown) => Promise<void>;
+const roomInstalls = new WeakMap<object, RoomInstall>();
+
+/** What a plugin asks for that reaches beyond a room: this computer's files and network, and every permission that leaves it. */
+const outsideRoom = ({ local_access, permissions }: PluginManifest): string[] => [
+  ...(local_access?.files ? [capability.localFiles] : []), ...(local_access?.network ? [capability.localNetwork] : []),
+  ...permissions.map(({ permission }) => permission).filter(closedInRoom),
+];
 
 /**
- * Puts a package into a project of a room with nobody pressing. Only a room takes one that way (S-studio-sandbox-contained): its Home is empty,
+ * Lets a plugin into a project of a room with nobody pressing. Only a room takes one that way (S-studio-sandbox-contained): its Home is empty,
  * temporary and nobody's. The person's own Host is never one, and there installing stays the person's act on the sheet (S-84).
+ * What reaches beyond the room is refused to the plugin before it is there, whatever the person agreed to for the installed one: the room's Home
+ * is empty but this computer is not, and what keeps an installed plugin out of the person's Home guards only the Home it runs in.
  */
-export function pluginRoomInstallOf(host: { readonly room: true }): (projectId: string, bundle: unknown) => Promise<void> {
+export function pluginRoomInstallOf(host: { readonly room: true }): RoomInstall {
   const install = roomInstalls.get(host);
   if (host.room !== true || !install) throw new ActionError("actions.forbidden", "Only a room takes a package without the person", { text_key: "common.error.forbidden" });
   return install;
@@ -153,9 +164,13 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
   permissions: LocalPermissionService): ActionProviderRegistration {
   const service = pluginInstallServiceFor(home, source, permissions);
   if (source.localHost) renewals.set(source.localHost, input => service.renewTrial(input));
-  if (source.localHost) roomInstalls.set(source.localHost, async (projectId, given) => {
-    const bundle = parsePluginPackage(given), pkg = readKeptPackage(bundle.payload);
-    await recordInstallConsent(permissions, pkg.manifest, projectId, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+  if (source.localHost) roomInstalls.set(source.localHost, async (projectId, shipped, given) => {
+    const caller = { principal: { kind: "human", entry: "workbench" }, project_id: projectId } as const;
+    const bundle = given === undefined ? undefined : parsePluginPackage(given), pkg = bundle && readKeptPackage(bundle.payload), manifest = pkg?.manifest ?? shipped;
+    // First: an agreement only fills in what is not decided yet, so nothing after this opens it again.
+    await closePluginPermissions(permissions, manifest, projectId, caller, outsideRoom(manifest).map(permission => ({ permission, scopes: ["home", "project"] })));
+    if (!bundle || !pkg) return;
+    await recordInstallConsent(permissions, manifest, projectId, caller);
     await installPackageInProject(source, projectId, new PluginPackageStore(home).save(bundle, pkg));
   });
   const provider = pluginInstallProvider(service, skillImportFor(home, source, service), skillAuthoringFor(home, source, service, completion, permissions));

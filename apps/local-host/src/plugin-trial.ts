@@ -97,6 +97,8 @@ const askedBy = (manifest: PluginManifest): TrialAddition[] => [
   // The same job with one more permission is another job to the person; its own words are not.
   ...(manifest.background?.jobs ?? []).map(job => ({ kind: "background_job" as const, id: [job.job_id, ...[...job.permissions].sort()].join(" ") })),
   ...(manifest.memory?.reads ?? []).map(read => ({ kind: "memory" as const, id: `${read.provider_id}/${read.category_id}` })),
+  // The person's own ways of doing things that a prompt goes by: the sheet names each card.
+  ...(manifest.prompts ?? []).flatMap(({ memory_cards = [] }) => memory_cards).map(card => ({ kind: "memory" as const, id: `${card.provider_id}/${card.category_id}/${card.card_id}` })),
   ...artifactReadViews(manifest).map(read => ({ kind: "saved_content" as const, id: `${read.kind}:${read.artifact_type_id}@${read.schema_version}` })),
   ...declarationsNeedingConsent(manifest).map(({ kind, subject }) => ({ kind: "agreement" as const, id: `${kind}:${subject}` })),
   ...(manifest.requires ?? []).map(({ capability_id }) => ({ kind: "needs" as const, id: capability_id })),

@@ -333,9 +333,9 @@ export function modelActionFailure(error: Pick<ActionError, "code" | "message" |
 }
 
 /** Fixed actions bypass the gateway. The SDK shortens ordinary errors and discards their host code.
- * Only the host-authored denial above and the person's own sentence are safe to expose as a complete SDK message. */
+ * A keyed refusal and the host-authored denial above are said as the gateway says them; both are safe as a complete SDK message. */
 export function rethrowFixedFailure(error: unknown): never {
-  if (error instanceof ActionError && (TOOL_FEEDBACK in error ? error[TOOL_FEEDBACK] === "readDenied" : codeOnly(error) && personWords(error) !== null)) {
+  if (error instanceof ActionError && (codeOnly(error) || TOOL_FEEDBACK in error && error[TOOL_FEEDBACK] === "readDenied")) {
     throw createPrologueError("HOST_RESPONSE_INVALID", modelActionFailure(error));
   }
   throw error;

@@ -52,8 +52,9 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
       assert.equal(read("coding.home-background.n-unclaimed-steps", { n: count }), `${count} unclaimed step${suffix}`);
       assert.equal(read("coding.round.plan-left", { count }), `Turn ended with ${count} plan step${suffix} left`);
       assert.equal(read("coding.turns.show-earlier", { count }), `Show ${count} earlier turn${suffix}`);
-      assert.equal(read("plugin-builder.studio.build-has-errors", { count }), `The build reported ${count} error${suffix}. Fix ${count === 1 ? "it" : "them"} first, or still try installing.`);
-      assert.equal(read("plugin-builder.studio.preview-no-client", { count }), `Sandbox started with ${count} registered action${suffix}. Add src/client.ts to preview the interface.`);
+      const unseen = pagePack("plugin-builder", "en").messages["plugin-builder.page.ready.unseen"];
+      assert.ok(unseen && typeof unseen !== "string");
+      assert.equal(read("plugin-builder.page.ready.unseen", { count }), fillMessage(unseen.forms[count === 1 ? "one" : "other"]!, { count }));
       const pages = pagePack("workbench", "en").messages["workbench.assistant-attachments.pages"];
       assert.ok(pages && typeof pages !== "string");
       assert.equal(read("workbench.assistant-attachments.pages", { count }), fillMessage(pages.forms[count === 1 ? "one" : "other"]!, { count }));

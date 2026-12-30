@@ -4,7 +4,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { readBase64 } from "../browser-utils.js";
 import { newRequestId, type Destination } from "./api.js";
-import { objectsOf, offShelf, several, whole, type OnShelf } from "./carry-held.js";
+import { objectsOf, offShelf, several, whole } from "./carry-held.js";
 import type { CarryPorts } from "./carry-loader.js";
 import { FOLDER } from "./carry-source.js";
 import { asWords, linkedPage } from "./carry-web.js";
@@ -117,8 +117,9 @@ function toPublish({ object: { kind, id, title } }: SurfaceFocus, ports: CarryPo
 }
 
 export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace[] => [...(offShelf(focus) ? [] : shelf(focus, ports)), ...(whole(focus) ? [workItem(focus, ports, pick), ...(several(focus) ? [] : toPublish(focus, ports))] : [])];
-/** The plugins' own, best fitting first: the bar's order. A file off the Shelf goes where one from the desktop goes. */
-export const pluginPlaces = async (focus: SurfaceFocus, ports: CarryPorts) => offShelf(focus) ? pluginFilePlaces(ports, await offShelf(focus)!()) : whole(focus) ? [] :
+/** The plugins' own, best fitting first: the bar's order. A file off the Shelf, or one a plugin answers for, goes where one from the desktop goes. */
+export const pluginPlaces = async (focus: SurfaceFocus, ports: CarryPorts) => offShelf(focus) ? pluginFilePlaces(ports, await offShelf(focus)!())
+  : whole(focus) ? pluginFilePlaces(ports, objectsOf(focus)!.map(({ kind, id, title }) => ({ kind, id, name: title || id, why: "", named: true }))) :
   (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { body: { pane_id: "carry", focus: asWords(focus) } })).destinations.map(one => entry(asWords(focus), one, ports));
 
 /** Places as a list to choose from. The one a box is for is there also when it takes nothing of this, with why. */
@@ -185,21 +186,21 @@ const named = (one: Given) => ({ ...one, name: one.file.name });
 /** Whether something let go is a folder nobody here can look into: only the row can. */
 export const closed = (files: readonly File[]) => files.some(file => file.type === FOLDER);
 
-/** What plugins make of a file (`intake` that takes one): the file waits on the Shelf, and undoing takes both away. `lying`: the ones held are there already, and stay. */
-export const pluginFilePlaces = async (ports: CarryPorts, lying?: readonly OnShelf[]): Promise<PluginPlace[]> =>
-  (await molisWorkRequest<{ places: FilePlace[] }>(ports.route("/api/contextual/places"), { method: "GET" })).places
+/** What plugins make of a file (`intake` that takes one): the file waits on the Shelf, and undoing takes both away. `lying`: the ones held are with their owner already, the Shelf unless a kind is said, and stay there. */
+export const pluginFilePlaces = async (ports: CarryPorts, lying?: readonly { readonly id: string; readonly name: string; readonly why: string; readonly named: boolean; readonly kind?: string }[]): Promise<PluginPlace[]> =>
+  (await molisWorkRequest<{ places: FilePlace[] }>(ports.route(`/api/contextual/places${lying?.[0]?.kind ? `?kind=${encodeURIComponent(lying[0].kind)}` : ""}`), { method: "GET" })).places
     // Where none of them could go is no place for them.
     .filter(({ name_only }) => !lying || lying.some(one => name_only ? one.named : !one.why)).map(({ action, intake_id, title, hint, name_only }) => ({
     id: action.capability_id + intake_id, title, from: hint, plugin: action.provider_id, face: face(`[data-bar-panel="plugins"] [data-plugin-id="${CSS.escape(action.provider_id)}"]`, glyph("grid")),
     async put(_at, given = []) {
       const text = globalThis.t.text, notices: string[] = [];
-      const things = lying?.map(one => ({ ...one, put: async () => ({ id: one.id, back: async () => undefined as unknown }) }))
-        ?? given.map(named).map(one => ({ name: one.name, put: async () => { const copy = await shelved(one, name_only); return { id: copy.item.item_id, back: () => takeBack(copy) }; } }));
+      const things = lying?.map(one => ({ ...one, put: async () => ({ kind: one.kind, id: one.id, back: async () => undefined as unknown }) }))
+        ?? given.map(named).map(one => ({ name: one.name, put: async () => { const copy = await shelved(one, name_only); return { kind: undefined, id: copy.item.item_id, back: () => takeBack(copy) }; } }));
       type Thing = (typeof things)[number];
       const kept: Thing[] = [], { done, failed } = await each<() => Promise<void>, Thing>(things, async one => {
-        const { id, back } = await one.put();
+        const { kind = "shelf_item", id, back } = await one.put();
         kept.push(one);
-        const made = await molisWorkRequest<{ undo_token?: string; notice?: string }>(ports.route("/api/contextual/hand-over"), { body: { action, intake_id, request_id: newRequestId(), subject: { kind: "shelf_item", id } } });
+        const made = await molisWorkRequest<{ undo_token?: string; notice?: string }>(ports.route("/api/contextual/hand-over"), { body: { action, intake_id, request_id: newRequestId(), subject: { kind, id } } });
         if (made.notice) notices.push(made.notice);
         return async () => { if (made.undo_token) await ports.api.undo(made.undo_token); await back(); };
       });

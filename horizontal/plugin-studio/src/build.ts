@@ -9,6 +9,7 @@ import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/plat
 import { bundlePluginEntry, inside, PLUGIN_ENTRIES, stylesheetProblem, type BundleProblem, type BundleProblemCode } from "@molis-ai/molis-work-plugin-cli/bundle";
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleFilePaths, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { drawnIn } from "./drawn.js";
 
 export const studioErrors = defineErrorCodes("plugin_builder", {
   /** C-03: a file, link or import leaves the draft's real directory. */
@@ -18,6 +19,19 @@ export const studioErrors = defineErrorCodes("plugin_builder", {
   /** A file in the draft could not be read (permissions and the like); named inside the draft, never by an absolute path. */
   build_draft_unreadable: "invalid",
   draft_missing: "not_found",
+  /** An earlier build the draft does not have, or no longer. */
+  build_missing: "not_found",
+  /** A file the draft's source does not have. */
+  file_missing: "not_found",
+  /** The person can only pick what the plan offers, as it is now. */
+  plan_changed: "conflict",
+  /** The Host's catalog is not there (a forwarding CLI, a Host without a Home). */
+  catalog_unavailable: "unavailable",
+  attachments_unavailable: "unavailable",
+  /** The person's table did not go into the plugin as it is: `details.reason` says what its actions did not keep to. */
+  import_failed: "invalid",
+  /** The draft is not installed where the person tries it. */
+  not_installed: "not_found",
   /** There is no build to package yet, or it has no Manifest or no plugin entry: build the draft first. */
   package_unbuilt: "not_found",
   /** A build replaced the one being packaged; packaging again reads the new one. */
@@ -64,11 +78,13 @@ export interface StudioBuildInput {
   /** The calling action's `beforeEffect()`: awaited last, right before the result replaces `out`; a cancelled or revoked call throws here and
    * `out` stays as it was (an action that waits on the build declares `scheduling: "concurrent"`). */
   beforeEffect?: () => void | Promise<void>;
+  /** A build that worked, before it replaces `out`: the very copy of the draft it was made from and what came of it, both gone once this returns. */
+  keep?: (made: { source: string; build: string; version: string }) => Promise<void>;
 }
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text";
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand";
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -264,6 +280,7 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
     // The last point a cancelled or revoked call stops at: past it the build replaces `out`.
     signal?.throwIfAborted();
     await input.beforeEffect?.();
+    if (result.ok) await input.keep?.({ source: root, build: stage, version: result.version });
     await replaceOutput(out, stage);
     if (failure) throw failure;
     return result;
@@ -346,7 +363,7 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
       if (source !== null) files.set(file, source);
     }
     for (const note of manifestAdvisories(authored, files)) result.warnings.push(note);
-    await checkInterfaceText(root, out, authored, result);
+    await checkSources(root, out, authored, result);
   }
   result.ok = result.errors.length === 0;
   return result;
@@ -356,8 +373,9 @@ async function bundle(root: string, out: string, signal?: AbortSignal): Promise<
  * The interface words, by the checker the plugin command line packs with: a missing word or one whose arguments do not match stops the
  * build as it would stop the package, and anything else it says is advice. A Manifest that does not parse is reported where the plugin
  * starts, so its words are not looked at yet. Sources come from the build's own copy, the language files as they are packaged.
+ * What the pages draw themselves though the component board has it is advice too: whether the person asked for it the build cannot know (`qa.ts`).
  */
-async function checkInterfaceText(root: string, out: string, authored: unknown, result: StudioBuildResult): Promise<void> {
+async function checkSources(root: string, out: string, authored: unknown, result: StudioBuildResult): Promise<void> {
   let manifest: PluginManifest;
   try { manifest = parsePluginManifest(authored); } catch { return; }
   // The checker brings the TypeScript parser with it, so it is loaded by the first build and not with the Studio.
@@ -371,12 +389,40 @@ async function checkInterfaceText(root: string, out: string, authored: unknown, 
     }
   };
   await collect("");
+  const style = result.outputs.includes(PLUGIN_PACKAGE_FILES.style) ? await readFile(join(out, PLUGIN_PACKAGE_FILES.style), "utf8") : null;
+  for (const [path, text] of [...texts, ...(style === null ? [] : [[PLUGIN_PACKAGE_FILES.style, style] as const])]) if (!/(?:^|\/)tests?\//u.test(path)) for (const { file, line, what, take } of drawnIn(path, text)) {
+    result.warnings.push({ code: "drawn_by_hand", file, line, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });
+  }
+  // A figure or a chart without its group of styles is bare words on the page: the part is right, and does not look like one.
+  const charted = manifest.ui?.style_features?.includes("charts") ? undefined : [...texts].flatMap(([path, text]) => { const at = /tests?\//u.test(path) ? -1 : text.search(/\brender(?:Figure|TrendChart|ColumnChart|ShareBar)\(/u); return at < 0 ? [] : [{ file: path, line: text.slice(0, at).split("\n").length }]; })[0];
+  if (charted) {
+    const what = "a figure or chart without its styles", take = `"style_features": ["charts"] under ui in ${PLUGIN_PACKAGE_FILES.manifest}`;
+    result.warnings.push({ code: "drawn_by_hand", ...charted, text: `${what}: ${take}`, message: { owner: "workbench", key: "workbench.plugin-studio.warning.drawn-by-hand", args: textArgs({ what, take }) } });
+  }
+  // The standard page says nothing that has no word of its own (`toolPage`): what it would leave out is named here, where it can still be given one.
+  if ([...texts].some(([path, text]) => /^src\/client\.tsx?$/u.test(path) && text.includes("toolPage("))) for (const { capability_id, unnamed } of answersUnnamed(manifest)) result.warnings.push({ code: "answer_unnamed", file: PLUGIN_PACKAGE_FILES.manifest,
+    text: `${capability_id}: ${unnamed.join(", ")} of its answer have no title_text, so the standard page leaves them out or shows them as they are. Give one to each that the person should read, write choices as oneOf with const and title_text, and point result_view.title_pointer at the answer itself.` });
+  // The interface asks for `zh`: a file for `zh-CN` alone answers nobody but the reader who falls back to it, and no error is read in a fallback.
+  const languages = manifest.ui?.locales?.available ?? [];
+  for (const tag of languages) if (tag.includes("-") && !languages.includes(tag.split("-")[0]!)) result.warnings.push({ code: "interface_text", file: `locales/${tag}.json`,
+    text: `An interface in ${tag.split("-")[0]} does not find ${tag}: what the plugin says when something fails would not be read. Name the file, its locale and the entry in ui.locales ${tag.split("-")[0]}.` });
   for (const path of pluginLocaleFilePaths(manifest)) if (result.outputs.includes(path)) texts.set(path, await readFile(join(out, path), "utf8"));
   for (const { file, line, key, reason, fix, blocking } of checkPluginTranslations({ files: [...texts.keys()], read: path => texts.get(path) ?? null }, manifest)) {
     const at = { code: "interface_text" as const, file, ...(line === undefined ? {} : { line }) }, detail = [key && `${key}:`, reason, fix].filter(Boolean).join(" ");
     if (blocking) result.errors.push({ ...at, text_key: "workbench.plugin-studio.error.interface-text", detail });
     else result.warnings.push({ ...at, text: detail });
   }
+}
+
+/** What the actions a person may call answer with and have no word for: single values, at any depth, and the choices of one that has a word itself. */
+export function answersUnnamed(manifest: Pick<PluginManifest, "actions">): { capability_id: string; unnamed: string[] }[] {
+  type Schema = { readonly type?: unknown; readonly properties?: Readonly<Record<string, Schema>>; readonly items?: Schema; readonly enum?: unknown; readonly title_text?: unknown };
+  const within = (schema: Schema | undefined, at = ""): string[] => Object.entries(schema?.properties ?? {}).flatMap(([key, one]) => one.properties || one.items ? within(one.items ?? one, `${at}${key}.`) : !one.title_text ? [`${at}${key}`] : Array.isArray(one.enum) ? [`${at}${key} (its choices)`] : []);
+  return (manifest.actions ?? []).flatMap(({ capability_id, action }) => {
+    const pointed = [action?.result_view?.title_pointer, action?.result_view?.text_pointer].map(one => one?.slice(1).replaceAll("/", "."));
+    const unnamed = action?.audiences?.includes("user") && action.input_type === undefined ? within(action.output_schema as Schema | undefined).filter(name => !pointed.includes(name) && !/(?:^|\.)(?:id|next_cursor)$/u.test(name)) : [];
+    return unnamed.length ? [{ capability_id, unnamed }] : [];
+  });
 }
 
 async function collectPackageFiles(root: string): Promise<Set<string>> {

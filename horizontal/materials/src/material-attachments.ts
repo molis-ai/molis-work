@@ -385,6 +385,13 @@ export function attachmentInfo(home: string, owner: AttachmentOwner, ref: Materi
   return row && existsSync(path.join(blobsOf(home), sha256)) ? attachmentOf(row) : undefined;
 }
 
+/** Everything an owner keeps, in the order it was attached. */
+export function attachmentsOf(home: string, owner: AttachmentOwner): ConversationAttachment[] {
+  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_TABLES.block))) return [];
+  return (withStore(home, db => db.prepare(`SELECT sha256, title, kind, media_type, byte_length, text_meta FROM attachments
+    WHERE plugin_id = ? AND install_id = ? AND project_id = ? ORDER BY attached_at, rowid`).all(...ownerKey(owner))) as unknown as AttachmentRow[]).map(attachmentOf);
+}
+
 /** Whether this owner still has the attachment, bytes included: what a page asks before it offers to show or send it again. */
 export function holdsConversationAttachment(home: string, owner: AttachmentOwner, ref: MaterialRef): boolean {
   return !!attachmentInfo(home, owner, ref);

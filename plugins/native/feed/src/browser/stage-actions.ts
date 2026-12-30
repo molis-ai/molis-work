@@ -1,4 +1,5 @@
 import { composing, INTERACTION_CREDENTIAL_TTL_MS, isCraftStill, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { SURFACE_PUT_EVENT, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { FeedPage } from "./factory.js";
 
 const uiText = globalThis.t;
@@ -150,7 +151,7 @@ async function useAttachment(page: FeedPage, button: HTMLButtonElement): Promise
   if (!row || button.disabled) return;
   const { feedAttachment, feedItemId, feedSubject, feedName, feedFile, feedOpens, feedState } = row.dataset as Record<string, string>;
   const pressed = performance.now();
-  const asks = button.dataset.feedAttachmentAction === "ask";
+  const action = button.dataset.feedAttachmentAction, asks = action === "ask";
   const check = page.guard();
   const subject = { kind: "feed_attachment", id: feedSubject! };
   if (asks) document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { materials: [{ title: feedName, subject }], open: false, ask: true } }));
@@ -168,6 +169,11 @@ async function useAttachment(page: FeedPage, button: HTMLButtonElement): Promise
     row.dataset.feedState = "here";
     if (asks || !page.holds(check)) return;
     const native = host.nativeFiles;
+    if (action === "put") {
+      if (performance.now() - pressed >= OPENS_WITHIN_MS) { host.showToast(uiText.text("feed.attachment.put-again", { name: feedName! })); return; }
+      button.dispatchEvent(new CustomEvent<SurfacePut>(SURFACE_PUT_EVENT, { bubbles: true, detail: { items: [{ ...subject, title: feedName! }] } }));
+      return;
+    }
     if (feedOpens === "beside") document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "files", target: { subject, title: feedName }, focus: false } }));
     else if (native && performance.now() - pressed < OPENS_WITHIN_MS) await native.open(feedFile!);
     else if (native) host.showToast(uiText.text("feed.attachment.open-again", { name: feedName! }));

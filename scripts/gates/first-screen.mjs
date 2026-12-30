@@ -1,89 +1,18 @@
 #!/usr/bin/env node
 // FSS-BG-01–05 + Batch 100-2 (Decision 58): real read-only HTTP samples against route cold/warm ceilings
-// in tooling/gates/page-asset-budgets.json (with optional CI artifact delta logging; ratchet lock retired under Decision 70).
-import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+// in tooling/gates/page-asset-budgets.json (ratchet lock retired under Decision 70).
+import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { isMainScript } from "../script-paths.mjs";
 import { LOCALES, withFirstScreenHost } from "../first-screen/host.mjs";
 import { sampleFirstScreen } from "../first-screen/http.mjs";
-import { GATED_PAGES, MANIFEST, MEASURED_PAGES, comparisonRows, currentRows, parseManifest, readManifest, registeredPaths, removedManifestRows } from "../first-screen/manifest.mjs";
-import { git, readBudgets, trustedRun } from "./page-assets-baseline.mjs";
+import { MANIFEST, MEASURED_PAGES, comparisonRows, currentRows, parseManifest, readManifest, registeredPaths, removedManifestRows } from "../first-screen/manifest.mjs";
+import { git, readBudgets } from "./page-assets-baseline.mjs";
 import { VISITS, firstScreenBudgetProblems } from "./page-assets-policy.mjs";
-
-export const CHECKER_SOURCES = [
-  import.meta.filename,
-  new URL("../first-screen/host.mjs", import.meta.url),
-  new URL("../first-screen/http.mjs", import.meta.url),
-  new URL("../first-screen/manifest.mjs", import.meta.url),
-  new URL("../first-screen/seed.mjs", import.meta.url),
-];
-
-export function firstScreenMeasurementKey(rows, { read = readFileSync } = {}) {
-  const hash = createHash("sha256");
-  for (const file of CHECKER_SOURCES) {
-    hash.update(read(file));
-  }
-  hash.update(JSON.stringify({ rows, node: process.version, platform: process.platform, arch: process.arch }));
-  return hash.digest("hex").slice(0, 24);
-}
-
-function validMeasurementMap(pages) {
-  if (!pages || typeof pages !== "object" || Array.isArray(pages)) return false;
-  for (const page of MEASURED_PAGES) {
-    for (const locale of LOCALES) {
-      const entry = pages[`${page}/${locale}`];
-      if (!entry || typeof entry !== "object" || !entry.totals || !entry.entries || typeof entry.entries !== "object") return false;
-      for (const visit of VISITS) if (!Number.isInteger(entry.totals[visit]) || entry.totals[visit] < 0) return false;
-      for (const size of Object.values(entry.entries)) {
-        if (!size || typeof size !== "object") return false;
-        for (const visit of VISITS) if (!Number.isInteger(size[visit]) || size[visit] < 0) return false;
-      }
-    }
-  }
-  return true;
-}
-
-export function firstScreenReportMatches(report, sha, key) {
-  return report?.sha === sha && report?.key === key && validMeasurementMap(report?.pages);
-}
-
-export async function cachedFirstScreenMeasurement({ sha, key, repo = process.env.GITHUB_REPOSITORY, token = process.env.GITHUB_TOKEN, fetch: get = globalThis.fetch, signal }) {
-  if (!token || !/^[\w.-]+\/[\w.-]+$/.test(repo ?? "")) return null;
-  let temporary;
-  try {
-    const api = "https://api.github.com";
-    const request = async (route, binary = false) => {
-      const response = await get(`${api}/repos/${repo}/${route}`, {
-        headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}` },
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000),
-      });
-      if (!response.ok) throw new Error(`cache request returned ${response.status}`);
-      return binary ? Buffer.from(await response.arrayBuffer()) : response.json();
-    };
-    const runs = await request(`actions/workflows/ci.yml/runs?head_sha=${sha}&status=success&per_page=20`);
-    for (const run of (runs.workflow_runs ?? []).filter(run => trustedRun(run, sha))) {
-      const list = await request(`actions/runs/${run.id}/artifacts?per_page=100`);
-      const artifact = (list.artifacts ?? []).find(item => item.name === `first-screen-${sha}-${key}` && !item.expired && item.size_in_bytes < 2_000_000);
-      if (!artifact) continue;
-      temporary = mkdtempSync(join(tmpdir(), "molis-first-screen-cache-"));
-      const archive = join(temporary, "measurement.zip");
-      writeFileSync(archive, await request(`actions/artifacts/${artifact.id}/zip`, true));
-      const contents = execFileSync("unzip", ["-p", archive, "measurement.json"], { encoding: "utf8", maxBuffer: 2 << 20, stdio: ["ignore", "pipe", "pipe"] });
-      const report = JSON.parse(contents);
-      rmSync(temporary, { recursive: true, force: true }); temporary = undefined;
-      if (firstScreenReportMatches(report, sha, key)) return report;
-    }
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    // Cache access is optional for informational delta logging.
-  } finally { if (temporary) rmSync(temporary, { recursive: true, force: true }); }
-  return null;
-}
 
 function readManifestAtCommit(root, sha) {
   const present = git(root, "ls-tree", "--name-only", sha, "--", MANIFEST);
@@ -136,7 +65,7 @@ export function firstScreenProblems(candidate, budgets) {
 
 async function main(signal) {
   const { values } = parseArgs({ options: {
-    base: { type: "string", default: "origin/main" }, root: { type: "string" }, output: { type: "string" },
+    base: { type: "string", default: "origin/main" }, root: { type: "string" },
     report: { type: "boolean" }, json: { type: "boolean" }, measure: { type: "string" }, pages: { type: "string" },
   } });
   if (values.json && !values.report) throw new Error("--json goes with --report");
@@ -161,22 +90,15 @@ async function main(signal) {
   if (!sha) throw new Error(`no merge-base for HEAD and ${values.base}`);
   const budgets = readBudgets(root);
   const manifests = comparisonRows(readManifestAtCommit(root, sha), rows);
-  const baseKey = firstScreenMeasurementKey(manifests.base);
-  const cached = await cachedFirstScreenMeasurement({ sha, key: baseKey, signal });
-  const base = cached?.pages ?? null;
   const candidate = await measureFirstScreenApart(root, manifests.candidate, signal);
   signal.throwIfAborted();
   const result = firstScreenProblems(candidate, budgets);
-  const lines = [`First-screen budgets (base ${sha.slice(0, 8)}${base ? ", CI artifact delta" : ""})`];
+  const lines = [`First-screen budgets (base ${sha.slice(0, 8)})`];
   for (const [key, measured] of Object.entries(candidate)) {
     const pageId = key.split("/")[0];
     const limit = budgets.firstScreen[pageId];
     const info = limit ? "" : " (report only)";
-    const parts = VISITS.map((visit) => {
-      const prev = base?.[key]?.totals?.[visit];
-      const delta = prev !== undefined ? ` (base ${prev})` : "";
-      return `${visit} ${measured.totals[visit]}${limit ? ` / ${limit[visit]}` : ""} B${delta}`;
-    });
+    const parts = VISITS.map((visit) => `${visit} ${measured.totals[visit]}${limit ? ` / ${limit[visit]}` : ""} B`);
     lines.push(`${key}${info}: ${parts.join(", ")}`);
   }
   const removed = removedManifestRows(manifests.base, manifests.candidate);
@@ -188,15 +110,6 @@ async function main(signal) {
     process.exitCode = 1;
   } else {
     console.log("First-screen budgets passed");
-    if (values.output) {
-      if (git(root, "status", "--porcelain", "--untracked-files=no")) throw new Error("CI artifact requires a clean tracked checkout");
-      const head = git(root, "rev-parse", "HEAD");
-      const candidateKey = firstScreenMeasurementKey(manifests.candidate);
-      const file = resolve(values.output);
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, JSON.stringify({ sha: head, key: candidateKey, pages: candidate }));
-      if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `artifact=first-screen-${head}-${candidateKey}\n`);
-    }
   }
 }
 

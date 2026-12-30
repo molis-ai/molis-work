@@ -17,7 +17,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host/testing";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { codingReaskMaterial } from "@molis-ai/molis-work-plugin-coding";
+import { reaskMaterial as codingReaskMaterial } from "../plugins/native/coding/dist/interaction-data.js";
 import { QUESTION_REASK, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";

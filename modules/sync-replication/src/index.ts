@@ -14,7 +14,7 @@ import { syncError, syncNamespace, syncProblem, type SyncProblem } from './sync-
 import { syncTransport, syncTransportBackoff } from './transport.js';
 
 export { blobReference } from './blob-transfer.js';
-export { forgetPluginSyncProgress, hasProtectedSyncPayloads, SYNC_HOME_TABLES, SYNC_STORE_BASELINE } from './database.js';
+export { forgetPluginSyncProgress, hasProtectedSyncPayloads, SYNC_HOME_TABLES } from './database.js';
 export { partitionedReplica } from './partitioned-replica.js';
 export { parseSpaceSyncPolicy, parseSyncRound, resolveSyncEndpoint } from './protocol.js';
 export { syncNamespace } from './sync-errors.js';
@@ -466,8 +466,8 @@ export class PersonalSync {
 }
 
 // The sync engine's replica sections, aggregates, copies and runtime binding, moved here from packages/storage and plugin-runtime (110-2 ⑥).
-export { aggregateTrackingSeedSql, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, createAggregateCopy, createAggregateReplica, createWorkbenchExport, initializeAggregateReplication, type AggregateCopyContext, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
-export { assertPluginSyncDeclarations, compileSyncTrackingSql, createCollectionCopy, createPluginSyncService, firstColumn, syncTrackingSeedSql, validateSyncSections, type PluginSyncServicePort } from './plugin-sync-service.js';
-export { createProjectContentReplicaFactory, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, installProjectReplicaJournal, PROJECT_SECTIONS_INLINE_ENCODING, receiveProjectReplicaRows, receiveProjectSections, validateProjectContentReplication, validateProjectReplicaJournal, validateProjectReplicaRows, withProjectReplicaExtras, withProjectSectionsExtras, type ProjectReplicaExtras, type ProjectSectionsExtras } from './project-replica.js';
+export { bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, createAggregateCopy, createAggregateReplica, createWorkbenchExport, type AggregateCopyContext, type AggregateDefinition, type AggregateRecords, type AggregateReplicaContext, type PortableRow } from './aggregate-replica.js';
+export { assertPluginSyncDeclarations, compileSyncTrackingSql, createCollectionCopy, createPluginSyncService, firstColumn, validateSyncSections, type PluginSyncServicePort } from './plugin-sync-service.js';
+export { createProjectContentReplicaFactory, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, PROJECT_SECTIONS_INLINE_ENCODING, receiveProjectReplicaRows, receiveProjectSections, validateProjectContentReplication, validateProjectReplicaJournal, validateProjectReplicaRows, withProjectReplicaExtras, withProjectSectionsExtras, type ProjectReplicaExtras, type ProjectSectionsExtras } from './project-replica.js';
 export { borrowedReplicaDatabase, installReplicaTrigger, mapReplicaSequences, replicaTriggerDefinitions, shareReplicaTriggerDefinitions } from './replica-primitives.js';
 export { bindRuntimeSyncCollection, type RuntimeSyncAuthority, type RuntimeSyncCollection } from './sync-binding.js';

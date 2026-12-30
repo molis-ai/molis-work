@@ -43,7 +43,6 @@ export class GovernanceCollaborationModule implements GovernanceApplicationApi {
 
 export { createGovernanceEventDecisions, governanceProvenance, normalizeProposalSource, validateEventDecisionAuthority } from "./provenance.js";
 export {
-  json as governanceJson,
   mapGoalTreeProposal,
   mapGoalTreeProposalDecision,
   mapGoalTreeProposalItem,

@@ -7,7 +7,7 @@ import {
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
   SEARCH_PROVIDER_ID, prepareSearchFragmentOffers, searchActions,
-  type SearchOpenRequest, type SearchQueryRequest, type SearchReferencesRequest, type SearchScope,
+  type SearchOpenRequest, type SearchQueryRequest, type SearchReferencesRequest,
 } from "@molis-ai/molis-work-contracts/services/search";
 import { callerSees, type ActionSelection } from "@molis-ai/molis-work-kernel";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
@@ -154,16 +154,13 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
 // ---- Search HTTP routes ----
 
 export async function handleSearchHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: (signal: AbortSignal) => BoundActionClient): Promise<boolean> {
-  const routes: Record<string, "query" | "open" | "status" | "references"> = { "/api/search/query": "query", "/api/search/open": "open", "/api/search/status": "status", "/api/search/references": "references" };
+  const routes: Record<string, "query" | "open" | "references"> = { "/api/search/query": "query", "/api/search/open": "open", "/api/search/references": "references" };
   const route = routes[url.pathname];
   if (!route) return false;
-  if (request.method !== (route === "status" ? "GET" : "POST")) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
   try {
     const client = actions(responseAbortSignal(response));
-    if (route === "status") {
-      const scope = url.searchParams.get("scope");
-      sendJson(response, 200, await client.invoke(searchActions.status, scope ? { scope: scope as SearchScope } : {}));
-    } else if (route === "references") {
+    if (route === "references") {
       const { kinds, query, limit } = await readBody(request);
       sendJson(response, 200, await client.invoke(searchActions.references, { kinds, query, ...(limit === undefined ? {} : { limit }) } as SearchReferencesRequest));
     } else if (route === "open") {

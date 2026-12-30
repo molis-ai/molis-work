@@ -11,7 +11,7 @@ import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCal
 import { pluginLibraryPath, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, OWNER_FILES_DIRECTORY, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import {

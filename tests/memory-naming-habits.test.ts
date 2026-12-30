@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type PromptNamed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryCardReader, MemoryNamed, MemoryReaderCards, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
@@ -13,7 +13,7 @@ import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-def
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { goingByHabits } from "../apps/local-host/dist/memory/memory-habits.js";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
-import { namedThingGone } from "../apps/local-host/dist/memory/named-things.js";
+import { namedThingChanged, namedThingGone } from "../apps/local-host/dist/memory/named-things.js";
 import { bodiesOf, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -255,4 +255,25 @@ test("an issue's name is told while the issue has it; one only put to the person
   await post("discard", { id: wrong.id, creation_token: wrong.creation_token });
   assert.deepEqual(await names(), ["保存｜没有反应"]);
   assert.deepEqual(memoryHostFor(f.host)!.service.namesBy(LOCAL_PERSON_ACTOR_ID, habit).map(one => one.name), ["保存｜没有反应"], "nothing of it is left");
+});
+
+test("what the person calls an issue an AI named is noted once they are done with it; called otherwise by an AI, it is no name of theirs", { timeout: 60_000 }, async t => {
+  let title = "保存按钮点了没有反应的问题";
+  const f = await serveHomeRuntime(t, { completeText: async () => JSON.stringify({ status: "named", title, type: "bug" }) }), space = await f.personal([ISSUES]);
+  const post = async <T>(path: string, body: unknown) => { const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES}/${path}`, { method: "POST", body }); assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
+  const record = async () => { const draft_id = randomUUID(); await post("prepare", { draft_id, description: "点保存没反应" }); return (await post<{ issue: { id: string } }>("name-draft", { draft_id })).issue.id; };
+  const service = memoryHostFor(f.host)!.service, thing = (id: string) => ({ by: ISSUES, project_id: space.project_id, kind: "issue", id }), ledger = service["ports"].ledger;
+  const notes = () => ledger.prefsNotes(LOCAL_PERSON_ACTOR_ID, "renamed").map(one => (one.body as { was: string; now: string }));
+  const settled = async (work: () => Promise<unknown>) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try { await work(); t.mock.timers.tick(20_000); } finally { t.mock.timers.reset(); }
+  };
+  const id = await record();
+  assert.ok(service.nameGiven(LOCAL_PERSON_ACTOR_ID, thing(id), title));
+  await settled(async () => { await post("update", { id, title: "保存" }); await post("update", { id, title: "保存｜没反应" }); });
+  for (let left = 100; left && !notes().length; left -= 1) await new Promise(done => setTimeout(done, 50));
+  assert.deepEqual(notes(), [{ was: title, now: "保存｜没反应" }]);
+  await settled(async () => { namedThingChanged(f.home, thing(id), { principal: { kind: "assistant" } } as ActionCallContext); });
+  for (let left = 100; left && notes().length; left -= 1) await new Promise(done => setTimeout(done, 50));
+  assert.deepEqual([notes(), service.nameGiven(LOCAL_PERSON_ACTOR_ID, thing(id))], [[], false]);
 });

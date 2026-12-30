@@ -5,6 +5,7 @@ import { isMemorySessionBindingAction } from "@molis-ai/molis-work-contracts/ser
 import { homeBinding, hostLog } from "@molis-ai/molis-work-host-base";
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { AssistantMemorySourcePort, MemoryService } from "@molis-ai/molis-work-service-memory";
+import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { matchingActions } from "../local-host-project-line.js";
@@ -12,6 +13,7 @@ import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-act
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { pluginMemoryScene } from "./memory-plugin-scene.js";
 import { bindNamedThings } from "./named-things.js";
+import { titlesNow } from "./names-given.js";
 
 /**
  * What the person said of how they like something named, for a call whose prompt declares the card (`PromptDeclaration.memory_cards`, 116-4). The
@@ -88,7 +90,7 @@ function assistantPlace({ assistantSources }: Pick<HabitsPorts, "assistantSource
 interface HabitsPorts {
   readonly home: string;
   readonly localHost: HostPersonEntry;
-  readonly service: Pick<MemoryService, "habits" | "noteName" | "dropName">;
+  readonly service: Pick<MemoryService, "habits" | "noteName" | "dropName" | "nameGiven" | "renamed">;
   readonly assistantSources?: Pick<AssistantMemorySourcePort, "choiceOf">;
   refreshProjects(): Promise<void>;
 }
@@ -114,8 +116,36 @@ async function conversationNamed({ localHost, assistantSources }: HabitsPorts, {
   return !!runtime && session_id === names.id && place === project_id && { session_id: runtime.session_id };
 }
 
+const cardId = (card: MemoryCardRead) => `${card.provider_id}/${card.category_id}/${card.card_id}`;
+/** Read once, this long after the person last changed it: a title is typed a letter at a time. */
+const SETTLED_MS = 20_000, READ_MS = 5_000;
+/** What the person makes of a name an AI gave: what the thing is called once they are done with it. Called otherwise by an AI since, it is no name of theirs to learn from. */
+function watchRenames({ home, localHost, service }: HabitsPorts): () => void {
+  const waiting = new Map<string, { timer: NodeJS.Timeout; by: "person" | "ai" }>(), over = new AbortController();
+  const unbind = bindNamedThings(home, {
+    gone: thing => service.dropName(thing),
+    changed: (thing, by) => {
+      if (!service.nameGiven(LOCAL_PERSON_ACTOR_ID, thing)) return;
+      const key = JSON.stringify([thing.project_id, thing.by, thing.kind, thing.id]);
+      const before = waiting.get(key), whose = before?.by === "ai" ? "ai" : by;
+      clearTimeout(before?.timer);
+      const timer = setTimeout(() => {
+        waiting.delete(key);
+        void localHost.quietly(() => withObservationSource("system_check", async () => {
+          const title = (await titlesNow({ home, localHost }, thing.project_id, [thing], AbortSignal.any([over.signal, AbortSignal.timeout(READ_MS)]))).get(thing);
+          if (!title || over.signal.aborted) return;
+          if (whose === "person") service.renamed(LOCAL_PERSON_ACTOR_ID, thing, title); else if (!service.nameGiven(LOCAL_PERSON_ACTOR_ID, thing, title)) service.dropName(thing);
+        })).catch(error => { if (!over.signal.aborted) hostLog.warn("memory", "rename_not_noted", error); });
+      }, SETTLED_MS);
+      timer.unref();
+      waiting.set(key, { timer, by: whose });
+    },
+  });
+  return () => { unbind(); over.abort(); for (const { timer } of waiting.values()) clearTimeout(timer); };
+}
+
 export function bindHabits(ports: HabitsPorts): () => void {
-  const unbindGone = bindNamedThings(ports.home, thing => ports.service.dropName(thing)), unbind = readers.bind(ports.home, async asked => {
+  const unwatch = watchRenames(ports), unbind = readers.bind(ports.home, async asked => {
     const { plugin_id, project_id, cards, names, call, signal } = asked;
     // A team's space sends to the team's model: what the person keeps for themselves does not go there.
     if (readStorageSpace(ports.home)?.kind === "team" || call?.audience === "mcp" || call?.principal?.kind === "mcp_client") return NONE;
@@ -126,14 +156,14 @@ export function bindHabits(ports: HabitsPorts): () => void {
     signal.throwIfAborted();
     const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, signal, ...place, ...(plugin_id
       ? { consumer: "agent" as const, plugin_id, current_scene: pluginMemoryScene(plugin_id, undefined, project_id, ports.home) } : { consumer: "assistant" as const, current_scene: "assistant" as const }) }, asked_in = call?.runtime_session_id;
-    const habits = await ports.service.habits(caller, { cards: cards.map(card => `${card.provider_id}/${card.category_id}/${card.card_id}`), object_kind: names.kind, ...(asked_in ? { asked_in } : {}) });
+    const habits = await ports.service.habits(caller, { cards: cards.map(cardId), object_kind: names.kind, ...(asked_in ? { asked_in } : {}) });
     if (quiet || names.proposed) return habits;
     return { ...habits, note(name, without) {
       // Asked again as the name comes: 无痕 may have been turned on since, the conversation have begun, or the project be gone.
       const now = plugin_id ? {} : assistantPlace(ports, names.id);
       if (!now || project_id && project_id !== PERSONAL_SPACE_PROJECT_ID && !ports.localHost.projects().some(row => row.project_id === project_id && row.state !== "closing")) return;
-      ports.service.noteName({ ...caller, ...now }, { name, by: plugin_id ?? null, project_id: project_id ?? PERSONAL_SPACE_PROJECT_ID, kind: names.kind, id: names.id }, without ? [] : habits.memory_ids, asked_in);
+      ports.service.noteName({ ...caller, ...now }, { name, by: plugin_id ?? null, project_id: project_id ?? PERSONAL_SPACE_PROJECT_ID, kind: names.kind, id: names.id }, without ? [] : habits.memory_ids, { ...(asked_in ? { asked_in } : {}), cards: cards.map(cardId) });
     } };
   });
-  return () => { unbind(); unbindGone(); };
+  return () => { unbind(); unwatch(); };
 }

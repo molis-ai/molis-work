@@ -184,6 +184,7 @@ function memoryBackgroundWork(input: {
       signal,
       beforeDispatch,
       ...(callContext ? { asked: true as const } : {}),
+      ...(ports.assistantSources ? { assistantSources: ports.assistantSources } : {}),
     });
   };
   /** The runtime's queue hangs tasks on a session: upkeep has its own, made once and kept in the ledger. */

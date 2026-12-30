@@ -14,10 +14,10 @@ import {
 import {
   memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction, projectMemoryExtractionDrafts,
   prepareMatterAccounts, projectMatterAccounts, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
-  switchesOf, type MatterModelAccount, type PatternsTold, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
+  switchesOf, type MatterModelAccount, type PatternsTold, type RenamesTold, type AssistantMemorySourcePort, type MemoryCaller, type MemoryExtractionModelDraft, type MemoryService,
 } from "@molis-ai/molis-work-service-memory";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
-import { MEMORY_EXTRACT, MEMORY_MATTER, MEMORY_PATTERNS, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
+import { MEMORY_EXTRACT, MEMORY_MATTER, MEMORY_PATTERNS, MEMORY_RENAMES, MEMORY_TIDY } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { createHostObservation } from "../observation-host.js";
@@ -165,6 +165,15 @@ function patternsTold(structured: unknown): PatternsTold | null {
     new_cards: rows(new_cards).filter((one): one is PatternsTold["new_cards"][number] => newCardFormed(one)) };
 }
 
+/** Whether the names were changed in one way, and which show it. */
+const RENAMES_SCHEMA = { type: "object", properties: { habit: { type: "object", properties: { text: { type: "string" }, shown_by: { type: "array", items: { type: "string" }, description: "ids from renames" } } } } } satisfies PrologueStructuredRequest["schema"];
+const habitFormed = compileActionSchema({ type: "object", required: ["text", "shown_by"], properties: { text: word, shown_by: { type: "array", minItems: 1, items: word } } } satisfies NonNullable<PrologueStructuredRequest["schema"]>);
+function renamesTold(structured: unknown): RenamesTold | null {
+  if (!structured || typeof structured !== "object") return null;
+  const habit = saidOf((structured as { habit?: unknown }).habit);
+  return habitFormed(habit) ? { habit: habit as NonNullable<RenamesTold["habit"]> } : {};
+}
+
 /**
  * One upkeep pass (specs/archive/memory-system §6.4): the memory service's deterministic rules, with the model only asked for
  * possible duplicates and contradictions (they go to the person), and each memory's object checked through its own
@@ -173,6 +182,7 @@ function patternsTold(structured: unknown): PatternsTold | null {
 export async function runUpkeep(service: MemoryService, input: { homeDirectory: string; localHost: HostPersonEntry; caller: MemoryCaller;
   /** The person pressed for it. */
   asked?: true;
+  assistantSources?: Pick<AssistantMemorySourcePort, "choiceOf">;
   generate?: HostTextGeneration | undefined; signal?: AbortSignal; beforeDispatch?: () => void | Promise<void> }): Promise<MemoryUpkeepReport> {
   const signal = input.signal ?? input.caller.signal;
   const caller = signal && input.caller.signal !== signal ? { ...input.caller, signal } : input.caller;
@@ -220,7 +230,21 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
       const told = patternsTold(result.structured);
       if (!told) recordKeptMemoryReply(input.homeDirectory, { actor_id: caller.actor_id, project_id }, MEMORY_PATTERNS.prompt_id, result);
       return told;
-    } } : {}),
+    }, renames: { workName: id => {
+      try { const choice = input.assistantSources?.choiceOf(caller.actor_id, id); return choice?.renamed ? choice.title : undefined; } catch { return undefined; }
+    }, ask: async (asked, project_id) => {
+      signal?.throwIfAborted();
+      const prompt = materialPrompt(input.homeDirectory, MEMORY_RENAMES, fencedMaterials(asked, randomBytes(8).toString("hex")));
+      const result = await generate(prompt.user, promptRequest(prompt, {
+        structured: { name: "memory_renames", schema: RENAMES_SCHEMA }, maxOutputTokens: "model-window", ...(signal ? { signal } : {}),
+        ...(input.beforeDispatch ? { beforeDispatch: input.beforeDispatch } : {}), origin: hostTextOrigin({ actor_id: caller.actor_id, project_id }),
+      }));
+      signal?.throwIfAborted();
+      result.validateResult();
+      const told = renamesTold(result.structured);
+      if (!told) recordKeptMemoryReply(input.homeDirectory, { actor_id: caller.actor_id, project_id }, MEMORY_RENAMES.prompt_id, result);
+      return told;
+    } } } : {}),
     objectState: ref => objectState(input.localHost, ref, contextFor, signal),
   });
 }

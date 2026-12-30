@@ -68,6 +68,14 @@ export const MEMORY_PATTERNS = definePlatformPrompt({
   body: promptBody("memory.patterns"),
 });
 
+/** 从改名里学: whether the person changed the names an AI gave in one way (`horizontal/memory/src/renames.ts`). */
+export const MEMORY_RENAMES = definePlatformPrompt({
+  owner_id: MEMORY_OWNER, prompt_id: "memory.renames", kind: "instruction", class: "editable", reply_language: "none",
+  title: { key: "workbench.agent-memory-prompt.memory-renames.title" }, purpose: { key: "workbench.agent-memory-prompt.memory-renames.purpose" },
+  used_by: [{ key: "workbench.agent-memory-prompt.memory-renames.used-by-1" }],
+  body: promptBody("memory.renames"),
+});
+
 /** Upkeep asks for possible duplicates and contradictions among one scope's memories; the person decides each pair. */
 export const MEMORY_TIDY = definePlatformPrompt({
   owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", kind: "instruction", class: "editable", reply_language: "follow",

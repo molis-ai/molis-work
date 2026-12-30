@@ -17,6 +17,7 @@ import { offeredOriginalFile } from "./material-entry.js";
 import { commandFromPluginPage, offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { withPluginInteraction } from "./plugin-callers.js";
 import type { PluginPageAuthority } from "./plugin-page-authority.js";
+import { namedThingChanged } from "./memory/named-things.js";
 import { partitionObjectsChanged } from "./partition-platform-services.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { runRefreshAction } from "./shell-events.js";
@@ -67,7 +68,9 @@ export function settledPluginRefresh(home: string, pages: PluginPageAuthority, c
   if (settled) pages.events.invalidate(live.owner, settled.target, commandFromPluginPage(caller, action.plugin.uuid)?.origin_page, settled.onlyIfChanged);
   // What was changed stays changed when whoever asked is gone by the time it ends.
   const changed = live && action.plugin.partition !== null && settledChange(live.manifest, action.capability_id, observation.input, observation.result);
-  if (changed) partitionObjectsChanged(home, action.plugin.partition!, action.plugin.uuid, [changed.subject], caller, changed);
+  if (!changed) return;
+  partitionObjectsChanged(home, action.plugin.partition!, action.plugin.uuid, [changed.subject], caller, changed);
+  if (!changed.gone) namedThingChanged(home, { by: action.plugin.uuid, project_id: action.plugin.partition!, ...changed.subject }, caller);
 }
 
 /**

@@ -20,6 +20,7 @@ export { lastSaid, type MemoryInputIdentity, memoryInputSnapshots, typedIn, memo
 export { DO_NOT_REMEMBER, quotedFrom, theirMessage } from "./spoken.js";
 export { prepareMatterAccounts, projectMatterAccounts, tonight, type MatterModelAccount, type MatterRound } from "./matters.js";
 export { type PatternsAsked, type PatternsTold } from "./patterns.js";
+export { type RenamesAsked, type RenamesTold } from "./renames.js";
 export {
   answered, prepareMemoryExtraction, projectMemoryExtractionDrafts,
   type MemoryExtractionModelDraft, type PreparedMemoryExtraction,

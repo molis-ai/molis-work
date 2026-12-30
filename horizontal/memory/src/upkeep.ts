@@ -9,6 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isExpired, pairKey } from "./facts.js";
+import type { RenamesRun } from "./renames.js";
 import { viewedSpaces, type Located } from "./scope-commands.js";
 import type { NightlyAsk } from "./nightly.js";
 import type { PatternsRun } from "./patterns.js";
@@ -30,6 +31,8 @@ export interface MemoryUpkeepOptions {
   asked?: true;
   /** 夜里归纳: what several memories have in common, and the card each unfiled one fits (`patterns.ts`). */
   patterns?: PatternsRun["ask"];
+  /** 从改名里学 (`renames.ts`). */
+  renames?: Pick<RenamesRun, "workName" | "ask">;
   /** Told why a deletion decided earlier still could not be finished. */
   onUnfinished?: (error: unknown) => void;
   /** Told of what could not be tidied beside the first failure, which the run itself ends with. */
@@ -226,6 +229,8 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   // The one looked at longest ago comes first, for when the person allows only so many questions a night.
   const lookedAt = (tidyId: string) => ports.ledger.task("tidy", caller.actor_id, tidyId)?.at ?? "";
   for (const [tidyId, { spaces, located }] of [...places].sort(([a], [b]) => compareCodeUnits(lookedAt(a), lookedAt(b)))) if (await alive(spaces)) await attempt(() => upkeepPlace(run, tidyId, spaces, located));
+  const { renames } = options;
+  if (renames) await attempt(() => ports.renames.learn({ caller, at, workName: renames.workName, ask: (asked, projectId) => askTonight(run, "sum-up", () => renames.ask(asked, projectId)) }));
   caller.signal?.throwIfAborted();
   clearFinishedUpkeepTasks(ports.ledger, caller, now);
   for (const error of failures.slice(1)) options.onFailed?.(error);

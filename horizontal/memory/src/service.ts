@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   MemoryApplies, MemoryBasis, MemoryBatchRequest, MemoryCandidate, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCategory, MemoryChange, MemoryChangeKind,
@@ -22,6 +23,7 @@ import { createMemoryPatterns, createPatternBasis, type PatternBasisApi } from "
 import { createMemoryOperations, recordingBackend, type MemoryOperations } from "./operations.js";
 import { createMemoryPreferences, type MemoryPreferencesApi } from "./preferences.js";
 import { createMemoryForgetSoon, type MemoryForgetSoonApi } from "./forget-soon.js";
+import { createMemoryRenames, type MemoryRenamesApi, type NamedThing } from "./renames.js";
 import { createMemoryResume, type MemoryResumeResult } from "./resume.js";
 import { createMemoryScopeCommands, type MemoryHabitsRequest, type MemoryRunRecipe, type MemoryRunRequest, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { createMemoryBatch, createMemorySessionClear, type MemorySessionClearApi } from "./session-clear.js";
@@ -47,6 +49,7 @@ export class MemoryService {
   private readonly learning: ReturnType<typeof createMemoryLearning>;
   private readonly patternBasis: PatternBasisApi;
   private readonly nightly: MemoryNightlyApi;
+  private readonly renames: MemoryRenamesApi;
   private readonly promotions: MemoryPromotionApi;
   private readonly forgetting: MemoryForgettingApi;
   private readonly maintenance: ReturnType<typeof createMemoryUpkeep>;
@@ -137,12 +140,13 @@ export class MemoryService {
       promotions: this.promotions, forgetting: this.forgetting, candidates: this.candidateFacts,
       now, date, isForgotten, recordChange,
     });
+    this.renames = createMemoryRenames({ ledger: ports.ledger, preferences: this.preferences, scopes: this.scopeCommands, cards, propose: (caller, input) => this.candidateFacts.propose(caller, input), now });
     this.maintenance = createMemoryUpkeep({
       backend: ports.backend, ledger: ports.ledger, operations: this.operations, promotions: this.promotions,
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       scopes: this.scopeCommands, preferences: this.preferences, candidates: this.candidateFacts,
       timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange, projectExists: ports.projectExists,
-      nightly: this.nightly, patterns: createMemoryPatterns({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, cards, basis: this.patternBasis, recordChange, isForgotten: id => isForgotten("memory", id), beforeEffect: ports.beforeEffect, now, newId }),
+      nightly: this.nightly, renames: this.renames, patterns: createMemoryPatterns({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, cards, basis: this.patternBasis, recordChange, isForgotten: id => isForgotten("memory", id), beforeEffect: ports.beforeEffect, now, newId }),
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
     this.sessionClear = createMemorySessionClear({
@@ -253,15 +257,16 @@ export class MemoryService {
     } };
   }
   /**
-   * A name was given with those at hand: it is shown beside each of them, and where the person changes it. Nothing is noted of one given without any;
-   * nor of a conversation that was ever in 无痕, the one that is named or the one it was asked for in, nor where nothing is to be learned from what they do.
+   * A name was given, with those at hand if there were any: it is shown beside each of them, and what the person makes of it is learned from (`cards`: where
+   * that would go). Nothing is noted of a conversation that was ever in 无痕, the one that is named or the one it was asked for in, nor where nothing is to be learned from what they do.
    */
-  noteName(caller: MemoryCaller, given: Omit<MemoryNameGiven, "at">, memoryIds: readonly string[], asked_in?: string): void {
+  noteName(caller: MemoryCaller, given: Omit<MemoryNameGiven, "at">, memoryIds: readonly string[], { asked_in, cards = [] }: { asked_in?: string; cards?: readonly string[] } = {}): void {
     const { actor_id } = caller, here = spaceOf(caller), { enabled, learn_from_ui } = this.preferences.prefsIn(actor_id, here);
     // One that was ever in 无痕 may be named after what was said then.
-    if (!memoryIds.length || !given.name.trim()) { this.dropName(given); return; }
+    if (!given.name.trim()) { this.dropName(given); return; }
     if (!enabled || !learn_from_ui || !this.preferences.formAllowed(actor_id, here) || [caller.session_id, asked_in].some(session_id => session_id && !this.conversations.keeps({ ...caller, session_id }))) return;
     this.ports.ledger.noteName(actor_id, { ...given, at: (this.ports.now?.() ?? new Date()).toISOString() }, memoryIds);
+    this.renames.named(actor_id, given, cards);
   }
   private namesSince(): string { return memoryNamesSince(this.ports.now?.() ?? new Date()); }
   /** The names that went by a memory, the latest first, as they were given: in one place, or in all of them. */
@@ -271,7 +276,11 @@ export class MemoryService {
     const given = this.ports.ledger.nameOf(actorId, thing, this.namesSince());
     return given?.name === name ? given.memory_ids.filter(id => !this.forgetting.hidden("memory", id)) : [];
   }
-  dropName(thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): void { this.ports.ledger.dropName(thing); }
+  /** Whether an AI named it, and that is still its name if `title` says what it is called. */
+  nameGiven(actorId: string, thing: NamedThing, title?: string): boolean { const name = this.renames.given(actorId, thing); return name !== undefined && (title === undefined || title === name); }
+  /** What the person calls it now. */
+  renamed(actorId: string, thing: NamedThing, now: string): void { this.renames.renamed(actorId, thing, now); }
+  dropName(thing: NamedThing): void { this.ports.ledger.dropName(thing); this.renames.forget(LOCAL_PERSON_ACTOR_ID, thing); }
   settleUses(receipt: AgentMemoryUseReceipt): void { this.ports.ledger.noteUses(memoryUses(receipt)); }
   /** What was kept or changed without the person in one conversation from `since` on, the latest first, each with where it is used by now. */
   async keptInSession(caller: MemoryCaller, session: { session_id: string }, since: string): Promise<MemoryKept[]> {

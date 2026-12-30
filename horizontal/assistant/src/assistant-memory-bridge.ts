@@ -451,12 +451,12 @@ export function assistantMemorySourceWork(home: string, actorId: string, session
 }
 
 /** What the person chose for this work's memories: with the work until it has a conversation, and with that from then on. */
-export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: NonNullable<StoredWork["remembering"]>; session_id?: string; title: string } {
+export function assistantChoiceOf(home: string, actorId: string, workId: string): { remembering?: NonNullable<StoredWork["remembering"]>; session_id?: string; title: string; renamed?: true } {
   const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
   try {
     const work = assistantWorkIn(db, actorId, workId);
     const session_id = work.executor.kind === "plugin" ? work.executor.runtime_session_id : work.session_id;
-    return { title: work.title, ...(work.remembering ? { remembering: work.remembering } : {}), ...(session_id ? { session_id } : {}) };
+    return { title: work.title, ...(work.renamed ? { renamed: true as const } : {}), ...(work.remembering ? { remembering: work.remembering } : {}), ...(session_id ? { session_id } : {}) };
   } finally { db.close(); }
 }
 

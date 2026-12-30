@@ -170,7 +170,7 @@ test("a name is noted with the habits it went by: one for each thing, two hundre
   await service.change(person, { action: "remove", memory_id: other.memory_id, expected_version: other.version });
   assert.deepEqual([names(other.memory_id), service.nameWentBy(LOCAL_PERSON_ACTOR_ID, sheet("1"), "放映｜一改")], [[], [erased.memory_id]]);
   note("4", "晚到｜四", [other.memory_id]);
-  assert.equal(f.ledger().nameOf(LOCAL_PERSON_ACTOR_ID, sheet("4"), ""), undefined, "all it went by was forgotten on the way");
+  assert.deepEqual(f.ledger().nameOf(LOCAL_PERSON_ACTOR_ID, sheet("4"), ""), { name: "晚到｜四", memory_ids: [] }, "all it went by was forgotten on the way");
 
   savePrefs(service, person, "project", { learn_from_ui: false });
   note("5", "不学｜五", [erased.memory_id]);

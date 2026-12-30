@@ -337,7 +337,7 @@ export interface MemoryRecallResponse {
 export interface MemorySignalReport {
   /** Unique per interface event: the same event reported twice counts once. */
   event_id: string;
-  signal: "accepted" | "ignored" | "rewritten" | "undone";
+  signal: "accepted" | "ignored";
   /** Which suggestion it was about: the offered capability and its title (not the person's content). */
   subject: { capability_id: string; label: string };
   /** `label`: where, in words for the person (e.g. “Pages 的选中文字”); display only. */
@@ -751,7 +751,7 @@ export const memoryActions = {
   signal: { capability_id: "memory.signals.report", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION], scheduling: "concurrent" as const,
     title: "Report a suggestion interaction", description: "Count acceptance, dismissal, edits or undo by suggestion and context without storing content. One event cannot create a memory. Reaching the threshold only creates a suggestion for approval.",
     input_schema: inputSchemaFor<MemorySignalReport>()({ type: "object", properties: { event_id: { type: "string", minLength: 8, maxLength: 120, pattern: "^[A-Za-z0-9_.:-]+$" },
-      signal: { enum: ["accepted", "ignored", "rewritten", "undone"] },
+      signal: { enum: ["accepted", "ignored"] },
       subject: { type: "object", properties: { capability_id: { type: "string", minLength: 1, maxLength: 200 }, label: { type: "string", minLength: 1, maxLength: 80 } }, required: ["capability_id", "label"] },
       situation: { type: "object", properties: { plugin_id: { type: "string", maxLength: 200 }, object_kind: { type: "string", maxLength: 200 }, label: { type: "string", maxLength: 40 } } },
       occurrence: { type: "string", maxLength: 200 } }, required: ["event_id", "signal", "subject"] }),
@@ -995,6 +995,7 @@ export interface MemoryLedgerPort {
   /** Every one of a profile, by name. */
   prefsNotes(actorId: string, profile: string): Array<{ name: string; body: unknown }>;
   savePrefsNote(actorId: string, profile: string, name: string, body: unknown): void;
+  dropPrefsNote(actorId: string, profile: string, name: string): void;
   /** Count one interface event once; `distinct` counts different occurrences under the same key. */
   countSignal(input: { actor_id: string; key: string; event_id: string; occurrence: string; at: string }): { state: "counted" | "duplicate"; count: number; distinct: number };
   /** Keeps the latest twenty pieces of work for each memory. */
@@ -1003,7 +1004,7 @@ export interface MemoryLedgerPort {
   lastUse(memoryId: string, apartFrom?: string): MemoryUseRecord | null;
   /** The memories one piece of work was given, the latest first. */
   usedIn(work: string): string[];
-  /** One name for each thing, the latest: two hundred of them at most, for ninety days. `memory_ids`: the habits it went by. */
+  /** One name for each thing, the latest: two hundred of them at most, for ninety days. `memory_ids`: the habits it went by, if any. */
   noteName(actorId: string, given: MemoryNameGiven, memoryIds: readonly string[]): void;
   /** The names given since then that went by one memory, the latest first; `projectId`: in one place alone. */
   namesBy(actorId: string, memoryId: string, since: string, projectId?: string): MemoryNameGiven[];
@@ -1011,6 +1012,8 @@ export interface MemoryLedgerPort {
   nameOf(actorId: string, thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">, since: string): { name: string; memory_ids: string[] } | undefined;
   /** One memory took another's place: what went by that one goes by it. */
   replaceInNames(actorId: string, was: string, now: string): void;
+  /** The names one plugin, or (null) the Assistant, was given since then. */
+  namesOf(actorId: string, by: string | null, since: string): MemoryNameGiven[];
   /** What was named is gone. */
   dropName(thing: Pick<MemoryNameGiven, "by" | "project_id" | "kind" | "id">): void;
   /** The name a Character had when a memory of its own was last kept. */

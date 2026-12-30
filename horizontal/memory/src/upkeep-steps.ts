@@ -15,6 +15,7 @@ import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText } fro
 import type { MemoryPatternsApi } from "./patterns.js";
 import type { MemoryNightlyApi } from "./nightly.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
+import type { MemoryRenamesApi } from "./renames.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { pendingUpkeepSteps, readTask, saveTask, type UpkeepStep as Step } from "./tasks.js";
@@ -92,6 +93,7 @@ export interface MemoryUpkeepPorts {
   candidates: MemoryCandidatesApi;
   patterns: MemoryPatternsApi;
   nightly: MemoryNightlyApi;
+  renames: MemoryRenamesApi;
   timeZone?: string;
   startedAt?: string;
   now(): Date;

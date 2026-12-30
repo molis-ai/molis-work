@@ -85,6 +85,7 @@
 | 115-1 Coding 日常（**已确认**，2026-12-21，[体检](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-review)） | 四个入口为标准／Goal、联网、旁问和分叉。点任务看回执，暂停时可收结果，恢复后再返修。项目和任务分别断网。比较仅本次、精确命令和同类测试并撤销。项目外写入逐条决定，缺少沙箱先知情再审命令。外发结果不明先核对，不自动补发。接管、交接和回执均为模拟。 | `coding` `goal` `recover` `net` `coding-rule` `approve-out` `approve-box` `hooks` `coding-hooks-change` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` `coding-no-ack` `coding-readonly` `coding-empty` `coding-load` `coding-error` `coding-denied` |
 | 115-3 检查与 Hooks（**已确认**，2026-12-26，[决定 135](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-135)） | 设置 › Coding 里一张清单，自己加的和仓库 `.molis/hooks.json` 带来的放在一起，点一行就地展开，能试跑。只写命令就能加一条，其余都有默认。仓库的第一次用、或命令变了，先看再开。细节见 [115-3 怎么做](#hooks-115-3) | `hooks-why` `hooks-list` `hooks-open` `hooks-new` `hooks-edit` `hooks-repo` `hooks-first` `hooks-changed` `hooks-block` `hooks-import` `hooks-none` `hooks-readonly` `hooks-nobox` `hooks-bad` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
+| 115-12 外部会话持续跟进（**用户 2026-12-30 确认**；[怎么做](#follow-115-12)，[源码](b-follow-115-12.js)） | 打开一次，之后 Molis 自己去看有没有新内容，只看不回话。同一份新进展用在列表、首页、简报、「自动」、任务板和 Coding。看不看和 AI 能不能用是两个开关。Coding 等外部结果时不用模型，到了自己接着做。助理能把活交给 Codex 和 Claude Code，第一次先问，办完由助理核对。能用的工具分三档，还看不了的写明原因 | `fw-off` `fw-on` `fw-open` `fw-set` `fw-own` `fw-skip` `fw-gap` `fw-stop` `fw-home` `fw-brief` `fw-auto` `fw-wait` `fw-board` `fw-woke` `ho-at` `ho-ask` `ho-run` `ho-perm` `ho-back` `ho-queue` `ho-net` `tl` `tl-why` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；2026-12-24 按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改过一版；2026-12-27 按用户「不分栏、不喧宾夺主」[整组重画](#memory-116-4)） | 一栏：先分类，再卡，卡里是一条条，点哪条就在哪条下面展开。一条只有一份，适用范围三选一，项目可多选，不复制；新记的默认只在当时的项目用；有期限的写到哪天，会变的写「用前先查」，AI 推断的标明并附原话，只给某个角色用的标「仅限…」；忘掉后原地留一行，1 分钟内能撤销；擦除部分内容先看结果再确认，没有撤销；不常动的（保留期限、适用角色、所属卡片、擦除）收在「更多」；卡和分类的设置也在原处展开；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、Delete 忘掉；日文写全 | `knows` `mem-one` `mem-long` `mem-short` `mem-guess` `mem-role` `mem-undo` `mem-erase` `mem-cat` `mem-find` `mem-many` `mem-said` `mem-inc` `mem-inc-ask` `mem-inc-old` `mem-none` `mem-load` `mem-bad` |
 | 116-4 记忆用得更聪明（**已定稿**，用户 2026-12-27，[决定 130](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-130)；[怎么做](#memory-116-4)，[源码](b-memory.js)，[实现方案](../../../specs/memory-redesign/step-116-4.md)） | 对话里和工具一样只留一行小字，收着，点了才在原处展开：看了几条记忆、自己记了什么、搜了以前哪几段对话。记忆页把归纳的规律排在卡片最上面，整理记录、近期未使用、已停用各收成一行；以前的对话一起搜，点开在原处看前后几句；每晚调用模型默认不限、能设上限。日文写全 | `m4-round` `m4-one` `m4-long` `m4-noted` `m4-noted-n` `m4-code` `m4-skip` `m4-always` `m4-none` `m4-outside` `m4-ask-past` `m4-title` `m4-mem` `m4-pattern` `m4-reject` `m4-chain` `m4-idle` `m4-card` `m4-rename` `m4-named` `m4-tidy-bad` `m4-tidy-part` `m4-find` `m4-past` `m4-past-hit` `m4-past-miss` `m4-past-none` `m4-set` `m4-live` |
@@ -941,3 +942,26 @@ AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。�
 - **只读文件夹**只能存给自己，不能写进仓库。
 
 `放行规则` 里原来那段「你写的检查脚本」改成一行，指到 Coding 的设置。虚线框里的切换只为演示，做进产品时不带过去。
+
+<a id="follow-115-12"></a>
+
+## 115-12 怎么做（用户 2026-12-30 确认）
+
+方案和四件已定的事见 [115-12 外部会话持续跟进方案](https://claude.ai/artifact/1HcPM5NiU3U4fCZupWuDFN)。画面都在 [b-follow-115-12.js](b-follow-115-12.js)，中、英、日都写了。会话、版本和结果全是样例，不启动任何真实工具。
+
+**一句话**：打开一次，之后 Molis 自己去看有没有新内容。同一份新进展用在列表、首页、简报、任务板和 Coding，哪一处都不用再设一遍。
+
+- **没有弹窗，也没有另一页设置。** 第一次打开和以后要改，都在「外部会话」这一页的标题下面。平时只有一行「持续跟进 5 段」，点开在原处改。
+- **两个开关，各管一件事。** 「持续跟进」管 Molis 看不看，「让这个项目的 AI 也能用」管简报和 Coding 能不能引用。关掉后一个，那一行写明「只你自己看」。
+- **只有新的才加深。** 列表一行一段，有新内容的字是深的、写「新增 4 条」，其余退后。点开停在「上次看到这里」，看过就不再算新的。
+- **停了就说停在几点。** 关掉以后写「停在 14:32」。某个工具读不了，写停在哪、别的照常，不当成没有新内容。
+- **外部工具说的，写成它说的。** 简报里写「Claude Code 说复现了」，点角标回到原话。Codex 说做完了还不算，助理核对过才告诉本人。
+- **等外部结果，是 Coding 的一步。** 写明在等谁、几点看过、等的时候不用模型。结果到了它自己接着做。任务板上那一步写明由谁负责、新增几条，点开就是那段会话。
+- **交给外部工具，和交给别的插件同一条路。** 从 @ 选人开始，名单里外部工具单独一组。第一次先问：要做的、算做完、在哪做，再加一句用谁的额度、不受 Molis 的命令限制。三个选择和现有的授权卡一样。
+- **它要批准，在这段对话里答。** 和 115-6 是同一张卡，只管这一次。
+- **交不出去，当场给办法。** 同一个文件夹有人在改就排着。联网关着就不交，说明原因，给「让 Coding 做」和「打开联网」。
+- **能用的工具分三档。** 能看也能接活、能看、还看不了。测过的写版本。还看不了的点开写原因，和现在能怎么办。
+
+**动了共用的几处**：`core.js` 的「谁在办」多了 Claude Code 和 Codex；`b-board.js` 的步骤可以在行尾多写一句，外部工具负责的那一步点开是它的会话；`b-home-121.js` 和 `scenes.js` 各让出一个条件；`style.css` 末尾「115-12」一段。
+
+**没有单独画的**：待归类、读取范围、恢复和交接沿用 131-1 和 115-6。「以后都可以」的授权在「权限」里收回，和派给别的插件一样。带「模拟」字样的按钮只为演示，做进产品时不带过去。

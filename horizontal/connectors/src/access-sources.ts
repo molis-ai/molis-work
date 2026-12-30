@@ -668,9 +668,10 @@ function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchRe
 type Checker = NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"]>[number];
 type ReadyParams = { connection_id: string; expected_account: ConnectorCheckObservation["account"] | null; required_actions: ExactActionReference[] };
 type ReadConnections = (scope: ConnectorSetupCheckScope, signal?: AbortSignal) => Promise<{ connections: ManagedConnectorView[]; paused: boolean }>;
-const string = { type: "string", minLength: 1, maxLength: 300 };
+/** The shape a model reads with every round; how long each may be is `validParams`' to say. */
+const string = { type: "string" };
 const params = { type: "object", properties: {
-  connection_id: { type: "string", minLength: 1, maxLength: 100 },
+  connection_id: string,
   expected_account: { anyOf: [{ type: "null" }, { type: "object", properties: { login: string, account_id: string }, required: ["login"] }] },
   required_actions: { type: "array", minItems: 1, maxItems: 32, items: { type: "object", properties: {
     capability_id: string, provider_id: string,

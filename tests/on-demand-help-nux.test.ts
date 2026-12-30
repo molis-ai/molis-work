@@ -682,6 +682,8 @@ test("project-home computes starting from visible [data-first-run] rather than m
     realm.window = Object.assign(realm, {
       addEventListener() {},
       removeEventListener() {},
+      setInterval: () => 0,
+      clearInterval() {},
       molisShellStreams: new Map([[JSON.stringify(["molis-work-events", undefined, "/api/events"]), { readers: new Set(), rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]),
     });
     realm.globalThis = realm;

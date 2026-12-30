@@ -114,6 +114,8 @@
 
 20 个预装插件和宿主文档重复携带同一套状态环几何算法。已安装状态环观察器的框架与工作台入口只生成带状态、进度、尺寸和无障碍名称的 SVG，由原观察器在插入时绘制。独立页面、服务端和 SDK 默认入口仍直接输出绘好的矢量路径。通过信息流实测状态变化前后的绘制和独立入口的进度色段。页面脚本也可复用普通模板的静态片段，继续保留原文、标签模板和原有作用域边界。
 
+`9d213431cd` 远端产物的工作台为 2,807,314 字节，插件框架为 967,689 字节，预装插件仍超出 11,597 字节。置物架和创作台的 `platformClient` 同样在框架安装语言工具和状态环观察器之后启动，构建时与预装页面共用 `molis-work-frame` 条件。检查置物架设置、列表和创作台实际打开与操作，不变更语言包归属、授权、插件清单或加载顺序。
+
 ## 验证命令
 
 - `pnpm build`，用独立 Home 的 test-kit 实页复拍上述状态并测量标题、控件边界与触控范围。运行 `node scripts/run-tests.mjs tests/skill-directory.e2e.test.ts tests/characters-creation.e2e.test.ts tests/subscription-settings.e2e.test.ts tests/jelly-actions.e2e.test.ts tests/work-brief.e2e.test.ts`。

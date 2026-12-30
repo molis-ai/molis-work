@@ -127,12 +127,13 @@ function restoreWorkspaceLayout(
   }
   if (requestedPlugin && placeOf(requestedPlugin) && requestedItem && offeredPlugin(requestedPlugin)) {
     ops.setExclusive(workspace.state, null);
+    if (paneParams.has("openAt")) workspace.askedAt.set(JSON.stringify([requestedPlugin, requestedItem]), paneParams.get("openAt")!);
     const opened =
       !plugins.recall(requestedPlugin, requestedItem) &&
       ops.openItem(workspace.state, requestedPlugin, requestedItem, paneParams.get("openTitle") || undefined);
     if (opened && paneParams.has("openView"))
       ops.writeView(workspace.state, ops.focused(workspace.state).id, paneParams.get("openView")!, opened.id);
-    dropParams("openPlugin", "openItem", "openTitle", "openView");
+    dropParams("openPlugin", "openItem", "openTitle", "openView", "openAt");
   }
   const requestedRecord = paneParams.get("openRecord");
   if (requestedPlugin && !requestedItem && !requestedRecord && opensInPersonalSpace(requestedPlugin, "address")) requestedPlugin = null;
@@ -503,6 +504,7 @@ function buildTabWorkspaceCore(
     surfaceShows: new Map<string, string>(),
     rememberScroll,
     restoreScroll,
+    askedAt: new Map(),
     lastSelection: new WeakMap(),
     shellCollapse: new Set<string>(),
     collapsePluginStage: (plugin: string) => collapseSurfaceStage((p) => workspace.plugins.topLevelSurface(p), plugin),

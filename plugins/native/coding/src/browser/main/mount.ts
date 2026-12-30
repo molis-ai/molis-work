@@ -65,23 +65,23 @@ export function mountCoding(host: CodingHost): void {
 /** What a CustomEvent carries; the page reads it by shape, since an event made in another window is not an `instanceof CustomEvent` here. */
 const detailOf = <Detail>(event: Event): Detail | undefined => (event as CustomEvent<Detail | null>).detail ?? undefined;
 
-interface SelectDetail { readonly directory?: DirectoryPageQuery; readonly itemId?: string | null; readonly intent?: string }
+interface SelectDetail { readonly directory?: DirectoryPageQuery; readonly itemId?: string | null; readonly intent?: string; /** The round to show of it. */ readonly at?: string }
 
 /** A tab of Coding is chosen or closed: the page shows that conversation, or the front page. */
 function listenSelect(page: Page) {
   const { lifetime, root, s } = page;
   lifetime.listen(root, "molis-work:select-item", event => {
-    const { itemId, intent, directory } = detailOf<SelectDetail>(event) ?? {};
+    const { itemId, intent, directory, at } = detailOf<SelectDetail>(event) ?? {};
     event.preventDefault();
     // The workbench says again what its tab holds, at a press in the page for one: what the person has open beside the conversation stays.
-    if (intent === "restore" && itemId && itemId === s.current && s.sessionOnShow && !s.reportItem && !s.changeItem) { sayName(page, itemId); return; }
+    if (intent === "restore" && itemId && itemId === s.current && s.sessionOnShow && !s.reportItem && !s.changeItem) { sayName(page, itemId); if (at) void showRound(page, at); return; }
     // A press on a task still on its way does not bring the conversation back over what was chosen since.
     if (itemId !== s.current) s.taskPress?.abort();
     if (directory) page.q<HTMLInputElement>("[data-coding-search]").value = directory.search ?? "";
     if (!itemId) { showHome(page); return; }
     showTalk(page, true);
     drawComposer(page);
-    void openCodingItem(page, itemId).catch(error => status(page, { error }));
+    void openCodingItem(page, itemId).then(() => { if (at && s.current === itemId) return showRound(page, at); }).catch(error => status(page, { error }));
   });
 }
 

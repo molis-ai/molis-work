@@ -1,5 +1,5 @@
 import { ACTION_ERROR_CODE, ActionError, type ActionUserAction, isSharedRefusalTextKey, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { isNonEmptyString, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginInstallationClient, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginArtifactReadView, PluginConsentRecord, PluginInstalledView, PluginJobView, PluginPendingDefaultSource, PluginPermissionView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -81,11 +81,10 @@ export function requestedStageInstallation(url: URL): SurfaceInstallationRef | u
   try { value = JSON.parse(values[0]!); } catch { throw invalid(); }
   if (!isRecord(value) || Object.keys(value).some(key => !["scope", "install_id", "installation_generation", "manifest_digest"].includes(key))) throw invalid();
   const { scope, install_id, installation_generation, manifest_digest } = value;
-  if ((scope !== "project" && scope !== "home") || !identityPart(install_id) || !identityPart(installation_generation)
-    || !identityPart(manifest_digest)) throw invalid();
+  if ((scope !== "project" && scope !== "home") || !isNonEmptyString(install_id, 200) || !isNonEmptyString(installation_generation, 200)
+    || !isNonEmptyString(manifest_digest, 200)) throw invalid();
   return { scope, install_id, installation_generation, manifest_digest };
 }
-const identityPart = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
 
 export function assertStageInstallation(scope: SurfaceInstallationRef["scope"], record: PluginInstanceRecord | null | undefined,
   expected?: SurfaceInstallationRef): asserts record is PluginInstanceRecord {

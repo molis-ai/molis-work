@@ -19,13 +19,15 @@ interface ChecksEntry {
   readonly desk: AgentChecksCapability;
   readonly folders: readonly CheckFolder[];
   readonly chosen: CheckFolder;
+  /** The last round of the conversation asked about. */
+  readonly run?: AgentRunRef;
   readonly page?: { assertCurrent(): void; beforeEffect(): Promise<void> };
 }
 
 const door = webEntryDoor<ChecksEntry>("agent:checks");
 
 const shown = ({ workspace_id, name, read_only }: CheckFolder): AgentCheckFolder => ({ workspace_id, name, read_only });
-const viewOf = async (entry: ChecksEntry): Promise<AgentChecksView> => ({ ...await entry.desk.read(entry.chosen.at), folders: entry.folders.map(shown), folder: shown(entry.chosen) });
+const viewOf = async (entry: ChecksEntry): Promise<AgentChecksView> => ({ ...await entry.desk.read(entry.chosen.at), folders: entry.folders.map(shown), folder: shown(entry.chosen), ...(entry.run ? { round: await entry.desk.round(entry.chosen.at, entry.run) } : {}) });
 
 const text = { type: "string" } as const, ids = { type: "array", maxItems: 200, items: text } as const;
 const check = { type: "object", required: ["display_name", "when", "command"], properties: {
@@ -55,10 +57,10 @@ export const agentChecksActions = {
     return entry.desk.tryOnce(entry.chosen.at, input.check as AgentCheckInput);
   }),
   catchUp: door.define({ capability_id: "agent_checks.catch_up", ...write, title: "补跑检查",
-    description: "本人开了检查以后，把刚才那一轮的改动补查一遍。", input_schema: { type: "object", required: ["session_id", "run_id"], properties: { session_id: text, run_id: text } },
+    description: "本人开了检查以后，把刚才那一轮的改动补查一遍。", input_schema: { type: "object", required: ["session_id", "run_id", "checks"], properties: { session_id: text, run_id: text, checks: ids } },
   }, async (entry, input, caller) => {
     await caller.beforeEffect(); await entry.page?.beforeEffect();
-    await entry.desk.catchUp({ session_id: input.session_id, run_id: input.run_id });
+    await entry.desk.catchUp({ session_id: input.session_id, run_id: input.run_id }, input.checks);
     return viewOf(entry);
   }),
 };
@@ -94,7 +96,8 @@ const RUNTIME = "prologue";
 
 /**
  * `GET ?workspace=` reads one folder's checks (the default folder's without one, or the folder a conversation's last round worked in with
- * `?session=`); `POST` makes one change, `{ try: check }` runs one now, and `{ catch_up: run_id }` checks what that round of `?session=` changed.
+ * `?session=`); `POST` makes one change, `{ try: check }` runs one now, and `{ catch_up: run_id, checks }` has
+ * the checks just turned on look at what that round of `?session=` changed; with none named it waits for such a run already under way.
  * A page request (`x-molis-context-page`, sent by the shell for its own part of the page) names only that page's project.
  */
 export async function handleAgentChecksHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: AgentChecksHttpPorts): Promise<boolean> {
@@ -111,12 +114,12 @@ export async function handleAgentChecksHttp(request: IncomingMessage, response: 
     const worked = session === undefined ? undefined : await workedIn(ports, desk, session, page?.plugin_id), wanted = worked?.workspace_id ?? url.searchParams.get("workspace") ?? undefined;
     const chosen = checksFolder(folders, wanted, worked?.folder);
     if (!chosen) throw new ActionError("actions.missing", "The folder is not in this project", { text_key: folders.length ? "common.error.not-found" : "workbench.checks.refusal.no-folder" });
-    const entry: ChecksEntry = { desk, folders, chosen, ...(page ? { page } : {}) };
+    const entry: ChecksEntry = { desk, folders, chosen, ...(worked ? { run: worked.run } : {}), ...(page ? { page } : {}) };
     const call = { host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent };
     const body = request.method === "POST" ? await readLocalWebBody(request) : undefined;
     const answer = body === undefined ? await door.invoke(call, agentChecksActions.read.definition, {})
       : body.try !== undefined ? await door.invoke(call, agentChecksActions.tryOnce.definition, { check: body.try as never })
-      : typeof body.catch_up === "string" && session !== undefined ? await door.invoke(call, agentChecksActions.catchUp.definition, { session_id: session, run_id: body.catch_up })
+      : typeof body.catch_up === "string" && session !== undefined ? await door.invoke(call, agentChecksActions.catchUp.definition, { session_id: session, run_id: body.catch_up, checks: body.checks as never })
       : await door.invoke(call, agentChecksActions.change.definition, body as never);
     control.assertCurrent();
     sendLocalWebJson(response, 200, answer);
@@ -133,11 +136,11 @@ export function checksFolder(folders: readonly CheckFolder[], wanted: string | u
 }
 
 /** Where a conversation of this project works; a page asks only about its own plugin's. */
-async function workedIn({ agentHost, projectId }: AgentChecksHttpPorts, desk: AgentChecksCapability, session_id: string, pluginId: string | undefined): Promise<{ readonly workspace_id: string; readonly folder: string }> {
+async function workedIn({ agentHost, projectId }: AgentChecksHttpPorts, desk: AgentChecksCapability, session_id: string, pluginId: string | undefined): Promise<{ readonly workspace_id: string; readonly folder: string; readonly run: AgentRunRef }> {
   const missing = () => new ActionError("actions.missing", "Conversation not found here", { text_key: "common.error.not-found" });
   const adapter = agentHost.adapter(RUNTIME), { owner, runs } = await adapter.readSession({ runtime_id: RUNTIME, session_id }).catch(() => { throw missing(); });
   if (owner.project_id !== projectId || pluginId !== undefined && owner.plugin_id !== pluginId) throw missing();
   const last = runs.at(-1) as AgentRunRef | undefined, place = last && await desk.worksIn(last);
-  if (!place) throw new ActionError("actions.missing", "The conversation has no folder of this project", { text_key: "workbench.checks.refusal.no-folder" });
-  return place;
+  if (!last || !place) throw new ActionError("actions.missing", "The conversation has no folder of this project", { text_key: "workbench.checks.refusal.no-folder" });
+  return { ...place, run: last };
 }

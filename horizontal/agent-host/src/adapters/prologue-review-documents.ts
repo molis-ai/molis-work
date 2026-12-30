@@ -21,7 +21,7 @@ import { bindUnknownWrite, headOf, isUnknownWrite, settleSaid } from "./prologue
 import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
-import { reviewNotice } from "../review-helpers.js";
+import { reviewRefresh, reviewNotice } from "../review-helpers.js";
 import { commandFile } from "../command-rules.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-refusals.js";
 import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
@@ -529,12 +529,7 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       if (["denied", "cancelled", "failed", "completed"].includes(effect.state)) deps.state.actionReviews.get(effect.proposal.origin?.session ?? "")?.releaseEffect(effect);
     }
   };
-  const detach = queue.registerRefresh(projectId => {
-    if (closed) return Promise.resolve();
-    const previous = refreshing.get(projectId); if (previous) return previous;
-    const pending = refresh(projectId).finally(() => refreshing.delete(projectId));
-    refreshing.set(projectId, pending); return pending;
-  });
+  const detach = queue.registerRefresh(reviewRefresh(refreshing, () => closed, refresh));
   return async () => { closed = true; detach(); await Promise.allSettled(refreshing.values()); };
 }
 

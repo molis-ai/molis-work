@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ConversationFound } from "@molis-ai/molis-work-contracts/services/conversations";
 import { setImmediate } from "node:timers/promises";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -113,7 +114,7 @@ test("a card reply belongs to its draft, including after more typing, a failed s
       return { id: "new-card", categories };
     },
   }) as typeof import("../apps/workbench/src/browser/memory/page.js");
-  mountMemoryPage(root as unknown as HTMLElement);
+  mountMemoryPage(root as unknown as HTMLElement, () => {});
   await setImmediate();
   const open = () => events.get("click")!({ target: { closest: (query: string) => query === "[data-memory-act]" ? { dataset: { memoryAct: "add-card" } } : null } });
   const field = { target: { closest: (query: string) => query === "[data-memory-add]" ? form : null }, preventDefault() {} };
@@ -178,4 +179,18 @@ test("batch restore follows individual receipts, expiry and duplicate presses", 
   assert.deepEqual([...live].sort(), ["b", "d"]);
   assert.equal(notices.at(-1), t.text("workbench.memory-page.restore-batch", { restored: 1, expired: 1, unknown: 0 }));
   assert.equal(store.undoBatches().size, 0);
+});
+
+test("what was found opens where it is read, at what was said; another project's on that project's page", () => {
+  const went: unknown[] = [], page = Object.assign(new EventTarget(), { body: { dataset: { projectId: "here" } } });
+  page.addEventListener("molis:assistant-open", event => went.push((event as CustomEvent).detail));
+  const { openSaid } = browserModule("memory/open-said", { ...globals(), document: page, URLSearchParams, location: { assign: (address: string) => went.push(address) }, molisWorkDiscussion: { openPlace: (place: string) => went.push(place) } }) as unknown as { openSaid(one: ConversationFound, round: string | undefined, openItem: (...asked: unknown[]) => void): void };
+  const one = { title: "门", with: "助理", project_title: "", last_activity_at: "", passages: [], more: 0, project_id: "here" }, open = (more: object, round: string | undefined = "r1") => { went.length = 0; openSaid({ ...one, conversation: "c1", ...more }, round, (...asked) => went.push(asked)); return structuredClone(went[0]); };
+  const work = { kind: "assistant_work", id: "w1" }, thread = { subject: { kind: "thread", id: "t1" }, surface: "coding" }, talk = { discussion: true as const, conversation: "discussion:there:t 2", subject: { kind: "discussion_message", id: "m1" } };
+  assert.deepEqual([open({ subject: work }), open({ subject: work }, "")], [{ work_id: "w1", run_id: "r1" }, { work_id: "w1" }]);
+  assert.deepEqual(open({ subject: work, project_id: "personal" }), { work_id: "w1", run_id: "r1" }, "the personal space's opens from any page");
+  assert.deepEqual([open(thread), open({ outside: true, project_id: "there" })], [["coding", "t1", "门", undefined, { focus: true, at: "r1" }], ["sessions", "c1", "门", undefined, { focus: true, at: "r1" }]]);
+  assert.equal(open({ ...talk, project_id: "here" }, "m2"), "t 2#m2");
+  for (const [address, ...parts] of [[open({ subject: work, project_id: "there" }), "/projects/there/", "w1", "r1"], [open({ ...thread, project_id: "there" }), "/projects/there/", "openPlugin=coding", "openItem=t1", "openAt=r1"], [open({ ...talk, project_id: "there" }, "m2"), "/projects/there/", "m2"]] as const)
+    for (const part of parts) assert.ok(String(address).includes(part), `${address} has ${part}`);
 });

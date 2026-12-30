@@ -1143,7 +1143,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
     { id: "n2", title: "周报", day: null, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "周报\n内容二", body_marks: [], other_title: null },
   ];
   const noteQueries: Array<string | undefined> = [];
-  const noteSaves: Array<{ id?: string; body: string; day: string | null }> = [];
+  const noteSaves: Array<{ id?: string; body: string; day: string | null; title?: unknown; read_title?: unknown }> = [];
   const createdItems: string[] = [];
   let failSave = false;
   let mergeNextSave: string | null = null;
@@ -1184,21 +1184,21 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
           }
           case "jelly.note.save": {
             const body = String(input.body ?? "");
-            noteSaves.push({ id: input.id as string | undefined, body, day: (input.day as string | null) ?? null });
+            noteSaves.push({ id: input.id as string | undefined, body, title: input.title, read_title: input.read_title, day: (input.day as string | null) ?? null });
             if (failSave) throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
             const merged = mergeNextSave ?? body;
             mergeNextSave = null;
             if (input.id) {
               const existing = notes.find(n => n.id === input.id)!;
               existing.body = merged;
-              existing.title = merged.split("\n")[0] ?? "";
+              if (typeof input.title === "string") existing.title = input.title;
               existing.day = (input.day as string | null) ?? null;
               existing.revision += 1;
               return { note: structuredClone(existing) };
             }
             const created = {
               id: `n-${notes.length + 1}`,
-              title: merged.split("\n")[0] ?? "",
+              title: String(input.title ?? ""),
               day: (input.day as string | null) ?? null,
               revision: 1,
               updated_at: `${today}T02:00:00.000Z`,
@@ -1379,6 +1379,23 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(noteArea.selectionCalls, 0);
   assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "saved");
 
+  // The title is a separate draft. Only an explicit rename sends the title and its read value.
+  const noteTitle = view.querySelector("[data-jelly-notes-editor] [data-jelly-note-title]")!;
+  noteTitle.dispatch("compositionstart");
+  noteTitle.setUserValue("bu");
+  noteTitle.dispatch("input", { isComposing: true });
+  advanceTimers(1000);
+  await waitIdle();
+  assert.equal(noteSaves.length, 1);
+  noteTitle.setUserValue("布展记录");
+  noteTitle.dispatch("compositionend");
+  advanceTimers(800);
+  await waitIdle();
+  assert.equal(noteSaves.at(-1)?.title, "布展记录");
+  assert.equal(noteSaves.at(-1)?.read_title, "");
+  assert.equal(noteSaves.at(-1)?.body, "你好");
+  assert.equal(noteArea.valueWrites, 0);
+
   // 5. Merged server body must not overwrite textarea while IME composition is active.
   mergeNextSave = "你好\n远程合并";
   noteArea.setUserValue("你好世界");
@@ -1398,6 +1415,9 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   assert.equal(flushWait.length, 1);
   await Promise.all(flushWait);
   assert.equal(noteSaves.at(-1)?.body, "切语言前草稿");
+  assert.equal(noteSaves.at(-1)?.title, undefined);
+  assert.equal(noteSaves.at(-1)?.read_title, undefined);
+  assert.equal(noteTitle.value, "布展记录");
   assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
 
   failSave = true;
@@ -1407,6 +1427,7 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   doc.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (p: Promise<unknown>) => failWait.push(p) } }));
   await Promise.all(failWait);
   assert.equal(noteArea.hasAttribute("data-draft-kept"), false, "failed draft save strips data-draft-kept");
+  assert.equal(noteTitle.hasAttribute("data-draft-kept"), false);
   assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "failed");
 
   failSave = false;

@@ -60,6 +60,8 @@ function selectSurfaceItem(
     (itemId || surface.getAttribute("data-expanded") !== "true")
   )
     return;
+  const asked = askedKey(surface.dataset.workSurface ?? "", itemId ?? ""), at = workspace.askedAt.get(asked);
+  workspace.askedAt.delete(asked);
   const preview = surface.querySelector<HTMLElement>(":scope > [data-own-surface-preview]:not([hidden])");
   if (preview && intent === "restore" && surface.dataset.previewView === (view || "")) {
     const pane = workspace.panes.paneById(surface.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane!);
@@ -81,7 +83,7 @@ function selectSurfaceItem(
     if (frame) frame.hidden = false;
   }
   workspace.lastSelection.set(surface, { paneTab, itemId, view, at: now });
-  surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel, ...(directory && { directory }) } }));
+  surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel, ...(directory && { directory }), ...(at && { at }) } }));
 }
 
 function showSideObjectSurface(
@@ -533,15 +535,18 @@ const jumpToRecordInWorkspace = (ws: OpeningsWorkspace, plugin: string, itemId: 
     quiet,
   );
 
+const askedKey = (plugin: string, itemId: string) => JSON.stringify([plugin, itemId]);
 function openItemInWorkspace(
   ws: OpeningsWorkspace,
   plugin: string,
   itemId: string,
   title?: string,
   view?: string,
-  opened?: { from?: string; focus?: boolean } | string,
+  opened?: { from?: string; focus?: boolean; at?: string } | string,
 ) {
   if (plugin === "home") return openPluginInWorkspace(ws, plugin);
+  // A place asked for earlier and not shown is not where this opening goes.
+  if (typeof opened === "object" && opened.at) ws.askedAt.set(askedKey(plugin, itemId), opened.at); else ws.askedAt.delete(askedKey(plugin, itemId));
   const from = opened && typeof opened === "object" && typeof opened.from === "string" ? opened.from : undefined;
   if (ws.openInSide(plugin, itemId, title) || ws.openItemInSide(plugin, itemId, title, from)) return;
   const focus = typeof opened === "object" && opened?.focus;
@@ -671,7 +676,7 @@ export function createOpenings(workspace: OpeningsWorkspace) {
     itemId: string,
     title?: string,
     view?: string,
-    opened?: { from?: string; focus?: boolean } | string,
+    opened?: { from?: string; focus?: boolean; at?: string } | string,
   ) => openItemInWorkspace(workspace, plugin, itemId, title, view, opened);
   const navActions = {
     openSettingsPageEvent,

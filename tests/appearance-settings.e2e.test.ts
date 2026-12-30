@@ -84,8 +84,8 @@ function storedAppearance(home: string): { selection_json: string; updated_at: s
   finally { db.close(); }
 }
 
-function luminance(color: string): number {
-  const channels = color.match(/[\d.]+/gu)?.map(Number) ?? [];
+function luminance(color: string | number[]): number {
+  const channels = typeof color === "string" ? color.match(/[\d.]+/gu)?.map(Number) ?? [] : color;
   assert.ok(channels.length >= 3, color);
   return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
     const value = channels[index]! / 255;
@@ -144,14 +144,32 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await pressSideTool(b, `plugin:${builtinPluginUuid("issues")}/capture`);
   await issue.composerFocused();
   const originalFrame = await issue.frame.frameId();
-  // A raw textarea in an opaque side view otherwise retains the browser's fixed grey placeholder.
+  const outer = `document.querySelector(${JSON.stringify(ISSUE_FRAME)})?.contentDocument?.documentElement`;
+  // The side view paints its paper behind the transparent plugin frame. Composite the
+  // control fill and placeholder on that actual paper, including color(srgb ... / alpha).
   for (const theme of ["dark", "light"]) {
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, b.sessionId);
     await issue.until(`d.documentElement.dataset.resolvedTheme === '${theme}'`);
-    const colors = await issue.ask<[string, string]>(`[
-      getComputedStyle($('[data-issue-composer] textarea'), '::placeholder').color,
-      getComputedStyle($('[data-issue-composer]')).backgroundColor
-    ]`);
+    await b.waitFor(`${outer}?.dataset.resolvedTheme === '${theme}'`);
+    const paper = await b.evaluate<string>(`getComputedStyle(${outer}.ownerDocument.body).backgroundColor`);
+    const colors = await issue.ask<[number[], number[]]>(`(() => {
+      const field = $('[data-issue-composer] textarea');
+      const layers = [];
+      for (let el = field; el; el = el.parentElement) layers.unshift(getComputedStyle(el).backgroundColor);
+      const canvas = d.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d");
+      const paint = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); };
+      const sample = () => Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      paint(${JSON.stringify(paper)});
+      layers.forEach(paint);
+      const background = sample();
+      const placeholder = getComputedStyle(field, "::placeholder");
+      ctx.globalAlpha = Number(placeholder.opacity);
+      paint(placeholder.color);
+      return [sample(), background];
+    })()`);
+    assert.equal(colors[1][3], 255, `the ${theme} background is fully resolved`);
     const text = luminance(colors[0]), ground = luminance(colors[1]);
     assert.ok((Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05) >= 4.5, JSON.stringify(colors));
   }
@@ -166,7 +184,6 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await b.click(candidate);
   await b.waitFor(`${pageSkin} === '${folio}' && ${shown} === 'folio'`);
   assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "folio");
-  const outer = `document.querySelector(${JSON.stringify(ISSUE_FRAME)})?.contentDocument?.documentElement`;
   await b.waitFor(`${outer}?.dataset.uiSkin === '${folio}'`);
   await issue.until(`d.documentElement.dataset.uiSkin === '${folio}'`);
   assert.equal(await issue.frame.frameId(), originalFrame);

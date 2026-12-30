@@ -1,6 +1,6 @@
 {
-  "revision": "e615f06808d9be392634d3e7f893fadbe3dd4182",
-  "generatedAt": "2026-12-30T02:04:15Z",
+  "revision": "30a0707b9aeccb7e2397b2d281cfbedd05994cb1",
+  "generatedAt": "2026-12-30T02:18:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -9101,7 +9101,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e615f06808d9be392634d3e7f893fadbe3dd4182/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/30a0707b9aeccb7e2397b2d281cfbedd05994cb1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10154,6 +10154,14 @@
       "title": "逐包精简 11 · 复用合同的动作引用、非空文本和物料引用判断"
     },
     {
+      "number": 4624,
+      "title": "逐包精简 16 · 共用审核刷新、模型偏好存取和会话失败词条"
+    },
+    {
+      "number": 4629,
+      "title": "逐包精简 19 · 共用分区租约、实例关闭与目录读取"
+    },
+    {
       "number": 4642,
       "title": "工作台标签组菜单恢复 18px 色点，保留触控范围"
     },
@@ -10184,10 +10192,6 @@
     {
       "number": 4668,
       "title": "团队讨论分别验证项目授权、发言权限和只读打开"
-    },
-    {
-      "number": 4669,
-      "title": "灵光：统一想法阅读与头脑风暴，逐条保留草稿和转出去向"
     },
     {
       "number": 4670,
@@ -10280,6 +10284,14 @@
     {
       "number": 4693,
       "title": "置物架按账号设置平台模型后再验证会话过期时的显式选择"
+    },
+    {
+      "number": 4694,
+      "title": "模型偏好测试区分未登录与已登录，核实本人保存的设置"
+    },
+    {
+      "number": 4695,
+      "title": "「自动」任务到点可以派活：交给本人选好的插件（决定 129 ⑨）"
     }
   ]
 }

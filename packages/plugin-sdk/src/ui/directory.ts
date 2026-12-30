@@ -1,5 +1,5 @@
 import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { icon, type PluginIconName, renderButton, type MwButtonOptions } from "./state-ring.js";
+import { icon, type PluginIconName } from "./state-ring.js";
 import { safeLocalHref, type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { renderStatusMark, type MwStatusTone } from "./feedback.js";
 import { dateArg } from "./text-lookup.js";
@@ -168,7 +168,6 @@ export function renderDirectoryPanel(options: DirectoryPanelOptions): string {
  *
  * - `renderFirstPageSection`: a small ruled heading and whatever is under it. Rows under it are the platform's presentation rows
  *   (`renderPresentationForm` with `compactTime`), which `FIRST_PAGE_STYLES` lays out as time, owner, name and state on one line.
- * - `renderFirstPageNext`: at most three next steps side by side, each with one button; the caller makes one of them primary.
  * - `renderFirstPageMargin` and `renderFirstPageSource`: where the page's facts come from, one source a line, one word for whose turn.
  * - `renderProgressSegments`: a real count as five small segments beside its numbers.
  *
@@ -180,13 +179,6 @@ type Attrs = Record<string, AttrValue>;
 
 export function renderFirstPageSection(options: { title: string; note?: string; body: string; attrs?: Attrs }): string {
   return `<section class="mw-first-page__section"${renderAttrs(options.attrs)}><h2>${escapeHtml(options.title)}${options.note ? `<small>${escapeHtml(options.note)}</small>` : ""}</h2>${options.body}</section>`;
-}
-
-/** A step's name, one line of why, and its button. `button.variant` is the caller's: one primary on the page, the rest at rest. */
-export function renderFirstPageNext(steps: readonly { title: string; why?: string; button?: MwButtonOptions; html?: string; attrs?: Attrs }[], options: { start?: boolean } = {}): string {
-  return `<div class="${cx("mw-first-page__next", options.start && "is-start")}">${steps.map(step =>
-    `<div class="mw-first-page__step"${renderAttrs(step.attrs)}><b>${escapeHtml(step.title)}</b>${step.why ? `<span>${escapeHtml(step.why)}</span>` : ""}${
-      step.button ? renderButton(step.button) : ""}${step.html ?? ""}</div>`).join("")}</div>`;
 }
 
 export type FirstPageTurn = "idle" | "changed" | "waiting" | "blocked";
@@ -287,12 +279,6 @@ button.mw-first-page__latest:focus-visible{outline:var(--focus-stroke);outline-o
 .mw-first-page__segments{display:inline-flex;gap:2px}
 .mw-first-page__segments i{inline-size:14px;block-size:4px;border-radius:2px;background:var(--line-strong)}
 .mw-first-page__segments i.is-on{background:var(--accent)}
-.mw-first-page__next{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding-block-start:6px}
-.mw-first-page__next.is-start{margin-block-start:18px}
-.mw-first-page__step{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-inline-size:0}
-.mw-first-page__step>b{max-inline-size:100%;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-first-page__step>span{max-inline-size:100%;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-first-page__step .mw-btn{margin-block-start:8px}
 .mw-first-page__margin-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-block-size:32px;font-weight:600;list-style:none;border-radius:6px;cursor:pointer}
 .mw-first-page__margin-head::-webkit-details-marker{display:none}
 .mw-first-page__margin-head svg{inline-size:14px;block-size:14px;transition:rotate var(--dur-hover) var(--ease-quint)}
@@ -317,7 +303,6 @@ button.mw-first-page__source-name{appearance:none;border:0;padding:0;background:
 @container (max-width:560px){
   .mw-first-page h1{font-size:24px}
   .mw-first-page__lede{font-size:15px}
-  .mw-first-page__next{grid-template-columns:minmax(0,1fr);gap:14px}
   .mw-first-page__row .mw-presentation__row-title{margin-inline-start:10px}
   .mw-first-page__row .mw-status>span{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
   .mw-first-page__ask{flex-direction:column;align-items:flex-start}

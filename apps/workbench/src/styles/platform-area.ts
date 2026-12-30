@@ -271,6 +271,17 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   /* What was published to the project is something in it, though none of its own. */
   [data-has-references] .home-groups [data-home-group="start"] > .mw-first-page__facts { display: none; }
   .home-rows { display: grid; min-inline-size: 0; }
+  /* An empty page's ways to begin: a soft block each, apart by space. The name leads and what it does follows on the same line. */
+  .home-start__rows { display: grid; gap: 8px; margin-block-start: 18px; }
+  .home-start__row { appearance: none; display: grid; grid-template-columns: 16px auto minmax(0, 1fr); align-items: center; column-gap: 12px; box-sizing: border-box; inline-size: 100%; min-block-size: 44px; padding: 0 14px; border: 0; border-radius: var(--r-row); background: var(--surface-soft); color: var(--ink); font: inherit; text-align: start; text-decoration: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint);
+    > svg { inline-size: 16px; block-size: 16px; color: var(--muted); }
+    > b { font-size: 15px; font-weight: var(--weight-control, 500); white-space: nowrap; }
+    > span { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; }
+    &:hover { background: var(--wash); }
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+    @container (max-width: 560px) { grid-template-columns: 16px minmax(0, 1fr); padding-block: 9px; > span { grid-column: 2; white-space: normal; overflow-wrap: anywhere; } }
+  }
+  @media (prefers-reduced-motion: reduce) { .home-start__row { transition: none; } }
   .home-recent-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; padding-block: 9px; font-size: 15px; line-height: 22px; }
   .home-recent-row time, .home-recent-row small { color: var(--muted); font-size: 13px; }
   .home-recent-row time { white-space: nowrap; }

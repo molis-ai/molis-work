@@ -49,7 +49,6 @@ interface HomeHost {
   navigationFrom(source: HTMLElement): (result: unknown) => boolean;
   market(): void;
   picker?(): void;
-  write?(): void;
   settingsHref?(section: string): string;
   /** Opens what a task under way opens on. */
   openTask(open: OpenTarget): void;
@@ -162,7 +161,7 @@ function yieldPrimary(root: Element) {
   const panel = root.ownerDocument.querySelector<HTMLElement>("[data-assistant-panel]");
   const apply = () => {
     const open = Boolean(panel && !panel.hidden);
-    for (const button of root.querySelectorAll(":is(.home-first-run, .mw-first-page__step, .mw-first-page__ask) :is(.mw-btn--primary, [data-home-yielded])")) {
+    for (const button of root.querySelectorAll(":is(.home-first-run, .mw-first-page__ask) :is(.mw-btn--primary, [data-home-yielded])")) {
       button.toggleAttribute("data-home-yielded", open);
       button.classList.toggle("mw-btn--primary", !open);
       button.classList.toggle("mw-btn--secondary", open);
@@ -548,6 +547,7 @@ export function mountHome(host: HomeHost) {
     if (customizeButton) customizeButton.hidden = editing || !page.customizable;
     groups.classList.toggle("is-editing", editing);
     box.sync(); watchAsked(); tellUnsaved();
+    root.dispatchEvent(new Event("molis:home-painted", { bubbles: true }));
   }
   /** A block somebody was sent here to see: shown once it is on the page. */
   let sought: string | null = null;
@@ -919,7 +919,6 @@ export function mountHome(host: HomeHost) {
     if (key === "refresh") { if (shared[0]) caption("workbench.home.refreshing"); await sync(); return; }
     if (key === "market") { host.market(); return; }
     if (key === "picker") { (host.picker ?? host.market)(); return; }
-    if (key === "write") { host.write?.(); return; }
     if (key === "more" || key === "less") { showAll = key === "more"; if (!shared[0]) return; repaint(shared[0]); groups.querySelector<HTMLElement>('[data-home-control="' + (showAll ? "less" : "more") + '"]')?.focus({ preventScroll: true }); return; }
     const control = key === "open-result" ? receipt : controls.get(key) ?? peekControls.get(key);
     if (!control) return;

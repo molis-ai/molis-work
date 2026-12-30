@@ -1,3 +1,40 @@
+/** The conversation's editor where it stands in the reading column: ＋ at its start, and its keys on one line. */
+const TALK_EDITOR = `  /* The same editor with ＋ at its start. The new conversation gives the words a line of their own. */
+  & [data-assistant-island]:not([data-receiver=page]) {
+    --capsule-key:0px; --capsule-before-add:0px; --capsule-state:var(--capsule-h);
+    /* Outside a project the conversation's own mark stands there instead, unless the column beside it already says how the tasks stand. */
+    &[data-side-shown] > .assistant-board-ring { display:none }
+    &:not([data-work-line] *):is([data-side-shown],:not(:has(> .assistant-board-ring:not([hidden])))) { --capsule-state:0px }
+    & .assistant-composer > .mw-composer > .mw-composer__box {
+      grid-template-columns:var(--capsule-state) auto auto auto minmax(0,1fr) auto auto; column-gap:0;
+      & .mw-composer__start > .mw-compose__anchor { grid-area:7/2; margin:0 }
+      & .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right:auto; left:0 }
+      & .mw-composer__to { grid-area:7/3 }
+      & .mw-composer__more { grid-area:7/6 }
+      & .mw-composer__end { grid-area:7/7/8/-1; margin-left:var(--capsule-gap) }
+    }
+    & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text { grid-area:7/5/8/6 }
+  }
+`;
+/** Before anything is said the words have a line of their own over the keys. Written inside the island's own rule. */
+const TALK_EDITOR_FIRST = `    --capsule-pad:11px; --capsule-corner:24px;
+    /* Keep the editor and Send in reach. The files scroll in the space the other rows leave. */
+    &:has(> .assistant-composer .mw-composer__files:not(:empty)) {
+      display:flex; flex-direction:column; max-height:calc(100dvh - var(--talk-start) - var(--talk-bottom) - var(--talk-rise,0px));
+      & > :is(.assistant-context-strip,.assistant-next-row) { flex-shrink:0 }
+      & > .assistant-composer { display:grid; min-height:0 }
+      & > .assistant-composer > .mw-composer { min-height:0 }
+      & .mw-composer__files { align-self:stretch; overflow-y:auto }
+      /* Share the row with Send so a file still has a full touch target. */
+      @media (max-height:455px) {
+        & > .assistant-composer .mw-composer__text { grid-area:7/5/8/6; padding:0 var(--capsule-gap) }
+      }
+    }
+    & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text { grid-area:5/1/6/-1; padding:7px 8px 11px }
+    & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { max-height:min(154px,21dvh); font-size:16px; line-height:25px }
+    & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height:27px; max-height:27px }
+`;
+
 /** Maximizing leaves the floating sheet and composer mounted. Only this state borrows the frame. */
 export const ASSISTANT_WORKSPACE_STYLES = `
 html body.immersive-workbench[data-assistant-max] {
@@ -185,40 +222,8 @@ html body.immersive-workbench[data-assistant-max] {
   & .talk-unsent__key:focus-visible { outline:var(--focus-stroke); outline-offset:-1px }
   & .talk-unsent__key svg { width:16px; height:16px }
 
-  /* The same editor with ＋ at its start. The new conversation gives the words a line of their own. */
-  & [data-assistant-island]:not([data-receiver=page]) {
-    --capsule-key:0px; --capsule-before-add:0px; --capsule-state:var(--capsule-h);
-    /* Outside a project the conversation's own mark stands there instead, unless the column beside it already says how the tasks stand. */
-    &[data-side-shown] > .assistant-board-ring { display:none }
-    &:not([data-work-line] *):is([data-side-shown],:not(:has(> .assistant-board-ring:not([hidden])))) { --capsule-state:0px }
-    & .assistant-composer > .mw-composer > .mw-composer__box {
-      grid-template-columns:var(--capsule-state) auto auto auto minmax(0,1fr) auto auto; column-gap:0;
-      & .mw-composer__start > .mw-compose__anchor { grid-area:7/2; margin:0 }
-      & .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right:auto; left:0 }
-      & .mw-composer__to { grid-area:7/3 }
-      & .mw-composer__more { grid-area:7/6 }
-      & .mw-composer__end { grid-area:7/7/8/-1; margin-left:var(--capsule-gap) }
-    }
-    & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text { grid-area:7/5/8/6 }
-  }
-  &[data-assistant-start] [data-assistant-island]:not([data-receiver=page]) {
-    --capsule-pad:11px; --capsule-corner:24px;
-    /* Keep the editor and Send in reach. The files scroll in the space the other rows leave. */
-    &:has(> .assistant-composer .mw-composer__files:not(:empty)) {
-      display:flex; flex-direction:column; max-height:calc(100dvh - var(--talk-start) - var(--talk-bottom) - var(--talk-rise,0px));
-      & > :is(.assistant-context-strip,.assistant-next-row) { flex-shrink:0 }
-      & > .assistant-composer { display:grid; min-height:0 }
-      & > .assistant-composer > .mw-composer { min-height:0 }
-      & .mw-composer__files { align-self:stretch; overflow-y:auto }
-      /* Share the row with Send so a file still has a full touch target. */
-      @media (max-height:455px) {
-        & > .assistant-composer .mw-composer__text { grid-area:7/5/8/6; padding:0 var(--capsule-gap) }
-      }
-    }
-    & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text { grid-area:5/1/6/-1; padding:7px 8px 11px }
-    & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { max-height:min(154px,21dvh); font-size:16px; line-height:25px }
-    & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height:27px; max-height:27px }
-  }
+${TALK_EDITOR}  &[data-assistant-start] [data-assistant-island]:not([data-receiver=page]) {
+${TALK_EDITOR_FIRST}  }
 
   /* Returning to the cited sentence uses the same file reader as the ordinary conversation. */
   &[data-side-reading] .mw-side-column[data-side-panel] { visibility:visible; z-index:48 }
@@ -265,6 +270,45 @@ html body.immersive-workbench[data-assistant-max] {
   @media (prefers-reduced-motion:reduce) { & .assistant-side { animation:none } }
 }
 @keyframes talk-side { from { opacity:0; transform:translateX(10px) } }
+
+/* An empty project (browser/assistant/home-start.ts): the same input stands in the middle of the page it will fill, the project's
+   name over it and the page's ways to begin under it. The page is still there round it; only what the two would say twice steps back. */
+html body.immersive-workbench[data-home-start]:not([data-assistant-max]) {
+  --conversation-top:var(--workbench-titlebar-bottom,var(--desktop-titlebar-height,48px));
+  & [data-workspace] {
+    --talk-pad:clamp(22px,3.6vw,58px); --talk-rise:0px;
+    --talk-room:calc(100vw - var(--stage-start,0px) - var(--stage-end,0px) - 2 * var(--talk-pad));
+    --talk-w:min(704px,var(--talk-room));
+    --talk-l:calc(var(--stage-start,0px) + var(--talk-pad) + (var(--talk-room) - var(--talk-w)) / 2);
+    --talk-start:calc(var(--conversation-top) + 96px);
+    --talk-bottom:calc(var(--bar-h,88px) + 56px);
+    /* Half way down the page, unless a short window needs the room over it for the name. */
+    --talk-top:max(var(--talk-start),calc(var(--conversation-top) + (100dvh - var(--conversation-top) - var(--bar-h,88px)) / 2));
+  }
+  & .workbench-bar :is(.work-line-slot,.bar-center:not(.work-line-slot *)) { position:fixed; left:var(--talk-l); right:auto; top:var(--talk-top); bottom:auto; width:var(--talk-w); box-sizing:border-box }
+  /* A container may also contain its fixed descendants (WebKit). */
+  & .workbench-bar .work-line-slot { container-type:normal }
+  /* The input has left its row; the row keeps its height, so the page and the toasts keep their foot. */
+  & .workbench-bar .work-line-row { box-sizing:border-box; min-height:calc(var(--capsule-h) + 2 * var(--capsule-pad) + 32px) }
+  & .workbench-bar .mw-bar-circles { justify-self:start; margin-left:14px }
+  & .workbench-bar .work-keys { display:none }
+  & .workbench-bar .work-line-input { --capsule-pad:11px }
+${TALK_EDITOR}  &[data-home-start] [data-assistant-island]:not([data-receiver=page]) {
+${TALK_EDITOR_FIRST}  }
+  & .home-hello { position:absolute; inset:auto 0 calc(100% + 22px); padding-inline:19px; pointer-events:none }
+  & .home-hello > h2 { margin:0; color:var(--ink); font-size:30px; font-weight:600; line-height:1.3; letter-spacing:-.01em; overflow-wrap:anywhere; text-wrap:balance }
+  & .home-offers { position:absolute; inset:calc(100% + 16px) 0 auto; display:flex; flex-wrap:wrap; align-items:center; gap:2px 6px; padding-inline:11px }
+  & .home-offer { appearance:none; display:inline-flex; align-items:center; gap:7px; min-height:30px; padding:0 8px; border:0; border-radius:8px; background:none; color:var(--ink-soft); font:inherit; font-weight:var(--weight-control,500); cursor:pointer; transition:color var(--dur-hover) var(--ease-quint),background-color var(--dur-hover) var(--ease-quint) }
+  & .home-offer > svg { flex:none; width:15px; height:15px }
+  & .home-offer:is(:hover,:focus-visible) { background:var(--nav-hover); color:var(--ink) }
+  & .home-offer:focus-visible, & .home-offer-about:focus-visible { outline:var(--focus-stroke); outline-offset:var(--focus-stroke-inset) }
+  & .home-offer-why { position:absolute; inset:calc(100% + 56px) 0 auto; margin:0; padding-inline:19px; color:var(--muted); font-size:13px; line-height:20px; overflow-wrap:anywhere }
+  & .home-offer-about { appearance:none; padding:0; border:0; border-radius:4px; background:none; color:var(--faint); font:inherit; text-decoration:underline; text-underline-offset:3px; cursor:pointer }
+  & .home-offer-about:hover { color:var(--ink) }
+  /* The name and the ways to begin are said once, by the input. */
+  & [data-work-surface=home] :is(.mw-first-page__meta > span:first-child, h1, [data-home-group=start], .home-page-actions, [data-home-margin]) { visibility:hidden }
+  @media (prefers-reduced-motion:reduce) { & .home-offer { transition:none } }
+}
 `.replace(/\n\s*/g, "");
 
 // The board and its records use the SDK parts. Only their placement belongs

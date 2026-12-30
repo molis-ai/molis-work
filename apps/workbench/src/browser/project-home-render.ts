@@ -9,7 +9,7 @@ import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/
 import { taskStopped } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import {
-  activeUiLocale, escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin, renderFirstPageNext,
+  activeUiLocale, escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin,
   renderFirstPageSection, renderFirstPageSource, renderMenu, renderMenuItem, renderPresentationForm,
   renderProgressSegments, say, stateRingFamily, type FirstPageTurn, type PresentationFormValues,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -421,14 +421,19 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
       + (unread ? `<p class="mw-first-page__quiet">${e(home(unread === "reading" ? "workbench.home.word.reading" : "workbench.home.word.unreadable"))}</p>` : "") });
 }
 
-function startSection(view: HomePageView, primary = true): string {
+/**
+ * An empty page's own ways to begin, one quiet row each: what it is called, then what it does. The whole row is the way in, so no row
+ * carries a button, and none of them is the page's lead: that is the input, which stands in the middle of an empty project
+ * (browser/assistant/home-start.ts) and is not said again here.
+ */
+function startSection(view: HomePageView): string {
   if (view.starting) return "";
-  return `<section data-home-group="start">${view.personal ? "" : `<p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>`}${renderFirstPageNext([
-    { title: home("workbench.home.start.bring"), why: home("workbench.home.start.bring-why"), html: `<a class="mw-btn mw-btn--${primary ? "primary" : "secondary"}" href="${e(view.settingsHref("workspaces"))}" data-home-start="bring">${icon("folder")}<span>${e(home("workbench.home.start.bring-do"))}</span></a>` },
-    { title: home("workbench.home.start.work"), why: home("workbench.home.start.work-why"), button: { label: home("workbench.home.start.work-do"), variant: "secondary", attrs: { "data-home-control": "write" } } },
-    view.arrangeHref ? { title: home("workbench.arrange.home"), why: home("workbench.arrange.home-why"), html: `<a class="mw-btn mw-btn--secondary" href="${e(view.arrangeHref)}" data-home-start="scene">${icon("grid")}<span>${e(home("workbench.arrange.home-do"))}</span></a>` }
-      : { title: home("workbench.home.start.plugins"), why: home("workbench.home.start.plugins-why"), button: { label: home("workbench.home.start.plugins-do"), variant: "secondary", attrs: { "data-home-control": "picker" } } },
-  ], { start: true })}</section>`;
+  const words = (title: string, why: string) => `<b>${e(home(title))}</b><span>${e(home(why))}</span>`;
+  const bring = `<a class="home-start__row" href="${e(view.settingsHref("workspaces"))}" data-home-start="bring">${icon("folder")}${words("workbench.home.start.bring", "workbench.home.start.bring-why")}</a>`;
+  const more = view.arrangeHref
+    ? `<a class="home-start__row" href="${e(view.arrangeHref)}" data-home-start="scene">${icon("grid")}${words("workbench.arrange.home", "workbench.arrange.home-why")}</a>`
+    : `<button type="button" class="home-start__row" data-home-control="picker">${icon("plus")}${words("workbench.home.start.plugins", "workbench.home.start.plugins-why")}</button>`;
+  return `<section class="home-start" data-home-group="start">${view.personal ? "" : `<p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>`}<div class="home-start__rows">${bring}${more}</div></section>`;
 }
 
 function marginHtml(data: SurfaceHomeDisplay, shown: readonly Shown[], view: HomePageView, controls: Map<string, HomeControl>, numbers: ReadonlyMap<string, number>, written: boolean): string {
@@ -476,7 +481,6 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const lede = pageLede(data), groups = new Set(data.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : []));
   const numbers = new Map(citedSources(lede?.lede).filter(source => groups.has(source)).map((source, index) => [source, index + 1]));
   const head = lede ? ledeHtml(lede, numbers, view, controls) : "";
-  const inviting = Boolean(lede?.lede.invite && !lede.lede.sentences.length && head);
   const going = view.going ?? [], filled = Boolean(going.length || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || lede?.lede.latest || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
   const proposal = view.cells.editing ? view.proposal : undefined, look: CellView = proposal ? { ...view.cells, editing: false, suggested: true } : view.cells;
   const blocks = proposal ? [...proposal.blocks] : homeBlocks(view.layout, [...groups]);
@@ -538,10 +542,11 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
     ? overPage(over) + drawn
       + (proposal ? "" : addPanel({ offers: view.add?.offers ?? null, views: data.views ?? [], picking: view.add?.picking ?? null, said: view.add?.said ?? null, ownerName: id => ownerOf(data, id).name, waiting: standing.filter(({ block, content }) => !content.body && !isTheirs(block)).map(({ content }) => content.title),
         hidden: blocks.filter(block => block.hidden && block.kind !== "kept").map(block => ({ id: block.id, title: content(block).title })) }))
-    : filled || isOwn ? drawn + (filled ? "" : startSection(view, !inviting)) : head + startSection(view, !inviting);
+    : filled || isOwn ? drawn + (filled ? "" : startSection(view)) : head + startSection(view);
   // An empty page has nothing to arrange, so the way in to arranging it stays away until there is.
   const customizable = view.cells.editing || filled || isOwn || Boolean(view.layout);
-  const margin = marginHtml(data, shown, view, controls, numbers, Boolean(lede));
+  // Where the page's facts were read from is said once there are facts; an empty page has none to account for.
+  const margin = over || filled || isOwn ? marginHtml(data, shown, view, controls, numbers, Boolean(lede)) : "";
   const version = lede?.lede.sentences.length && lede.open ? `<button type="button" class="mw-first-page__version" data-home-control="${e(openControl(lede.owner, lede.open, controls, lede.lede.subject))}">${
     say(lede.lede.label)}${icon("chevron-down")}</button>` : "";
   /** Everything that can stand on the page as it is called now, what was put away too, for whoever is asked to arrange it. */

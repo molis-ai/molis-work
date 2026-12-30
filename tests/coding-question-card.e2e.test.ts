@@ -277,7 +277,10 @@ test("AC-10-1, AC-10-2, AC-10-7: Coding's card fits 1440, 1024 and 390 px, reads
   // Colours are read once every transition has finished, not halfway through one.
   const settle = () => waitFor(`document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 5_000);
   const width = async (pixels: number) => {
-    await command("Emulation.setDeviceMetricsOverride", { width: pixels, height: pixels < 768 ? 844 : 900, deviceScaleFactor: 1, mobile: pixels < 768 }, sessionId);
+    const touch = pixels === 390;
+    await command("Emulation.setDeviceMetricsOverride", { width: pixels, height: touch ? 844 : 900, deviceScaleFactor: 1, mobile: touch }, sessionId);
+    await command("Emulation.setTouchEmulationEnabled", { enabled: touch }, sessionId);
+    assert.equal(await evaluate("matchMedia('(pointer: coarse)').matches"), touch, `input mode in the Coding frame at ${pixels}px`);
     await evaluate(`new Promise(resolve => { document.querySelector(${JSON.stringify(card)}).scrollIntoView({ block: 'center' }); requestAnimationFrame(() => requestAnimationFrame(resolve)); })`);
     await settle();
   };

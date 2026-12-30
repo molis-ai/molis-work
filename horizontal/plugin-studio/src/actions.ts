@@ -136,10 +136,12 @@ export interface StudioSandboxPort {
 
 /** One step of QA's on a page: a control by its token from the last look. Typing replaces what the field holds. */
 export interface StudioQaStep {
-  readonly action: "click" | "type" | "press";
+  readonly action: "click" | "type" | "press" | "scroll";
   readonly node?: string;
   readonly text?: string;
   readonly keys?: readonly string[];
+  /** Which way it scrolls; down unless said. */
+  readonly to?: "down" | "up";
 }
 
 /** The page as QA sees it, and what the sandbox kept so far instead of sending it. */
@@ -342,11 +344,11 @@ export const pluginStudioActions = {
       requirement_id: idString, result: { enum: [...STUDIO_QA_RESULTS] }, evidence: { type: "string", minLength: 1, pattern: "\\S" }, carried_from: idString }, required: ["requirement_id", "result", "evidence"] } } },
     required: ["build_uuid", "version", "findings"] }, qaState),
   qaLook: define<StudioQaPage>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.look", "query", "Look at the sandbox page",
-    "Open the draft's latest build in QA's own browser, in the caller's sandbox, and return the page's text and controls with a token for each control. It returns no picture, so how something looks cannot be judged from it. `kept` lists what the draft would have sent or told the person; nothing goes out. `problem`: there is no page, and why. Look once more before you count on that; a page that does not open is a failure of the draft, not something that cannot be checked.",
+    "Open the draft's latest build in QA's own browser, in the caller's sandbox, and return the text and controls on its screen with a token for each control; what is above or below comes with a scroll. It returns no picture, so how something looks cannot be judged from it. `kept` lists what the draft would have sent or told the person; nothing goes out. `problem`: there is no page, and why. Look once more before you count on that; a page that does not open is a failure of the draft, not something that cannot be checked.",
     buildUuid, qaPageOutput),
   qaAct: define<StudioQaPage>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.act", "local_write", "Use the sandbox page",
-    "Click a control, type into a field (replacing what it holds) or press keys on the draft's sandbox page, then return the page as it is afterwards. Take node from the last look: every look and step gives new tokens. Only sandbox data changes.",
-    { type: "object", properties: { build_uuid: idString, action: { enum: ["click", "type", "press"] }, node: idString, text: { type: "string" }, keys: { type: "array", items: idString, minItems: 1 } }, required: ["build_uuid", "action"] },
+    "Click a control, type into a field (replacing what it holds), press keys or scroll most of a screen (`to`, down unless said) on the draft's sandbox page, then return the page as it is afterwards. Take node from the last look: every look and step gives new tokens. Only sandbox data changes.",
+    { type: "object", properties: { build_uuid: idString, action: { enum: ["click", "type", "press", "scroll"] }, node: idString, text: { type: "string" }, keys: { type: "array", items: idString, minItems: 1 }, to: { enum: ["down", "up"] } }, required: ["build_uuid", "action"] },
     qaPageOutput),
   qaWatch: define<{ view_url: string | null }>(PERSON_ONLY, STUDIO_READ)("plugin_builder.qa.watch", "query", "Watch QA at work",
     "Give the address the person can watch QA's page of this draft at while QA uses it, or null while QA has none open. The picture is for the person alone: no model is given it and it is not kept.",

@@ -869,7 +869,7 @@
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-look.title": "Inspect sandbox preview page",
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-look.description": "QA reads text and controls on this draft’s page in a browser restricted to the sandbox preview.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-act.title": "Interact with sandbox preview page",
-    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-act.description": "QA clicks, types, or presses keys on this draft’s sandbox page. Only sandbox data changes.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-act.description": "QA clicks, types, presses keys, or scrolls on this draft’s sandbox page. Only sandbox data changes.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-download.title": "Download verification browser",
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-download.description": "When Chrome or Edge isn’t installed on this computer, download a pinned browser version, verify its checksum, and use it only to verify draft pages.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-settings-reset.title": "Restore the default development standards",
@@ -16725,6 +16725,7 @@
       }
     },
     "workbench.browser.step.open": "Open {target}",
+    "workbench.browser.step.scroll": "Scroll on {origin}",
     "workbench.browser.step.wait": "Wait on page ({seconds} s)",
     "workbench.browser.step.upload": "Upload {file} to {origin}",
     "workbench.computer.presence.locked": "Screen is locked",

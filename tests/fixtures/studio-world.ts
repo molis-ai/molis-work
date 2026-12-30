@@ -58,7 +58,7 @@ export async function until<T>(read: () => T | Promise<T>, ms = 20_000): Promise
 
 /** What the rest of Molis Work offers here: one action, and one service a plugin can ask for. */
 export const STUDIO_CATALOG: StudioCatalogPort = {
-  offers: async () => [],
+  offers: async () => [], elsewhere: () => [], made: () => ({ pages: [], does: [], offers: [], reasons: {} }),
   actions: async () => [{ capability_id: "todo.create", provider_id: "todo", provider: "Todos", title: "Add a todo", description: "Adds one todo.", effect: "local_write", available: true, input_schema: { type: "object", properties: { title: { type: "string" } } } }],
   permission: name => name === "model:invoke" ? { asked: true } : undefined, installed: () => undefined,
 };
@@ -90,7 +90,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   const sandbox: StudioSandboxPort = {
     start: async draft => ({ ok: true, version: start(draft), problems: [], actions: [], views: [] }),
     invoke: async draft => { if (!sandboxes.has(keyOf(draft))) start(draft); return { ok: true, output: { from: keyOf(draft) }, invalidated: [] }; },
-    preview: async () => ({ ok: false, problems: [{ code: "start-failed", text: "No preview here" }], actions: [], views: [], has_client: false }),
+    preview: async ({ build_uuid, plugin_uuid }) => ({ ok: false, build_uuid, plugin_uuid, problems: [{ code: "start-failed", text: "No preview here" }], actions: [], views: [], has_client: false }),
     rehearse: async () => ({ ok: true, problems: [] }),
     kept: () => [],
     reset: async ref => { cleared.push(keyOf(ref)); sandboxes.delete(keyOf(ref)); },

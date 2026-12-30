@@ -105,7 +105,7 @@ export const AGENT_STUDIO_STYLES = String.raw`
 .as-end{color:var(--muted);font-size:13px;line-height:23px;white-space:nowrap}.as-end [data-asks]{color:var(--amber-dark,var(--amber))}.as-end .mw-btn{margin-block:-3px}
 .as-now{display:flex;align-items:center;gap:10px;color:var(--ink-soft);font-size:15px}.as-now+.as-note{margin:-10px 0 0 26px}
 .as-work[data-stage=make] .as-head>.as-now{gap:12px;color:var(--ink);font-size:24px;font-weight:460;line-height:1.4}
-.as-look{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.as-look>span:nth-of-type(1){flex:1 1 200px}
+.as-look{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}.as-look>span:nth-of-type(1){flex:1 1 200px}.as-look+.as-look{margin-top:12px}
 .as-fold>summary{color:var(--muted);font-size:13px}.as-details>summary{color:var(--muted);font-size:13px}.as-details .mw-collapsible__body{display:flex;flex-direction:column;gap:16px;padding-top:10px}.as-details .mw-collapsible__body>.as-group{margin:0 0 -10px}
 .as-questions{display:flex;flex-direction:column;gap:14px;padding-bottom:22px}
 .as-pad{display:flex;flex-direction:column;gap:12px;position:relative}

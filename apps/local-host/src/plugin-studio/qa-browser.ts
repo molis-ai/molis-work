@@ -148,7 +148,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
 
   async act(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<string> {
     const shown = await this.#open(sandbox, address, call);
-    for (const action of actionsOf(step)) {
+    for (const action of actionsOf(step, shown.page.snapshot().viewport)) {
       call.signal?.throwIfAborted();
       await shown.driver.perform(action, shown.context, await target(shown));
     }
@@ -341,7 +341,9 @@ async function outside(page: ReturnType<BrowserHost["page"]>): Promise<{ ready: 
 }
 
 /** One step of QA's as the browser's own: a control is pressed where it is now, and typing replaces what a field holds. */
-function actionsOf({ action, node, text, keys }: StudioQaStep): HostSurfaceAction[] {
+function actionsOf({ action, node, text, keys, to }: StudioQaStep, { width, height }: { readonly width: number; readonly height: number }): HostSurfaceAction[] {
+  // Most of a screen, so that a line is never lost between two looks; over the middle, whatever scrolls there.
+  if (action === "scroll") return [{ what: "scroll", x: width / 2, y: height / 2, dx: 0, dy: Math.round(height * (to === "up" ? -0.8 : 0.8)) }];
   const press = (clicks: number): HostSurfaceAction => ({ what: "pointer", x: 0, y: 0, button: "left", clicks, ...(node ? { node } : {}) });
   const missing = (field: string) => new ActionError("actions.input_invalid", `${action} needs ${field}`, { kind: "invalid", text_key: "common.error.invalid" });
   if (action !== "press" && !node) throw missing("node");

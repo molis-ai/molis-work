@@ -49,7 +49,7 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   // As QA asks for it: the look is an action, and what its browser then loads is no part of that action.
   const actions = new ActionService(), looking = { capability_id: "probe.look", provider_id: "probe" };
   t.after(actions.registerProvider({
-    provider: { provider_id: "probe", title: "Probe", kind: "system", project_id: null },
+    provider: { provider_id: "probe", title: "Probe", kind: "system" },
     definitions: [{ capability_id: "probe.look", operation: "query", action: { title: "Look", description: "Look at the page.", kind: "query", effect: "read", scope: "home", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } }],
     handlers: [{ capability_id: "probe.look", handle: async () => ({ page: await qa.look(of, preview.preview_url!, call) }) }],
   }));
@@ -66,6 +66,14 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   for (let i = 0; i < 100 && !/Middlemarch/u.test(page.split("Visible text:")[1] ?? ""); i++) page = await qa.look(of, preview.preview_url!, call);
   assert.match(page.split("Visible text:")[1]!, /Middlemarch/u, page);
   assert.deepEqual(((await sandbox.invoke(of, { capability_id: "reading.books.list", input: {} })).output as { books: { title: string }[] }).books.map(({ title }) => title), ["Middlemarch"], "what it did is in its own sandbox");
+  // A list longer than its screen: what is further down comes with a scroll, and what was above comes back.
+  for (let i = 1; i <= 24; i++) await sandbox.invoke(of, { capability_id: "reading.books.add", input: { title: `Volume ${i}` } });
+  const seen = async (which: RegExp, step: () => Promise<string>) => { for (let i = 0; i < 40; i++) { page = await step(); if (which.test(page.split("Visible text:")[1]!)) return; await new Promise(resolve => setTimeout(resolve, 50)); } assert.fail(`${which} in:\n${page}`); };
+  await seen(/Volume 24\b/u, () => qa.look(of, preview.preview_url!, call));
+  assert.doesNotMatch(page, /Middlemarch/u, "it is below the screen");
+  assert.match(page, /scroll position 0\/[1-9]/u, "and the page says that there is more");
+  await seen(/Middlemarch/u, () => qa.act(of, preview.preview_url!, { action: "scroll" }, call));
+  await seen(/Volume 24\b/u, () => qa.act(of, preview.preview_url!, { action: "scroll", to: "up" }, call));
 
   for (let i = 0; i < 100 && !frames.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual([...frames[0]!.subarray(0, 2)], [0xff, 0xd8], "a picture");

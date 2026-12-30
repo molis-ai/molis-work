@@ -4,6 +4,7 @@ Every control, list, table, notice and chart on a plugin's pages is a part of th
 
 - **Import the parts** from `@molis-ai/molis-work-plugin-sdk/ui`. Each function returns HTML. Write no `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>` or `<details>` yourself.
 - **Text or HTML.** A name, label, hint, title, value or cell is text, and the part escapes it. `body`, `control`, `actions`, `action`, `filters`, `items`, `header`, `footer`, `start` and `end` take HTML: give them other parts, and pass your own text through `escapeHtml`.
+- **The platform scrolls your page** when it is longer than its pane. Let it grow with its content. Give a part `height: 100%` and `overflow: auto` only when several areas scroll apart, as in a list beside a detail.
 - **Your own styles only place the parts**: grid, flex, gap, widths, margins, padding, overflow. Colours, borders, type, corners and shadows come with the parts. Small print is `<small>`. A figure that changes or lines up with others is `class="mw-num"`.
 - **Listen by attribute.** Give a part `attrs: { "data-act": "add" }` and read it in one click listener on `host.root`. An event attribute such as `onclick` is dropped.
 - **Nothing here fits?** Look at the row above and below it first. If the board really has no part for what the person asked, do not draw one: tell them what it cannot do and what it does instead, before you build and again at the end.

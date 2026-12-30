@@ -68,8 +68,14 @@ export function capture(): CapturedOutline {
     if (beside) text.push(`${text.pop()} · ${words}`); else text.push(words);
     line = { right: r.right, middle };
   }
-  const page = document.scrollingElement || document.documentElement;
-  return { document, path: location.origin + location.pathname, title: document.title, vw, vh, sy: Math.round(scrollY), max: Math.max(0, Math.round(page.scrollHeight - vh)), elements: out, text: text.join("\n") };
+  // Many pages stand still and scroll a part of themselves: what tells whether there is more is what the middle of the screen scrolls.
+  // The body scrolls by itself only under a root that does not: otherwise what it says of scrolling is the document's.
+  const scrolls = (el: Element) => el !== document.documentElement && el.scrollHeight > el.clientHeight + 1 && /auto|scroll/u.test(getComputedStyle(el).overflowY)
+    && (el !== document.body || getComputedStyle(document.documentElement).overflowY !== "visible");
+  let part = document.elementFromPoint(vw / 2, vh / 2);
+  while (part && !scrolls(part)) part = part.parentElement;
+  const page = document.scrollingElement || document.documentElement, sy = part ? part.scrollTop : scrollY, max = part ? part.scrollHeight - part.clientHeight : page.scrollHeight - vh;
+  return { document, path: location.origin + location.pathname, title: document.title, vw, vh, sy: Math.round(sy), max: Math.max(0, Math.round(max)), elements: out, text: text.join("\n") };
 }
 
 export function read(this: CapturedOutline): SurfaceOutline {

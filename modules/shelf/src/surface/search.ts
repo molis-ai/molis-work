@@ -245,7 +245,10 @@ function shelfClipboardSearchEntries(snapshot: ShelfSnapshot, caller: ActionCall
 
 const shelfFileKinds = [{ kind: "shelf_item", title: "Shelf material", surface: SHELF_PLUGIN_ID }];
 export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", shelfFileKinds, "Shelf", ["shelf:read"], "home"), "files-entries");
-export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "Shelf", ["shelf:read"], "home"), "files-content");
+export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "Shelf", ["shelf:read", "materials:read"], "home"), "files-content");
+
+const canPage = (item: ShelfItemRecord, caller: ActionCallContext) =>
+  isDirectShelfHuman(caller) && caller.permissions.includes("materials:read") && !item.sensitive && materialFormatOf(item.name)?.office === "pptx";
 
 function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
   const human = isDirectShelfHuman(caller);
@@ -257,6 +260,7 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
       subject: { kind: "shelf_item", id: item.item_id },
       revision: searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]),
       title: item.name,
+      ...(canPage(item, caller) && { paged: true as const }),
       folder: [item.group === "result" ? resultFolder : materialFolder],
       media_type: shelfMedia(item),
       size: item.size_bytes || null,
@@ -274,7 +278,7 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async caller => shelfClipboardSearchEntries(await snapshot(), caller)),
     bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),
-    bindActionHandler(shelfFileContentAction, async ({ subject, name_only }, caller) => {
+    bindActionHandler(shelfFileContentAction, async ({ subject, name_only, preview_page }, caller) => {
       const current = await snapshot();
       const item = [...current.materials, ...current.results].find(entry => entry.item_id === subject.id);
       if (!item) throw shelfErrors.not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
@@ -286,6 +290,13 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       if (item.kind === "folder") throw shelfErrors.invalid_file("A folder is not one file", { key: "shelf.error.folder-not-file", args: { name: item.name } });
       if (item.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "shelf.error.reference-only" });
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
+      if (preview_page && canPage(item, caller)) {
+        const { slide, text, truncated } = await subjectText(item, readFile, { openFile, extract, signal: caller.signal, slide: preview_page });
+        if (slide) return {
+          ...fileContentOf({ subject, revision, title: item.name, media_type: media, text }),
+          truncated: !!truncated, page: slide, sensitive: false,
+        };
+      }
       const { bytes } = readFile(item.item_id), page = item.kind === "url" || item.kind === "website";
       const file = { subject, revision, title: item.name, media_type: page && !media.startsWith("text/") ? "text/plain" : media };
       const text = page || media.startsWith("text/") ? fileText(bytes) : null;

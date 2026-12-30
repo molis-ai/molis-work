@@ -58,8 +58,13 @@ const isReader = ({ action }: Pick<ActionView, "action">) => action.input_type =
 const RAW_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 const textual = (mediaType: string) => /^text\/|\/(json|xml|yaml|javascript|typescript|x-sh)$|\+(json|xml)$/u.test(mediaType);
 
+function safeCover(image: NonNullable<FileContent["page"]>["preview"]) {
+  if (!image || (image.mime !== "image/jpeg" && image.mime !== "image/png") || typeof image.base64 !== "string") return {};
+  return { preview: { mime: image.mime, base64: image.base64 } };
+}
+
 /** Whitelist only the FileContent contract fields; never forward untrusted plugin-supplied fields like `url` or `raw` (C-05/C-10). */
-function safeFileContent(raw: unknown): FileContent | null {
+function safeFileContent(raw: unknown, requestedPage?: number): FileContent | null {
   if (!isRecord(raw)) return null;
   const record = raw as Partial<FileContent>;
   if (!isRecord(record.subject)) return null;
@@ -76,6 +81,10 @@ function safeFileContent(raw: unknown): FileContent | null {
     encoding: record.encoding,
     data: record.data,
     truncated: Boolean(record.truncated),
+    ...(requestedPage && record.page && record.encoding === "utf8" && record.page.number === requestedPage
+      && Number.isSafeInteger(record.page.total) && record.page.total >= requestedPage ? {
+        page: { number: requestedPage, total: record.page.total, ...safeCover(record.page.preview) },
+      } : {}),
   };
 }
 
@@ -198,8 +207,12 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     const content = views.find(view => isFileContentSource(view.action) && view.availability.available && view.provider.provider_id === provider
       && view.action.file_source?.kinds.some(entry => entry.kind === kind));
     if (content) {
-      const file = safeFileContent(await hostClient.invoke(caller, actionReferenceOf(content), { subject: { kind, id } }));
-      if (!file) {
+      const page = route === "content" && url.searchParams.has("page") ? Number(url.searchParams.get("page")) : undefined;
+      if (page !== undefined && (!Number.isSafeInteger(page) || page < 1)) throw missingPreview();
+      const file = safeFileContent(await hostClient.invoke(caller, actionReferenceOf(content), {
+        subject: { kind, id }, ...(page && { preview_page: page }),
+      }), page);
+      if (!file || file.subject.kind !== kind || file.subject.id !== id) {
         if (route === "raw") throw noRaw();
         json(200, { content: null, via: "none" });
         return true;

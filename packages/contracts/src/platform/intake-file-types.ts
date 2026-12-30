@@ -304,6 +304,8 @@ export interface FileEntry {
   revision: string;
   /** The name the person knows the file by. */
   title: string;
+  /** The owner can deliver individual pages to the reader. */
+  paged?: true;
   /** Where it sits, for grouping (folders, a document's collection); empty at the top. */
   folder: string[];
   /** IANA media type; the panel previews text, Markdown, images and PDF, and names the rest. */
@@ -318,6 +320,8 @@ export interface FileContentInput {
   subject: ActionSubject;
   /** Only what the file is: its title, its type and whether it is sensitive, with `data` empty. An owner answers this for a folder, and for a file it holds no copy of. */
   name_only?: true;
+  /** The person is reading a specific page. Owners without a pager return the ordinary file. */
+  preview_page?: number;
 }
 export interface FileContent {
   subject: ActionSubject;
@@ -326,6 +330,8 @@ export interface FileContent {
   media_type: string;
   encoding: "utf8" | "base64";
   data: string;
+  /** When present, data holds just this page's plain text, never the bytes of the original file. */
+  page?: { number: number; total: number; preview?: { mime: "image/jpeg" | "image/png"; base64: string } };
   /** The preview is the start of a longer file. */
   truncated: boolean;
   /** Whether its owner keeps it from plugins and AI (C-03): shown to the person, never handed on. A file whose owner does not say is not handed on either. */
@@ -342,14 +348,19 @@ const open = { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] };
 export const FILE_ENTRIES_INPUT_SCHEMA = { type: "object", properties: { cursor: nullableText, limit: { type: "integer", minimum: 1 } },
   required: ["cursor", "limit"] } as const;
 export const FILE_ENTRY_SCHEMA = { type: "object", properties: {
+  paged: { const: true },
   subject: ACTION_SUBJECT_SCHEMA, revision: { ...fileSourceId }, title: { type: "string", minLength: 1 },
   folder: { type: "array", items: { type: "string", minLength: 1 } }, media_type: mediaType,
   size: { type: ["integer", "null"], minimum: 0 }, updated_at: nullableText, open,
 }, required: ["subject", "revision", "title", "folder", "media_type", "size", "updated_at", "open"] };
 export const FILE_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", items: FILE_ENTRY_SCHEMA },
   next_cursor: nullableText, collection_revision: { ...fileSourceId }, omitted: { type: "integer", minimum: 0 } }, required: ["entries", "next_cursor", "collection_revision"] };
-export const FILE_CONTENT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name_only: { const: true } }, required: ["subject"] } as const;
+export const FILE_CONTENT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name_only: { const: true }, preview_page: { type: "integer", minimum: 1 } }, required: ["subject"] } as const;
 export const FILE_CONTENT_OUTPUT_SCHEMA = { type: "object", properties: {
+  page: { type: "object", required: ["number", "total"], properties: {
+    number: { type: "integer", minimum: 1 }, total: { type: "integer", minimum: 1 },
+    preview: { type: "object", required: ["mime", "base64"], properties: { mime: { enum: ["image/jpeg", "image/png"] }, base64: { type: "string" } } },
+  } },
   subject: ACTION_SUBJECT_SCHEMA, revision: { ...fileSourceId }, title: { type: "string", minLength: 1 }, media_type: mediaType,
   encoding: { enum: ["utf8", "base64"] }, data: { type: "string" }, truncated: { type: "boolean" }, sensitive: { type: "boolean" },
 }, required: ["subject", "revision", "title", "media_type", "encoding", "data", "truncated"] };

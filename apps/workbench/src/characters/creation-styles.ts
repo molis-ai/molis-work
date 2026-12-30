@@ -261,7 +261,7 @@ export const ROLE_CREATION_STYLES = SKILL_CARD_STYLES + `
     .roles-choices { margin-top: 12px; }
   }
   @media (pointer: coarse) {
-    .roles-drawer[data-role-view] [data-character-back] { min-height: 44px; min-width: 44px; }
+    .roles-drawer[data-role-view] [data-character-back], .roles-detail-nav button.roles-link { min-height: 44px; min-width: 44px; }
     .roles-drawer[data-role-view] .roles-drawer__foot > .mw-btn { min-height: 44px; }
     .roles-choices button, .roles-scope button.mw-toggle, .roles-detail-nav button, .roles-first .mw-btn { min-height: 44px; }
     .roles-name svg { opacity: .7; }

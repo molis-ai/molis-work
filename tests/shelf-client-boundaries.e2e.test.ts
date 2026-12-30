@@ -184,6 +184,13 @@ test("a short Shelf beside other blocks keeps a material within reach on desktop
       return bar.scrollWidth <= bar.clientWidth && search.width >= 44 && row.contains(document.elementFromPoint(left + width / 2, top + height / 2));
     })()`);
     assert.ok(visible, `search and the first material are usable at ${width}px`);
+    const sizes = await evaluate<number[]>(`(() => {
+      const bar = document.querySelector('.shelf-stage-chrome');
+      const buttons = [...bar.querySelectorAll('.shelf-side-op')];
+      return [bar.clientHeight, bar.querySelector('.shelf-search').offsetHeight,
+        ...buttons.flatMap(button => [button.offsetWidth, button.offsetHeight])];
+    })()`);
+    assert.deepEqual(sizes, Array(6).fill(touch ? 44 : 28), `toolbar and both actions align at ${width}px`);
   }
 });
 

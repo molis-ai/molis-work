@@ -29,6 +29,7 @@ export function mount(root: HTMLElement) {
 
 function createController(root: HTMLElement) {
   const scope = pageScope();
+  const space = root.closest(".settings-document")?.querySelector<HTMLElement>(".sub-space");
   const events = new AbortController();
   root.innerHTML = `<style>${style}</style><div class="sub-body">
     <div data-home><div data-overview></div><div data-notices></div>
@@ -92,6 +93,7 @@ function createController(root: HTMLElement) {
     scrollTop = 0;
     showHome();
     top.replaceChildren();
+    if (space) { space.hidden = true; space.textContent = ""; }
     find("[data-notices]").replaceChildren();
     history.resetList();
     history.list(true);
@@ -109,8 +111,7 @@ function createController(root: HTMLElement) {
         : `<button type="button" class="mw-btn mw-btn--primary" data-unified-account-link>${globalThis.t("workbench.account.sign-in-register")}</button>`
       : "";
     const message = code === "login" && expired ? globalThis.t("workbench.account-menu.login-expired-note") : t(code);
-    top.innerHTML = `<div class="sub-head"><h1>${t("title")}</h1></div>
-      <div class="sub-state-box"><p role="alert">${message}</p>
+    top.innerHTML = `<div class="sub-state-box"><p role="alert">${message}</p>
         <div class="sub-actions">${login}${btn("refresh", "retry")}</div></div>`;
   }
 
@@ -182,6 +183,7 @@ function createController(root: HTMLElement) {
     subAt = Date.now();
     r.confirmed = true;
     r.pending--;
+    if (space) { space.textContent = t(sub.ownerKind); space.hidden = false; }
     top.innerHTML = overview(sub, balance, plans, true);
     syncActions();
     notices();
@@ -228,7 +230,7 @@ function createController(root: HTMLElement) {
     const suffix = fresh ? "?fresh=1" : "";
     refreshing(fresh);
     find(".sub-list").hidden = false;
-    if (!sub) top.innerHTML = `<div class="sub-head"><h1>${t("title")}</h1></div><p class="sub-empty" role="status">${t("loading")}</p>`;
+    if (!sub) top.innerHTML = `<p class="sub-empty" role="status">${t("loading")}</p>`;
     if (sub) notices();
     // Start all transports synchronously. Only accepting a reply waits for the subscription.
     r.ready = subscription(r, suffix);

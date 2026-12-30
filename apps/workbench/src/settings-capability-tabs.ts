@@ -93,7 +93,7 @@ export function renderKitSettings({ projectId, section = "kit" }: {
   return `<section class="settings-document kit-settings" data-kit-settings data-project="${escapeHtml(projectId ?? "")}" data-kit-section="${section}" aria-label="${title}">
   ${skills ? `<template data-sk-import-sources>${CHARACTER_IMPORT_RUNTIMES.map(id => `<option value="${id}">${externalTool(id).display_name}</option>`).join("")}</template>` : ""}
   <div class="kit-toolbar">
-    <header class="settings-page-heading"><h1 id="kit-heading">${title}</h1><span data-kit-count></span></header>
+    <header class="settings-page-heading"><h1 id="kit-heading">${title}</h1>${scenes ? "" : "<span data-kit-count></span>"}</header>
       <span class="kit-search">${icon("search")}<input class="mw-input" data-slot="input" type="search" data-kit-search placeholder="${readText("workbench.kit.search-placeholder")}" aria-label="${readText("workbench.kit.search-label")}"></span>
     ${projectId && skills ? `<select class="mw-select" data-slot="select" data-kit-kind aria-label="${readText("workbench.kit.filter-kind")}">${options([["skill", readText("workbench.settings-skills.skills")], ["role", readText("workbench.assistant-island.role")], ["prompt", readText("workbench.settings-renderer.prompts")], ["tool", readText("workbench.context-toolbar.tools")], ["mcp", readText("workbench.kit.mcp")]])}</select>` : ""}
     ${skills ? `<span class="kit-io">${create}
@@ -104,7 +104,8 @@ export function renderKitSettings({ projectId, section = "kit" }: {
         <a class="mw-menu__item" href="/projects/${encodeURIComponent(projectId || "personal")}/settings/plugins">${icon("package")}${readText("workbench.kit.manage-plugin")}</a>
       </div><input type="file" accept=".json,application/json" data-kit-file hidden></span>` : ""}
   </div>
-  <div class="kit-tools"${scenes ? " hidden" : ""}>${filters}<span class="kit-spacer"></span>
+  ${scenes ? '<div data-kit-assignment hidden></div>' : ""}
+  <div class="kit-tools"${scenes ? " hidden" : ""}>${filters}${scenes ? '<span class="kit-count" data-kit-count></span>' : ""}<span class="kit-spacer"></span>
     <a class="mw-btn mw-btn--ghost mw-btn--sm" href="/settings/library${projectId ? "?project=" + encodeURIComponent(projectId) : ""}" data-kit-all-capabilities>${icon("book")}<span>${readText("workbench.kit.all-capabilities")}</span></a>
     ${skills ? renderButton({ label: t.text("workbench.kit.batch"), variant: "ghost", size: "sm", icon: "check", attrs: { "data-kit-act": "batch" } }) : ""}</div>
   <div data-kit-notice hidden></div><div class="mw-form" data-kit-local-import hidden></div>

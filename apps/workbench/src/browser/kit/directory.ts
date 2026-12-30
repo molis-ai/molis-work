@@ -90,13 +90,14 @@ export function sceneDirectory(kit: Kit, view: View) {
   return `<p class="kit-scene-note">${esc(readText("workbench.kit.scenes-note"))}</p>${cards ? `<ul class="skill-grid">${cards}</ul>` : note(readText("workbench.kit.no-matches"))}`;
 }
 
-function assignmentBar(kit: Kit, view: View) {
+export function assignmentBar(kit: Kit, view: View) {
   const { initial, refs } = view.assignment!;
   const dirty = refs.length !== initial.skills.length || refs.some((item, i) => skillKey(item) !== skillKey(initial.skills[i]!));
-  const reset = initial.scope === "project" ? button(readText("workbench.kit.inherit"), { attrs: act("inherit"), disabled: view.busy }) : "";
-  return `<div class="kit-loadout"><div class="skill-strip"><div class="kit-recipient"><small>${esc(readText("workbench.kit.scenes"))}</small><strong>${esc(sceneWord(initial.scene))}</strong></div>
-    ${selectedChips(refs, skillNames(kit)) || note(readText("workbench.characters.skills-none"))}</div>
-    <div class="kit-chips">${reset}${button(readText("common.control.cancel"), { attrs: act("scene-cancel"), disabled: view.busy })}${button(readText("common.control.save"), { variant: "primary", attrs: act("scene-save"), disabled: !dirty || view.busy })}</div></div>`;
+  const reset = initial.scope === "project" ? button(readText("workbench.kit.inherit"), { variant: "link", attrs: act("inherit"), disabled: view.busy }) : "";
+  const summary = refs.length ? readText("workbench.characters.selected-skills-count", { count: refs.length }) : readText("workbench.characters.skills-none");
+  return `<div class="kit-loadout kit-assignment"><div class="kit-recipient"><strong>${esc(sceneWord(initial.scene))}</strong><small>${esc(summary)}</small></div>
+    <div class="kit-chips">${reset}${button(readText("common.control.cancel"), { attrs: act("scene-cancel"), disabled: view.busy })}${button(readText("common.control.save"), { variant: "primary", attrs: act("scene-save"), disabled: !dirty || view.busy })}</div>
+    ${refs.length ? `<div class="skill-strip">${selectedChips(refs, skillNames(kit))}</div>` : ""}</div>`;
 }
 
 function batchBar(view: View) {
@@ -155,5 +156,5 @@ export function directoryMarkup(kit: Kit, view: View, library: boolean, detail =
     : view.group !== "all" ? button(readText("workbench.kit.show-all-states"), { attrs: act("clear-g") }) : "";
   const empty = `<p class="kit-inline-empty">${esc(readText("workbench.kit.no-matches"))}${clear}</p>`;
   const list = shown.length ? `<ul class="kit-rows skill-grid">${shown.map((entry, i) => directoryCard(entry, view, i + 1)).join("")}</ul>${pager(page, total, shown.length)}` : empty;
-  return issues + (view.assignment ? assignmentBar(kit, view) : view.batch ? batchBar(view) : "") + list;
+  return issues + (view.batch ? batchBar(view) : "") + list;
 }

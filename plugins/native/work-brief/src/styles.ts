@@ -80,10 +80,8 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wb{padding-block:12px;padding-inline:var(--mw-page-insets,12px)}
 .wb .wb-frame .mw-frame__panel{padding-bottom:72px}
 .wb-conflict__pair{grid-template-columns:1fr}
-.wb-head-actions{justify-content:flex-start}
-.wb-pop--end{left:0;right:auto;transform-origin:top left}
-.wb-frame .mw-frame__header{flex-wrap:wrap}
-.wb-frame .mw-frame__header>:first-child{flex:1 1 100%}
-.wb-frame .mw-frame__action{min-width:0;max-width:100%}
+.wb-frame .mw-frame__header{flex-wrap:wrap;gap:12px;padding-block-start:4px}
+.wb-frame .mw-frame__heading{flex:1 1 154px;overflow-wrap:anywhere}
+.wb-frame .mw-frame__action{min-width:0;max-width:100%;margin-inline-start:auto}
 }
 `;

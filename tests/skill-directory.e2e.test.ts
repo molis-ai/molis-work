@@ -167,13 +167,29 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await page.click("[data-kit-act=up]");
   assert.equal(await page.evaluate("document.activeElement.querySelector('strong')?.textContent"), "Iris review outline");
   assert.equal(await page.evaluate("document.querySelector('[data-kit-search]').value"), "Iris review");
+  // SDIR-13 Keep the scene actions reachable as more selected skills take up space.
+  await resize(390);
   await go("/settings/scenes", scene);
   await page.click(scene);
+  const saveEdge = () => page.evaluate<number>("document.querySelector('[data-kit-act=scene-save]').getBoundingClientRect().right");
+  const initialEdge = await saveEdge();
   await page.fill(search, "Iris review");
+  const results = () => page.evaluate<string>("document.querySelector('[data-kit-count]').innerText");
+  const filtered = await results();
   await page.click(card);
   await page.click(".kit-rows li:nth-child(2) button");
   assert.equal(await page.evaluate("document.querySelectorAll('[data-unpick]').length"), 2);
+  assert.equal(await results(), filtered, "selecting skills does not change the filter total");
+  assert.ok(Math.abs(await saveEdge() - initialEdge) <= 1, "saving stays on the same edge after two selections");
+  assert.ok(await page.evaluate(`(() => {
+    const actions = document.querySelector('[data-kit-act=scene-save]').getBoundingClientRect();
+    return [...document.querySelectorAll('[data-unpick]')].every(el => el.getBoundingClientRect().top >= actions.bottom);
+  })()`), "selected skills wrap below the scene actions");
+  await visibleWidth();
   await capture("assignment");
+  await page.click("[data-unpick]");
+  assert.ok(await page.evaluate("document.activeElement.matches('[data-unpick]')"), "removing a skill focuses the remaining selection");
+  assert.ok(Math.abs(await saveEdge() - initialEdge) <= 1);
   await page.click("[data-kit-act=scene-cancel]");
   await page.click(scene);
   assert.equal(await page.evaluate("document.querySelectorAll('[data-unpick]').length"), 0);
@@ -183,6 +199,7 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await page.wait(`document.querySelector('${scene}')?.innerText.includes('Iris review notes')`);
   await go("/settings/scenes", scene);
   assert.ok(await page.evaluate(`document.querySelector('${scene}').innerText.includes('Iris review notes')`));
+  await resize(1440);
   await go("/settings/kit", card);
   await page.fill(search, "Iris review notes");
   await page.click(card);
@@ -301,7 +318,8 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   await capture("prompts");
   const prompt = await page.evaluate("document.querySelector('[data-prompt-open]').dataset.kitV");
   await step("1");
-  await page.wait("!!document.querySelector('.prompt-editor .mw-prose')?.innerText");
+  // The preview first shows plain text while the shared Markdown parser loads.
+  await page.wait("!!document.querySelector('.prompt-editor .mw-prose .prompt-passage span')");
   assert.equal(await page.evaluate("document.querySelector('.kit-rail [aria-current]').dataset.kitV"), prompt);
   assert.ok(await page.evaluate(`(() => {
     const preview = document.querySelector('.prompt-editor .mw-prose');
@@ -516,7 +534,17 @@ test("SDIR-06 SDIR-07 SDIR-08 SDIR-10 SDIR-11 SDIR-12 a skill wall becomes a rea
   };
   const names = () => page.evaluate<string[]>(`[...document.querySelectorAll("${chip} .assistant-strip-label")].filter(el => el.checkVisibility()).map(el => el.textContent)`);
   await pick(skills[0]!.name);
+  await resize(320);
   await pick(skills[1]!.name);
+  // SDIR-13 The newest skill and its remove action must be visible without moving focus from the draft.
+  await page.wait(`(() => {
+    const last = document.querySelector('${chip}:last-child');
+    const row = last.parentElement;
+    const { left, right } = row.getBoundingClientRect();
+    const item = last.getBoundingClientRect();
+    return row.scrollWidth > row.clientWidth && item.left >= left - 1 && item.right <= right + 1;
+  })()`);
+  await resize(1440);
   await pick(skills[0]!.name);
   const added = await names();
   assert.equal(added.length, 2);

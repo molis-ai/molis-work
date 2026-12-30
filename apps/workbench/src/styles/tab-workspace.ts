@@ -217,7 +217,7 @@ const TAB_WORKSPACE_TAIL = `  html[data-native-desktop="true"] body.immersive-wo
   @media(prefers-reduced-motion:reduce) { .workspace-tab-menu:popover-open { animation: none; } }
   .workspace-layout-menu > strong { display:block; padding:12px 12px 8px; font-size:12px; font-weight: var(--weight-control, 500); color:var(--muted); }
   .workspace-tab-menu input { display:block; width:calc(100% - 20px); margin:4px 12px 8px; min-height:32px; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--paper); color:var(--ink); font:inherit; font-size:13px; }
-  .workspace-tab-menu-colors { margin: 4px auto 10px; }
+  .workspace-tab-menu-colors { --mw-color-dot-size: 18px; margin: 4px auto 10px; }
   @media(max-width:760px),(pointer:coarse) {
     .workspace-layout-menu .mw-menu__item, .workspace-tab-menu input { min-height:44px; }
   }

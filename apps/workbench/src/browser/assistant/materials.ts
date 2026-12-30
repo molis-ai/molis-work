@@ -127,8 +127,10 @@ function createContextStrip(input: { signal: AbortSignal; settled(draw: () => vo
     const focused = strip.contains(document.activeElement) ? document.activeElement : null, previous = focused?.closest<HTMLElement>("[data-strip-key]");
     const had = previous?.dataset.stripKey, index = previous ? [...row.children].indexOf(previous) : -1, action = focused?.matches(".assistant-strip-act");
     const old = new Map(([...row.children] as HTMLElement[]).map((node) => [node.dataset.stripKey, node]));
-    const nodes = items.map((item) => {
+    let added = -1;
+    const nodes = items.map((item, i) => {
       const prev = old.get(item.key), seen = look(item);
+      if (!prev && item.put) added = i;
       if (prev && prev.dataset.stripLook === seen) return prev;
       const node = renderStripChip(item, elFn, readText, previews, input, () => { left = landing!.object.id; paint(); });
       node.dataset.stripKey = item.key; node.dataset.stripLook = seen;
@@ -140,6 +142,10 @@ function createContextStrip(input: { signal: AbortSignal; settled(draw: () => vo
     });
     const place = () => { nodes.forEach((node, i) => { if (row.children[i] !== node) row.insertBefore(node, row.children[i] || null); }); while (row.children.length > nodes.length) row.lastElementChild!.remove(); };
     if (window.molisReflow) window.molisReflow(row, place); else place();
+    // A mention returns focus to the draft. Reveal only a new pick, never reset a manually scrolled strip on refresh.
+    if (!held && added >= 0 && row.scrollWidth > row.clientWidth) {
+      nodes[added]!.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
     if (had && !strip.contains(document.activeElement)) {
       const same = nodes.find(node => node.dataset.stripKey === had), nextNode = same ?? nodes[index] ?? nodes[index - 1];
       const focus = same && action && same.querySelector<HTMLElement>(".assistant-strip-act:not(:disabled)");

@@ -352,13 +352,22 @@ export const CONNECTOR_EXPERIENCE_STYLES = /* @__PURE__ */ (() => CONNECTOR_EXPE
 
 export const CAPABILITIES_STYLES = `
   /* The standalone section and the cover's current panel put scrolling inside the editor. */
-  :is(.settings-page, .settings-stage) .settings-content:has(> .capabilities-system-editor:not([hidden])) {
+  :is(.settings-page, .settings-stage) .settings-content:has(> .capabilities-system-editor[data-expanded="true"]:not([hidden])) {
     display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden;
   }
-  :is(.settings-page, .settings-stage) .settings-content > .capabilities-system-editor:not([hidden]) {
+  :is(.settings-page, .settings-stage) .settings-content > .capabilities-system-editor[data-expanded="true"]:not([hidden]) {
     display: flex; flex-direction: column; flex: 1; width: 100%; max-width: none; min-height: 0; margin: 0; overflow: hidden;
   }
   .capabilities-system-editor { position: relative; background: var(--paper); }
+  /* The settings document already owns the directory's insets and scrollport. */
+  :is(.settings-page, .settings-stage) .settings-content > .capabilities-system-editor[data-expanded="false"] > .plugin-stage-list.mw-stage-tree {
+    position: static; width: 100%; height: auto; padding: 0; overflow: visible; margin: 0;
+  }
+  @container mw-page-head (max-width: 520px) {
+    .capabilities-system-editor .mw-page-head h1 { flex-basis: 96px; font-size: 20px; line-height: 1.3; white-space: normal; overflow-wrap: anywhere; }
+    .capabilities-system-editor .mw-settings-help-btn { padding-inline: 0; width: 44px; }
+    .capabilities-system-editor .mw-settings-help-btn [data-slot=button-label] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
   .capabilities-system-editor[data-expanded="true"] > .plugin-stage-list { display: none; }
   .capabilities-system-editor > .plugin-stage-workspace { position: absolute; inset: 0; overflow: hidden; }
   .capabilities-system-editor .plugin-stage-list .mw-stage-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 12px; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); text-align: left; }

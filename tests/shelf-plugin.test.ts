@@ -2,6 +2,7 @@ import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { extractMaterial } from "@molis-ai/molis-work-service-materials";
 import { openPluginOwnerFiles } from "../apps/local-host/dist/plugin-owner-files.js";
 import assert from "node:assert/strict";
+import { parse } from "postcss";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
@@ -475,9 +476,15 @@ test("Shelf UI contribution renders the three groups, copy controls and reading 
   assert.doesNotMatch(SHELF_STYLES, /\[data-shelf-stage-shell\]\[data-expanded="true"\] > \[data-shelf="directory"\] \{[^}]*width: 213px/);
   assert.match(SHELF_STYLES, /\[data-shelf-stage-shell\] \{[^}]*container: shelf \/ inline-size/);
   assert.match(SHELF_STYLES, /shelf-side-foot \{[\s\S]*margin-top: auto/);
-  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-stage-chrome \{[\s\S]*height: 30px;/);
-  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-search \{[\s\S]*height: 30px;[\s\S]*margin: 0;/);
-  assert.match(SHELF_STYLES, /\[data-shelf\] \.shelf-side-op \{[\s\S]*width: 30px; height: 30px;[\s\S]*margin: 0;/);
+  const shelfRules = parse(SHELF_STYLES);
+  for (const selector of [".shelf-stage-chrome", ".shelf-search", ".shelf-side-op"]) {
+    const rule = shelfRules.nodes.find(node => node.type === "rule" && node.selectors.includes("[data-shelf] " + selector));
+    assert.ok(rule?.type === "rule", selector);
+    const style = new Map(rule.nodes.flatMap(node => node.type === "decl" ? [[node.prop, node.value] as const] : []));
+    assert.equal(style.get("height"), "var(--compact-h)", selector);
+    if (selector !== ".shelf-stage-chrome") assert.equal(style.get("margin"), "0", selector);
+    if (selector === ".shelf-side-op") assert.equal(style.get("width"), "var(--compact-h)", selector);
+  }
   assert.doesNotMatch(workbench, /plugin-stage-chrome shelf-stage-chrome/);
   assert.doesNotMatch(SHELF_STYLES, /margin: 12px 0 6px/);
   // Materials is the initial group.

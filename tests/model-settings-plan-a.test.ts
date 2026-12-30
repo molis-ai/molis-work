@@ -177,7 +177,7 @@ test("pending credits keep the controls and empty update positions until a real 
   assert.match(cold, /data-managed-track="" data-managed-pending="1"/);
   assert.match(cold, /data-managed-available>—</);
   assert.match(cold, /data-managed-used>—</);
-  assert.match(cold, /data-managed-usage="">—</);
+  assert.match(cold, /data-managed-usage=""><\/span>/, "the live hint stays empty while the value shows the only placeholder");
   for (const slot of ["warning", "downgrade", "notice"]) {
     assert.ok(cold.includes(`<div data-managed-${slot}></div>`));
   }

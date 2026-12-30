@@ -415,7 +415,8 @@ export const SETTINGS_DOCUMENT_STYLES = `
   .mw-settings-section { min-width: 0; margin: 32px 0 0; padding: 0; border: 0; background: none; }
   :is(.settings-page-heading, .settings-heading) + .mw-settings-section, .settings-heading + div > .mw-settings-section:first-child { margin-top: 0; }
   .mw-settings-section[hidden] { display: none; }
-  .mw-settings-section__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin: 0 0 8px; }
+  .mw-settings-section__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin: 0 0 8px; }
+  .mw-settings-section__head > .mw-btn { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   .mw-settings-section__head > h2 { min-width: 0; margin: 0; color: var(--ink); font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.01em; }
   /* A group is its rows: the title, the space and the hairlines between rows hold it (decision 110 ⑦). Nothing in it is cut, so a row's
      menu can stand past the group. The last hairline goes under a pixel of the ground instead. The last thing shown, that is: a
@@ -433,6 +434,7 @@ export const SETTINGS_DOCUMENT_STYLES = `
   /* A path or an id in the sentence breaks where it has to, so it never runs past the card. */
   .mw-setting-row__copy { flex: 1 1 200px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; overflow-wrap: anywhere; }
   .mw-setting-row__copy > strong { color: var(--ink); font-size: 13px; font-weight: var(--weight-control, 500); line-height: 1.4; }
+  .mw-setting-row__copy > span:empty { display: none; }
   .mw-setting-row__copy > span { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.5; }
   .mw-setting-row__control { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; color: var(--ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; }
   .mw-setting-row[aria-disabled="true"] .mw-setting-row__copy > strong { color: var(--muted); }
@@ -449,7 +451,10 @@ export const SETTINGS_DOCUMENT_STYLES = `
   /* A control keeps its own width, so several sit on one line instead of each taking the row. */
   .mw-setting-row__control > :is(input[type=text], input[type=search]) { width: 220px; }
   .mw-setting-row__control > input[type=number] { width: 120px; }
-  .mw-setting-row__control > :is(select, .mw-select-picker) { width: auto; flex: 0 0 auto; }
+  /* Keep a short selector beside its label. When it wraps, its second line still reaches the value edge. */
+  .mw-setting-row:has(> .mw-setting-row__control > :is(select, .mw-select-picker)) > .mw-setting-row__copy { flex-basis: 124px; }
+  .mw-setting-row__control:has(> :is(select, .mw-select-picker)) { flex-grow: 1; }
+  .mw-setting-row__control > :is(select, .mw-select-picker) { width: auto; max-width: 100%; flex: 0 0 auto; }
   .mw-setting-row__control > .mw-select-picker > .mw-select-picker__trigger { width: auto; min-width: 112px; }
   .mw-setting-row--sub { min-height: 36px; padding: 4px 0; border-bottom: 0; }
   .mw-setting-row--sub .mw-setting-row__copy > strong { color: var(--ink-soft); font-weight: 400; }

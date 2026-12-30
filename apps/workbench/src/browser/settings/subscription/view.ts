@@ -297,8 +297,7 @@ export function planSummary(sub: BillingSubscription, plans: BillingPlan[]) {
 }
 
 export function overview(sub: BillingSubscription, balance: BillingBalance | undefined, plans: BillingPlan[], pending = false) {
-  return `<div class="sub-head"><h1>${t("title")}</h1><span class="sub-space">${t(sub.ownerKind)}</span></div>
-    <div class="sub-hero">${art()}${planSummary(sub, plans)}</div>
+  return `<div class="sub-hero">${art()}${planSummary(sub, plans)}</div>
     <div class="sub-metrics"><div class="sub-metric" data-balance>
       ${creditMetric(balance, pending)}
     </div><div class="sub-metric" data-cloud>${capacity(sub)}</div></div>`;
@@ -328,7 +327,7 @@ export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal
       ${btn("select-" + i, label, Boolean(accent || renewal), !renewal && unchanged)}</article>`;
   });
   return `<button class="mw-btn mw-btn--link sub-back" type="button" data-do="back">‹ ${t("title")}</button>
-    <div class="sub-head"><h1>${t(renewal ? "renew" : "choose")}</h1><span class="sub-space">${t(sub.ownerKind)}</span></div>
+    <div class="sub-head"><h2>${t(renewal ? "renew" : "choose")}</h2></div>
     <div class="sub-cycle" role="group">
       <button type="button" data-do="MONTH" class="sub-seg" aria-pressed="${!annual}">${t("monthly")}</button>
       <button type="button" data-do="YEAR" class="sub-seg" aria-pressed="${annual}">${t("yearly")}</button>

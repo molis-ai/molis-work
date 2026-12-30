@@ -200,7 +200,7 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
     ? uiText("workbench.settings-models.managed-credits-unavailable")
     : uiText("workbench.settings-models.managed-credits-value", { credits: usedText });
   const usageSub = managed.monthly_request_count === null || managed.monthly_used_credits === null
-    ? uiText("workbench.settings-models.managed-monthly-usage-unavailable")
+    ? ""
     : uiText("workbench.settings-models.managed-monthly-usage", {
       count: managed.monthly_request_count,
       ratio: managed.cache_hit_ratio === null ? 0 : Math.round(managed.cache_hit_ratio * 100),

@@ -182,7 +182,7 @@ export function renderFirstPageSection(options: { title: string; note?: string; 
   return `<section class="mw-first-page__section"${renderAttrs(options.attrs)}><h2>${escapeHtml(options.title)}${options.note ? `<small>${escapeHtml(options.note)}</small>` : ""}</h2>${options.body}</section>`;
 }
 
-/** A step's name, one line of why, and its button. `button.variant` is the caller's: one primary on the page, the rest at rest. */
+/** A step's name, its explanation and a button sized to match the adjacent action links. `button.variant` is the caller's: one primary on the page, the rest at rest. */
 export function renderFirstPageNext(steps: readonly { title: string; why?: string; button?: MwButtonOptions; html?: string; attrs?: Attrs }[], options: { start?: boolean } = {}): string {
   return `<div class="${cx("mw-first-page__next", options.start && "is-start")}">${steps.map(step =>
     `<div class="mw-first-page__step"${renderAttrs(step.attrs)}><b>${escapeHtml(step.title)}</b>${step.why ? `<span>${escapeHtml(step.why)}</span>` : ""}${
@@ -282,9 +282,9 @@ export const FIRST_PAGE_STYLES = `
 .mw-first-page__next{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;padding-block-start:6px}
 .mw-first-page__next.is-start{margin-block-start:18px}
 .mw-first-page__step{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-inline-size:0}
-.mw-first-page__step>b{max-inline-size:100%;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-first-page__step>span{max-inline-size:100%;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mw-first-page__step .mw-btn{margin-block-start:8px}
+.mw-first-page__step>b{max-inline-size:100%;font-weight:500;overflow-wrap:anywhere}
+.mw-first-page__step>span{flex:1 0 auto;max-inline-size:100%;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.mw-first-page__step .mw-btn{margin-block-start:8px;min-block-size:var(--control-h)}
 .mw-first-page__margin-head{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-block-size:32px;font-weight:600;list-style:none;border-radius:6px;cursor:pointer}
 .mw-first-page__margin-head::-webkit-details-marker{display:none}
 .mw-first-page__margin-head svg{inline-size:14px;block-size:14px;transition:rotate var(--dur-hover) var(--ease-quint)}

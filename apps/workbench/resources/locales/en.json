@@ -17071,7 +17071,6 @@
     "workbench.settings-models.managed-manage-subscription": "Manage subscription",
     "workbench.settings-models.managed-credits-unavailable": "—",
     "workbench.settings-models.managed-credits-value": "{credits} Credits",
-    "workbench.settings-models.managed-monthly-usage-unavailable": "—",
     "workbench.settings-models.managed-monthly-usage": {
       "plural_arg": "count",
       "forms": {
@@ -17720,6 +17719,13 @@
     "workbench.capability-library.platform--agent-conversation-undo.title": "Take back a change made in a conversation",
     "common.error.request-reused": "This request id was already used for something else. Try again with a new one.",
     "workbench.material-native.issue.recognized": "Text on scanned pages was recognized and may contain mistakes",
+    "workbench.kit.skill-results": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} Skill",
+        "other": "{count} Skills"
+      }
+    },
     "workbench.kit.scenes": "Scenes",
     "workbench.kit.scenes-note": "Choose a scene to set the skills available on demand.",
     "workbench.kit.actions": "Actions",

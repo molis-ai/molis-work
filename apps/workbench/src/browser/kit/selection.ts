@@ -87,8 +87,10 @@ export async function selectionAction(rt: KitRuntime, name: string, value?: stri
     return downloadKit({ format: "molis.kit-pack", format_version: 1, exported_at: new Date().toISOString(), pack: { name: title }, references });
   }
   if (name === "unpick" && draft) {
-    draft.refs.splice(Number(value), 1); rt.draw();
-    (body.querySelector<HTMLElement>("[data-unpick]") ?? search).focus();
+    const index = Number(value);
+    draft.refs.splice(index, 1); rt.draw();
+    const remaining = rt.root.querySelectorAll<HTMLElement>("[data-unpick]");
+    (remaining[index] ?? remaining[index - 1] ?? search).focus();
     return;
   }
   if (name === "pick" && value) {

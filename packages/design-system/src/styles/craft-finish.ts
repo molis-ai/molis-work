@@ -722,53 +722,57 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   ${SHELL} .tree-resizer:is(:hover, :focus-visible, .is-dragging, [data-dragging])::after { background: var(--focus); opacity: .7; }
 
   /* ─── Controls ─── */
-  ${PAGES} .mw-btn {
-    transition:
-      background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint),
-      border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint),
-      transform var(--dur-move) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
-    will-change: auto;
-  }
-  ${PAGES} :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger):active:not(:disabled, [aria-disabled="true"], [aria-expanded="true"], [aria-haspopup]) {
-    transform: scale(.97); filter: none; transition-duration: var(--dur-press);
-  }
-  /* Buttons: graphite primary keeps a flat fill; secondary keeps its paper border and lift from BUTTON_STYLES. */
-  ${PAGES} .mw-btn--primary { background-image: none; }
-  ${PAGES} .mw-btn:disabled, ${PAGES} .mw-btn[aria-disabled="true"] { box-shadow: none; background-image: none; }
-
-  /* Segmented controls: the thumb settles on a spring; slots brighten on hover. */
-  ${PAGES} .mw-toggle-group[data-seg-thumb]::before { border-radius: 6px; background: var(--paper); box-shadow: var(--lift-1); transition-timing-function: var(--ease-quint); }
-  ${PAGES} .mw-toggle-group:where(:not([data-view-switch])) > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
-  ${PAGES} .mw-toggle svg { transition: transform var(--dur-move) var(--ease-spring); }
-
-  /* Fields: the edge of the one you are writing in darkens to a thin grey line; a grouped field gets it on its group. */
-  ${PAGES} :is(.mw-input, .mw-textarea, .mw-select, .mw-input-group) {
-    transition: border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
-  }
-  ${PAGES} :is(.mw-input, .mw-textarea, .mw-select):not([data-plain-field], [aria-invalid="true"], .mw-input-group *, .mw-number *):focus-visible,
-  ${PAGES} .mw-input-group:not(:has([aria-invalid="true"])):focus-within {
-    ${FIELD_FOCUS};
-  }
-  @media (forced-colors: active) {
-    ${PAGES} :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger, .mw-otp__cell):not([data-plain-field], .mw-input-group *, .mw-number *):focus-visible,
-    ${PAGES} :is(.mw-input-group, .mw-number):not([data-plain-field]):focus-within {
-      ${FIELD_FOCUS_FORCED_COLORS};
+  ${PAGES} {
+    & .mw-btn {
+      transition:
+        background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint),
+        border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint),
+        transform var(--dur-move) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
+      will-change: auto;
     }
-  }
+    & :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger):active:not(:disabled, [aria-disabled="true"], [aria-expanded="true"], [aria-haspopup]) {
+      transform: scale(.97); filter: none; transition-duration: var(--dur-press);
+    }
+    /* Buttons: graphite primary keeps a flat fill; secondary keeps its paper border and lift from BUTTON_STYLES. */
+    & .mw-btn--primary { background-image: none; }
+    & .mw-btn:disabled, & .mw-btn[aria-disabled="true"] { box-shadow: none; background-image: none; }
 
-  /* Check and switch: the tick draws itself; the knob lands on a spring. */
-  ${PAGES} .mw-check, ${PAGES} .mw-radio { transition: background-color var(--dur-hover) var(--ease-quint), border-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
-  ${PAGES} .mw-check:active:not(:disabled), ${PAGES} .mw-radio:active:not(:disabled) { transform: scale(.86); }
-  ${PAGES} .mw-check:checked::after { animation: craft-tick 250ms var(--ease-quint) both; transform-origin: 30% 70%; }
-  ${PAGES} .mw-radio:checked::after { animation: craft-pop 250ms var(--ease-spring) both; }
+    /* Segmented controls: the thumb settles on a spring; slots brighten on hover. */
+    & .mw-toggle-group[data-seg-thumb]::before { border-radius: 6px; background: var(--paper); box-shadow: var(--lift-1); transition-timing-function: var(--ease-quint); }
+    & .mw-toggle-group:where(:not([data-view-switch])) > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
+    & .mw-toggle svg { transition: transform var(--dur-move) var(--ease-spring); }
+
+    /* Fields: the edge of the one you are writing in darkens to a thin grey line; a grouped field gets it on its group. */
+    & :is(.mw-input, .mw-textarea, .mw-select, .mw-input-group) {
+      transition: border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
+    }
+    & :is(.mw-input, .mw-textarea, .mw-select):not([data-plain-field], [aria-invalid="true"], .mw-input-group *, .mw-number *):focus-visible,
+    & .mw-input-group:not(:has([aria-invalid="true"])):focus-within {
+      ${FIELD_FOCUS};
+    }
+    @media (forced-colors: active) {
+      & :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger, .mw-otp__cell):not([data-plain-field], .mw-input-group *, .mw-number *):focus-visible,
+      & :is(.mw-input-group, .mw-number):not([data-plain-field]):focus-within {
+        ${FIELD_FOCUS_FORCED_COLORS};
+      }
+    }
+
+    /* Check and switch: the tick draws itself; the knob lands on a spring. */
+    & .mw-check, & .mw-radio { transition: background-color var(--dur-hover) var(--ease-quint), border-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
+    & .mw-check:active:not(:disabled), & .mw-radio:active:not(:disabled) { transform: scale(.86); }
+    & .mw-check:checked::after { animation: craft-tick 250ms var(--ease-quint) both; transform-origin: 30% 70%; }
+    & .mw-radio:checked::after { animation: craft-pop 250ms var(--ease-spring) both; }
+  }
   @keyframes craft-tick { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
   @keyframes craft-pop { from { transform: scale(.2); opacity: 0; } to { transform: none; opacity: 1; } }
-  ${PAGES} .mw-switch__track::after { transition: transform 250ms var(--ease-spring), background-color var(--dur-hover) var(--ease-quint); }
-  ${PAGES} .mw-switch input:active:not(:disabled) + .mw-switch__track::after { width: 17px; }
-  ${PAGES} .mw-switch input:checked:active:not(:disabled) + .mw-switch__track::after { transform: translateX(11px); }
+  ${PAGES} {
+    & .mw-switch__track::after { transition: transform 250ms var(--ease-spring), background-color var(--dur-hover) var(--ease-quint); }
+    & .mw-switch input:active:not(:disabled) + .mw-switch__track::after { width: 17px; }
+    & .mw-switch input:checked:active:not(:disabled) + .mw-switch__track::after { transform: translateX(11px); }
 
-  /* Disclosure chevrons turn on the same curve everywhere. */
-  ${PAGES} :is(.mw-disclosure, details > summary) > svg:is(:first-child, :last-child) { transition: transform var(--dur-move) var(--ease-quint); }
+    /* Disclosure chevrons turn on the same curve everywhere. */
+    & :is(.mw-disclosure, details > summary) > svg:is(:first-child, :last-child) { transition: transform var(--dur-move) var(--ease-quint); }
+  }
 
   /* ─── Overlays ─── */
   /* Creating a Goal is writing: two borderless lines; focus draws a pen line under the one you are on. */

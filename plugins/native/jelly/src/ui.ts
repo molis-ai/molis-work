@@ -257,6 +257,15 @@ export const JELLY_STYLES = `
 
   /* By the pane's width, not the window's: Jelly beside another page is as narrow as it is on a phone. */
   @container plugin-stage (max-width: 1040px) { .jelly-rail { width: 288px; } .jelly-search { flex-basis: 160px; } }
+  @container plugin-stage (max-width: 480px) {
+    .jelly-nav {
+      display: grid; grid-template-columns: 1fr minmax(0,auto) 1fr;
+      > [data-jelly-step="-1"], > .mw-btn--secondary { justify-self: start; margin-inline-start: 0; }
+      > [data-jelly-step="1"] { justify-self: end; }
+    }
+    .jelly-period { text-align: center; white-space: normal; overflow-wrap: anywhere; }
+    .jelly-modes { grid-column: 2 / -1; justify-self: end; }
+  }
   @container plugin-stage (max-width: 720px) {
     .jelly-head { flex-wrap: wrap; padding-inline: 16px; }
     .jelly-new { margin-inline-start: auto; }

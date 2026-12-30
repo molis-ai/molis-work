@@ -4,9 +4,9 @@ export const style = `
 .sub-body p { color:var(--muted); margin:0; }
 .sub-body .sub-head, .sub-body .sub-actions, .sub-body .sub-bar, .sub-body .sub-tab-group, .sub-body .sub-tools { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .sub-body .sub-head { justify-content:space-between; margin-bottom:18px; }
-.sub-body .sub-head h1 { margin:0; font-size:22px; font-weight:var(--weight-title,600); letter-spacing:-.02em; color:var(--ink); line-height:1.3; }
-.sub-body .sub-space { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-soft,var(--muted)); padding:4px 10px; border-radius:999px; border:1px solid var(--line); background:var(--paper,var(--surface-soft,transparent)); }
-.sub-body .sub-space::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--accent); }
+.sub-body .sub-head h2 { margin:0; font-size:22px; font-weight:var(--weight-title,600); letter-spacing:-.02em; color:var(--ink); line-height:1.3; }
+.settings-heading-title .sub-space:not([hidden]) { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-soft,var(--muted)); padding:4px 10px; border-radius:999px; border:1px solid var(--line); background:var(--paper,var(--surface-soft,transparent)); }
+.settings-heading-title .sub-space::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--accent); }
 .sub-body h2 { color:inherit; font-size:22px; font-weight:var(--weight-title,600); letter-spacing:-.015em; margin:0; line-height:1.25; }
 
 /* Hero plan card */

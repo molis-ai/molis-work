@@ -2,8 +2,9 @@ import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -424,6 +425,16 @@ test("P2-5 renaming a model ID drops its stale display_name while keeping displa
 
 type ModelBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 
+// The page can hold a balance read, but a real preference write needs a payer in this local Home.
+function bindTestPayer(t: TestContext, browser: ModelBrowser) {
+  const lease = {
+    userId: "alice", applicationId: "work", authOrigin: "https://auth.test", signal: t.signal,
+    assertCurrent() { t.signal.throwIfAborted(); },
+    async accessToken(): Promise<string> { throw new Error("No gateway in this test"); },
+  };
+  t.after(bindManagedAccount(browser.homeDirectory, { lease, assertCurrent: lease.assertCurrent }));
+}
+
 // Keep the host's list and controls. Hold status reads and, when requested, the next HTML response.
 async function pendingList(browser: ModelBrowser) {
   const { navigate, command, sessionId, origin, evaluate, waitFor } = browser;
@@ -519,6 +530,8 @@ test("managed credits resume once after detachment, expire at 15s and keep the a
     !!mc.find('[data-managed-switch-byok]'), !!mc.find('[data-managed-output-downgraded]')]`),
   ["0.00 积分", "/settings/subscription", true, true]);
   await evaluate("mc.card().dataset.managedPending = '1'; mc.bind(); mc.reads[3].reject(new Error('offline'))");
+  assert.deepEqual(await evaluate(`[mc.find('[data-managed-used]').textContent, mc.find('[data-managed-usage]').textContent]`),
+    ["—", ""], "a failed refresh clears the previous usage details and shows one placeholder");
   assert.deepEqual(await evaluate(`[mc.card().hasAttribute('data-managed-pending'), mc.balance(),
     mc.find('[data-managed-notice]').textContent, !!mc.find('[data-managed-low-credits], [data-managed-output-downgraded]')]`),
   [false, "—", await evaluate("t.text('workbench.settings-models.managed-unavailable')"), false]);
@@ -777,6 +790,7 @@ test("a judgment namesake and an earlier model undo preserve an active TypeSafe 
 test("both track changes update default, fallback and ready while the judgment key stays live", async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
+  bindTestPayer(t, browser);
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
   await managedProvider(browser, service.baseUrl);
@@ -806,6 +820,7 @@ test("both track changes update default, fallback and ready while the judgment k
 test("managed refusals roll back and lost receipts reconcile without replay on remount or expiry", async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
+  bindTestPayer(t, browser);
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
   const { evaluate, waitFor, web } = browser;
@@ -1023,6 +1038,7 @@ test("a detached judgment setup resumes its read once after saving provider and 
 test("a refused managed write rolls back to the last receipt even if the intervening read failed", async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
+  bindTestPayer(t, browser);
   const { evaluate, waitFor, web } = browser;
   await pendingList(browser);
   const other = await evaluate<string>(`(() => {
@@ -1287,6 +1303,7 @@ for (const action of ["confirm", "disable"]) {
 test("a judgment commit reconciles another tab's track and model without losing a balance read", async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
+  bindTestPayer(t, browser);
   const service = await startModelStandIn(good, "MOLIS_OK");
   t.after(() => service.close());
   const { evaluate, waitFor, web } = browser;
@@ -1315,6 +1332,7 @@ for (const scenario of ["normal", "after connection recovery", "during managed r
   test("fallback writes with reversed persistence and receipts reconcile the stored choice" + " " + scenario, async t => {
     const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
     if (!browser) return;
+    if (concurrent) bindTestPayer(t, browser);
     const service = await startModelStandIn(good, "MOLIS_OK");
     t.after(() => service.close());
     const { evaluate, waitFor, web, click } = browser;

@@ -287,6 +287,15 @@ function assistantCrossSpaceGrants(
   return grants;
 }
 
+const TIME_FIELDS = ["due_at", "remind_at", "starts_at", "ends_at", "occurred_at", "started_at", "updated_at"] as const;
+/** The same instants on the clock of this computer: a model reads the day off the text, and a to-do due that day is the next one in UTC west of it. */
+const localInstant = (iso: string): string => {
+  const at = new Date(iso), away = -at.getTimezoneOffset(), size = Math.abs(away), two = (value: number) => String(Math.trunc(value)).padStart(2, "0");
+  return Number.isNaN(at.getTime()) ? iso : `${new Date(at.getTime() + away * 60_000).toISOString().slice(0, 19)}${away < 0 ? "-" : "+"}${two(size / 60)}:${two(size % 60)}`;
+};
+const inLocalTime = (row: OverviewReadResult["items"][number]): OverviewReadResult["items"][number] =>
+  ({ ...row, fields: { ...row.fields, ...Object.fromEntries(TIME_FIELDS.flatMap(name => { const value = (row.fields as Record<string, unknown>)[name]; return typeof value === "string" ? [[name, localInstant(value)]] : []; })) } });
+
 /**
  * `overview.read@1` (specs/unified-partition-plugins §6.1, D-13): the person reads every partition's overview; the personal
  * assistant only what the person ticked under Personal Space › Space Settings (`space:cross` + `space:use:<id|all>` in
@@ -343,6 +352,7 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
               next_cursor = page.next_cursor;
             }
           }
+          if (reader === "assistant" || answersModel(effectiveCaller)) items = items.map(inLocalTime);
           const named = new Set(items.map(row => row.partition_id));
           return { items, next_cursor, spaces: partitions.filter(({ project_id }) => named.has(project_id)).map(({ project_id, display_name }) => ({ partition_id: project_id, title: display_name })), ...(read?.updating && { updating: true }), ...(read?.unavailable?.length && { incomplete: true }) };
         } finally {

@@ -221,13 +221,15 @@ export class IssueWriter {
    * stopped, whose rhythm they turned off, or that ended before is not kept (C-09). The round may write Work Brief's own library and nothing else,
    * so what the issue stands on is looked up once it is over (`settle`), as Work Brief.
    */
-  async take({ run_id, claims, next }: IssueDraft, caller: ActionExecutionContext): Promise<{ kept: true }> {
-    await this.ports.write(store => { if (!store.issues.handIn(run_id, { claims, ...(next ? { next } : {}) })) throw workBriefErrors.conflict("The issue is not being written any more", { key: "work-brief.error.issue-over" }); }, { before: () => caller.beforeEffect() });
+  async take({ run_id, ...draft }: IssueDraft, caller: ActionExecutionContext): Promise<{ kept: true }> {
+    await this.ports.write(store => { if (!store.issues.handIn(run_id, draft)) throw workBriefErrors.conflict("The issue is not being written any more", { key: "work-brief.error.issue-over" }); }, { before: () => caller.beforeEffect() });
     return { kept: true };
   }
 
   /** The issue as it was handed in, with what each sentence stands on and which sources read, looked up here and never taken from its word. */
-  async #checked(run: IssueRun, { claims, next = [] }: IssueHandedIn, work: AssistantScheduledWork, signal: AbortSignal): Promise<{ facts: IssueFacts; body: BriefBody }> {
+  async #checked(run: IssueRun, handed: IssueHandedIn, work: AssistantScheduledWork, signal: AbortSignal): Promise<{ facts: IssueFacts; body: BriefBody }> {
+    // That nothing changed is one line of the page's own, whatever was written out besides.
+    const { claims, next = [] } = handed.changed ? handed : { claims: [] };
     const directory = this.ports.directory(), views = await directory.discover(undefined, { provider_titles: "all-locales" }), last = this.ports.read(store => store.lastIssue(run.rhythm_id))?.version.sources ?? [];
     const draft = { claims: claims.map(({ text, cites }) => ({ text, ...(cites ? { cites } : {}) })), next: next.map(option => ({ ...option, act: { kind: "assistant" as const } })) };
     const checked = await checkedDraft(draft, null, views, this.ports, this.stamp()), sources = await readBriefSources(directory, views, last, run.facts.to, signal), behind = new Set(run.facts.behind.map(gap => gap.source));

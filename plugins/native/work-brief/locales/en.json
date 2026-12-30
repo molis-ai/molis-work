@@ -394,7 +394,6 @@
     "work-brief.issues.toast-changed": "Changed, from the next one on",
     "work-brief.issues.toast-deleted": "Deleted. Earlier ones stay",
     "work-brief.issues.toast-stopped": "Stopped. The unfinished one is not kept",
-    "work-brief.issues.undo": "Undo",
     "work-brief.issues.writing-due": "Writing today’s",
     "work-brief.issues.writing-now": "Writing a new one",
     "work-brief.issues.reading": "Reading {source}",
@@ -464,6 +463,7 @@
     "work-brief.issues.joined-change": "Change projects",
     "work-brief.actions.times-tell.title": "Tell you of a missed or failed brief",
     "work-brief.actions.times-tell.description": "Notifies you when a scheduled brief could not begin or its time was missed.",
-    "work-brief.request.joined": "Look at the overview of these projects too: {names}."
+    "work-brief.request.joined": "Look at the overview of these projects too: {names}.",
+    "work-brief.issues.unsaved": "Not saved"
   }
 }

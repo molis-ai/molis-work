@@ -31,8 +31,10 @@ export interface IssuesState {
   asked: string;
   /** The earlier one the person turned to, until it is read: its line is marked at once and the page keeps what it shows. */
   turning: string;
+  /** What the person typed over a sentence and could not be saved yet, by the sentence: it stands there until it is saved or taken back. */
+  readonly typed: Map<string, string>;
 }
-export const issuesState = (): IssuesState => ({ view: null, more: [], cursor: null, error: null, shown: null, brief: null, ready: null, fold: "", menu: "", pattern: "", draft: null, busy: false, asked: "", turning: "" });
+export const issuesState = (): IssuesState => ({ view: null, more: [], cursor: null, error: null, shown: null, brief: null, ready: null, fold: "", menu: "", pattern: "", draft: null, busy: false, asked: "", turning: "", typed: new Map() });
 
 const KIND = { daily: "work-brief.kind.daily", weekly: "work-brief.kind.weekly", monthly: "work-brief.kind.monthly", quarterly: "work-brief.kind.quarterly", yearly: "work-brief.kind.yearly" } as const satisfies Record<IssueKind, string>;
 const LENGTH = { three: "work-brief.length.three", page: "work-brief.length.page" } as const satisfies Record<IssueLength, string>;
@@ -136,7 +138,7 @@ const firstWriting = (run: RunLine) => `<article class="wi-issue" data-wb-key="f
 const heading = (when: string, kind: IssueKind, back: string, tag = "") => `<header class="wi-head"><h2 tabindex="-1" data-wb-focus="heading">${esc(when)}</h2><span>${esc(kindName(kind))}</span>${tag ? `<span class="wi-tag">${esc(tag)}</span>` : ""}${back ? `${spacer}${link(uiText.text("work-brief.issues.latest"), "latest")}` : ""}</header>`;
 
 /** Editable in place. The sources stand beside the words, so a change cannot take them along. */
-function claimRow(claim: Claim, numbers: Map<string, number>, briefId: string): string {
+function claimRow(claim: Claim, numbers: Map<string, number>, briefId: string, typed: string | undefined): string {
   const sources = claim.cites.map(cite => {
     const key = JSON.stringify(cite.subject), number = numbers.get(key) ?? numbers.size + 1;
     numbers.set(key, number);
@@ -146,7 +148,7 @@ function claimRow(claim: Claim, numbers: Map<string, number>, briefId: string): 
     if (cite.subject.kind === PROJECT_KIND && cite.title) return `<a class="wi-source" href="/projects/${encodeURIComponent(cite.subject.id)}/" target="_top" ${named}>${number}</a>`;
     return `<button type="button" class="wi-source" data-wb-act="source" data-wb-value="${esc(key)}" ${named}${cite.title ? "" : " disabled"}>${number}</button>`;
   }).join("");
-  return `${claim.section ? `<h3>${esc(claim.section)}</h3>` : ""}<p class="wi-claim" data-wb-key="${esc(claim.claim_id)}">${claim.catch_up ? `<span class="wi-tag">${esc(uiText.text("work-brief.issues.catch-up"))}</span>` : ""}<span class="wi-words" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="false" aria-label="${esc(uiText.text("work-brief.issues.sentence"))}" data-wi-claim="${esc(claim.claim_id)}" data-wi-brief="${esc(briefId)}">${esc(claim.text)}</span>${sources}${claim.edited ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.edited"))}</span>` : ""}</p>`;
+  return `${claim.section ? `<h3>${esc(claim.section)}</h3>` : ""}<p class="wi-claim" data-wb-key="${esc(claim.claim_id)}">${claim.catch_up ? `<span class="wi-tag">${esc(uiText.text("work-brief.issues.catch-up"))}</span>` : ""}<span class="wi-words" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="false" aria-label="${esc(uiText.text("work-brief.issues.sentence"))}" data-wi-claim="${esc(claim.claim_id)}" data-wi-brief="${esc(briefId)}">${esc(typed ?? claim.text)}</span>${sources}${typed !== undefined ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.unsaved"))}</span>` : claim.edited ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.edited"))}</span>` : ""}</p>`;
 }
 function gapRows(gaps: readonly IssueGap[]): string {
   const sources = gaps.flatMap(gap => "source" in gap ? [said.text(gap.name)] : []), taken = gaps.flatMap(gap => "permission" in gap ? [uiText.text(READS[gap.permission][0])] : []);
@@ -159,11 +161,11 @@ function coverage({ issue, written_at }: IssueLine, workId: string | null): stri
   return `<p class="wi-coverage">${esc(words)}${workId ? ` ${link(uiText.text("work-brief.issues.how"), "conversation", workId)}` : ""}</p>`;
 }
 const dayOf = (line: Pick<IssueLine, "written_at">) => day(line.written_at, "weekday-month-day");
-function issue(line: IssueLine, version: BriefVersion, back: string, sameDay: boolean, workId: string | null): string {
+function issue(line: IssueLine, version: BriefVersion, back: string, sameDay: boolean, workId: string | null, typed: ReadonlyMap<string, string>): string {
   const { issue: facts } = line, when = sameDay ? `${dayOf(line)} ${day(line.written_at, "time")}` : dayOf(line), numbers = new Map<string, number>();
   const body = facts.quiet && !version.claims.length ? `<p class="wi-big">${esc(uiText.text("work-brief.issues.nothing-since", { from: day(facts.from, "month-day-time") }))}</p>`
     : facts.raw ? `<div class="wi-raw">${esc(version.claims[0]?.text ?? "")}</div><p class="wi-coverage">${esc(uiText.text("work-brief.issues.raw-note"))} ${link(uiText.text("work-brief.issues.again"), "write", facts.rhythm_id)}</p>`
-    : version.claims.map(claim => claimRow(claim, numbers, line.brief_id)).join("");
+    : version.claims.map(claim => claimRow(claim, numbers, line.brief_id, typed.get(claim.claim_id))).join("");
   return `<article class="wi-issue" data-wb-key="${esc(line.brief_id)}"${facts.length === "page" ? " data-page" : ""}>${heading(when, facts.kind, back, facts.raw ? uiText.text("work-brief.issues.no-sources") : "")}${body}${gapRows(facts.gaps)}${steps(version.next)}${coverage(line, workId)}</article>`;
 }
 const notWritten = (run: RunLine, back: string, busy: boolean) => `<article class="wi-issue" data-wb-key="${esc(run.run_id)}">${heading(day(run.due_at, "weekday-month-day"), run.kind, back)}<p class="wi-big">${esc(uiText.text("work-brief.issues.not-written"))}</p><p class="wi-why">${esc(run.problem ? said.text(run.problem.text) : "")}</p>
@@ -219,7 +221,7 @@ export function renderIssues(state: IssuesState, loading: string): string {
     : act(uiText.text("work-brief.issues.write-now"), "write", { value: any[0]!.rhythm_id, icon: "edit", disabled: busy || !!writing });
   const back = front && front !== newest ? newest!.id! : "", shown = state.brief?.brief?.brief_id === front?.id ? state.brief?.version : undefined;
   const lead = !front ? writing ? firstWriting(writing) : `<article class="wi-issue" data-wb-key="wait"><p class="wi-big">${esc(on.length ? uiText.text("work-brief.issues.first-comes", { at: comes(on.flatMap(one => one.next_at ?? []).sort()[0]) }) : uiText.text("work-brief.issues.all-off"))}</p>${any.length ? `<div class="wi-row">${act(uiText.text("work-brief.issues.write-first"), "write", { value: any[0]!.rhythm_id, disabled: busy })}</div>` : ""}</article>`
-    : front.is === "failed" ? notWritten(front.run, back, busy) : front.is === "issue" ? shown ? issue(front.line, shown, back, entries.filter(one => localDay(one.at) === localDay(front.at)).length > 1, state.brief!.work_id ?? null) : loading : "";
+    : front.is === "failed" ? notWritten(front.run, back, busy) : front.is === "issue" ? shown ? issue(front.line, shown, back, entries.filter(one => localDay(one.at) === localDay(front.at)).length > 1, state.brief!.work_id ?? null, state.typed) : loading : "";
   // One was written to see what it is like, and nothing is on: asked once, below it.
   const [only] = view.rhythms, ask = only && !on.length && view.rhythms.length === 1 && view.issues.items.length === 1 && !writing ? `<div class="wi-ask"><span>${esc(uiText.text("work-brief.issues.keep-going", { when: whenText(only.timing) }))}</span>${act(uiText.text("work-brief.issues.on"), "switch-on", { value: only.rhythm_id, variant: "primary", disabled: busy })}</div>` : "";
   return frame(`${rhythms(view, state)}${front ? strip(state, writing) : ""}${lead}${ask}${earlier(entries, state.turning || (front?.id ?? undefined), state)}${mainBrief()}`, head);

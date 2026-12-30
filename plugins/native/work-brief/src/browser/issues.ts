@@ -36,7 +36,7 @@ export interface IssuesPart {
 
 export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): IssuesPart {
   const { host, scope, body } = page, state = issuesState();
-  let reads = 0, timer: ReturnType<typeof setTimeout> | undefined, known: string | null | undefined, pressed: string | null = null, claim: { was: string; dropped?: true } | null = null;
+  let reads = 0, timer: ReturnType<typeof setTimeout> | undefined, known: string | null | undefined, pressed: string | null = null, claim: { was: string } | null = null;
   let editor: { id: string; box: HTMLElement; life: AbortController; value: RecurrenceDraft } | null = null;
   const entries = () => state.view ? entriesOf(state.view, state.more, state.cursor) : [];
   const toast = (message: string, undo?: () => Promise<unknown>) => host.showToast(message, { tone: "success", ...(undo ? { undo: () => page.run(async () => { await undo(); await load(); }) } : {}) });
@@ -241,21 +241,20 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   // ---- What the person changes in place ----------------------------------------------------------------------------------------
   const editing = () => claim !== null;
   const word = (event: Event) => (event.target as HTMLElement).closest?.<HTMLElement>("[data-wi-claim]") ?? null;
-  scope.listen(body, "focusin", event => { const at = word(event); if (at) claim = { was: at.textContent ?? "" }; });
+  /** As it is kept, not as it stands: what could not be saved may stand there. */
+  const stored = (id = "") => state.brief?.version?.claims.find(one => one.claim_id === id)?.text;
+  scope.listen(body, "focusin", event => { const at = word(event); if (at) claim = { was: stored(at.dataset.wiClaim) ?? at.textContent ?? "" }; });
   scope.listen(body, "focusout", event => {
     const at = word(event), held = claim;
     if (!at || !held) return;
     claim = null;
-    const text = (at.textContent ?? "").trim();
-    if (held.dropped || text === held.was.trim()) { page.run(() => load()); return; }
-    if (!text) { at.textContent = held.was; page.render(); return; }
+    const text = (at.textContent ?? "").trim(), id = at.dataset.wiClaim!;
+    state.typed.delete(id);
+    if (!text) at.textContent = held.was;
+    if (!text || text === held.was.trim()) { page.render(); page.run(() => load()); return; }
     page.run(async () => {
-      try { await page.call("work-brief.briefs.edit", { brief_id: at.dataset.wiBrief, claim_id: at.dataset.wiClaim, text }); }
-      catch (error) {
-        // What they typed stays under their hands, to be tried again or taken back with Escape.
-        if (at.isConnected) { at.textContent = text; at.focus({ preventScroll: true }); claim = { was: held.was }; }
-        throw error;
-      }
+      try { await page.call("work-brief.briefs.edit", { brief_id: at.dataset.wiBrief, claim_id: id, text }); }
+      catch (error) { state.typed.set(id, text); page.render(); throw error; }
       state.brief = null;
       await load();
     });
@@ -264,7 +263,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     const event = raw as KeyboardEvent, at = word(event);
     if (at && !event.isComposing && (event.key === "Enter" || event.key === "Escape")) {
       event.preventDefault(); event.stopPropagation();
-      if (event.key === "Escape" && claim) { at.textContent = claim.was; claim.dropped = true; }
+      if (event.key === "Escape" && claim) at.textContent = claim.was;
       at.blur();
       return;
     }

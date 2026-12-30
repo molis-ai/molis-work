@@ -30,8 +30,8 @@ const PEOPLE = { audiences: ["user", "agent", "mcp"] } as const;
 const define = <O>() => <const S extends ActionSchema>(name: string, shape: "query" | "local_write", action: Omit<ActionMetadata, "kind" | "scope" | "effect" | "input_schema"> & { input_schema: S }) =>
   createActionDefinition<InferActionInput<S>, O>(`work-brief.${name}`, shape, action);
 
-const draftSchema = object({ run_id: id, claims: array(object({ text: words, cites: array(ACTION_SUBJECT_SCHEMA), section: words, catch_up: { type: "boolean" } }, ["text"])),
-  next: { ...array(object({ text: words, why: words, subject: ACTION_SUBJECT_SCHEMA }, ["text", "why"])), maxItems: 3 } }, ["run_id", "claims"]);
+const draftSchema = object({ run_id: id, changed: { type: "boolean", description: "Whether anything is different now from what the issue before this one tells; for a first issue, whether there is anything to tell. When false the page says so by itself in one line, so `claims` and `next` stay empty." }, claims: array(object({ text: words, cites: array(ACTION_SUBJECT_SCHEMA), section: words, catch_up: { type: "boolean" } }, ["text"])),
+  next: { ...array(object({ text: words, why: words, subject: ACTION_SUBJECT_SCHEMA }, ["text", "why"])), maxItems: 3 } }, ["run_id", "changed", "claims"]);
 
 export const issueActions = {
   read: define<IssuesView>()("issues.list", "query", { title: "定时简报", description:
@@ -59,8 +59,8 @@ export const issueActions = {
     "`cites` names the objects a sentence was read from in this round, with kind and id exactly as their readers gave them. In the personal space, what the overview of another project says is read from that project: kind `project`, id its partition_id. A sentence without cites is kept and shown as having no source.",
     "Three sentences are the most there may be, not a number to reach, and take no `section`. For a page, begin with one that sums it up, then group the others, giving a short heading in `section` with the first sentence of each group.",
     "Say what is; what did not happen, or was not found, is not worth a sentence. Tell of the person's own work. Adding plugins, setting up this schedule and what the app did by itself are not part of it, and a project with nothing in it yet has nothing to tell.",
-    "The page itself shows the period, each sentence's sources and what could not be read, so none of that belongs in the text. Neither do numbering or lists.",
-    "The issue before this one tells what the person already knows. When everything was read and nothing changed since, give an empty `claims`.",
+    "The page itself shows the period, whether it is the first issue, each sentence's sources and what could not be read, so none of that belongs in the text. Neither do numbering or lists.",
+    "What still stands from the issue before this one is known to the person already: a matter that only goes on is no change, and `changed` is then false.",
     "Set `catch_up` on a sentence about the earlier time the request asks to make up for.",
     "`next` holds at most three things the person could pick up now: `text` is the action in a few words, `why` says in half a sentence why now, `subject` is the object it is about.",
   ].join(" "), audiences: ["agent"], permissions: WRITE, subject_kinds: [], scheduling: "concurrent", invalidates: ["self"],

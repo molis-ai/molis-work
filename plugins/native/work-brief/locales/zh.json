@@ -340,7 +340,6 @@
     "work-brief.issues.toast-changed": "改好了，下一期起用",
     "work-brief.issues.toast-deleted": "删掉了，写过的都还在",
     "work-brief.issues.toast-stopped": "停下了，写到一半的不保存",
-    "work-brief.issues.undo": "撤销",
     "work-brief.issues.writing-due": "正在写今天这期",
     "work-brief.issues.writing-now": "正在写新的一期",
     "work-brief.issues.reading": "在读{source}",
@@ -392,6 +391,7 @@
     "work-brief.issues.joined-change": "改项目",
     "work-brief.actions.times-tell.title": "告诉你没写成或错过了",
     "work-brief.actions.times-tell.description": "一期没能开始写，或到点时没开着，就通知你。",
-    "work-brief.request.joined": "也看看这些项目的概况：{names}。"
+    "work-brief.request.joined": "也看看这些项目的概况：{names}。",
+    "work-brief.issues.unsaved": "没存上"
   }
 }

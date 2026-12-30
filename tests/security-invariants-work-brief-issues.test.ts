@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { RISK_PLUGIN_ID, RISK_WRITE, riskActions } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
 import { runningPartitionPlatformServices } from "../apps/local-host/dist/partition-platform-services.js";
@@ -41,7 +43,7 @@ test("pressed for now, the Assistant reads, hands one issue in and it stands on 
   const subject = { kind: "risk", id: "" };
   const w = await world(t, [
     () => ({ name: "read-capability", input: { capability_id: riskActions.list.capability_id, provider_id: RISK_PLUGIN_ID, input: {} } }),
-    body => { assert.ok(toolNames(body).includes("report-round")); return { name: "report-round", input: { claims: [{ text: "The north gate is closed on Friday.", cites: [subject] }, { text: "Doors open at 18:30." }], next: [{ text: "Tell the stalls", why: "They come by the north gate", subject }] } }; },
+    body => { assert.ok(toolNames(body).includes("report-round")); return { name: "report-round", input: { changed: true, claims: [{ text: "The north gate is closed on Friday.", cites: [subject] }, { text: "Doors open at 18:30." }], next: [{ text: "Tell the stalls", why: "They come by the north gate", subject }] } }; },
     body => { assert.match(JSON.stringify(body.messages.at(-1)), /kept/u); return "Handed in."; },
   ]);
   const { rhythm_id } = await w.rhythm();
@@ -76,7 +78,7 @@ test("a time that comes with nobody there is written, its whole answer kept wher
 test("C-09 stopped while it is written, it is gone at once and what the round still hands in is not kept", { timeout: 120_000 }, async t => {
   let asked!: () => void, go!: () => void;
   const reached = new Promise<void>(done => { asked = done; }), stopped = new Promise<void>(done => { go = done; });
-  const w = await world(t, [async () => { asked(); await stopped; return { name: "report-round", input: { claims: [{ text: "Too late." }] } }; }]);
+  const w = await world(t, [async () => { asked(); await stopped; return { name: "report-round", input: { changed: true, claims: [{ text: "Too late." }] } }; }]);
   const { rhythm_id } = await w.rhythm(), { run } = await w.action.invoke(issueActions.write, { rhythm_id });
   await reached;
   assert.deepEqual(await w.action.invoke(issueActions.stop, { run_id: run.run_id }), { stopped: true });
@@ -90,14 +92,29 @@ test("C-09 stopped while it is written, it is gone at once and what the round st
 
 test("in the personal space the page names the projects the person joined, and a sentence stands on one of them only while it is joined", { timeout: 120_000 }, async t => {
   const subject = { kind: "project", id: "" };
-  const w = await world(t, [() => ({ name: "report-round", input: { claims: [{ text: "Riverside sold 206 tickets.", cites: [subject] }] } })], "personal");
-  const other = await w.f.project("Riverside"), apart = await w.f.project("Kitchen"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body);
+  const look = { name: "read-capability", input: { capability_id: overviewReadAction.capability_id, provider_id: OVERVIEW_PROVIDER_ID, input: { kinds: ["task"] } } }, results: string[] = [];
+  /** Asked again while the index is still being read, and once it answers the round hands in. */
+  const reading: Reply = async body => {
+    results.push(JSON.stringify(body.messages.at(-1)));
+    if (results.at(-1)!.includes("Book the terrace") || results.length > 60) return { name: "report-round", input: { changed: true, claims: [{ text: "Riverside sold 206 tickets.", cites: [subject] }] } };
+    script.unshift(reading);
+    await new Promise(done => setTimeout(done, 200));
+    return look;
+  };
+  const script: Reply[] = [reading], w = await world(t, script, "personal");
+  const other = await w.f.project("Riverside", [TODO_PLUGIN_ID]), apart = await w.f.project("Kitchen"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body);
   assert.deepEqual((await w.view()).joined, [], "nothing of another project is named before the person joins it");
   subject.id = other.project_id;
+  const there = person([...TODO_ACTION_PERMISSIONS], other.project_id);
+  await w.f.host.inspectActions(there, other.reference);
+  await bindActionClient(w.f.host.actionClient(other.reference), () => there).invoke(todoActions.create, { title: "Book the terrace", due_date: "2026-12-30" });
   await ticks({ join: other.project_id });
   assert.deepEqual((await w.view()).joined, [{ project_id: other.project_id, title: "Riverside" }]);
   const { rhythm_id } = await w.rhythm(), { run } = await w.action.invoke(issueActions.write, { rhythm_id });
   await w.settled();
+  // A model reads the day off the text: a to-do for the 30th is for the 30th here, whatever day that is in UTC.
+  assert.match(results.at(-1)!, /2026-12-30T23:59:00[+-]/u);
+  assert.match(results.at(-1)!, /Riverside/u);
   const cites = async () => (await w.action.invoke(workBriefActions.get, { brief_id: run.run_id })).version!.claims[0]!.cites.map(cite => [cite.title, cite.gap]);
   assert.deepEqual(await cites(), [["Riverside", undefined]]);
   await ticks({ project_id: other.project_id, project_enabled: false });
@@ -109,7 +126,7 @@ test("C-09 in the personal space, a project the person unticks while the issue i
   let asked!: () => void, go!: () => void;
   const reached = new Promise<void>(done => { asked = done; }), unticked = new Promise<void>(done => { go = done; });
   const w = await world(t, [
-    async () => { asked(); await unticked; return { name: "report-round", input: { claims: [{ text: "The other project sold 206 tickets." }] } }; },
+    async () => { asked(); await unticked; return { name: "report-round", input: { changed: true, claims: [{ text: "The other project sold 206 tickets." }] } }; },
     body => { assert.doesNotMatch(JSON.stringify(body.messages.at(-1)), /"kept"/u); return "The other project sold 206 tickets."; },
   ], "personal");
   const other = await w.f.project("Riverside"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body);

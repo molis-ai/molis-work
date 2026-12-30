@@ -25,7 +25,7 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     // The Skill that is put before the round has the word in it too.
     if (/kept[\\"]*:\s*true/u.test(JSON.stringify(body.messages.at(-1)))) return cogniaModelResponse("Handed in.");
     await gate.promise;
-    return cogniaScriptedResponse({ name: "report-round", input: { claims: handed.shift()!.map(text => ({ text })) } });
+    return cogniaScriptedResponse({ name: "report-round", input: { changed: true, claims: handed.shift()!.map(text => ({ text })) } });
   });
   const home = await serveHomeRuntime(t, { homeDirectory: directory, completeText: undefined }), project = await home.project("Screening", [WORK_BRIEF_PLUGIN_ID]);
   const action = bindActionClient(home.host.actionClient(project.reference), () => person([...WORK_BRIEF_WRITE, "agent:run", "notifications:write"], project.project_id)), view = () => action.invoke(issueActions.read, {}) as Promise<IssuesView>;
@@ -74,14 +74,15 @@ test("117-4 the sentence sets when, one is written to see, turned on, changed in
     await frame.waitFor("document.querySelector('.wi-edited')");
     assert.equal((await view()).issues.items[0]!.opening, "The venue opens at 18:00.");
 
-    // One that did not reach the Host stays as typed, under their hands, and goes through the next time.
+    // One that did not reach the Host stays as typed, and goes through the next time.
     await page.command("Network.enable");
     const offline = (on: boolean) => page.command("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
     await frame.click(words); await frame.evaluate("getSelection().selectAllChildren(document.activeElement)"); await page.command("Input.insertText", { text: "The venue opens at 18:15." });
     await offline(true); await key("Enter", "Enter", "\r");
-    await page.wait("document.querySelector('[role=alert]')");
+    await frame.waitFor("document.querySelector('.wi-claim .wi-edited')?.innerText === 'Not saved'");
     await offline(false);
-    assert.deepEqual(await frame.evaluate("[document.activeElement?.className, document.activeElement?.innerText]"), ["wi-words", "The venue opens at 18:15."]);
+    assert.equal(await read(words), "The venue opens at 18:15.");
+    await frame.click(words);
     await key("Enter", "Enter", "\r");
     for (const end = Date.now() + 20_000; Date.now() < end && (await view()).issues.items[0]!.opening !== "The venue opens at 18:15.";) await new Promise(done => setTimeout(done, 100));
     assert.equal((await view()).issues.items[0]!.opening, "The venue opens at 18:15.");

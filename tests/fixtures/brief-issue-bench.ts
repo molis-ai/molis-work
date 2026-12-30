@@ -98,7 +98,7 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
     rhythm: async (input: object = {}) => (await call<{ rhythm: RhythmView }>(issueActions.save, { repeat: weekdays(), length: "three", ...input })).rhythm,
     get: (brief_id: string) => call<BriefView>(workBriefActions.get, { brief_id }),
     /** As the round of that conversation hands in, with what the platform fills in itself. */
-    handIn: (draft: Omit<IssueDraft, "run_id"> = { claims: [{ text: "门票卖了 206 张。", cites: [{ kind: "thing", id: "a" }] }] }, work = last()) => call(issueActions.take, { ...draft, ...work.input.report!.input }, itself("agent")),
+    handIn: (draft: Omit<IssueDraft, "run_id" | "changed"> & { changed?: boolean } = { claims: [{ text: "门票卖了 206 张。", cites: [{ kind: "thing", id: "a" }] }] }, work = last()) => call(issueActions.take, { changed: draft.claims.length > 0, ...draft, ...work.input.report!.input }, itself("agent")),
     /** The conversation ended, as the platform tells of it. */
     async ends(state: AssistantScheduledWork["state"] = "succeeded", more: Partial<AssistantScheduledWork> = {}, work = last()) {
       Object.assign(work, { state, ...more });

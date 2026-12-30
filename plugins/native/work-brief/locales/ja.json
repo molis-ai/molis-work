@@ -365,7 +365,6 @@
     "work-brief.issues.toast-changed": "変更しました。次回から反映します",
     "work-brief.issues.toast-deleted": "削除しました。これまでの回は残ります",
     "work-brief.issues.toast-stopped": "停止しました。途中の内容は保存しません",
-    "work-brief.issues.undo": "元に戻す",
     "work-brief.issues.writing-due": "今日の回を作成中",
     "work-brief.issues.writing-now": "新しい回を作成中",
     "work-brief.issues.reading": "{source}を読んでいます",
@@ -417,6 +416,7 @@
     "work-brief.issues.joined-change": "プロジェクトを変更",
     "work-brief.actions.times-tell.title": "逃した回や失敗を知らせる",
     "work-brief.actions.times-tell.description": "定時ブリーフを開始できなかったとき、または時刻を逃したときに通知します。",
-    "work-brief.request.joined": "次のプロジェクトの概要も見てください：{names}。"
+    "work-brief.request.joined": "次のプロジェクトの概要も見てください：{names}。",
+    "work-brief.issues.unsaved": "未保存"
   }
 }

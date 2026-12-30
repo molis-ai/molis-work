@@ -113,7 +113,7 @@ test("a kind of the person's content they took back is named as not read; it is 
 test("nothing changed is one line; at most three next steps are taken", async t => {
   const b = await briefIssueBench(t);
   await b.rhythm();
-  await b.at(morning(17)); await b.handIn({ claims: [] }); await b.ends();
+  await b.at(morning(17)); await b.handIn({ changed: false, claims: [{ text: "和上一期一样，没有新的变化。" }] }); await b.ends();
   const [line] = (await b.view()).issues.items;
   assert.deepEqual([line!.issue.quiet, line!.opening], [true, null]);
   assert.equal((issueActions.take.action.input_schema as { properties: { next: { maxItems: number } } }).properties.next.maxItems, 3);
@@ -222,7 +222,7 @@ test("only the round Work Brief had opened hands in: not the Assistant in anothe
   const b = await briefIssueBench(t);
   await b.rhythm();
   await b.at(morning(17));
-  const draft = { run_id: b.last().input.request_id, claims: [{ text: "x" }] };
+  const draft = { run_id: b.last().input.request_id, changed: true, claims: [{ text: "x" }] };
   for (const caller of [{}, { audience: "agent", principal: { kind: "assistant" } }, { audience: "agent", principal: { kind: "plugin", plugin_uuid: SHOP } }]) await assert.rejects(b.call(issueActions.take, draft, caller as never), code("actions.forbidden"));
   assert.equal((await b.view()).issues.items.length, 0);
 });

@@ -57,8 +57,10 @@ export function createSetupCard({ thread, session, readText, signal, api, reload
     }
     node.hidden = !html;
     if (html !== drawn) { drawn = html; node.innerHTML = html; }
-    // After everything the conversation has said: the card is its latest word on the space.
-    if (html && thread.lastElementChild !== node) thread.append(node); else if (!html && node.isConnected) node.remove();
+    // An open proposal stands after everything the conversation has said: it is its latest word on the space. Once taken it stays where
+    // it was taken, and what is said afterwards goes under it.
+    const settled = state === "done" || state === "undoing" || state === "undone";
+    if (html && (!node.isConnected || (!settled && thread.lastElementChild !== node))) thread.append(node); else if (!html && node.isConnected) node.remove();
   }
 
   async function look() {

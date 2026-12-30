@@ -1,6 +1,6 @@
 {
   "revision": "5b45065c0bb71dd5e070f90f38dcdc69d0e2a075",
-  "generatedAt": "2026-12-30T09:44:42Z",
+  "generatedAt": "2026-12-30T10:25:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6907,8 +6907,8 @@
       "batch": "117",
       "title": "每日简报、调度与中断恢复",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

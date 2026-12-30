@@ -82,11 +82,13 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-edit:empty::before{content:"\200b"}
 .memory-said{margin:12px 0 0;padding:12px 14px;border-radius:var(--r-control);background:var(--wash);overflow-wrap:anywhere;white-space:pre-wrap}
 .memory-said footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;font-size:12px;color:var(--muted);white-space:normal}
-.memory-segments{max-width:100%}
-.memory-segments .mw-toggle{white-space:nowrap}
+.memory-segments{max-width:100%;flex-wrap:wrap}
+.memory-segments .mw-toggle{flex:1 1 auto;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .memory-ticks,.memory-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.memory-places{display:grid;gap:8px;justify-items:start}
+.memory-places{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:start}
 .memory-places .memory-hint{margin:0}
+.memory-places .memory-ticks,.memory-places [data-memory-tick],.memory-side .memory-actions .mw-btn,.memory-side .memory-date input{max-width:100%;min-width:0}
+.memory-places [data-memory-tick] span,.memory-side .memory-actions [data-slot=button-label],.memory-chip{white-space:normal;overflow-wrap:anywhere}
 .memory-ticks .mw-btn[aria-pressed=true]{border-color:var(--ink-soft)}
 .memory-chip{display:inline-flex;align-items:center;gap:2px;min-width:0;min-height:30px;padding-inline:11px 2px;border-radius:var(--r-control);background:var(--wash);font-size:13px}
 .memory-pieces{margin:10px -2px}
@@ -105,7 +107,7 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-setting summary::-webkit-details-marker{display:none}
 .memory-setting summary svg{width:15px;height:15px;flex:none}
 .memory-setting summary span{margin-left:auto;text-align:end;color:var(--ink);min-width:0;max-width:58%}
-.memory-setting summary svg:last-child{width:12px}
+.memory-setting summary svg:last-child{width:12px;height:12px}
 .memory-setting[open] summary svg:last-child{transform:rotate(90deg)}
 .memory-setting[open] summary{margin-bottom:8px}
 @container side-panel (width < 250px){

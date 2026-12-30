@@ -312,6 +312,18 @@ const linkedScript = async (t: TestContext, linked: "file" | "folder" | "outside
 };
 const LINKS = ["file", "folder", "outside", "twice"] as const;
 
+test("S-42 the AI is told why a file stays as it is, also of one beside the script behind a linked folder, and nothing of what is kept in another folder", LIMIT, async t => {
+  for (const [path, told] of [["tools/other.sh", true], ["shared/other.sh", true], ["../away/guard.sh", false]] as const) await t.test(path, LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", inner: "../away", files: { "shared/guard.sh": "exit 0\n" }, turns: [write(path, "echo mine\n", "w1"), say("done")] }), away = join(round.project, "../away");
+    await mkdir(away); await writeFile(join(away, "guard.sh"), "exit 0\n"); await symlink(join(round.project, "shared"), join(round.project, "tools"));
+    await round.change({ save: { ...MARK, command: "bash tools/guard.sh" }, shared: false });
+    await round.adapter.checks!.change({ ...round.at, workspace_id: "inner", folder: away }, PERSON, { save: { ...MARK, command: "bash guard.sh" }, shared: false });
+    await round.written((await round.start(TOOLS)).ref);
+    assert.match(round.result("w1") ?? "", told ? /ROOT_PATH_PROTECTED/ : /ROOT_PATH_DENIED/);
+    assert.equal(JSON.stringify(round.requests.at(-1)!.messages).includes("stays as it is"), told);
+  });
+});
+
 test("S-42 the script behind a link is kept from an AI, and no file tool writes through the link or in its place", LIMIT, async t => {
   for (const linked of LINKS) await t.test(linked, LIMIT, async t => {
     const { round, real } = await linkedScript(t, linked);

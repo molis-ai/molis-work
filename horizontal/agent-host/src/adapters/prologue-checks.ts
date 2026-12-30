@@ -502,7 +502,9 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     const at = (path: string, kept: string) => path === kept || path.startsWith(`${kept}/`);
     // Of this folder alone: what is kept in another is no business of this conversation, and the runtime refuses that for being outside.
     const paths = [whole, await realpath(whole).catch(() => whole)].filter(path => at(path, folder));
-    const kept = [...keptFiles()].filter(([one]) => paths.some(path => at(path, one))), by = kept.flatMap(([, checks]) => checks);
+    // As the runtime compares them: a kept link stands for what it leads to as well.
+    const files = await Promise.all([...keptFiles()].map(async ([one, checks]) => [[one, await realpath(one).catch(() => one)], checks] as const));
+    const kept = files.filter(([places]) => paths.some(path => places.some(one => at(path, one)))), by = kept.flatMap(([, checks]) => checks);
     if (kept.length) await tellOnce(run, `file:${whole}`, CHECKS_KEPT_FILE, { file, checks: [...new Set(by.flatMap(one => one.project === project ? [one.name] : []))], ...(by.some(one => one.project !== project) ? { another_project: true } : {}) });
   };
 

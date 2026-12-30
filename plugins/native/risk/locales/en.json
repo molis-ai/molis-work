@@ -148,7 +148,7 @@
     "risk.review.resume-failed": "Risk status restored. We couldn’t confirm whether the review resumed. Check Schedule and set a new time if the previous one has passed.",
     "risk.review.month-next": "Next month",
     "risk.review.month-previous": "Previous month",
-    "risk.review.no-result": "The last review produced no conclusion.",
+    "risk.review.no-result": "The last review result is unavailable.",
     "risk.review.none": "No review scheduled. Choose when the Assistant should check this risk and suggest next steps. It won’t change the record.",
     "risk.review.none-closed": "Risk closed. No scheduled review was found.",
     "risk.review.pause": "Pause",
@@ -231,7 +231,7 @@
     "risk.actions.search-entries.description": "List risks in this space in batches to update the search index. Read-only.",
     "risk.actions.subject-read.title": "Read risk details",
     "risk.actions.subject-read.description": "Read the current description, status, impact, likelihood, treatment plan, owner and revision.",
-    "risk.review.open": "Open conversation",
+    "risk.review.open": "Open review conversation",
     "risk.review.running": "Reviewing now"
   }
 }

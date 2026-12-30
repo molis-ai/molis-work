@@ -1,5 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_HOST_CLIENT_CODES, type UiFailureSteps, type UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterPress, codeOf, createFailureToast, createImeGuard, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -120,6 +120,11 @@ function focusCalendarDay(calendar: ParentNode, target: HTMLButtonElement): void
   target.focus();
 }
 
+// invokeAction uses POST even for queries. Only a lost read can be repeated without checking for a write.
+function readFailure(error: unknown): unknown {
+  return statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown ? { recovery: "retry" } : error;
+}
+
 function showReadFailure(page: RiskPage): void {
   for (const alert of page.body.querySelectorAll<HTMLElement>("[data-rk-failure]")) showFailureIn(page, alert);
 }
@@ -132,7 +137,7 @@ function showFailureIn(page: RiskPage, alert: HTMLElement): void {
   alert.append(words);
   const fallback = part === "overview" ? globalThis.t.text("risk.overview.failed-body")
     : part === "record" && statusOf(failure.error) === 404 ? globalThis.t.text("risk.record.missing") : globalThis.t.text("risk.error.failed");
-  molisWorkRequest.show(words, failure.error, failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
+  molisWorkRequest.show(words, readFailure(failure.error), failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
     if (!alert.isConnected) return;
     if (part === "overview") await loadOverview(page);
     else if (part === "record") {
@@ -559,7 +564,7 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
     } catch (error) {
       if (!current() || isAbort(error)) return;
       if (button) { button.disabled = false; page.failure(error); }
-      else molisWorkRequest.show(list, error, failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
+      else molisWorkRequest.show(list, readFailure(error), failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
         if (current()) { list.replaceChildren(); page.run(() => read(cursor)); }
       } });
     }

@@ -201,6 +201,44 @@ test("one memory is changed beside the page: its words where they stand, where i
   assert.equal(await expiry(), null);
 });
 
+test("memory scope, project names and retention choices fit the open panel without scrolling sideways", { timeout: 120_000 }, async t => {
+  const f = await opened(t), kept = await f.write("展会安排先列日期");
+  const other = await f.env.createProject("International exhibition delivery schedule and receipt checklist");
+  const next = "/projects/" + f.project.project_id + "/?openPlugin=memory";
+  await f.page.viewport(1024, 768);
+  await f.page.command("Page.navigate", { url: f.env.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
+  await f.until(`document.documentElement?.lang === "en" && ${f.at(f.row(kept.memory_id))}`);
+  await f.show(kept.memory_id);
+  await f.expand("scope");
+  const project = `[data-side-memory] [data-memory-tick="${other.project_id}"]`;
+  await f.until(`${f.at(project)}?.checkVisibility()`);
+  const clipped = () => f.page.evaluate(`(() => {
+    const panel = document.querySelector('[data-side-memory]'), bounds = panel.getBoundingClientRect();
+    return Array.from(panel.querySelectorAll('summary, [data-memory-tick], .memory-places [data-memory-act=place], .memory-places p, [data-memory-act=keep-for], [data-memory-date], .memory-actions .mw-btn'))
+      .filter(node => node.checkVisibility())
+      .filter(node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [node.getBoundingClientRect(), ...range.getClientRects()].some(r => r.left < bounds.left - 1 || r.right > bounds.right + 1);
+      }).map(node => node.textContent);
+  })()`);
+  assert.deepEqual(await clipped(), []);
+  await f.page.click(project);
+  await f.until(`${f.at(project)}?.getAttribute("aria-pressed") === "true"`);
+  assert.deepEqual(await clipped(), []);
+  await f.expand("expiry");
+  await f.until(`${f.at(f.beside("keep-for", "until"))}?.checkVisibility()`);
+  assert.deepEqual(await clipped(), []);
+  await f.page.click(f.beside("keep-for", "until"));
+  await f.until(`${f.at("[data-side-memory] [data-memory-date]")}?.checkVisibility()`);
+  assert.deepEqual(await clipped(), []);
+  await f.expand("manage");
+  await f.until(`${f.at(f.beside("forget", kept.memory_id))}?.checkVisibility()`);
+  assert.deepEqual(await clipped(), []);
+  const saved = (await f.stored()).find(item => item.memory_id === kept.memory_id);
+  assert.ok(saved?.spaces?.some(space => space === other.project_id));
+});
+
 test("personal search includes preferences used everywhere and in the personal space but no project-only memory", { timeout: 120_000 }, async t => {
   const f = await opened(t);
   const shared = await f.write("放映须知先列时间", { spaces: ["*"] });

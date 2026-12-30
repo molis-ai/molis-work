@@ -533,6 +533,13 @@ test("RISK-08 a review that found nothing new, one that failed, one at work and 
   assert.equal(toRiskReview({ ...base, runs: [{ ...run("missed"), work_id: null as unknown as string }] }).state, "paused", "a time nothing was running for was never looked at");
   const kept = toRiskReview({ ...base, run_at: later, state: "paused", runs: [run("succeeded", "没有变化。")] });
   assert.deepEqual([kept.state, kept.result], ["paused", { text: "没有变化。", at }], "the earlier round's result stays shown");
+  const previous = run("succeeded", "原定时间不变。");
+  const latest = { ...run("succeeded", null, later), work_id: "w2" };
+  const privateReply = toRiskReview({ ...base, runs: [latest, previous] });
+  assert.deepEqual([privateReply.work_id, privateReply.last_run_at, privateReply.result], ["w2", later, null],
+    "a review whose text stays in its conversation cannot borrow a finding from another review");
+  const missed = toRiskReview({ ...base, runs: [run("missed", null, later), previous] });
+  assert.deepEqual([missed.work_id, missed.result], ["w1", { text: previous.reply, at }], "a missed time does not replace the last actual review");
   assert.equal(toRiskReview({ ...base, runs: [run("gone")] }).work_id, null, "a deleted conversation is not offered to open");
 });
 

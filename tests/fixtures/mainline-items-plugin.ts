@@ -34,6 +34,8 @@ export function notesPlugin() {
     related: new Map<string, ActionSubject[]>(), next: new Map<string, WorkItemNextStep | null>(), nextCalls: 0, valuesCalls: 0,
     /** Set to make the next 「建成」 fail after the note is made: a cancel or a lost answer on the way back. */
     failAfterCreate: false,
+    /** Its reader says that a note opens on its own page. */
+    opens: false,
     /** Its reader answers nobody for a while. */
     unreadable: false,
     /** Hold the reply after the source has written so another action can change the arrangement. */
@@ -66,7 +68,7 @@ export function notesPlugin() {
       bindActionHandler(reader, (input, caller) => {
         if (state.unreadable) throw new ActionError("notes.busy", "稍后再读", { text_key: "", kind: "unavailable" });
         const found = note(input.subject_id);
-        return subjectContextPage({ subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: found.text ?? `正文：${found.title}` }, input, caller);
+        return subjectContextPage({ subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: found.text ?? `正文：${found.title}`, ...(state.opens ? { open: { surface: NOTES_PLUGIN_ID, id: found.id } } : {}) }, input, caller);
       }),
       bindActionHandler(memoReader, (input, caller) => {
         const id = input.subject_id;

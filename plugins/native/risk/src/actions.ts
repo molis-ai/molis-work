@@ -200,10 +200,11 @@ const reviewTask = async (ports: RiskReviewPorts, riskId: string): Promise<Sched
 
 export function toRiskReview(task: ScheduleTask): RiskReview {
   // A missed time was never looked at: such a review is not done, and can be given a new time.
-  const ran = task.runs.filter(run => run.state !== "missed"), last = ran[0], answered = ran.find(run => run.reply);
+  const last = task.runs.find(run => run.state !== "missed");
   const over = last !== undefined && task.run_at !== null && Date.parse(last.due_at) >= Date.parse(task.run_at);
   return { task_id: task.id, revision: task.revision, at: task.run_at, state: last?.state === "running" ? "running" : task.next_at ? "scheduled" : over ? "done" : "paused",
-    focus: task.instructions, last_run_at: last?.due_at ?? null, result: answered ? { text: answered.reply!, at: answered.due_at } : null, failed: last?.state === "failed", problem: last?.state === "failed" ? last.problem ?? null : null, work_id: last && last.state !== "gone" ? last.work_id : null };
+    focus: task.instructions, last_run_at: last?.due_at ?? null, result: last?.reply ? { text: last.reply, at: last.due_at } : null,
+    failed: last?.state === "failed", problem: last?.state === "failed" ? last.problem ?? null : null, work_id: last && last.state !== "gone" ? last.work_id : null };
 }
 
 /** One review write per risk at a time in this plugin instance: two concurrent schedules must not create two tasks. */

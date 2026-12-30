@@ -142,7 +142,7 @@
     "risk.review.resume-failed": "リスクの状態を元に戻しました。見直しが再開されたかは確認できません。「Schedule」で確認し、予定時刻を過ぎていたら日時を設定し直してください。",
     "risk.review.month-next": "次の月",
     "risk.review.month-previous": "前の月",
-    "risk.review.no-result": "前回の実行では結論が出ませんでした",
+    "risk.review.no-result": "前回の見直し結果を表示できません。",
     "risk.review.none": "見直しは未設定です。日時を指定すると、アシスタントがリスクを確認し、対応を提案します。記録は自動で変更されません。",
     "risk.review.none-closed": "リスクはクローズ済みです。見直しの予定は見つかりませんでした。",
     "risk.review.pause": "一時停止",
@@ -225,7 +225,7 @@
     "risk.actions.search-entries.description": "現在のスペースのリスクを分けて読み取り、検索インデックスの作成と更新に使います。データは変更しません。",
     "risk.actions.subject-read.title": "リスクの内容を読み取る",
     "risk.actions.subject-read.description": "現在の説明、状態、影響度、発生可能性、対応方針、担当者、バージョンを読み取ります。",
-    "risk.review.open": "会話を見る",
+    "risk.review.open": "見直しの会話を開く",
     "risk.review.running": "見直し中"
   }
 }

@@ -142,7 +142,7 @@
     "risk.review.resume-failed": "风险状态已恢复，但无法确认复查是否已恢复。请到「自动」核对，已过期的复查需重新安排。",
     "risk.review.month-next": "下个月",
     "risk.review.month-previous": "上个月",
-    "risk.review.no-result": "上次复查没有得出结论",
+    "risk.review.no-result": "无法查看上次复查的结果。",
     "risk.review.none": "还没有安排复查。助理会在指定时间核对风险并提出建议，不会自动修改风险记录。",
     "risk.review.none-closed": "风险已关闭，当前未查到复查计划。",
     "risk.review.pause": "暂停",
@@ -225,7 +225,7 @@
     "risk.actions.search-entries.description": "分批读取当前空间的风险，供系统建立和更新搜索索引。不会修改数据。",
     "risk.actions.subject-read.title": "读取风险内容",
     "risk.actions.subject-read.description": "读取风险当前的描述、状态、影响、可能性、处置计划、负责人和版本信息。",
-    "risk.review.open": "查看对话",
+    "risk.review.open": "查看复查对话",
     "risk.review.running": "正在复查"
   }
 }

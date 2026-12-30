@@ -16,7 +16,7 @@ const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-46
 function bench() {
   const store = new AssistantStore(new DatabaseSync(":memory:")), started: string[] = [];
   const world = { state: "running" as AssistantWorkState, parts: null as "running" | "waiting" | null, rounds: new Map<string, { phase: string; turns: unknown[] }>() };
-  const works = createScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
+  const works = createScheduledWorks({ reviews: async () => { throw new Error("nobody is asked"); }, letAhead: async () => { throw new Error("nobody is asked"); }, partsAsk: async () => false, actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
     round: async (_work, runId) => { const round = world.rounds.get(runId); if (!round) throw new Error("unreadable"); return round as never; },
     start: async (work, text, _materials, _context, intent, caller) => {
       await caller.beforeStart();
@@ -26,7 +26,7 @@ function bench() {
       return { work, run_id: "run-1" } as never;
     } });
   const addRound = (workId: string, runId: string) => store.addRound(workId, { run_id: runId, text: "", materials: [], context: null, started_at: "2026-12-14T01:00:00.000Z" } as never);
-  const { handlers } = assistantScheduledRegistration(() => works, async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), () => undefined);
+  const { handlers } = assistantScheduledRegistration(() => works, async id => molisWorkHostProjectReference({ databasePath: `/tmp/${id}.db`, projectId: id }), () => undefined, () => undefined);
   const call = async <O>(definition: { capability_id: string }, input: unknown, plugin = KEEPER, caller: Partial<ActionExecutionContext> = {}): Promise<O> =>
     await handlers.find(entry => entry.capability_id === definition.capability_id)!.handle({ actor_id: "person", project_id: PROJECT, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin },
       host_plugin: { plugin_id: plugin }, permissions: ["agent:run"], beforeEffect: async () => {}, ...caller } as unknown as ActionExecutionContext, input) as O;

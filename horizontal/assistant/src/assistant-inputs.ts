@@ -111,9 +111,12 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   delivered?(runId: string, outcome: RoundInputOutcome): void;
   /**
    * The first round of a conversation the Host opened with nobody watching: it reads, and does nothing else (`reportOnlyAuthority`). It reports
-   * a task no conversation started or, with `schedule_label`, does what a schedule's time came for.
+   * a task no conversation started or, with `schedule_label`, does what a schedule's time came for. Where the person chose whom that may go to
+   * (`StoredWork.scheduled_to`), it hands on to that one what has to be changed.
    */
-  report_only?: true }
+  report_only?: true;
+  /** The person chose somebody for it, and nothing can be handed on now: they do not let work go there, or that plugin can take none. The round only looks, and says so. */
+  not_handed?: "not-let" | "unavailable" }
 
 export interface AssistantMemorySource extends AssistantMemorySourceRef { text: string }
 

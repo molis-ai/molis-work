@@ -22,7 +22,7 @@ import { waitingPlace } from "@molis-ai/molis-work-service-agent-host";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { platformChanged } from "../platform-sync-catalog.js";
 import { announceAssistantWorkChanged, recordAssistantWorkStep } from "./assistant-work-tellings.js";
-import { executorInputActions, assistantPersonActions, purgeAssistantProject } from "./assistant-action-policy.js";
+import { executorInputActions, assistantPersonActions, purgeAssistantProject, whoSetIt } from "./assistant-action-policy.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -339,7 +339,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
-  const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
+  const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder, whoSetIt);
   letGoPlace = hostedPlaceOf.bind(ports.homeDirectory, hostedPlace(service.hosted, defaultFolder));
   const putOffs = (projectId: string) => store.notices.all.putOffs().filter(one => one.partition_id === projectId);
   const lineActions = assistantLineRegistration(() => assistantLineSource(store, async (projectId, plugin) => readPersonPath(freshPersonClient(await ports.projectReference(projectId)), putOffs(projectId), new Date(), plugin), service, WEB_ACTOR,

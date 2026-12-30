@@ -441,6 +441,8 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
   const document = row.request.document, word = (key: string, values?: Record<string, string | number>) => uiText.text(key, values);
   const id = p.escape(row.request.review_id), deletes = deletedFiles(document);
   const canApprove = readable && row.decisions.approve.available, { keep = [] } = row.decisions, handing = handsOver(document), of_plugin = !row.request.run;
+  // Where a yes for this one time says nothing, only the lasting one is offered, and ↵ does not pick it.
+  const lasting = document.kind === "tool-operation" && document.lasting_only === true;
   const fix = readable && document.kind === "text-edit" && row.request.run ? reviewChecks(document).note : undefined;
   const change = document.kind === "text-edit" ? reviewTextChange(document) : null, lines = change && countChangedLines(change.proposed.ops);
   const approved = document.kind === "text-edit" && lines
@@ -455,16 +457,16 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
   const options: DeckOption[] = [
     ...fix && row.decisions.reject.available ? [{ value: "fix" as const, title: word("workbench.agent-review.checks-fix-first"), description: word("workbench.agent-review.deck-fix-desc", { n: errors }),
       recommended: true, attrs: `data-agent-review-reject="${id}" data-agent-review-fix data-agent-review-note="${p.escape(fix)}"` }] : [],
-    ...canApprove ? [{ value: "approve" as const, title: word(handing ? "workbench.agent-review.hand-once" : deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
+    ...canApprove && !lasting ? [{ value: "approve" as const, title: word(handing ? "workbench.agent-review.hand-once" : deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
       recommended: !fix && !deletes, danger: deletes > 0, attrs: `data-agent-review-approve="${id}"` }] : [],
     ...canApprove && keep.includes("permanent") ? [{ value: "always" as const, title: word(handing ? "workbench.agent-review.hand-always" : document.kind === "command" ? "workbench.agent-review.deck-always" : "workbench.agent-review.deck-always-tool"),
-      description: word(handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : document.kind === "command" ? "workbench.agent-review.deck-always-desc" : "workbench.agent-review.deck-always-tool-desc"),
+      description: word(lasting ? "workbench.agent-review.hand-always-later-desc" : handing ? of_plugin ? "workbench.agent-review.hand-always-work-desc" : "workbench.agent-review.hand-always-desc" : document.kind === "command" ? "workbench.agent-review.deck-always-desc" : "workbench.agent-review.deck-always-tool-desc"),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember` }] : [],
     ...canApprove && keep.includes("files") && document.kind === "command" && document.same_files ? [{ value: "files" as const, title: word("workbench.agent-review.deck-always-files"),
       description: word("workbench.agent-review.deck-always-files-desc", { directory: document.same_files.directory, suffix: document.same_files.suffix }),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember="files"` }] : [],
     ...row.decisions.reject.available ? [{ value: "skip" as const, title: word(handing ? "workbench.agent-review.hand-no" : "workbench.agent-review.deck-skip"),
-      description: word(handing ? of_plugin ? "workbench.agent-review.hand-no-work-desc" : "workbench.agent-review.hand-no-desc" : takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],
+      description: word(lasting ? "workbench.agent-review.hand-no-later-desc" : handing ? of_plugin ? "workbench.agent-review.hand-no-work-desc" : "workbench.agent-review.hand-no-desc" : takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],
     ...canApprove && keep.includes("conversation") ? [{ value: "no-more" as const, title: word("workbench.agent-review.step-no-more"), description: word("workbench.agent-review.step-no-more-desc"),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember="conversation"` }] : [],
   ];

@@ -116,7 +116,7 @@ function assertWorkOwner(delegation: NonNullable<PrologueStartInput["delegation"
   const { executor } = subject;
   if (subject.kind !== "work" || subject.actor_id !== owner.actor_id || sessionOwner !== owner.project_id
     || subject.project_id !== null && subject.project_id !== sessionOwner
-    || executor.plugin_id !== owner.plugin_id || executor.install_id !== owner.install_id || executor.role_id !== roleId) {
+    || executor.plugin_id !== owner.plugin_id || executor.install_id !== owner.install_id || (delegation.round_role_id ?? executor.role_id) !== roleId) {
     throw agentErrors.delegation_invalid("Delegation does not match the original session and role", { key: "common.error.invalid" });
   }
   return subject;

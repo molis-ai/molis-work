@@ -1,4 +1,4 @@
-import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentChosenTaker, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor, sqliteTableExists, isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -47,6 +47,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   report?: { pending?: import("./assistant-task-reports.js").ReportNotice[] };
   /** The plugin whose time opened this conversation (`assistant.scheduled.run`): only that plugin may ask how it went. */
   scheduled_by?: string;
+  /** Whom the person chose, as they set that time, to do what has to be changed (`AgentDelegation.chosen`). It holds while nobody has gone on there. */
+  scheduled_to?: AgentChosenTaker;
   /** That plugin's own kinds for how the round it asked for ends: the first. What the person starts there afterwards is told as in any conversation. */
   told_as?: Pick<NoticeSource, "plugin_id" | "install_id"> & Readonly<Record<"done" | "stuck", NoticeChannel>>;
   /** What the plugin that had this done tells the person of it itself (`services.agents.start`), until they go on there. */
@@ -509,7 +511,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   create(input: { title_is_words?: true; handoff?: StoredWork["handoff"]; character?: AssistantCharacter; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; caller_tells?: StoredWork["caller_tells"]; handed_by?: string | undefined; opened_by?: string | undefined; handed_for?: StoredWork["handed_for"] }): StoredWork {
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; scheduled_to?: AgentChosenTaker | undefined; told_as?: StoredWork["told_as"]; arrangement?: StoredWork["arrangement"]; caller_tells?: StoredWork["caller_tells"]; handed_by?: string | undefined; opened_by?: string | undefined; handed_for?: StoredWork["handed_for"] }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, ...(input.title_is_words ? { title_is_words: true as const } : {}), scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
@@ -520,7 +522,7 @@ export class AssistantStore extends AssistantStoreEntries {
       session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
       ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
-      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.caller_tells?.length ? { caller_tells: [...input.caller_tells] } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}), ...(input.opened_by ? { opened_by: input.opened_by } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
+      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.scheduled_to ? { scheduled_to: { ...input.scheduled_to } } : {}), ...(input.told_as ? { told_as: structuredClone(input.told_as) } : {}), ...(input.caller_tells?.length ? { caller_tells: [...input.caller_tells] } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}), ...(input.opened_by ? { opened_by: input.opened_by } : {}), ...(input.handed_for?.length ? { handed_for: structuredClone(input.handed_for) } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
       .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
     this.emitChange(work.work_id);

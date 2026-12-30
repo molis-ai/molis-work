@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import test from "node:test";
+import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pageText } from "./fixtures/page-text.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const act = (name: string) => `[data-schedule-act="${name}"]`;
+
+// Decision 129 ⑨: the person chooses who makes a task's changes, is asked once whether work may go there, and a time then hands it on with nobody there.
+test("a task's changes go to the plugin the person chose: they are asked once on the page, and a run hands the work to Coding and checks it", { timeout: 240_000 }, async t => {
+  const steps = { assistant: [{ name: "delegate-work", input: { title: "登录页按钮", brief: "按钮不是蓝色就改成蓝色", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } }, "交给 Coding 了。", "按钮已经是蓝色，我核对过。"], coding: ["改好了。"] };
+  const home = await codingProductHost(t, request => {
+    const tools = request.tools?.map(tool => tool.name) ?? [];
+    if (!tools.length) return cogniaModelResponse("{}");
+    const next = steps[tools.includes("check-delegated-work") ? "assistant" : "coding"].shift() ?? "好的。";
+    return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
+  }, { plugins: [CODING_PLUGIN_ID, SCHEDULE_PLUGIN_ID], memoryExtractAside: true });
+  const project = home.project.project_id;
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page(), lang = process.env.MOLIS_WORK_SHOT_LANG ?? "zh";
+    assert.ok(lang === "zh" || lang === "en" || lang === "ja");
+    const say = pageText(lang, "schedule");
+    const shot = async (name: string) => {
+      if (!shouldSaveReviewScreenshots()) return;
+      for (const theme of ["dark", "light"]) {
+        await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] });
+        await page.wait(`getComputedStyle(document.body).colorScheme.includes(${JSON.stringify(theme)})`);
+        await page.screenshot(join(process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", `schedule-hands-${name}-${lang}-${theme}.png`));
+      }
+    };
+    await page.viewport(1440, 900);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, SCHEDULE_PLUGIN_ID);
+    await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent(`/projects/${project}/?openPlugin=${SCHEDULE_PLUGIN_ID}`) });
+    await frame.waitFor(`document.querySelector('${act("new")}')?.checkVisibility()`, 90_000);
+    await frame.click(act("new"));
+    await frame.waitFor(`document.querySelector('${act("by-hand")}, [data-schedule-form]')`, 20_000);
+    if (await frame.evaluate(`!document.querySelector('[data-schedule-form]')`)) await frame.click(act("by-hand"));
+    const field = (name: string) => `document.querySelector('[data-schedule-form]').elements.namedItem("${name}")`;
+    await frame.waitFor(`document.querySelector('[data-schedule-form]') && ${field("hand")}`, 30_000);
+    assert.deepEqual(await frame.evaluate(`[...${field("hand")}.options].map(option => [option.value, option.textContent])`), [["", say("schedule.form.hand-none")], [CODING_PLUGIN_ID, "Coding"]]);
+    await frame.evaluate(`(() => { ${field("instructions")}.value = "检查登录页按钮，不是蓝色就改成蓝色"; ${field("title")}.value = "每晚检查按钮"; ${field("hand")}.value = ${JSON.stringify(CODING_PLUGIN_ID)}; ${field("hand")}.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    assert.equal(await frame.evaluate(`${field("instructions")}.value`), "检查登录页按钮，不是蓝色就改成蓝色", "choosing somebody keeps what was written");
+    await shot("form");
+    await frame.click(act("save"));
+
+    // The task is there, and the card at the head of the page offers the lasting yes alone.
+    const always = "[data-agent-review-approve][data-agent-review-remember]", hand = "document.querySelector('.sch-hand')?.textContent.trim()";
+    await page.wait(`document.querySelector('${always}')?.checkVisibility()`, { timeoutMs: 30_000 });
+    assert.equal(await page.evaluate(`document.querySelectorAll('[data-agent-review-approve]:not([data-agent-review-remember])').length`), 0);
+    await frame.waitFor(`${hand} === ${JSON.stringify(say("schedule.hand.asking"))}`, 15_000);
+    await shot("card");
+    await page.viewport(390, 844);
+    await shot("card-narrow");
+    await page.viewport(1440, 900);
+    await page.click(always);
+    await frame.waitFor(`${hand} === ${JSON.stringify(say("schedule.hand.to", { plugin: "Coding" }))}`, 30_000);
+    await page.wait(`!document.querySelector('${always}')`, { timeoutMs: 15_000 });
+    await shot("let");
+
+    // Nobody presses anything from here on.
+    await frame.click(act("run"));
+    await frame.waitFor("document.querySelector('[data-schedule-work]')", 30_000);
+    const work_id = await frame.evaluate<string>("document.querySelector('[data-schedule-work]').dataset.scheduleWork");
+    let view!: AssistantWorkView;
+    for (const end = Date.now() + 60_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 200))) {
+      view = await home.web.get<AssistantWorkView>(`/projects/${project}/api/assistant/works/${work_id}`);
+      if (view.rounds.length === 2 && view.work.state === "completed") break;
+    }
+    assert.deepEqual([view.work.state, view.rounds.length, view.reviews.length, view.delegated?.map(part => [part.title, part.state])], ["completed", 2, 0, [["登录页按钮", "completed"]]]);
+    await frame.waitFor(`document.querySelector('.sch-runs')?.textContent.includes(${JSON.stringify(say("schedule.run.succeeded"))})`, 30_000);
+    await shot("ran");
+  } finally { await browser.close(); }
+});

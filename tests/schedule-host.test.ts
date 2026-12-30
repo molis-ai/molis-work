@@ -110,3 +110,25 @@ test("125-4b C-09 a plugin the project does not enable is refused, never started
   await assert.rejects(startPartitionPeer(f.home, project.project_id, off), { code: "actions.plugin_unavailable" });
   assert.equal(existingPartitionPluginHost(f.home)!.platform(off, project.project_id), undefined);
 });
+
+test("S-agent-handover C-11 the Host tells from the running call who chooses who makes a task's changes: the person or their Assistant, and nobody behind or beside them", { timeout: 60_000 }, async t => {
+  const f = await scheduled(t), OTHER = builtinPluginUuid("risk"), agent = { audience: "agent", permissions: ["schedule:read", "schedule:write"] };
+  const work_id = (await f.web.post<{ work: AssistantWork }>(`/projects/${f.project.project_id}/api/assistant/send`, { text: "你好", request_id: "hello", scope: f.project.project_id })).work.work_id;
+  // Nobody takes work in this project, so whoever may choose hears that, and whoever may not hears that first.
+  const choose = async (more: object) => {
+    try { await f.client.invoke({ ...f.person, ...more } as never, scheduleActions.create, { title: "每晚", instructions: "失败的测试修好", at: new Date(Date.now() + 3_600_000).toISOString(), hand_to: { plugin_id: builtinPluginUuid("coding") } }); return "chosen"; }
+    catch (error) { return (error as { text_key?: string }).text_key; }
+  };
+  const may = "workbench.assistant.error.scheduled-taker", mayNot = "workbench.assistant.error.scheduled-hand-person";
+  assert.deepEqual({
+    "the person on the page": await choose({}),
+    "their Assistant": await choose({ ...agent, principal: { kind: "assistant" }, audit_actor_id: `assistant:${work_id}` }),
+    "the Assistant in no conversation": await choose({ ...agent, principal: { kind: "assistant" } }),
+    "their Assistant in a conversation another plugin opened": await choose({ ...agent, principal: { kind: "assistant" }, audit_actor_id: `assistant:${work_id}`, answers_plugins: [OTHER] }),
+    "another plugin's Agent": await choose({ ...agent, principal: { kind: "plugin", plugin_uuid: OTHER }, audit_actor_id: "agent:prologue:one" }),
+    "a page of another plugin": await choose({ delegated_by: OTHER }),
+    "an outside tool": await choose({ audience: "mcp", principal: { kind: "mcp_client", client_id: "outside" } }),
+    "a workflow": await choose({ audience: "workflow", principal: { kind: "workflow", workflow_id: "nightly" } }),
+  }, { "the person on the page": may, "their Assistant": may, "the Assistant in no conversation": mayNot, "their Assistant in a conversation another plugin opened": mayNot, "another plugin's Agent": mayNot, "a page of another plugin": mayNot, "an outside tool": mayNot, "a workflow": mayNot });
+  assert.deepEqual((await f.client.invoke(f.person, scheduleActions.list, {}) as { items: unknown[] }).items, [], "nothing is kept as a task that only looks when more was asked for");
+});

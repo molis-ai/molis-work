@@ -542,7 +542,7 @@ function wireAssistantCollaborators(
     state: work => reads.stateSafely(work), goesOnFromParts: (...args) => continuations.fromParts(...args),
     round: async (work, run_id) => (await ports.host()).adapter(RUNTIME).read({ ...sessionRef(work), run_id }),
     start: (work, text, materials, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, materials, context, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) };
-  const scheduled = createScheduledWorks(hosted), forPlugins: HostedPlacePorts = { ...hosted,
+  const scheduled = createScheduledWorks({ ...hosted, store, takers: ports.takers, reviews: async () => (await ports.host()).reviews, letAhead: (...args) => delegations.letAhead(...args), partsAsk: work => delegations.partsAsk(work) }), forPlugins: HostedPlacePorts = { ...hosted,
     asRole: (work, role, assertCurrent) => role ? chooseCharacter(store, actorId, ports.characters, work, role.kind === "assistant" ? null : role, assertCurrent)
       : ports.resolveRole ? defaultCharacter(store, actorId, ports.resolveRole, work, assertCurrent) : Promise.resolve(work),
     handedOut: work => delegations.handedOut(work), partsAsk: work => delegations.partsAsk(work), worksFor: (...args) => delegations.worksFor(...args), hold: (work, control) => delegations.hold(work, control), waitedFor: work => continuations.waiting(work),

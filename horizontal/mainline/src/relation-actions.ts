@@ -6,8 +6,8 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, readMainline, withMainlineStore, type MainlineItemPorts } from "./items.js";
 import { dropLink, other, readLinks, writeLink, type StoredLink } from "./links.js";
 import { assertNoPlugin, assertStillJoined, type JoinedProjects, type Matters, mattersOf, type MatterText, type Names, namesFor, type RelationPlaces, type RelationPorts } from "./matter-text.js";
-import { assertTold, dismissAcross, findAcross, placesFor, projectsOf, quotesAcross, relationChanged, toldTo } from "./relations-across.js";
-import { openedTogether } from "./habits.js";
+import { assertTold, BY_HABIT, dismissAcross, findAcross, placesFor, projectsOf, quotesAcross, relationChanged, toldTo } from "./relations-across.js";
+import { goesAlong, mayGoAlong, openedTogether } from "./habits.js";
 import { type Intent, keepIntent, type KeptIntent, readIntents } from "./intents.js";
 import { type BareHabit, type BareRelation, pairOf, relationsAmong, type FoundRelation, type RelationConversation } from "./relations.js";
 import { dropSuggestion, type KeptSuggestion, type NewSuggestion, passageOf, type SaidPart, subjectKey as keyOf, type Suggestion, writeSuggestions } from "./suggestions.js";
@@ -15,11 +15,13 @@ import { dropSuggestion, type KeptSuggestion, type NewSuggestion, passageOf, typ
 /** What a round that begins is recorded with. */
 const SESSION_KIND = "agent_session", NO_MATTER = "";
 /** Of a pair, these are told only when nothing was read of it. */
-const AFTER_READ: ReadonlySet<RelationReasonCode> = new Set(["opened_together", "both_use"]);
+const AFTER_READ: ReadonlySet<RelationReasonCode> = new Set([...BY_HABIT, "both_use"]);
 /** The work line looks as far back. */
 const LOOK_BACK_MS = 30 * 24 * 3_600_000;
-/** That two things are used together is of the two, whichever matters they are in: put away, it stays so when one of them moves. */
-const relationId = ({ kind, code, a, b, rests_on }: FoundRelation): string => sha256Json(code === "opened_together" ? [kind, code, ...rests_on] : [kind, code, a, b, ...rests_on]).slice(0, 40);
+/** What is done once a week makes a habit only over a longer time: as far back as the records are kept, unless the person chose otherwise. */
+const HABIT_BACK_MS = 90 * 24 * 3_600_000;
+/** What is found by habit is of the two things, whichever matters they are in: put away, it stays so when one of them moves. */
+const relationId = ({ kind, code, a, b, rests_on }: FoundRelation): string => sha256Json(BY_HABIT.has(code) ? [kind, code, ...rests_on] : [kind, code, a, b, ...rests_on]).slice(0, 40);
 
 /**
  * Whose a conversation is: the nearest that is in a matter says which, so a part with a matter of its own is not counted into another one, nor its
@@ -42,9 +44,9 @@ function belongsTo(chain: readonly RelationPlaces[], itemsOf: (at: RelationPlace
  * Every relation that stands now, for one caller's project, with what the person settled left out: an order they made stands for its pair. `asked`:
  * what conversations stopped for before a change and have not made yet; `past`: those of them where the conversation went on to something else.
  */
-async function standing(caller: ActionCallContext, ports: MainlineItemPorts, relations: RelationPorts, since: string, about?: Intent): Promise<{ matters: Matters; found: FoundRelation[]; missing: ObjectTouches["missing"]; asked: readonly KeptIntent[]; past: ReadonlySet<string>; ignored(subject: ActionSubject): boolean; mine?: { root: string; item_id: string } }> {
+async function standing(caller: ActionCallContext, ports: MainlineItemPorts, relations: RelationPorts, since: string, about?: Intent): Promise<{ matters: Matters; found: FoundRelation[]; missing: ObjectTouches["missing"]; asked: readonly KeptIntent[]; past: ReadonlySet<string>; touches: ObjectTouches["touches"]; ignored(subject: ActionSubject): boolean; mine?: { root: string; item_id: string } }> {
   const matters = mattersOf(caller, ports), kept = withMainlineStore(ports, caller, store => readIntents(store.scope, since));
-  if (matters.open.size < (about ? 1 : 2) && !kept.length) return { matters, found: [], missing: [], asked: [], past: new Set(), ignored: () => false };
+  if (matters.open.size < (about ? 1 : 2) && !kept.length) return { matters, found: [], missing: [], asked: [], past: new Set(), touches: [], ignored: () => false };
   const [{ touches, missing }, waits] = await Promise.all([relations.touches(caller, since), relations.waits(caller)]);
   // Made since, it is no longer about to be. One that only went on may still be answered: the person may have said so in the conversation.
   const asked = kept.filter(one => !touches.some(({ session, subject, at, did }) => session === one.session && at > one.at && did === "changed" && keyOf(subject) === keyOf(one.subject)));
@@ -86,7 +88,7 @@ async function standing(caller: ActionCallContext, ports: MainlineItemPorts, rel
   const found = relationsAmong({ matters: [...(loose === undefined ? [] : [{ item_id: NO_MATTER, things: [] }]), ...[...matters.things].flatMap(([item_id, things]) => matters.open.has(item_id) ? [{ item_id, things }] : [])], conversations, waits: waits.map(({ session, after }) => ({ session: rootOf(session), after: rootOf(after) })),
     touches: done, wants: wants.map(one => ({ ...one, session: rootOf(one.session) })), ignored });
   const mine = about && rootOf(about.session);
-  return { matters, found, missing, asked, past, ignored, ...(mine === undefined ? {} : { mine: { root: mine, item_id: conversations.get(mine)?.item_id ?? NO_MATTER } }) };
+  return { matters, found, missing, asked, past, touches, ignored, ...(mine === undefined ? {} : { mine: { root: mine, item_id: conversations.get(mine)?.item_id ?? NO_MATTER } }) };
 }
 
 /** `said`: it is an assistant's, from what it read. */
@@ -101,19 +103,22 @@ interface Candidate { readonly relation_id: string; readonly link?: StoredLink; 
 async function candidatesNow(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts) {
   assertNoPlugin(caller);
   const now = ports.now?.() ?? new Date().toISOString(), since = new Date(Date.parse(now) - LOOK_BACK_MS).toISOString();
-  const { matters, found, missing, asked, past, ignored } = await standing(caller, ports, relations, since), settled = new Set(matters.links.map(link => link.relation_id));
-  const habits = matters.open.size > 1 && toldTo(caller) ? openedTogether([...matters.open].map(item_id => ({ item_id, things: matters.things.get(item_id) ?? [], itself: matters.items.get(item_id)?.source })), await relations.views(caller, since), ignored) : [];
-  const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...[...matters.suggestions, ...habits].flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
+  const { matters, found, missing, asked, past, touches, ignored } = await standing(caller, ports, relations, since), settled = new Set(matters.links.map(link => link.relation_id));
+  const theirs = matters.open.size > 1 && toldTo(caller) ? [...matters.open].map(item_id => ({ item_id, things: matters.things.get(item_id) ?? [], itself: matters.items.get(item_id)?.source })) : [];
+  // What the page draws comes first: what is only told in the matter itself hides nothing that is drawn.
+  const habits = [...theirs.length ? openedTogether(theirs, await relations.views(caller, since), ignored) : [],
+    ...mayGoAlong(theirs, touches, now, ignored) ? goesAlong(theirs, await relations.touches(caller, new Date(Date.parse(now) - HABIT_BACK_MS).toISOString(), { changed: true }), touches, now, ignored) : []];
+  const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...[...found, ...matters.suggestions, ...habits].flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
   const open = (id: string) => matters.open.has(id) && !done.has(id);
   const ordered = matters.links.filter(({ first, relation }) => first !== null && matters.items.has(first) && open(other(relation, first))), pairs = new Set(ordered.map(({ relation }) => pairOf(relation)));
   // They do not want to hear of what these two open together: the next thing in them would only take the place of the one they put away.
   const unwanted = new Set(matters.links.flatMap(({ relation }) => relation.code === "opened_together" && !relation.joined ? [pairOf(relation)] : []));
-  const unsettled = (all: readonly FoundRelation[]): Candidate[] => all.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id }) => !settled.has(relation_id)), seen = unsettled(found);
+  const unsettled = (all: readonly FoundRelation[]): Candidate[] => all.map(one => ({ relation_id: relationId(one), one })).filter(({ relation_id, one }) => !settled.has(relation_id) && open(one.a) && open(one.b)), seen = unsettled(found);
   const all: Candidate[] = [...ordered.map(link => ({ relation_id: link.relation_id, link, one: link.relation })),
     ...seen.filter(({ one }) => one.kind !== "related"),
     ...matters.suggestions.filter(said => !settled.has(said.relation_id) && open(said.a) && open(said.b))
       .map((said): Candidate => ({ relation_id: said.relation_id, said, one: { kind: said.kind, code: "read", a: said.a, b: said.b, evidence: [] } })),
-    ...unsettled(habits).filter(({ one }) => open(one.a) && open(one.b) && !unwanted.has(pairOf(one))), ...seen.filter(({ one }) => one.kind === "related")];
+    ...unsettled(habits).filter(({ one }) => !(one.code === "opened_together" && unwanted.has(pairOf(one)))), ...seen.filter(({ one }) => one.kind === "related")];
   return { matters, open, all, candidates: all.filter(({ link, relation_id, one }) => link || !pairs.has(pairOf(one)) && !(past.has(relation_id) && one.evidence.some(({ did }) => did === "wants"))), asked: asked.filter(one => !settled.has(one.relation_id)), past, since, missing };
 }
 
@@ -124,7 +129,9 @@ export async function findRelations(caller: ActionExecutionContext, client: Acti
     const { a, b, subject } = candidate.one;
     const about = (candidate.said?.parts ?? candidate.one.habit?.things)?.map(part => part.subject) ?? (subject ? [subject] : []);
     if (request.item_id !== undefined && request.item_id !== a && request.item_id !== b || request.subject && !about.some(one => keyOf(one) === keyOf(request.subject!))) continue;
-    pairs.set(pairOf(candidate.one), [...pairs.get(pairOf(candidate.one)) ?? [], candidate]);
+    const pair = pairOf(candidate.one), before = pairs.get(pair) ?? [];
+    // Two matters have one order, whichever of their things it was given for: of those the last one given that may be told stands for it, in its own place.
+    if (candidate.link) { pairs.delete(pair); pairs.set(pair, [candidate, ...before]); } else pairs.set(pair, [...before, candidate]);
   }
   const beyond = request.across ? await findAcross(caller, client, ports, relations, matters, ({ a, b, parts }) => (request.item_id === undefined || request.item_id === a || request.item_id === b) && (!request.subject || parts.some(({ project, subject }) => project === undefined && keyOf(subject) === keyOf(request.subject!)))) : undefined;
   const names = namesFor(caller, client, matters), told = await Promise.all([...pairs.values()].map(async between => {
@@ -152,13 +159,13 @@ async function partsOf({ a, b, parts }: Suggestion, names: Names): Promise<[Rela
   return told[0] && told[1] ? [told[0], told[1]] : undefined;
 }
 
-/** The two things by name, where each opens on the page the person had before them. */
-async function habitOf({ days, things }: BareHabit, names: Names): Promise<Relation["habit"]> {
-  const [one, other] = await Promise.all(things.map(async ({ item_id, subject, surface, times }): Promise<RelationHabitThing | undefined> => {
+/** The two things by name, where each opens on the page the person had before them, and stands as it was when it was last changed on record. */
+async function habitOf({ days, things, now }: BareHabit, names: Names): Promise<Relation["habit"]> {
+  const [one, other] = await Promise.all(things.map(async ({ item_id, subject, surface, version, times }): Promise<RelationHabitThing | undefined> => {
     const its = await names.header(subject);
-    return its?.open?.surface === surface && its.open.id === subject.id ? { item_id, subject: { ...subject, title: its.title }, times: [...times] } : undefined;
+    return its && (surface === undefined || its.open?.surface === surface && its.open.id === subject.id) && (version === undefined || its.revision === version) ? { item_id, subject: { ...subject, title: its.title }, times: [...times] } : undefined;
   }));
-  return one && other && { days, things: [one, other] };
+  return one && other && { days, things: [one, other], ...(now === undefined ? {} : { now }) };
 }
 
 async function tell({ relation_id, link, said, one }: Candidate, open: (item: string) => boolean, names: Names): Promise<Relation | undefined> {
@@ -190,7 +197,7 @@ export async function decideRelation(caller: ActionExecutionContext, client: Act
   // An id may be found twice, once for each page something of that id was opened on: it is the one that can be told.
   for (candidate of all.filter(({ relation_id }) => relation_id === request.relation_id)) if (one = await tell(candidate, open, names)) break;
   if (!one && names.failed()) throw mainlineErrors.source_unavailable("What the relation is about cannot be read now", { key: "workbench.mainline.error.relation-unread" });
-  const into = request.choice === "join" ? candidate?.one.habit?.things.find(({ item_id }) => item_id === request.into) : undefined, joins = candidate?.one.habit?.things.find(({ item_id }) => item_id !== into?.item_id);
+  const into = request.choice === "join" && one?.kind === "together" ? candidate?.one.habit?.things.find(({ item_id }) => item_id === request.into) : undefined, joins = candidate?.one.habit?.things.find(({ item_id }) => item_id !== into?.item_id);
   const orders = one !== undefined && one.state !== "fact" && (one.kind === "contention" || one.kind === "order") && (first === one.a.item_id || first === one.b.item_id);
   // Only what is still for the person to settle, and only an answer it can be given: nothing is asked about two matters that merely share something. An
   // order they made may be turned round, or put away as well: each goes its own way then, and it is not asked again. Taken back, it is.
@@ -202,10 +209,10 @@ export async function decideRelation(caller: ActionExecutionContext, client: Act
   await caller.beforeEffect();
   const { kind, code, a, b, subject, evidence } = candidate.one, joined = into && joins && { item_id: into.item_id, subject: joins.subject };
   withMainlineStore(ports, caller, store => writeLink(store.scope, one.relation_id, { kind, code, a, b, ...(subject ? { subject } : {}), evidence, ...(joined ? { joined } : {}) }, first, ports.now?.() ?? new Date().toISOString(), () => {
-    // Put there by hand meanwhile, it is theirs: taking the answer back must not take it out.
-    if (joined && !store.put(joined.item_id, joined.subject)) throw relationChanged();
+    // Taken out of its own matter meanwhile, there is nothing to add from there. Put here by hand, it is theirs: taking the answer back must not take it out.
+    if (joined && (!store.held(joins!.item_id).some(held => keyOf(held) === keyOf(joined.subject)) || !store.put(joined.item_id, joined.subject))) throw relationChanged();
     store.moved(chosen);
-  }));
+  }, { open }));
   return { relation_id: one.relation_id, state: joined ? "joined" : first === null ? "dismissed" : "linked" };
 }
 
@@ -306,7 +313,9 @@ async function standsInTheWay(caller: ActionExecutionContext, client: ActionClie
   // An order they made about this thing holds until the first one is done, also while its conversation rests.
   const behind = orders.filter(({ first, relation }) => first !== mine.item_id && matters.open.has(first!) && (relation.subject !== undefined && keyOf(relation.subject) === key || clashes.some(one => pairOf(one) === pairOf(relation))));
   const unanswered = clashes.filter(one => matters.links.every(link => link.relation_id !== relationId(one)) && !orders.some(({ relation }) => pairOf(relation) === pairOf(one)));
-  const { done } = await calledDone(caller, client, ports, [...new Set([...behind.map(({ first }) => first!), ...unanswered.map(one => other(one, mine.item_id))])].flatMap(id => matters.items.get(id) ?? []));
+  const { done } = await calledDone(caller, client, ports, [...new Set([...behind.map(({ first }) => first!), ...unanswered.map(one => other(one, mine.item_id)), mine.item_id])].flatMap(id => matters.items.get(id) ?? []));
+  // Its own matter is done as its plugin says it: like one that was ticked off, it is in none that anything can be put before.
+  if (done.has(mine.item_id)) { const one = clashes.find(clash => !done.has(other(clash, mine.item_id))); return one && { matters, mine: { ...mine, item_id: NO_MATTER }, one }; }
   const link = behind.find(({ first }) => !done.has(first!)), one = link ? undefined : unanswered.find(clash => !done.has(other(clash, mine.item_id)));
   return link || one ? { matters, mine, link, one } : undefined;
 }
@@ -323,7 +332,7 @@ export async function inTheWay(caller: ActionExecutionContext, client: ActionCli
   if (pluginBehind(caller) || !session || subject.kind === WORK_ITEM_KIND) return undefined;
   const at = ports.now?.() ?? new Date().toISOString(), since = new Date(Date.parse(at) - LOOK_BACK_MS).toISOString(), intent: Intent = { session, subject: { kind: subject.kind, id: subject.id }, at };
   // Most changes are of a thing nobody else touched: only then is there anything more to look at.
-  if (!(await relations.touches(caller, since, intent.subject)).touches.some(one => one.did === "changed" && one.session !== undefined && one.session !== session)) return undefined;
+  if (!(await relations.touches(caller, since, { about: intent.subject })).touches.some(one => one.did === "changed" && one.session !== undefined && one.session !== session)) return undefined;
   const way = await standsInTheWay(caller, client, ports, relations, since, intent);
   if (!way) return undefined;
   const { matters, mine, link, one } = way;

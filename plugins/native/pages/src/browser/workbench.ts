@@ -20,10 +20,10 @@ export function renderPagesComments(): string {
     <div class="pages-comment-context">
       <header>
         <div class="pages-comment-document">${icon("note")}<h2 data-comment-title>${uiText("pages.comments.pick-doc")}</h2></div>
-        <div class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("pages.directory.view-comments")}">
+        <div class="pages-comment-tabs"><div class="mw-toggle-group" data-view-switch data-slot="toggle-group" role="group" aria-label="${uiText("pages.directory.view-comments")}">
           <button type="button" data-comment-mode="comments" aria-pressed="true" aria-controls="pages-discussion">${uiText("pages.comments.comments")}</button>
           <button type="button" data-comment-mode="notes" aria-pressed="false" aria-controls="pages-notes">${uiText("pages.comments.notes")}</button>
-        </div>
+        </div><div data-comment-quick></div></div>
       </header>
       <div id="pages-discussion" data-comment-discussion>
         <div data-comment-start hidden>
@@ -35,7 +35,7 @@ export function renderPagesComments(): string {
             <summary>${uiText("pages.comments.threads")} <span class="mw-num" data-comment-count></span>${icon("chevron-down")}</summary>
             <nav data-comment-threads aria-label="${uiText("pages.comments.threads")}"></nav>
           </details>
-          ${renderButton({ label: uiText.text("pages.comments.new-whole"), variant: "link", icon: "plus", attrs: { "data-comment-new": "" } })}
+          ${renderButton({ label: uiText.text("pages.comments.new-whole"), variant: "ghost", size: "sm", iconOnly: true, icon: "plus", attrs: { "data-comment-new": "", title: uiText.text("pages.comments.new-whole") } })}
         </div>
         <figure data-comment-anchor hidden>
           <blockquote data-comment-quote></blockquote>
@@ -65,7 +65,7 @@ export function renderPagesComments(): string {
           <button class="mw-btn mw-btn--link" type="button" data-comment-ai aria-pressed="false"
             aria-label="@${assistant}" title="@${assistant}">@<span>${assistant}</span></button>
           <span data-comment-shortcut>${uiText("pages.comments.send-hint")}</span>
-          <button class="mw-btn mw-btn--primary mw-btn--icon-only" type="submit" data-comment-send disabled
+          <button class="mw-btn mw-btn--primary mw-btn--icon-only mw-btn--sm" type="submit" data-comment-send disabled
             aria-keyshortcuts="Meta+Enter Control+Enter" aria-label="${uiText("pages.comments.send")}">${icon("send")}</button>
         </footer>
       </div>

@@ -1,7 +1,7 @@
 import type { Relation } from "@molis-ai/molis-work-contracts/services/relations";
 import { renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type MatterCardView, renderMatterCard, renderSceneChoice } from "../../matters-parts.js";
-import { dayWords } from "../../matters-words.js";
+import { dayWithin } from "../../matters-words.js";
 import { type createRelationReader, linkWords, markOf, wantsOf as wants } from "./relations.js";
 
 /** Where a card stands: in what the circle opens, or under the reply that told of it. */
@@ -32,7 +32,7 @@ export function createLinkCards(ports: LinkCardPorts) {
     const part = relation.read?.parts.find(one => one.item_id === id);
     if (part) return { mark: part.mark, source: t.text("workbench.matters.read-in", { thing: part.subject.title }) };
     const used = relation.habit?.things.find(thing => thing.item_id === id);
-    if (used) return { mark: used.subject.title, source: t.text("workbench.matters.card-opened", { when: dayWords(used.times.at(-1)!, new Date(), true) }) };
+    if (used) return { mark: used.subject.title, source: used.times.slice(-1).map(at => at === null ? "" : t.text("workbench.matters.card-opened", { when: dayWithin(at, new Date(), true) })).join("") };
     const one = relation.evidence.find(({ item_id }) => item_id === id);
     return { mark: one ? markOf(one) : "", source: one?.did === "wants" && place === "reply" ? t.text("workbench.matters.card-this-talk") : one?.by ? t.text("workbench.matters.card-talk", { talk: one.by.title }) : one?.who === "person" ? t.text("workbench.matters.card-you") : "" };
   };

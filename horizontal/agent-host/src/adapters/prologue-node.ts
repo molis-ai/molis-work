@@ -29,8 +29,9 @@ import { billedFor } from "./prologue-billing-task.js";
 import { gatewayAnswers } from "./prologue-gateway-answers.js";
 import { commandBoundary } from "./command-boundary.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
-import { createPrologueWriteCheckers } from "./prologue-write-checks.js";
-import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
+import { createChecksDesk } from "../checks/desk.js";
+import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentChecksCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
 import { createPrologueConditionCheckers, createPrologueSchedule } from "./prologue-checkers.js";
@@ -282,7 +283,7 @@ export function prologueAcceptsProtocol(protocol: string): boolean {
  */
 export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
-): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
+): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; pluginOperations?: ProloguePluginOperationPort; checks: AgentChecksCapability; delegations: WorkDelegationStore;
   bindChildPromptDispatch(dispatch: ChildPromptDispatch): void;
   surfaces?: { handedBack(sessionId: string): Promise<void> }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void>;
   setCommandSandboxConsent(approved: boolean): Promise<void> }> & { close(): Promise<void> } {
@@ -345,10 +346,12 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const dispatchGuards: DispatchGuards = new AsyncLocalStorage();
   // Bound once the session records exist; until then no command has a network.
   let network: RoundNetwork | undefined;
+  // Bound with the session records too; no round runs before, so nothing is there to keep read-only.
+  let folderChecks: RoundChecks | undefined;
   const node = createNodeHost({
     storageRoot: options.storageRoot,
     ...commandBoundary(options.storageRoot, { commandHosts: root => network?.commandHosts(root) ?? [], commandLocalPorts: root => network?.localPorts(root) === true,
-      ...(options.privatePaths ? { privatePaths: options.privatePaths } : {}) }),
+      ...(options.privatePaths ? { privatePaths: options.privatePaths } : {}), readOnlyPaths: () => folderChecks?.readOnlyPaths() ?? [] }),
     // Only on a computer without a working system sandbox, and only after the person's informed consent (D-28).
     ...(options.commandSandboxConsent === true ? { sandboxUnavailable: "user-approved" as const } : {}),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
@@ -358,7 +361,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       await control?.recheckTold?.();
       if (attempt) await control?.approveModelAttempt?.(attempt);
     },
-    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, command => network?.starting(command)),
+    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, command => network?.starting(command, folderChecks?.startedFor(command.commandId))),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.
     retryUnansweredModelCalls: true,
@@ -372,6 +375,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const dispatchedHost: NodeHost = {
     ...node,
     ...networkCommands.host,
+    runCommand: (request, onProgress) => folderChecks ? folderChecks.host.runCommand(request, onProgress) : networkCommands.host.runCommand(request, onProgress),
+    cancelCommand: commandId => folderChecks ? folderChecks.host.cancelCommand(commandId) : node.cancelCommand(commandId),
     async prepareModelNetwork(asked) {
       if (asked.channel !== "model" || asked.imageDownloadOf) return node.prepareModelNetwork(asked);
       const request = asked.answerFields ? billedFor(asked) : asked;
@@ -428,6 +433,16 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const index = createSessionIndexStore(effects.host, options.app.appId);
   const memoryAuthority = createPrologueMemoryAuthority(options.memory, index, effects);
   const closeMemoryAuthority = onFailureClose(() => memoryAuthority.close());
+  let approvals: ReturnType<typeof createApprovals>;
+  const roundChecks = folderChecks = createRoundChecks({ runtime: () => runtime, node: { runCommand: networkCommands.host.runCommand, cancelCommand: node.cancelCommand }, state, index, permissions: options.permissions,
+    ports: options.checks, sandboxed: () => runtime.capabilities.sandbox === "present",
+    mirror: async (pendingRef, session_id, run_id) => {
+      const saved = await index.read(session_id);
+      if (!approvals || !saved) throw agentErrors.capability_unavailable("No review owner for a check's command", { key: "common.error.unavailable" });
+      return approvals.mirrorPending({ pendingRef, owner: saved.owner, run: { session_id, run_id } });
+    },
+    dispatch: (assertCurrent, work) => dispatchGuards.run({ assertCurrent, beforeEffect: async () => { assertCurrent(); } }, work) });
+  const closeRoundChecks = onFailureClose(() => roundChecks.close());
   // Bound to the runtime once it exists; nothing is looked at before a wait is registered.
   const selectPrompt = (runId: string) => state.activeRuns.get(runId)?.selectPrompt;
   const checks = createPrologueConditionCheckers({ selectPrompt, runtime: () => runtime, online: id => network?.open(id) === true, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
@@ -475,9 +490,10 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return { kind: "deny" as const, why: toolReply(TOOL_PROMPTS.authorityLost, active.selectPrompt) };
     }
   } });
-  const roundNetwork = network = createRoundNetwork({ permissions: options.permissions, index, state, commands: networkCommands, conversationOf: board => conversationBoards.conversationOf(board),
+  const roundNetwork = network = createRoundNetwork({ permissions: options.permissions, index, state, commands: networkCommands, checkAt: rootId => roundChecks.rootFor(rootId), conversationOf: board => conversationBoards.conversationOf(board),
     sandboxed: () => runtime.capabilities.sandbox === "present", toolAttempt: options.toolAttempt });
   const closeNetwork = onFailureClose(() => roundNetwork.close());
+  roundChecks.register(runtime);
   runtime.hooks.register({ id: "molis-network", event: "tool-before", blocking: true, handler: context => roundNetwork.toolVerdict(context) });
   let runtimeClosing: Promise<unknown> | undefined;
   const surfaceFailures = new Set<unknown>();
@@ -543,9 +559,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const { messages, waitsPort, stepBoards, changeBoard } = createNodeCoordination(runtime, index, state, conversationBoards, roundNetwork.leavesOffline, starts, options.unwoken);
   const closeMessages = onFailureClose(() => messages.close());
   const closeStepBoards = onFailureClose(() => stepBoards.close());
-  const reviews = { runtime, host, state, index, options, surfaces, conversationBoards, decisions };
+  const reviews = { runtime, host, state, index, options, surfaces, conversationBoards, decisions, folderChecks: roundChecks };
   const pendings = createPendingPort(reviews);
-  const approvals = createApprovals(reviews, pendings);
+  approvals = createApprovals(reviews, pendings);
   const closeReviewHistory = restoreReviewHistory(reviews, pendings);
   const closeReviews = onFailureClose(async () => { await Promise.all([approvals?.close(), closeReviewHistory?.()]); });
   const checkpoints = options.reviewQueue ? createPrologueCheckpoints({ runtime, queue: options.reviewQueue, decisionStore: decisions, readIndex: index.read, readResource: ref => readResource(runtime, ref),
@@ -559,7 +575,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeRoundResources = onFailureClose(() => roundResources.close());
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints, observeRun: options.observeRun });
   const readQuestion = questionReader(runtime);
-  const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, delegations,
+  const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, folderChecks: roundChecks, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, delegations,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun,
     shutdown: async () => {
       await closeMemoryPolicy?.();
@@ -567,7 +583,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       for (const controller of state.childActionControllers.values()) controller.abort();
       state.childActionControllers.clear(); state.childRoles.clear(); state.childAdmissions.clear(); state.subagentListeners.clear();
       state.actionControllers.clear();
-      await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeBoardFollowing, closeMessages, closeChecks, closeNetwork,
+      await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeBoardFollowing, closeMessages, closeChecks, closeRoundChecks, closeNetwork,
         closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeStarts, closeRoundResources, closeRuntime]);
       for (const slot of state.childSlots.values()) slot.release();
       state.childSlots.clear();
@@ -610,7 +626,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       return written;
     } });
 
-  return Object.assign(adapter, { inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
+  return Object.assign(adapter, { inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, delegations, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
+    roundOf: async run => { const { turn_changes, checks } = await adapter.read(run); return { files: [...new Set(turn_changes?.flatMap(turn => turn.files.map(file => file.path)) ?? [])], ...(checks ? { checks } : {}) }; } }), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...ours.map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };

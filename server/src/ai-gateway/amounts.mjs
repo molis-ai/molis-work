@@ -117,15 +117,6 @@ export function assertSafeTimestamp(value, field = 'timestamp') {
   return value;
 }
 
-/** Normalize a canonical decimal string or BigInt for lossless status output. */
-export function canonicalUnsignedString(value, field = 'amount') {
-  return toStorageDecimal(value, field);
-}
-
-export function canonicalSignedString(value, field = 'amount') {
-  return toStorageDecimal(value, field, { signed: true });
-}
-
 /** Round-half-up integer division for signed numerators and positive denominators. */
 export function roundDiv(numerator, denominator, field = 'ratio') {
   if (denominator <= 0n) throw new DecimalAmountError('INVALID_DIVISOR', field, `denominator must be positive: ${field}`);

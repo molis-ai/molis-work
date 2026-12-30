@@ -43,9 +43,9 @@ export { placeLayoutMenu };
 
 export function sideOpeners(placeOf: Workspace["placeOf"], pane: () => Workspace["sidePane"]) {
   // A plugin whose only place is a side view (the directory's `side`) opens there: the right side is a pane of this workspace.
-  const openInSide = (plugin: string, item?: string, title?: string) => {
+  const openInSide = (plugin: string, item?: string, title?: string, page?: number) => {
     const key = placeOf(plugin)?.side;
-    if (key) pane()?.open(key, item ? { item, title } : null);
+    if (key) pane()?.open(key, item ? { item, title, ...(page && { page }) } : null);
     return Boolean(key);
   };
   // An open that names an item of a plugin with an item side view (`opens_items`) lands in that view first, unless it comes from
@@ -127,12 +127,13 @@ function restoreWorkspaceLayout(
   }
   if (requestedPlugin && placeOf(requestedPlugin) && requestedItem && offeredPlugin(requestedPlugin)) {
     ops.setExclusive(workspace.state, null);
+    if (paneParams.has("openAt")) workspace.askedAt.set(JSON.stringify([requestedPlugin, requestedItem]), paneParams.get("openAt")!);
     const opened =
       !plugins.recall(requestedPlugin, requestedItem) &&
       ops.openItem(workspace.state, requestedPlugin, requestedItem, paneParams.get("openTitle") || undefined);
     if (opened && paneParams.has("openView"))
       ops.writeView(workspace.state, ops.focused(workspace.state).id, paneParams.get("openView")!, opened.id);
-    dropParams("openPlugin", "openItem", "openTitle", "openView");
+    dropParams("openPlugin", "openItem", "openTitle", "openView", "openAt");
   }
   const requestedRecord = paneParams.get("openRecord");
   if (requestedPlugin && !requestedItem && !requestedRecord && placeOf(requestedPlugin)) {
@@ -502,6 +503,7 @@ function buildTabWorkspaceCore(
     surfaceShows: new Map<string, string>(),
     rememberScroll,
     restoreScroll,
+    askedAt: new Map(),
     lastSelection: new WeakMap(),
     shellCollapse: new Set<string>(),
     collapsePluginStage: (plugin: string) => collapseSurfaceStage((p) => workspace.plugins.topLevelSurface(p), plugin),

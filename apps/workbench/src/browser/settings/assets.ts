@@ -16,6 +16,7 @@ export const settingsEntries = {
   usage: "usage/entry",
   subscription: "subscription/entry",
   notifications: "notifications/entry",
+  checks: "checks/entry",
   // The list, the banner and 以后再说 of a workbench page (browser/notifications/loader.ts), served the same way.
   notices: "../notifications/entry",
   // The matters page and the line beside a page it leads to (browser/matters/loader.ts).

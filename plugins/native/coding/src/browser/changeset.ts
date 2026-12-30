@@ -23,6 +23,7 @@ interface Place { readonly after: string; readonly before: string; readonly offs
 export interface ChangesetPorts extends Pick<PagePorts, "lifetime" | "translate" | "q" | "api" | "current"> {
   readonly root: HTMLElement;
   readonly closeReport: () => void;
+  readonly reviewFiles: (data: ChangeData | null, fileIndex?: number) => void;
   readonly returnToTask: () => void;
   readonly onRunOpen: () => void;
   /** A round's changes were read: its files, one entry per write, with the lines each added and removed. */
@@ -110,6 +111,7 @@ function close(r: Reader) {
   r.net = false;
   r.netIndices = null;
   r.reader.hidden = true;
+  r.ports.reviewFiles(null);
   r.reader.parentElement?.removeAttribute("data-coding-reading");
 }
 
@@ -348,6 +350,7 @@ function present(r: Reader, data: ChangeData, showNet: boolean, scrollToStart: b
   }
   drawRemarks(r);
   drawReference(r, result, scrollToStart);
+  ports.reviewFiles(r.fixed ? null : data, r.netIndices?.at(-1) ?? r.index);
 }
 
 /** Reads (or, to fix them, saves) a round's changes and draws them. */
@@ -372,6 +375,14 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, ver
   r.index = nextIndex;
   r.fixed = versionUuid;
   r.value = null;
+  ports.reviewFiles(null);
+  // Do not leave the previous round visible or actionable during a change of target.
+  if (scrollToStart) {
+    q("[data-coding-change-body]").replaceChildren();
+    q("[data-coding-change-files]").replaceChildren();
+    q("[data-coding-change-summary]").textContent = "";
+    q("[data-coding-change-output]").hidden = q("[data-coding-change-fixed]").hidden = true;
+  }
   r.reader.hidden = false;
   r.reader.parentElement?.setAttribute("data-coding-reading", "");
   q<HTMLButtonElement>("[data-coding-change-save]").disabled = true;

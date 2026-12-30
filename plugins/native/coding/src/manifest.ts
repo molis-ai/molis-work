@@ -184,7 +184,7 @@ export const codingManifest: PluginManifest = {
     { permission: "agent:run", reason: "让 AI 在项目里读写代码、运行任务，用你设置的模型", reason_text: { key: "coding.permission.agent-run.reason" } },
     // Web search and connected MCP servers name this service; a round reaches them through the platform, and what sends out asks first.
     { permission: "connections:use", reason: "通过你连接的账号和 MCP 服务发起请求，例如网页搜索。已授权的请求可能自动发出，需要你批准时会先询问。", reason_text: { key: "coding.permission.connections-use.reason" } },
-    { permission: "storage:private", reason: "保存 Coding 对话的未发送草稿与对话设置", reason_text: { key: "coding.permission.storage-private.reason" } },
+    { permission: "storage:private", reason: "保存 Coding 草稿、对话设置与文件验收记录", reason_text: { key: "coding.permission.storage-private.reason" } },
     // Coding drives Git's actions that run git or gh, so it holds vcs:run itself; with no `vcs` it has no git service of its own (batch 113
     // #2627, coordinator ruling 12-05, not the user's words).
     { permission: PLUGIN_VCS_PERMISSION, reason: "通过 Git 查看项目仓库、创建独立工作树并整合改动；git 命令由 Git 插件在本机执行", reason_text: { key: "coding.permission.vcs-run.reason" } },
@@ -266,6 +266,7 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.confirm-plan", method: "POST", path: "/sessions/:sessionId/plan/confirm" },
     { route_id: "coding.characters", method: "GET", path: "/sessions/:sessionId/characters" },
     { route_id: "coding.read-changeset", method: "GET", path: "/sessions/:sessionId/runs/:runId/changeset" },
+    { route_id: "coding.review-files", method: "POST", path: "/sessions/:sessionId/runs/:runId/file-review" },
     { route_id: "coding.save-changeset", method: "POST", path: "/sessions/:sessionId/runs/:runId/changeset" },
     { route_id: "coding.changeset-output", method: "POST", path: "/sessions/:sessionId/runs/:runId/changeset/output" },
     { route_id: "coding.reports", method: "GET", path: "/reports" },
@@ -373,6 +374,7 @@ export const codingManifest: PluginManifest = {
         },
         settings_runtimes: true,
         settings_mcp_connections: true,
+        settings_checks: true,
         icon: "code",
       },
     ],

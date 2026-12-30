@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { finishCursorPage } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { IM_REQUEST_MAX_BYTES, type ImConclusionVersion, type ImExcerptInput, type ImExcerptSource, type ImInviteState, type ImMember, type ImMessage, type ImMessagePage, type ImReadState, type ImRoom, type ImRoomState, type ImSearchPage, type ImThread, type ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
+import { type DiscussionFound, type DiscussionStretch, IM_REQUEST_MAX_BYTES, type ImConclusionVersion, type ImExcerptInput, type ImExcerptSource, type ImInviteState, type ImMember, type ImMessage, type ImMessagePage, type ImReadState, type ImRoom, type ImRoomState, type ImSearchPage, type DiscussionLine, type DiscussionTalk, type ImThread, type ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { createImSchema, sha256Hex } from "../database.js";
 import { clientId, collaborationRefusal, ImError, integerQuery, readJsonBody, textInput, writeJson } from "../errors.js";
@@ -103,6 +103,13 @@ function readPositions(db: ImDatabase, roomId: string, memberId: string): ImRead
 
 /** What a message says in one line: its own words, or the first it quotes. */
 const saidIn = (message: string) => `COALESCE(NULLIF(${message}.body,''),(SELECT text FROM im_message_excerpts WHERE message_id=${message}.id ORDER BY position LIMIT 1))`;
+
+interface SaidRow { message_id: string; thread_id: string | null; author: string; author_id: string; at: string; text: string; sequence: number }
+/** Every message of a room (its id bound) that still stands, with what it says: one that only passes another on says what that one does. */
+const SAID = `SELECT m.id AS message_id, m.thread_id, a.display_name AS author, m.author_id, m.created_at AS at, m.sequence, COALESCE(${saidIn("m")}, ${saidIn("shared")}, '') AS text
+  FROM im_messages m JOIN mw_members a ON a.id = m.author_id LEFT JOIN im_messages shared ON shared.id = m.shared_message_id AND shared.room_id = m.room_id AND shared.deleted_at IS NULL
+  WHERE m.room_id = ? AND m.deleted_at IS NULL`;
+const lineOf = ({ message_id, author, author_id, at, text }: SaidRow, me: string): DiscussionLine => ({ message_id, author, mine: author_id === me, at, text });
 
 function readRoom(db: ImDatabase, roomId: string): ImRoom {
   const row = db.prepare(`SELECT r.*, CASE WHEN r.project_id IS NULL THEN (SELECT COUNT(*) FROM im_members WHERE room_id = r.id) ELSE (SELECT COUNT(*) FROM mw_access WHERE project_id = r.project_id) END AS member_count,
@@ -594,6 +601,9 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     return true;
   }
 
+  const roomOf = (projectId: string) => db.prepare<[string], { id: string; owner: string }>("SELECT r.id, p.owner_id AS owner FROM im_rooms r JOIN mw_projects p ON p.id = r.project_id WHERE r.project_id = ?").get(projectId);
+  const topicsOf = (roomId: string) => new Map(db.prepare<[string], { id: string; title: string; number: number | null }>(`SELECT t.id, t.title, ${namesake} AS number FROM im_threads t WHERE t.room_id = ?`).all(roomId)
+    .map(({ id, title, number }) => [id, { title, number }]));
   const discussionProject = (roomId: string, memberId: string) => {
     try { return roomProject(db, roomId, memberId); }
     catch (error) {
@@ -636,6 +646,32 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     },
     assertRoomMember: (roomId: string, memberId: string): void => { assertRoomMember(db, roomId, memberId); },
     discussionProject,
+    /** What was looked for in a project's room, or its latest topics: `lines` messages of each, for the person this Home belongs to; undefined where it has none. */
+    find(projectId: string, query: string | undefined, lines: number): DiscussionFound | undefined {
+      const room = roomOf(projectId);
+      if (!room) return undefined;
+      const rows = db.prepare<unknown[], SaidRow & { more: number; last_at: string }>(`SELECT * FROM (SELECT said.*, ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY sequence DESC) AS place, COUNT(*) OVER (PARTITION BY thread_id) - ? AS more,
+          (SELECT created_at FROM im_messages newest WHERE newest.room_id = ? AND newest.thread_id IS said.thread_id AND newest.deleted_at IS NULL ORDER BY newest.sequence DESC LIMIT 1) AS last_at
+          FROM (${SAID}) said WHERE ? IS NULL OR instr(lower(text), lower(?)) > 0) WHERE place <= ? ORDER BY last_at DESC, sequence DESC`)
+        .all(lines, room.id, room.id, query ?? null, query ?? null, lines), topics = topicsOf(room.id), talks = new Map<string | null, DiscussionTalk>();
+      for (const row of rows) {
+        const talk = talks.get(row.thread_id);
+        if (talk) talk.lines.push(lineOf(row, room.owner));
+        else talks.set(row.thread_id, { thread_id: row.thread_id, topic: topics.get(row.thread_id ?? "") ?? null, last_at: row.last_at, lines: [lineOf(row, room.owner)], more: query === undefined ? 0 : Math.max(0, row.more) });
+      }
+      return { talks: [...talks.values()] };
+    },
+    /** Up to `count` messages of one topic on either side of one of them, or its latest, for the person this Home belongs to; undefined where it is not there. */
+    near(projectId: string, threadId: string | null, messageId: string | undefined, count: number): DiscussionStretch | undefined {
+      const room = roomOf(projectId);
+      if (!room) return undefined;
+      const at = messageId === undefined ? Number.MAX_SAFE_INTEGER
+        : db.prepare<unknown[], { sequence: number }>("SELECT sequence FROM im_messages WHERE id = ? AND room_id = ? AND thread_id IS ? AND deleted_at IS NULL").get(messageId, room.id, threadId)?.sequence;
+      if (at === undefined) return undefined;
+      const side = (which: "<=" | ">", order: "DESC" | "ASC", limit: number) => db.prepare<unknown[], SaidRow>(`SELECT * FROM (${SAID}) WHERE thread_id IS ? AND sequence ${which} ? ORDER BY sequence ${order} LIMIT ?`).all(room.id, threadId, at, limit);
+      const said = [...side("<=", "DESC", count + 1).reverse(), ...side(">", "ASC", count)];
+      return said.length ? { topic: topicsOf(room.id).get(threadId ?? "") ?? null, said: said.map(row => lineOf(row, room.owner)) } : undefined;
+    },
     /** One message of a project's room, for the person this Home belongs to. */
     messageIn(projectId: string, messageId: string) {
       const row = db.prepare<[string, string], {

@@ -309,7 +309,7 @@ export async function chooseCharacter(store: AssistantStore, actorId: string, ch
 export interface DraftedWorkTitle { readonly title: string; readonly kept?: StoredWork["title_kept"] }
 
 /** Asks the text model for a work's title; null when there is no model or the model wrote nothing. */
-export type AssistantWorkTitler = (request: string, control: { locale?: UiLanguageTag; signal: AbortSignal; actorId?: string; projectId?: string | null }) => Promise<DraftedWorkTitle | null>;
+export type AssistantWorkTitler = (request: string, control: { locale?: UiLanguageTag; signal: AbortSignal; actorId?: string; projectId?: string | null; /** The work the title is for. */ workId?: string }) => Promise<DraftedWorkTitle | null>;
 
 /**
  * Writes an automatic title on a work in the background once it is created, never holding up the Send. It writes only while the work
@@ -322,7 +322,7 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
     return now.title === work.title && !now.renamed && !now.archived ? now : null;
   };
-  void titler(request, { ...control, actorId, projectId: workPartition(work) }).then(drafted => {
+  void titler(request, { ...control, actorId, projectId: workPartition(work), workId: work.work_id }).then(drafted => {
     control.signal.throwIfAborted();
     const now = drafted ? untouched() : null;
     if (!drafted || !now) return;

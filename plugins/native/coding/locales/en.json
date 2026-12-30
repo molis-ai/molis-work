@@ -3,7 +3,59 @@
   "owner": "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
   "locale": "en",
   "messages": {
+    "coding.welcome.files": "Browse project files",
+    "coding.welcome.worktree": "Worktree · {folder}",
+    "coding.welcome.write-scope": "This turn can edit files and run commands.",
+    "coding.welcome.read-scope": "This turn will explore the code without editing any files.",
+    "coding.review.source": "View source",
+    "coding.review.title": "Changes in turn {number}",
+    "coding.review.open": "Review changes",
+    "coding.review.scope": "Review only the file changes in turn {number}. This won’t commit them.",
+    "coding.review.accept": "Accept changes",
+    "coding.review.return": "Request changes",
+    "coding.review.accepted": "Changes accepted",
+    "coding.review.returned": "Changes requested",
+    "coding.review.rework": "Turn {number} was returned. Describe the changes in the composer and send them.",
+    "coding.review.revisit": "Review again",
+    "coding.review.changed": "The review or file changes have been updated. Reopen this turn to review it.",
+    "coding.review.output": "Show output",
+    "coding.review.hide-output": "Hide output",
+    "coding.review.missing": "No check results available",
+    "coding.review.unavailable": "Review is available once the turn is complete and all its text edits have been applied.",
+    "coding.review.pending": "Saving review…",
+    "coding.review.verify": "Reload review",
+    "coding.review.browser": "Open browser to try it",
     "coding.reading.check-passed": "Passed",
+    "coding.checks.running": "Running “{name}”",
+    "coding.checks.passed": "{name} passed",
+    "coding.checks.failed": "{name} failed",
+    "coding.checks.failed-short": "Failed",
+    "coding.checks.not-run": "{name} did not run",
+    "coding.checks.all-passed": "All checks passed",
+    "coding.checks.stale": "Changed again since, so this is out of date",
+    "coding.checks.loosened": "{files} changed during this turn, so the command may do something else now",
+    "coding.checks.tally": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Ran {count} check",
+        "other": "Ran {count} checks"
+      }
+    },
+    "coding.checks.unseen": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} repository check did not run",
+        "other": "{count} repository checks did not run"
+      }
+    },
+    "coding.checks.unseen-why": "They were not on during this turn",
+    "coding.checks.blind": "Files changed by commands were not checked",
+    "coding.checks.blind-why": "The folder is not a Git repository, so what changed can't be told",
+    "coding.checks.blind-unknown": "What the commands changed could not be told",
+    "coding.checks.stopped-step": "Stopped by “{name}”: {said}",
+    "coding.checks.held-step": "“{name}” could not run, so this step is on hold: {reason}",
+    "coding.checks.see-setting": "See settings",
+    "coding.checks.go-on-prompt": "Go on with the step that was held back.",
     "coding.reading.check-stale": "Passed, but files changed afterward",
     "coding.reading.check-failed": "Failed · {end}",
     "coding.reading.check-failed-stale": "Failed · {end}, and files changed afterward",
@@ -63,13 +115,6 @@
         "other": "{count} commits added during this turn"
       }
     },
-    "coding.reading.write-checks-unknown": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "No check result after writing {count} file",
-        "other": "No check results after writing {count} files"
-      }
-    },
     "coding.reading.plan-left": {
       "plural_arg": "count",
       "forms": {
@@ -92,6 +137,7 @@
     "coding.agent-prompt.coding-commit-draft.used-by-1": "Coding commit message",
     "coding.agent-prompt.coding-compaction.purpose": "Organize earlier content when a long task approaches the context limit",
     "coding.agent-prompt.coding-compaction.title": "Context compaction",
+    "coding.agent-prompt.coding-session-title.naming-reason": "Names conversations the way you like",
     "coding.agent-prompt.coding-session-title.used-by-1": "Coding conversation title",
     "coding.agent-prompt.coding-planner.title": "Planner",
     "coding.agent-prompt.coding-reader.title": "Code reader",
@@ -1551,9 +1597,6 @@
     "coding.sub.verdict.needs-work": "You asked for rework: {notes}",
     "coding.sub.verdict.no-notes": "no notes",
     "coding.sub.workspace": "Workspace: {path}",
-    "coding.timeline.check.ran": "{checker} · {result}",
-    "coding.timeline.check.unnamed": "After-write check",
-    "coding.timeline.check.unreadable": "Check result can’t be read right now",
     "coding.timeline.colon": ": ",
     "coding.timeline.end.cancelled": "Canceled",
     "coding.timeline.end.exit": "Exit code {code}",
@@ -1615,8 +1658,8 @@
     "coding.usage-line.partial-estimated": " (known subtotal, includes estimates)",
     "coding.usage-line.recorded": " (recorded)",
     "coding.usage-line.unknown": "{label} unknown",
-    "coding.welcome.lede": "With a model selected, “{edit}” can edit files in “{folder}” and run commands. Choose “{read}” to explore the code.",
-    "coding.welcome.title": "What would you like to explore or change?",
+    "coding.welcome.lede": "In “{folder}”, “{edit}” can edit files and run commands. Use “{read}” to explore.",
+    "coding.welcome.title": "What would you like to work on?",
     "coding.workspace.choose-first": "Select an authorized project folder to begin",
     "coding.workspace.link-new": "Choose a new folder…",
     "coding.workspace.linked": "Folders in this project",
@@ -1963,28 +2006,7 @@
     "coding.subtask.notice.task-unavailable": "Original task description unavailable",
     "coding.subtask.notice.subagent-input": "New input received for this sub-task",
     "coding.subtask.input": "Say something to this sub-task…",
-    "coding.round.no-check": "No checks recorded after writing",
-    "coding.round.write-checks-failed": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "After-write check failed for {count} file",
-        "other": "After-write checks failed for {count} files"
-      }
-    },
-    "coding.round.unchecked-files": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} file lacks a completed post-write check",
-        "other": "{count} files lack a completed post-write check"
-      }
-    },
-    "coding.round.write-checks-passed": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "After-write check passed for {count} file",
-        "other": "After-write checks passed for {count} files"
-      }
-    },
+    "coding.round.no-check": "No checks were run after the changes",
     "coding.prep.title": "Preparation · {details}",
     "coding.prep.env-ready": "Environment ready",
     "coding.prep.folder": "folder",
@@ -2037,7 +2059,7 @@
     "coding.permission.agent-run.reason": "Have AI read and change code and carry out tasks in the project, using your models",
     "coding.permission.vcs-run.reason": "Use Git to inspect the project repository, create separate worktrees, and integrate changes; git runs locally through the Git plugin",
     "coding.permission.side-panel.reason": "View pages in the sidebar browser while working. Actions ask for approval unless you granted ongoing permission for that site or app. Turning on “Let AI use the computer” also allows viewing and controlling apps on this computer.",
-    "coding.permission.storage-private.reason": "Save unsent drafts and session settings for Coding",
+    "coding.permission.storage-private.reason": "Save Coding drafts, session settings and file review decisions",
     "coding.permission.artifact-write.reason": "Save change snapshots, run reports, and diagrams as project outputs with source and version",
     "coding.permission.workspace-read.reason": "Read directories and text files in linked project folders referenced with @ in tasks",
     "coding.permission.sessions-history.reason": "Refer to this project’s conversations from other AI tools while working on a task",
@@ -2339,14 +2361,14 @@
     "coding.session.name-unsaved": "Couldn’t save the name “{title}”:",
     "coding.welcome.lede-reading": "“{folder}” is currently read-only, so you’ll receive suggestions first. To allow direct file edits, enable write access in the project’s folder settings.",
     "coding.welcome.no-folder": "Link a project folder first to get started.",
-    "coding.welcome.examples": "Choose an example to fill in a request, then review and send it.",
+    "coding.welcome.examples": "Choose an example to edit.",
     "coding.change.note-label": "Your note on {where}",
     "coding.change.note-placeholder": "How should this line change?",
     "coding.change.note-remove": "Discard",
     "coding.change.note-send": "Send",
     "coding.change.note-sent": "Sent. The reply will appear in the conversation.",
     "coding.checkpoints.look": "View",
-    "coding.round.run-check": "Run them",
+    "coding.round.run-check": "Check and fix",
     "coding.round.run-check-prompt": "Run the tests and checks, and fix what fails.",
     "coding.agent-prompt.rerun-check.title": "Rerun a verified check",
     "coding.agent-prompt.rerun-check.purpose": "Verify the original command and the current project, then rerun just that check.",

@@ -1,0 +1,102 @@
+// The person's checks and hooks at work (115-3, decision 135) on the real Node Host, with real processes in the real command sandbox: what runs
+// when, over which files, what the model is told, and what the round's record says.
+import "./fixtures/own-home.js";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { access, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { AgentCheckInput } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { LIMIT, afterWriteRound, run, say, together, write } from "./fixtures/after-write-round.ts";
+
+const exists = (path: string) => access(path).then(() => true, () => false);
+const lines = async (path: string) => (await readFile(path, "utf8").catch(() => "")).split("\n").filter(Boolean);
+/** Leaves one line for each time it runs, and what it was told of the files. */
+const batch = (command: string, more: Partial<AgentCheckInput> = {}): AgentCheckInput => ({ display_name: "Marks", when: "after-changes", pace: "batch", command, ...more });
+
+test("five files written in one reply are checked once, and the model gets the result with that reply", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [batch("echo once >> ran.log; echo 'two of them are wrong' >&2; exit 1", { display_name: "Types" })],
+    turns: [together(...[1, 2, 3, 4, 5].map(number => write(`src/${number}.ts`, `${number};\n`, `w${number}`))), say("done")] });
+  const handle = await round.start(["read-file", "write"]), view = await round.written(handle.ref);
+  assert.equal(view.phase, "completed");
+  assert.deepEqual(await lines(join(round.project, "ran.log")), ["once"]);
+  const [only, ...others] = view.checks?.runs ?? [];
+  assert.equal(others.length, 0);
+  assert.deepEqual({ state: only?.state, code: only?.exit_code, files: only?.files.length, output: only?.output }, { state: "failed", code: 1, files: 5, output: "two of them are wrong" });
+  const told = ["w1", "w2", "w3", "w4", "w5"].map(id => round.result(id) ?? "").filter(text => text.includes("two of them are wrong"));
+  assert.equal(told.length, 1, "said once, with the reply that changed the files");
+});
+
+test("a check of each file runs for each, reads the file's name and never as part of its command", LIMIT, async t => {
+  const odd = "src/a b;touch pwned.ts";
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [batch("printf '%s\\n' {file} >> names.log", { pace: "file", files: [".ts"] })],
+    turns: [together(write(odd, "1;\n"), write("-rf.ts", "2;\n"), write("note.md", "3\n")), say("done")] });
+  const view = await round.written((await round.start(["read-file", "write"])).ref);
+  assert.deepEqual((await lines(join(round.project, "names.log"))).sort(), ["./-rf.ts", odd].sort());
+  assert.equal(await exists(join(round.project, "pwned.ts")), false);
+  assert.deepEqual(view.checks?.runs.map(one => [one.state, one.files.length]), [["passed", 1], ["passed", 1]]);
+});
+
+test("what a command changed is checked as well, and a folder that is no Git repository says that part was not", LIMIT, async t => {
+  for (const git of [true, false]) await t.test(git ? "in a Git repository" : "in a plain folder", LIMIT, async t => {
+    const round = await afterWriteRound(t, { tier: "efficient", git, files: { "src/a.ts": "1;\n" }, checks: [batch("echo ran >> ran.log")],
+      turns: [run("echo '2;' > src/a.ts; echo '3;' > src/b.ts", "c1"), say("done")] });
+    const view = await round.written((await round.start(["read-file", "write", "run-command"])).ref);
+    assert.deepEqual(view.checks?.runs.map(one => [...one.files].sort()), git ? [["src/a.ts", "src/b.ts"]] : [], JSON.stringify(view.activity.map(item => [item.name, item.state, item.output])));
+    assert.equal(view.checks?.blind, git ? undefined : "no-git");
+  });
+});
+
+test("a formatter's own changes set off no other check, and the model is told which files changed under it", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", git: true, checks: [batch("echo '// formatted' >> {file}", { pace: "file", files: [".ts"], display_name: "Format" })],
+    turns: [write("a.ts", "1;\n", "w1"), say("done")] });
+  const view = await round.written((await round.start(["read-file", "write"])).ref);
+  assert.equal(await readFile(join(round.project, "a.ts"), "utf8"), "1;\n// formatted\n");
+  assert.deepEqual(view.checks?.runs.map(one => [one.state, one.changed]), [["passed", ["a.ts"]]]);
+  assert.match(JSON.stringify(round.requests.at(-1)?.messages), /a\.ts/);
+});
+
+const LOUD = "for i in $(seq 0 2999); do echo line $i; done";
+test("a check's long output reaches the model with its beginning and end, and how much is left out; the record keeps the end", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [batch(`${LOUD}; exit 1`)], turns: [write("a.js", "1;\n", "w1"), say("done")] });
+  const view = await round.written((await round.start(["read-file", "write"])).ref), told = round.result("w1") ?? "";
+  assert.match(told, /\nline 0\n[\s\S]*\n…\(\d+ lines, \d+ bytes omitted\)…\n[\s\S]*\nline 2999\n/);
+  assert.doesNotMatch(told, /\nline 1500\n/);
+  assert.match(view.checks?.runs[0]?.output ?? "", /^…[\s\S]*line 2999$/);
+});
+
+test("what a command's result left out can be read: the model is told where the whole of it is and has the tools to look there", LIMIT, async t => {
+  const whole = (result: (id: string) => string | undefined) => /full output is in resource ([^)]+)\)/u.exec(result("c1")!)![1]!;
+  const round = await afterWriteRound(t, { tier: "efficient", turns: [run(LOUD, "c1"),
+    result => ({ tool: "grep-resource", id: "g1", input: { resource: whole(result), query: "line 1500" } }),
+    result => ({ tool: "read-resource", id: "r1", input: { resource: whole(result), offset: Number(/\[(\d+)\]/u.exec(result("g1")!)![1]), limit: 20 } }), say("done")] });
+  const view = await round.written((await round.start(["read-file", "run-command"])).ref);
+  assert.doesNotMatch(round.result("c1")!, /line 1500/u);
+  assert.match(round.result("r1")!, /"line 1500\\nline 1501/u);
+  assert.deepEqual(view.activity.filter(step => ["g1", "r1"].includes(step.call_id)).map(step => [step.name, step.activity_kind, step.state]), [["grep-resource", "context", "completed"], ["read-resource", "context", "completed"]]);
+});
+
+test("the two tools that read a long result come with those that can bring one, and with no others", LIMIT, async t => {
+  const round = await afterWriteRound(t, { turns: [say("done"), say("done")] }), readers = ["grep-resource", "read-resource"];
+  const given = async (tools: string[]) => { const { ref } = await round.start(tools); await round.ended(ref); return round.requests.at(-1)!.tools?.map(tool => tool.name).filter(name => readers.includes(name)).sort() ?? []; };
+  assert.deepEqual([await given(["read-file"]), await given(["ask-user"])], [readers, []]);
+});
+
+test("a write that failed, and a file no check looks at, set off nothing", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", files: { "kept.ts": "1;\n" }, checks: [batch("echo ran >> ran.log", { files: [".ts"] })], turns: [write("kept.ts", "2;\n", "unread"), write("note.md", "x\n", "w1"), say("done")] });
+  const view = await round.written((await round.start(["read-file", "write"])).ref);
+  assert.deepEqual([view.checks?.runs ?? [], await exists(join(round.project, "ran.log"))], [[], false]);
+});
+
+test("a script that says in its answer that it did not pass did not, whatever number it ends with", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [{ display_name: "Types", when: "after-changes", pace: "batch", command: `echo '{"decision":"block","reason":"types are wrong"}'` }], turns: [write("a.ts", "1;\n", "w1"), say("done")] });
+  const { ref } = await round.start(["read-file", "write"]);
+  await round.written(ref);
+  assert.deepEqual((await round.ran(ref)).map(one => [one.state, one.exit_code, one.output]), [["failed", undefined, "types are wrong"]]);
+  assert.match(round.result("w1") ?? "", /exit(ed)?[^\n]*2/i, "the model is not told it passed");
+});
+
+test("the file reaches a script by the variable older hooks of Claude Code read too", LIMIT, async t => {
+  const round = await afterWriteRound(t, { tier: "efficient", checks: [{ display_name: "Old", when: "after-changes", pace: "file", command: "printf '%s\\n' \"$CLAUDE_FILE_PATHS\" >> old.log" }], turns: [write("a b.ts", "1;\n", "w1"), say("done")] });
+  await round.written((await round.start(["read-file", "write"])).ref);
+  assert.equal(await readFile(join(round.project, "old.log"), "utf8"), "a b.ts\n");
+});

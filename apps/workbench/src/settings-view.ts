@@ -155,6 +155,8 @@ export interface MolisWorkSettingsView {
   characters?: Omit<import("./characters/ui.js").CharactersUiModel, "primitives">;
   settings_frame?: SettingsFrame;
   settings_notice?: SettingsNotice;
+  /** The project whose checks and hooks stand on this plugin's page (`settings_checks`), by its route prefix. */
+  settings_checks?: { readonly prefix: string; /** The folder to begin with, where the address names one. */ readonly folder?: string };
   /** Settings views and forms declared by installed plugins. */
   dynamic_plugin_settings?: readonly DynamicPluginSettingsNavItem[];
   model_settings?: Omit<ModelSettingsModel, "primitives">;

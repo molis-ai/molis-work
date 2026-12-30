@@ -1,5 +1,6 @@
-import { canonicalJsonText, isRecord } from "./json-value.js";
-import { isId, isOutputPath, isText } from "./action-declarations.js";
+import { isActionId as isId } from "@molis-ai/molis-work-contracts/platform/actions";
+import { canonicalJsonText, isNonBlankText as isText, isRecord } from "./json-value.js";
+import { isOutputPath } from "./action-declarations.js";
 import { readerKinds } from "./source-declarations.js";
 import { workExecutorSetProblems } from "./service-declarations.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -257,6 +258,7 @@ function resultItemsPathProblems(source: Declared): string[] {
   if (!schemaPathExists(source.action.output_schema, items.list as string)) return [`Action ${source.key}: list position ${items.list} is not in the contract of this output`];
   return [items.id, items.title].flat().filter(path => isOutputPath(path) && !listItemValueExists(source.action.output_schema, items.list as string, path as string))
     .map(path => `Action ${source.key}: each item of list ${items.list} must declare ${path}`)
+    .concat(items.words === undefined || schemaPathExists(source.action.input_schema, String(items.words)) ? [] : [`Action ${source.key}: the search words ${items.words} are not in the contract of this input`])
     .concat(items.next === undefined || schemaPathExists(source.action.input_schema, String(items.next)) && schemaPathExists(source.action.output_schema, "next_cursor") ? [] : [`Action ${source.key}: the paging input ${items.next} or the output next_cursor is not declared`]);
 }
 

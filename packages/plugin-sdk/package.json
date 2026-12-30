@@ -20,6 +20,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./digest": {
+      "types": "./dist/digest.d.ts",
+      "import": "./dist/digest.js"
+    },
     "./highlight": {
       "types": "./dist/highlight.d.ts",
       "import": "./dist/highlight.js"

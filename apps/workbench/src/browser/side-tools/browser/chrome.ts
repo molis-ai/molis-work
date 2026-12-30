@@ -122,12 +122,13 @@ function paintBrowserCover(
     els.coverCopy.innerHTML =
       '<p class="side-browser-cover-title">' +
       esc(globalThis.t.text("workbench.side-panel-browser.enter-address-above-start-browsing")) +
-      "</p><p>" +
+      "</p><details" + (els.coverCopy.querySelector("details[open]") ? " open" : "") + "><summary>" +
+      esc(globalThis.t.text("workbench.side-panel-browser.sign-in-separate")) + "</summary><p>" +
       esc(globalThis.t.text("workbench.side-panel-browser.sign-ins-here-separate-own-browser-site-sign")) +
       (state.engine
         ? "</p><p>" + esc(globalThis.t.text("workbench.side-panel-browser.using-name-computer", { name: state.engine }))
         : "") +
-      "</p>";
+      "</p></details>";
   } else els.cover.hidden = true;
 
   if (fault && els.cover.hidden) {
@@ -370,6 +371,9 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
     if (controlLine && controlLine !== lastControl) window.molisAnnounce?.(controlLine);
     lastControl = controlLine;
   };
+  // Only this workbench instance's last successfully loaded page. No browser history or URLs on disk.
+  const recent = root.querySelector<HTMLButtonElement>("[data-browser-recent]");
+  let lastVisit = "";
   const render = (state: BrowserPageState) => {
     tool("back").disabled = !state.can_go_back;
     tool("forward").disabled = !state.can_go_forward;
@@ -390,6 +394,17 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
         ? globalThis.t.text("workbench.side-panel-browser.named-page", { title: state.title || state.origin })
         : globalThis.t.text("workbench.side-panel-browser.web-page"),
     );
+    if (recent) {
+      if (state.status === "ready" && !state.loading && !state.problem && state.url && URL.canParse(state.url)) {
+        const url = new URL(state.url);
+        if ((url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password && !url.search && !url.hash) {
+          lastVisit = url.href;
+          recent.querySelector("b")!.textContent = state.title || url.host;
+          recent.title = url.href;
+        }
+      }
+      recent.hidden = !lastVisit || !!state.url || state.loading || !!state.problem || state.status !== "ready";
+    }
     const faultLine = paintBrowserCover(els, state);
     if (faultLine && faultLine !== lastFault) window.molisAnnounce?.(faultLine, { urgent: true });
     lastFault = faultLine;
@@ -404,6 +419,7 @@ export function createBrowserView(root: HTMLElement, projectId: string) {
   };
 
   return {
+    lastVisit: () => lastVisit,
     view: els.view,
     address: els.address,
     picker: els.picker,

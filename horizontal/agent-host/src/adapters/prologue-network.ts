@@ -47,7 +47,7 @@ export interface RoundNetwork {
    * conversation that is offline by now. With one, the relay refuses its connections instead. From here on a command given this Mac's
    * ports is known, as the system cannot take them back from it: going offline stops it.
    */
-  starting(command: Pick<CommandDispatchContext, "rootRef" | "commandId" | "localPorts">): void;
+  starting(command: Pick<CommandDispatchContext, "rootRef" | "commandId" | "localPorts">, check?: { readonly project: string; readonly session: string }): void;
   /** Whether a message from one session to another would have an online conversation work for an offline one. An answer to its own request may go. */
   leavesOffline(from: string, to: string): boolean;
   /** Runs one tool attempt as its round's, so a conversation opened while it works is known to be opened by it. */
@@ -157,6 +157,8 @@ export function createRoundNetwork(deps: {
   readonly state: Pick<RoundState, "runRoots" | "runSessions" | "activeRuns">;
   readonly commands: Pick<NetworkCommands, "running" | "portsOpened">;
   readonly sandboxed: () => boolean;
+  /** Whom a check that runs outside a round's own root answers to. */
+  readonly checkAt?: (rootId: string) => { readonly project: string; readonly session: string } | undefined;
   readonly toolAttempt?: RunToolAttempt;
 }): RoundNetwork {
   const { permissions, index, state } = deps;
@@ -189,11 +191,14 @@ export function createRoundNetwork(deps: {
     sessionAt(state, rootId) ?? deps.commands.running().find(command => command.root === rootId)?.session;
   const openAt = (rootId: string) => {
     const session = sessionForRoot(rootId);
-    return session !== undefined && open(session);
+    if (session !== undefined) return open(session);
+    // A check of the person's outside a round: its conversation's switch, or, run by hand, the project's.
+    const check = deps.checkAt?.(rootId);
+    return check !== undefined && (check.session ? open(check.session) : permissions.agentNetworkOpen(check.project));
   };
   /** Stop what is using the network where it is now off. A command that already ended has nothing to stop. */
   const stopClosed = async () => {
-    await Promise.all(deps.commands.running().filter(command => command.session === undefined || !open(command.session)).map(command => command.stop()));
+    await Promise.all(deps.commands.running().filter(command => !(command.session === undefined ? openAt(command.root) : open(command.session))).map(command => command.stop()));
   };
   const offRevoked = permissions.onRevoked((event, waitUntil) => {
     if (event.capability !== "trust:agent-network") return;
@@ -245,9 +250,10 @@ export function createRoundNetwork(deps: {
       if (COMMAND_TOOLS.has(name) && !deps.sandboxed()) return { kind: "deny", why: toolReply(GATEWAY_FEEDBACK.commandsNeedNetworkOff, select) };
       return { kind: "allow" };
     },
-    starting({ rootRef, commandId, localPorts }) {
-      if (!deps.sandboxed()) {
-        const session = rootRef ? sessionForRoot(rootRef.id) : undefined;
+    starting({ rootRef, commandId, localPorts }, check) {
+      // A check answers to its conversation like any other command; one the person runs by hand, outside any, to the project's switch.
+      if (!deps.sandboxed() && !(check && !check.session && permissions.agentNetworkOpen(check.project))) {
+        const session = check?.session || (rootRef ? sessionForRoot(rootRef.id) : undefined);
         if (session === undefined) throw agentErrors.review_not_permitted("Network is off for this conversation", { key: "workbench.agent-network.error.off" });
         this.assertOpen(session);
       }

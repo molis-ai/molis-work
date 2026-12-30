@@ -309,12 +309,19 @@ export type CapabilityWords = Record<string, AgentCapabilityWords>;
 /** The object each capability call was asked to act on, by SDK call id. */
 export type StepSubjects = Record<string, NonNullable<AgentToolActivity["subject"]>>;
 
+/** What a search of the round looked for and found, by SDK call id. */
+export type StepLooks = Record<string, NonNullable<AgentToolActivity["looked"]>>;
+
 /** Names each capability step once the Host has found its capability; a step named already stays the very same entry (`agentRunPatch`). */
-export function nameCapabilitySteps({ activity, capability_words: words, step_subjects: subjects }: Pick<PrologueStreamState, "activity" | "capability_words" | "step_subjects">): void {
+export function nameCapabilitySteps({ activity, capability_words: words, step_subjects: subjects, step_looks: looks }: Pick<PrologueStreamState, "activity" | "capability_words" | "step_subjects" | "step_looks">): void {
   // A provider may reuse a call id: then the record does not say which of the steps it was.
   if (subjects) for (const item of [...activity]) {
     const subject = item.provider_id !== undefined && !item.subject && Object.hasOwn(subjects, item.call_id) ? subjects[item.call_id] : undefined;
     if (subject && activity.filter(other => other.call_id === item.call_id).length === 1) replaceActivity(activity, item, { subject });
+  }
+  if (looks) for (const item of [...activity]) {
+    const looked = item.provider_id !== undefined && !item.looked && Object.hasOwn(looks, item.call_id) ? looks[item.call_id] : undefined;
+    if (looked && activity.filter(other => other.call_id === item.call_id).length === 1) replaceActivity(activity, item, { looked });
   }
   if (words) for (const item of [...activity]) {
     const capability = item.provider_id !== undefined && !item.capability && words[identityKey({ provider_id: item.provider_id, capability_id: item.target })];

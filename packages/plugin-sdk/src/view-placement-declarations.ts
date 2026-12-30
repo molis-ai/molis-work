@@ -1,5 +1,5 @@
 import { textRefProblems } from "./ui/text-lookup.js";
-import { isRecord } from "./json-value.js";
+import { isNonBlankText as words, isRecord } from "./json-value.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS, UI_VIEW_RAILS, type UiIconDeclaration, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_ICON_NAMES } from "./ui/html.js";
@@ -12,7 +12,6 @@ import { isSafePackagedSvgPath } from "./ui/svg-sanitize.js";
 // (`stage_data`) the view's that opens the stage, under the same rule (T-133).
 // Returns every problem and never throws, appended after the older view checks.
 
-const words = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const GROUPS: ReadonlySet<string> = new Set(UI_VIEW_GROUPS);
 const RAILS: ReadonlySet<string> = new Set(UI_VIEW_RAILS);
 // T-362 (BL-543, S-47): a settings page's own address parameters. The default (`project`) and the shell's entry parameters
@@ -20,7 +19,7 @@ const RAILS: ReadonlySet<string> = new Set(UI_VIEW_RAILS);
 const ADDRESS_QUERY_LIMIT = 8, ADDRESS_HASH_LIMIT = 8;
 const ADDRESS_QUERY_NAME = /^[A-Za-z0-9_-]{1,32}$/u;
 const ADDRESS_HASH = /^#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}$/u;
-const ADDRESS_RESERVED_QUERY = new Set(["project", "settings", "settingsPath", "embed"]);
+const ADDRESS_RESERVED_QUERY = new Set(["project", "settings", "settingsPath", "embed", "checks_folder"]);
 const TOOLBAR_ACTION_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;
 const TOOLBAR_EVENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 const SINGLE_LINE_CONTROL = /[\u0000-\u001f\u007f]/u;
@@ -112,6 +111,10 @@ export function viewPlacementProblems(view: UiViewDeclaration, readables: Readon
   if (view.settings_mcp_connections !== undefined) {
     if (view.slot !== "settings") problems.push(`View ${id} settings_mcp_connections is only allowed on settings views`);
     if (view.settings_mcp_connections !== true) problems.push(`View ${id} settings_mcp_connections must be true`);
+  }
+  if (view.settings_checks !== undefined) {
+    if (view.slot !== "settings") problems.push(`View ${id} settings_checks is only allowed on settings views`);
+    if (view.settings_checks !== true) problems.push(`View ${id} settings_checks must be true`);
   }
   const address: unknown = view.settings_address;
   if (address !== undefined) {

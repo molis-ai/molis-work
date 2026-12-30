@@ -139,7 +139,7 @@ export interface FrozenSetup {
   readonly role_id: string;
   readonly directory?: { readonly canonical_path: string };
   /** Where the round ran, as the Host froze it: the project's output, or one of the Host's worktrees of it (by id). */
-  readonly directories?: { readonly execution: { readonly kind: "folder"; readonly workspace_id: string } | { readonly kind: "worktree"; readonly worktree_id: string } };
+  readonly directories?: { readonly default?: string; readonly execution: { readonly kind: "folder"; readonly workspace_id: string } | { readonly kind: "worktree"; readonly worktree_id: string } };
   readonly skills: readonly Pick<AgentFrozenSkill, "name" | "ref">[];
   readonly mcp_sources?: readonly { readonly server: string; readonly server_label?: string; readonly configuration_version: number }[];
   /** The round used what the space has on, through the platform. */
@@ -215,8 +215,9 @@ export interface RunView {
   readonly retry_wait?: AgentRunView["retry_wait"];
   readonly command_preview?: AgentRunView["command_preview"];
   readonly tool_previews?: AgentRunView["tool_previews"];
-  /** The after-write checks whose receipts the round holds (write-checks.ts). */
-  readonly write_checks?: readonly import("../../write-checks.js").CodingWriteCheck[];
+  /** What the person's checks and hooks did in the round. */
+  readonly checks?: AgentRunView["checks"];
+  readonly file_review?: import("../../rounds.js").FileReview;
   /** Set on the summary of a round the page has not opened. */
   readonly light?: boolean;
   readonly fingerprint?: string;

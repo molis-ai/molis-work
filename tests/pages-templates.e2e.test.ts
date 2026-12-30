@@ -1,13 +1,25 @@
-// Templates and the Word export (batch 123-3b), as a person goes through them: a project, the personal space and back.
+// Templates and the Word export (batch 123-3b), from a project to My Workbench and back.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 const chrome = sharedGoalChrome(), PAGES = builtinPluginUuid("pages");
+
+test("Pages names the same destination as the workbench chooser in every language", () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = pageText(locale, "pages");
+    const destination = words("workbench.chooser.personal-space");
+    for (const key of ["pages.template.manage", "pages.template.save-lead", "pages.template.move",
+      "pages.template.move-lead", "pages.template.saved-note", "pages.cap.placement-export.description"] as const) {
+      assert.ok(words(key).includes(destination), `${locale} ${key} should point to ${destination}`);
+    }
+  }
+});
 
 /** Every look at the clock is four seconds after the one before: whatever the page does next was slow. */
 const SLOW = "(() => { const now = performance.now.bind(performance); let looks = 0; performance.now = () => now() + 4_000 * looks++; })()";
@@ -124,6 +136,7 @@ test("a personal template kept from a project is published back to it, and start
   const b = await pages(t);
   if (!b) return;
   const { frame, web, river, personal, api, open, text, shot } = b;
+  const zh = pageText("zh", "pages");
   const { document } = await web.post<{ document: { id: string } }>(api(river), { title: "Screening", markdown: "## Doors\n\nEast gate, 18:30." });
   await open(river, document.id);
   const save = async (title: string) => {
@@ -131,6 +144,7 @@ test("a personal template kept from a project is published back to it, and start
     await frame.click("[data-pages-save-template]");
     await frame.waitFor("document.querySelector('[data-pages-template-save]').open && document.activeElement.matches('[data-template-name]')");
     assert.equal(await frame.evaluate("document.activeElement.value"), "Screening");
+    assert.ok((await text("[data-template-lead]")).includes(zh("workbench.chooser.personal-space")));
     await frame.evaluate(`document.activeElement.value = ${JSON.stringify(title)}`);
   };
   // Saying no to turning Pages on leaves the template where it was made, and says so.
@@ -138,14 +152,15 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-template-store]");
   await b.waitFor("document.querySelector('.placement-dialog [data-placement-confirm]')", 20_000);
   await b.click(".placement-dialog footer button:first-child");
-  await b.waitFor("document.body.innerText.includes('《Not yet》还未保存到个人空间')");
+  const notKept = zh("workbench.placement.not-kept-personally", { title: "Not yet" });
+  await b.waitFor(`document.body.innerText.includes(${JSON.stringify(notKept)})`);
   const { items: [left] } = await web.get<{ items: { id: string; title: string }[] }>(api(river, "/templates"));
   assert.equal(left!.title, "Not yet");
   await web.post(api(river, `/${left!.id}/delete`), {});
   await save("Guide");
   await shot("save-template");
   await frame.click("[data-template-store]");
-  // Pages is off in a new personal space: the workbench asks before it turns it on.
+  // The workbench asks before enabling Pages at the destination.
   await b.waitFor("document.querySelector('.placement-dialog [data-placement-confirm]')", 20_000);
   await shot("turn-on-pages");
   await b.click(".placement-dialog [data-placement-confirm]");
@@ -176,6 +191,8 @@ test("a personal template kept from a project is published back to it, and start
   await frame.waitFor("document.querySelector('.pages-template-row[data-default]')");
   assert.match(await text(".pages-template-group"), /^已发布到本项目的模板 Guide 第 1 版 · Doors East gate, 18:30\. 默认 /u);
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-template-publish], [data-template-edit]').length"), 0, "a published version is only used here");
+  assert.ok((await text(".pages-template-manage a")).includes(zh("workbench.chooser.personal-space")));
+  assert.equal(await frame.evaluate("document.querySelector('.pages-template-manage a').getAttribute('href')"), `${personal}/?openPlugin=${PAGES}`);
   await shot("templates-project");
   await frame.evaluate("document.querySelector('[data-pages-template-dialog]').close()");
   await frame.click("[data-pages-new]");
@@ -198,8 +215,9 @@ test("a personal template kept from a project is published back to it, and start
   await frame.evaluate("document.activeElement.value = 'Slow'");
   await frame.evaluate(SLOW);
   await frame.click("[data-template-store]");
-  await frame.waitFor("document.querySelector('[data-template-store]').textContent === '移至个人空间' && !document.querySelector('[data-template-store]').disabled");
-  assert.equal(await text("[data-template-lead]"), "模板已在当前项目创建，点击「移至个人空间」即可完成移动。");
+  await frame.waitFor(`document.querySelector('[data-template-store]:enabled')?.textContent === ${JSON.stringify(zh("pages.template.move"))}`);
+  assert.equal(await text("[data-template-lead]"), zh("pages.template.move-lead"));
+  assert.ok((await text("[data-template-store]")).includes(zh("workbench.chooser.personal-space")));
   const templates = async (space: string) => (await web.get<{ items: { title: string; source: string }[] }>(api(space, "/templates"))).items.filter(item => item.source === "saved").map(item => item.title);
   assert.deepEqual(await templates(river), ["Slow"]);
   await frame.click("[data-template-store]");

@@ -5,7 +5,7 @@ import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/u
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { ConversationAttachment } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
-import type { AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { type AgentCollaborationSessionView, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentRunControl, AgentRunView, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -273,9 +273,9 @@ export const pluginStudioActions = {
     "Take up this draft's work again after Molis Work was closed or interrupted: cleanly interrupted turns are closed, what its team had waiting goes on, and a turn that was cut off starts from where it stopped. Until this or a message, nothing of a draft runs by itself.",
     buildUuid, { type: "object", properties: { session_id: { type: "string" }, run_id: { type: ["string", "null"] } }, required: ["session_id", "run_id"] }),
   sessionMaterials: inPersonalSpace(defineRoundMaterialsAction("plugin_builder.session.materials", [])),
-  sessionGet: define<{ session: AgentSessionView | null; waits: AgentCollaborationSessionView | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.session.get", "query", "View the creation conversation",
-    "Read the draft's conversation with the creation assistant: its turns, the latest one whole with its progress and questions, and in `waits` what it waits for between turns and what its team asks. Return null for both if no conversation has started.",
-    buildUuid, { type: "object", properties: { session: { type: ["object", "null"] }, waits: { type: ["object", "null"] } }, required: ["session", "waits"] }),
+  sessionGet: define<{ session: AgentSessionView | null; waits: AgentCollaborationSessionView | null; resting: boolean }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.session.get", "query", "View the creation conversation",
+    "Read the draft's conversation with the creation assistant: its turns, the latest one whole with its progress and questions, and in `waits` what it waits for between turns and what its team asks. Return null for both if no conversation has started. `resting`: Molis Work was closed while something of it waited, and it goes on only once the person does.",
+    buildUuid, { type: "object", properties: { session: { type: ["object", "null"] }, waits: { type: ["object", "null"] }, resting: { type: "boolean" } }, required: ["session", "waits", "resting"] }),
   sessionRound: define<{ round: AgentRunView }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.session.round", "query", "View one turn of the creation conversation",
     "Read one turn of the draft's conversation whole, by its run_id from the conversation: what was said, done and asked in it.",
     { type: "object", properties: { build_uuid: idString, run_id: idString }, required: ["build_uuid", "run_id"] }, { type: "object", properties: { round: { type: "object" } }, required: ["round"] }),
@@ -815,12 +815,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     }),
     defineAction(pluginStudioActions.sessionGet, async (_caller, input) => {
       const sessionId = drafts.session(drafts.get(input.build_uuid).build_uuid);
-      if (!sessionId) return { session: null, waits: null };
+      if (!sessionId) return { session: null, waits: null, resting: false };
       const [session, waits] = await Promise.all([agent().read(sessionId), agent().waits(input.build_uuid, sessionId)]);
       // The session only says that its latest turn asks something; what it asks is read where the turn is kept.
       const { latest_run: named } = session, latest = named?.awaiting_input.some(one => one.unavailable_code === "loading") ? await agent().round(named.ref) : named;
       return { session: latest ? { ...session, latest_run: await withCards(latest) } : session,
-        waits: waits?.asks ? { ...waits, asks: await Promise.all(waits.asks.map(async one => ({ ...one, question: await withCard(one.question) }))) } : waits };
+        waits: waits?.asks ? { ...waits, asks: await Promise.all(waits.asks.map(async one => ({ ...one, question: await withCard(one.question) }))) } : waits,
+        resting: !agent().carries(input.build_uuid) && openWaits(waits ?? undefined).length > 0 };
     }),
     defineAction(pluginStudioActions.sessionRound, async (_caller, input) => {
       const { build_uuid } = drafts.get(input.build_uuid), session_id = drafts.session(build_uuid);

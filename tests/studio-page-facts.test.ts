@@ -12,7 +12,7 @@ const session = (latest: object | null, more: object = {}) => ({ session: { runt
 const plan = (options: { id: string }[], chosen: object = {}) => ({ plan: { steps: [], options: options.map(one => ({ title: one.id, why: "", ...one })), pages: [], rules: [], uses: [] }, chosen, choose_again: false });
 const build = (version: string) => ({ kept_id: 1, version, created_at: "2026-12-29T00:00:00Z", words: null, views: [], actions: [] });
 const facts = (more: object = {}): StudioFacts => ({
-  draft: { build_uuid: "b", plugin_uuid: "p", title: "Expenses", created_at: "", updated_at: "" }, installed: null, session: null, waits: null,
+  draft: { build_uuid: "b", plugin_uuid: "p", title: "Expenses", created_at: "", updated_at: "" }, installed: null, session: null, waits: null, resting: false,
   plan: { plan: null, chosen: {}, choose_again: false }, qa: { version: null, look: null, drawn: [], requirements: [] }, builds: [], uses: null, ...more,
 }) as unknown as StudioFacts;
 const requirement = (more: object = {}) => ({ requirement_id: "q1", statement: "a", expected: "b", result: null, ...more });
@@ -57,6 +57,10 @@ test("a turn that is on counts before the last read of the session, and one held
   assert.equal(working(ended), false);
   assert.equal(working(ended, round("running") as never), true);
   assert.equal(working(facts({ session: session(round("completed")), waits: { ...waiting(), continuation: { state: "blocked" } } })), false);
+  // Closed meanwhile, its team goes on only once the person does: nothing is said to be under way, and there is something to go on with.
+  const left = { session: session(round("completed")), waits: { ...waiting("failed"), continuation: { state: "eligible", auto: true } }, builds: [build("1")], qa: { version: "1", look: null, drawn: [], requirements: [requirement()] } };
+  assert.deepEqual([working(facts(left)), stageOf(facts(left))], [true, "make"]);
+  assert.deepEqual([working(facts({ ...left, resting: true })), stageOf(facts({ ...left, resting: true }))], [false, "halted"]);
 });
 
 test("questions of the assistant's come before those of its members, each with whose it is", () => {

@@ -126,9 +126,12 @@ test("S-studio-sandbox-contained: after a restart nothing of a draft runs until 
   // Longer than the platform takes to hand a waiting part its turn, which the draft that is taken up below shows.
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal(world.calls.length, before, "no model call by itself");
+  const resting = async (title: string) => (await world.call<{ resting: boolean }>("session.get", { build_uuid: ids[title] })).resting;
+  assert.deepEqual([await resting("One"), await resting("Two")], [true, true], "and the page is told so, to offer to go on");
   await world.call("session.continue", { build_uuid: ids.One });
   await world.until(() => world.calls.slice(before).some(call => call.who === "lead"), 30_000);
   assert.deepEqual([...new Set(world.calls.slice(before).map(call => call.draft))], ["One"]);
+  assert.deepEqual([await resting("One"), await resting("Two")], [false, true]);
   assert.match(readFileSync(join(world.drafts.folders(ids.One!).draft, "src/index.ts"), "utf8"), /Not found/u);
   assert.doesNotMatch(readFileSync(join(world.drafts.folders(ids.Two!).draft, "src/index.ts"), "utf8"), /Not found/u);
   assert.deepEqual(world.failures, []);

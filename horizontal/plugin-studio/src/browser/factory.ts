@@ -90,13 +90,13 @@ function studioPage(host: StudioHost): void {
   // ── what is on record ──
   async function read(one: Open): Promise<void> {
     const build_uuid = one.id;
-    const [{ draft, installed }, { session, waits }, plan, qa, { builds }] = await Promise.all([
-      call<{ draft: StudioDraft; installed: StudioFacts["installed"] }>("drafts.get", { build_uuid }), call<{ session: AgentSessionView | null; waits: AgentCollaborationSessionView | null }>("session.get", { build_uuid }),
+    const [{ draft, installed }, { session, waits, resting }, plan, qa, { builds }] = await Promise.all([
+      call<{ draft: StudioDraft; installed: StudioFacts["installed"] }>("drafts.get", { build_uuid }), call<{ session: AgentSessionView | null; waits: AgentCollaborationSessionView | null; resting: boolean }>("session.get", { build_uuid }),
       call<StudioPlanState>("plan.get", { build_uuid }), call<StudioQaState>("requirements.get", { build_uuid }), call<{ builds: readonly StudioKeptBuild[] }>("builds.list", { build_uuid }),
     ]);
     await one.following.read(session);
     if (!isOpen(one)) return;
-    one.facts = { draft, installed, session, waits, plan, qa, builds, uses: one.facts?.uses ?? null };
+    one.facts = { draft, installed, session, waits, resting, plan, qa, builds, uses: one.facts?.uses ?? null };
     const usesFor = JSON.stringify([builds[0]?.version, plan.plan?.uses, installed]);
     // What was missing may have been connected in the settings meanwhile.
     if (one.usesFor !== usesFor || !working(one.facts, one.following.live) && one.facts.uses?.uses.some(missing)) {
@@ -139,7 +139,7 @@ function studioPage(host: StudioHost): void {
   function stoppedWhy(one: Open): string | null {
     const latest = latestRound(one.facts!, one.following.live);
     if (asked(one.facts!, one.following.live).length) return null;
-    if (one.facts!.session?.recovery) return t("plugin-builder.page.stopped.cut-off");
+    if (one.facts!.session?.recovery || one.facts!.resting) return t("plugin-builder.page.stopped.cut-off");
     if (!latest || !agentRoundOver(latest) || latest.phase === "completed") return null;
     // Why it ended is told by its kind: `stop_reason` is written for developers.
     if (latest.phase !== "failed") return t("plugin-builder.page.stopped.by-you");

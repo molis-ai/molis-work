@@ -105,6 +105,7 @@ export class SandboxSpace {
   };
   readonly #storage = new PartitionPrivateStorage({ homeDirectory: null, partitionRoot: null });
   readonly #kept: StudioSandboxKept[] = [];
+  readonly #beside: PluginManifest[] = [];
   readonly #releases: Array<() => void> = [];
   #active = true;
 
@@ -149,6 +150,7 @@ export class SandboxSpace {
   /** The actions of a plugin that runs in the room: the draft finds them here as it would find them installed, and each call is handed on. */
   offer({ manifest, call }: RoomPlugin): void {
     const { plugin_uuid } = manifest;
+    this.#beside.push(manifest);
     this.#releases.push(this.#actions.registerProvider({
       provider: { provider_id: plugin_uuid, plugin_id: plugin_uuid, title: manifest.name, text_prefix: pluginTextOwner(manifest).prefix, kind: "plugin", project_id: STUDIO_SANDBOX_PARTITION },
       // What it needs of others is there or not in the room, which answers for it on the call.
@@ -160,12 +162,17 @@ export class SandboxSpace {
 
   /** One action, run as whoever tests the draft: `manifest` is that of the plugin whose action it is. */
   call(manifest: PluginManifest, call: { readonly capability_id: string; readonly input: unknown }, locale: string | null, signal?: AbortSignal): Promise<unknown> {
-    const caller: ActionCallContext = {
+    return this.#in(locale, () => this.#actions.invoke(this.#tester(locale, signal), { capability_id: call.capability_id, provider_id: manifest.plugin_uuid }, call.input));
+  }
+
+  /** Whoever tests the draft, who may do here what the person may once it is installed: all that runs in this sandbox, and nothing else is in it. */
+  #tester(locale: string | null, signal?: AbortSignal): ActionCallContext {
+    const manifests = [...[...this.#members.values()].map(({ definition }) => definition.manifest), ...this.#beside];
+    return {
       actor_id: LOCAL_PERSON_ACTOR_ID, project_id: STUDIO_SANDBOX_PARTITION, audience: "user", principal: { kind: "system" },
-      permissions: [...new Set([...manifest.permissions.map(({ permission }) => permission), ...(manifest.actions ?? []).flatMap(({ action }) => action.permissions)])], call_id: randomUUID(),
+      permissions: [...new Set(manifests.flatMap(({ permissions, actions }) => [...permissions.map(({ permission }) => permission), ...(actions ?? []).flatMap(({ action }) => action.permissions)]))], call_id: randomUUID(),
       ...(locale ? { locale } : {}), ...(signal ? { signal } : {}), assert_authority_current: () => this.#assertActive(),
     };
-    return this.#in(locale, () => this.#actions.invoke(caller, { capability_id: call.capability_id, provider_id: manifest.plugin_uuid }, call.input));
   }
 
   /** One call the draft's own page made, by the rules an installed page's call goes by. */
@@ -175,6 +182,7 @@ export class SandboxSpace {
     return this.#in(locale, () => page!({
       reference: { capability_id: call.capability_id, ...(call.provider_id === undefined ? {} : { provider_id: call.provider_id }) }, input: call.input,
       project_id: STUDIO_SANDBOX_PARTITION, signal: signal ?? new AbortController().signal, assertCurrent: () => this.#assertActive(), beforeEffect: current, beforeBackgroundEffect: current,
+      person: async () => this.#tester(locale, signal),
     }));
   }
 

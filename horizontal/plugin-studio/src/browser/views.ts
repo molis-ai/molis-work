@@ -193,6 +193,8 @@ const wrongView = ({ qa }: StudioFacts): string => { const bad = notDone(qa); re
 function standing(facts: StudioFacts, state: PanelState): string {
   const { stage, busy } = state, { plan } = facts.plan, now = state.working ? nowView(state.now) : "", place = `<div data-sheet ${key("sheet")}></div>`;
   const halted = state.stopped === null ? "" : `<p class="as-note" ${key("stopped")}>${esc(state.stopped)}</p>`;
+  // What they use runs on whatever became of a change to it: that is said above it, with the way to go on.
+  const change = halted && `<div class="as-look" ${key("stopped")}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(state.stopped!)}</span><span class="as-buttons">${press("go-on", t("plugin-builder.page.go-on"), { variant: "secondary", loading: busy === "go-on" })}</span></div>`;
   switch (stage) {
     case "talk": return "";
     case "pick": return (plan && !state.drawing ? waysView(plan, state, doesSomething(facts)) : "") + `<div data-pad ${key("pad")}></div>` + now;
@@ -200,8 +202,8 @@ function standing(facts: StudioFacts, state: PanelState): string {
     case "halted": return lead(t("plugin-builder.page.halted.title"), t("plugin-builder.page.halted.note")) + halted + place + (busy === "sheet" ? "" : buttons(press("go-on", t("plugin-builder.page.go-on"), { variant: "primary", size: "md", loading: busy === "go-on" }),
       facts.builds.length ? press("try", t("plugin-builder.page.halted.try"), { variant: "secondary", size: "md", loading: busy === "try" }) : ""));
     case "ready": return lead(t("plugin-builder.page.ready.title"), t("plugin-builder.page.ready.note")) + (unseen(facts.qa).length ? `<p class="as-note" ${key("unseen")}>${esc(t("plugin-builder.page.ready.unseen", { count: unseen(facts.qa).length }))}</p>` : "") + halted + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
-    case "trial": return now + waitingView(facts, state) + lead(t("plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
-    case "kept": return now + waitingView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
+    case "trial": return now + change + waitingView(facts, state) + lead(t("plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
+    case "kept": return now + change + waitingView(facts, state) + lead(t("plugin-builder.page.kept.title"), t("plugin-builder.page.kept.note")) + place;
   }
 }
 

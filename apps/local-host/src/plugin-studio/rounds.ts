@@ -220,6 +220,8 @@ export class PluginStudioRounds implements StudioAgentPort {
     return this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).read(run);
   }
 
+  carries(build_uuid: string): boolean { return this.#bound.has(build_uuid); }
+
   async waits(build_uuid: string, session_id: string) {
     await this.ports.ready();
     const { agentHost } = this.ports, bound = this.#bound.get(build_uuid);

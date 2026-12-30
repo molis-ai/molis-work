@@ -29,6 +29,7 @@ const signInManifest = {
 
 const WEEKLY = `export default { start({ services }: any) { return { actions: [
   { capability_id: "weekly.read", async handle(_caller: any, input: any) { return services.actions.dependencies.invoke({ capability_id: input.of ?? "signin.list" }, {}); } },
+  { capability_id: "weekly.look", async handle(_caller: any, input: any) { return services.actions.directory.invoke({ capability_id: input.of ?? "signin.list" }, {}); } },
   { capability_id: "weekly.write", async handle(_caller: any, input: any) { return { text: (await services.model.complete({ prompt_id: "weekly", data: input.about })).text }; } },
   { capability_id: "weekly.send", handle() { throw new Error("the code that sends must not run"); } },
   { capability_id: "weekly.remind", async handle() {
@@ -38,12 +39,12 @@ const WEEKLY = `export default { start({ services }: any) { return { actions: [
   } },
 ] }; } };\n`;
 const weeklyManifest = {
-  permissions: ["storage:private", "actions:invoke", "model:invoke", "notifications:write"].map(permission => ({ permission, reason: "the weekly report" })),
+  permissions: ["storage:private", "actions:invoke", "actions:delegate", "model:invoke", "notifications:write"].map(permission => ({ permission, reason: "the weekly report" })),
   requires: [{ capability_id: "signin.list", optional: true, reason: "who came" }, { capability_id: "todo.items.list", optional: true, reason: "what is left" }, { capability_id: "nobody.offers", optional: true, reason: "nothing" }],
   notifications: { channels: [{ channel_id: "ready", name: "Ready", description: "The report is ready", recommended: "gentle" }] },
   prompts: [{ prompt_id: "weekly", kind: "instruction", class: "editable", reply_language: "follow", title: { literal: "Weekly" }, purpose: { literal: "Writes the week up" } }],
   actions: [
-    declaredAction("weekly.read", { permissions: ["actions:invoke"], scheduling: "concurrent" }), declaredAction("weekly.write", { permissions: ["model:invoke"], scheduling: "concurrent" }),
+    declaredAction("weekly.read", { permissions: ["actions:invoke"], scheduling: "concurrent" }), declaredAction("weekly.look", { permissions: ["actions:delegate"], scheduling: "concurrent" }), declaredAction("weekly.write", { permissions: ["model:invoke"], scheduling: "concurrent" }),
     declaredAction("weekly.send", { effect: "external_send", scheduling: "concurrent" }), declaredAction("weekly.remind", { permissions: ["notifications:write"], scheduling: "concurrent" }),
   ],
 };
@@ -120,10 +121,13 @@ test("S-studio-sandbox-contained: a plugin the draft works with runs beside it o
   assert.deepEqual(await h.installed(signIn.plugin_uuid, "signin.list"), { people: ["A real person"] }, "and nothing the sandbox did reached them");
 
   // What the app ships runs beside it as it does installed, with every service of its own.
-  assert.partialDeepStrictEqual((await h.run(weekly, "weekly.read", { of: "todo.items.list" })).output, { items: [], total: 0 });
+  for (const how of ["weekly.read", "weekly.look"]) {
+    const listed = await h.run(weekly, how, { of: "todo.items.list" });
+    assert.partialDeepStrictEqual(listed.output, { items: [], total: 0 }, `${how} ${JSON.stringify(listed.error)}`);
+  }
 
   // Nothing but what runs in it: neither the platform's own actions nor another installed plugin's.
-  for (const of of ["nobody.offers", "schedule.tasks.list", "memory.list", "plugins.install.confirm"]) assert.equal((await h.run(weekly, "weekly.read", { of })).ok, false, of);
+  for (const of of ["nobody.offers", "schedule.tasks.list", "memory.list", "plugins.install.confirm"]) for (const how of ["weekly.read", "weekly.look"]) assert.equal((await h.run(weekly, how, { of })).ok, false, `${how} ${of}`);
   assert.equal((await h.run(weekly, "plugins.install.confirm", {}, "system.plugins")).error?.code, "actions.forbidden");
 
   // A package goes into the room with nobody pressing; into the person's own Home it never does.

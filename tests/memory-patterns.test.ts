@@ -109,6 +109,13 @@ test("116-4: forgetting one it rests on takes along a pattern with too little le
   assert.equal((await list()).find(item => item.pattern)!.pattern!.waits, true);
   service.takeBack(person, one.forget_id);
   assert.ok((await seen()).includes(FOUR));
+  await service.forget({ ...person, operation_id: "forget-on" }, [more]);
+  await service.change({ ...person, operation_id: "go-on" }, { action: "enable", memory_id: pattern.memory_id });
+  assert.ok((await seen()).includes(FOUR), "the person goes on with it as it is");
+  service.takeBack(person, "forget-on");
+  tell(data => sum(data, { of: "p0", text: FOUR, rests_on: data.memories.map(one => one.id) }));
+  await write("通知用短句", card);
+  await night();
   await service.forget({ ...person, operation_id: "forget-3" }, [more]);
   pass(61_000);
   await service.resumeUnfinished(person);

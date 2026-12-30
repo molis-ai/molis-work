@@ -206,7 +206,7 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
       host.projectNames(),
     ]);
     return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(item => ({ memory_id: item.memory_id, text: item.text, cards: item.cards, spaces: item.spaces, kind: item.kind,
-      source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at, ...(item.check_first ? { check_first: true as const } : {}), ...(item.always ? { always: true as const } : {}), looked_at: item.looked_at,
+      source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at, ...(item.pattern ? { pattern: item.pattern } : {}), ...(item.check_first ? { check_first: true as const } : {}), ...(item.always ? { always: true as const } : {}), looked_at: item.looked_at,
       character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null, said: item.evidence.find(one => one.kind === "said")?.text ?? null })) } satisfies MemoryBoard };
   }
   if (parts.length === 1 && parts[0] === "tidied") {

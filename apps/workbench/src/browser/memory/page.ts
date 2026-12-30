@@ -45,6 +45,7 @@ function lately(rows: readonly MemoryBoardRow[]): { live: MemoryBoardRow[]; idle
 
 function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], state: PageState, front: string | undefined, settings: boolean): string {
   const { live, idle } = lately(rows.filter(row => row.state === "active" && !row.expires_at)), passing = rows.filter(row => row.state === "active" && row.expires_at), away = rows.filter(row => row.state === "disabled");
+  live.sort((a, b) => Number(!!b.pattern) - Number(!!a.pattern));
   const draw = (row: MemoryBoardRow) => rowHtml(row, state, front), open = state.opened.has(id), idleOpen = state.opened.has(IDLE + id);
   return `<section class="memory-card" data-memory-card="${e(id)}"><header><h2>${e(name)}</h2>${settings ? glyphAct(say("workbench.memory-page.card-settings", { card: name }), "settings", "card-settings", id, { className: "memory-quiet" }) : ""}</header>
     ${live.length || !passing.length && away.length ? "" : passing.length ? "" : `<p class="memory-none">${e(say("workbench.memory-page.card-empty"))}</p>`}${live.length ? list(live.map(draw)) : ""}

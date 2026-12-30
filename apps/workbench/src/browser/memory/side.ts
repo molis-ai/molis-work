@@ -111,6 +111,13 @@ function memorySetting(key: string, glyph: Parameters<typeof icon>[0], name: str
   return `<details class="memory-setting" name="memory-setting" data-setting="${key}"><summary>${icon(glyph)}${e(name)}<span>${e(value)}</span>${icon("chevron-right")}</summary>${controls}</details>`;
 }
 
+/** What a pattern sums up: each of them opens. One of them forgotten, no AI is given it until the night has written it anew, or the person goes on with it as it is. */
+function patternHtml(row: MemoryBoardRow, { rests_on, waits }: NonNullable<MemoryBoardRow["pattern"]>): string {
+  const rows = rests_on.flatMap(id => store.row(id) ?? []);
+  return `${waits ? `<div class="memory-said"><span>${e(say("workbench.memory-page.pattern-waits"))}</span><footer>${act(say("workbench.memory-page.pattern-go-on"), "go-on", row.memory_id)}</footer></div>` : ""}
+    ${rows.length ? `${heading(say("workbench.memory-page.pattern-rests-on", { count: rows.length }))}<ul class="memory-dids" role="list" data-memory-basis>${rows.map(one => `<li class="memory-line"><span>${e(one.text)}</span>${act(say("workbench.memory-page.did-look"), "open", one.memory_id, { variant: "ghost" })}</li>`).join("")}</ul>` : ""}`;
+}
+
 function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"; id: string } }, kept: (field: string) => Unsaved | undefined): string {
   const id = at.target.id, row = store.row(id), item = at.item;
   if (store.leaving(id)) return `<p class="memory-words is-leaving">${e(row!.text)}</p><p class="memory-hint">${e(say("workbench.memory-page.forgotten"))}</p><div class="memory-actions">${act(say("common.control.undo"), "take-back", id)}</div>`;
@@ -119,7 +126,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
   if (at.erasing) return eraseHtml(row.text, at.erasing);
   // Past its day it takes no change but a new day.
   const over = isOver(row), cards = cardsById(board), on = onCards(row, cards), said = item?.evidence.find(one => one.kind === "said"), ref = said?.ref && typeof said.ref === "object" ? said.ref : item?.evidence.find(one => typeof one.ref === "object" && one.ref?.kind === "work")?.ref;
-  const from = guessed(row) ? say("workbench.memory-page.from-guess") : row.source === "auto" ? say("workbench.memory-page.from-noted") : row.source === "imported" ? say("workbench.memory-page.from-imported") : say("workbench.memory-page.from-you");
+  const from = row.pattern ? say("workbench.memory-page.from-pattern") : guessed(row) ? say("workbench.memory-page.from-guess") : row.source === "auto" ? say("workbench.memory-page.from-noted") : row.source === "imported" ? say("workbench.memory-page.from-imported") : say("workbench.memory-page.from-you");
   const mode = placeMode(row.spaces);
   const scope = mode === "everywhere" ? say("workbench.memory-page.where-everywhere") : mode === "personal" ? say("workbench.memory-page.where-personal")
     : globalThis.format.list(row.spaces.map(id => board.projects.find(p => p.project_id === id)?.display_name ?? say("common.text.unavailable")));
@@ -127,7 +134,7 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
   const who = whoHtml(board, row.character);
   const work = typeof ref === "object" && ref?.kind === "work" ? ref : undefined;
   return `<div data-memory-one="${e(id)}">${over ? `<p class="memory-words">${e(row.text)}</p>` : editable(say("workbench.memory-page.words"), "text", row.text, "memory-words", kept("text"))}<p class="memory-hint" data-memory-from>${e(from)}</p>${row.check_first ? `<p class="memory-said" data-memory-check>${e(say("workbench.memory-page.check-first-hint"))}</p>` : ""}
-    ${said?.text ? `${guessed(row) ? heading(say("workbench.memory-page.guessed-from")) : ""}<blockquote class="memory-said">${e(said.text)}<footer><span>${e(said.at ? say("workbench.memory-page.said-on", { date: shortDay(said.at) }) : "")}</span>${work ? act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</footer></blockquote>`
+    ${row.pattern ? patternHtml(row, row.pattern) : said?.text ? `${guessed(row) ? heading(say("workbench.memory-page.guessed-from")) : ""}<blockquote class="memory-said">${e(said.text)}<footer><span>${e(said.at ? say("workbench.memory-page.said-on", { date: shortDay(said.at) }) : "")}</span>${work ? act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</footer></blockquote>`
       : item?.source === "imported" ? `<p class="memory-hint">${e(item.origin)}</p>`
       : item?.created_at ? `<p class="memory-hint">${e(say("workbench.memory-page.kept-on", { date: shortDay(item.created_at) }))}${work ? " " + act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</p>` : at.failure ? unreadHtml(at.failure) : ""}
     ${item?.last_used ? `<p class="memory-hint">${e(say("workbench.memory-page.last-used", { what: item.last_used.title, date: shortDay(item.last_used.at) }))}</p>` : ""}
@@ -256,6 +263,7 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
       // The words travel under a one-time reference, never in the address; it names the memory as it is now, whatever was just changed here.
       if (project) void read<{ item: MemoryItem }>("/items/" + encodeURIComponent(row.memory_id)).then(({ item }) => molisWorkRequest<{ reference: string }>(project + "/api/contextual/draft-reference/issue", { body: { purpose: "project-guidance", text: JSON.stringify([row.memory_id, item.version]) } }))
         .then(({ reference }) => { location.assign(project + "/settings/guidance?draft_ref=" + encodeURIComponent(reference)); }, error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }); },
+    "go-on": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
     "save-again": name => { const mine = kept(name), field = root.querySelector<HTMLElement>(`[data-memory-edit="${name}"]`); if (mine && field) void save(name, (field.textContent ?? "").trim() || mine.text, field.dataset.was ?? ""); },
     "save-not": name => { unsaved.delete(writtenAt(target(), name)); paint(); },

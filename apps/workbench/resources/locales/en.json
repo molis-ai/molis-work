@@ -1891,6 +1891,12 @@
     "workbench.memory-page.one-more-card": "Add to another card",
     "workbench.memory-page.only-for": "Only for {name}",
     "workbench.memory-page.open-when": "When AI should refer to this",
+    "workbench.memory-page.from-pattern": "Summed up by AI from several of your memories. If it is off, edit it or forget it; once edited, it is yours.",
+    "workbench.memory-page.pattern-go-on": "Keep using it",
+    "workbench.memory-page.pattern-paused": "On hold",
+    "workbench.memory-page.pattern-rests-on": "Summed up from {count} memories",
+    "workbench.memory-page.pattern-tag": "AI summary · early",
+    "workbench.memory-page.pattern-waits": "You forgot one it rests on. Tonight it is rewritten from the rest; until then no AI reads it.",
     "workbench.memory-page.places-changed": {
       "plural_arg": "count",
       "forms": {

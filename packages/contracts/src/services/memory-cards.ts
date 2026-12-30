@@ -106,6 +106,8 @@ export interface MemoryBoardRow {
   character: { id: string; title: string } | null;
   /** The person's own sentence it rests on, for finding it by what they said. */
   said: string | null;
+  /** AI 归纳 (`MemoryItem.pattern`). */
+  pattern?: { rests_on: string[]; waits?: true };
 }
 /** The 「记忆」 page in one read: every category with its cards, every memory as a row, and what waits for the person. */
 export interface MemoryBoard {

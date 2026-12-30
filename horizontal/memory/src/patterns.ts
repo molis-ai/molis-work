@@ -40,16 +40,18 @@ export interface PatternBasisApi {
   replaced(actorId: string, was: string, now: string): void;
   /** The person goes on with one that waits: it rests on what is left. */
   goOn(actorId: string, patternId: string): void;
+  /** The person reworded it: it is theirs from then on, and stands whatever becomes of what it rested on. */
+  letGo(actorId: string, patternId: string): void;
 }
+interface Basis { memory_ids: string[]; theirs?: true }
 
 /** Kept beside the switches, one row for each pattern: ids only, and they stay when the pattern is forgotten, so that the same ones do not bring it back. */
-export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | "prefsNotes" | "savePrefsNote" | "revisions">, isForgotten: (memoryId: string) => boolean): PatternBasisApi {
-  const theirs = (id: string) => ledger.revisions(id).some(one => one.by === "person" && one.change === "edited");
+export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | "prefsNotes" | "savePrefsNote">, isForgotten: (memoryId: string) => boolean): PatternBasisApi {
   const waiting = (actorId: string) => {
-    const rows = new Map(ledger.prefsNotes(actorId, BASIS).map(({ name, body }) => [name, (body as { memory_ids: string[] }).memory_ids]));
-    return (id: string) => rows.get(id)?.some(isForgotten) === true && !theirs(id);
+    const rows = new Map(ledger.prefsNotes(actorId, BASIS).map(({ name, body }) => [name, body as Basis]));
+    return (id: string) => { const row = rows.get(id); return !!row && !row.theirs && row.memory_ids.some(isForgotten); };
   };
-  const of = (actorId: string, id: string) => (ledger.prefsNote(actorId, BASIS, id) as { memory_ids: string[] } | null)?.memory_ids;
+  const row = (actorId: string, id: string) => ledger.prefsNote(actorId, BASIS, id) as Basis | null, of = (actorId: string, id: string) => row(actorId, id)?.memory_ids;
   const set = (actorId: string, id: string, memory_ids: readonly string[]) => ledger.savePrefsNote(actorId, BASIS, id, { memory_ids: [...new Set(memory_ids)] });
   return {
     of, set,
@@ -59,7 +61,8 @@ export function createPatternBasis(ledger: Pick<MemoryLedgerPort, "prefsNote" | 
       const basis = (body as { memory_ids: string[] }).memory_ids;
       return basis.some(id => ids.includes(id)) ? [{ memory_id: name, basis }] : [];
     }),
-    waits: (actorId, id) => of(actorId, id)?.some(isForgotten) === true && !theirs(id), waiting,
+    waits: (actorId, id) => { const one = row(actorId, id); return !!one && !one.theirs && one.memory_ids.some(isForgotten); }, waiting,
+    letGo: (actorId, id) => { const one = row(actorId, id); if (one) ledger.savePrefsNote(actorId, BASIS, id, { ...one, theirs: true } satisfies Basis); },
   };
 }
 

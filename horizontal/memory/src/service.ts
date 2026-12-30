@@ -316,11 +316,14 @@ export class MemoryService {
   }
   async offer(caller: MemoryCaller, input: { text: string; kind: MemoryKind; applies?: MemoryApplies; basis: MemoryBasis; why: string; evidence?: MemoryEvidenceInput[]; from: MemoryCandidate["from"]; supersedes?: string | null; candidate_id?: string; candidate_version?: number }): Promise<MemoryWriteResult> { this.assertKept(caller); return this.writes.offer(caller, input); }
   async change(caller: MemoryCaller, request: MemoryChangeRequest, undoing = false): Promise<MemoryChangeResult> {
+    // A pattern that waits for the night (`PatternBasisApi.waits`): the person goes on with it as it is, on what is left of what it rests on.
+    if (caller.person && request.action === "enable" && this.patternBasis.waits(caller.actor_id, request.memory_id)) this.patternBasis.goOn(caller.actor_id, request.memory_id);
     if (request.action !== "disable" && request.action !== "remove" && request.action !== "erase")
       // Only words can be from before 无痕 was turned off.
       this.assertKept(request.text === undefined ? { ...caller, said_at: (this.ports.now?.() ?? new Date()).toISOString() } : caller);
     const beside = request.action === "erase" ? await this.besideErased(caller, request.memory_id) : undefined;
     const result = await this.writes.change(caller, request, undoing).catch(async error => { await beside?.back(); throw error; });
+    if (caller.person && request.action === "update" && result.memory?.source === "manual") this.patternBasis.letGo(caller.actor_id, request.memory_id);
     return { ...result, ...(result.memory ? { memory: this.scopeCommands.shown(caller, result.memory) } : {}), ...(beside?.forgotten ? { also_forgotten: beside.forgotten } : {}) };
   }
   /**

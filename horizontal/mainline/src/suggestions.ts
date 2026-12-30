@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { homeTransaction } from "@molis-ai/molis-work-storage";
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey as subjectKey, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RelationSuggestRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { type Passage, plainText } from "@molis-ai/molis-work-plugin-sdk";
 import { pairOf } from "./relations.js";
@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS mainline_suggestions (owner_actor_id TEXT NOT NULL, p
 `;
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 40);
-export const subjectKey = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
 interface SuggestionScope { readonly db: DatabaseSync; readonly actorId: string; readonly projectId: string }
 /** `project`: another one than this is kept in: the personal space keeps what was read in the projects joined to it. */
 export interface SaidPart { readonly project?: string; readonly subject: ActionSubject; readonly passage: Passage }

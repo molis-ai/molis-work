@@ -1,11 +1,11 @@
-import { ActionError, answersModel, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionSubjectKey as keyOf, answersModel, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mainlineErrors, WORK_ITEM_KIND, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectTouches, ObjectView, RelationProject } from "@molis-ai/molis-work-contracts/services/relations";
 import { actionErrorKind, errorCode, type Quoted, readPassage, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { calledDone, type MainlineItemPorts, withMainlineStore } from "./items.js";
 import { readLinks, type StoredLink } from "./links.js";
-import { isAcross, readSuggestions, type SaidPart, subjectKey as keyOf, type Suggestion } from "./suggestions.js";
+import { isAcross, readSuggestions, type SaidPart, type Suggestion } from "./suggestions.js";
 
 // What the matters of one project are and what stands in them, as one caller may read it: finding how they bear on each other, checking them and
 // looking at another project's from the personal space all read through here.

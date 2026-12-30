@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
-import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { absoluteSearchPath, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type {
   PtyHostHandlers,
@@ -327,16 +327,6 @@ export function loadNodePty(): NodePty {
       { text_key: "workbench.runtime-host.error.terminal-unavailable", cause },
     );
     throw cachedNodePty;
-  }
-}
-
-export function isPtyNativeAvailable(): ActionAvailability {
-  try {
-    loadNodePty();
-    return { available: true };
-  } catch (error) {
-    if (!(error instanceof ActionError)) throw error;
-    return { available: false, code: error.code, reason: error.message, text_key: error.text_key };
   }
 }
 

@@ -328,8 +328,9 @@ function refusalSentence(error: Pick<ActionError, "code">): string | null {
  */
 export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key" | "kind">): string {
   if (!codeOnly(error)) return `${error.code}: ${error.message}`;
-  const said = [error.kind && !platformErrorKind(error.code) ? error.kind : null, refusalSentence(error)].filter(Boolean);
-  return said.length ? `${error.code}: ${said.join(". ")}` : error.code;
+  const words = refusalSentence(error), refused = error.kind && !platformErrorKind(error.code) ? `${error.code}: ${error.kind}` : error.code;
+  if (!words) return refused;
+  return refused === error.code ? `${refused}: ${words}` : `${refused}. ${words}`;
 }
 
 /** Fixed actions bypass the gateway. The SDK shortens ordinary errors and discards their host code.

@@ -3,6 +3,9 @@ export const SUGGESTION_STYLES = `
 .work-stack-object.suggestion-slot{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .suggestion-sources{display:grid;grid-template-columns:minmax(0,1fr);margin:0 -10px}
 .suggestion-source{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:34px;margin:0;padding:4px 10px;border:0;border-radius:9px;background:none;color:var(--ink);font:inherit;font-size:13px;text-align:start}
+p.suggestion-source{align-items:baseline}
+p.suggestion-source>svg{align-self:flex-start;margin-top:3px}
+p.suggestion-source>span{white-space:normal;line-height:1.6}
 button.suggestion-source{cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint)}
 button.suggestion-source:hover{background:var(--nav-hover)}
 button.suggestion-source:focus-visible{outline:var(--focus-stroke);outline-offset:-2px}

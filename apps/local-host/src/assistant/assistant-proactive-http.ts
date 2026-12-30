@@ -3,6 +3,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { type AssistantSendCaller, assistantErrors, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookReads, pageEventText } from "@molis-ai/molis-work-service-assistant";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { hostHasTextModel } from "@molis-ai/molis-work-service-models";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
@@ -25,10 +26,14 @@ function personReads({ localHost }: AssistantHttpPorts, project: LocalHostProjec
 const kindsFor = async (ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined, control: Control): Promise<SkillCatalogEntry[]> =>
   (await bindLocalWebActions(ports.localHost, project, SKILLS_PERMISSIONS, control).invoke(skillActions.list, { applies_to: "assistant" })).skills.filter(skill => skill.proactive === true);
 
-export async function readProactive(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, control: Control): Promise<ProactiveStanding> {
-  const suggestions = await service.looks.read(project, personReads(ports, project, control)), offer = service.offers.standingForPerson(automationOfferKey(project.project_id));
+/** What stands for the person there, each source as it reads now. The page hears of every change in the project: while what it knows of still stands (`known`), no source is read. */
+export async function readProactive(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, control: Control, known: string | null): Promise<ProactiveStanding | { same: true }> {
+  const offer = service.offers.standingForPerson(automationOfferKey(project.project_id)), shown = store.preferences.proactive(LOCAL_PERSON_ACTOR_ID).enabled && !service.gate.leftOut(project.project_id);
+  const now = sha256Json([shown ? service.gate.suggestions(project.project_id).map(({ suggestion_id }) => suggestion_id) : [], offer?.card.card_id ?? null]);
+  if (known === now) return { same: true };
+  const suggestions = await service.looks.read(project, personReads(ports, project, control));
   const ticked = offer?.card.fields.find(({ key }) => key === "adopt");
-  return { suggestions, ...(offer && ticked ? { project: { work_id: offer.work_id, card_id: offer.card.card_id, things: (ticked.options ?? []).map(({ label }) => label),
+  return { suggestions, known: now, ...(offer && ticked ? { project: { work_id: offer.work_id, card_id: offer.card.card_id, things: (ticked.options ?? []).map(({ label }) => label),
     unspoken: store.setting(LOCAL_PERSON_ACTOR_ID, offerSaidKey(project.project_id)) !== offer.card.card_id } } : {}) };
 }
 

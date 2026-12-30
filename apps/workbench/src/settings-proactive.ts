@@ -32,7 +32,7 @@ function renderLimit({ daily_tokens }: AssistantProactive, { today, per_look }: 
   const chosen = daily_tokens === null ? t.text("workbench.proactive.no-limit") : t.text("workbench.proactive.tokens", { tokens: tokens(daily_tokens) });
   const used = today.tokens === null ? t.text("workbench.proactive.used-untold") : t.text("workbench.proactive.used-today", { tokens: tokens(today.tokens) });
   const own = daily_tokens !== null && !(LIMITS as readonly number[]).includes(daily_tokens);
-  return renderSettingRow({ name: t.text("workbench.proactive.limit"), hint: per_look === null ? used : [used, t.text("workbench.proactive.per-look", { tokens: tokens(per_look) })].join(t.text("workbench.proactive.stop")), attrs: { "data-proactive-limit": true },
+  return renderSettingRow({ name: t.text("workbench.proactive.limit"), hint: per_look === null ? used : [used, t.text("workbench.proactive.per-look", { tokens: tokens(per_look) })].join(" · "), attrs: { "data-proactive-limit": true },
     fold: { label: chosen, open, body: `<div class="proactive-limit"><div class="mw-choice-group" role="radiogroup" aria-label="${t("workbench.proactive.limit")}">${
       renderChoice({ role: "radio", label: t.text("workbench.proactive.no-limit"), selected: daily_tokens === null, attrs: { "data-proactive": "limit:none" } })}${
       LIMITS.map(limit => renderChoice({ role: "radio", label: tokens(limit), selected: daily_tokens === limit, attrs: { "data-proactive": `limit:${limit}` } })).join("")}</div>

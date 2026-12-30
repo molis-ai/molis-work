@@ -48,7 +48,7 @@ interface Settled { readonly words: string; readonly undo?: ProactiveChange }
  * How one is drawn, and how it speaks up, is a program of its own that comes only once there is something to say.
  */
 export function createSuggestions(host: SuggestionsHost): Suggestions {
-  let list: readonly ProactiveSuggestion[] = [], project: ProactiveProjectOffer | undefined, failed = false, askedAt = 0, readAt = 0, late: ReturnType<typeof setTimeout> | undefined, reading: Promise<void> | undefined, stale = false;
+  let list: readonly ProactiveSuggestion[] = [], project: ProactiveProjectOffer | undefined, failed = false, known = "", askedAt = 0, readAt = 0, late: ReturnType<typeof setTimeout> | undefined, reading: Promise<void> | undefined, stale = false;
   let stage: SuggestionStage | undefined, open = false, loading: Promise<SuggestionProgram> | undefined;
   /** What became of one, in its place until the list is closed. */
   const settled = new Map<string, Settled>();
@@ -95,28 +95,34 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     if (open) { void speak(unspoken()); return; }
     void program().then(now => now.say(unspoken(), stage!)).catch(() => { /* It stands in the list all the same. */ });
   };
-  const read = (): Promise<void> => {
+  /** `whole`: the sources too, as they read now; otherwise only whether something else stands there than what is known. */
+  const read = (whole = true): Promise<void> => {
     clearTimeout(late); late = undefined;
+    if (whole) known = "";
     if (reading) { stale = true; return reading; }
     return reading = (async () => {
       do {
         stale = false; readAt = Date.now();
-        try { ({ suggestions: list, project } = await molisWorkRequest<ProactiveStanding>(at(""))); failed = false; } catch { failed = true; }
+        try {
+          const now = await molisWorkRequest<ProactiveStanding | { same: true }>(at(known && `?known=${known}`));
+          if (!("same" in now)) ({ suggestions: list, project, known } = now);
+          failed = false;
+        } catch { failed = true; }
       } while (stale);
     })().finally(() => { reading = undefined; told(); speakUp(); });
   };
-  const readSoon = () => { if (!late) late = setTimeout(() => void read(), Math.max(300, READ_GAP_MS - (Date.now() - readAt))); };
+  const readSoon = () => { if (!late) late = setTimeout(() => void read(false), Math.max(300, READ_GAP_MS - (Date.now() - readAt))); };
   const arrive = async () => {
     if (document.hidden || Date.now() - askedAt < ASK_AGAIN_MS) return;
     askedAt = Date.now();
-    await post("/arrive", {}).catch(() => { /* It looks the next time the person comes back. */ });
     void read();
+    await post("/arrive", {}).catch(() => { /* It looks the next time the person comes back. */ });
   };
   setTimeout(() => void arrive(), AFTER_OPEN_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void arrive(); });
   document.addEventListener("molis-work:attention", () => { if (askedAt) readSoon(); });
   // Changed in the settings of this window: what stands may be gone, and the next time the person comes back counts as opening the project.
-  document.addEventListener("molis-work:proactive-changed", () => { askedAt = 0; readSoon(); });
+  document.addEventListener("molis-work:proactive-changed", () => { askedAt = 0; known = ""; readSoon(); });
 
   document.addEventListener("click", event => {
     const pressed = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-suggestion-undo], [data-suggestion-again]") : null;
@@ -125,7 +131,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     const id = pressed.dataset.suggestionUndo!, undo = settled.get(id)?.undo;
     if (!undo || pressed.disabled) return;
     pressed.disabled = true;
-    void change(undo).then(() => read()).then(() => { settled.delete(id); told(); }, error => { pressed.disabled = false; host.toast(error, true); });
+    void change(undo).then(() => { settled.delete(id); told(); void read(); }, error => { pressed.disabled = false; host.toast(error, true); });
   });
   const note = (id: string, words: string, button = "", mark: "check" | "info" = "check"): StackItem => ({ id, title: words, note: true,
     draw: () => `<p class="work-stack-done" data-suggestion-done>${icon(mark)}<span title="${escapeHtml(words)}">${escapeHtml(words)}</span>${button}</p>` });

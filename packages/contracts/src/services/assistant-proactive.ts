@@ -82,7 +82,7 @@ export interface ProactiveSuggestion {
 /** The project's own suggestions (specs/automation-recommender §7), one card the person ticks in its conversation: here it counts as one. */
 export interface ProactiveProjectOffer { readonly work_id: string; readonly card_id: string; readonly things: readonly string[]; readonly unspoken: boolean }
 /** What stands under 「建议」 in one project. */
-export interface ProactiveStanding { readonly suggestions: readonly ProactiveSuggestion[]; readonly project?: ProactiveProjectOffer }
+export interface ProactiveStanding { readonly suggestions: readonly ProactiveSuggestion[]; readonly project?: ProactiveProjectOffer; /** Names what stands: sent back as `known`, the same thing is not read again. */ readonly known: string }
 
 /** One kind it may bring up: a Skill that may be used proactively, with the person's switch for it. */
 export interface ProactiveKind { readonly install_id: string; readonly skill_id: string; readonly name: string; readonly description: string; readonly on: boolean }

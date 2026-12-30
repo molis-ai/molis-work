@@ -277,7 +277,7 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
     if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench reads proactive help", { key: "common.error.forbidden" });
     const project = await pagePartition();
     return withAssistantPageRead(response, ports, project, policyControl.assertCurrent, service.continuations.signal,
-      async control => ({ status: 200, body: await (parts.length === 1 ? readProactive(ports, entry, project, control) : proactiveStatus(ports, entry, control)) }));
+      async control => ({ status: 200, body: await (parts.length === 1 ? readProactive(ports, entry, project, control, url.searchParams.get("known")) : proactiveStatus(ports, entry, control)) }));
   }
   // What the Assistant's own rounds used today, and the person's daily cap.
   if (method === "GET" && parts.length === 1 && parts[0] === "usage") return { status: 200, body: { today: await service.usage.today() } };

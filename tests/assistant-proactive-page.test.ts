@@ -115,7 +115,9 @@ test("117-5 the project's own suggestions stand there as one, speak up once and 
   const f = await serveHomeRuntime(t), project = await f.project("项目建议"), api = `/projects/${project.project_id}/api/assistant`;
   const store = f.host.assistantStore!(), actor = (await f.host.localPersonContext(project.reference)).actor_id, at = new Date().toISOString();
   const get = async () => await (await f.request(api + "/proactive")).json() as ProactiveStanding, post = async (path: string, body: object) => (await f.request(api + path, { method: "POST", body })).json();
-  assert.deepEqual(await get(), { suggestions: [] });
+  const nothing = await get();
+  assert.deepEqual([nothing.suggestions, nothing.project], [[], undefined]);
+  assert.deepEqual(await (await f.request(`${api}/proactive?known=${nothing.known}`)).json(), { same: true });
   const work = store.create({ actor_id: actor, title: "项目建议", scope: project.project_id, project_ref: project.reference } as never);
   store.setSetting(actor, `host-card-work:automation:${project.project_id}`, work.work_id);
   store.addCard({ card_id: "offer-1", work_id: work.work_id, revision: 1, run_id: null, title: "开启", summary: "", provider: "", capability_title: "", effect: "local_write", runs_as: "person", from: { surface: "automation-recommendations" },
@@ -125,6 +127,7 @@ test("117-5 the project's own suggestions stand there as one, speak up once and 
   const speak = { do: "speak", suggestion_ids: [], card_id: "offer-1", surface: null };
   assert.deepEqual([await post("/proactive/change", speak), await post("/proactive/change", speak)], [{ speaks: ["offer-1"] }, { speaks: [] }]);
   assert.equal((await get()).project!.unspoken, false);
+  assert.notEqual((await get()).known, nothing.known);
   await post(`/works/${work.work_id}/cards/offer-1/dismiss`, {});
-  assert.deepEqual(await get(), { suggestions: [] });
+  assert.deepEqual(await get(), nothing);
 });

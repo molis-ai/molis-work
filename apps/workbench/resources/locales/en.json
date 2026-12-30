@@ -3788,7 +3788,6 @@
     "workbench.proactive.used-today": "{tokens} tokens used today",
     "workbench.proactive.used-untold": "The model did not report today’s use",
     "workbench.proactive.per-look": "about {tokens} a look",
-    "workbench.proactive.stop": ", ",
     "workbench.proactive.own-limit": "Other, in tokens",
     "workbench.proactive.keep-limit": "Use this",
     "workbench.proactive.when-not": "When not to look",
@@ -3843,7 +3842,6 @@
         "other": "You did this yourself {n} times: {days}"
       }
     },
-    "workbench.suggestions.between": ", ",
     "workbench.suggestions.noticed": "The assistant noticed",
     "workbench.suggestions.more": "{n} more",
     "workbench.suggestions.away": "Tuck away",

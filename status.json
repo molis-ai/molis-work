@@ -1,11 +1,11 @@
 {
   "revision": "e0a5ba1f3c02d68b0341acaa249b69e4eab8dc6e",
-  "generatedAt": "2026-12-30T13:59:34Z",
+  "generatedAt": "2026-12-30T14:13:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
-    "next": 3,
-    "ready": 4,
+    "active": 6,
+    "next": 4,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -15,19 +15,20 @@
       "114-2",
       "115-4",
       "115-12",
+      "117-5",
       "118-5",
       "122-4"
     ],
     "next": [
       "114-4",
       "115-5",
+      "117-6",
       "118-6"
     ],
     "ready": [
       "57",
       "114-3",
-      "116-4",
-      "117-5"
+      "116-4"
     ],
     "design": [],
     "check": [],
@@ -6977,15 +6978,19 @@
       "batch": "117",
       "title": "五类主动协助场景",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4721"
+      ],
+      "openPrs": [
+        "4721"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4721 lane/117-5-proactive-help",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8725,7 +8730,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 117-5",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -10147,6 +10152,10 @@
     {
       "number": 4720,
       "title": "自动 · 统一任务列表和详情，支持阅读完整结果与切换运行记录"
+    },
+    {
+      "number": 4722,
+      "title": "精简 22 · 复用合同判断，合并 SDK 端口声明的重复校验"
     }
   ]
 }

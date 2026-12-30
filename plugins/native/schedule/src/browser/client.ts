@@ -71,7 +71,7 @@ function createScheduleLoader(
       if (turn !== reads || signal.aborted) return;
       for (const [id, held] of said) if (held.asked < asked) said.delete(id);
       Object.assign(state, { load: "ready", error: null, items: items.flatMap(item => (said.has(item.id) ? said.get(item.id)!.item : item) ?? []), next, modelReady: ready });
-      if (open && state.open === open) { state.detail = detail; if (!detail) state.open = null; }
+      if (open && state.open === open) { state.readError = null; state.detail = detail; if (!detail) state.open = null; }
     } catch (error) {
       if (turn !== reads || signal.aborted || isAbort(error)) return;
       if (state.load === "ready") { fail(error); return; }
@@ -118,7 +118,7 @@ function bindScheduleEvents(
   remove: (item: ScheduleItem) => Promise<void>,
 ): void {
   const { root, scope } = host;
-  const [, clearEditor, readForm, , write, begin, readSentence, byHand, agree, save] = editor;
+  const [, clearEditor, readForm, , write, begin, readSentence, agree, save] = editor;
   const [, , otherOf, , load, loadOthers] = loader;
   // A refresh or a switch from history can replace the pressed button before the run is acknowledged.
   const starting = new Set<string>();
@@ -140,7 +140,7 @@ function bindScheduleEvents(
     latest: () => switchRuns(false),
     history: () => switchRuns(true),
     yes: button => work.press(button, agree),
-    "by-hand": () => byHand(),
+    "by-hand": () => write(null),
     edit: () => state.detail ? write(state.detail) : undefined,
     close: () => open(null),
     back: () => open(state.open),
@@ -251,15 +251,15 @@ export function scheduleClient(host: ScheduleHost): void {
   const call = createScheduleCaller(host);
 
   const drawn = new WeakMap<Element, string>();
-  function draw(box: HTMLElement, html: string): boolean {
-    if (drawn.get(box) === html) return false;
+  function draw(box: HTMLElement, html: string, revision = html): boolean {
+    if (drawn.get(box) === revision) return false;
     const active = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null;
     const key = active && Array.from(active.attributes).find(attr => attr.name === "name" || attr.name.startsWith("data-schedule-"));
     const scroller = box === article ? article : main;
     const { scrollTop } = scroller;
     const selection = active instanceof HTMLInputElement ? [active.selectionStart, active.selectionEnd] : null;
     box.innerHTML = html;
-    drawn.set(box, html);
+    drawn.set(box, revision);
     window.molisEnhanceDateInputs?.(box);
     scroller.scrollTop = scrollTop;
     if (box === head) {
@@ -289,13 +289,14 @@ export function scheduleClient(host: ScheduleHost): void {
       if (draft) paintDraft(draft);
       else if (sentence) {
         draw(panel, renderSentence(sentence));
-        showError(panel.querySelector("[data-schedule-error]"), sentence.error, uiText.text("schedule.sentence.failed"), () => run(readSentence));
+        showError(panel.querySelector("[data-schedule-error]"), sentence.error, uiText.text(sentence.read ? "schedule.error.save" : "schedule.sentence.failed"), () => run(sentence.read ? agree : readSentence));
       }
       if (!dialog.open) dialog.showModal();
       return;
     }
     if (dialog.open) { dialog.close(); draw(panel, ""); draw(dialog.querySelector<HTMLElement>(".sch-model")!, ""); }
     draw(article, state.open ? renderDetail(state, otherOf(state.open)) : "");
+    if (state.open) showError(article.querySelector("[data-schedule-error]"), state.readError, uiText.text("schedule.error.load"), () => run(() => open(state.open)));
   }
   function paint(): void {
     if (!state.items.length && !state.others.length && !state.next && state.load === "ready" && !state.unread) { state.query = ""; state.filter = "all"; }
@@ -318,7 +319,7 @@ export function scheduleClient(host: ScheduleHost): void {
   const loader = createScheduleLoader(host, state, call, fail, paint);
   const [recordLatest, latestOf, otherOf, read, load, loadOthers] = loader;
   const editor = createScheduleEditor(host, panel, state, run, call, draw, showError, paint, paintPanel, load, recordLatest, inView);
-  const [paintDraft, clearEditor, , leaveForm, , , readSentence] = editor;
+  const [paintDraft, clearEditor, , leaveForm, , , readSentence, agree] = editor;
 
   let navigation = 0;
   async function open(id: string | null, quiet = false): Promise<boolean> {
@@ -326,7 +327,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if (!await leaveForm() || turn !== navigation) return true;
     const other = otherOf(id), found = id && !other ? latestOf(id) ?? state.items.find(item => item.id === id) ?? null : null;
     if (id !== previous) { state.history = false; state.expanded = null; }
-    Object.assign(state, { draft: null, sentence: null, open: id, detail: found, selected: id ?? state.selected });
+    Object.assign(state, { draft: null, sentence: null, readError: null, open: id, detail: found, selected: id ?? state.selected });
     paint();
     if (!id) {
       if (previous) main.scrollTop = listTop;
@@ -348,7 +349,7 @@ export function scheduleClient(host: ScheduleHost): void {
       if (!detail && !quiet) await load();
       return detail !== null;
     } catch (error) {
-      if (state.open === id && turn === navigation && !isAbort(error)) showError(article.querySelector("[data-schedule-error]"), error, uiText.text("schedule.error.load"), () => run(() => open(id)));
+      if (state.open === id && turn === navigation && !isAbort(error)) { state.readError = error; paintPanel(); }
       return true;
     }
   }

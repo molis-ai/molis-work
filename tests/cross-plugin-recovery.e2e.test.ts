@@ -139,7 +139,7 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   assert.equal(await evaluate('window.scheduleRequests'), 2);
   assert.equal(await child.evaluate(`${form}.elements.title.value`), '第二轮交互检查');
   await evaluate('window.releaseScheduleResponse()');
-  await child.waitFor("document.querySelector('.sch-open > h1')?.textContent === '第二轮交互检查' && !document.querySelector('[data-schedule-form]')");
+  await child.waitFor("document.querySelector('.sch-open > h1')?.textContent === '第二轮交互检查' && !document.querySelector('[data-schedule-form]') && document.querySelector('[data-schedule-row]')");
   assert.equal(await child.evaluate("document.querySelectorAll('[data-schedule-row]').length"), 1);
   await child.click('[data-schedule-act="close"]');
   await child.click('[data-schedule-act="new"]');

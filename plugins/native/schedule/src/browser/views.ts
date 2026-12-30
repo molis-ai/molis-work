@@ -22,7 +22,7 @@ export interface ScheduleState {
   unread: string[] | null;
   filter: "all" | "assistant" | "other" | "off"; query: string; history: boolean; expanded: string | null; selected: string | null;
   /** An owned task id or another plugin’s row key. Only owned tasks have a full run history here. */
-  open: string | null; detail: ScheduleItem | null; draft: Draft | null; sentence: Sentence | null;
+  open: string | null; detail: ScheduleItem | null; readError?: unknown; draft: Draft | null; sentence: Sentence | null;
 }
 
 const date = (at: string, style: Parameters<typeof dateArg>[1]): string => uiText.text("common.generated.formatted", { value: dateArg(at, style) });
@@ -54,23 +54,24 @@ export const reason = (run: ScheduleRunView): string => !run.problem ? "" : uiTe
 
 interface Line {
   key: string; title: string; group: "ask" | "scheduled" | "always" | "off"; sort: string;
-  when: string; note: string; status: string; symbol: string; warn: boolean; other: boolean;
+  when: string; note: string; status: string; symbol: string; warn: boolean; other: boolean; paused: boolean;
 }
 const priority = { ask: 0, scheduled: 1, always: 2, off: 3 };
 export const rowKey = (row: AutomaticRow): string => `${row.source.provider_id}:${row.id}`;
 const needsModel = (item: ScheduleItem, state: ScheduleState): boolean => !state.modelReady && item.state === "on";
 function ownLine(item: ScheduleItem, state: ScheduleState): Line {
   const [last] = item.runs, asks = last?.state === "waiting", stuck = needsModel(item, state), off = item.state !== "on";
-  const status = asks ? brief(last) : off ? uiText.text(item.state === "ended" ? "schedule.state.ended" : "schedule.state.paused")
+  const inactive = off ? uiText.text(item.state === "ended" ? "schedule.state.ended" : "schedule.state.paused") : "";
+  const status = asks ? brief(last) : off ? inactive
     : stuck ? uiText.text("schedule.last.no-model") : last ? brief(last) : uiText.text("schedule.last.none");
-  return { key: item.id, title: item.title, other: false, group: asks ? "ask" : off ? "off" : "scheduled", sort: item.next_at ?? item.updated_at,
-    when: item.next_at ? whenLabel(item.next_at) : "", note: item.repeat ? timingLabel(item) : uiText.text("schedule.form.once"),
+  return { key: item.id, title: item.title, other: false, paused: item.state === "paused", group: asks ? "ask" : off ? "off" : "scheduled", sort: item.next_at ?? item.updated_at,
+    when: item.next_at ? whenLabel(item.next_at) : asks ? inactive : "", note: item.repeat ? timingLabel(item) : uiText.text("schedule.form.once"),
     status, symbol: asks ? mark(last) : off ? icon("pause") : stuck ? icon("circle-alert") : last ? mark(last) : "", warn: asks || stuck };
 }
 export const HOW = { running: "schedule.run.running", waiting: "schedule.run.waiting", done: "schedule.run.succeeded", failed: "schedule.run.failed" } as const;
 function otherLine(row: AutomaticRow): Line {
   const { last, when } = row, always = "watches" in when || "every_minutes" in when, asks = row.state === "waiting", off = row.state === "off";
-  return { key: rowKey(row), title: row.title, other: true, sort: row.next_at ?? last?.at ?? "", group: asks ? "ask" : off ? "off" : always ? "always" : "scheduled",
+  return { key: rowKey(row), title: row.title, other: true, paused: off, sort: row.next_at ?? last?.at ?? "", group: asks ? "ask" : off ? "off" : always ? "always" : "scheduled",
     when: off ? "" : "watches" in when ? uiText.text("schedule.when.on-change") : "every_minutes" in when ? every(when.every_minutes) : row.next_at ? whenLabel(row.next_at) : whenOf(row),
     note: row.origin.title, status: asks ? uiText.text("schedule.run.waiting") : off ? uiText.text("schedule.state.paused") : last ? uiText.text(HOW[last.state]) : uiText.text("schedule.state.active"),
     warn: asks, symbol: off ? icon("pause") : asks ? renderStateRing({ state: "answer" }) : "" };
@@ -82,7 +83,7 @@ export function linesOf(state: ScheduleState): Line[] {
   const own = items.map(item => item.id === detail?.id ? detail : item);
   if (detail && !own.includes(detail)) own.push(detail);
   return [...own.map(item => ownLine(item, state)), ...state.others.map(otherLine)]
-    .filter(line => (filter === "all" || (filter === "off" ? line.group === "off" : line.other === (filter === "other")))
+    .filter(line => (filter === "all" || (filter === "off" ? line.paused : line.other === (filter === "other")))
       && (!query || line.title.toLocaleLowerCase().includes(query)))
     .sort((a, b) => priority[a.group] - priority[b.group] || (a.group === "ask" || a.group === "off" ? b.sort.localeCompare(a.sort) : a.sort.localeCompare(b.sort)) || a.title.localeCompare(b.title));
 }
@@ -154,11 +155,11 @@ export function renderSentence({ text, read, busy }: Sentence): string {
     read ? "" : renderButton({ label: uiText.text("schedule.sentence.next"), type: "submit", disabled: busy })}</form>
     ${read ? `<div class="sch-read"><p><b>${esc(read.title || read.instructions)}</b></p>${read.title && read.title !== read.instructions ? `<p>${esc(read.instructions)}</p>` : ""}<p class="sch-muted">${esc(how)} · ${uiText("schedule.sentence.who")}</p>${read.unclear ? `<p class="sch-muted">${esc(read.unclear)}</p>` : ""}
       <div class="sch-acts">${act("yes", uiText.text("schedule.sentence.yes"), "primary")}${act("by-hand", uiText.text("schedule.sentence.change"), "ghost")}</div></div>`
-      : `<p class="sch-muted sch-hint">${uiText(busy ? "schedule.sentence.reading" : "schedule.sentence.hint")} ${busy ? "" : renderButton({ label: uiText.text("schedule.sentence.by-hand"), variant: "link", size: "sm", attrs: { "data-schedule-act": "by-hand" } })}</p>`}
+      : `<p class="sch-muted sch-hint">${uiText(busy ? "schedule.sentence.reading" : "schedule.sentence.hint")} ${busy ? "" : act("by-hand", uiText.text("schedule.sentence.by-hand"), "link")}</p>`}
     ${problemSlot}`;
 }
 
-export const act = (name: string, label: string, variant: "primary" | "secondary" | "ghost" = "secondary", glyph?: PluginIconName): string => renderButton({ label, variant, size: "sm", ...(glyph ? { icon: glyph } : {}), attrs: { "data-schedule-act": name } });
+export const act = (name: string, label: string, variant: "primary" | "secondary" | "ghost" | "link" = "secondary", glyph?: PluginIconName): string => renderButton({ label, variant, size: "sm", ...(glyph ? { icon: glyph } : {}), attrs: { "data-schedule-act": name } });
 export const problemSlot = `<p class="mw-action-status" role="alert" data-schedule-error hidden></p>`;
 
 export function renderForm(draft: Draft): string {

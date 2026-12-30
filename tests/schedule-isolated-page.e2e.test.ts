@@ -68,9 +68,16 @@ test("a schedule refresh keeps the draft words and the chosen recurrence while a
   await child.waitFor("document.querySelector('[data-schedule-form]')");
   await child.evaluate(`(() => {
     const { elements } = document.querySelector('[data-schedule-form]');
-    elements.title.value = "月报";
+    elements.title.value = "汇总";
     elements.instructions.value = "整理当月进展。";
     for (const field of [elements.title, elements.instructions]) field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await child.click(act("back"));
+  await page.confirm("cancel");
+  await child.evaluate(`(() => {
+    const title = document.querySelector('[data-schedule-form]').elements.title;
+    title.value = "月报";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   const before = await page.text("[data-schedule-timing]");
   assert.ok(before);

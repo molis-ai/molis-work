@@ -145,7 +145,7 @@ export function createScheduleEditor(
   state: ScheduleState,
   run: (task: () => Promise<unknown> | unknown) => void,
   call: CallAction,
-  draw: (box: HTMLElement, html: string) => boolean,
+  draw: (box: HTMLElement, html: string, revision?: string) => boolean,
   showError: ShowError,
   paint: () => void,
   paintPanel: () => void,
@@ -177,13 +177,19 @@ export function createScheduleEditor(
       confirmLabel: uiText.text("schedule.leave.confirm"), cancelLabel: uiText.text("schedule.leave.stay"), tone: "danger",
     });
   }
-  async function write(item: ScheduleItem | null, draft = draftOf(item)): Promise<void> {
+  async function write(item: ScheduleItem | null, draft?: Draft): Promise<void> {
     const origin = state.sentence, open = state.open;
     if (item && !await leaveForm()) return;
     // Whether a sentence can be read decides if its line is drawn, so it is known before the form opens.
     readable = await host.actionAvailability({ capability_id: recurrenceReadAction.capability_id }).then(answer => answer.available, () => false);
     if (origin !== state.sentence || open !== state.open || state.draft) return;
-    Object.assign(state, { draft, sentence: null }, item ? {} : { open: null, detail: null });
+    if (origin && !draft) {
+      if (origin.busy) return;
+      const { text } = origin;
+      readForm();
+      draft = draftFrom(origin.text, origin.text === text ? origin.read : null);
+    }
+    Object.assign(state, { draft: draft ?? draftOf(item), sentence: null });
     paint();
     panel.querySelector<HTMLElement>("[name=instructions]")?.focus();
   }
@@ -209,18 +215,12 @@ export function createScheduleEditor(
       if (!answer.title || !answer.once && !answer.repeat) return await write(null, draftFrom(sentence.text, answer));
       Object.assign(sentence, { busy: false, read: answer });
     } catch (error) {
-      if (isAbort(error)) return;
-      Object.assign(sentence, { busy: false, error });
+      Object.assign(sentence, { busy: false, error: isAbort(error) ? null : error });
     }
     if (state.sentence !== sentence) return;
     paintPanel();
     panel.querySelector<HTMLElement>('[data-schedule-act="yes"]')?.focus({ preventScroll: true });
   }
-  const byHand = async () => {
-    const { sentence } = state, text = sentence?.text;
-    readForm();
-    if (sentence) await write(null, draftFrom(sentence.text, sentence.text === text ? sentence.read : null));
-  };
   const create = async (input: unknown): Promise<ScheduleItem> => (await call<{ item: ScheduleItem }>("schedule.tasks.create", input)).item;
   async function added(item: ScheduleItem): Promise<void> {
     recordLatest(item.id, item);
@@ -250,16 +250,16 @@ export function createScheduleEditor(
         ...(answer.repeat ? { repeat: answer.repeat } : { at: new Date(`${answer.once!.date}T${answer.once!.time}`).toISOString() }),
       }));
     } catch (error) {
-      if (isAbort(error)) return;
-      sentence.busy = false;
-      if (state.sentence === sentence) panel.inert = false;
-      sentence.error = error;
-      if (state.sentence === sentence) showError(panel.querySelector("[data-schedule-error]"), error, uiText.text("schedule.error.save"), () => run(agree));
+      if (state.sentence !== sentence) return;
+      panel.inert = sentence.busy = false;
+      sentence.error = isAbort(error) ? null : error;
+      paintPanel();
     }
   }
   const save = () => saveScheduleDraft(panel, state, call, paintPanel, load, recordLatest, readForm, create, added);
   function paintDraft(draft: Draft): void {
-    if (draw(panel, renderForm(draft))) {
+    // While a draft is open, its controls own the latest keystrokes and recurrence state.
+    if (draw(panel, renderForm(draft), draft.mode)) {
       const box = panel.querySelector<HTMLElement>("[data-schedule-recurrence]");
       clearEditor();
       if (box) [editor, editorLife] = mountDraftRecurrence(box, draft, readable, host, saveable);
@@ -268,5 +268,5 @@ export function createScheduleEditor(
     showError(panel.querySelector("[data-schedule-error]"), draft.error, uiText.text("schedule.error.save"), () => run(save));
     saveable();
   }
-  return [paintDraft, clearEditor, readForm, leaveForm, write, begin, readSentence, byHand, agree, save] as const;
+  return [paintDraft, clearEditor, readForm, leaveForm, write, begin, readSentence, agree, save] as const;
 }

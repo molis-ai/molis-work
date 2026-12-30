@@ -12159,7 +12159,6 @@
     "workbench.subtask-conversation.in-line-folder": "順番待ちです。別の作業が同じフォルダーを変更しているため、終わり次第始まります",
     "workbench.subtask-conversation.in-line-tell": "まだ始まっていません。追加したいことは、会話でアシスタントに伝えてください",
     "workbench.subtask-conversation.parent-task": "親タスク",
-    "workbench.subtask-conversation.approvals": "承認",
     "workbench.subtask-conversation.notice.subagent-input": "このサブタスクに追加入力がありました",
     "workbench.project-guidance.active-revision": "適用中の版",
     "workbench.project-guidance.add": "追加",

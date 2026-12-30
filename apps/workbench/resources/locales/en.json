@@ -13349,7 +13349,6 @@
     "workbench.subtask-conversation.in-line-folder": "Waiting in line. Another task is changing the same folder, and this starts once that is finished",
     "workbench.subtask-conversation.in-line-tell": "Not started yet. To add something, tell the Assistant in the conversation",
     "workbench.subtask-conversation.parent-task": "Parent task",
-    "workbench.subtask-conversation.approvals": "Approval",
     "workbench.subtask-conversation.notice.subagent-input": "A person added input to this sub-task",
     "workbench.project-guidance.active-revision": "Active revision",
     "workbench.project-guidance.add": "Add",

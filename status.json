@@ -1,6 +1,6 @@
 {
-  "revision": "5e4981dd22afe4aa0d75a4f48287f5c77fad770f",
-  "generatedAt": "2026-12-30T16:09:28Z",
+  "revision": "fd56a719ece5e98b048ed97493c843c6eb176a59",
+  "generatedAt": "2026-12-30T16:17:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -9150,7 +9150,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5e4981dd22afe4aa0d75a4f48287f5c77fad770f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fd56a719ece5e98b048ed97493c843c6eb176a59/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10143,10 +10143,6 @@
       "title": "精简 22 · 复用合同判断，合并 SDK 端口声明的重复校验"
     },
     {
-      "number": 4729,
-      "title": "121-4 · 插件的卡和按钮定样"
-    },
-    {
       "number": 4731,
       "title": "CI：合并前多跑六个快测试，样式、英文单复数和删项目遗漏不再先进主线"
     },
@@ -10169,6 +10165,10 @@
     {
       "number": 4736,
       "title": "测试：删掉只查样式文字的用例，两条真行为改在浏览器里按一遍"
+    },
+    {
+      "number": 4737,
+      "title": "补上执行链路的三处缺口：Coding 能调整步骤，插件的后台任务上任务板，等待后记住「不用技能」"
     }
   ]
 }

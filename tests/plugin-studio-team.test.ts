@@ -13,7 +13,7 @@ import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_SERVER, studi
 /** The version the last build answered with, as this round was told it. */
 const versionIn = (body: StudioBody): string => [...saidIn(body).matchAll(/latest working build: ([0-9a-f]{16})|version\\*":\s*\\*"([0-9a-f]{16})/gu)].map(([, told, built]) => told ?? built!).at(-1)!;
 
-test("114-1 from one message to verified: only the members the task needs, what fails goes back and is checked again, and nobody is asked to approve", { timeout: 120_000 }, async t => {
+test("114-1 B1 from one message to verified: only the members the task needs, what fails goes back and is checked again, and nobody is asked to approve", { timeout: 120_000 }, async t => {
   let draft = "";
   const requirements = [{ statement: "Books can be added", expected: "A new book is in the list" }, { statement: "Books can be marked read", expected: "The book shows as read" }];
   const record = (second: "passed" | "failed"): StudioTurn => body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [
@@ -44,7 +44,7 @@ test("114-1 from one message to verified: only the members the task needs, what 
   assert.match(backend, /## Development standards/u);
 });
 
-test("114-1 what QA did not record is not done, a new build needs a new check, and an earlier pass counts only by QA's own word", { timeout: 90_000 }, async t => {
+test("114-1 B14 what QA did not record is not done, a new build needs a new check, and an earlier pass counts only by QA's own word", { timeout: 90_000 }, async t => {
   let draft = "", first = "";
   const world = await studioWorld(t, {
     lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement: "A", expected: "a" }, { statement: "B", expected: "b" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
@@ -63,7 +63,7 @@ test("114-1 what QA did not record is not done, a new build needs a new check, a
   assert.notEqual((await world.goal(draft))?.state, "met", "what cannot be verified is never called done");
 });
 
-test("114-1 a turn the restart cut off goes on from where it stopped, on the person's own message", { timeout: 90_000 }, async t => {
+test("114-1 B12 a turn the restart cut off goes on from where it stopped, on the person's own message", { timeout: 90_000 }, async t => {
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   const world = await studioWorld(t, { lead: [() => file("notes.txt", "started"), async () => { await held; return "too late"; }, () => "Went on."] });

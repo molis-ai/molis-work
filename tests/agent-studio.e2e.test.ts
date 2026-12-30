@@ -484,7 +484,7 @@ test("Studio tells drafts with the same title apart, and deletes the one that is
   assert.deepEqual((await call<{ drafts: StudioDraft[] }>("drafts.list", {})).drafts.map(draft => draft.build_uuid), [kept.build_uuid]);
 });
 
-test("The Studio opens in the person's own space from any project; what cannot be read or done is said, with a way to try again", { timeout: 180_000 }, async t => {
+test("B13 The Studio opens in the person's own space from any project; what cannot be read or done is said, with a way to try again", { timeout: 180_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, localHost, sessionId } = browser;

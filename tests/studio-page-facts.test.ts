@@ -99,7 +99,7 @@ test("only what a build holds is connected, and only what QA could not see is le
   assert.deepEqual(toLookAt(seen as never).map(one => one.requirement_id), ["q2", "q4"], "what they saw on an earlier build says nothing of this one");
 });
 
-test("what was built is held against the plan by their records: what is more, what is missing, and what was put off", () => {
+test("B3 what was built is held against the plan by their records: what is more, what is missing, and what was put off", () => {
   const use = (id: string, state: string) => ({ kind: "permission", id, state, asked: false, available: true }), uses = [use("storage:private", "written"), use("notifications:write", "added"), use("model:invoke", "planned")];
   const agreed = { plan: { steps: [], options: [], rules: [], uses: [], pages: [{ id: "p1", title: "Clients", why: "" }, { id: "p2", title: "Quotes", why: "" }] }, chosen: { later: ["p2"] }, choose_again: false };
   const ids = (given: object) => { const { added, left, later } = against(facts(given)); return [added.map(({ id }) => id), left.map(({ id }) => id), later]; };
@@ -109,19 +109,20 @@ test("what was built is held against the plan by their records: what is more, wh
   assert.deepEqual(ids({ uses: { from: "package", uses } }), [[], [], []], "nothing was agreed on, so nothing is more or less");
 });
 
-test("the conversation is read a turn at a time: what the person said and handed over, their answers where they were asked, what came of it, and what they added on the way", () => {
+test("B4 B7 the conversation is read a turn at a time: what the person said and handed over, their answers where they were asked, what came of it, and what they added on the way", () => {
   const given = (input_id: string, text: string) => ({ ref: { input_id }, text, written_by: "person" }), frozen = { text_materials: [], image_materials: [] };
   const brought = (title: string, digit: string) => ({ material_id: `ca_${digit.repeat(64)}`, title });
   const handed = { ...frozen, text_materials: [{ material_id: "studio-plan", title: "The plan" }, brought("November.xlsx", "a")], image_materials: [brought("taxi.png", "b")] };
   const turn = (turn_id: string, kind: string, text: string, sequence: number, more = {}) => ({ turn_id, kind, text, sequence, ...more });
   const rounds = [
     { ref: { session_id: "s", run_id: "1" }, original_input: given("i1", "Track contracts"), frozen: handed, turns: [turn("a", "user", "Track contracts", 1), turn("b", "assistant", "Looking first", 2), turn("c", "assistant", "Three ways to do it", 6)],
-      activity: [{ call_id: "q", sequence: 4, answers: [{ values: ["30 days before", "<b>mine</b>"] }] }, { call_id: "helper", sequence: 5, answered_by_parent: true, answers: [{ values: ["not theirs"] }] }] },
+      activity: [{ call_id: "w", sequence: 3, name: "write", state: "failed", summary: "write", error_code: "TOOL_ARGUMENTS_INVALID", output: "The \"write\" tool requires \"text\"." }, { call_id: "q", sequence: 4, answers: [{ values: ["30 days before", "<b>mine</b>"] }] }, { call_id: "helper", sequence: 5, answered_by_parent: true, answers: [{ values: ["not theirs"] }] }] },
     { ref: { session_id: "s", run_id: "2" }, original_input: given("i1", "Track contracts"), frozen: { ...frozen, continued_from: {} }, turns: [turn("a", "user", "Track contracts", 1), turn("d", "assistant", "It is ready", 3)], activity: [] },
     { ref: { session_id: "s", run_id: "3" }, original_input: given("i2", "Make it red"), frozen, turns: [turn("a", "user", "Make it red", 1), turn("e", "user", "and larger", 2, { steer: { id: "x", state: "read" } }), turn("f", "assistant", "Red and larger", 3)], activity: [] },
   ];
   const words = (html: string) => html.replace(/<[^>]+>/g, "|").split("|").map(one => one.trim()).filter(Boolean);
   const turns = threadTurns(rounds as never);
+  // All of what is said, and nothing of what the tools answered.
   assert.deepEqual(turns.map(words), [["November.xlsx", "taxi.png", "Track contracts", "30 days before\n&lt;b&gt;mine&lt;/b&gt;", "[plugin-builder.page.thread.earlier]", "Three ways to do it", "It is ready"], ["Make it red", "and larger", "Red and larger"]]);
   assert.equal(turns[1]!.match(/data-receipt=/gu)?.length, 1, "only what was said while a round was on has a receipt");
   assert.deepEqual(threadTurns([]), []);

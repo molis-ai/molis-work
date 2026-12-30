@@ -32,6 +32,8 @@ test('T5 catalog project discussion and moderation use live tenant grants and se
   const pid='project-discussion',namespace=JSON.stringify([selection.plugin_uuid, selection.collection_id]);
   await ok(call('/v1/changes',{namespace,policyRevision:1,mutation:{key:pid,operationId:'create',base:0,value:{format:1,spaceId:space,
     project:{id:pid,title:'Independent',created_at:'2026-12-10T12:00:00.000Z',updated_at:'2026-12-10T12:00:00.000Z'},plugins:[]}},attachments:[]}));
+  await ok(call('/v1/team/projects',{projectId:pid,operationId:'add-alice',action:'invite',revision:1,userId:'alice',membershipId:'m-alice',role:'manager'}));
+  await ok(call('/v1/team/projects',{projectId:pid,operationId:'accept',action:'accept',invitationId:'add-alice',revision:2},'alice'));
   const ensure=()=>call('/v1/im/rooms/ensure',{tenantId:tenant,projectId:pid});
   const {id}=await ok(ensure()),room='/v1/im/rooms/'+id+'/';
   const send=()=>call(room+'messages',{body:'Project facts',clientId:'one'});

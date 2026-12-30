@@ -14,11 +14,11 @@ import { configuredTextModelSnapshot, modelSendBinding, openConfiguredModels, se
 import { MANAGED_PROVIDER_ID, managedAccountLease, readManagedPreferences } from "./managed-models.js";
 import { modelHost } from "./model-host.js";
 import { savedModelFallback } from "./model-settings.js";
-import type { ModelFallbackSelection, ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
+import type { ModelFallbackSelection, ModelProviderRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { currentCallId, rememberInDirectoryPass, runningHandlerWork } from "@molis-ai/molis-work-kernel";
 import { hostLog, hostProcess } from "@molis-ai/molis-work-host-base";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { type ResolvedModelSelection, withManagedBillingPurpose, dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
+import { withManagedBillingPurpose, dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
 
@@ -74,8 +74,6 @@ export interface HostTextOptions {
   savedOnly?: true;
   resolveInference?: typeof resolvePrologueInference;
   env?: NodeJS.ProcessEnv;
-  /** This model and its key, handed over in memory and kept in no Home (an evaluation's room): used as it is, whichever model is named. */
-  given?: Pick<ResolvedModelSelection, "provider" | "model" | "api_key">;
 }
 interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number;
   /** Thinking is off and the model takes an explicit "off". */ thinking_off?: true }
@@ -155,7 +153,6 @@ export function hostHasTextModel(options: HostTextOptions = {}): boolean {
  * of one action directory, it reads the model settings once for each Home and selection; a call outside a directory reads afresh.
  */
 export function hostTextGeneration(options: HostTextOptions = {}): HostTextGeneration | undefined {
-  if (options.given) return givenTextGeneration(options.given, options);
   if (options.env !== undefined || options.resolveInference) return readHostTextGeneration(options);
   const home = options.homeDirectory ?? hostProcess().configuredHome();
   return rememberInDirectoryPass(hostTextGeneration, directoryPassKey(home, options), () => readHostTextGeneration({ ...options, homeDirectory: home }));
@@ -249,18 +246,6 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
   };
 }
 
-/** A model no Home keeps is sent to with its own settings. Nobody can switch it off or edit it while a call runs, so there is no change to look for. */
-function givenTextGeneration({ provider, model, api_key }: NonNullable<HostTextOptions["given"]>, options: HostTextOptions): HostTextGeneration {
-  const home = options.homeDirectory ?? hostProcess().configuredHome();
-  return async (prompt, request) => {
-    validatePrompt(prompt); request?.signal?.throwIfAborted();
-    assertVisionInput(request, model.vision);
-    const sent = withUnmarkedImagesNote(home, request, model.vision), record = recordsUsage(home, sent);
-    return withModelPriceCatalog(home, () => [provider], () => guardedGeneration(() => completeTextRequest(textConfiguration(provider, model), provider.auth_mode === "none" ? "" : provider.credential_ref,
-      () => api_key, prompt, home, record ? { ...sent, onReceipt: record } : sent, options.resolveInference), () => false));
-  };
-}
-
 type CatalogRead = <T>(use: (store: ModelProviderStore | undefined) => T) => T;
 
 /**
@@ -286,12 +271,6 @@ const textModelBinding = (home: string, snapshot: ReturnType<typeof configuredTe
 type ModelSnapshot = NonNullable<ReturnType<typeof configuredTextModelSnapshot>>;
 type BoundTarget = { config: TextConfiguration; credentialRef: string; credential(): string; changed(): boolean };
 
-/** What a model's settings say of a call to it. */
-const textConfiguration = (provider: ModelProviderRecord, model: ModelRecord): TextConfiguration => ({ ...provider, model_id: model.model_id,
-  ...(model.context_tokens === undefined ? {} : { context_tokens: model.context_tokens }),
-  ...(model.max_output_tokens === undefined ? {} : { max_output_tokens: model.max_output_tokens }),
-  ...((provider.thinking ?? "off") === "off" && model.thinking_off === true ? { thinking_off: true as const } : {}) });
-
 /** One configured model as a call sends to it: its settings, its key read lazily on dispatch and cached per call, and binding change check. */
 function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnType<typeof configuredTextModelSnapshot>, lease?: ReturnType<typeof managedAccountLease>, token = ""): BoundTarget | undefined {
   const keyless = before.provider.auth_mode === "none", managed = before.provider.auth_mode === "molis_account";
@@ -314,7 +293,10 @@ function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnT
     return loadedKey;
   };
   return {
-    config: textConfiguration(before.provider, before.model),
+    config: { ...before.provider, model_id: before.model.model_id,
+      ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
+      ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }),
+      ...((before.provider.thinking ?? "off") === "off" && before.model.thinking_off === true ? { thinking_off: true as const } : {}) },
     credentialRef: managed ? MANAGED_CREDENTIAL_REF : keyless ? "" : before.provider.credential_ref,
     credential,
     changed,

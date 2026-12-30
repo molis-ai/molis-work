@@ -8,7 +8,7 @@ export interface DialogsHost {
   readonly dialog: HTMLDialogElement | null;
   readonly form: HTMLFormElement | null;
   readonly route: Route;
-  readonly drafts: Pick<FormDrafts, "save" | "clear" | "restore">;
+  readonly drafts: Pick<FormDrafts, "save" | "clear" | "restore"> & Partial<Pick<FormDrafts, "discard">>;
   readonly refreshBoard: (force?: boolean) => Promise<unknown> | unknown;
   readonly updateRelationPreviews: () => void;
   readonly clearCollectionUiState: () => void;
@@ -33,8 +33,8 @@ export const drawnAnew = (form: HTMLFormElement) => {
 };
 
 /** The form was sent, or is started over: its draft goes, and with it the line that says what came back. */
-export const forgetWritten = (form: HTMLFormElement, drafts: DialogsHost["drafts"]) => {
-  drafts.clear(form);
+export const forgetWritten = (form: HTMLFormElement, drafts: DialogsHost["drafts"], discard = false) => {
+  (discard ? (drafts.discard ?? drafts.clear) : drafts.clear)(form);
   drawnAnew(form);
 };
 
@@ -244,7 +244,7 @@ export function createTrashDialogController(host: DialogsHost) {
 
   const clearTrashDraft = () => {
     if (!trashForm) return false;
-    forgetWritten(trashForm, drafts);
+    forgetWritten(trashForm, drafts, true);
     const reason = trashReason();
     if (reason) reason.value = "";
     reason?.focus();

@@ -29,6 +29,26 @@ function region(kind: Kind): HTMLElement {
 }
 
 const QUEUED = "data-mw-queued";
+const ALERT_TARGET = '[role="alert"], [data-browser-live], [data-molis-host-toast]';
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
+let alertHeld = false;
+let releaseWatched = false;
+
+const insideAlert = (target: EventTarget | null): boolean =>
+  Boolean(target && typeof (target as Element).closest === "function" && (target as Element).closest(ALERT_TARGET));
+
+/** Once an urgent alert has been spoken, polite lines are dropped until another alert or the person's next pointer/key action. */
+function watchAlertRelease(): void {
+  if (releaseWatched || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  releaseWatched = true;
+  document.addEventListener("pointerdown", (event) => {
+    if (!insideAlert(event.target)) alertHeld = false;
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (MODIFIER_KEYS.has((event as KeyboardEvent).key) || insideAlert(event.target)) return;
+    alertHeld = false;
+  }, true);
+}
 
 /** The lines waiting on a region; anything else written there is no line. */
 function queued(node: HTMLElement): string[] | null {
@@ -44,7 +64,13 @@ function queued(node: HTMLElement): string[] | null {
 
 function speak(text: string, options?: AnnounceOptions): void {
   if (!text) return;
-  const kind: Kind = options?.urgent ? "assertive" : "polite";
+  const urgent = options?.urgent === true;
+  if (!urgent && alertHeld) return;
+  if (urgent) {
+    watchAlertRelease();
+    alertHeld = true;
+  }
+  const kind: Kind = urgent ? "assertive" : "polite";
   const node = region(kind);
   // Lines said before the next frame are held on the region itself and read together, so a later one does not cut off the one
   // before it. A page in the background has no next frame: only the latest few are kept.

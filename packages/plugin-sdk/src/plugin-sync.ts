@@ -35,14 +35,14 @@ export function parseSyncTracking(value: unknown): readonly SyncTrackedTable[] {
       for (const inputPair of list(lookup.match)) { const pair = row(inputPair,['column','rowColumn']); if (!id(pair.column) || !id(pair.rowColumn)) failSchema(); }
     }
     if (entry.where !== undefined) for (const inputFilter of list(entry.where)) {
-      const filter = row(inputFilter,['column','op','value']); if (!id(filter.column) || !['eq','gt'].includes(String(filter.op))) failSchema();
+      const filter = row(inputFilter,['column','op','value']); if (!id(filter.column) || typeof filter.op !== 'string' || !['eq','gt'].includes(filter.op)) failSchema();
       const value = filter.value;
       if (!(value === null || typeof value === 'string' || typeof value === 'number' && Number.isFinite(value) || typeof value === 'object' && value !== null && row(value,['actorId']).actorId === true)) failSchema();
     }
     if (entry.updateAny !== undefined) for (const inputBranch of list(entry.updateAny)) {
       const branch=row(inputBranch,['changed','where']); ids(branch.changed);
       if(branch.where!==undefined)for(const inputFilter of list(branch.where)){
-        const filter=row(inputFilter,['column','op','values']);if(!id(filter.column)||!['in','not-null'].includes(String(filter.op)))failSchema();
+        const filter=row(inputFilter,['column','op','values']);if(!id(filter.column)||typeof filter.op!=='string'||!['in','not-null'].includes(filter.op))failSchema();
         if(filter.op==='in'){if(list(filter.values).some(value=>typeof value!=='string'||value.length>200))failSchema();}
         else if(filter.values!==undefined)failSchema();
       }

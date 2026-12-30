@@ -158,13 +158,41 @@ test("only project-independent platform embeds skip the project list, and only d
         assert.ok(names.project.some(([key, name]: string[]) => key === projectId && name === project!.display_name));
       }
       if (id === "assistant") assert.ok(content.includes(`href="/settings/usage?project=${projectId}"`));
-      if (id === "developer") assert.ok(content.includes(`href="/settings/diagnostics?project=${projectId}"`));
+      if (id === "history") assert.ok(content.includes(`href="/settings/diagnostics?project=${projectId}"`));
       if (id === "library" || id === "history") assert.ok(content.includes(`<option value="${projectId}" selected>`));
       if (id === "diagnostics") assert.match(content, /id="web-service-state"/);
     });
   }
   const plugin = await read(`/settings/${SHELF_PLUGIN_ID}?embed=1&project=${projectId}`, projectNav);
   assert.match(plugin.content, /data-plugin-slot="workbench\.settings"/);
+});
+
+// SDIR-02
+test("global settings links open their own pages in the selected project, with no intermediate page", async t => {
+  const { projects: [project], open } = await server(t, 1);
+  const scope = `?project=${project!.project_id}`;
+  const directory = await open(`/settings/appearance${scope}`, {});
+  const nav = (page: Answer) => page.text.split('class="settings-nav-body">')[1]?.split("</nav>")[0] ?? "";
+  const links = nav(directory);
+  for (const id of ["work-records", "prompts", "library", "judgment-rules", "evaluation", "history", "diagnostics", "kit", "tools", "mcp", "scenes"]) {
+    const path = `/settings/${id}${scope}`;
+    assert.ok(links.includes(`href="${path}"`), path);
+    // A navigation opens this project's workbench. Only pages that filter their data by project keep it in the inner address.
+    const settingsPath = ["library", "judgment-rules", "history"].includes(id) ? path : `/settings/${id}`;
+    assert.deepEqual(landing(await open(path)), { pathname: `/projects/${project!.project_id}/`, settingsPath });
+    const page = await open(path, {});
+    assert.equal(page.status, 200, path);
+    const selected = nav(page).match(/<a [^>]*aria-current="page"[^>]*>/g);
+    assert.equal(selected?.length, 1, path);
+    assert.ok(selected![0]!.includes(`href="${path}"`), path);
+    assert.ok(!page.text.includes('class="settings-breadcrumb"'), path);
+    if (["kit", "tools", "mcp", "scenes", "library"].includes(id)) {
+      assert.ok(page.text.includes(`data-kit-section="${id}"`), path);
+      assert.equal(page.text.includes('data-kit-act="skill-new"'), id === "kit", path);
+    }
+    if (id === "history") assert.ok(page.text.split('class="settings-content">')[1]?.includes(`href="/settings/diagnostics${scope}"`));
+  }
+  assert.equal((await open("/settings/developer?embed=1", {})).status, 404);
 });
 
 test("embedded capability pages refuse a missing project and direct navigation still opens the workbench", async t => {

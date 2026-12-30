@@ -47,6 +47,7 @@ import { pageText, withPageText } from "./fixtures/page-text.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
 const placementText = pageTextForPacks("zh", chinesePagePacks());
+const workbenchTitle = placementText("workbench.chooser.personal-space");
 
 /** Goals' input actions run their own windows; here they are the body itself, and the materials service is never asked. */
 const windows = { read: <T>(body: () => T): T => body(), write: async <T>(_caller: unknown, body: () => T): Promise<T> => body(),
@@ -173,7 +174,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
     ledger, surfaceSource: hooks?.surfaceSource, publishes: hooks?.publishes,
     text: placementText,
     beforeEffect: async () => { try { await hooks?.beforeEffect?.(); } catch (error) { dead = true; throw error; } },
-    spaces: async () => projects.filter(id => !removed.has(id)).map(id => ({ project_id: id, title: id === "personal" ? "个人空间" : id === "q4" ? "Q4 新版发布" : "客户访谈计划", kind: id === "personal" ? "personal" as const : "project" as const })),
+    spaces: async () => projects.filter(id => !removed.has(id)).map(id => ({ project_id: id, title: id === "personal" ? workbenchTitle : id === "q4" ? "Q4 新版发布" : "客户访谈计划", kind: id === "personal" ? "personal" as const : "project" as const })),
     scope: async projectId => { if (hooks?.deadLease && dead) throw new Error("这一轮被取消"); return open(projectId); },
     ...(hooks?.deadLease ? { revert: (projectId: string) => open(projectId) } : {}),
     titles: { get: (kind, id) => titles.get(kind + ":" + id) ?? null, set: (kind, id, title) => { titles.set(kind + ":" + id, title); } },
@@ -224,11 +225,11 @@ test("describe says where an object is and who can see it; deleted and unreadabl
   f.notes.set("n1", { id: "n1", project: "personal", title: "上线前检查清单", body: "回滚预案", version: 1 });
   const personal = await f.service.describe({ kind: "note", id: "n1", project_id: "personal" });
   assert.equal(personal.state, "ok");
-  assert.deepEqual([personal.location?.title, personal.location?.access], ["个人空间", "private"]);
+  assert.deepEqual([personal.location?.title, personal.location?.access], [workbenchTitle, "private"]);
   assert.deepEqual(personal.can, { move: true, copy: false, use_in_project: false }, "it is published to a project, or moves there");
   assert.deepEqual(personal.open, { project_id: "personal", surface: NOTES_PLUGIN_ID, id: "n1" });
   const clip = await f.service.describe(CLIP);
-  assert.deepEqual([clip.location?.title, clip.location?.access], ["个人空间", "private"]);
+  assert.deepEqual([clip.location?.title, clip.location?.access], [workbenchTitle, "private"]);
   assert.equal(clip.can.move, false, "a kind without a mover stays where it is");
   const published = await fixture(undefined, { publishes: kind => kind === "clip" }).service.describe(CLIP);
   assert.deepEqual([clip.can.use_in_project, published.can.use_in_project], [true, false], "what its plugin publishes goes to a project as a version, whether or not it can move");
@@ -250,7 +251,7 @@ test("using a personal object in two projects is a relation, not a copy; removin
   const a = await f.service.link(clip, "q4");
   await f.service.link(clip, "interview");
   await f.service.link(clip, "q4"); // repeating records nothing new
-  assert.deepEqual((await f.service.related("q4")).map(item => [item.title, item.state, item.location?.title]), [["竞品定价表", "ok", "个人空间"]]);
+  assert.deepEqual((await f.service.related("q4")).map(item => [item.title, item.state, item.location?.title]), [["竞品定价表", "ok", workbenchTitle]]);
   const described = await f.service.describe(clip);
   assert.deepEqual(described.associations.filter(link => link.type === "used_in").map(link => link.label).sort(), ["用于项目「Q4 新版发布」", "用于项目「客户访谈计划」"]);
   await assert.rejects(f.service.link(clip, "personal"), { code: "placement.project_missing", text_key: "workbench.index.project-not-found" });
@@ -276,7 +277,7 @@ test("moving keeps the identity: old references find the new place, relations st
   assert.equal(f.notes.get("n1")!.project, "q4", "the owner moved its own row");
   const after = await f.service.describe(old);
   assert.equal(after.state, "ok");
-  assert.equal(after.moved_from?.title, "个人空间");
+  assert.equal(after.moved_from?.title, workbenchTitle);
   assert.deepEqual(after.associations.filter(link => link.type === "used_in").map(link => link.label), ["用于项目「客户访谈计划」"]);
   assert.deepEqual(f.service.locate(old), { object: { kind: "note", id: "n1", project_id: "q4" }, moved: true });
   assert.deepEqual((await f.service.related("interview")).map(item => item.location?.title), ["项目「Q4 新版发布」"]);
@@ -329,7 +330,7 @@ test("RAC-129-PLACEMENT: copying makes an independent object that remembers its 
   // A conversion names what the other end is, so a document and a Goal made from one note read apart.
   assert.ok(into.associations.some(link => link.type === "derived_into" && link.label === "已转换为《访谈要点》 · 笔记 · 项目「Q4 新版发布」"));
   const made = await f.service.create({ station: "notes", project_id: "personal", title: "空白笔记", request_id: "r" });
-  assert.deepEqual([made.object.project_id, made.location.title, made.attached_key], ["personal", "个人空间", null]);
+  assert.deepEqual([made.object.project_id, made.location.title, made.attached_key], ["personal", workbenchTitle, null]);
 
   // SCS-17: the composition read follows the same relation and current placement facts written by these real operations.
   assert.deepEqual(placementRelationsFor(f.ledger, "q4", [source, copy.object, converted.object]).map(edge =>

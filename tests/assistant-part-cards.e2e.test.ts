@@ -214,8 +214,7 @@ test("the card for a session of another tool names it, and the person can open w
   }, { memoryExtractAside: true, sessions: { homeRoot: user, env: { HOME: user } } });
   const project = home.project.project_id, { service } = home.host.sessions!, handoff_id = randomUUID();
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-  const allow = (allowed: boolean) => service.scopeSet({ sources: [{ entry_id: "claude-code", allowed, directories: { mode: "all" } }] }, person);
-  await allow(true);
+  await service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, person);
   await service.waitForDiscoveryIdle();
   const { session_key } = (await service.list({ view: "all" }, person)).sessions[0]!;
   const { request_id } = await service.handoffs.begin({ handoff_id, session_key, project_id: project, to: { kind: "plugin", plugin_id: CODING_PLUGIN_ID }, original: "stopped", task: "接着做", carried: [], whole: true }, person);
@@ -239,15 +238,15 @@ test("the card for a session of another tool names it, and the person can open w
     assert.match(await text(`${box} summary`), /看全文$/u);
     assert.equal((await text(card)).includes(SAID), false, "nothing of it is on the card before it is asked for");
     await shot("closed-zh");
-    // It is no longer let read: the card says so where the text would stand, and asks again as it is opened again.
-    await allow(false);
+    // It cannot be read just now: the card says so where the text would stand, and asks again as it is opened again.
+    await page.evaluate(`(() => { const reach = window.molisWorkUiTransport ?? fetch; window.down = true;
+      window.molisWorkUiTransport = (input, init) => window.down && /\\/reviews\\/[^/]+\\/text$/u.test(new URL(input, location.href).pathname) ? Promise.reject(new TypeError("offline")) : reach(input, init); })()`);
     await page.click(`${box} summary`);
     await page.wait(`document.querySelector(${JSON.stringify(whole)}).textContent && !document.querySelector(${JSON.stringify(box)}).dataset.read`, { timeoutMs: 30_000 });
     assert.equal((await text(whole)).includes(SAID), false);
     await shot("refused-zh");
     await page.click(`${box} summary`);
-    await allow(true);
-    await service.waitForDiscoveryIdle();
+    await page.evaluate("window.down = false");
     await page.click(`${box} summary`);
     await page.wait(`document.querySelector(${JSON.stringify(whole)}).textContent.includes(${JSON.stringify(SAID)})`, { timeoutMs: 30_000 });
     assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(`${card} [data-assistant-decision=approve]`)}).ariaDisabled`), null, "looking answers nothing");

@@ -127,7 +127,6 @@
     2. `S-95`：共用 OAuth 令牌刷新写回；
     3. `S-18`：起步被拒时回写当次任务板格状态与结构化原因码；
     4. `S-subtask-stop-record`（2026-12-09 用户裁定）：本人亲手停止被委派子任务时，仅在主工作记一笔「被停止」状态（零业务内容写入）以供主工作知晓。
-    （注：原 `S-52` 与 `S-account-refresh` 已按 `A2` 收紧为严格零写。）
 - **在途请求去重（In-Flight Dedupe / Coalescing）铁律**：
   - 多调用方复用同一在途 Promise 前，**必须先同步调 `UPS.check` 核验当前调用方各自的权限、分区范围、撤权状态与 `AbortSignal`**；底层取消必须采用引用计数，严禁单方取消连坐杀死合法调用方，或向无权限调用方泄漏在途结果（守 `C-09` / `C-11`）。
 - **去墙钟看接管、提交通知严先后、撤权卸驻留与事务内状态复核**：
@@ -163,4 +162,4 @@
 - **`C-05`（CSP / `srcdoc` / SVG 清洗与全语种防注入）**：插件 UI 严格隔离在无同源特权的 `srcdoc` iframe；自定义 `ui.icon` 包内 SVG、`Spatial Transfer` 跨框快照（仅收纯文本、白名单图标名与受限尺寸光栅 `ImageBitmap`）严禁夹带脚本、外链或原始 HTML/SVG 注入；记忆防注入与 `C-07` 禁区词表等保留安全规则必须覆盖全部产品支持语种（含繁简中文、英文、日文）。
 - **`C-06`（受限子进程执行）**：桌面壳、MCP、VCS 与本地工具调用一律 `shell: false` 并净化敏感环境变量；Coding 本地工具经受控命令审查链执行。沙箱命令全盘可读可执行但硬拦凭据禁区（含云 CLI / GPG / Vault / Terraform / Git / Cargo 凭据），写入严格限定于工作区、自身临时目录与声明的包缓存，且凡与 `PATH` 重叠、包含或位于其下的目录一律禁止可写（决定 99 ⑧，详见 [SECURITY-INVARIANTS.md](../../../docs/system/SECURITY-INVARIANTS.md#process-environment-sanitizing-tiers-and-the-credential-file-boundary-c-03--c-06)）。
 - **`C-07`（桌面操控禁区与急停）**：详见第六分册 GUI 专项。
-- **`C-10`（扩展进程分档隔离）**：核查按 `local_access` 分档的 `ExtensionHost`（至多 4 进程）及 Linux 下 `bwrap` 沙箱不可用（`sandbox=null`）时是否严格 **fail-closed** 并在挂载层遮蔽敏感路径（`1b A1/A2`）。
+- **`C-10`（扩展进程分档隔离）**：核查按 `local_access` 分档的 `ExtensionHost`（至多 4 进程）及 Linux 下 `bwrap` 沙箱不可用（`sandbox=null`）时是否严格 **fail-closed** 并在挂载层遮蔽敏感路径。

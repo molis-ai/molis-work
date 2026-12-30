@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createFileSecretStore, ensureStorageSpace, runWithMolisWorkHome, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, ensureStorageSpace, homeSqlitePath, openHomeSqliteDatabase, releaseHeldHomeSqlite, runWithMolisWorkHome, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { asOAuthAnswer, oauthNetwork } from "./fixtures/oauth-network.js";
@@ -256,8 +256,10 @@ test("a team member who may make a project but not choose its plugins does not s
   await withCatalog({ homeDirectory: dir }, async () => {});
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
   const abilities = { createProject: true, deleteProject: true, restoreProject: true, purgeProject: true, manageProjectPlugins: false };
-  t.after(bindTeamCatalogAuthority(dir, { assertCurrent() {}, readStatus: async () => ({ teamId: "team", role: "MEMBER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
-    limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null, abilities: { ...abilities } }) }));
+  const projectAccess: import("@molis-ai/molis-work-contracts/platform/storage").TeamProjectAccess[] = [];
+  const currentStatus = () => ({ teamId: "team", role: "MEMBER", active: true, seatAssigned: true, syncEnabled: true, readOnly: false,
+    limitBytes: 1000, usedBytes: 0, planCode: null, creditBalance: null, membershipId: "m", workbenchEpoch: 0, projectEpoch: "1".repeat(64), projectTemplate: { revision: 0, plugins: [] }, projectAccess, abilities: { invokeAI: true, manageAI: false, ...abilities } } as const);
+  t.after(bindTeamCatalogAuthority(dir, {assertCurrent() {}, currentStatus, readStatus: async () => currentStatus()}));
   const id = randomUUID(); withContextJourneys(dir, s => s.create(id));
   selectContextSources(dir, id, { sources: [{ kind: "files", selected: true, files: [await staged(dir, id, "brief.md", "# Brief\nLaunch")] }] });
   const agreed: string[] = [], ports = { ...pagesPorts(dir), consent: async (_home: string, projectId: string) => { agreed.push(projectId); } };
@@ -267,6 +269,11 @@ test("a team member who may make a project but not choose its plugins does not s
   const plugins = () => ports.withCatalog({ homeDirectory: dir }, catalog => catalog.listProjects().map(project => catalog.projectPluginMembership(project.project_id).plugins.includes(builtinPluginUuid("pages"))));
   assert.deepEqual([refused.phase, (await plugins()).includes(true), agreed], ["failed", false, []]);
   abilities.manageProjectPlugins = true;
+  await ports.withCatalog({ homeDirectory: dir }, catalog => {
+    for (const project of catalog.listProjects()) {
+      if (project.display_name === "团队项目") projectAccess.push({ projectId: project.project_id, role: "manager", explicitRole: "manager", responsible: 1, deleted: 0, epoch: 0, revision: 1 });
+    }
+  });
   assert.equal((await adoptContextJourney(dir, id, { adoption_id }, ports)).phase, "complete");
   assert.ok((await plugins()).includes(true));
 });
@@ -1358,4 +1365,54 @@ test("P2-8a context-onboarding jobs homeSlot shares running job identity across 
   assert.equal(readSignal?.aborted, true, "reopen via symlink aborts job started via realpath");
   release2.resolve();
   await waitContextJourney(realHome, id);
+});
+
+test("P2-4② onboarding-staging project-deletion hook defers when journey row or running job remains and propagates DB errors", async t => {
+  const dir = await home(t);
+  const periodic = createPeriodicTasks();
+  t.after(() => periodic.stop());
+  registerOnboardingStagingCleanup(dir, periodic);
+  const hooks = projectDeletedHooksFor(dir);
+  assert.ok(hooks.owners().some(entry => entry.id === "onboarding-staging"), "onboarding-staging hook must be registered");
+
+  const projectId = randomUUID();
+  const journeyId = randomUUID();
+  withContextJourneys(dir, store => store.create(journeyId, projectId));
+  await stageContextFile(dir, journeyId, "draft.md", Buffer.from("# Draft\n\nBody."));
+  const stagingDir = join(dir, "context-onboarding", "journeys", journeyId);
+
+  // 1) Predecessor did not clear the project's journey row yet -> hook defers instead of silently completing.
+  await assert.rejects(() => hooks.clear("onboarding-staging", projectId), (error: unknown) => error instanceof Error && error.name === "ProjectDeletedDeferred");
+  assert.ok((await stat(stagingDir)).isDirectory(), "staging dir stays while deferred");
+
+  // 2) Journey row is deleted, but a background job for that journey ID is still running -> hook defers.
+  selectContextSources(dir, journeyId, { sources: [{ kind: "browser", selected: true, text: "Running" }] });
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  t.after(async () => { release.resolve(); await waitContextJourney(dir, journeyId).catch(() => undefined); });
+  startContextJourney(dir, journeyId, {
+    withCatalog,
+    readSource: async () => {
+      entered.resolve();
+      await release.promise;
+      return { name: "test", locator: "upload", files: [] };
+    },
+  });
+  await entered.promise;
+  const db = openHomeSqliteDatabase(dir, "home");
+  try { db.prepare("DELETE FROM context_onboarding_journeys WHERE json_extract(body, '$.project_id') = ?").run(projectId); } finally { db.close(); }
+  await assert.rejects(() => hooks.clear("onboarding-staging", projectId), (error: unknown) => error instanceof Error && error.name === "ProjectDeletedDeferred");
+  assert.ok((await stat(stagingDir)).isDirectory(), "staging dir stays while job is running");
+
+  // 3) Once job settles, hook deletes orphaned staging cleanly.
+  release.resolve();
+  await waitContextJourney(dir, journeyId).catch(() => undefined);
+  assert.equal(await hooks.clear("onboarding-staging", projectId), true);
+  await assert.rejects(stat(stagingDir), { code: "ENOENT" });
+
+  // 4) Corrupt/unreadable journey DB with an existing staging directory propagates error rather than marking complete.
+  const orphanId = randomUUID();
+  await mkdir(join(dir, "context-onboarding", "journeys", orphanId), { recursive: true });
+  releaseHeldHomeSqlite(dir);
+  await writeFile(homeSqlitePath(dir, "home"), "not-a-sqlite-db");
+  await assert.rejects(() => hooks.clear("onboarding-staging", projectId), (error: unknown) => error instanceof Error && /not a database|schema_version_mismatch|format|SQLITE/iu.test(`${(error as { code?: string }).code ?? ""} ${error.message}`));
 });

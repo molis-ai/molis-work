@@ -6,6 +6,15 @@ import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
  * live (browser/live-round.ts), so a round reads the same however it arrived. Runs on both sides.
  */
 
+/**
+ * When the round began that the person last spoke in. One that went on by itself has the words of the round it goes on from, so it is not that
+ * one; the rounds the page has only a summary of do not say, so with none among the others it is the first of those it has in full.
+ */
+export function spokenSince(rounds: readonly { readonly light?: boolean; readonly started_at?: string | null; readonly frozen?: { readonly continued_from?: unknown }; readonly original_input?: { readonly written_by: string } }[]): string | undefined {
+  const full = rounds.filter(one => !one.light && one.started_at);
+  return ([...full].reverse().find(one => !one.frozen?.continued_from && one.original_input?.written_by === "person") ?? full[0])?.started_at ?? undefined;
+}
+
 /** What the timeline shows of a step's output; the rest is counted, or said to be cut, and not sent. */
 const SHOWN_LINES = 24, THOUGHT_LINES = 120, SHOWN_CHARS = 6_000;
 

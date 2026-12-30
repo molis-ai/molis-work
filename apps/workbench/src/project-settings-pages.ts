@@ -2,13 +2,13 @@ import { renderStatusMark, t as uiText, type PluginIconName } from "@molis-ai/mo
 import { renderHint } from "@molis-ai/molis-work-design-system";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createProjectSettingsFolds, renderProjectGeneralSection, type ProjectSettingsFoldId, renderProjectDirectoriesSection } from "./project-settings-folds.js";
+import { createProjectSettingsFolds, renderProjectSharing, renderProjectGeneralSection, type ProjectSettingsFoldId, renderProjectDirectoriesSection } from "./project-settings-folds.js";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { MolisWorkSettingsView, WebSettingsProject } from "./settings-view.js";
 import { KIT_SETTINGS_LOADER_SCRIPT, renderKitSettings, MEMORY_SETTINGS_CLIENT_SCRIPT, renderMemorySettings, knowledgeClientTag, renderKnowledgeSettings } from "./settings-capability-tabs.js";
 import { renderCharacters, CHARACTERS_SETTINGS_LOADER_SCRIPT } from "./characters/ui.js";
 import { type MolisWorkWebView, ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge } from "./document-shell.js";
-import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
+import { type createWorkbenchSettingsNavigation, renderSettingsLocation } from "./settings-navigation.js";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -17,6 +17,7 @@ import {
   PROJECT_SETTINGS_CLIENT_SCRIPT,
   SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT,
   SETTINGS_REREAD_CLIENT_SCRIPT,
+  SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT,
   WRITE_CHECKERS_CLIENT_SCRIPT,
 } from "./browser-assets.js";
 import { PLUGIN_RETAINED_ICONS, renderPluginTrustSettings } from "./settings-plugins.js";
@@ -112,22 +113,26 @@ function projectKindShort(): string {
   return uiText.text("workbench.settings-project-manager.local-project");
 }
 
-function renderProjectDetail(project: WebSettingsProject, selected: boolean, primitives: ProjectManagerPrimitives, folds: ProjectFolds): string {
+function renderProjectDetail(project: WebSettingsProject, selected: boolean, primitives: ProjectManagerPrimitives, folds: ProjectFolds, team: MolisWorkSettingsView["team_projects"]): string {
   const { escapeHtml } = primitives;
   const id = project.project_id;
+  const grant = team?.grants.find(row => row.projectId === id && !row.deleted);
   const safe = escapeHtml(id);
   const href = `/projects/${encodeURIComponent(id)}`;
   return `<article class="project-manager-detail" data-project-pane="${safe}" data-route-prefix="${href}"${selected ? "" : " hidden"} aria-labelledby="project-pane-title-${safe}">
     ${folds.renderProjectSettingsHero(project, { headingTag: "h2", showOpenTree: true, hint: renderHint({ id: `settings-hint-project-${project.project_id}`, label: uiText.text("workbench.settings-project-manager.how-applies"), text: uiText.text("workbench.settings-project-manager.project-guidance-lives-project-settings-work-planning-work") }) })}
-    ${folds.renderGeneralBody(project)}
-    ${folds.renderDanger()}
+    ${renderProjectSharing(id, team && grant && { teamId: team.teamId, role: grant.role, readOnly: team.readOnly })}
+    ${!team || grant?.role === "manager" && !team.readOnly ? folds.renderGeneralBody(project) : ""}
+    ${!team || grant?.role === "manager" && !team.readOnly ? folds.renderDanger() : ""}
     ${folds.renderProjectDeleteDialog(project)}
   </article>`;
 }
 
 export function renderProjectSettings(settingsView: MolisWorkSettingsView, primitives: ProjectManagerPrimitives): string {
   // The person's own projects: the personal space is a partition the platform keeps, never renamed or deleted here (batch 106, only add).
-  const view = { ...settingsView, projects: settingsView.projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID) };
+  const team = settingsView.team_projects;
+  const view = { ...settingsView, projects: settingsView.projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID &&
+    (!team || team.grants.some(g => g.projectId === project.project_id && !g.deleted))) };
   const { readText, escapeHtml, icon } = primitives;
   const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, projectDeletionLabels: primitives.projectDeletionLabels });
   const selectedId = view.projects[0]?.project_id ?? "create";
@@ -138,7 +143,7 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
   }).join("");
   const creationDenied = view.can_create_project === false;
   const createChecked = selectedId === "create" ? " checked" : "";
-  const details = view.projects.map((project) => renderProjectDetail(project, project.project_id === selectedId, primitives, folds)).join("");
+  const details = view.projects.map((project) => renderProjectDetail(project, project.project_id === selectedId, primitives, folds, view.team_projects)).join("");
   return `<section class="project-manager" data-project-manager aria-labelledby="settings-title">
     <aside class="project-manager-index">
       <header class="project-manager-index-chrome">
@@ -162,7 +167,8 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
         <header class="project-manager-hero">
           <div>
             <div class="settings-heading-title"><h2 id="create-project-title">${uiText("workbench.settings-project-manager.create-project")}</h2>${view.projects.length ? renderHint({ id: "settings-hint-create-project", label: uiText.text("workbench.settings-project-manager.how-applies"), text: uiText.text("workbench.settings-project-manager.user-projects-not-deleted-sample-actions-normal-uninstall") }) : ""}</div>
-            <p>${uiText("workbench.settings-project-manager.create-empty-project-then-open-workbench")}</p>
+            <p>${view.team_projects ? view.team_projects.role === "OWNER" ? uiText("workbench.sharing.create-owner") : uiText("workbench.sharing.create") : uiText("workbench.settings-project-manager.create-empty-project-then-open-workbench")}</p>
+            ${team ? `<p>${team.pluginCount ? uiText("workbench.sharing.plugins", { count: team.pluginCount }) : uiText("workbench.sharing.blank")}</p>` : ""}
           </div>
         </header>
         ${creationDenied ? `<p role="status">${uiText("common.error.team-policy-denied")}</p>` : `<form class="inline-settings-form project-manager-create-form" data-project-create>
@@ -213,7 +219,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
     if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], proposals: [], revisions: [] });
     if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id, projects: view.projects });
     if (section === "knowledge") return renderKnowledgeSettings({ readText, projectId: escapeHtml(view.project!.project_id) });
-    if (section === "kit") return renderKitSettings({ projectId: view.project!.project_id });
+    if (section === "kit" || section === "scenes") return renderKitSettings({ projectId: view.project!.project_id, section });
     // 项目设置 › 角色 (docs/design/role-scope, plan C): this project's default and members; the person's own roles are in Settings › 角色.
     if (section === "characters") return renderCharacters({ route_prefix: view.route_prefix || `/projects/${encodeURIComponent(view.project!.project_id)}`, scope: "project", primitives: { escape: escapeHtml } });
     if (section === "plugins") return renderPluginTrustSettings({ readText, projectId: escapeHtml(view.project!.project_id), chevron: icon("chevron-down"), kinds: Object.fromEntries(Object.entries(PLUGIN_RETAINED_ICONS).map(([kind, name]) => [kind, icon(name)])) });
@@ -239,13 +245,13 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
 <body${ports.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="settings-page project-preferences-page" data-route-prefix="${escapeHtml(routePrefix)}" data-settings-section="${open}" data-desktop-shell="false">
   <!-- THESIS: Project settings are a dedicated space for deliberate changes. OWN-WORLD: Coss neutral surfaces, fine dividers, 8px controls. STORY: Choose a category, edit the shared project contract, return to the same workspace. FIRST VIEWPORT: 224px rail, 840px content column, 24px title, settings rows with controls on the right. FORM: Independent preferences; project-settings-v2. Interaction: category navigation preserves workspace tabs; disclosures reveal advanced controls with 160ms arrow motion and reduced-motion support. FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance -->
   ${renderIconSprite()}
-  <header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${uiText("workbench.project-settings-pages.project-settings")}</span><a href="${routePrefix}" aria-label="${uiText("workbench.project-settings-pages.back-workbench")}" title="${uiText("workbench.project-settings-pages.back-workbench")}">${icon("x")}</a></header>
+  <header class="project-preferences-chrome" data-tauri-drag-region="deep">${renderSettingsLocation(uiText("workbench.project-settings-pages.project-settings"), icon)}<a href="${routePrefix}" aria-label="${uiText("workbench.project-settings-pages.back-workbench")}" title="${uiText("workbench.project-settings-pages.back-workbench")}">${icon("x")}</a></header>
   <main class="settings-shell">
     ${navigation}
     <div class="settings-content" id="settings-content">${page}</div>
   </main>
   ${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(ports.environmentName?.())}
-  <script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${open === "rules" ? AUTHORIZATION_SETTINGS_CLIENT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>${appearanceClientTag(appearance)}${knowledgeClientTag()}
+  <script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${open === "rules" ? AUTHORIZATION_SETTINGS_CLIENT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>${appearanceClientTag(appearance)}${knowledgeClientTag()}
 </body></html>`;
   }
 

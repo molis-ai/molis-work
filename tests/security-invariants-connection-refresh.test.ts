@@ -382,3 +382,27 @@ test("S-70 RAC-349 a network failure while refreshing refuses only this request:
     assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "connected");
   }
 });
+
+test("P1-10 describeBinding hides foreign connection display_name and origin on cross-service mismatch", async t => {
+  const home = await mkdtemp(join(tmpdir(), "connection-mismatch-home-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await startService(home, "asana");
+  await startService(home, "github");
+  const githubConn = withConnectorConnections(home, store =>
+    store.createToken({ serviceId: "github", displayName: "Secret GitHub Org", token: "ghp-secret-token" }),
+  );
+  withConnectorConnections(home, store => {
+    store.assertTarget(githubConn.connection_id, "github", "https://api.github.com");
+    store.bind({
+      scopeId: pluginSlotScope(target.install_id),
+      pluginId: target.plugin_id,
+      slotId: target.slot_id,
+      serviceId: "github",
+      connectionId: githubConn.connection_id,
+    });
+  });
+  const described = await createPluginConnectionsPort(home).describe(target);
+  assert.deepEqual(described, { bound: true, state: "disconnected" });
+  assert.equal(described.display_name, undefined);
+  assert.equal(described.origin, undefined);
+});

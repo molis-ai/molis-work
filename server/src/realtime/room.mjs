@@ -11,7 +11,7 @@ const decoder = new TextDecoder();
 
 function binding(permit) {
   const {membership,'work.sync.use':sync} = permit.proof.versions;
-  return JSON.stringify([permit.userId,membership,sync,permit.epoch,permit.project,permit.plugin,permit.room]);
+  return JSON.stringify([permit.userId,membership,sync,permit.proof.versions.projects,permit.proof.versions["project.owner"],permit.epoch,permit.project,permit.plugin,permit.room]);
 }
 
 export class RealtimeRoom {

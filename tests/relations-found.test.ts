@@ -6,6 +6,7 @@ import { observationActions } from "@molis-ai/molis-work-contracts/services/obse
 import { type ObjectTouch, relationActions } from "@molis-ai/molis-work-contracts/services/relations";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { MAINLINE_HOME_TABLES, readMainline } from "@molis-ai/molis-work-service-mainline";
+import { writeLink } from "../horizontal/mainline/dist/links.js";
 import { relationsAmong, type RelationInput } from "../horizontal/mainline/dist/relations.js";
 import { NOTES_PLUGIN_ID } from "./fixtures/mainline-items-plugin.js";
 import { relationsRig } from "./fixtures/relations-rig.js";
@@ -216,6 +217,7 @@ test("122-3 an order holds when the thing it was made about is gone, and can sti
   const { relations: [order, ...rest], missing } = await f.find();
   assert.deepEqual([order?.relation_id, order?.kind, order?.reason, rest, missing], [about!.relation_id, "order", { code: "both_change" }, [], []]);
   assert.deepEqual((await f.find({}, { ...f.agent(), kept_from_ai: (subjects: readonly ActionSubject[]) => subjects.filter(({ id }) => id === "n2") } as never)).relations, [], "kept from AI, gone or not, nothing is said");
+  assert.deepEqual((await f.find({}, { ...f.person, for_model: true, kept_from_ai: (subjects: readonly ActionSubject[]) => subjects.filter(({ id }) => id === "n2") } as never)).relations, [], "for_model: true never leaks a kept-from-AI ordered relation even with a human principal");
   await f.undo(order!.relation_id);
   assert.deepEqual((await f.find()).relations.map(({ kind, reason }) => [kind, reason.subject?.id]), [["contention", "n1"]]);
 });
@@ -257,4 +259,17 @@ test("122-3 through the Host's own directory: person and Assistant get one answe
   assert.deepEqual((await ask(f.person)).relations, []);
   await f.client.invoke(f.person, observationActions.settingsSet, { uses: { assistant: false } } as never);
   assert.deepEqual((await ask(f.person)).missing, [{ code: "off" }]);
+});
+
+test("writeLink verifies item_a and item_b exist (and are open when ordered) inside the SQLite transaction, while allowing across dismissals", { timeout: 90_000 }, async t => {
+  const f = await relationsRig(t), one = await f.matter("甲"), two = await f.matter("乙");
+  const base = { kind: "contention" as const, code: "both_change" as const, subject: { kind: "note", id: "n1" }, sessions: ["s1", "s2"], evidence: [] };
+  const write = (id: string, relation: { a: string; b: string }, first: string | null, across = false) =>
+    withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) =>
+      writeLink({ db: writer, actorId: f.person.actor_id, projectId: f.person.project_id! }, id, { ...base, ...relation }, first, "2026-12-28T00:00:00.000Z", () => {}, across));
+  assert.throws(() => write("r1", { a: one, b: "missing-item" }, null), { code: "mainline.relation_changed" }, "rejects missing item_b inside tx");
+  assert.throws(() => write("r2", { a: "missing-item", b: two }, two), { code: "mainline.relation_changed" }, "rejects missing item_a inside tx");
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: one, completed: true });
+  assert.throws(() => write("r3", { a: one, b: two }, one), { code: "mainline.relation_changed" }, "rejects ordered link when a matter is already completed");
+  assert.doesNotThrow(() => write("r4", { a: two, b: "foreign-item" }, null, true), "cross-project dismiss allows foreign matter ids");
 });

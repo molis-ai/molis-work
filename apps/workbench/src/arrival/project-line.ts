@@ -1,5 +1,5 @@
 import { type ProjectLine, projectLineAt, type ProjectLineOpen, type ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
-import { escapeHtml, format, icon, localDate, renderButton, renderSkeleton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format, icon, isCalendarDate, localDate, renderButton, renderSkeleton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stop } from "../matters-parts.js";
 import { dayWords, leadOf, ownReason, whyWords } from "../matters-words.js";
 import { placeHash, workHash } from "../place-hash.js";
@@ -47,7 +47,7 @@ export function agoWords(iso: string, now = new Date()): string {
 }
 
 /** A line that was kept, as it stands today, whether or not the project was opened since. */
-export const projectLineNow = (line: ProjectLine | null | undefined): ProjectLine | null => line ? projectLineAt(line, new Date(), at => localDate(new Date(at))) : null;
+export const projectLineNow = (line: ProjectLine | null | undefined, now = new Date()): ProjectLine | null => line ? projectLineAt(line, now, at => isCalendarDate(at) ? at : localDate(new Date(at))) : null;
 
 const say = (words: string, more = "") => `<p class="credits-say"><span>${escapeHtml(words)}</span>${more}</p>`;
 

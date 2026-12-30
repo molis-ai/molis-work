@@ -12,9 +12,9 @@ import { renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workHash } from "../../place-hash.js";
 import { askHtml, didHtml, pairHtml } from "./asks.js";
 import { spacesPicker } from "./places.js";
-import { openSide, type SideTarget } from "./open.js";
+import { conversationPath, openSide, type SideTarget } from "./open.js";
 import { applyCards, applyChange, change, changeCards, forget, ours, read, say, send, settle, store, takeBack, undoChange } from "./store.js";
-import { act, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, segments, shortDay, tagOf, untilText } from "./words.js";
+import { act, awayWords, cardPath, cardsById, e, glyphAct, guessed, icon, isOver, onCards, placeMode, segments, shortDay, tagOf, untilText } from "./words.js";
 
 const heading = (words: string) => `<h3 class="memory-group">${e(words)}</h3>`;
 const line = (name: string, control: string, hint = "") => `<div class="memory-line"><span>${e(name)}${hint ? `<small>${e(hint)}</small>` : ""}</span>${control}</div>`;
@@ -75,9 +75,6 @@ function passages(text: string, picked: ReadonlySet<number>): string[] {
   return out;
 }
 
-/** A conversation's memories are asked for where the conversation is. */
-const conversationPath = ({ kind, id, project_id, plugin_id, provider_id }: MemorySessionTarget, what: "round" | "clear" | "conversation") => `${project_id ? "/projects/" + encodeURIComponent(project_id) : ""}/api/memory/sessions/${
-  [kind, ...(plugin_id ? [plugin_id] : []), id, what].map(encodeURIComponent).join("/")}${provider_id ? "?memory_session_provider=" + encodeURIComponent(provider_id) : ""}`;
 async function readSession(session: MemorySessionTarget): Promise<NonNullable<Shown["round"]>> {
   const { used, ...rest } = await molisWorkRequest<MemoryRound>(conversationPath(session, "round"));
   return { used: new Map(used.map(one => [one, ""])), left: new Map(), ...rest };
@@ -99,8 +96,8 @@ const unreadHtml = (failure: unknown): string => `<p class="memory-hint" role="a
 
 function whoHtml(board: MemoryBoard, character: { id: string; title: string } | null): string {
   const known = board.characters ?? [], all = [...known, ...(character && !known.some(one => one.id === character.id) ? [character] : [])];
-  if (!all.length) return board.characters ? "" : `${heading(say("workbench.memory-page.who"))}<p class="memory-hint" role="alert">${e(say("workbench.memory-page.who-unread"))}</p>`;
-  return `${heading(say("workbench.memory-page.who"))}<div class="memory-ticks" role="group" aria-label="${e(say("workbench.memory-page.who"))}">${[{ id: "", title: say("workbench.memory-page.anyone") }, ...all.map(one => ({ id: one.id, title: say("workbench.memory-page.only-for", { name: one.title }) }))]
+  if (!all.length) return board.characters ? "" : `<p class="memory-hint" role="alert">${e(say("workbench.memory-page.who-unread"))}</p>`;
+  return `<div class="memory-ticks" role="group" aria-label="${e(say("workbench.memory-page.who"))}">${[{ id: "", title: say("workbench.memory-page.anyone") }, ...all.map(one => ({ id: one.id, title: say("workbench.memory-page.only-for", { name: one.title }) }))]
     .map(one => { const on = one.id === (character?.id ?? ""); return `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" aria-pressed="${on}" data-memory-act="who" data-memory-arg="${e(one.id)}">${on ? icon("check") : ""}<span>${e(one.title)}</span></button>`; }).join("")}</div>`;
 }
 
@@ -108,6 +105,10 @@ function whoHtml(board: MemoryBoard, character: { id: string; title: string } | 
 const eraseHtml = (text: string, picked: ReadonlySet<number>): string => `<h2 class="memory-title">${e(say("workbench.memory-page.erase-which"))}</h2><p class="memory-hint">${e(say("workbench.memory-page.erase-how"))}</p>
   <p class="memory-words memory-pieces">${erasedPieces(text, picked).map((one, at) => one.word && one.shown ? `<button type="button" data-memory-act="pick" data-memory-arg="${at}" aria-pressed="${one.shown !== one.segment}" aria-label="${e(one.segment)}">${e(one.shown)}</button>` : e(one.shown)).join("")}</p>
   <p class="memory-hint">${e(say("workbench.memory-page.erase-for-good"))}</p><div class="memory-actions">${act(say("workbench.memory-page.erase-do"), "erase-do", "", { variant: "danger", disabled: !picked.size })}${act(say("workbench.memory-page.erase-not"), "erase-not", "", { variant: "ghost" })}</div>`;
+
+function memorySetting(key: string, glyph: Parameters<typeof icon>[0], name: string, value: string, controls: string): string {
+  return `<details class="memory-setting" name="memory-setting" data-setting="${key}"><summary>${icon(glyph)}${e(name)}<span>${e(value)}</span>${icon("chevron-right")}</summary>${controls}</details>`;
+}
 
 function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"; id: string } }, kept: (field: string) => Unsaved | undefined): string {
   const id = at.target.id, row = store.row(id), item = at.item;
@@ -118,20 +119,29 @@ function renderOneMemory(board: MemoryBoard, at: Shown & { target: { view: "one"
   // Past its day it takes no change but a new day.
   const over = isOver(row), cards = cardsById(board), on = onCards(row, cards), said = item?.evidence.find(one => one.kind === "said"), ref = said?.ref && typeof said.ref === "object" ? said.ref : item?.evidence.find(one => typeof one.ref === "object" && one.ref?.kind === "work")?.ref;
   const from = guessed(row) ? say("workbench.memory-page.from-guess") : row.source === "auto" ? say("workbench.memory-page.from-noted") : row.source === "imported" ? say("workbench.memory-page.from-imported") : say("workbench.memory-page.from-you");
+  const mode = placeMode(row.spaces);
+  const scope = mode === "everywhere" ? say("workbench.memory-page.where-everywhere") : mode === "personal" ? say("workbench.memory-page.where-personal")
+    : globalThis.format.list(row.spaces.map(id => board.projects.find(p => p.project_id === id)?.display_name ?? say("common.text.unavailable")));
+  const role = row.character ? say("workbench.memory-page.only-for", { name: row.character.title }) : say("workbench.memory-page.anyone");
+  const who = whoHtml(board, row.character);
   const work = typeof ref === "object" && ref?.kind === "work" ? ref : undefined;
-  return `${over ? `<p class="memory-words">${e(row.text)}</p>` : editable(say("workbench.memory-page.words"), "text", row.text, "memory-words", kept("text"))}<p class="memory-hint" data-memory-from>${e(from)}</p>${row.check_first ? `<p class="memory-said" data-memory-check>${e(say("workbench.memory-page.check-first-hint"))}</p>` : ""}
+  return `<div data-memory-one="${e(id)}">${over ? `<p class="memory-words">${e(row.text)}</p>` : editable(say("workbench.memory-page.words"), "text", row.text, "memory-words", kept("text"))}<p class="memory-hint" data-memory-from>${e(from)}</p>${row.check_first ? `<p class="memory-said" data-memory-check>${e(say("workbench.memory-page.check-first-hint"))}</p>` : ""}
     ${said?.text ? `${guessed(row) ? heading(say("workbench.memory-page.guessed-from")) : ""}<blockquote class="memory-said">${e(said.text)}<footer><span>${e(said.at ? say("workbench.memory-page.said-on", { date: shortDay(said.at) }) : "")}</span>${work ? act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</footer></blockquote>`
       : item?.source === "imported" ? `<p class="memory-hint">${e(item.origin)}</p>`
       : item?.created_at ? `<p class="memory-hint">${e(say("workbench.memory-page.kept-on", { date: shortDay(item.created_at) }))}${work ? " " + act(say("workbench.memory-page.see-conversation"), "see", work.id, { variant: "ghost", attrs: { "data-memory-project": work.project_id ?? "" } }) : ""}</p>` : at.failure ? unreadHtml(at.failure) : ""}
     ${item?.last_used ? `<p class="memory-hint">${e(say("workbench.memory-page.last-used", { what: item.last_used.title, date: shortDay(item.last_used.at) }))}</p>` : ""}
     ${row.state === "disabled" ? `<div class="memory-said"><span>${e(say("workbench.memory-page.put-away", { why: awayWords(row) }))}</span>${over ? "" : `<footer>${act(say("workbench.memory-page.put-back"), "put-back", id)}</footer>`}</div>` : ""}
-    ${over ? "" : `${heading(say("workbench.memory-page.where"))}<div data-memory-places></div>${whoHtml(board, row.character)}`}
-    ${heading(say("workbench.memory-page.on-cards"))}<div class="memory-chips">${on.map(one => `<span class="memory-chip">${e(cardPath(one))}${glyphAct(say("workbench.memory-page.take-off", { card: one.card.name }), "x", "take-off", one.card.card_id)}</span>`).join("") || `<span class="memory-hint">${e(say("workbench.memory-page.unfiled"))}</span>`}${glyphAct(say("workbench.memory-page.one-more-card"), "plus", "place", "", { attrs: { "aria-expanded": String(!!at.placing) } })}</div>
+    ${over || row.state === "disabled" ? "" : toggle(say("workbench.memory-page.every-time"), "always", id, !!row.always)}
+    ${over ? "" : `${memorySetting("scope", "folder", say("workbench.memory-page.where"), scope, "<div data-memory-places></div>")}${who && memorySetting("role", "user", say("workbench.memory-page.who"), board.characters ? role : say("common.text.unavailable"), who)}`}
+    ${memorySetting("cards", "tag", say("workbench.memory-page.on-cards"), globalThis.format.list(on.map(cardPath)) || say("workbench.memory-page.unfiled"), `<div class="memory-chips">${on.map(one => `<span class="memory-chip">${e(cardPath(one))}${glyphAct(say("workbench.memory-page.take-off", { card: one.card.name }), "x", "take-off", one.card.card_id)}</span>`).join("") || `<span class="memory-hint">${e(say("workbench.memory-page.unfiled"))}</span>`}${glyphAct(say("workbench.memory-page.one-more-card"), "plus", "place", "", { attrs: { "aria-expanded": String(!!at.placing) } })}</div>
     ${at.placing ? `<div class="memory-choose">${board.categories.map(category => ({ category, left: category.cards.filter(card => !row.cards.includes(card.card_id)) })).filter(({ left }) => left.length).map(({ category, left }) => `<p class="memory-hint">${e(category.name)}</p>${left.map(card => act(card.name, "put-on", card.card_id, { variant: "ghost" })).join("")}`).join("")}</div>` : ""}
-    ${heading(say("workbench.memory-page.how-long"))}${segments(say("workbench.memory-page.how-long"), "keep-for", [["always", say("workbench.memory-page.always")], ["until", row.expires_at ? untilText(row.expires_at) : say("workbench.memory-page.until-a-day")]], at.dating || row.expires_at ? "until" : "always")}
+    `)}
+    ${memorySetting("expiry", "calendar", say("workbench.memory-page.how-long"), row.expires_at ? untilText(row.expires_at) : say("workbench.memory-page.always"), `${segments(say("workbench.memory-page.how-long"), "keep-for", [["always", say("workbench.memory-page.always")], ["until", row.expires_at ? untilText(row.expires_at) : say("workbench.memory-page.until-a-day")]], at.dating || row.expires_at ? "until" : "always")}
     ${at.dating ? `<label class="memory-date">${e(say("workbench.memory-page.until-which"))}<input class="mw-input" type="date" data-memory-date min="${formatLocalDate()}" value="${row.expires_at ? formatLocalDate(new Date(row.expires_at)) : ""}"></label>` : ""}
+    `)}
     ${at.earlier?.length && !over ? `${heading(say("workbench.memory-page.earlier"))}<ul class="memory-dids" role="list">${at.earlier.map(one => `<li class="memory-line"><span>${e(one.text)}<small>${e(shortDay(one.at))}</small></span>${act(say("workbench.memory-page.go-back"), "go-back", String(one.version), { variant: "ghost" })}</li>`).join("")}</ul>` : ""}
-    <div class="memory-actions memory-last">${act(say("workbench.memory-page.forget-this"), "forget", id, { variant: "ghost" })}${over ? "" : act(say("workbench.memory-page.erase"), "erase", "", { variant: "ghost" })}${!over && ownProject(row) ? act(say("workbench.memory-page.to-guidance"), "to-guidance", "", { variant: "ghost" }) : ""}</div>`;
+    ${memorySetting("manage", "more", say("workbench.memory-page.manage"), "", `<div class="memory-actions">${act(say("workbench.memory-page.forget-this"), "forget", id, { variant: "ghost" })}${over ? "" : act(say("workbench.memory-page.erase"), "erase", "", { variant: "ghost" })}</div>`)}
+    </div>`;
 }
 
 /** What a card and a category have alike: what belongs there, when to look, where new ones go, and whether an AI may add. */
@@ -297,6 +307,7 @@ function bindMemorySideEvents(ctx: SideContext): void {
       const { round, session } = shown ?? {};
       if (session) void after(molisWorkRequest(conversationPath(session, "conversation"), { body: { ...round?.conversation, [memorySwitch]: field.checked } }));
     }
+    if (memorySwitch === "always") { store.patch(memoryArg!, { always: field.checked || undefined }); void change({ memory_id: memoryArg!, action: "always", always: field.checked }); }
     if (memorySwitch === "ai_adds") editCard({ ai_adds: field.checked }, { ai_adds: !field.checked });
     if (memorySwitch === "reader" && one?.view === "card") void send<{ readers: MemoryCardReader[] }>("/card-readers", { card_id: one.id, reader: memoryArg, opens: field.checked })
       .then(({ readers }) => { if (getShown()?.target === one) { getShown()!.readers = readers; paint(); } }, error => { field.checked = !field.checked; window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
@@ -358,13 +369,26 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     // Someone is writing here: what they write is not drawn over.
     if (held?.matches("[data-memory-edit]") && held.textContent !== held.dataset.was) return;
     const { memoryAct, memoryArg, memorySwitch, memoryEdit, memoryTick } = held?.dataset ?? {};
-    root.innerHTML = `<div class="memory-side__body">${renderSideBody(shown, kept)}<div class="memory-actions memory-all">${act(say("workbench.memory-page.all"), "all", "", { variant: "ghost", icon: "note", attrs: { "data-work-surface-open": "memory" } })}</div></div>`;
-    const one = shown.target, places = root.querySelector<HTMLElement>("[data-memory-places]"), row = one.view === "one" ? store.row(one.id) : undefined;
+    const opened = root.querySelector<HTMLDetailsElement>(".memory-setting[open]")?.dataset.setting;
+    const same = shown.target.view === "one" && root.querySelector<HTMLElement>("[data-memory-one]")?.dataset.memoryOne === shown.target.id;
+    const one = shown.target, row = one.view === "one" ? store.row(one.id) : undefined;
+    const guide = row && !shown.erasing && !store.leaving(row.memory_id) && !isOver(row) && ownProject(row)
+      ? act(say("workbench.memory-page.to-guidance"), "to-guidance", "", { variant: "ghost", icon: "edit" }) : "";
+    root.innerHTML = `<div class="memory-side__body">${renderSideBody(shown, kept)}<div class="memory-actions memory-all">${act(say("workbench.memory-page.all"), "all", "", { variant: "ghost", icon: "note", attrs: { "data-work-surface-open": "memory" } })}${guide}</div></div>`;
+    const places = root.querySelector<HTMLElement>("[data-memory-places]");
     if (places && row) places.replaceWith(spacesPicker({ value: row.spaces, projects: store.board!.projects, choose: spaces => {
       store.patch(row.memory_id, { spaces });
       void change({ memory_id: row.memory_id, action: "spaces", spaces });
     } }));
+    if (opened && same) {
+      const next = root.querySelector<HTMLDetailsElement>(`[data-setting="${CSS.escape(opened)}"]`);
+      if (next) next.open = true;
+    }
     if (!held || held.isConnected) return;
+    if (held.matches("summary")) {
+      root.querySelector<HTMLElement>(`[data-setting="${CSS.escape(held.parentElement?.dataset.setting ?? "")}"] summary`)?.focus({ preventScroll: true });
+      return;
+    }
     const again = memoryEdit ? root.querySelector<HTMLElement>(`[data-memory-edit="${memoryEdit}"]`) : memoryTick ? root.querySelector<HTMLElement>(`[data-memory-tick="${CSS.escape(memoryTick)}"]`) : [...root.querySelectorAll<HTMLElement>("[data-memory-act], [data-memory-switch]")].find(node => node.dataset.memoryAct === memoryAct && node.dataset.memorySwitch === memorySwitch && node.dataset.memoryArg === memoryArg);
     (again ?? root).focus({ preventScroll: true });
   }

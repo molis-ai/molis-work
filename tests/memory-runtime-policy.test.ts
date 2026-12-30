@@ -36,7 +36,7 @@ async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller,
   let service!: MemoryService;
   /** 谁能用: the readers switched off, by consumer or plugin. */
   const off = new Set<string>(), access: MemoryReaderAccess = { ...openAccess, mayUse: (_space, reader) => !off.has(reader.consumer) && !off.has(reader.plugin_id ?? "") };
-  const owner: MemoryRuntimePolicyOwner = { alive: () => alive,
+  const owner: MemoryRuntimePolicyOwner = { skipped: () => [], alive: () => alive,
     forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
     cards: () => ({ access: () => "usual", inFull: false }), lastKnown: () => ({ spaces: [] }), bindableSpaces: (who, automatic) => bindableSpaces(who, { prefsFor: (...of) => service.prefsFor(...of), access, gives: () => true }, automatic),

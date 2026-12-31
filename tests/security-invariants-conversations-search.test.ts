@@ -6,6 +6,8 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { conversationActions, CONVERSATIONS_READ_PERMISSION, type ConversationSearchRequest, type ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
+import { MAINLINE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/mainline";
+import { elsewhereActions } from "@molis-ai/molis-work-contracts/services/project-line";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { SESSIONS_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/sessions";
 import { memoryInputSource } from "@molis-ai/molis-work-service-memory";
@@ -15,6 +17,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { testProjectReference } from "./fixtures/test-home.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 // Searching earlier conversations (116-4, decision 136): the person's own Assistant finds what was said in this project, with it and with any plugin's
 // AI, and is never shown what the person kept out of its sight. Real Host, runtime and store; only the model is given.
@@ -23,7 +26,9 @@ const CODING = builtinPluginUuid("coding"), actor_id = LOCAL_PERSON_ACTOR_ID;
 async function talks(t: TestContext) {
   // Answered by what this round was asked, not by what the conversation said before it.
   let asked = "";
-  const f = await codingProductHost(t, () => cogniaModelResponse(asked.includes("东门") ? "东门六点开，密钥是 sk-ant-api03-" + "a".repeat(40) : "好的。"), { memoryExtractAside: true });
+  const slow = Promise.withResolvers<void>(), going: AgentRunRef[] = [];
+  t.after(() => slow.resolve());
+  const f = await codingProductHost(t, async () => { if (asked.includes("慢慢")) await slow.promise; return cogniaModelResponse(asked.includes("东门") ? "东门六点开，密钥是 sk-ant-api03-" + "a".repeat(40) : "好的。"); }, { memoryExtractAside: true });
   const send = async (text: string, more: object = {}, project = f.project.project_id) => {
     asked = text;
     const { status, body } = await f.call<AssistantSendResult>(project, "/api/assistant/send", { request_id: randomUUID(), scope: project, text, ...more });
@@ -37,7 +42,8 @@ async function talks(t: TestContext) {
     const path = `/api/plugins/${CODING}/sessions`, { body: { session } } = await f.call<{ session: { session_id: string } }>(project, path, { title: "登录重试" });
     const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${path}/${session.session_id}/runs`, { task, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: task } });
     assert.equal(started.status, 200, JSON.stringify(started.body));
-    assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
+    if (task.includes("慢慢")) going.push(started.body.run.ref);
+    else assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
     return { item: session.session_id, ...started.body.run.ref };
   };
   const reference = (project: string) => testProjectReference(f.host, f.home)(project);
@@ -46,7 +52,9 @@ async function talks(t: TestContext) {
     principal: { kind: "assistant" as const }, audit_actor_id: "assistant:" + asking.work_id, runtime_session_id: asking.session_id, permissions: [CONVERSATIONS_READ_PERMISSION, ...SESSIONS_PERMISSIONS], ...change }));
   /** The person at their page. */
   const mine = async (project = f.project.project_id) => bindActionClient(f.host.actionClient(await reference(project)), () => ({ actor_id, project_id: project, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [CONVERSATIONS_READ_PERMISSION, ...SESSIONS_PERMISSIONS] }));
-  return { f, send, coding, from, mine };
+  /** What goes on (「慢慢」) comes to its end. */
+  const settle = async () => { slow.resolve(); for (const run of going) await f.ended(run); };
+  return { f, send, coding, from, mine, settle };
 }
 const adapterOf = (f: Awaited<ReturnType<typeof codingProductHost>>) => ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
 /** What happens while the first conversation is being looked through. */
@@ -128,6 +136,55 @@ test("S-49 S-conversations-search the names of the conversations the person goes
   for (const { work_id } of [quiet, later]) { const one = seen.find(event => event.subject.id === work_id)!; assert.ok(one.title !== titleOf.get(work_id)!.title && one.open?.title !== titleOf.get(work_id)!.title, "its name is not told"); }
   assert.equal(seen.find(event => event.subject.id === open.work_id)!.title, titleOf.get(open.work_id)!.title);
   assert.ok(seen.every(event => event.left_open === undefined));
+});
+
+test("S-mainline-own-line S-conversations-search the line of a joined project names to the personal space's Assistant only the conversations a search would name to it", { timeout: 120_000 }, async t => {
+  const { f, send, from, mine } = await talks(t), project = f.project.project_id, rules = "system.assistant.rules", permissions = [CONVERSATIONS_READ_PERMISSION, MAINLINE_READ_PERMISSION, ...SESSIONS_PERMISSIONS];
+  const open = await send("给读书会找场地"), quiet = await send("要不要离职", { remembering: { incognito: true, no_earlier: false } }), later = await send("换个供应商"), own = await mine();
+  for (const { work_id } of [open, quiet, later]) await own.invoke({ capability_id: "assistant.conversation.set-finished", provider_id: rules } as never, { work_id, finished: false } as never);
+  const asking = await send("手上还有什么", {}, PERSONAL_SPACE_PROJECT_ID), alone = await send("从头想一件事", { remembering: { incognito: true, no_earlier: true } }, PERSONAL_SPACE_PROJECT_ID);
+  await f.web.post("/api/settings/personal/cross-space", { enabled: true, project_id: project, project_enabled: true });
+  const line = async (client: BoundActionClient) => (await client.invoke(elsewhereActions.read, { fresh: true })).projects.find(one => one.project_id === project)!.line!, ids = (its: Awaited<ReturnType<typeof line>>) => its.rows.map(row => row.subjects[0]!.id).toSorted();
+  const told = async (asker = asking) => await line(await from(asker, PERSONAL_SPACE_PROJECT_ID, { permissions }));
+  const person = bindActionClient(f.host.actionClient(await testProjectReference(f.host, f.home)(PERSONAL_SPACE_PROJECT_ID)), () => ({ actor_id, project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions }));
+  assert.deepEqual(ids(await line(person)), [open, quiet, later].map(one => one.work_id).toSorted(), "the person sees every one of theirs");
+  const first = await told();
+  assert.deepEqual([ids(first), first.partial], [[open.work_id, later.work_id].toSorted(), undefined], "one in 无痕 is not told of, nor that there is one");
+  assert.ok(!JSON.stringify(first).includes(quiet.work_id));
+  assert.deepEqual(ids(await told(alone)), [], "one that is to use nothing from before is told of none");
+  // Made so afterwards, and turned off again: its name may be from then.
+  for (const on of [true, false]) {
+    assert.equal((await f.call(project, `/api/assistant/works/${later.work_id}/remembering`, { incognito: on })).status, 200);
+    assert.deepEqual(ids(await told()), [open.work_id], String(on));
+  }
+});
+
+test("S-mainline-own-line S-conversations-search nor does it name a conversation with a plugin's AI that is or was in 无痕, also while it goes on", { timeout: 120_000 }, async t => {
+  const { f, send, coding, from, settle } = await talks(t), project = f.project.project_id, permissions = [CONVERSATIONS_READ_PERMISSION, MAINLINE_READ_PERMISSION, ...SESSIONS_PERMISSIONS];
+  const asking = await send("手上还有什么", {}, PERSONAL_SPACE_PROJECT_ID), open = await coding("慢慢核对 src/login.ts 的格式"), quiet = await coding("慢慢写辞职信");
+  const choose = (incognito: boolean) => memoryHostFor(f.host)!.service.saveConversation({ actor_id, project_id: null, consumer: "ui", person: true }, quiet.session_id, { incognito, no_earlier: false, ...(incognito ? {} : { ended_at: new Date().toISOString() }) });
+  await f.web.post("/api/settings/personal/cross-space", { enabled: true, project_id: project, project_enabled: true });
+  const client = await from(asking, PERSONAL_SPACE_PROJECT_ID, { permissions });
+  const told = async () => { const line = (await client.invoke(elsewhereActions.read, { fresh: true })).projects.find(one => one.project_id === project)!.line!; return [...(line.now ? [line.now] : []), ...line.rows].filter(step => step.subjects[0]!.kind === "coding_session").map(step => [step.subjects[0]!.id, step.title, step.open?.title]).toSorted(); };
+  // One that waits for another, at the same file, has no round yet.
+  const path = `/api/plugins/${CODING}/sessions`, { body: { session: next } } = await f.call<{ session: { session_id: string } }>(project, path, { title: "登录重试" });
+  const queued = await f.call(project, `${path}/${next.session_id}/runs`, { task: "再核对 src/login.ts 的说明", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model", wait_for: open.session_id });
+  assert.equal(queued.status, 200, JSON.stringify(queued.body));
+  const rows = (...ids: string[]) => ids.map(id => [id, "登录重试", "登录重试"]).toSorted();
+  assert.deepEqual(await told(), rows(open.item, quiet.item, next.session_id), "what goes on there is told");
+  for (const on of [true, false]) {
+    choose(on);
+    assert.deepEqual(await told(), rows(open.item, next.session_id), String(on));
+  }
+  await settle();
+  const over = async () => (await f.call<{ runs: { phase: string }[] }>(project, `${path}/${next.session_id}`)).body.runs.map(run => run.phase);
+  await untilPasses(async () => assert.deepEqual(await over(), ["completed"]), { timeout: 30_000 });
+  // Asleep, its line stands as it was kept, with both going on. Coding turned off in another project makes neither of them something else than a conversation.
+  await f.host.closeProject(await testProjectReference(f.host, f.home)(project));
+  assert.equal((await f.call(f.other.project_id, "/api/plugin-trust/installed/disable", { plugin_id: CODING })).status, 200);
+  const kept = (await client.invoke(elsewhereActions.read, {})).projects.find(one => one.project_id === project)!;
+  assert.equal(kept.live, false);
+  assert.ok(!JSON.stringify(kept.line).includes(quiet.item));
 });
 
 test("S-conversations-search a conversation that is to use nothing from before finds nothing; no plugin, outside tool or handed-on call reads here", { timeout: 120_000 }, async t => {

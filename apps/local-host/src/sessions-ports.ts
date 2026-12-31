@@ -13,6 +13,7 @@ import {
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ExternalSessionConnectionChoice } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
+  EXTERNAL_SESSION_FILE_MAX_BYTES,
   externalSessionConnectionRoute,
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -51,8 +52,8 @@ import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-
 import { PRODUCT_VERSION } from "./product-version.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
-// R8 L5-16: execFile buffers the external tool session command's stdout/stderr whole in host memory before parsing.
-const COMMAND_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
+// R8 L5-16: the external tool session command's stdout/stderr is whole in host memory before it is parsed. A session a command tells may be as long as one in a file.
+const COMMAND_MAX_BUFFER_BYTES = EXTERNAL_SESSION_FILE_MAX_BYTES;
 // R8 L5-16: the Host buffers the external tool version probe's stdout/stderr whole in host memory.
 const VERSION_MAX_BUFFER_BYTES = 256 * 1024;
 
@@ -75,7 +76,7 @@ export interface HostSessionsOptions {
 function declaredReadTemplates(tool: ExternalToolEntry): readonly (readonly string[])[] {
   const templates: (readonly string[])[] = [];
   for (const route of [tool.sessions.discover, tool.sessions.list, tool.sessions.read, tool.sessions.search, tool.sessions.running]) {
-    if (route && route.via === "command") templates.push(route.argv);
+    if (route && route.via === "command") templates.push(route.argv, ...(route.older ? [route.older.argv] : []));
   }
   return templates;
 }
@@ -126,7 +127,7 @@ function minimalToolEnv(
 ): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = { PATH: searchPath, HOME: homeRoot, NO_COLOR: "1" };
   const inherited = inheritableEnvironment(sourceEnv, LOCAL_SEARCH_PATH_SYNTAX);
-  for (const safeKey of ["USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"]) {
+  for (const safeKey of ["USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SystemRoot", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]) {
     const val = inherited[safeKey];
     if (typeof val === "string" && !val.includes("\0")) out[safeKey] = val;
   }
@@ -144,7 +145,7 @@ async function resolveVerifiedToolBinary(
   searchPath: string,
   sourceEnv: NodeJS.ProcessEnv,
   signal: AbortSignal,
-): Promise<{ binary: string; env: NodeJS.ProcessEnv }> {
+): Promise<{ binary: string; env: NodeJS.ProcessEnv; version: string }> {
   signal.throwIfAborted();
   const candidates = explicitCommand
     ? [explicitCommand]
@@ -166,6 +167,7 @@ async function resolveVerifiedToolBinary(
   }
 
   const childEnv = minimalToolEnv(tool, homeRoot, searchPath, sourceEnv);
+  let version = "";
   if (tool.detect?.version_argv && tool.detect.version_pattern) {
     let versionOut = "";
     try {
@@ -176,11 +178,11 @@ async function resolveVerifiedToolBinary(
       signal.throwIfAborted();
       throw sourceFailure("version_mismatch", "Cannot read external tool version", false);
     }
-    if (!new RegExp(tool.detect.version_pattern, "u").test(versionOut)) {
-      throw sourceFailure("version_mismatch", "Unexpected external tool version output", false);
-    }
+    const found = new RegExp(tool.detect.version_pattern, "u").exec(versionOut);
+    if (!found) throw sourceFailure("version_mismatch", "Unexpected external tool version output", false);
+    version = found[0];
   }
-  return { binary: realBinary, env: childEnv };
+  return { binary: realBinary, env: childEnv, version };
 }
 
 /** A declared read-only command, its input closed and no deadline of its own: only the caller's signal stops it. */
@@ -459,6 +461,11 @@ export function createHostSessionsPorts(
         assertReadOnlyToolArgv(tool, argv);
         const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal);
         return runSessionCommand(binary, argv, homeRoot, env, signal);
+      },
+      async version(entry: ExternalToolId, signal: AbortSignal): Promise<string> {
+        const tool = externalTool(entry);
+        if (!tool) throw sessionsErrors.source_unsupported("Unknown external session tool", { key: "common.error.unavailable" });
+        return (await resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal)).version;
       },
     },
     protocols: createCodexProtocolsPort({

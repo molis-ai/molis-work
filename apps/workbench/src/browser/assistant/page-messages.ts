@@ -99,6 +99,9 @@ export function createPageMessages(options: Options) {
     await listing.loadWorks(true);
     if (!current() || (typeof atOrigin === "function" && !atOrigin())) return false;
     if (listed(id)) return true;
+    const apart = listing.problem() ? undefined : await api(workApiPath(id)).then(({ work }) => work.unlisted && work, () => undefined);
+    if (!current() || (typeof atOrigin === "function" && !atOrigin())) return false;
+    if (apart) { if (!listed(id)) session.works.unshift(apart); return true; }
     host.showToast?.(readText(listing.problem() ? "workbench.assistant-list.failed" : "workbench.assistant-stream.closed"), true);
     return false;
   };

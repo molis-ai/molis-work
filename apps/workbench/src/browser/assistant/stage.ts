@@ -43,6 +43,8 @@ export const emit = (event: Event) => document.dispatchEvent(event);
 export const clip = (text: string, size: number) => text.length > size ? text.slice(0, size - 1) + "…" : text;
 export const isMacPlatform = () => /Mac|iPhone|iPad/.test(navigator.platform);
 export const subjectKey = (subject: { kind: string; id: string }) => subject.kind + ":" + subject.id;
+/** Those a list shows: one the Assistant had with itself is only opened from what names it. */
+export const listedWorks = <W extends { unlisted?: true }>(works: readonly W[]): W[] => works.filter(work => !work.unlisted);
 export const workApiPath = (id: string, suffix = "") => "/works/" + encodeURIComponent(id) + suffix;
 export const formatClock = (seconds: number) =>
   String(Math.floor(seconds / 60)).padStart(2, "0") + ":" + String(seconds % 60).padStart(2, "0");

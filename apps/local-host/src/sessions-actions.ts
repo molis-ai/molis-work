@@ -11,6 +11,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
 import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { bindPresentationOverviewHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { liveObservation } from "./observation-live.js";
@@ -188,13 +189,18 @@ export interface SessionToolMetaEntry {
   readonly surface: ExternalToolSurface;
   readonly region: ExternalToolRegion;
   readonly group: "connected" | "export_only" | "unsupported";
-  readonly unsupported_kind: "not_open" | "pending" | null;
   readonly gap: ExternalToolGap | null;
+  /** What Molis does with its sessions: hands the tool work too, reads them, or only tells that they are there. Null for a tool that is not connected. */
+  readonly does: "work" | "read" | "list" | null;
+  /** The versions whose sessions were read on a computer; null where the row goes by what is written about the tool. */
+  readonly tried: string | null;
+  /** Its program is on this computer. A cloud service needs none. */
+  readonly here: boolean;
   readonly can_tool_search: boolean;
   readonly export_command: string | null;
 }
 
-export function buildSessionToolMeta(sources: readonly ExternalSessionScopeSource[]): SessionToolMetaEntry[] {
+export function buildSessionToolMeta(sources: readonly ExternalSessionScopeSource[], onThisComputer: (program: string) => boolean = program => resolveLocalExecutable(program, hostSearchPathNow()) !== null): SessionToolMetaEntry[] {
   const byId = new Map<string, ExternalSessionScopeSource>(sources.map((source) => [source.entry_id, source]));
   return EXTERNAL_TOOLS.map((tool) => {
     const adapter = byId.get(tool.id)?.adapter ?? "none";
@@ -204,11 +210,7 @@ export function buildSessionToolMeta(sources: readonly ExternalSessionScopeSourc
         ? "export_only"
         : "unsupported";
     const discoverGap = tool.sessions.discover.via === "gap" ? tool.sessions.discover.gap : null;
-    const unsupportedKind = group === "unsupported"
-      ? discoverGap === "private_store" || discoverGap === "interactive_only" || discoverGap === "not_offered"
-        ? "not_open"
-        : "pending"
-      : null;
+    const { read, send, stop } = tool.sessions;
     const cmd = tool.terminal?.command ?? tool.detect?.commands[0] ?? tool.id;
     const exportCommand = tool.sessions.export.via === "command" ? `${cmd} ${tool.sessions.export.argv.join(" ")}` : null;
     return {
@@ -219,8 +221,10 @@ export function buildSessionToolMeta(sources: readonly ExternalSessionScopeSourc
       surface: tool.surface,
       region: tool.region,
       group,
-      unsupported_kind: unsupportedKind,
-      gap: discoverGap,
+      gap: read.via === "gap" ? read.gap : discoverGap,
+      does: group !== "connected" ? null : read.via === "gap" ? "list" : send.via === "protocol" && stop.via === "protocol" ? "work" : "read",
+      tried: tool.tried ? tool.tried.versions.join(" · ") : null,
+      here: tool.surface === "cloud" || [tool.terminal?.command, ...tool.detect?.commands ?? []].some(program => program !== undefined && onThisComputer(program)),
       can_tool_search: tool.sessions.search.via === "command",
       export_command: exportCommand,
     };

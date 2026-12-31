@@ -70,7 +70,11 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   await until(async () => (await ask<ProactiveStatus>("/proactive/status")).today.tokens || undefined, "the look's use is known");
   assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "looked" });
   assert.deepEqual((await ask<{ items: unknown[] }>("/works")).items, [], "the look is no conversation of the person's");
-  const id = one!.suggestion_id;
+  const id = one!.suggestion_id, muted = one!.kind.skill, { known } = await ask<ProactiveStanding>("/proactive");
+  assert.deepEqual(await ask(`/proactive?known=${known}`), { same: true });
+  await change({ do: "kind", install_id: muted.install_id, skill_id: muted.skill_id, on: false });
+  assert.deepEqual([(await ask<ProactiveStanding>(`/proactive?known=${known}`)).suggestions, await change({ do: "speak", suggestion_ids: [id], surface: null })], [[], { speaks: [] }], "its kind switched off in one window, it stands and speaks up in no other");
+  await change({ do: "kind", install_id: muted.install_id, skill_id: muted.skill_id, on: true });
 
   const { all } = f.host.assistantStore!().notices;
   all.saveQuietRule({ rule_id: "here", kind: "places", except: [], surfaces: ["pages"], enabled: true, created_at: new Date().toISOString() });
@@ -88,6 +92,8 @@ test("117-5 opening a project has it looked over once, and what is said is answe
   await prefer(false); assert.deepEqual(await stands(), []);
   await prefer(true); assert.equal((await stands()).length, 1, "switched back on, what stood is there again");
 
+  const { items: [runsHere] } = await client.invoke(person, { capability_id: "assistant.followups.running" } as never, {} as never) as { items: { open: { id: string } }[] };
+  assert.equal((await ask<{ work: { unlisted?: true } }>(`/works/${runsHere!.open.id}`)).work.unlisted, true, "its row opens the conversation, which no list has");
   const runs = async () => (await client.invoke(person, { capability_id: "assistant.followups.running" } as never, {} as never) as { items: { when: object; state: string; last?: { state: string }; stop?: unknown }[] }).items.map(({ when, state, last, stop }) => [when, state, last?.state, Boolean(stop)]);
   assert.deepEqual(await runs(), [[{ on_open: true }, "on", "done", true]], "it is listed with everything else that runs by itself here");
   await client.invoke(person, { capability_id: "assistant.proactive.leave-out" } as never, {} as never);
@@ -124,6 +130,11 @@ test("117-5 one whose source changed is withdrawn where the person presses Start
   assert.match(String(((await refused.json()) as { code?: string }).code), /model/u, "no model is set up, and that is what it says");
   assert.equal(gate.suggestion(project.project_id, sound)!.answer, null, "it can be pressed again");
   assert.deepEqual(((await (await f.request(api + "/works")).json()) as { items: unknown[] }).items, []);
+  // Whether the model has it was never heard: that conversation stays for the person to look into, and pressing again leads there.
+  const begun = store.create({ actor_id: person.actor_id, title: "w", scope: project.project_id, project_ref: project.reference } as never);
+  store.requests.claimRequest(person.actor_id, `suggestion-${sound}`); store.requests.bindWork(person.actor_id, `suggestion-${sound}`, begun.work_id);
+  assert.deepEqual(await (await post("/proactive/start", { suggestion_id: sound })).json(), { state: "unconfirmed", work_id: begun.work_id });
+  assert.deepEqual([store.get(person.actor_id, begun.work_id).work_id, gate.suggestion(project.project_id, sound)!.answer], [begun.work_id, null]);
   // The person says something in the conversation of a look under way: from there it is theirs, and it holds up no other.
   const looked = store.create({ actor_id: person.actor_id, title: "看一遍", scope: project.project_id, project_ref: project.reference, look: { look_id: answer.look.look_id } } as never);
   gate.runsIn(answer.look.look_id, looked.work_id);

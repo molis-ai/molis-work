@@ -254,8 +254,9 @@ export const TODO_STYLES = `
 
   /* The writing column. */
   .todo-main { grid-area: main; display: flex; flex-direction: column; gap: 28px; min-width: 0; }
-  .todo-works > div { display: grid; gap: 12px; }
-  .todo-works[hidden] { display: none; }
+  .todo-works { display: grid; gap: 12px; }
+  .todo-works > [data-todo-works] { display: grid; gap: 12px; }
+  .todo-works[hidden], .todo-works > [hidden], .todo-works > [data-todo-works]:empty { display: none; }
   .todo-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .todo-section > h2 { display: flex; align-items: center; gap: 8px; min-height: 28px; margin: 0; color: var(--muted); font-size: 12px; font-weight: 500; }
   .todo-section > h2 > em { font-style: normal; font-weight: 400; color: var(--faint); font-variant-numeric: tabular-nums; }

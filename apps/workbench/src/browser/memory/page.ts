@@ -62,7 +62,7 @@ const found = (board: MemoryBoard, query: string) => { const words = query.trim(
 export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: AbortSignal): void {
   const state: PageState = { category: "", query: undefined, selected: new Set(), opened: new Set(), adding: undefined, choosing: undefined };
   const surface = root.closest<HTMLElement>("[data-work-surface]") ?? root;
-  let front: string | undefined;
+  let front: string | undefined, picking: { rows: string[]; ticked?: Set<string> } | undefined;
   /** 「以前的对话」 stands where the memories stood, until the way back is taken. */
   let leavePast: (() => void) | undefined, shown = false;
   /** 「整理过的」 is open beside the page and asks there: a question is on screen once. */
@@ -134,7 +134,10 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
     if (!state.selected.size) state.choosing = undefined;
     root.innerHTML = `<div class="memory-axis" aria-busy="${store.reading && !store.board}"><div data-memory-batches>${batchActions()}</div>${body()}</div>${store.board ? selectionHtml(store.board) : ""}`;
     const places = root.querySelector<HTMLElement>("[data-memory-places]");
-    if (places && store.board) places.append(spacesPicker({ value: [], projects: store.board.projects, confirm: say("workbench.memory-page.places-do"), choose: spaces => void placeAll(spaces) }));
+    if (places && store.board) {
+      if (!picking || picking.rows.length !== state.selected.size || picking.rows.some(id => !state.selected.has(id))) picking = { rows: [...state.selected] };
+      places.append(spacesPicker({ value: [], draft: picking, projects: store.board.projects, confirm: say("workbench.memory-page.places-do"), choose: spaces => void placeAll(spaces) }));
+    } else picking = undefined;
     if (!held || held.isConnected) return;
     const again = mark ? [...root.querySelectorAll<HTMLElement>(`[data-memory-act="${mark}"]`)].find(one => one.dataset.memoryArg === arg) : undefined;
     (again ?? (row ? focusable(row) : undefined))?.focus({ preventScroll: true });
@@ -172,13 +175,13 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
     const back = () => { leavePast?.(); leavePast = undefined; paint(); root.querySelector<HTMLElement>(`[data-memory-act="past"], [data-memory-find]`)?.focus(); };
     leavePast = mountPast(root, { query, back, openItem, ...(signal ? { signal } : {}) });
   };
-  const actions: Record<string, (arg: string) => void> = {
+  const actions: Record<string, (arg: string, button: HTMLElement) => void> = {
     "restore-batch": id => void restoreBatch(id),
     open: show, select, "take-back": id => void takeBack(id), reload: () => void store.load(), find, "find-done": findDone,
     "open-away": id => { state.opened.add(id); paint(); },
     "move-back": id => void moveBack(id),
     "put-back": id => void change({ memory_id: id, action: "enable" }, say("workbench.memory-page.put-back-done")),
-    keep: id => void settle(id, true), decline: id => void settle(id, false), tidied: () => openSide({ view: "tidied" }),
+    keep: (id, button) => void settle(id, true, button.dataset), decline: (id, button) => void settle(id, false, button.dataset), tidied: () => openSide({ view: "tidied" }),
     "card-settings": id => openSide({ view: "card", id }), "category-settings": id => openSide({ view: "category", id }),
     "add-card": () => {
       const here = store.board && category(store.board);
@@ -199,7 +202,7 @@ export function mountMemoryPage(root: HTMLElement, openItem: OpenItem, signal?: 
   root.addEventListener("click", event => {
     const target = event.target as Element, button = target.closest<HTMLElement>("[data-memory-act]");
     if (target.closest("[data-selection-clear]")) { state.selected.clear(); paint(); return; }
-    if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "");
+    if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "", button);
   }, { signal });
   const cardWords = (form: HTMLFormElement) => {
     const data = new FormData(form);

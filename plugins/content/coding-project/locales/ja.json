@@ -8,7 +8,7 @@
     "coding-project.work": "コードを読んで編集し、差分を確認してからコミットします。残りの作業は ToDo で管理します。",
     "coding-project.inputs": "ローカルのコードフォルダー",
     "coding-project.outputs": "確認済みでコミット可能な変更と、残りの ToDo リスト",
-    "coding-project.first-result": "コードの概要と最初に取り組むべき 3 つの項目",
+    "coding-project.first-result": "プロジェクトの目的、コードの場所、実行方法と動作の確認方法",
     "coding-project.plugin.coding": "Coding",
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",
@@ -18,7 +18,7 @@
     "coding-project.step.change": "コードを変更して差分を確認する",
     "coding-project.step.share": "変更をプッシュして PR を作成する",
     "coding-project.task.title": "このコードベースを理解する",
-    "coding-project.task.input": "このコードベースの構成を簡潔に説明し、優先して取り組む作業を 3 つ提案してください。フォルダーが空なら、まず何を作りたいか私に聞いてください。",
+    "coding-project.task.input": "このプロジェクトで何ができるか、コードがどこにあるか、どう実行して動作を確認するかを教えてください。フォルダーが空なら、まず何を作りたいか私に聞いてください。",
     "coding-project.task.location": "Coding の新しいセッション"
   }
 }

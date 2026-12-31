@@ -4,7 +4,7 @@
 
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| BL-post113-floating-promises-cross-package-gate | 清理跨包 `nursery/noFloatingPromises` 现网违规（含 `horizontal/agent-host/src/adapters/prologue-run.ts:298` 调 `@prologue/sdk` `SubagentStartedObserver` 返回 `void` 或 `Promise<void>` 未处理，以及 `tests/security-invariants-*.test.ts` 中的未等待异步清理），并在**第 113 批收口完成后集中优化波**补齐构建后跨包 Biome `noFloatingPromises` 检查盲区 | 2026-12-06 仓库健康审计（`origin/main` `e9b78216aa` 复测）；`biome.jsonc` L38-40、`tooling/gates/README.md` | 已知缺口 | 第 113 批 `113-2`（`#2667`）退役了临时目录 Biome 门禁，且未构建的工作树缺少各包 `dist/*.d.ts` 与子包 `node_modules/@prologue/sdk`，直接跑 `pnpm lint` 仅见 `0` 处 `noFloatingPromises`；本批聚焦第 113 批主线收口，留待收口后集中优化波处理 | 第 113 批收口完成后（若新增或接入 CI 构建后门禁，改动门禁/CI 需先经用户确认） | 中 | 工程基础设施与 agent-host 维护人（执行会话待分配） |
+| BL-post113-floating-promises-cross-package-gate | 清理 `tests/security-invariants-*.test.ts` 等处跨包 `nursery/noFloatingPromises` 违规（原 `horizontal/agent-host/src/adapters/prologue-run.ts` 的 `verifySubagentStart` 已于 2026-12-14 修复清零），并在**第 113 批收口完成后集中优化波**补齐构建后跨包 Biome `noFloatingPromises` 检查盲区 | 2026-12-06 仓库健康审计（2026-12-31 复测校准）；`biome.jsonc` L38-40、`tooling/gates/README.md` | 已知缺口 | 第 113 批 `113-2`（`#2667`）退役了临时目录 Biome 门禁，且未构建的工作树缺少各包 `dist/*.d.ts` 与子包 `node_modules/@prologue/sdk`，直接跑 `pnpm lint` 仅见 `0` 处 `noFloatingPromises`；生产端已清零，剩余 `tests/` 清理与构建后检查评估 | 第 113 批收口完成后（若新增或接入 CI 构建后门禁，改动门禁/CI 需先经用户确认） | 中 | 工程基础设施与 agent-host 维护人（执行会话待分配） |
 
 ## 现网基线与优化要点（`origin/main` `e9b78216aa`）
 

@@ -56,7 +56,7 @@ For how it is assembled, read the existing caller [apps/desktop/launchers/cli/ma
 
 Package name: `@molis-ai/molis-work-plugin-cli`. An internal workspace package, used through the repository build and Host assembly. Build first, then run the bin.
 
-Workspace dependencies: `@molis-ai/molis-work-plugin-runtime`, `@molis-ai/molis-work-contracts`. For other runtime dependencies see [package.json](package.json).
+Workspace dependencies: `@molis-ai/molis-work-plugin-runtime`, `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-translation-check`. For other runtime dependencies see [package.json](package.json).
 
 Packs shipped with the app are built by `packBundledContent` from the same `pack-content.json`; the release lists the UUID and digest.
 
@@ -92,7 +92,7 @@ node tooling/plugin-cli/dist/main.js pack examples/plugin-sample
 
 - Owns: the commands for creating, local debugging, packing (including Manifest and contract validation) and installing a plugin.
 - Does not own: the implementation of the SDK and the plugin lifecycle.
-- Public entry: `@molis-ai/molis-work-plugin-cli` (`src/index.ts`, exported through `dist`; do not import deeply into `src/`); contract `@molis-ai/molis-work-contracts/platform/tooling`.
+- Public entry: `@molis-ai/molis-work-plugin-cli` (`src/index.ts`) and `@molis-ai/molis-work-plugin-cli/bundle` (`src/bundle.ts`), exported through `dist`; do not import deeply into `src/`; contract `@molis-ai/molis-work-contracts/platform/tooling`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-runtime`, `@molis-ai/molis-work-plugin-sdk` (Manifest parsing), `@molis-ai/molis-work-translation-check` (word lookup and language-file checks). Direction: the tooling layer uses contracts, the SDK and the plugin runtime ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
   - `create` requires the target not to exist or to be an empty directory, and writes nothing when the Manifest is refused; `pack` does not overwrite its output, and refuses symlinks, out-of-range paths and a package over 64 MiB; distributed files must be listed explicitly in the `files` of `package.json`, and no glob or lifecycle script is run.

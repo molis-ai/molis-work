@@ -1,8 +1,10 @@
 # Plugin Platform v2：合并 FlyLeaf 插件内核，落地 Coding App
 
-状态：现行规范（2026-10-01 合入后梳理确认；2026-10-18 补充 Skill Pack、目录元数据、hooks 与 LSP 声明）。插件声明、宿主装配与插件间交换的现行规则；P0–P7 已落地（Coding 见 [coding-plugin](../coding-plugin/spec.md)）。未做事项见[统一待办清单](../BACKLOG.md)。原状态句：进行中。本文件是这次行为变更的唯一需求书。
+> 归档（2026-12-19）：判定为**已被取代**。按决定 107（`3C #29`）归档；现行插件声明、宿主装配与隔离规则以 [全仓体验瘦身与统一轻量权限服务层](../../slimming-and-unified-permissions/spec.md)（决定 70）及 [`docs/platform/PLUGIN-PLATFORM.md`](../../../docs/platform/PLUGIN-PLATFORM.md) 为准。
 
-落地结果的复查见 [架构复查](architecture-review.md)；Coding 插件的界面与交互设计见
+状态：现行规范（2026-10-01 合入后梳理确认；2026-10-18 补充 Skill Pack、目录元数据、hooks 与 LSP 声明）。插件声明、宿主装配与插件间交换的现行规则；P0–P7 已落地（Coding 见 [coding-plugin](../../coding-plugin/spec.md)）。未做事项见[统一待办清单](../../BACKLOG.md)。原状态句：进行中。本文件是这次行为变更的唯一需求书。
+
+落地结果的复查见架构复查（原 `architecture-review.md`，已移至 Git 历史）；Coding 插件的界面与交互设计见
 [`specs/coding-plugin/design.md`](../coding-plugin/design.md)。
 
 它取代以下位置对「插件能声明什么、宿主怎么装配、插件之间怎么交换」的旧表述：
@@ -17,7 +19,7 @@ Goal 事件协议、Artifact 版本语义、Module 事实所有权、MCP 工具�
 
 
 > [!IMPORTANT]
-> **终态架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)／[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)／[决定 87](../post-anticorruption-roadmap/reference/decisions.md#decision-87)，`113`/`113.1` 已落地）**：平台已彻底废除个人插件/项目插件/Home 插件/双实例/常开插件之分（`always_on = 0`、`dual_instance = 0`、普通 `scope:"home" = 0`）及运行期/安装期包签名校验与版本号体系；20 个平等内置插件、创作台生成插件与外部第三方插件统一走唯一 `plugin_uuid`、独立分区库 `<partition>/libraries/<plugin_uuid>.db`（`WAL + NORMAL` + 懒打开）、单扩展进程 `ExtensionHost`、按需懒加载 `srcdoc` iframe、单张 Home 安装表、`partition_plugins`、`services.personSettings`、统一 `UnifiedPermissionService`（默认长期授权＋同域 `scope_default`）与发布＋引用式 `push` 契约；所有非宿主包继续禁用 `io.molis.work.*` 前缀（`S-reserved-host-prefix`）。
+> **终态架构校准（[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66)／[决定 70](../../post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 72](../../post-anticorruption-roadmap/reference/decisions.md#decision-72)／[决定 87](../../post-anticorruption-roadmap/reference/decisions.md#decision-87)，`113`/`113.1` 已落地）**：平台已彻底废除个人插件/项目插件/Home 插件/双实例/常开插件之分（`always_on = 0`、`dual_instance = 0`、普通 `scope:"home" = 0`）及运行期/安装期包签名校验与版本号体系；20 个平等内置插件、创作台生成插件与外部第三方插件统一走唯一 `plugin_uuid`、独立分区库 `<partition>/libraries/<plugin_uuid>.db`（`WAL + NORMAL` + 懒打开）、单扩展进程 `ExtensionHost`、按需懒加载 `srcdoc` iframe、单张 Home 安装表、`partition_plugins`、`services.personSettings`、统一 `UnifiedPermissionService`（默认长期授权＋同域 `scope_default`）与发布＋引用式 `push` 契约；所有非宿主包继续禁用 `io.molis.work.*` 前缀（`S-reserved-host-prefix`）。
 
 ## 背景与目标
 
@@ -60,7 +62,7 @@ Goal 事件协议、Artifact 版本语义、Module 事实所有权、MCP 工具�
 - 不做工作流图编辑器、插件间自动编排。
 - 不改 Goal 事件协议、MCP 工具 schema、Artifact 版本与 scope 语义。
 - 不把 Review/审批权交给插件：副作用审批始终归宿主。
-- 不引入 React 到 Workbench。Coding UI 的首屏与更新随 [129-2](../post-anticorruption-roadmap/reference/batches/129.md) 统一放在浏览器隔离框。
+- 不引入 React 到 Workbench。Coding UI 的首屏与更新随 [129-2](../../post-anticorruption-roadmap/reference/batches/129.md) 统一放在浏览器隔离框。
 - 不做 Team Server 上的 Plugin Host（`apps/server` 仍是 `absent`）。
 
 ## 使用场景
@@ -108,7 +110,7 @@ FlyLeaf 投递的是内存快照，重启只能靠 retain/restore 手工恢复�
 
 ### D4 视图 / 命令 / 路由全部声明化
 
-- **视图**。v2 引入位置声明。后续增加了个人区入口和侧栏，现有 `slot` 为 `navigator`、`stage`、`settings`、`island`、`side`。插件页面按 [129-2](../post-anticorruption-roadmap/reference/batches/129.md) 使用描述与浏览器模块。
+- **视图**。v2 引入位置声明。后续增加了个人区入口和侧栏，现有 `slot` 为 `navigator`、`stage`、`settings`、`island`、`side`。插件页面按 [129-2](../../post-anticorruption-roadmap/reference/batches/129.md) 使用描述与浏览器模块。
 - **命令**：进全局命令菜单与内容动作，`input_kinds` 沿用 FlyLeaf 的 `current | object | agent-session | artifacts`。
 - **路由**：manifest 声明 `{route_id, method, path, permission}`，宿主统一挂到 `/api/plugins/<plugin_id>/<path>`。迁移期为七个内置插件保留旧路径别名，别名表随迁移逐个删除。
 
@@ -116,7 +118,7 @@ FlyLeaf 投递的是内存快照，重启只能靠 retain/restore 手工恢复�
 
 `horizontal/agent-host` 拥有 Agent 运行契约，不拥有模型、凭据或业务语义。
 
-**2026-10 更新（[反腐败整理 spec](../archive/repository-anti-corruption/spec.md) §1 的 W2-18 决定 1）**：下面的 CLI Runtime adapter（`claude` 命令行）已删除，Prologue 是唯一的 adapter，外部 Agent 运行时按口径暂缓、要回来时另写需求；本文及 [coding-plugin](../coding-plugin/spec.md) 里其余提到「两个 adapter」「CLI adapter」的地方，都是删除之前的设计与记录，现行行为以本节这句和 `horizontal/agent-host/README.md` 为准。
+**2026-10 更新（[反腐败整理 spec](../repository-anti-corruption/spec.md) §1 的 W2-18 决定 1）**：下面的 CLI Runtime adapter（`claude` 命令行）已删除，Prologue 是唯一的 adapter，外部 Agent 运行时按口径暂缓、要回来时另写需求；本文及 [coding-plugin](../../coding-plugin/spec.md) 里其余提到「两个 adapter」「CLI adapter」的地方，都是删除之前的设计与记录，现行行为以本节这句和 `horizontal/agent-host/README.md` 为准。
 
 - **Prologue adapter（主）**：`@prologue/sdk/node` 的 `createNodeHost`。local-host 本来就是 Node single writer，Session/Run、审批 Review、Diff/命令/检查点、子 Agent、用量回执整条链可直接复用 FlyLeaf 已验证的语义。
 - **CLI Runtime adapter（辅）**：复用现有 `horizontal/runtime-host` 与 PTY，把 Claude Code / Codex 等 CLI 当 runtime。能力矩阵按能力申报（`supported | partial | unsupported`），产品按矩阵降级显示，不假装支持。
@@ -225,7 +227,7 @@ v1 manifest 继续解析：`parsePluginManifest` 按 `schema_version` 分派，v
 
 ## 2026-10-18 补充：Skill Pack、目录元数据、hooks 与 LSP 声明
 
-这一节只扩展“插件能声明什么、宿主怎么装配”，不改变 D1–D7 的依赖、事件、端口、视图与授权规则。详细需求见 [skill-packs](../skill-packs/spec.md)、[agent-approval](../agent-approval/spec.md) 与 [coding-plugin/next-requirements](../coding-plugin/next-requirements.md) §9。
+这一节只扩展“插件能声明什么、宿主怎么装配”，不改变 D1–D7 的依赖、事件、端口、视图与授权规则。详细需求见 [skill-packs](../skill-packs/spec.md)、[agent-approval](../agent-approval/spec.md) 与 [coding-plugin/next-requirements](../../coding-plugin/next-requirements.md) §9。
 
 ### S1 Skill Pack（内容包）
 
@@ -233,7 +235,7 @@ v1 manifest 继续解析：`parsePluginManifest` 按 `schema_version` 分派，v
 
 ### S2 目录元数据
 
-插件目录条目在现有 `name`/`description` 之外可以声明：`displayName`、`category`、`tags`、`keywords`、`homepage`、`repository`、`license`、`icon`、`renames`（旧 name → 新 name）、来源类型（本地、`git-subdir` 带 `ref` + `sha`、`url` 带 `sha`）和安装前详情（commands/skills/agents/hooks/MCP/LSP/权限）。`name` 仍是不可变 slug；展示名走 `displayName`。目录只列本地注册表或受控来源，不做无审核的任意 URL 安装；外部插件的信任与审核沿用 [THIRD-PARTY-PLUGINS](../../docs/system/THIRD-PARTY-PLUGINS.md)。
+插件目录条目在现有 `name`/`description` 之外可以声明：`displayName`、`category`、`tags`、`keywords`、`homepage`、`repository`、`license`、`icon`、`renames`（旧 name → 新 name）、来源类型（本地、`git-subdir` 带 `ref` + `sha`、`url` 带 `sha`）和安装前详情（commands/skills/agents/hooks/MCP/LSP/权限）。`name` 仍是不可变 slug；展示名走 `displayName`。目录只列本地注册表或受控来源，不做无审核的任意 URL 安装；外部插件的信任与审核沿用 [THIRD-PARTY-PLUGINS](../../../docs/system/THIRD-PARTY-PLUGINS.md)。
 
 ### S3 Hooks 声明
 
@@ -243,7 +245,7 @@ hooks 的 allow/deny/rewrite 能放行、拒绝或改写工具调用，是信任
 
 ### S4 LSP 声明
 
-插件 Manifest 可以声明 `lsp_servers`：`command`、`args`、`extensionToLanguage`、启动/请求超时。**（第 31 批状态：用户 2026-11-12 定代码理解先走宿主侧、由人配置 `language-servers.json`；这份声明式合同还没做，记 BL-lsp-servers-declaration。）** 宿主按扩展名懒启动、初始化、didOpen/didChange、definition/references/hover/documentSymbol/workspaceSymbol/diagnostics，会话结束关闭；先用项目或本机已有的适用版本，缺少时按 [Coding Q5](../coding-plugin/next-requirements.md)（2026-10-28 定）下载到平台管理的隔离工具目录，遵守人给的下载开关与联网限制，不改项目、全局和个人环境（原句「只允许本机已安装的 server，不自动下载」与 Q5 冲突，第 35 批改）。语言支持因此是一个插件声明，不是宿主里每加一种语言就改一次代码。
+插件 Manifest 可以声明 `lsp_servers`：`command`、`args`、`extensionToLanguage`、启动/请求超时。**（第 31 批状态：用户 2026-11-12 定代码理解先走宿主侧、由人配置 `language-servers.json`；这份声明式合同还没做，记 BL-lsp-servers-declaration。）** 宿主按扩展名懒启动、初始化、didOpen/didChange、definition/references/hover/documentSymbol/workspaceSymbol/diagnostics，会话结束关闭；先用项目或本机已有的适用版本，缺少时按 [Coding Q5](../../coding-plugin/next-requirements.md)（2026-10-28 定）下载到平台管理的隔离工具目录，遵守人给的下载开关与联网限制，不改项目、全局和个人环境（原句「只允许本机已安装的 server，不自动下载」与 Q5 冲突，第 35 批改）。语言支持因此是一个插件声明，不是宿主里每加一种语言就改一次代码。
 
 ### S5 作者工具
 

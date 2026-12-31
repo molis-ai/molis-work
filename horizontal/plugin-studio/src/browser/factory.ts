@@ -167,7 +167,7 @@ function studioPage(host: StudioHost): void {
     parts.turns.hidden = turns.length < 2;
     parts.panel.hidden = parts.head.hidden = back;
     offer("code", facts.builds.length > 0); offer("delete", true);
-    const state = { stage, working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(one) };
+    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(one) };
     paintReading(parts.head, headView(facts, state));
     paintReading(parts.panel, panelView(facts, state));
     drawSketches(parts.head, facts.plan.plan);
@@ -300,7 +300,7 @@ function studioPage(host: StudioHost): void {
     if (said !== undefined) { parts.thread.innerHTML = saidView(said); parts.panel.innerHTML = openingView(); }
     const life = new AbortController();
     const one: Open = { id, life, facts: null, picking: { later: new Set(), rules: {} }, drawing: false, busy: null, code: null, turn: null, shown: null, qa: null, usesFor: "",
-      tool: toolPane(host, call, parts.tool, parts.cap), questions: questionCards(host, parts.questions, (question, given) => answer(one, question, given)),
+      tool: toolPane(host, call, parts.tool, parts.cap, () => { if (isOpen(one)) void refresh(); }), questions: questionCards(host, parts.questions, (question, given) => answer(one, question, given)),
       following: followConversation(host, call, id, what => { if (!isOpen(one)) return; if (what === "over" || one.facts && asked(one.facts, one.following.live).some(unread)) void refresh(); else host.scope.frame(() => paint(one)); }) };
     open = one;
     void host.drafts.write(OPEN, id).catch(() => { /* Only which draft to open here next time. */ });
@@ -427,7 +427,11 @@ function studioPage(host: StudioHost): void {
     mend: (_value, one) => doing(one, "mend", async () => { const { renewal } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : "" }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),
     keep: (_value, one) => doing(one, "keep", async () => { await sheet(one, { keep: one.facts!.draft.plugin_uuid }); }),
-    seen: (value, one) => { const [requirement_id, result] = value.split(" "); return doing(one, "seen", async () => { await call("qa.person", { build_uuid: one.id, requirement_id, result }); }); },
+    seen: (value, one) => {
+      const [requirement_id, result, version, content] = value.split(" ");
+      if (one.tool.onTrial() !== content) return refresh();
+      return doing(one, "seen", async () => { await call("qa.person", { build_uuid: one.id, requirement_id, result, version, content }); });
+    },
     "back-to": (version, one) => doing(one, "back-to", async () => {
       if (await host.confirm({ title: t("plugin-builder.page.back-to.title"), body: t("plugin-builder.page.back-to.note"), confirmLabel: t("plugin-builder.page.details.back-to") })) await call("builds.restore", { build_uuid: one.id, version });
     }),

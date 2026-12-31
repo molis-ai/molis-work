@@ -695,6 +695,10 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 
 
 
+/* The platform's one-line card about the page or the computer, where the round stands. */
+.coding-surface-place { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin:0 auto 16px; }
+.coding-surface-place[hidden] { display:none; }
+
 /* The pictures a round took of pages, under its reply. */
 [data-taken-pictures] { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin:0 auto 24px; }
 

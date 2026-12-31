@@ -298,6 +298,9 @@ test("ASC-34: a failed latest Send keeps a durable pause and draft", async () =>
     service.continuations.close();
     const restarted = new AssistantService(new AssistantStore(db), ports, "user");
     try {
+      await assert.rejects(restarted.send({ work_id: work.work_id, request_id: "setup-after-restart", text: "接着做",
+        written_by: "page", goes_on_run: "earlier", only_if_last: true }, {}), { code: "assistant.stale" });
+      assert.deepEqual(store.get("user", work.work_id), saved, "a late setup leaves the draft and pause untouched");
       assert.equal(restarted.continuations.pending(), false, "restart must not launch the old eligible wait");
       assert.equal(await restarted.continuations.state(saved, "completed"), "paused");
       for (const state of ["failed", "needs-check"] as const) {

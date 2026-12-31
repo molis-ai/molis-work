@@ -15,7 +15,7 @@ import { openFillPage } from "./fill-page.js";
 import { createTableLink } from "./table.js";
 import { collectAnswers, importAnswers, loadResults, missingRequired, renderPreview, submitPreview } from "./results.js";
 import {
-  ask, draftNote, formPage, formPath, formRequest, formTitle, hasUnsaved, placed, setTab,
+  ask, draftNote, formPage, formPath, formRequest, formTitle, hasUnsaved, markTrial, placed, setTab,
   showFailure, showNote, type FormAnswer, type FormClientHost, type FormFailure, type FormPage,
 } from "./status.js";
 
@@ -57,13 +57,12 @@ const leaveEditing = async (page: FormPage) => {
     }
   }
   if (saveFailed) return ask(page, uiText.text("form.dialog.discard-confirm"), uiText.text("form.dialog.discard"));
-  return !page.dirty || await ask(page, uiText.text("form.dialog.leave-confirm"), uiText.text("form.dialog.discard"));
+  return !page.answerRev || await ask(page, uiText.text("form.dialog.leave-confirm"), uiText.text("form.dialog.discard"));
 };
 
 const selectForm = async (page: FormPage, id: string, panel = "editor", signal = page.host.scope.signal) => {
   if (page.sel?.id === id) {
     if (!await leaveEditing(page) || signal.aborted || page.tab === panel) return;
-    page.dirty = false;
     setTab(page, panel);
     if (panel === "preview") renderPreview(page, page.sel);
   } else {
@@ -443,8 +442,9 @@ function mountFormWorkbench(root: HTMLElement): void {
 
 /** Answers typed in the preview: remembered as unsent, and a required-field note goes once nothing required is empty. */
 const markAnswersChanged = (page: FormPage) => {
-  page.dirty = true;
-  if (page.noteScope === "required" && !missingRequired(page.previewQuestions, collectAnswers(page.previewEl))) showNote(page, "", false);
+  if (!page.trial) return;
+  markTrial(page);
+  if (page.noteScope === "required" && !missingRequired(page.trial.questions, collectAnswers(page.previewEl))) showNote(page, "", false);
 };
 
 const listen = (page: FormPage) => {

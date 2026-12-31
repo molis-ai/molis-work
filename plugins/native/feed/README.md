@@ -28,11 +28,12 @@ Public entry: [src/index.ts](src/index.ts) (assembler: [src/plugin.ts](src/plugi
 
 ## Storage layer (`src/store/`)
 
-Declared in `FEED_DATABASE` (per-partition WAL library; 11 tables + `feed_out_rules`, `feed_judgments_waiting`, `feed_new_mail`):
+Declared in `FEED_DATABASE` (per-partition WAL library; 13 tables in `src/store/` + `feed_out_rules`, `feed_judgments_waiting`, `feed_new_mail`):
 
 | File | Contents | Tables |
 | --- | --- | --- |
 | `store/items*.ts` | `FeedModule` (`query` / `commands` / `events`), import/materials, handling/read/promotion/delete, replication, Goal link port | `feed_items`, `feed_materials`, `feed_item_events` |
+| `store/attachments.ts` | Message attachment metadata and lazy fetch queue | `feed_attachments`, `feed_attachment_fetches` |
 | `store/sources.ts` | `SourcesModule`: source identity, listening state, scope, schedule, provider binding ref | `feed_sources`, `source_events` |
 | `store/signals.ts` | `SignalsModule`: normalized events, dedupe identity, revisions | `signals`, `signal_revisions`, `signal_events` |
 | `store/listener.ts` | `ListenerHost`: durable cursors, leases, retries, quarantine, raw delivery, run receipts | `listener_instances`, `listener_deliveries`, `feed_source_runs` |
@@ -47,7 +48,7 @@ Access runs solely through synchronous `FeedSql` (`store/sql.ts`: `fromPluginRea
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (`/rich-text`, `redactSecrets`). Direction: depend only on contracts, the SDK, and declared Module/Service/UI packages; never import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
   - Judging (`createFeedJudgments` in `src/judgments.ts`) and waiting judgments (`src/waiting-judgments.ts`) live in this package (`tests/feed-inbox-judgments.test.ts`, `tests/feed-runtime-plugin.test.ts`).
-  - Owns the 11 tables in `src/store/` plus `feed_out_rules`, `feed_judgments_waiting`, and `feed_new_mail`; `FeedModule` is the sole writer of `feed_items`/`feed_materials` (no package outside `src/store/` touches `feed_materials`, enforced by `scripts/gates/table-owners.mjs`; never re-exports Storage's evidence body library, RAC-170).
+  - Owns the 13 tables in `src/store/` (including `feed_attachments` and `feed_attachment_fetches`) plus `feed_out_rules`, `feed_judgments_waiting`, and `feed_new_mail`; `FeedModule` is the sole writer of `feed_items`/`feed_materials` (no package outside `src/store/` touches `feed_materials`, enforced by `scripts/gates/table-owners.mjs`; never re-exports Storage's evidence body library, RAC-170).
   - Every failure is an `ActionError` (`feed.<reason>` via `feedErrors` in `./contract`, plus `rss.*`, `youtube.*`, `actions.input_invalid`; provider failures wrap as `feed.connector_failed` with `details.error_code`); no local error class or status table.
   - A Provider failure, partial receipt, and retry never merge into success; a specified source must belong to the current project; credential bodies never enter Source records; Listener advances cursors only after Signals receipt, isolates failing events with raw payload, and never replays terminal states (`feed_source_runs` owned solely by `store/listener.ts`, cleared via `deleteListenerSourceState`).
   - Keyword preview reads the 5 newest original messages with zero model calls, rule saves, or Inbox moves.

@@ -28,7 +28,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（U11/V6）：① 空 Home 首次启动直接进入个人空间分区，引导（一问一答）作为个人空间里的第一张卡，并修正 `onboarding.ts` 首次运行判断不再把 `personal` 误算作用户项目；② §3.8 场景包采用与助理配置插件统一走 [`106`](../post-anticorruption-roadmap/reference/batches/106.md) 落地的 `partitions.plugins.set@1`（覆盖个人空间与项目，空白开始仅启用声明 `default_enabled` 的插件，无硬编码默认名单）。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（U11/V6）：① 空 Home 首次启动直接进入个人空间分区，引导（一问一答）作为个人空间里的第一张卡，并修正 `onboarding.ts` 首次运行判断不再把 `personal` 误算作用户项目；② §3.8 场景包采用与助理配置插件统一走 [`106`](../post-anticorruption-roadmap/reference/batches/106.md) 落地的 `partitions.plugins.set@1`（覆盖个人空间与项目，空白开始仅启用声明 `default_enabled` 的插件，无硬编码默认名单）。
 
 ## 1. 目标与依据
 
@@ -109,7 +109,7 @@
 
 ### 3.8 场景与能力组合
 
-“场景包”是面向用途的可复用配置方案，“能力组合”表达其中用到哪些能力（2026-11-08 起「能力包」专指平台统一管理技能、提示词、角色、工具、MCP 声明的[能力包](../archive/capability-pack/spec.md)，这里原写的「能力包」改称「能力组合」，用户定）。它们与[技能包](../skill-packs/spec.md)配合：Skill 提供做法，场景把做法与角色、工具和入口接起来。具体包装与版本格式在实现设计时沿现行 Manifest、插件安装与信任合同确定，不开第二条注册或安装路径。
+“场景包”是面向用途的可复用配置方案，“能力组合”表达其中用到哪些能力（2026-11-08 起「能力包」专指平台统一管理技能、提示词、角色、工具、MCP 声明的[能力包](../archive/capability-pack/spec.md)，这里原写的「能力包」改称「能力组合」，用户定）。它们与[技能包](../archive/skill-packs/spec.md)配合：Skill 提供做法，场景把做法与角色、工具和入口接起来。具体包装与版本格式在实现设计时沿现行 Manifest、插件安装与信任合同确定，不开第二条注册或安装路径。
 
 | 内容 | 必须表达的结果 |
 | --- | --- |
@@ -147,11 +147,12 @@ Molis Work 自己提供几套做好、试过的场景包（下称**官方场景�
 
 - 第一问「想用 Molis Work 做什么」旁放几张官方场景包快捷卡，挑一张就以它为起点，只补问这套与用户情况不同的地方（例如关注哪个领域、选哪个代码目录、看哪些日程）。
 - 也可以直接写目的，由个人助理按目的推荐一到三套作为起点，并说明为什么推荐；都不合适时可以从空白开始或让 AI 生成。
+- 选「编写代码」时，示例和首条消息只请助理介绍项目用途、代码位置、运行和检查方法。空文件夹先问想做什么。本人要求时再给任务建议或排序。仍可自己写，发送前不执行。按三语检查场景包和首条消息，交接沿用 `tests/onboarding-journey.e2e.test.ts`。
 - 新建项目和给已有项目增加场景时，同样能挑官方场景包；已在用的官方场景包不重复推荐。快捷卡的数量与排列由定样决定，不做成必须先挑一套的门槛。
 
 **怎样交付与更新**（2026-11-04 用户定：随安装包带上，选了才启用）：
 
-- 每套是一个只有声明、没有运行时的签名插件（同[技能包](../skill-packs/spec.md)的形态），随安装包带上，离线也能挑；按发布者签名决定安装信任，和其他插件同等待遇，不因为是官方的就跳过授权确认或依赖检查。
+- 每套是一个只有声明、没有运行时的签名插件（同[技能包](../archive/skill-packs/spec.md)的形态），随安装包带上，离线也能挑；按发布者签名决定安装信任，和其他插件同等待遇，不因为是官方的就跳过授权确认或依赖检查。
 - 没被选中的官方场景包只在挑选处与助理的推荐里出现，不进工作台和项目；选中后才启用并按 §3.12 采用。
 - 官方场景包里依赖的插件与连接，随包已有的直接启用；需要账号连接的（如 GitHub）在采用时补，缺了只挡受影响的步骤，并说清楚缺什么。
 - 新版本带来官方场景包更新时，按 §3.8 的模板升级规则展示差异，用户改过的部分不被覆盖；用户可以不升级。
@@ -236,6 +237,8 @@ Molis Work 自己提供几套做好、试过的场景包（下称**官方场景�
 采用前给出具体结果预览和变更：会新建什么、复用什么、修改哪些配置、属于个人/项目/本次哪个范围、有哪些必要依赖未就绪。用户可以局部调整和采用已可用部分；已授权的同范围操作继续使用既有授权，不机械重复确认。安装、外部发送、持续委托等仍按其真实权限处理。
 
 采用写入各配置与内容的唯一主人，回读实际结果后标为可用。多步采用必须区分未执行、已生效、失败和待补部分；取消、重启或重试不重复创建项目、成员、流程和页面，也不重复外部效果。失败后接续尚未完成部分，未知结果先核对。撤权、项目切换或安装换代后迟到结果不能写进错误范围。
+
+按[决定 147](../post-anticorruption-roadmap/reference/decisions.md#decision-147)，在对话里采用配置时，只接着做这段对话原来那一轮的事。等候采用、继续或撤销时切到另一段对话，回执和撤销仍留在原对话。同一项目的其他对话不重复提供正在采用的方案。原对话已开始新一轮或有事待处理时，不额外发送。即使页面还没刷新，发送端也只在指定轮次仍是最后一轮且已经结束、本人没有另发消息时接着做。本人发送失败留下的草稿和暂停、排到下一轮的话都保留。仍在等答复、排队情况不明、回退中或有写入待确认时，配置也不能自行开始下一轮。沿用这轮的工作目录，不插入或排到别的轮次。本人手动补充、打断和排队照常。验收时分别在原处等待、途中切换和另一窗口已发新消息时，核对收到消息的项目、对话和轮次，并回到原对话撤销。
 
 撤销只处理本次仍归该操作拥有的配置，不能覆盖此后人工修改、删除既有内容或把别的场景仍使用的连接/角色一起卸掉。新页面不合用可以回到原首页；暂停引导不会抹去已经完成的真实工作。
 
@@ -365,9 +368,9 @@ Molis Work 自己提供几套做好、试过的场景包（下称**官方场景�
 - Adeptify 归档[首次路径设计](https://github.com/molis-ai/archive/blob/84ed5b2f2/adeptify/docs/product/module-design-and-hifi/cross-module/01-product-design.md)与[内置角色说明](https://github.com/molis-ai/archive/blob/84ed5b2f2/adeptify/docs/standards/rule_llm_call.md)：参考体验与职责，不照搬旧存储或实现。
 - 已有引导：[设计稿](../../docs/design/archive/molis-work-onboarding/proposal.md)、[宿主入口](../../apps/local-host/src/web-onboarding.ts)、[状态与恢复](../../apps/local-host/src/context-onboarding-service.ts)、[渲染入口](../../apps/workbench/src/onboarding-renderer.ts)。
 - 设置事实：[全局目录](../../apps/workbench/src/settings-sections.ts)、[插件设置声明](../../apps/workbench/src/plugin-settings-catalog.ts)、[项目设置](../../apps/workbench/src/project-settings-pages.ts)、[项目设置分组](../../apps/workbench/src/project-settings-folds.ts)。引导只持有准备草稿和进度，采用后的正式值仍归原主人。
-- [技能包](../skill-packs/spec.md)拥有内容做法与共同目录；[主动助理](../proactive-assistant/spec.md)拥有持续理解、委托和主动行为；本书组织初次与按需配置，不复制这些能力。
+- [技能包](../archive/skill-packs/spec.md)拥有内容做法与共同目录；[主动助理](../proactive-assistant/spec.md)拥有持续理解、委托和主动行为；本书组织初次与按需配置，不复制这些能力。
 - [视觉体验 VUX-51～59](../visual-ui-experience/spec.md#copy-guidance)拥有全产品文案、下一步和帮助的呈现要求；本书拥有这些入口触发后的提问、准备、配置采用和返回。两处共同验同一条真实路径，不各建一套文案目录、配置或进度。
-- [自动化建议](../automation-recommender/spec.md)提供有依据的只读推荐，不自动安装的原边界保留；用户选择后的场景采用由本书承接。[快速创建](../context-program/quick-create.md)继续拥有创建对象的动线，本书补齐准备过程。
+- [自动化建议](../archive/automation-recommender/spec.md)提供有依据的只读推荐，不自动安装的原边界保留；用户选择后的场景采用由本书承接。[快速创建](../context-program/quick-create.md)继续拥有创建对象的动线，本书补齐准备过程。
 - 生成页面遵循[工作台挂载边界](../shell-page-exceptions/spec.md)、[唯一事实归属](../../docs/SSOT-MATRIX.md)、[安全不变量](../../docs/system/SECURITY-INVARIANTS.md)和[字体皮肤语言合同](../font-and-skin-system/spec.md)。本书不新增整页例外或绕过平台授权。
 
 ## 6. 实现设计时仍需确定

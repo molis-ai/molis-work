@@ -25,7 +25,7 @@ export const riskErrors = defineErrorCodes("risk", {
 /**
  * Risk's own library in each partition (`<partition>/libraries/<plugin_uuid>.db`): the risks themselves, what each is linked to, and its
  * history; deleting a project takes the whole file. Only this plugin reads and writes them. A risk's reviews are not here: they are Schedule's tasks, found by the risk they
- * are about (specs/risk-plugin/implementation.md §4.5), so no second copy of their time or state is kept.
+ * are about (specs/archive/risk-plugin/implementation.md §4.5), so no second copy of their time or state is kept.
  */
 export const RISK_DATABASE: PartitionPluginDatabaseDeclaration = {
   deletion: { label: { key: "risk.project-deletion.data" }, order: 70 },

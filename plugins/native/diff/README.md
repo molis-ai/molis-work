@@ -49,7 +49,7 @@ file index; the view lifetime and the notice's signal stop a stale read before i
 
 - Owns: one comparison surface for snapshots, prepared changes and Git changes.
 - Does not own: producing change sets, reading files, applying changes.
-- Public entry: `@molis-ai/molis-work-plugin-diff` (`src/index.ts`, exported through `dist`; do not import from `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
+- Public entry: `@molis-ai/molis-work-plugin-diff` (`src/index.ts`, `./board-specimens` for dev catalog specimens, exported through `dist`; do not import from `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
 - The page registers only `UiPageContribution.descriptor` and the module address `new URL("./client.mjs", import.meta.url)`. At build time `tsconfig.browser.json` type-checks the page, and esbuild bundles the [entry](src/browser/factory.ts) into `dist/client.mjs`. The browser mounts the toolbar, the read state and the comparison area on `host.root`, and requests `/state` through its own `host.pluginRoute`. The UI dictionaries cover [Chinese](locales/zh.json), [English](locales/en.json) and [Japanese](locales/ja.json).
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (the line-by-line comparison `compareTexts` and the like come from the SDK, and Diff no longer re-exports them; the comparison view's model and drawing `compareChange` and `renderDiff` come from the SDK's `/diff-view`, moved there from Diff on 2026-10-23, and Diff no longer exports them). Direction: depend only on contracts, the SDK and declared Module/Service/UI packages; do not import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:

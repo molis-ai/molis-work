@@ -28,6 +28,7 @@ One public entry: [src/index.ts](src/index.ts). Never deep-import `src/`.
 | [src/action-service-execution.ts](src/action-service-execution.ts) | Async/sync dispatch, input/output validation, rate limits, and settlement plumbing |
 | [src/action-execution-context.ts](src/action-execution-context.ts) | Execution context, wait timeout vs. cancellation signals, tail checks, and trusted decisions |
 | [src/action-schema.ts](src/action-schema.ts) | Schema compilation and validation |
+| [src/action-resolution.ts](src/action-resolution.ts) | Action candidate resolution (`resolveAction`, `requireResolvedAction`), directory/check passes (`inDirectoryPass*`, `inCheckPass*`, `outsideDirectoryPass`), and lookup helpers |
 | [src/subject-offer-choices.ts](src/subject-offer-choices.ts) | Deriving work-item action options from the catalog |
 
 Assembly reference: [apps/local-host/src/local-host.ts](../../apps/local-host/src/local-host.ts).
@@ -63,7 +64,7 @@ node scripts/run-tests.mjs tests/local-host.test.ts
   - Every call requires a Host-issued `principal`; `bindCall` throws `TypeError` when missing.
   - Only `ActionService` invokes `registry.invoke` / `capabilities.invoke`; `execute` enters handlers via `startHandler` (clearing `expectingRefusal` for nested calls).
   - `retainBackgroundAuthority(additionalPermissions?)` captures authority inside an active handler and can only narrow permissions; its `forTargets(references, options?)` asks the entry that accepted the work about each other action the work calls, and nothing in it counts as the person's own act; `admit` runs on async calls only.
-  - `action-resolution.ts` caches provider state and settings once per listing pass (failures are not cached); `requireCapability` and `inCheckPass*` open fresh passes so revocations apply immediately.
+  - `action-resolution.ts` caches provider state and settings once per listing pass (failures are not cached); `requireResolvedAction` and `inCheckPass*` open fresh passes so revocations apply immediately.
   - `registeredActionMetadata` reads declarations only without invoking providers, handlers or availability policies.
   - Selected-material state capture permits only query + subject-state protocols for the matching provider, install and project.
   - Core has no I/O, timers, mutable global state or hardcoded capability/plugin IDs.

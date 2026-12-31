@@ -1,6 +1,7 @@
 import type { HomeTables } from "@molis-ai/molis-work-storage";
+import { forgetProactiveProject } from "./assistant-proactive.js";
 
-/** The Assistant's own twelve tables in the Home's library. */
+/** The Assistant's own tables in the Home's library. */
 export const ASSISTANT_TABLES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS assistant_works (
   work_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,
@@ -59,4 +60,6 @@ export const ASSISTANT_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "horizontal/assistant",
   schema: ASSISTANT_TABLES_SCHEMA,
+  // The conversations name their project in their body and go with it in a step of their own, which stops them first (`purgeAssistantWorks`).
+  forgetProject: { id: "assistant-proactive", label: null, forget: forgetProactiveProject },
 };

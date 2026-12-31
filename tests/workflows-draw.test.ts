@@ -72,6 +72,7 @@ function loadDrawFlow() {
       updated_at: "2026-12-22T00:00:01.000Z",
     };
     drawFlow({
+      held: new Map(),
       view: { contains: () => false, querySelector: () => null, childNodes: [], appendChild() {} },
       ui: {
         loaded: true, list: [], listCursor: null, flow, gaps: {}, auto: null, asking: null, timing: false, ai: true,

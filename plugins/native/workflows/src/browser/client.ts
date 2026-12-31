@@ -7,11 +7,11 @@ import type { StepGaps } from "../uses.js";
 import type { AutoView } from "../auto-actions.js";
 import type { HandedValue } from "../catalog.js";
 import type { RunItem, Workflow } from "../run.js";
-import { isStepValue, namesOnly, resultName, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStart, type WorkflowStep } from "../shape.js";
+import { isStepValue, namesOnly, resultName, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
 import { drawFirstStep, drawFlow, drawList as drawRows, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
-import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
+import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, isUnsaved, mountWorkflows, withHeld, type Menu, type Patch, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, startMenu, stepMenu, valueMenu, whoMenu } from "./picker.js";
 import { settleStart, startPressed, type StartHands } from "./start.js";
 import { answersLeft, heldBy, listFor } from "./words.js";
@@ -47,9 +47,11 @@ function drawOpen(page: WorkflowsPage): void {
 }
 
 /** What the Assistant is told this page shows. */
-function tell({ root, host, ui }: WorkflowsPage): void {
+function tell({ root, host, ui, held }: WorkflowsPage): void {
   root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: t.text("workflows.directory.name"),
-    ...(ui.flow ? { object: { kind: "workflow", id: ui.flow.workflow_id, version: String(ui.flow.revision), title: ui.flow.title } } : {}) }));
+    ...(ui.flow ? { object: { kind: "workflow", id: ui.flow.workflow_id, version: String(ui.flow.revision), title: ui.flow.title } } : {}),
+    // The platform asks before the page is left.
+    ...([...held.values()].some(one => one.error !== undefined) ? { unsaved: true } : {}) }));
   // A tab opened with only an id is named after what it shows.
   if (ui.flow) host.recordSelected?.(ui.flow.workflow_id, ui.flow.title || t.text("workflows.flow.untitled"));
 }
@@ -109,13 +111,14 @@ async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
   const { saving } = page;
   await saving.catch(() => undefined);
   const same = () => ui.flow?.workflow_id === id;
-  const [{ workflow, gaps, ai_available, auto }, runs] = await Promise.all([page.api<Read & { ai_available: boolean }>("/" + encodeURIComponent(id)),
+  const [{ workflow: asStored, gaps, ai_available, auto }, runs] = await Promise.all([page.api<Read & { ai_available: boolean }>("/" + encodeURIComponent(id)),
     runsPage(page, id, same() ? Math.max(5, ui.runs.length) : 5), loadAbilities(page)]);
   if (nav !== page.nav) return;
   const last = runs.items[0], read = last ? await readRun(page, last.run_id) : null;
   if (nav !== page.nav) return;
   // Everything is read, and the page turns to it at once. Until now the person could still type in what was shown: that is saved where it belongs.
   flush(page);
+  const workflow = withHeld(page, asStored);
   // Answers still on their way to that one are not shown here (`nav`).
   // Its title and words go with it: one that holds the cursor would otherwise be kept as the same field of the next.
   if (!same()) { page.nav++; closeMenu(page); page.view.replaceChildren(); Object.assign(ui, { past: false, asked: false, undo: null, folds: {}, opened: null, query: "", within: null, run: null, runs: [], runsCursor: null, flow: workflow, gaps, auto, asking: null, timing: false }); }
@@ -198,18 +201,57 @@ function closeFlow(page: WorkflowsPage): void {
 
 // ── Changing the steps ──
 
-/** Saves what is on the page. The last thing typed wins; what comes back is only used while nothing newer was typed meanwhile. */
-function save(page: WorkflowsPage, id: string, patch: { title?: string; steps?: readonly WorkflowStep[]; start?: WorkflowStart | null }): void {
+/** Saves what is on the page. The last thing typed wins; what comes back is only used while nothing newer was typed meanwhile. What does not go through is held, and the page says so until it does. */
+function save(page: WorkflowsPage, id: string, patch: Patch): void {
+  const before = page.held.get(id);
+  page.held.set(id, { ...before, patch: { ...before?.patch, ...patch }, again: before?.error !== undefined });
   page.saving = page.saving.catch(() => undefined).then(async () => {
-    const { workflow } = await page.api<{ workflow: Workflow }>("/" + encodeURIComponent(id), { ...patch });
+    const sent = page.held.get(id);
+    // It went out with the save before this one.
+    if (!sent) return;
+    let workflow: Workflow;
+    try { ({ workflow } = await page.api<{ workflow: Workflow }>("/" + encodeURIComponent(id), { ...sent.patch })); }
+    catch (error) {
+      if (isAbort(error)) return;
+      page.held.set(id, { patch: page.held.get(id)?.patch ?? sent.patch, error });
+      draw(page);
+      return;
+    }
+    // Something newer goes out with the save that follows.
+    if (page.held.get(id) === sent) page.held.delete(id);
+    else page.held.set(id, { patch: page.held.get(id)!.patch });
     const { gaps, auto } = await page.api<Read>("/" + encodeURIComponent(id));
     const { ui } = page;
     ui.list = ui.list.map(row => row.workflow_id === id ? { ...row, ...workflow, on: auto?.on ?? false } : row);
-    if (ui.flow?.workflow_id !== id) { drawList(page); return; }
+    if (ui.flow?.workflow_id !== id) { drawList(page); tell(page); return; }
     ui.flow = { ...ui.flow, revision: workflow.revision, updated_at: workflow.updated_at }; Object.assign(ui, { gaps, auto });
     draw(page);
   });
   page.saving.catch(page.failure);
+}
+
+/** Whether all that was changed here is stored, after one more try at what is not. Otherwise the page says so, and what was asked for would be done with the workflow as it was before. */
+async function stored(page: WorkflowsPage): Promise<boolean> {
+  flush(page);
+  const id = page.ui.flow!.workflow_id;
+  if (isUnsaved(page, id) && !page.held.get(id)!.again) save(page, id, {});
+  await page.saving.catch(() => undefined);
+  if (!isUnsaved(page, id)) return true;
+  page.settled(() => page.view.querySelector("[data-wf-unsaved]")?.scrollIntoView({ block: "center", behavior: isCraftStill() ? "auto" : "smooth" }));
+  return false;
+}
+async function saveAgain(page: WorkflowsPage): Promise<void> {
+  const held = page.view.contains(document.activeElement), saved = stored(page);
+  drawRun(page);
+  // The button they pressed goes with what it said.
+  if (await saved && held) land(page, '[data-wf="start"]', '[data-wf="list"]');
+}
+/** Gives up what was refused, for the workflow as it is stored; one that is no longer there is left. */
+async function useStored(page: WorkflowsPage): Promise<void> {
+  const id = page.ui.flow!.workflow_id, held = page.held.get(id)!;
+  page.held.delete(id);
+  try { await openFlow(page, id); }
+  catch (error) { if (statusOf(error) === 404) closeFlow(page); else { page.held.set(id, held); draw(page); } throw error; }
 }
 
 /** Typing is saved once it pauses, and at once when the person goes elsewhere. */
@@ -432,8 +474,7 @@ async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>)
 /** Whether every step has what it needs, once all that was typed is saved. Where one does not, the page now says what. */
 async function nothingMissing(page: WorkflowsPage): Promise<boolean> {
   const { ui } = page;
-  flush(page);
-  await page.saving.catch(() => undefined);
+  if (!await stored(page)) return false;
   if (!Object.keys(ui.gaps).length) return true;
   ui.asked = true; draw(page);
   page.settled(() => page.view.querySelector(".wf-steps [data-wf-step] .wf-problem")?.closest(".wf-step")?.scrollIntoView({ block: "center", behavior: "smooth" }));
@@ -511,9 +552,11 @@ function openSend(page: WorkflowsPage): void {
 function goForModel(page: WorkflowsPage): void {
   const id = page.ui.flow?.workflow_id;
   if (!id) return;
-  flush(page);
-  page.host.returns.go({ kind: "model" }, { object: { kind: "workflow", id } }).then(outcome => outcome.carry.object?.id === id ? openFlow(page, id) : undefined)
-    .catch(error => { if (!isAbort(error)) page.failure(error); });
+  stored(page).then(async saved => {
+    if (!saved) return;
+    const outcome = await page.host.returns.go({ kind: "model" }, { object: { kind: "workflow", id } });
+    if (outcome.carry.object?.id === id) await openFlow(page, id);
+  }).catch(error => { if (!isAbort(error)) page.failure(error); });
 }
 
 // ── The page ──
@@ -546,6 +589,8 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "more-list": return run(readList(page, true).then(() => drawList(page)));
     case "more-runs": return run(readRuns(page, ui.flow!.workflow_id, true).then(() => drawRun(page)));
     case "start": return run(start(page));
+    case "save-again": return run(saveAgain(page));
+    case "use-stored": return run(useStored(page));
     case "stop": return run(act(page, () => page.api<RunView>(`/runs/${encodeURIComponent(ui.run!.run.run_id)}/stop`, {})));
     case "model": return goForModel(page);
     case "again": return run(answer(page, { ...about, answer: "again" }));
@@ -702,7 +747,8 @@ function offer(page: WorkflowsPage, words: string, back: (steps: readonly Workfl
     await page.saving.catch(() => undefined);
     const { workflow } = await page.api<{ workflow: Workflow }>(at);
     if (here()) return;
-    await page.api(at, { steps: back(workflow.steps) });
+    save(page, id, { steps: back(withHeld(page, workflow).steps) });
+    await page.saving;
     if (page.ui.flow?.workflow_id === id) await openFlow(page, id);
     await readList(page); drawList(page);
   };
@@ -820,7 +866,7 @@ function follow(page: WorkflowsPage): void {
     if (saved && saving === page.saving && !page.typed && !ui.menu && saved.workflow.revision >= ui.flow!.revision) {
       // What is asked before it is turned on is about the workflow as it was when it was asked.
       if (saved.workflow.revision !== ui.flow!.revision) ui.asking = null;
-      Object.assign(ui, { flow: saved.workflow, gaps: saved.gaps, auto: saved.auto });
+      Object.assign(ui, { flow: withHeld(page, saved.workflow), gaps: saved.gaps, auto: saved.auto });
     }
     drawRun(page); readItem(page);
     if (!isLive(ui)) renewRules(page);

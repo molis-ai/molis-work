@@ -4,6 +4,7 @@ import test from "node:test";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openTestHome, serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { connectorAssistantModel, takingUpSteps, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -15,7 +16,7 @@ const setup = { service_id: "model-api", method: "token", display_name: "Work se
 const openStep = [3, { name: "board-open", input: { id: "setup", title: "接入工作服务", onFailure: "block-for-human" } }] as const;
 const query = (id: string) => ({ name: "read-capability", input: { capability_id: "connectors.authorization.read", provider_id: "system.connectors", input: { authorization_id: id } } });
 
-for (const restart of [false, true]) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assistant resumes its own setup once without an open page${restart ? " after Host restart" : ""}`, { timeout: 70_000 }, async t => {
+for (const restart of [false, "restart", "look while closing"] as const) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assistant resumes its own setup once without an open page${restart ? " after Host restart" : ""}${restart === "look while closing" ? ", also when its wait was looked at while the Host closed" : ""}`, { timeout: 70_000 }, async t => {
   let server: TestHostServer;
   let restartedHost: MolisWorkLocalHost | undefined;
   t.after(async () => { await server?.close(); await restartedHost?.close(); });
@@ -48,6 +49,13 @@ for (const restart of [false, true]) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assi
     // ASC-33: the borrowed transport can close while the Host keeps the pending work alive.
     await home.close();
     server = await serveTestHost(null, { home: home.home, host: home.host });
+  }
+  if (restart === "look while closing") {
+    // The Host is no longer running and its Agent runtime still looks: what it finds then must not end the wait.
+    const system = ensureSystemAgentService(home.host, home.home), closing = t.mock.method(home.host, "lifecycle", () => "closing" as const);
+    const looked = await untilSetup(async () => (await system.agentHost.adapter("prologue").collaboration!.read(PERSONAL_SPACE_PROJECT_ID, waiting.work.session_id!))[0]?.wait?.conditions[0]?.last.checker_error, "a look while the Host closes");
+    assert.equal(looked, "CHECKER_UNKNOWN", "a closing Host is not a refusal");
+    closing.mock.restore();
   }
   if (restart) {
     await home.close(); await home.host.close();

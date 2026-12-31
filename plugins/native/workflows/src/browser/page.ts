@@ -9,7 +9,7 @@ import type { StepGaps } from "../uses.js";
 import type { AutoLook, AutoView } from "../auto-actions.js";
 import type { Ability, JudgeRule, ObjectSource, StepRoles } from "../catalog.js";
 import type { RunItem, Workflow } from "../run.js";
-import type { WorkflowStep } from "../shape.js";
+import type { WorkflowStart, WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
 export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "openBeside" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "reviews" | "invokeAction" | "actionAvailability"> {}
@@ -75,6 +75,11 @@ export interface Ui {
   busy: boolean;
 }
 
+/** What the person changed of a workflow, as a save takes it; `start: null` takes the start away. */
+export interface Patch { readonly title?: string; readonly steps?: readonly WorkflowStep[]; readonly start?: WorkflowStart | null }
+/** What was changed here and is not stored yet. `error`: why the last save did not go through; `again`: it is on its way once more. */
+export interface Held { readonly patch: Patch; readonly error?: unknown; readonly again?: boolean }
+
 export interface WorkflowsPage {
   readonly host: WorkflowsHost;
   readonly root: HTMLElement;
@@ -105,6 +110,8 @@ export interface WorkflowsPage {
   timing?: { readonly box: HTMLElement; readonly life: AbortController; readonly editor: Pick<RecurrenceEditor, "value" | "usable"> };
   /** Saves go out one after another, so the last thing typed is the last thing kept. */
   saving: Promise<unknown>;
+  /** By workflow, until it is stored. It stands over whatever is read meanwhile, and goes out whole with the next save: sending the same words twice changes nothing. */
+  readonly held: Map<string, Held>;
   typed: { timer: ReturnType<typeof setTimeout>; run: () => void } | null;
 }
 
@@ -118,7 +125,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
     ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: null,
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },
-    nav: 0, asks: null, saving: Promise.resolve(), typed: null };
+    nav: 0, asks: null, saving: Promise.resolve(), held: new Map(), typed: null };
 }
 
 export function mountWorkflows(root: HTMLElement): void {
@@ -193,6 +200,16 @@ export async function seekObjects(page: WorkflowsPage, show: () => void): Promis
     }
   } finally { ui.seeking = false; show(); }
 }
+
+/** A workflow as it was read, with what is held of it here over it. */
+export function withHeld(page: WorkflowsPage, workflow: Workflow): Workflow {
+  const patch = page.held.get(workflow.workflow_id)?.patch;
+  if (!patch) return workflow;
+  const { start: stored, ...rest } = workflow, { start = stored, ...changed } = patch;
+  return { ...rest, ...changed, ...(start ? { start } : {}) };
+}
+/** Whether the last save of a workflow did not go through. */
+export const isUnsaved = (page: WorkflowsPage, id: string) => page.held.get(id)?.error !== undefined;
 
 export const abilityFor = (ui: Ui, step: WorkflowStep) => step.type === "ability"
   ? ui.abilities?.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined;

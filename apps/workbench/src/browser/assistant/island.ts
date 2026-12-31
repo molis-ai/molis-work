@@ -239,7 +239,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const effects = createEffectAnnouncer(thread, panel, session);
   const offline = el("div", "assistant-muted"); offline.setAttribute("role", "status"); offline.append(document.createTextNode(readText("workbench.assistant-stream.offline")));
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh")); retry.type = "button"; retry.onclick = () => follower.refresh(); offline.append(retry);
-  const release = (id: string) => { drafts.draftAdapters.delete(id); conversation.forgetQuestions(id); sender.release(id); materials.forgetRelated(); if (!lifetime.signal.aborted) observers.repaintMaterials(); };
+  const release = (id: string) => { drafts.draftAdapters.delete(id); conversation.forgetQuestions(id); setup.forget(id); sender.release(id); materials.forgetRelated(); if (!lifetime.signal.aborted) observers.repaintMaterials(); };
   let seeWorksAgain: (() => void) | undefined;
   const setPanel = (open: boolean) => { if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { seeWorksAgain?.(); } notifications.look(); } };
   const switchTo = async (id: string | null) => { const to = id || null; if (to !== session.curId || session.curEvent) await showWork(to); else if (!id) heading.drawHead(); };
@@ -414,7 +414,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   display.presentation = createPresentation({ island, panel, session, starters, input, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText, refresh: () => { void listing.loadWorks(); }, render: () => renderer.render(), placeReferences: materials.sideContext.placeReferences });
   createHomeStart({ island, panel, session, signal: lifetime.signal, say: readText, maximized: () => Boolean(display.presentation?.on) });
   // The setup a conversation proposed for its project stands at the end of that conversation, drawn again with it.
-  const setup = createSetupCard({ thread, session, readText, signal: lifetime.signal, api, reload, poll }), drawConversation = renderer.render;
+  const setup = createSetupCard({ thread, session, readText, signal: lifetime.signal, api, inPartition }), drawConversation = renderer.render;
   renderer.render = () => { drawConversation(); setup.sync(); };
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", () => { if (session.curId) openMemory({ view: "round", work_id: session.curId }); });

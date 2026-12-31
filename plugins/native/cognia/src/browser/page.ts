@@ -58,7 +58,7 @@ export interface Words { readonly title: string; readonly body: string; readonly
  * `left` what the sheet held when it was put away. One save is out at a time (`saving`).
  */
 /** The sheet being written on. `base` is the words it stands on, which a save says it started from. */
-export interface Editing { view?: Viewport; id: string | null; restoring: boolean; kept: FormDraft; base: Words; left?: Words; saving: boolean; /** Says again what the sheet holds: the words changed, or whether they are kept did. */ follow(): void }
+export interface Editing { view?: Viewport; id: string | null; kept: FormDraft; base: Words; left?: { words: Words; saved: Promise<void> | null }; saving: boolean; /** Says again what the sheet holds: the words changed, or whether they are kept did. */ follow(): void }
 
 /** One request to Cognia's library routes; `path` is relative to `/library`. A body makes it a POST. `key` is the write's one-time key. */
 export type CogniaApi = <T>(path: string, body?: unknown, signal?: AbortSignal, key?: string) => Promise<T>;

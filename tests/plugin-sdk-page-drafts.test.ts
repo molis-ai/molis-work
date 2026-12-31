@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DraftStore, formDraft, formDraftRevision, isDraftChanged, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { DraftStore, formDraft, isDraftChanged, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { installTextForTest, t as sdkText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
@@ -256,24 +256,29 @@ test("a draft left out when putting one back is not written over unseen, and tak
     assert.equal(form.fields[0]!.kept, false);
   }
 
-  const other = noteForm(), store = new DraftStore(storage), mine = formDraft(store, "note:r10", asForm(other), { revision: 1 });
+  const other = noteForm(), store = new DraftStore(storage), mine = formDraft(store, "note:r10", asForm(other), { original: { title: "", body: "" } });
   assert.equal(await mine.restore(), false);
   other.type(other.fields[1]!, "this view");
   await settled();
-  storage.saved.set("form-draft:note:r10", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", revision: 1, fields: { body: "another view" } }));
+  storage.saved.set("form-draft:note:r10", JSON.stringify({ at: "2026-01-01T00:00:00.000Z", original: { body: "before\r\nediting" }, fields: { body: "another view" } }));
   await mine.clear();
   assert.equal(JSON.parse(storage.saved.get("form-draft:note:r10")!).fields.body, "another view", "clearing this view's draft leaves the other view's words");
   assert.equal(store.state, "ready", "nothing of this view's was lost");
 
   mine.stop();
-  const reopened = noteForm(), draftAgain = formDraft(store, "note:r10", asForm(reopened), { revision: 2 });
+  const reopened = noteForm();
+  reopened.fields[0]!.value = "new title";
+  reopened.fields[1]!.value = "new body";
+  const draftAgain = formDraft(store, "note:r10", asForm(reopened), { original: { title: "new title", body: "new body" } });
   assert.equal(await draftAgain.restore(), true);
   assert.equal(reopened.fields[1]!.value, "another view");
-  assert.equal(formDraftRevision(store, "note:r10"), 1, "the other view wrote on revision 1");
+  assert.equal(reopened.fields[0]!.value, "new title");
+  assert.deepEqual(draftAgain.restoredOriginal, { body: "before\r\nediting" });
   reopened.type(reopened.fields[1]!, "another view, continued");
   await settled();
   const continued = JSON.parse(storage.saved.get("form-draft:note:r10")!);
-  assert.deepEqual([continued.fields.body, continued.revision], ["another view, continued", 1]);
+  assert.deepEqual(continued.fields, { body: "another view, continued" });
+  assert.deepEqual(continued.original, { body: "before\r\nediting" });
   await draftAgain.clear();
   assert.equal(storage.saved.has("form-draft:note:r10"), false);
 });

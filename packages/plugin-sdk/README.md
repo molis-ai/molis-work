@@ -44,7 +44,9 @@ Per Decision 102, manifest `hue` is retired from `UiViewDeclaration` and no long
 | `/skill-ref` | Stable Skill reference keys (`skillRefKey`, `skillSelectionKey`) |
 | `/execution` | Execution lifetime (`createExecutionLifetime`) and action declaration checks |
 
-When a normal draft clear finds that another view changed the draft, the other text stays in storage. Reopening with the same `DraftStore` reads it on the next `read` or `formDraft.restore()`. A later edit takes precedence over a pending read or retry. Restoring only some fields must not overwrite the unseen fields of the other draft. Retrying an interrupted clear still compares against the original version. For a versioned record, pass its revision to `formDraft` and use `formDraftRevision(store, key)` to find which version the restored words came from. The revision is kept and cleared together with the fields.
+When a normal draft clear finds that another view changed the draft, the other text stays in storage. Reopening with the same `DraftStore` reads it on the next `read` or `formDraft.restore()`. A later edit takes precedence over a pending read or retry. Restoring only some fields must not overwrite the unseen fields of the other draft. Retrying an interrupted clear still compares against the original version.
+
+For an editor that merges concurrent edits, pass the field values the author saw as `formDraft`’s `original` option. Only edited fields and their original values are kept in the same local draft. On reopen, use `restoredOriginal` only for the fields that were restored. Unedited fields keep the current record's values. To resume typing while a save completes, use the submitted values as the next originals. Clearing the draft removes both copies. Use `formDraftKey(key)` with `store.read` before enabling the editor if the first keystroke could otherwise replace another field that is still loading.
 
 ### Sub-task conversation float
 

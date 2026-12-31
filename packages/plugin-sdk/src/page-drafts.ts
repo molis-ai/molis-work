@@ -327,10 +327,10 @@ export function saveOnDraftFlush(document: EventTarget, save: () => Promise<unkn
 }
 
 type DraftField = HTMLInputElement | HTMLTextAreaElement;
-interface SavedForm { readonly at: string; readonly revision?: number; readonly original?: Readonly<Record<string,string>>; readonly fields: Readonly<Record<string, string>> }
+interface SavedForm { readonly at: string; readonly original?: Readonly<Record<string, string>>; readonly fields: Readonly<Record<string, string>> }
 
 /** A form's draft lives under its own prefix, apart from the values a page keeps in the store under keys of its own. */
-const FORM_KEY = "form-draft:";
+export const formDraftKey = (key: string): string => "form-draft:" + key;
 /** What a form draft holds, or `null` for anything else under its key: what does not have this shape counts as no draft. */
 function savedForm(value: unknown): SavedForm | null {
   if (typeof value !== "object" || value === null) return null;
@@ -345,14 +345,9 @@ const isText = (field: DraftField): boolean => field.tagName === "TEXTAREA" || f
 const fieldsOf = (form: ParentNode): DraftField[] =>
   Array.from(form.querySelectorAll<DraftField>("input[name], textarea[name]")).filter(field => !field.disabled && !field.readOnly && isText(field));
 
-/** The version the kept fields were written against. The fields and their version share one conditional write. */
-export function formDraftRevision(store: DraftStore, key: string): number | undefined {
-  return savedForm(store.entry(FORM_KEY + key).value)?.revision;
-}
-
 export interface FormDraftOptions {
-  /** Version of the record used to fill the form. A restored draft keeps its own version as typing continues. */
-  readonly revision?: number;
+  /** Values this edit starts from. Store each changed field and its original together for merging when reopened. */
+  readonly original?: Readonly<Record<string, string>>;
   /** A selector for the form inside the root, for a page that redraws it: its fields are looked up afresh every time. */
   readonly form?: string;
   /** Where the one line saying what came back goes, on a page that does not redraw it. A page that draws its own HTML draws `note`. */
@@ -368,6 +363,8 @@ export interface FormDraft {
   restore(): Promise<boolean>;
   /** When the words put back by `restore` were written (ISO time); `null` when nothing came back, or after `clear`. */
   readonly restoredAt: string | null;
+  /** Where a draft records original values, only the fields this form actually restored have an original here. */
+  readonly restoredOriginal?: Readonly<Record<string, string>>;
   /** The one line saying what came back and when, made afresh on each read; empty when `restoredAt` is `null`. */
   readonly note: string;
   /** Remember the fields now, after the page changed them itself. Typing is remembered without this. */
@@ -388,13 +385,13 @@ export interface FormDraft {
  * latest save held, and again once the store's `retry` makes it hold. `root` stays on the page; it is the form itself unless
  * `options.form` names the form inside it.
  *
- * Baseline: what each field held when a `formDraft` for this key first saw it in this store — at creation, so create it once the page
+ * Unless `options.original` sets the baseline explicitly, it is what each field held when a `formDraft` for this key first saw it in this store — at creation, so create it once the page
  * has filled the form (by HTML or by script). The fields differing from it are the draft; when none differs there is none. A page that
  * draws the form again, even drawing what was typed as the field's default, or a later `formDraft` for the same key (the person came
  * back to the same record), keeps that baseline; `clear` lets it go, so the next `formDraft` for the key takes what the page draws then.
  */
 export function formDraft(store: DraftStore, key: string, root: HTMLElement, options: FormDraftOptions = {}): FormDraft {
-  const storeKey = FORM_KEY + key, { bases, latest, settled, baselines } = inside.get(store)!;
+  const storeKey = formDraftKey(key), { bases, latest, settled, baselines } = inside.get(store)!;
   const entry = store.entry<SavedForm>(storeKey), listening = new AbortController();
   // A stable id follows a named control across reorders. Without one, repeated names use form order.
   const keys = new WeakMap<DraftField, string>();
@@ -411,12 +408,17 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
     }
     return fields;
   };
-  let revision = options.revision, kept = true, restoring = false, restoredAt: string | null = null;
-  const first = baselines.get(storeKey) ?? new Map<string, string>();
-  baselines.set(storeKey, first);
+  let restoredOriginal: Readonly<Record<string, string>> | undefined;
+  let kept = true, restoring = false, restoredAt: string | null = null;
+  const withOriginal = options.original !== undefined || store.teamRecovery;
+  // An editor can supply a fresh record on each open. Redrawn forms without explicit originals keep their first baseline.
+  const first = options.original ? new Map(Object.entries(options.original)) : baselines.get(storeKey) ?? new Map<string, string>();
+  if (!options.original) baselines.set(storeKey, first);
   const differs = (field: DraftField): boolean => {
-    if (!first.has(fieldKey(field))) first.set(fieldKey(field), field.value);
-    return field.value !== first.get(fieldKey(field));
+    const name = fieldKey(field), original = first.get(name);
+    if (original === undefined) { first.set(name, field.value); return false; }
+    // A textarea exposes LF. The merge still needs the original line endings.
+    return field.value !== original && !(field.tagName === "TEXTAREA" && original.includes("\r") && field.value === original.replace(/\r\n?/gu, "\n"));
   };
   // Fields the page drew again have lost the mark, so it is put on every edit as well as when a save settles.
   const mark = () => keepDraft(current(), kept);
@@ -432,10 +434,10 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
   const keep = (at: string) => {
     const fields = current();
     const changed = fields.filter(differs);
-    const saved = store.teamRecovery ? changed : fields;
+    const saved = withOriginal ? changed : fields;
     const value = changed.length
-      ? { at, ...(revision !== undefined && { revision }), fields: Object.fromEntries(saved.map(field => [fieldKey(field), field.value])),
-        ...(store.teamRecovery ? { original: Object.fromEntries(changed.map(field => [fieldKey(field), first.get(fieldKey(field))!])) } : {}) }
+      ? { at, fields: Object.fromEntries(saved.map(field => [fieldKey(field), field.value])),
+        ...(withOriginal ? { original: Object.fromEntries(changed.map(field => [fieldKey(field), first.get(fieldKey(field))!])) } : {}) }
       : null;
     if (value || entry.value !== null) void write(value).catch(() => {});
   };
@@ -447,6 +449,7 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
   };
   for (const field of current()) differs(field);
   root.addEventListener("input", edited, { signal: listening.signal });
+  if (options.original) show();
   mark();
   return {
     async restore() {
@@ -461,14 +464,15 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
         if (typeof value !== "string" || value === field.value) continue;
         // Only a field still at its baseline takes the draft: what the person typed since is theirs, even drawn again as its default.
         if (differs(field)) { passed = true; continue; }
-        if (store.teamRecovery && typeof saved.original?.[fieldKey(field)] === 'string') first.set(fieldKey(field),saved.original[fieldKey(field)]!);
+        const original = saved.original?.[fieldKey(field)];
+        if (withOriginal && typeof original === "string") first.set(fieldKey(field), original);
         field.value = value;
         back.push(field);
       }
       // Words of the kept draft left out are not this view's to write over: its first write is told the key holds other words.
       if (passed && !latest.has(storeKey)) bases.set(storeKey, STALE);
       if (!back.length) return false;
-      if (options.revision !== undefined) revision = saved.revision ?? options.revision;
+      if (withOriginal) restoredOriginal = Object.fromEntries(back.map(field => [fieldKey(field), first.get(fieldKey(field))!]));
       restoring = true;
       try { for (const field of back) field.dispatchEvent(new Event("input", { bubbles: true })); }
       finally { restoring = false; }
@@ -480,10 +484,11 @@ export function formDraft(store: DraftStore, key: string, root: HTMLElement, opt
       return true;
     },
     get restoredAt() { return restoredAt; },
+    get restoredOriginal() { return restoredOriginal; },
     get note() { return note(); },
     save,
     async clear() {
-      restoredAt = null; show();
+      restoredAt = null; restoredOriginal = undefined; show();
       baselines.delete(storeKey);
       if (entry.value !== null || entry.saved !== null) await write(null).catch(() => {});
     },

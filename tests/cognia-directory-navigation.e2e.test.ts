@@ -469,19 +469,6 @@ test("words not saved yet survive leaving by the directory and a reload, and go 
   assert.equal(await frame.evaluate("JSON.parse(document.querySelector('[data-assistant-context]').dataset.assistantContext).unsaved"), true, "the Assistant is told the page holds more than the library");
   await browser.click(entry(other));
   await frame.waitFor(shown(other));
-  // A draft is an edit of the version the person read, even when another window saved in between.
-  const mine = other.body + "\nBring water", url = library + "/materials/" + other.id;
-  await write(mine);
-  await browser.click(entry(first));
-  await frame.waitFor(shown(first));
-  const { material: peer } = await browser.web.post<{ material: Material }>(url + "/update", { title: other.title, body: "Meet at nine\n" + other.body });
-  await browser.click(entry(other));
-  await frame.waitFor(shown(peer));
-  await frame.click(edit);
-  await frame.waitFor(`${value} === ${JSON.stringify(mine)} && !document.querySelector('[data-cognia-save]').disabled`);
-  await frame.click("[data-cognia-save]");
-  await frame.waitFor(shown({ ...peer, revision: peer.revision + 1 }));
-  assert.equal((await browser.web.get<{ material: Material }>(url)).material.body, "Meet at nine\n" + mine);
   await browser.click(entry(first));
   await frame.waitFor(shown(first));
   assert.ok((await frame.evaluate<string>(reading)).includes(first.body), "the library still has the saved version");
@@ -574,11 +561,30 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   assert.deepEqual(await frame.evaluate(`[${value(title)}, ${value(body)}]`), ["", ""]);
   await frame.click(back);
   await frame.waitFor(visible(row(made)));
+  const url = library + "/materials/" + made.id, prefix = "Board at Pier 2.\n";
+  const { material: peer } = await browser.web.post<{ material: Material }>(url + "/update", { title: made.title, body: prefix + "First boat at six." });
   await frame.click(row(made));
-  await frame.waitFor(shown(made));
+  await frame.waitFor(shown(peer));
   await frame.click(edit);
   await frame.waitFor(`${value(body)} === ${JSON.stringify(whole)}`);
+
+  // The saved version now includes a peer's line that the person did not see while continuing to write.
+  await hold(`/materials/${made.id}/update`);
   await frame.click(save);
-  await frame.waitFor(shown({ ...made, revision: made.revision + 1 }));
+  await frame.waitFor(released);
+  const rest = whole + "\nReturn next day.";
+  await frame.evaluate(`document.querySelector('${body}').select()`);
+  await frame.frameCommand("Input.insertText", { text: rest });
+  await frame.evaluate("window.molisWorkRequest = window.held.request; window.held.release()");
+  await frame.waitFor(`!document.querySelector('${save}').disabled && ${value(body)} === ${JSON.stringify(rest)}`);
+  const { material: merged } = await browser.web.get<{ material: Material }>(url);
+  assert.deepEqual([merged.revision, merged.body], [peer.revision + 1, prefix + whole]);
+  await frame.click(back);
+  await frame.waitFor(`${shown(merged)} && ${visible(edit)}`);
   assert.ok((await frame.evaluate<string>(reading)).includes(whole));
+  await frame.click(edit);
+  await frame.waitFor(`${value(body)} === ${JSON.stringify(rest)}`);
+  await frame.click(save);
+  await frame.waitFor(shown({ ...merged, revision: merged.revision + 1 }));
+  assert.equal((await browser.web.get<{ material: Material }>(url)).material.body, prefix + rest);
 });

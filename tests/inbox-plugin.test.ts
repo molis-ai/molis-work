@@ -194,8 +194,9 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
     body: JSON.stringify({ status: "done", expected_revision: 999 }),
   });
   assert.equal(completedAgain.status, 200);
-  const completedAgainBody = await completedAgain.json() as { entry: { revision: number } };
+  const completedAgainBody = await completedAgain.json() as typeof completedBody;
   assert.equal(completedAgainBody.entry.revision, completedBody.entry.revision);
+  assert.equal(completedAgainBody.after, undefined, "no undo for a status that did not change");
   // The status command's refresh is declared and sent by the platform after it succeeds, so the call asks its caller nothing after the
   // write (RAC-808); a repeat that changes nothing therefore refreshes the same entry once more, and only that entry.
   assert.deepEqual(inboxChanges(), [changedEntry, changedEntry, changedEntry], "completing the entry a second time refreshes only that entry again");

@@ -124,8 +124,9 @@ export function installHandle(page: InboxPage): void {
   // The list can lag another window. Only the write knows the status it replaced and whether it changed at all.
   const write = async (key: string, row: HTMLElement | null, to: AttentionStatus, revision = row?.dataset.inboxRevision): Promise<Change> => {
     const title = titleOf(row), seen = Number(revision);
-    const { before, after } = await molisWorkRequest<InboxStatusChange>(host.pluginRoute("/entries/" + encodeURIComponent(key) + "/status"),
+    const { entry, before, after } = await molisWorkRequest<InboxStatusChange>(host.pluginRoute("/entries/" + encodeURIComponent(key) + "/status"),
       { scope: host.scope, method: "POST", body: { status: to, ...(seen > 0 ? { seen_revision: seen } : {}) } });
+    if (entry.status !== to) throw new Error(uiText.text("inbox.error.entry-changed"));
     return { key, title, to, ...(before && after ? { undo: { entry_key: key, status: before, after } } : {}) };
   };
 

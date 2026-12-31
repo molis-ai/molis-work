@@ -524,17 +524,19 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     assert.equal(m.toasts.length, 0, "aborted batch must not show undo or error toast");
   }
 
-  // 5. The list still says open. Only the write knows what it actually changed.
-  for (const before of ["open", "in_progress", undefined]) {
+  // 5. The list is stale. Only the write knows what it actually changed.
+  for (const [shown, before, saved] of [["in_progress", "open", "done"], ["open", "in_progress", "done"], ["open", undefined, "done"], ["open", undefined, "open"]] as const) {
     const writes: unknown[] = [], undos: unknown[] = [];
-    const after = { status: "done", revision: 1, handled_at: "2026-02-04T10:00:00Z" };
+    const after = { status: saved, revision: saved === "open" ? 2 : 1, handled_at: "2026-02-04T10:00:00Z" };
     const m = mountInteractive({ still: true, onUndo: input => undos.push(structuredClone(input)), onWrite: async (key, status, seen) => {
       writes.push([key, status, seen]);
       return before ? { entry: after, before, after } : { entry: after };
     } });
+    m.rows[0]!.row.dataset.inboxStatus = shown;
     m.clickTarget(m.list, m.rows[0]!.mark);
     await drain();
-    const { undo } = m.toasts.at(-1)!.options as { undo?: () => void };
+    const { undo, tone } = m.toasts.at(-1)!.options as { undo?: () => void; tone?: string };
+    assert.equal(tone, saved === "open" ? "error" : undefined, "a newer open entry was not completed");
     assert.equal(Boolean(undo), Boolean(before), "no undo when the entry was already handled");
     undo?.();
     await drain();

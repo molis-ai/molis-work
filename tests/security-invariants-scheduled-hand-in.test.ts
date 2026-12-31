@@ -260,6 +260,7 @@ test("S-memory-spaces U-01 C-11 what a plugin had written for another is given n
   await w.over(work_id);
   await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { work_id, text: "Shorter, please.", request_id: "the-person-asks" });
   assert.deepEqual([await given(1), await given(2)], [[], []]);
+  assert.ok(JSON.stringify(w.seen[2]).includes("for_other_plugins"), "told why nothing is kept there either: no switch of the person's is off");
 });
 
 test("S-task-grant-subjects C-09 what it is written for another by, taken back from that one during the round, ends the hand-in as well", { timeout: 120_000 }, async t => {

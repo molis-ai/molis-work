@@ -263,7 +263,9 @@ export class AssistantRoundMaterials {
     if (this.link.memoryUnread(work)) dynamic.push(unreadMaterial(HOST_MATERIALS.memory, "Memory cards"));
     else if (!work.delegated_by && this.ports.memory?.() && !this.link.memoryTools(work)?.remember) {
       const quiet = this.link.remembering(work);
-      dynamic.push(planTextMaterial({ material_id: "memory-off", title: "Memory settings", text: JSON.stringify({ formation: false, suggestions: false, ...(quiet?.incognito ? quiet : {}) }) }, budgets.untrustedChars));
+      // Not a switch of theirs (`memoryForRound`): there is nothing to turn on.
+      const why = work.opened_with?.plugins?.length ? { for_other_plugins: "What comes of this conversation goes to other plugins as well, so the person's memory is neither given nor kept in it. No setting changes that; if they ask you to remember something, say they can say it in another conversation." } : {};
+      dynamic.push(planTextMaterial({ material_id: "memory-off", title: "Memory settings", text: JSON.stringify({ formation: false, suggestions: false, ...why, ...(quiet?.incognito ? quiet : {}) }) }, budgets.untrustedChars));
     }
     // Changes a stopped round left running, and how each ended (the base says not to submit an unsettled one again blindly).
     const unsettled = this.store.unsettled(this.actorId, work.work_id, true);

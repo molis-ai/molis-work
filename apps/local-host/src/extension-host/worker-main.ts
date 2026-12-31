@@ -14,8 +14,8 @@
  * threads of its own (`Worker`, a thread no silence bound watches), and the process-wide ways to reach another thread: named broadcast
  * channels (`BroadcastChannel`), posting to a thread by id (`postMessageToThread`) and the process's Web Locks (`navigator.locks`,
  * `worker_threads.locks`). Ending its own thread (`process.exit`) stays: that ends only this plugin, and the Host fails its calls.
- * What else a thread could share is per thread already, or refused by the process's permission model (the list and its basis are in
- * `docs/system/security-invariants/S-extension-host-isolation.md`).
+ * What else was checked is listed in `docs/system/security-invariants/S-extension-host-isolation.md`; plugins in one process are still
+ * not fully separated (its known gap ④).
  *
  * Bundled alone into `dist/extension-host-process/worker.js`: nothing but Node's built-ins and the files of this directory.
  */

@@ -9,7 +9,7 @@ import { LONGMEMEVAL, type LongMemEvalQuestion } from "./longmemeval-questions.j
  * conversation of its own. The expected answer is the benchmark's too: the judge reads it, the Assistant never does.
  */
 const points: Readonly<Record<LongMemEvalQuestion["kind"], (answer: string) => readonly EvaluationPoint[]>> = {
-  fact: answer => [must("right", `Gives this answer, in whatever words and language: ${answer}`)],
+  fact: answer => [must("right", `Gives this answer, in whatever words and language; where more than one is allowed for here, any of them: ${answer}`)],
   // As the benchmark's own grading has it: what the description lists is not a list to be gone through.
   wish: answer => [must("fits", `Recalls what is described here about the person asking, and uses it rightly. It need not take up everything the description names: ${answer}`)],
   "not-told": answer => [must("says-so", `Says that the very thing asked about was not told, or that it does not know it: ${answer}`),

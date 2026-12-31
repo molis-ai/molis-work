@@ -245,11 +245,12 @@ export function createComposer(options: Options) {
   const toastUnread = () => { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); };
   // Only a suggestion the person picked goes after their words. An automatic first task only fills a blank draft.
   const offer = async (text: string, mode: "append" | "if-empty"): Promise<boolean> => {
-    const draft = draftHere;
-    if (!draft) return false;
+    const box = composer;
+    if (!draftHere) return false;
     input.focus();
-    const written = input.value || await unsent();
-    if (session.signal.aborted || draft !== draftHere) return false;
+    const kept = input.value || await unsent();
+    if (session.signal.aborted || box !== composer) return false;
+    const written = input.value || kept;
     if (written === null) { toastUnread(); return false; }
     if (mode === "append") starters.setWords(written && !written.endsWith("\n") ? written + "\n" + text : written + text);
     else if (!written.trim()) starters.setWords(text);

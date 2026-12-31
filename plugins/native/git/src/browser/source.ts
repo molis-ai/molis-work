@@ -123,7 +123,8 @@ export function paintSource(page: GitPage): void {
   page.q("[data-git-branch]").textContent = summary ? summary.branch || uiText.text("git.branch.detached", { commit: (summary.head_commit || "").slice(0, 8) }) : "";
   page.q<HTMLButtonElement>("[data-git-branch-toggle]").disabled = !summary || summary.merging;
   const { text, next } = standing(page), sync = page.q("[data-git-sync]");
-  sync.textContent = summary?.merging ? text : [page.workspaceName, text].filter(Boolean).join(" · ");
+  page.q("[data-git-repo]").textContent = page.workspaceName;
+  sync.textContent = text;
   sync.title = summary?.upstream ?? page.workspaceName;
   const push = page.q<HTMLButtonElement>("[data-git-push]"), pull = page.q<HTMLButtonElement>("[data-git-pull]"), menuPull = page.q<HTMLButtonElement>("[data-git-menu-pull]");
   push.hidden = next !== "push" || page.nextStep === "push";

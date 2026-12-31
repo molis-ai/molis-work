@@ -286,16 +286,17 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-waiting { display: none; margin-block-start: 44px; }
   .opening .home-waiting, .home-read-state[data-waiting] + .home-waiting { display: block; }
   .home-read-state[data-waiting]:has(+ .home-waiting) { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
-  .home-waiting__lead { block-size: 58px; border-radius: 12px; }
-  .home-waiting__title { inline-size: 72px; block-size: 14px; margin-block: 43px 26px; }
+  .home-waiting > .home-waiting__lead { block-size: 58px; border-radius: 12px; }
+  .home-waiting > .home-waiting__title { inline-size: 72px; block-size: 14px; margin-block: 43px 26px; }
   .home-waiting__row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; block-size: 65px; }
   .home-waiting__name { inline-size: min(210px, 80%); }
-  .home-waiting__note { inline-size: min(150px, 60%); block-size: 10px; margin-block-start: 13px; }
+  .home-waiting__row .home-waiting__note { inline-size: min(150px, 60%); block-size: 10px; margin-block-start: 13px; }
   .home-waiting__row:nth-child(even) .home-waiting__name { inline-size: min(180px, 70%); }
   /* The frame of a project that is opening (opening-page.ts): over the page until its scripts take over. */
   .opening { position: fixed; inset: 0; z-index: 1; background: var(--paper); pointer-events: none; }
-  .opening .opening-home { position: absolute; inset: 52px 0 0; }
-  .opening[data-opening="behind"] .mw-skeleton { animation: none; }
+  .opening .tab-pane-body.opening-home { --mw-page-center: 50%; position: absolute; inset: 52px 0 0; }
+  /* Moved in the document, it would be seen arriving a second time. */
+  .opening[data-opening="behind"] * { animation: none !important; }
   .home-groups { min-inline-size: 0; }
   /* What was published to the project is something in it, though none of its own. */
   [data-has-references] .home-groups [data-home-group="start"] > .mw-first-page__facts { display: none; }

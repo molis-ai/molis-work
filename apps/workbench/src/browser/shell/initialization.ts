@@ -1,3 +1,4 @@
+import { takeOverFromOpening } from "./opening.js";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { objectsOf } from "../home/objects.js";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
@@ -665,8 +666,7 @@ function createShellPage(refs: ShellRefs) {
 }
 
 export function mountShell(ui: ShellUi) {
-  // The frame a project opened behind (opening-page.ts) was only to look at; the page takes its place in this same turn.
-  for (const part of document.querySelectorAll("[data-opening],[data-opening-said]")) part.remove();
+  takeOverFromOpening();
   const refs: ShellRefs = {
     workRecords: null,
     navigation: null,

@@ -5,14 +5,12 @@ import { renderImmersiveHeader, renderWorkbenchBar, type ImmersiveShellPrimitive
 
 /**
  * A project that is not open yet: its page is sent in two parts. The first is the page's head and this frame, before any plugin starts; the
- * second is the whole page, once they have. The frame is only looked at: it carries none of the names the page's scripts look for, and
- * goes as they start (`shell/initialization.ts`).
+ * second is the whole page, once they have. The frame is only looked at: it is behind the page before any script runs, and goes as the
+ * page's own start (`shell/initialization.ts`).
  */
 
-/** What the styles of the header and the bar are written against; everything else that starts with `data-` or names an element is the scripts'. */
-const STYLED = new Set(["data-work-bar", "data-titlebar-tabs", "data-slot"]);
-const looksOnly = (html: string): string => html.replace(/<[a-z][^>]*>/gu, tag =>
-  tag.replace(/ (id|for|name|aria-controls|data-[a-z-]+)(?:="[^"]*")?(?=[\s>])/gu, (attribute, name: string) => STYLED.has(name) ? attribute : ""));
+/** The header and the bar are the page's own, and stand in the document beside them for a moment: no element is named twice. */
+const unnamed = (html: string): string => html.replace(/<[a-z][^>]*>/gu, tag => tag.replace(/ (?:id|for|aria-controls)="[^"]*"/gu, ""));
 
 export interface OpeningFrame {
   readonly name: string;
@@ -30,15 +28,15 @@ if(localStorage.getItem(key+":active-item")||saved&&kept&&(saved.exclusive||pane
 
 export function renderOpeningFrame(primitives: ImmersiveShellPrimitives, frame: OpeningFrame): string {
   const { escapeHtml: e, icon } = primitives, home = uiText("workbench.project-home.project-home");
-  const tab = `<div class="tab-scroll"><div class="tab-item tab-home is-active"><button class="tab-item-trigger" type="button">${icon("home").replace("<svg", '<svg class="tab-item-icon"')}<span class="tab-item-name">${home}</span></button></div></div>`;
+  const tab = `<div class="tab-scroll"><div class="tab-item tab-home is-active" aria-current="page" data-ear><button class="tab-item-trigger" type="button">${icon("home").replace("<svg", '<svg class="tab-item-icon"')}<span class="tab-item-name">${home}</span></button></div><span data-tab-scroll-pad></span></div><button type="button" class="tab-add-button">${icon("plus")}</button><div class="tab-strip-spacer"></div>`;
   const page = `<div class="tab-pane-body opening-home"><section class="immersive-home"><div class="home-scroll mw-first-page"><div class="mw-first-page__grid"><div class="mw-first-page__column">
     <div class="mw-first-page__meta"><span>${home}</span><span class="mw-first-page__grow"></span><div class="home-page-actions">${
       renderButton({ label: uiText.text("workbench.home.layout.adjust"), variant: "ghost", size: "sm", icon: "tune" })}${
       renderButton({ label: uiText.text("workbench.home.refresh"), variant: "ghost", size: "sm", icon: "refresh", iconOnly: true })}${
       renderHelpButton({ topic: "workbench-home", label: uiText.text("common.help.title"), size: "sm" })}</div></div>
     <h1>${e(frame.name)}</h1>${frame.rows ? renderHomeWaiting() : ""}</div></div></div></section></div>`;
-  return `<div class="opening" data-opening inert>${frame.sprite}<div class="app"><main class="immersive-workspace" aria-hidden="true">${
-    looksOnly(renderImmersiveHeader().replace("</nav>", `${tab}</nav>`) + page + renderWorkbenchBar(primitives, frame.bar))}</main></div></div>
+  return `<div class="opening" data-opening inert>${frame.sprite}<div class="app"><main class="immersive-workspace" data-workspace data-mobile-view="document" data-workspace-mode="graph" aria-hidden="true">${
+    unnamed(renderImmersiveHeader().replace("</nav>", `${tab}</nav>`) + page + renderWorkbenchBar(primitives, frame.bar))}</main></div></div>
   <p class="mw-sr-only" role="status" data-opening-said>${uiText("workbench.opening.said", { name: frame.name })}</p>
   <script>${LEAVE_HOME}(${jsonForScriptText(frame.projectId)})</script>`;
 }

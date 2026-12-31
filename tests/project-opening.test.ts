@@ -29,13 +29,17 @@ test("a visit to a project that is not open is answered with its frame first, th
   assert.match(frame, /<h1>Opening &lt;first&gt;<\/h1>/);
   assert.ok(!frame.includes("home-waiting"), "nothing was ever on this project's line, so no rows are promised");
   assert.ok(!frame.includes('data-work-surface="home"') && page.includes('data-work-surface="home"'));
-  for (const hook of ["data-bar-menu", "data-directory-toggle", "data-home-control", 'id="shell-directory-pane"'])
-    assert.ok(!frame.includes(hook) && page.includes(hook), `${hook} is the page's alone`);
+  const named = [...frame.slice(frame.indexOf('<div class="app">')).matchAll(/ id="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(named, [], "the frame names no element the page names");
   for (const once of ["<!doctype html>", "<body", "</html>", 'src="/assets/molis-work-workbench.js"']) assert.equal(count(html, once), 1, once);
   assert.ok(html.indexOf('opening="behind"') < html.indexOf('src="/assets/molis-work-mainline.js"'), "the frame is behind the page before its scripts run");
 
   assert.equal(open(), true);
   assert.ok(!(await (await f.request(path, { headers: VISIT })).text()).includes("data-opening"), "a project that is open is answered whole");
+  await f.host.closeProject(project.reference);
+  await f.host.withProject(project.reference, () => {});
+  assert.equal(open(), true);
+  assert.ok((await (await f.request(path, { headers: VISIT })).text()).includes("data-opening"), "something else opened it without its plugins, which are what takes the time");
   await f.host.closeProject(project.reference);
   assert.ok(!(await (await f.request(path)).text()).includes("data-opening"), "what is not a person's visit is answered whole");
 });
@@ -55,4 +59,14 @@ test("a project whose line had something shows where it will stand; one that can
   const again = await f.request(path, { headers: VISIT });
   assert.ok(again.status >= 400, `answered whole, with its status: ${again.status}`);
   assert.ok(!(await again.text()).includes("data-opening"));
+});
+
+test("a visit while something else is starting the project's plugins is not held until they have started", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Under way");
+  await f.host.closeProject(project.reference);
+  const starting = f.host.withProject(project.reference, () => {}, { activatePlugins: true });
+  assert.equal(await f.host.projectPluginsUp(project.reference), false);
+  assert.ok((await (await f.request(`/projects/${project.project_id}/`, { headers: VISIT })).text()).includes("data-opening"));
+  await starting;
+  assert.equal(await f.host.projectPluginsUp(project.reference), true);
 });

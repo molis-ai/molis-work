@@ -164,6 +164,17 @@ function bundledAppearanceFile(route: string): { body: string | Buffer; contentT
   }
 }
 
+const WORKBENCH_STYLESHEET = "/assets/molis-work-workbench.css";
+const awaitingStylesheet = new Set<() => void>();
+/** Settles once a browser has been given the workbench's stylesheet, when `page` ends, or after `withinMs`: a page paints nothing without it. */
+export function workbenchStylesheetSent(page: ServerResponse, withinMs: number): Promise<void> {
+  return new Promise(resolve => {
+    const settle = () => { clearTimeout(timer); awaitingStylesheet.delete(settle); page.off("close", settle); resolve(); };
+    const timer = setTimeout(settle, withinMs);
+    awaitingStylesheet.add(settle); page.once("close", settle);
+  });
+}
+
 type LoadedAsset = Omit<CompiledAsset, "etag"> & { compact?: boolean };
 
 /** The static files the document of a plugin's page loads: the platform's frame programs, its base styles, fonts and pictures. */
@@ -241,7 +252,7 @@ export function createLocalWebAssets(ports: {
     return settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" }
       : client ? { body: client, contentType: "text/javascript; charset=utf-8" }
       : styles ? { body: styles, contentType: "text/css; charset=utf-8" }
-      : pathname === "/assets/molis-work-workbench.css" ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
+      : pathname === WORKBENCH_STYLESHEET ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-workbench.js" ? { body: renderMolisWorkWorkbenchClientScript(), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-mainline.js" ? { body: renderMolisWorkMainlineClientScript(), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-capabilities.js" ? { body: renderMolisWorkCapabilitiesClientScript(), contentType: "text/javascript; charset=utf-8" }
@@ -267,6 +278,7 @@ export function createLocalWebAssets(ports: {
     if (request.method !== "GET" && request.method !== "HEAD") return false;
     const script = pathname === "/assets/molis-work-arrival.js" ? arrivalScript : workbenchLanguageResource(pathname);
     if (script) return sendNegotiatedAsset(request, response, script, "text/javascript; charset=utf-8", script !== arrivalScript);
+    if (pathname === WORKBENCH_STYLESHEET) response.once("finish", () => { for (const settle of [...awaitingStylesheet]) settle(); });
     return serve(request, response, pathname);
   }
 

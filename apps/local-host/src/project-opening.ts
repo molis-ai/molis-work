@@ -1,10 +1,10 @@
-import { setImmediate as turn } from "node:timers/promises";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog, UI_LANGUAGE_PREVIEW_HEADER } from "@molis-ai/molis-work-host-base";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { defaultNavigationPinSeed, readNavigationPins } from "./navigation-pins-store.js";
 import { effectivePageDirectory } from "./plugin-directory.js";
 import { readProjectArrival } from "./project-arrival.js";
+import { workbenchStylesheetSent } from "./web-assets.js";
 import type { ProjectRequestContext } from "./web-project-context.js";
 import { cachedMolisWorkWebView, type MolisWorkWebView } from "./web-routing.js";
 
@@ -14,6 +14,9 @@ import { cachedMolisWorkWebView, type MolisWorkWebView } from "./web-routing.js"
  * the page itself (`web-project-pages.ts`), or, where the project did not open, a reload that is answered whole: with its status and its reason.
  */
 const begun = new WeakSet<ProjectRequestContext["response"]>();
+/** A browser asks for the stylesheet as soon as it reads the head, also for one it has kept. One that never asks holds the project this long. */
+const STYLED_WITHIN_MS = 400;
+
 /** Projects that did not open after their first part was sent. */
 const whole = new Set<string>();
 
@@ -30,18 +33,18 @@ export function homeHasRows(home: string | undefined, projectId: string | undefi
   return Boolean(line && (line.now || line.past || line.rows.length));
 }
 
-/** Only a person's own visit to the project's front page, and only while the project is not open. */
-function opensNow({ request, url, options, serverOptions, localHost, hostReference }: ProjectRequestContext): boolean {
+/** Only a person's own visit to the project's front page, and only while its plugins do not run: something else may have opened the project alone. */
+async function opensNow({ request, url, options, serverOptions, localHost, hostReference }: ProjectRequestContext): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== "/" || url.search || !options.project || !serverOptions.homeDirectory) return false;
   if (request.headers["sec-fetch-dest"] !== "document" || request.headers[UI_LANGUAGE_PREVIEW_HEADER] !== undefined) return false;
   // Whether a member may still see a team's project is settled as it opens.
   if (readStorageSpace(serverOptions.homeDirectory)?.kind === "team") return false;
-  return !localHost.projects().some(project => project.storage_key === hostReference.storage_key && project.state === "ready");
+  return !await localHost.projectPluginsUp(hostReference);
 }
 
 export async function beginProjectPage(context: ProjectRequestContext): Promise<false> {
   const { response, options, serverOptions, composition, webViewCache, controlToken, hostReference, shownPluginSelection } = context, home = serverOptions.homeDirectory;
-  if (!opensNow(context) || whole.delete(hostReference.storage_key)) return false;
+  if (!await opensNow(context) || whole.delete(hostReference.storage_key)) return false;
   let html: string;
   try {
     const { shown, revision } = await shownPluginSelection(options.projectId, true);
@@ -57,9 +60,10 @@ export async function beginProjectPage(context: ProjectRequestContext): Promise<
   if (response.destroyed) return false;
   begun.add(response);
   response.writeHead(200, pageHeaders(composition.PAGE_CSP));
+  // Opening holds the process for long stretches, and the browser would wait for its stylesheet through them.
+  const styled = workbenchStylesheetSent(response, STYLED_WITHIN_MS);
   response.write(html);
-  // Opening holds the process for long stretches: what was written, and the stylesheet it asks for, go first.
-  await turn();
+  await styled;
   return false;
 }
 

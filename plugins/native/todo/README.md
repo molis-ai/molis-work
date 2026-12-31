@@ -1,6 +1,6 @@
 # Todo
 
-A published version and its saved project copy keep the to-do content, status, plan and who is being waited on. The contact email field and last nudge time stay private, along with the current item's reminder, the link to the original partition, the source and the batch history. A repeating to-do keeps its rule, including the reminder for future occurrences. Addresses written in the title, notes or wait itself are part of that text and stay as written.
+Fixed versions and saved project copies keep the original text, status, plan and details of the wait, including the next follow-up date. Email addresses written in the text stay as written. The contact email field, last nudge time, personal reminders, links to the original partition, sources and batch history stay with the original. A repeating to-do keeps its rule, including the reminder for future occurrences.
 
 The formal place to manage things a person needs to move forward: the personal space and each project have their own to-dos, and managing them by hand does not depend on AI. The data is in each partition's own database `<partition>/libraries/<plugin_uuid>.db` (batch 108).
 

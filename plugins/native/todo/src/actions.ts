@@ -7,7 +7,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { arraySchema as array, bindDirectoryListHandler, clockInstant, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { batchChange, choices, createInput, date, id, idsInput, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, statusInput, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
-import { LIST_VIEWS, VIEW_KEYS, directoryView, todoQueryView, TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
+import { LIST_VIEWS, VIEW_KEYS, directoryView, todoQueryView, TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaiting, type TodoWaitingPerson } from "./contract.js";
 import { createTodoDateHandlers, todoDateActions, type TodoModelCall } from "./date-reading.js";
 import { createTodoNudgeHandlers, todoNudgeActions } from "./nudge.js";
 import { TodoOrganizer, createTodoOrganizeHandlers, todoOnboardingActions, todoOrganizeActions } from "./organize.js";
@@ -20,20 +20,17 @@ import { todoFlags, type TodoFlag } from "./views.js";
 const TODO_READ = ["todo:read"] as const;
 const TODO_WRITE = ["todo:read", "todo:write"] as const;
 
-type TodoContent = Pick<TodoItem, "title" | "notes" | "status" | "important" | "waiting" | "repeat" | "planned_date" | "due_date" | "due_time">;
-type PublishedWait = Pick<NonNullable<TodoItem["waiting"]>, "who" | "what" | "since" | "follow_up_on">;
-type PublishedTodo = Omit<TodoContent, "waiting"> & { readonly waiting: PublishedWait | null };
-/** Only the wait and its plan travel. Never infer a contact from the person's own text. */
-const publishedWait = (waiting: PublishedWait | null): PublishedWait | null => waiting && ({
-  who: waiting.who, what: waiting.what, since: waiting.since, follow_up_on: waiting.follow_up_on,
-});
+type PublishedTodo = Pick<TodoItem, "title" | "notes" | "status" | "important" | "repeat" | "planned_date" | "due_date" | "due_time"> & {
+  readonly waiting: Pick<TodoWaiting, "who" | "what" | "since" | "follow_up_on"> | null;
+};
 export const todoPublication = definePublishedKind<PublishedTodo>({
   kind: TODO_SUBJECT_KIND, artifact_type_id: "todo.item", title: "待办", title_text: { key: "todo.item.artifact" }, read: ["todo:read"], write: ["todo:write"],
 });
+/** Fixed versions and saved copies keep the person's words. The contact field and last nudge stay with the original. */
 const publishedTodo = ({ title, notes, status, important, waiting, repeat, planned_date, due_date, due_time }: PublishedTodo): PublishedTodo =>
-  ({ title, notes, status, important, waiting: publishedWait(waiting), repeat, planned_date, due_date, due_time });
-/** The repeat is carried separately. A project copy starts without a private contact or a last nudge. */
-const asInput = ({ waiting, repeat: _repeat, ...rest }: PublishedTodo) => ({ ...rest, waiting: publishedWait(waiting) });
+  ({ title, notes, status, important,
+    waiting: waiting && { who: waiting.who, what: waiting.what, since: waiting.since, follow_up_on: waiting.follow_up_on },
+    repeat, planned_date, due_date, due_time });
 
 const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "task", ["todo:read"]);
 const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT_SCHEMA>, ComposerPickOutput> = {
@@ -69,7 +66,7 @@ const FIELD_LABELS: Record<TodoEditableField, [string, string]> = {
 };
 
 /** The facts a reader (search, the Assistant) needs, in plain words; the owner's revision says when it changed. */
-export function todoText(item: TodoContent & Pick<TodoItem, "archived_at" | "remind_at" | "edited_fields" | "sources" | "links">): string {
+export function todoText(item: Pick<TodoItem, keyof PublishedTodo | "archived_at" | "remind_at" | "edited_fields" | "sources" | "links">): string {
   const statusLabel = tryUiText(STATUS_LABELS[item.status][0]) ?? STATUS_LABELS[item.status][1];
   const waitingParts = item.waiting ? [item.waiting.contact ? `${item.waiting.who} <${item.waiting.contact.address}>`.trim() : item.waiting.who, item.waiting.what].filter(Boolean) : [];
   return [
@@ -322,7 +319,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     preview: todo => ({ media_type: "text/plain", text: [todo.title, todoText({ ...todo, archived_at: null, remind_at: null,
       waiting: todo.waiting && { ...todo.waiting, contact: null, nudged_at: null }, edited_fields: [], sources: [], links: [] })].join("\n") }),
     save: (snapshot, caller, copyId) => write(store => {
-      const { item } = store.create({ ...asInput(snapshot), request_id: "publish:" + copyId }, todoAccess(caller), null, snapshot.repeat);
+      const { repeat, ...input } = publishedTodo(snapshot);
+      const { item } = store.create({ ...input, request_id: "publish:" + copyId }, todoAccess(caller), null, repeat);
       return { surface: TODO_PLUGIN_ID, id: item.id, title: item.title };
     }),
   });

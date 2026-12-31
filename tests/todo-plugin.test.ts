@@ -23,6 +23,7 @@ import {
   localDate,
   todoManifest,
   todoActions as actions,
+  todoNudgeActions,
   todoOrganizeActions,
   todoNudgeActions,
   type TodoCreateInput,
@@ -434,8 +435,8 @@ for (const invalidation of ["none", "cancel", "disable"] as const) {
   });
 }
 
-test("publishing a todo leaves its local links, reminder and history behind", async t => {
-  const { personal, project, publish } = await publishingProject(t, todoManifest);
+test("TDF-04 publishing a todo leaves its local links, reminder, history and private follow-up details behind", async t => {
+  const { home, personal, project, publish } = await publishingProject(t, todoManifest);
   const { item } = await personal.invoke(actions.create, { title: "Check proofs", notes: "Keep spacing  here", important: true,
     due_date: "2030-03-06", remind_at: "2030-03-05T09:00:00Z" });
   const { item: peer } = await personal.invoke(actions.create, { title: "Private notes" });
@@ -451,37 +452,30 @@ test("publishing a todo leaves its local links, reminder and history behind", as
   assert.deepEqual(copy.links, []);
   assert.equal(copy.remind_at, null);
   assert.equal((await personal.invoke(actions.get, { id: item.id })).item.links[0]?.subject.id, peer.id);
-});
 
-test("TDF-04 publishing keeps private follow-up fields out of the fixed version, preview and saved copy", async t => {
-  const { home, personal, project, publish } = await publishingProject(t, todoManifest);
-  const title = "Request a quote from team@example.org", notes = "Reply to  team@example.org\n\nKeep the original format.";
-  const address = "casey@sample.example";
-  const waiting = { who: "Casey", what: "Quote for  team@example.org", since: "2026-12-01", follow_up_on: "2099-01-10" };
-  const { item } = await personal.invoke(actions.create, { title, notes, status: "waiting", waiting });
-  const { items: [nudged] } = await personal.invoke(todoNudgeActions.record, { ids: [item.id], address, follow_up_on: waiting.follow_up_on });
+  const title = "Request a quote for team@example.org", notes = "Reply to  team@example.org\n\nKeep the quote.";
+  const today = localDate();
+  const waiting = { who: "Casey", what: "Quote for  team@example.org", since: addDays(today, -3), follow_up_on: addDays(today, 7) };
+  const { item: request } = await personal.invoke(actions.create, { title, notes, waiting });
+  const recordNudge = (address: string) => personal.invoke(todoNudgeActions.record, { ids: [request.id], address, follow_up_on: waiting.follow_up_on });
+  const address = "casey@example.org", { items: [nudged] } = await recordNudge(address);
   assert.ok(nudged?.waiting?.nudged_at);
+  assert.equal(nudged.waiting.contact?.address, address);
   const { people } = await personal.invoke(actions.list, { view: "waiting" });
   const waitChange = (await personal.invoke(actions.list, { person: people[0]!.key })).items[0]!.wait_change_id;
   assert.ok(waitChange);
-  const { file, version_uuid, save } = await publish("todo_item", item.id);
-  const body = new TextDecoder().decode(openAssetBlobStore(home).bytesSync(version_uuid));
-  const snapshot = JSON.parse(body);
-  const copy = (await project.invoke(actions.get, { id: await save() })).item;
-  const personalNow = (await personal.invoke(actions.get, { id: item.id })).item;
-  assert.equal(personalNow.waiting?.contact?.address, address);
-  assert.equal(personalNow.waiting?.nudged_at, nudged.waiting.nudged_at);
-  assert.equal(personalNow.notes, notes);
-  for (const content of [file.data, body, JSON.stringify(copy)]) {
-    assert.equal(content.includes(address), false);
-    assert.equal(content.includes(nudged.waiting.nudged_at), false);
-    assert.equal(content.includes(waitChange), false);
+  const published = await publish("todo_item", request.id);
+  const snapshot = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(published.version_uuid)));
+  const saved = (await project.invoke(actions.get, { id: await published.save() })).item;
+  assert.deepEqual((await personal.invoke(actions.get, { id: request.id })).item, nudged);
+  assert.deepEqual([snapshot.waiting, saved.waiting], [waiting, { ...waiting, contact: null, nudged_at: null }]);
+  for (const content of [snapshot, saved]) assert.deepEqual([content.title, content.notes, content.status], [title, notes, "waiting"]);
+  for (const text of [title, notes, waiting.who, waiting.what, waiting.follow_up_on]) assert.ok(published.file.data.includes(text), text);
+  for (const content of [published.file.data, JSON.stringify(snapshot), JSON.stringify(saved)]) {
+    assert.ok(!content.includes(address) && !content.includes(nudged.waiting.nudged_at) && !content.includes(waitChange));
   }
-  for (const text of [title, notes, waiting.who, waiting.what]) assert.ok(file.data.includes(text), text);
-  assert.deepEqual([snapshot.title, snapshot.notes, snapshot.waiting], [title, notes, waiting]);
-  assert.deepEqual([copy.title, copy.notes, copy.waiting], [title, notes, { ...waiting, contact: null, nudged_at: null }]);
-  await personal.invoke(todoNudgeActions.record, { ids: [item.id], address: "changed@sample.example", follow_up_on: waiting.follow_up_on });
-  assert.equal((await publish("todo_item", item.id)).version_uuid, version_uuid);
+  assert.equal((await recordNudge("another@example.org")).items[0]?.waiting?.contact?.address, "another@example.org");
+  assert.equal((await publish("todo_item", request.id)).version_uuid, published.version_uuid);
 });
 
 function todoLibrary(t: test.TestContext) {

@@ -26,30 +26,57 @@ export const noteTopics = ["self", "search"] as const satisfies readonly Invalid
 export type JellyRefreshUi = Pick<PluginUiClient, "invalidate">;
 
 /** A category deletion or an undo can change several kinds, or skip every row. Publish the committed subset. */
-export function invalidateRows(ui: JellyRefreshUi, rows: JellyRestoreRows): void {
+export function invalidateRows(ui: JellyRefreshUi, rows: JellyRestoreRows, reason?: "category-deleted"): void {
   const subjects: ActionSubject[] = [];
   for (const item of rows.items ?? []) subjects.push({ kind: JELLY_ITEM_SUBJECT_KIND, id: item.id });
   for (const series of rows.series ?? []) subjects.push({ kind: JELLY_ITEM_SUBJECT_KIND, id: series.id });
   const topics = subjects.length ? calendarTopics : rows.notes?.length ? noteTopics : ["self"] as const;
   for (const note of rows.notes ?? []) subjects.push({ kind: JELLY_NOTE_SUBJECT_KIND, id: note.id });
   for (const category of rows.categories ?? []) subjects.push({ kind: JELLY_CATEGORY_SUBJECT_KIND, id: category.id });
-  if (subjects.length) ui.invalidate({ topics, subjects });
+  // The store already reported the removed category and the changed entries separately.
+  // Do not replace its "gone" notice with "changed" when refreshing the pages together.
+  if (subjects.length) ui.invalidate({ topics, subjects, ...(reason === "category-deleted" ? { objects: "same" } : {}) });
 }
+
+export const clockLabel = (minutes: number | null): string =>
+  minutes === null ? "" : `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 export const excerpt = (body: string) => [...body.replace(/\s+/gu, " ").trim()].slice(0, 200).join("");
 
-/** A line without the marks Markdown opens it with (heading, quote, list, task box) or puts around its words. */
-const plain = (line: string): string =>
-  line.trim().replace(/^(?:#+\s*|>\s*|[-+*]\s+)+/u, "").replace(/^\[[ xX]\]\s+/u, "").replace(/[*`>_]/gu, "");
+/** Display only. Only a block prefix followed by whitespace or a matching pair around a whole line is formatting. */
+const unprefixed = (line: string): string =>
+  line.trim().replace(/^(?:#{1,6}|>|[-+*](?:\s+\[[ xX]\])?)\s+/u, "");
+const wrappers = ["**", "__", "`", "*", "_"];
+function plain(line: string): string {
+  const text = unprefixed(line);
+  for (const mark of wrappers) {
+    if (text.length <= 2 * mark.length || !text.startsWith(mark) || !text.endsWith(mark)) continue;
+    const inner = text.slice(mark.length, -mark.length);
+    if (inner.trim() === inner && !inner.includes(mark)) return inner;
+  }
+  return text;
+}
 
 /** A note's name as lists show it: its title, else its whole first line with the Markdown marks rendered away; CSS shortens the row. */
 export const noteName = (note: { title: string; body: string }): string =>
   note.title.trim() || plain(note.body.trim().split("\n", 1)[0]!);
 
 /** What follows the name in a note's excerpt, so a list row never says the same words twice. */
-export const noteRest = (note: { name: string; excerpt: string }): string => {
-  const text = plain(note.excerpt), name = note.name.replace(/\s+/gu, " ");
-  return plain(text.startsWith(name) ? text.slice(name.length) : text).replace(/(^|\s)\[[ xX]\]\s/gu, "$1");
+export const noteRest = (note: { title: string; name: string; excerpt: string }): string => {
+  const name = note.name.replace(/\s+/gu, " "), text = note.excerpt;
+  const startsWith = (line: string, prefix: string) => line === prefix || line.startsWith(prefix + " ");
+  if (startsWith(text, name)) return plain(text.slice(name.length));
+  const unmarked = unprefixed(text);
+  // A long first line can fill the whole excerpt. The name itself is always complete.
+  if (!note.title.trim() && name.length > unmarked.length) return "";
+  if (name.length <= unmarked.length) {
+    for (const mark of ["", ...wrappers]) {
+      const heading = mark + name + mark;
+      if (startsWith(unmarked, heading)) return plain(unmarked.slice(heading.length));
+      if (!note.title.trim() && heading.startsWith(unmarked)) return "";
+    }
+  }
+  return plain(text);
 };
 
 export const JELLY_STYLES = `
@@ -292,6 +319,13 @@ export const JELLY_STYLES = `
 
   /* By the pane's width, not the window's: Jelly beside another page is as narrow as it is on a phone. */
   /* The agenda keeps the workbench form column. A day fits beside it only when that margin is free. */
+  @media (pointer: coarse) {
+    /* Give selection and completion separate 44px targets, visible before the first pick. */
+    .jelly-listing .jelly-row { display: grid; grid-template-columns: 44px 44px minmax(0, 1fr); gap: 0; min-height: 44px; padding-inline-start: 0; }
+    .jelly-pick { opacity: 1; position: relative; justify-self: center; &::before { content: ""; position: absolute; inset: -15px; } }
+    .jelly-listing .jelly-check { margin-inline: 0; justify-self: center; }
+    .jelly-batch-move .mw-input { min-height: 44px; }
+  }
   @container plugin-stage (min-width: 1104px) {
     .jelly-listing { flex: 0 0 var(--measure-form, 760px); padding-inline: 0; margin-inline-start: var(--mw-form-start, max(24px, 50% - 380px)); }
     .jelly-listing + .jelly-side { container: jelly-margin / inline-size; flex: 1; margin-inline-start: 20px; min-width: 0; }
@@ -325,6 +359,13 @@ export const JELLY_STYLES = `
     dialog.jelly-sheet[data-jelly-panel] { border: 0; inset-block-start: 0; height: 100%; }
   }
   @container plugin-stage (max-width: 639px) {
+    .jelly-listing .mw-selection-bar:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .jelly-listing .mw-selection-bar__actions { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; }
+    .jelly-batch-move {
+      flex: 1 1 260px; flex-wrap: wrap; min-width: 0;
+      > :is(.mw-input, .mw-date-wrap) { flex: 1 1 176px; min-width: 0; }
+      .mw-input { min-width: 0; }
+    }
     .jelly-head { min-height: 52px; gap: 5px; }
     .jelly-tabs { gap: 6px; .mw-toggle { font-size: 15px; } }
     .jelly-search { flex-basis: 138px; }

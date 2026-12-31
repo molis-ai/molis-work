@@ -177,16 +177,16 @@ test("Schedule reopens the updated task when it changed while deletion was being
   await child.click(row(task.id));
   await child.waitFor(`document.querySelector('${act("delete")}')`);
   assert.ok((await page.text(`${row(task.id)} .sch-when`)).includes(String(year)));
-  assert.ok((await page.text(".sch-open .sch-muted")).includes(String(year)));
+  assert.ok((await page.text(".sch-open .sch-meta")).includes(String(year)));
   assert.ok(await child.evaluate(`Array.from(document.querySelectorAll('.sch-when')).every(el => el.scrollWidth <= el.clientWidth)`));
-  await child.click(act("delete"));
+  await page.menu("delete");
   await child.waitFor(`document.querySelector('dialog[data-page-dialog="confirm"]')?.open`);
   await client.invoke(caller, scheduleActions.update, { task_id: task.id, title: "季度报告" });
   await page.confirm("danger");
   await child.waitFor(`document.querySelector('[data-schedule-error]')?.textContent.includes(${JSON.stringify(pageText("zh", "schedule")("schedule.error.delete-changed"))})`);
   assert.equal((await page.list())[0]?.title, "季度报告");
   assert.ok((await page.text(row(task.id))).includes("季度报告"));
-  await child.click(act("delete"));
+  await page.menu("delete");
   await page.confirm("danger");
   await child.waitFor(`!document.querySelector('${row(task.id)}')`);
   assert.equal((await page.list()).length, 0);
@@ -205,7 +205,7 @@ test("Schedule removes the confirmed deletion even if the following list read fa
   await page.open();
   await child.click(row(removed.id));
   await child.waitFor(`document.querySelector('${act("delete")}')`);
-  await child.click(act("delete"));
+  await page.menu("delete");
   await child.evaluate("window.offline = true");
   await page.confirm("danger");
   await child.waitFor(`window.failedRead && !document.querySelector('${row(removed.id)}')`);
@@ -346,6 +346,7 @@ test("restoring a repeat time before saving keeps a paused schedule off and pres
     return saved;
   };
   for (const task of tasks) {
+    if (task !== tasks[0]) await child.click(`.sch-panel ${act("back")}`);
     await child.click(row(task.id));
     await edit();
     if (task === tasks[0]) {
@@ -512,11 +513,12 @@ test("Schedule explains restarting an inactive task and does not report a failed
       { name: "prefers-color-scheme", value: lang === "en" ? "light" : "dark" }] }, browser.sessionId);
     await page.open(lang);
     await child.click(row(item.id));
-    await child.waitFor(`document.querySelector('${act("run")}')`);
-    await child.click(act("run"));
+    await page.menu("run");
+    await page.accept();
     await child.waitFor("window.notice !== undefined");
     assert.equal(await child.evaluate("window.notice"), words("schedule.run.failed"));
-    await child.click(act("edit"));
+    if (lang === "ja") await page.menu("edit");
+    else await child.click(act("edit"));
     await child.waitFor("document.querySelector('[data-schedule-form]')");
     assert.ok((await page.text("[data-schedule-form]")).includes(words("schedule.form.restart")));
     assert.ok(await child.evaluate("document.documentElement.scrollWidth <= innerWidth"));

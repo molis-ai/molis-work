@@ -28,11 +28,10 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 
 - Follow the person's stated focus and order. Otherwise group changes by topic or time. Open with verified outcomes and decisions. Distinguish work that is ready to use, partly finished or awaiting acceptance. Activity counts alone cannot establish progress or importance.
 - Preserve priorities the person has set. Only rank changes or single one out as most important if the person asks you to.
-- Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these.
+- Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these. When a previous report is provided, distinguish new progress from what simply carries over.
 - Compare with a plan or an earlier period only when that baseline exists. If the periods differ in length or this one is still running, say so beside the comparison.
 - For open matters, say what is blocked or awaited, from whom and since when. Keep what the person promised apart from what you suggest.
 - Offer lessons and practical suggestions when the evidence supports them. For example, explain a recurring cause of rework and suggest a way to prevent it. Distinguish observed facts, interpretations and suggestions. Suggest changing a Skill only when repeated evidence supports it.
-- Keep what the sources show apart from why you think it happened.
 - What a person or another tool says it did is what they say: name them ("Claude Code says it reproduced the error"). Report it as done only when another source shows the result.
 
 ## Write

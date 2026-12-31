@@ -383,6 +383,11 @@ test("global settings open each record, AI and diagnostics page from its own row
     assert.deepEqual(await b.evaluate(`[...document.querySelectorAll('${nav} [aria-current=page]')].map(row => row.dataset.settingsSection)`), [id]);
     assert.equal(await b.evaluate(`document.querySelectorAll('${panel} .settings-breadcrumb').length`), 0);
   };
+  const expectWideWorkspace = async (id: string) => {
+    await b.settle();
+    const area = await b.box(panel);
+    assert.ok(area.width > 760 && area.height > 300, `${id} workspace is ${area.width}×${area.height}`);
+  };
   for (const [id, control] of [
     ["work-records", "[data-wr-tab=scope]"], ["prompts", "[data-prompt-search]"],
     ["library", ".capability-rules-link"], ["judgment-rules", "[data-functions-new]"],
@@ -390,12 +395,19 @@ test("global settings open each record, AI and diagnostics page from its own row
   ] as const) {
     await b.click(`${nav} [data-settings-section="${id}"]`);
     await expectPage(id, control);
-    if (id === "library" || id === "judgment-rules") {
-      await b.settle();
-      const area = await b.box(panel);
-      assert.ok(area.width > 760 && area.height > 300, `${id} has room for its list and editor`);
+    if (id === "judgment-rules") {
+      // The directory uses the settings column. Opening a rule gives the editor the wide workspace.
+      await b.click(`${panel} [data-functions-new]`);
+      const dialog = `${panel} [data-functions-create-dialog]`;
+      await b.waitFor(`document.querySelector('${dialog}')?.open`);
+      await b.click(`${dialog} [value=choice]`);
+      await b.waitFor(`document.querySelector('${panel} [data-functions-columns]')?.checkVisibility()`, 25_000);
+      await expectWideWorkspace(id);
+      await b.click(`${panel} [data-functions-back]`);
+      await expectPage(id, "[data-functions-new]");
     }
     if (id === "library") {
+      await expectWideWorkspace(id);
       await expectPage(id, ".kit-row");
       await b.click(`${panel} [data-kit-category=action]`);
       await b.click(`${panel} .kit-row.capability-row`);
@@ -423,6 +435,7 @@ test("global settings open each record, AI and diagnostics page from its own row
     await b.settle();
     const button = await b.box(`${panel} [data-functions-new]`);
     assert.ok(button.width > 0 && button.left >= 0 && button.right <= width, `new rule fits at ${width}px`);
+    assert.equal(button.height, 28, `new rule stays compact with a mouse at ${width}px`);
   }
 });
 

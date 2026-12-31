@@ -102,6 +102,8 @@ export interface CodeDefinitionPorts {
   localAccess?(manifest: PluginManifest, projectId: string | null | undefined, revoke: () => Promise<void> | undefined): InstalledLocalAccess | undefined;
   /** Hold the definition's Agent declarations while an instance runs; the returned function withdraws them. */
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
+  /** Its errors say where in its own code they were thrown: Plugin Studio's sandbox only. */
+  readonly traced?: boolean;
 }
 
 interface ExtensionCodeSpec {
@@ -245,7 +247,7 @@ async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance
     if (access?.policy.network) {
       throw new ActionError("extension_host.runtime_unavailable", "The network tier has no Host forwarder", { kind: "unavailable", text_key: "common.error.unavailable" });
     }
-    return activeHost.load(instance.key, entry, about);
+    return activeHost.load(instance.key, entry, about, { traced: ports.traced });
   }
   // Subscribe before awaiting issue: a withdrawal in this window must wait for the new credential to be taken back.
   const issued = forwarder.issue();
@@ -255,7 +257,7 @@ async function loadExtensionWorker(state: ExtensionCodeState, instance: Instance
   token = await issued;
   assertGranted();
   return activeHost.load(instance.key, entry, about, {
-    proxy: forwarderProxyUrl(token, forwarder.port),
+    proxy: forwarderProxyUrl(token, forwarder.port), traced: ports.traced,
     // A crash has no caller to await it. A concurrent stop or permission change joins this same acknowledgement.
     onEnd: () => { void revoke().catch(() => {}); },
   });

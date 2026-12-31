@@ -1,0 +1,213 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { ActionError, type ActionExecutionContext, type ActionView, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
+import { connectorRecordActions } from "@molis-ai/molis-work-service-connectors";
+import { AssistantStore, molisWorkHostProjectReference, reportOnlyAuthority } from "@molis-ai/molis-work-app-local-host/testing";
+import type { LookEvent, SendIntent } from "../horizontal/assistant/dist/assistant-inputs.js";
+import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices.js";
+import { createProactiveLooks, type ProactiveLooksPorts } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
+import { toldNow } from "./fixtures/told-now.js";
+
+// S-task-report-read-only, for a look the Assistant takes by itself (decision 141): nobody asked for it and nobody watches it, so it reads what is
+// already here, asks nobody outside, and may only hand in a few sentences whose sources are checked.
+
+const PROJECT = "project-a", project = molisWorkHostProjectReference({ databasePath: "/tmp/a.db", projectId: PROJECT });
+const view = (capability_id: string, operation: "query" | "command", action: object = {}) => ({ capability_id, operation, availability: { available: true }, provider: { provider_id: "owner", kind: "plugin", title: "" },
+  action: { effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], ...action } }) as unknown as ActionView;
+const SUBJECT_READER = { input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_CONTEXT_TYPE, subject_kinds: ["note"] };
+
+type Occasion = { record_id: string; entry: string; who?: string; fact?: string; outcome?: string; operation?: string };
+function bench({ records = [] as Occasion[], habit = false } = {}) {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), clock = { now: new Date("2026-12-30T01:00:00.000Z") };
+  const things = new Map([["n1", "入口在南门。17:30 集合。"], ["n2", "场地今天改了：从东门进。"]]), stopped: string[] = [];
+  const world = { state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined, skills: [] as unknown[], reads: 0, /** What the person does while a look is only starting. */ meanwhile: {} as { lately?: () => unknown; opening?: () => unknown; accepted?: () => unknown } };
+  const gate = store.proactiveGate("person", () => "Asia/Shanghai");
+  store.preferences.transaction({ actor_id: "person", project_id: null } as never, tx => tx.writeChange({ key: ASSISTANT_PROACTIVE_SETTING, change: { set: { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true } } } as never));
+  const reads = { discover: async () => [view("note.read", "query", SUBJECT_READER)], invoke: async ({ capability_id }: { capability_id: string }, input: { subject_id: string; record_ids?: string[] }) => {
+    if (capability_id === "observation.records.query") return { records: records.filter(one => input.record_ids!.includes(one.record_id)).map(({ record_id, entry, who = "human", fact = "action.call", outcome = "succeeded", operation = "command" }) => ({ record_id, entry, fact, outcome, detail: { operation }, occurred_at: "2026-12-29T01:00:00.000Z", actor: { principal_kind: who } })) };
+    const content = things.get(input.subject_id);
+    if (content === undefined) throw new ActionError("note.missing", "Gone", { kind: "not_found", text_key: "common.error.unavailable" });
+    return { subject: { kind: "note", id: input.subject_id }, title: input.subject_id, content, truncated: false, next_cursor: null };
+  } };
+  const looks = createProactiveLooks({ actorId: "person", store, gate, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => null, round: async () => { throw new Error("unreadable"); },
+    skills: async () => [{ ref: { source: { kind: "plugin", plugin_id: "pack" }, install_id: "i", skill_id: "reconcile" }, name: "两边对不上", description: "d", proactive: habit ? "habit" : true, state: "auto", availability: { available: true } }] as never,
+    heldUntil: () => null, changedSince: async () => true, lately: async () => { await world.meanwhile.lately?.(); return { changed: [], by_hand: [] }; }, settleUse: async () => {}, reads: async () => reads as never, stop: (async work => { stopped.push(work.work_id); }) as ProactiveLooksPorts["stop"],
+    start: (async (work, _text, materials, _context, intent, caller) => {
+      await caller.beforeStart(); await world.meanwhile.opening?.(); caller.assertBeforeStart(); intent.handed?.(); world.intent = intent;
+      // As the dispatcher does once the runtime took the round: asked again, and cancelled when it no longer holds.
+      await world.meanwhile.accepted?.(); await caller.beforeStart(); caller.assertBeforeStart(); world.skills = materials.map(one => one.kind === "method" && one.method?.kind === "skill" ? one.method.ref.skill_id : one.kind);
+      store.addRound(work.work_id, { run_id: "run-1", text: "", materials: [], context: null, started_at: clock.now.toISOString(), written_by: "host", opening: { kind: "look" } } as never);
+      return { work, run_id: "run-1" } as never;
+    }) as ProactiveLooksPorts["start"] } as never);
+  const caller = { actor_id: "person", project_id: PROJECT, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  const arrive = async () => { const answer = await looks.arrive(project, caller, () => undefined); assert.ok("look" in answer, JSON.stringify(answer)); return store.get("person", store.list("person").find(work => work.look?.look_id === answer.look.look_id)!.work_id); };
+  const handIn = async (...suggestions: object[]) => (await world.intent!.report!({ session_id: "s" })).submit({ suggestions: suggestions.map(one => ({ kind: "reconcile", words: "提醒里还写着南门", first_step: "核对提醒", sources: [], ...one })) }, new AbortController().signal);
+  return { store, gate, looks, things, world, stopped, arrive, handIn, caller, reads: reads as never };
+}
+const SOUTH = { sources: [{ kind: "note", id: "n1", quote: "入口在南门。" }, { kind: "note", id: "n2", quote: "从东门进" }] };
+const refusal = (pattern: RegExp) => (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid" && pattern.test(error.message);
+
+test("S-task-report-read-only a look reads what is here: nothing outside, nothing that costs extra, no change", async () => {
+  const all = [view("note.read", "query"), view("web.search", "query", { external: true }), view("model.ask", "query", { permissions: ["model:invoke"] }), view("paid.read", "query", { execution: { cost: "metered" } }), view("note.write", "command")];
+  const invoked: string[] = [];
+  const authority = { actions: async () => ({ discover: async () => all, discoverOne: async (action: { capability_id: string }) => all.find(one => one.capability_id === action.capability_id), invoke: async (action: { capability_id: string }) => { invoked.push(action.capability_id); } }) };
+  const actions = await reportOnlyAuthority(authority as never, { inside: true }).actions!("prologue");
+  assert.deepEqual((await actions!.discover()).map(one => one.capability_id), ["note.read"]);
+  for (const { capability_id } of all.slice(1)) await assert.rejects(actions!.invoke({ capability_id, provider_id: "owner" }, {}), { code: "assistant.action_revoked" }, capability_id);
+  await actions!.invoke({ capability_id: "note.read", provider_id: "owner" }, {});
+  assert.deepEqual(invoked, ["note.read"], "a refused one never reaches its owner");
+});
+
+test("S-task-report-read-only a look reaches no account of the person's and no outside MCP server, though they too only read", async () => {
+  const from = (kind: string, { capability_id, operation, action }: Pick<ActionView, "capability_id" | "operation" | "action">) => ({ capability_id, operation, action, availability: { available: true }, provider: { provider_id: "owner", kind, title: "" } }) as unknown as ActionView;
+  const mail = catalogIntegrationManifest("outlook").actions!.find(one => one.capability_id === "outlook.message.search")!;
+  assert.equal(mail.action.external, undefined, "nothing in its own words says that it goes out");
+  const all = [view("note.read", "query"), from("plugin", mail), from("system", connectorRecordActions.read), from("mcp", view("server.search", "query", { execution: { cost: "unknown" } })),
+    view("digest", "query", { required_actions: [{ capability_id: mail.capability_id, provider_id: "owner" }] })];
+  const invoked: string[] = [];
+  const authority = { actions: async () => ({ discover: async () => all, discoverOne: async (action: { capability_id: string }) => all.find(one => one.capability_id === action.capability_id), invoke: async (action: { capability_id: string }) => { invoked.push(action.capability_id); } }) };
+  const actions = await reportOnlyAuthority(authority as never, { inside: true }).actions!("prologue");
+  assert.deepEqual((await actions!.discover()).map(one => one.capability_id), ["note.read"], "the last one would have to ask the mailbox");
+  for (const { capability_id } of all.slice(1)) await assert.rejects(actions!.invoke({ capability_id, provider_id: "owner" }, { query: "志愿者名单" }), { code: "assistant.action_revoked" }, capability_id);
+  assert.deepEqual(invoked, []);
+});
+
+test("S-task-report-read-only what a look hands in is kept only when each quote stands where it says, once, and never twice on the same grounds", async () => {
+  const b = bench();
+  await b.arrive();
+  await assert.rejects(b.handIn({ sources: [{ kind: "note", id: "n1", quote: "入口在西门。" }] }), refusal(/does not say/));
+  await assert.rejects(b.handIn({ sources: [{ kind: "note", id: "nowhere", quote: "x" }] }), refusal(/cannot be read/));
+  await assert.rejects(b.handIn({}), refusal(/names no source/));
+  await assert.rejects(b.handIn(SOUTH, { sources: [{ kind: "note", id: "n1", quote: "编的" }] }), refusal(/Suggestion 2/));
+  await assert.rejects(b.handIn({ ...SOUTH, kind: "not-a-kind" }), refusal(/./));
+  assert.deepEqual(b.gate.suggestions(PROJECT), [], "one wrong source keeps nothing");
+  assert.deepEqual(await b.handIn(SOUTH), { kept: 1, said_before: 0, no_room: 0 });
+  await assert.rejects(b.handIn(SOUTH), refusal(/already/));
+  assert.ok(!JSON.stringify(b.gate.suggestions(PROJECT)).includes("入口在南门"), "the words of a source are not kept");
+  const [shown] = await b.looks.read(project, b.reads);
+  assert.deepEqual(shown!.sources.map(one => one.quote), ["入口在南门。", "从东门进"]);
+  b.gate.answer(shown!.suggestion_id, "declined"); b.gate.endOpen();
+  const again = bench();
+  await again.arrive();
+  assert.deepEqual(await again.handIn(SOUTH, { ...SOUTH, words: "换一种说法" }), { kept: 1, said_before: 1, no_room: 0 });
+});
+
+test("S-task-report-read-only what nobody answered in its time may be said again on the same grounds; what was declined may not", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-30T01:00:00.000Z") });
+  const b = bench(), EAST = { words: "从东门进", sources: [SOUTH.sources[1]!] }, next = async (day: string) => { b.gate.endOpen(); t.mock.timers.setTime(Date.parse(`${day}T06:00:00.000Z`)); await b.arrive(); };
+  await b.arrive();
+  assert.deepEqual(await b.handIn(SOUTH, EAST), { kept: 2, said_before: 0, no_room: 0 });
+  b.gate.answer(b.gate.suggestions(PROJECT)[1]!.suggestion_id, "declined");
+  await next("2026-12-31");
+  assert.deepEqual(await b.handIn(SOUTH, EAST), { kept: 0, said_before: 2, no_room: 0 }, "one still stands and one was declined");
+  await next("2027-01-03");
+  assert.deepEqual((b.world.intent!.event as LookEvent).said_before.map(({ words, answer }) => [words, answer]), [["提醒里还写着南门", "lapsed"], ["从东门进", "declined"]], "and the round is told which is which");
+  assert.deepEqual(await b.handIn(SOUTH, EAST), { kept: 1, said_before: 1, no_room: 0 });
+  assert.deepEqual((await b.looks.read(project, b.reads)).map(one => one.words), ["提醒里还写着南门"]);
+});
+
+test("S-task-report-read-only a habit needs three times the person did it by hand", async () => {
+  const b = bench({ records: [{ record_id: "a", entry: "workbench" }, { record_id: "b", entry: "desktop" }, { record_id: "c", entry: "workbench" }, { record_id: "ai", entry: "assistant", who: "assistant" }, { record_id: "flow", entry: "workflow" }, { record_id: "hers", entry: "workbench", who: "plugin" },
+    { record_id: "seen", entry: "workbench", fact: "ui.dwell" }, { record_id: "read", entry: "workbench", operation: "query" }, { record_id: "failed", entry: "workbench", outcome: "failed" }] });
+  await b.arrive();
+  await assert.rejects(b.handIn({ occasions: ["a", "b"] }), refusal(/at least 3/));
+  await assert.rejects(b.handIn({ occasions: ["a", "a", "a"] }), refusal(/names 1 occasions/));
+  for (const other of ["ai", "flow", "hers", "made-up", "seen", "read", "failed"]) await assert.rejects(b.handIn({ occasions: ["a", "b", other] }), refusal(new RegExp(other)), other);
+  assert.deepEqual(await b.handIn({ occasions: ["a", "b", "c"] }), { kept: 1, said_before: 0, no_room: 0 });
+  const only = bench({ habit: true, records: ["a", "b", "c"].map(record_id => ({ record_id, entry: "workbench" })) });
+  await only.arrive();
+  await assert.rejects(only.handIn(SOUTH), refusal(/names 0 occasions/), "a kind that stands on what the person does is not said from two documents alone");
+  assert.deepEqual(await only.handIn({ ...SOUTH, occasions: ["a", "b", "c"] }), { kept: 1, said_before: 0, no_room: 0 });
+});
+
+test("S-task-report-read-only C-09 switched off, paused or left out meanwhile, a look hands in nothing, and what stood is not shown until it is on again", async () => {
+  for (const off of [(b: ReturnType<typeof bench>) => b.gate.pause("2099-01-01T00:00:00.000Z"), (b: ReturnType<typeof bench>) => b.gate.leaveOut(PROJECT, true)]) {
+    const b = bench();
+    await b.arrive(); off(b);
+    await assert.rejects(b.handIn(SOUTH), { code: "assistant.action_revoked" });
+    assert.deepEqual(b.gate.suggestions(PROJECT, false), []);
+  }
+  const b = bench(), work = await b.arrive();
+  await b.handIn(SOUTH);
+  await b.looks.halt();
+  assert.deepEqual(b.stopped, [work.work_id]);
+  const prefer = (enabled: boolean) => b.store.preferences.set("person", "proactive", JSON.stringify({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled })), stands = async () => (await b.looks.read(project, b.reads)).length;
+  prefer(false); assert.equal(await stands(), 0);
+  prefer(true); assert.equal(await stands(), 1, "switching it back on is the whole undo");
+  b.gate.leaveOut(PROJECT, true); assert.equal(await stands(), 0);
+});
+
+test("S-task-report-read-only C-09 what the person switches off while a look is only starting does not begin", async () => {
+  const offs: [string, (b: ReturnType<typeof bench>) => unknown][] = [
+    ["off", b => { b.store.preferences.set("person", "proactive", JSON.stringify(DEFAULT_ASSISTANT_PROACTIVE)); return b.looks.halt(); }],
+    ["paused", b => { b.gate.pause("2099-01-01T00:00:00.000Z"); return b.looks.halt(); }],
+    ["left_out", b => { b.gate.leaveOut(PROJECT, true); return b.looks.halt(PROJECT); }]];
+  for (const [hold, off] of offs) for (const at of ["lately", "opening"] as const) {
+    const b = bench(); b.world.state = "idle"; b.world.meanwhile[at] = () => off(b);
+    assert.deepEqual(await b.looks.arrive(project, b.caller, () => undefined), { hold }, `${hold} ${at}`);
+    assert.equal(b.world.intent, undefined, "the model never had it");
+    assert.deepEqual([b.store.list("person", { archived: "any" }), b.gate.latest()], [[], []], "nothing of it is left");
+  }
+  // Taken by the model a moment before: it is over, it hands in nothing, and it counts as one of the day.
+  const b = bench(); b.world.state = "idle"; b.world.meanwhile.accepted = () => offs[1]![1](b);
+  assert.deepEqual(await b.looks.arrive(project, b.caller, () => undefined), { hold: "paused" });
+  assert.ok(b.gate.latest()[0]!.ended_at);
+  assert.deepEqual(b.gate.used(), { looks: 1, projects: 1, tokens: 0 }, "a limit on use is not left waiting for a round there never was");
+  await assert.rejects(b.handIn(SOUTH), { code: "assistant.action_revoked" });
+  // Switched off and on again within that moment, it is still over.
+  const back = bench(); back.world.meanwhile.lately = async () => { await offs[1]![1](back); back.gate.pause(null); };
+  await assert.rejects(back.looks.arrive(project, back.caller, () => undefined), { code: "assistant.action_revoked" });
+  assert.equal(back.world.intent, undefined);
+});
+
+test("117-5 a look that failed to start, or whose end nobody heard of, holds up no other", async () => {
+  const b = bench(); b.world.meanwhile.lately = () => { throw new Error("records are busy"); };
+  await assert.rejects(b.looks.arrive(project, b.caller, () => undefined), /records are busy/);
+  b.world.meanwhile = {};
+  await b.arrive();
+  const other = molisWorkHostProjectReference({ databasePath: "/tmp/b.db", projectId: "project-b" }), next = () => b.looks.arrive(other, b.caller, () => undefined);
+  b.world.state = "unreadable"; assert.deepEqual(await next(), { hold: "looking" }, "one that cannot be read may still be at it");
+  b.world.state = "completed"; assert.ok("look" in await next());
+});
+
+test("S-task-report-read-only two hand-ins at once are one, and a refused one may be put right", async () => {
+  const b = bench();
+  await b.arrive();
+  const results = await Promise.allSettled([b.handIn(SOUTH), b.handIn({ ...SOUTH, sources: [SOUTH.sources[1]!] })]);
+  assert.deepEqual(results.map(one => one.status), ["fulfilled", "rejected"]);
+  assert.equal(b.gate.suggestions(PROJECT).length, 1);
+});
+
+test("S-task-report-read-only a source that is gone or says something else takes its suggestion along; one that cannot be read just now does not", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-30T01:00:00.000Z") });
+  const b = bench(), EAST = { words: "从东门进", sources: [SOUTH.sources[1]!] };
+  await b.arrive(); await b.handIn(SOUTH, EAST);
+  const unread = { discover: async () => [], invoke: async () => { throw new Error("busy"); } } as never;
+  assert.deepEqual((await b.looks.read(project, unread)).map(one => one.sources.map(source => source.quote)), [[undefined, undefined], [undefined]]);
+  b.things.set("n1", "入口在东门。17:30 集合。");
+  assert.deepEqual((await b.looks.read(project, b.reads)).map(one => one.words), ["从东门进"]);
+  const [stands, ...rest] = b.gate.suggestions(PROJECT); assert.deepEqual(rest, []);
+  // The next look is told of what the person turned down, and of nothing whose source is gone.
+  b.gate.answer(stands!.suggestion_id, "declined"); b.gate.endOpen(); t.mock.timers.setTime(Date.parse("2026-12-30T06:00:00.000Z"));
+  assert.ok("look" in await b.looks.arrive(project, b.caller, () => undefined));
+  assert.deepEqual((b.world.intent!.event as LookEvent).said_before.map(({ words, answer }) => [words, answer]), [["从东门进", "declined"]]);
+});
+
+test("117-5 a look's conversation is in no list and no search, nothing is told of it, and it is the person's once they speak there", async () => {
+  const b = bench(), work = await b.arrive();
+  assert.equal(work.opened_by, undefined, "no plugin is behind it");
+  assert.deepEqual(b.world.skills, ["reconcile"], "when to keep quiet is in a kind's Skill, so each goes with the round");
+  assert.deepEqual(b.store.workPage("person", {}).items, []);
+  assert.deepEqual(b.store.searched.entries("person", PROJECT), []);
+  const over: string[] = [], notices = new AssistantNotices(b.store, {} as never, "person", () => new Date(), { lookOver: (one: { work_id: string }) => { over.push(one.work_id); }, phases: new Map(), rewinding: new Set() } as never, new AbortController().signal);
+  notices.notice(work, "running"); notices.notice(work, "completed");
+  assert.deepEqual([toldNow(b.store.notices), over], [[], [work.work_id]]);
+  b.looks.over(work);
+  assert.ok(b.gate.latest()[0]!.ended_at);
+  b.store.update("person", work.work_id, null, { look: undefined });
+  assert.deepEqual(b.store.workPage("person", {}).items.map(one => one.work_id), [work.work_id]);
+});

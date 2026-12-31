@@ -11,6 +11,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mayGoOnAlone } from "@molis-ai/molis-work-service-agent-host";
+import { scheduledWorksOf } from "@molis-ai/molis-work-service-assistant";
 import type { PermissionChange } from "@molis-ai/molis-work-service-permissions";
 import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
@@ -110,6 +111,8 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
     }
     return;
   }
+  // Also in a partition that is not open, where nothing of the plugin's is stopped: what is written for it there is not taken any more.
+  scheduledWorksOf.get(home)?.turnedOff(pluginId, partitionId);
   if (host?.services) host.services.pluginDisabled(installId, partitionId);
   else forgetInstallationPlatformRecords(home, installId, partitionId, { dataGoes: false, installedElsewhere: true });
   if (host && !host.isPartitionOpen(partitionId)) {

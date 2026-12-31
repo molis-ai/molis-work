@@ -4,7 +4,7 @@ import { afterPress, codeOf, createFailureToast, createImeGuard, isAbort, status
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RISK_PAGE_SIZE, RISK_PLUGIN_ID } from "../model.js";
-import { failureWords, readFailure, showDialogFailure } from "./failures.js";
+import { failureWords, showDialogFailure } from "./failures.js";
 import { placeLinks, searchLinks } from "./links.js";
 import { clock, customAt, onCalendar, onCalendarKey, pickPreset, reviewPick, settleShownCalendar } from "./calendar.js";
 import { activitySection, blankDraft, changes, draftOf, readDraft, renderDraftForm, renderOverview, renderRecord, renderReview, statusLabel,
@@ -119,7 +119,7 @@ function showReadFailure(page: RiskPage): void {
   alert.append(words);
   const fallback = part === "overview" ? globalThis.t.text("risk.overview.failed-body")
     : part === "record" && statusOf(failure.error) === 404 ? globalThis.t.text("risk.record.missing") : globalThis.t.text("risk.error.failed");
-  molisWorkRequest.show(words, readFailure(failure.error), failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
+  molisWorkRequest.show(words, failure.error, failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
     if (!alert.isConnected) return;
     if (part === "overview") await loadOverview(page);
     else if (part === "record") await openRecord(page, state.recordId);
@@ -311,7 +311,7 @@ async function checkReview(page: RiskPage, epoch: number): Promise<void> {
   const review = state.review?.review, at = customAt(pick.day, clock(pick.time) ?? "");
   const focus = pick.focus.trim() || state.record?.risk.statement.trim() || state.record?.risk.title;
   if (state.reviewError) {
-    page.failure(readFailure(state.reviewError.error), { retry: () => page.run(() => checkReview(page, epoch)) });
+    page.failure(state.reviewError.error, { retry: () => page.run(() => checkReview(page, epoch)) });
   } else if (state.review?.state !== "ok") {
     state.popFailure = { message: globalThis.t.text("risk.review.unavailable-body") };
   } else if (!at || !review?.at || Date.parse(review.at) !== Date.parse(at) || review.focus !== focus) {

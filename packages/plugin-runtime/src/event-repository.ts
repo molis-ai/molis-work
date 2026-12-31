@@ -125,17 +125,8 @@ export class MemoryPluginEventsRepository implements PluginEventsRepository {
   }
 }
 
-interface EventRow {
-  event_id: string;
-  project_id: string;
-  sequence: number;
-  event_type_id: string;
-  type_version: number;
-  source_plugin_id: string;
-  source_install_id: string;
+interface EventRow extends Omit<PluginEventRecord, "payload"> {
   payload_json: string;
-  correlation_id: string | null;
-  occurred_at: string;
 }
 
 function toRecord(row: EventRow): PluginEventRecord {

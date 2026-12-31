@@ -14,13 +14,15 @@ import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-ass
 // holds and what the answer says it was given, never how good the answer is.
 
 const KEY = "memory-bank-key-never-written-down";
+/** The card whose memories every round is given in a room as it starts out (decision 152). */
+const ALWAYS = "system.assistant/conversation/working";
 const QUESTIONS = EVALUATION_BANK.filter(sample => sample.set_id === "memory");
 const named = (id: string) => QUESTIONS.find(sample => sample.sample_id === `bank.memory.${id}`)!;
 const needsOf = (sample: { sample_id: string }) => EVALUATION_BANK_NEEDS.get(sample.sample_id)!;
 
 /** What a question's setup keeps, by its own account: each memory's words, card and whether it is used everywhere. */
 const seeded = (steps: readonly EvaluationTaskStep[]) => steps.flatMap(step => {
-  if (step.capability_id === memoryActions.write.capability_id) {
+  if ("capability_id" in step && step.capability_id === memoryActions.write.capability_id) {
     const { text, card_id, spaces } = step.input as { text: string; card_id?: string; spaces?: string[] };
     return [{ text, card: card_id ?? MEMORY_UNFILED, everywhere: spaces?.includes(MEMORY_EVERYWHERE) ?? false }];
   }
@@ -68,7 +70,7 @@ for (const sample of QUESTIONS) {
     assert.deepEqual(Object.fromEntries([...directory.cards.map(card => [card.card_id, card.count] as const), [MEMORY_UNFILED, directory.unfiled] as const].sort()),
       Object.fromEntries([...wanted].map(([card, memories]) => [card, memories.length] as const).sort()));
     assert.ok(wanted.size >= 5 && kept.length >= 20, "there is something to choose from");
-    assert.deepEqual(answer.memories, [], "the script opens no card, so it was given nothing of what is on them");
+    assert.deepEqual(answer.memories!.map(one => one.text).sort(), kept.filter(memory => memory.card === ALWAYS).map(memory => memory.text).sort(), "the script opens no card: it was given what is on the one that always goes along, and nothing else");
   });
 }
 

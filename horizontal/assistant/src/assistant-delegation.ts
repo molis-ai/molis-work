@@ -1,7 +1,7 @@
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { Dispatches, eachRound, namesRole, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
+import { Dispatches, eachRound, followUps, namesRole, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers, type OutsideParts } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentCollaborationWait, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -42,6 +42,9 @@ export interface DelegationPorts {
   host(): Promise<AgentHost>;
   characters?(project: LocalHostProjectReference): Promise<CharacterRoleCatalog | null>;
   takers?: DispatchTakers;
+  outside?: OutsideParts;
+  /** What the person knows a plugin as. */
+  pluginTitle?(plugin_id: string): string | undefined;
   /** Follow a round of a part in another plugin as one of the Assistant's own is. */
   watch(work: StoredWork, run: AgentRunRef): void;
   stateOf(host: AgentHost, work: StoredWork, inspectActual?: boolean): Promise<AssistantWorkState>;
@@ -73,7 +76,7 @@ async function givenAt({ store, actorId, givenText }: Pick<DelegationPorts, "sto
 }
 
 function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hear(part: DispatchConversation): void; readonly stopping: Set<string>; ended(part: DispatchConversation): Promise<void> }): DispatchScene {
-  const { store, actorId, takers } = ports, workOf = (id: string) => whenThere(() => store.get(actorId, id));
+  const { store, actorId, takers, outside } = ports, workOf = (id: string) => whenThere(() => store.get(actorId, id));
   const work = (of: Pick<DispatchConversation, "id">) => store.get(actorId, of.id);
   /** A round is recorded a moment after the runtime took it. */
   const recorded = (id: string, run: string) => new Promise<void>(resolve => {
@@ -86,7 +89,8 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
   let boards: AgentConversationBoardPort | undefined;
   const host = async () => { const now = await ports.host(); boards = now.adapter(RUNTIME).collaboration?.boards; return now; };
   return {
-    plugin_id: ASSISTANT_PLUGIN_ID, ...(takers ? { takers } : {}),
+    plugin_id: ASSISTANT_PLUGIN_ID, ...(takers ? { takers } : {}), ...(outside ? { outside } : {}),
+    outsideMoved: session => { const of = store.ofSession(actorId, session); if (of) store.workChanged(of.work_id); },
     slots: store.dispatchSlots(actorId), host,
     failures: { worked: id => failures.worked(id), failed: (id, error) => { failures.failed(id, error); if (workOf(id)) store.workChanged(id); } },
     conversation: id => { const found = workOf(id); return found ? conversationOf(found) : undefined; },
@@ -373,8 +377,32 @@ export class AssistantDelegations {
       ...(origin_character ? { origin_character } : {}) };
   }
 
-  /** The sub-tasks `work` handed out, as its board lists them. */
+  /** The sub-tasks `work` handed out, as its board lists them, those another tool on this computer does among them. */
   async parts(work: StoredWork): Promise<NonNullable<AssistantWorkView["delegated"]>> {
+    const tools = await this.#inTools(work);
+    return [...await this.#worksOf(work), ...tools.map(({ handout: { part_id, title, outside: { tool, title: name, session_key, since } }, steps, state, problem }) => ({ work_id: part_id, title, state: state as AssistantWorkState, follow_ups: followUps(steps), created_at: since,
+      steps: steps.map(({ node_id, session_id }) => ({ task_id: node_id, session_id: session_id! })), by: { title: name, tool: { entry_id: tool, ...(session_key ? { session_key } : {}), ...(problem ? { problem } : {}), ...this.#behind(work, part_id) } } }))];
+  }
+  /** Who is at work where a tool is to begin. This work's own reply is over in a moment, and nobody has to be told of that. */
+  #behind({ session_id }: StoredWork, part_id: string): { behind?: string } {
+    const round = this.slots.behindRound(part_id), other = this.slots.behind(part_id);
+    const title = round ? round.session_id === session_id ? undefined : this.ports.pluginTitle?.(round.plugin_id) ?? undefined : other === undefined ? undefined : whenThere(() => this.ports.store.get(this.ports.actorId, other))?.title;
+    return title ? { behind: title } : {};
+  }
+
+  /** The person ends one that another tool does, or takes back one that has not begun. */
+  async stopTool({ session_id }: StoredWork, part_id: string, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">): Promise<void> {
+    if (session_id) await this.ports.outside?.stop({ session_id }, part_id, control, this.ports.actorId);
+  }
+  /** Whether that session is one a tool made for a part of this work. */
+  async inTool(work: StoredWork, session_key: string): Promise<boolean> {
+    return (await this.#inTools(work)).some(({ handout }) => handout.outside.session_key === session_key);
+  }
+  /** Whether another tool has a part of this work that is not over. */
+  async toolsAt({ session_id, taskboard_id }: StoredWork): Promise<boolean> { return Boolean(session_id && taskboard_id && (await this.ports.outside?.open(session_id))?.length); }
+  /** What other tools have of this work; nothing for one that has no task board to hand out from. */
+  async #inTools({ session_id, taskboard_id }: StoredWork) { return session_id && taskboard_id ? await this.ports.outside?.parts(session_id) ?? [] : []; }
+  async #worksOf(work: StoredWork): Promise<NonNullable<AssistantWorkView["delegated"]>> {
     return (await this.dispatches.parts(conversationOf(work))).flatMap(({ part, steps, state, follow_ups }) => {
       // One that could not start is discarded, and may be gone since its record was read.
       const child = whenThere(() => this.ports.store.get(this.ports.actorId, part.id));
@@ -395,7 +423,7 @@ export class AssistantDelegations {
     if (!last) return [];
     const after = rounds.slice(rounds.indexOf(last)), named = [...new Map([last.hand_to ?? [], ...after.flatMap(({ added = [] }) => added.map(one => one.hand_to ?? []))].flat().map(one => [one.id, one])).values()];
     if (!named.length) return [];
-    const since = new Set(after.map(round => round.run_id)), given = (await this.dispatches.parts(conversationOf(work))).flatMap(({ handout: { role, instruction_run, called_by, calls = [] } }) =>
+    const since = new Set(after.map(round => round.run_id)), given = [...await this.dispatches.parts(conversationOf(work)), ...await this.#inTools(work)].flatMap(({ handout: { role, instruction_run, called_by, calls = [] } }) =>
       [instruction_run, called_by?.run_id, ...calls.map(call => call.run_id)].some(run => run !== undefined && since.has(run)) ? [role] : []);
     return named.filter(({ id }) => !given.some(role => namesRole(id, role)));
   }

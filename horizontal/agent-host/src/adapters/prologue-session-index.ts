@@ -48,7 +48,7 @@ export interface SessionIndex {
   /** As it was made with, or as its latest round that said so did (`session_title`). Empty while its plugin has no name for it. */
   title: string;
   owner: PrologueRestoredSession["owner"];
-  /** What its plugin's page knows it by, as its latest round that said so did (`session_item`). */
+  /** What its plugin's page knows it by, as it was made with or as its latest round that said so did (`session_item`). */
   item_id?: string;
   /** A conversation that went on in a fresh session: the session it began in (its board's key names that one), and those before and after this one. */
   conversation?: string;
@@ -169,7 +169,7 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
   /** All of it but what only the boards know: which board is whose. */
-  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "answersTo" | "parents" | "taken"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
+  readonly handouts: Omit<AgentHandoutsPort, "session" | "conversationOf" | "answersTo" | "parents" | "taken" | "outside"> & { session(id: string): Omit<import("@molis-ai/molis-work-contracts/services/agent-collaboration").AgentHandoutSession, "board"> | undefined };
 }
 
 /** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */

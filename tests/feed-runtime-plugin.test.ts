@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, defineSubjectContextAction, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunningCollection, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, JUDGMENT_RESULT_TYPE, readsWithout, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunningCollection, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort, PluginBackgroundClient, PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginJobControl, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_ENTRIES_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
@@ -2178,6 +2178,7 @@ test("118-6 every source followed is listed, fetched by itself or not, without s
   await assert.rejects(list({}, ["feed:sources"]), { code: "actions.forbidden" }, "seeing them all takes reading Feed");
   const declared = feedManifest.actions!.find(action => action.capability_id === feedSourceListAction.capability_id)!.action;
   assert.deepEqual([declared.audiences, declared.permissions, declared.explicit_plugin_permissions], [["user", "agent"], ["feed:read"], ["feed:read"]], "another plugin on the way holds feed:read itself");
+  assert.equal(readsWithout({ reads_without: ["feed:read"] }, declared), true, "with subscriptions and mail turned off, the names of the sources are not told either");
 });
 
 // QEA-74: the source owner must recheck after its actual Home hold reply, before the platform stores the body.

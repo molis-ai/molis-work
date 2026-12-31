@@ -1,0 +1,139 @@
+import { type ActionCallContext, ActionError, type ActionExecutionContext, LOCAL_PERSON_ACTOR_ID, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { PROACTIVE_OCCASIONS, type ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
+import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { type AssistantSendCaller, assistantErrors, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookEvent, type LookReads, pageEventText } from "@molis-ai/molis-work-service-assistant";
+import { localDate, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
+import { hostHasTextModel } from "@molis-ai/molis-work-service-models";
+import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
+import { spaceName } from "../personal-space.js";
+import { automationOfferKey } from "../automation-recommendations.js";
+import type { HostObservation } from "../observation-host.js";
+import type { AssistantHttpPorts, assistantServiceFor } from "./assistant-http.js";
+
+type Assistant = Pick<ReturnType<typeof assistantServiceFor>, "service" | "store" | "defaultFolder">;
+type Control = { readonly signal?: AbortSignal; assertCurrent(): void };
+const skillActions = pinProvider(skillsContract, SKILLS_PROVIDER_ID);
+
+/** Read as the person, on their own page: their suggestions' sources as they stand now. */
+function personReads({ localHost }: AssistantHttpPorts, project: LocalHostProjectReference, { signal, assertCurrent }: Control): LookReads {
+  let asked: ReturnType<typeof localWebActionContext> | undefined;
+  const context = () => asked ??= localWebActionContext(localHost, project, LOCAL_OWNER_PERMISSIONS, signal, { assertCurrent }), client = localHost.actionClient(project);
+  return { discover: async () => client.discover(await context()), invoke: async (reference, input) => client.invoke(await context(), reference, input) };
+}
+
+/** The kinds as the person has them, in one project or for all of them. */
+const kindsFor = async (ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined, control: Control): Promise<SkillCatalogEntry[]> =>
+  (await bindLocalWebActions(ports.localHost, project, SKILLS_PERMISSIONS, control).invoke(skillActions.list, { applies_to: "assistant" })).skills.filter(skill => skill.proactive !== undefined);
+
+/** What stands for the person there, each source as it reads now. The page hears of every change in the project: while what it knows of still stands (`known`), no source is read. */
+export async function readProactive(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, control: Control, known: string | null): Promise<ProactiveStanding | { same: true }> {
+  const offer = service.offers.standingForPerson(automationOfferKey(project.project_id));
+  const now = sha256Json([await service.looks.standing(project), offer?.card.card_id ?? null]);
+  if (known === now) return { same: true };
+  const suggestions = await service.looks.read(project, personReads(ports, project, control));
+  const ticked = offer?.card.fields.find(({ key }) => key === "adopt");
+  return { suggestions, known: now, ...(offer && ticked ? { project: { work_id: offer.work_id, card_id: offer.card.card_id, things: (ticked.options ?? []).map(({ label }) => label),
+    unspoken: store.setting(LOCAL_PERSON_ACTOR_ID, offerSaidKey(project.project_id)) !== offer.card.card_id } } : {}) };
+}
+
+export async function proactiveStatus(ports: AssistantHttpPorts, { service, store }: Assistant, control: Control): Promise<ProactiveStatus> {
+  const { gate } = service, places = await ports.localHost.partitions();
+  await service.usage.today();
+  const { projects, tokens } = gate.used();
+  return { today: { projects, said: gate.said(), tokens }, per_look: gate.perLook(), paused_until: gate.pausedUntil(), stopped: gate.spent(store.preferences.proactive(LOCAL_PERSON_ACTOR_ID)),
+    model: hostHasTextModel({ homeDirectory: ports.homeDirectory }),
+    kinds: (await kindsFor(ports, undefined, control)).map(({ ref, name, description, state }) => ({ install_id: ref.install_id, skill_id: ref.skill_id, name, description, on: state === "auto" })),
+    places: places.map(place => ({ project_id: place.project_id, title: spaceName(place), out: gate.leftOut(place.project_id) })) };
+}
+
+/** The end of today where the person is: until then it neither looks nor says anything. */
+function endOfToday(now = new Date()): string { return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString(); }
+
+/** A kind is its Skill's own switch, kept where the person's choice about it is: off, it still works when they name it. */
+async function switchKind(ports: AssistantHttpPorts, project: LocalHostProjectReference | undefined, kind: { install_id: string; skill_id: string }, on: boolean, caller: ActionExecutionContext, control: Control): Promise<void> {
+  const skill = (await kindsFor(ports, project, control)).find(({ ref }) => ref.install_id === kind.install_id && ref.skill_id === kind.skill_id);
+  if (!skill) throw assistantErrors.not_found("No such kind of suggestion", { key: "workbench.skill-catalog.error.not-found" });
+  const here = project && (skill.local_state !== undefined || skill.pack.scope === "project");
+  const person = bindLocalWebActions(ports.localHost, here ? project : undefined, SKILLS_PERMISSIONS, { ...control, ...(caller.user_action ? { user_action: () => caller.user_action! } : {}) });
+  await person.invoke(skillActions.setState, { scope: here ? "project" : "home", ...kind, state: on ? "auto" : "manual" });
+}
+
+export async function changeProactive(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, change: ProactiveChange, caller: ActionExecutionContext, control: Control): Promise<object> {
+  const { gate, looks } = service, one = "suggestion_id" in change ? gate.suggestion<KeptSuggestion>(project.project_id, String(change.suggestion_id)) : undefined;
+  if ("suggestion_id" in change && !one) throw assistantErrors.not_found("No such suggestion", { key: "common.error.not-found" });
+  await caller.beforeEffect(); control.assertCurrent();
+  switch (change.do) {
+    case "decline": gate.answer(one!.suggestion_id, "declined"); break;
+    case "reopen": gate.reopen(one!.suggestion_id); break;
+    case "mute": case "unmute": {
+      const { install_id, skill_id } = one!.body.kind.skill, on = change.do === "unmute";
+      await switchKind(ports, project, { install_id, skill_id }, on, caller, control);
+      if (on) gate.reopen(one!.suggestion_id); else gate.answer(one!.suggestion_id, "declined");
+      break;
+    }
+    // Asked here and not in the page: of two windows one speaks, and what is quiet now is quiet in both.
+    case "speak": {
+      const quiet = store.notices.all.quiet(null);
+      if (!Array.isArray(change.suggestion_ids) || !store.preferences.proactive(LOCAL_PERSON_ACTOR_ID).speak_up || quiet === true || typeof change.surface === "string" && quiet.includes(change.surface)) return { speaks: [] };
+      // One whose kind was switched off in another window stands no more, whatever this one still shows.
+      const stands = new Set(change.suggestion_ids.length ? await looks.standing(project) : []);
+      control.assertCurrent();
+      const speaks = change.suggestion_ids.filter(id => stands.has(id) && gate.speak(id)), { card_id } = change, said = offerSaidKey(project.project_id);
+      if (typeof card_id === "string" && store.setting(LOCAL_PERSON_ACTOR_ID, said) !== card_id && service.offers.standingForPerson(automationOfferKey(project.project_id))?.card.card_id === card_id) {
+        store.setSetting(LOCAL_PERSON_ACTOR_ID, said, card_id); speaks.push(card_id);
+      }
+      return { speaks };
+    }
+    case "kind": await switchKind(ports, undefined, { install_id: String(change.install_id), skill_id: String(change.skill_id) }, change.on === true, caller, control); break;
+    case "pause": gate.pause(change.on === true ? endOfToday() : null); if (change.on === true) await looks.halt(); break;
+    case "leave-out": {
+      const { project_id } = await ports.projectReference(String(change.project_id));
+      gate.leaveOut(project_id, change.out === true);
+      if (change.out === true) await looks.halt(project_id);
+      break;
+    }
+    default: throw assistantErrors.invalid("Unknown change to proactive help", { key: "common.error.invalid" });
+  }
+  attentionChanged(null);
+  return { ok: true };
+}
+
+/** 「开始办」: what it rests on is read once more, then it goes on in an ordinary conversation. Pressed twice, it is the same one. */
+export async function startSuggestion(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, id: string, caller: Omit<AssistantSendCaller, "page_event">, control: Control): Promise<ProactiveStart> {
+  const one = service.gate.suggestion<KeptSuggestion>(project.project_id, id);
+  if (!one || one.answer === "withdrawn" || one.answer === "declined") return { state: "gone" };
+  if (one.answer === null && !await service.looks.holds(one, personReads(ports, project, control))) { attentionChanged(project.project_id); return { state: "gone" }; }
+  control.assertCurrent();
+  const { words, inferred, first_step, sources } = one.body, request_id = `suggestion-${id}`;
+  const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, sources: sources.map(({ subject, title }) => ({ kind: subject.kind, id: subject.id, title })) };
+  try {
+    const { work } = await service.send({ request_id, written_by: "page", text: pageEventText(page_event) }, { ...caller, page_event, project_ref: project }, "page", () => { control.signal?.throwIfAborted(); return true; });
+    service.gate.answer(id, "started");
+    attentionChanged(project.project_id);
+    return { state: "started", work_id: work.work_id };
+  } catch (error) {
+    // Whether the model has it nobody can tell: its conversation stays, for the person to see what came of it, and it is not begun a second time.
+    const unsure = error instanceof ActionError && error.code === "assistant.pending_request" && store.requests.workOf(LOCAL_PERSON_ACTOR_ID, request_id);
+    if (unsure) return { state: "unconfirmed", work_id: unsure };
+    // Nothing went on: the conversation opened for it holds nobody's words, so it goes, and the suggestion stays to be pressed again.
+    const left = (error as { details?: { work?: { work_id?: unknown } } }).details?.work?.work_id;
+    if (typeof left === "string" && !store.rounds(left, 1).length) store.discard(LOCAL_PERSON_ACTOR_ID, left);
+    throw error;
+  }
+}
+
+/** The person opened the project's page, or came back to it. */
+export const arriveAtProject = ({ service, defaultFolder }: Assistant, project: LocalHostProjectReference, caller: ActionExecutionContext): Promise<{ look: boolean; hold?: string }> =>
+  service.looks.arrive(project, caller, defaultFolder satisfies HoldFolder).then(answer => "hold" in answer ? { look: false, hold: answer.hold } : { look: true });
+
+/** How far back a first look asks what changed, and how far back a habit is looked for: three weeks hold a weekly thing three times. */
+const CHANGED_DAYS = 7, HABIT_DAYS = 21, CHANGED_SHOWN = 40;
+/** The work records summed up for a look: the objects that have a new version, the latest first, and what the person keeps doing by hand. */
+export async function lookedLately(layer: Pick<HostObservation["layer"], "objectTouches" | "handiwork"> | undefined, person: ActionCallContext, since: string | null): Promise<Pick<LookEvent, "changed" | "by_hand">> {
+  if (!layer) return { changed: [], by_hand: [] };
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { touches } = await layer.objectTouches(person, since ?? ago(CHANGED_DAYS), { changed: true }), latest = new Map(touches.map(({ subject: { kind, id }, at }) => [JSON.stringify([kind, id]), { kind, id, at }] as const));
+  return { changed: [...latest.values()].sort((a, b) => a.at < b.at ? 1 : -1).slice(0, CHANGED_SHOWN), by_hand: await layer.handiwork(person, ago(HABIT_DAYS), PROACTIVE_OCCASIONS, at => localDate(new Date(at), zone)) };
+}

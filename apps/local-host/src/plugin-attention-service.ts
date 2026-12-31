@@ -8,7 +8,7 @@ import { ruleFunctionKey } from "@molis-ai/molis-work-module-judgment-rules";
 import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { createEvidenceContentStore, type EvidenceContentStore, type EvidenceHolder, type EvidenceLedger, openEvidenceLedger, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { attentionReader, handleAttentionEntry } from "@molis-ai/molis-work-service-attention";
+import { attentionReader, handleAttentionEntry, isActiveAttention } from "@molis-ai/molis-work-service-attention";
 import { attentionIn, type AttentionMainDatabase } from "./attention-owners.js";
 import { withFunctionsService } from "./judgment-rules-host.js";
 import type { ProjectJudgments } from "./judgment-uses.js";
@@ -113,7 +113,10 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
   return Object.freeze<PluginAttentionClient>({
     list: page => reading().page(page),
     get: entry => reading().get(entry),
-    listWaiting: page => { const reader = reading("waiting"); return reader.page(page, reader.waiting); },
+    listWaiting: page => {
+      const reader = reading(page?.active ? "waiting-active" : "waiting");
+      return reader.page(page, page?.active ? (entry, owner) => isActiveAttention(entry) && reader.waiting(entry, owner) : reader.waiting);
+    },
     getWaiting: entry => reading().getWaiting(entry),
     findActiveForSubject: subject => reading().findActiveForSubject(subject),
     findForSubject: subject => reading().findForSubject(subject),

@@ -1,6 +1,6 @@
-import { LOCALE_TAG, type UiFileResult, type UiLocalePack, type UiMessage, type TextRef, type UiFrameLanguage, type UiLanguageCatalog, type UiLanguageDescriptor, type UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFileResult, UiLocalePack, UiMessage, TextRef, UiFrameLanguage, UiLanguageCatalog, UiLanguageDescriptor, UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assertTextOwner, keyBelongsTo, keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY, type TextOwner, localeChain, tryOwnedTextRef, pluginTextOwner } from "./text-lookup.js";
-import { childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
+import { childPath, finishFile, isLocaleTag, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { isRecord } from "../json-value.js";
 import { projectDeletionLine } from "../database-declarations.js";
 import { type MemoryCardDeclaration, type PluginManifest, declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -77,7 +77,7 @@ function packFieldProblems(sink: ProblemSink, pack: Record<string, unknown>, own
     const problem = keyOwnerProblem(owner);
     if (problem !== null) sink.add("$.owner", "ui.locale_owner", problem, "After changing it, change the first segment of the keys too");
   }
-  if (typeof pack.locale !== "string" || !LOCALE_TAG.test(pack.locale)) sink.add("$.locale", "ui.locale_tag", "locale is not a language tag", "Write a tag such as zh, en, zh-Hant or pt-BR");
+  if (!isLocaleTag(pack.locale)) sink.add("$.locale", "ui.locale_tag", "locale is not a language tag", "Write a tag such as zh, en, zh-Hant or pt-BR");
   if (pack.direction !== undefined && pack.direction !== "ltr" && pack.direction !== "rtl") sink.add("$.direction", "ui.locale_direction", "direction can only be ltr or rtl", "Change it to one of them; left to right can be left out");
   if (pack.revision !== undefined && (!Number.isSafeInteger(pack.revision) || (pack.revision as number) < 1)) sink.add("$.revision", "ui.locale_revision", "revision must be a positive integer", "Files shipped in a package do not write it");
 }
@@ -428,10 +428,8 @@ function connectionFields(service: PluginConnectionServiceDeclaration): readonly
 
 const safeLabel = (value: unknown): boolean => typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= 80 && !/[<>&"'\p{C}]/u.test(value);
 
-const language = (value: unknown): value is string => typeof value === "string" && LOCALE_TAG.test(value);
-
 const supportedIntl = (value: unknown): boolean => {
-  if (!language(value)) return false;
+  if (!isLocaleTag(value)) return false;
   try { return Intl.DateTimeFormat.supportedLocalesOf([value]).length === 1; } catch { return false; }
 };
 
@@ -446,15 +444,15 @@ export function parseUiLanguageCatalog(source: string, file = "languages.json"):
   for (const [index, raw] of (Array.isArray(catalog.languages) ? catalog.languages : []).entries()) {
     const path = "$.languages[" + index + "]", row = readObject(sink, raw, path, ["tag", "html_lang", "intl", "direction", "name"]);
     if (!row) continue;
-    if (!language(row.tag) || tags.has(row.tag)) sink.add(childPath(path, "tag"), "ui.language_tag", "Language tag is invalid or repeated", "Write a unique BCP 47 language tag");
+    if (!isLocaleTag(row.tag) || tags.has(row.tag)) sink.add(childPath(path, "tag"), "ui.language_tag", "Language tag is invalid or repeated", "Write a unique BCP 47 language tag");
     else tags.add(row.tag);
-    if (!language(row.html_lang) || html.has(row.html_lang)) sink.add(childPath(path, "html_lang"), "ui.language_tag", "HTML language is invalid or repeated", "Write a unique BCP 47 language tag");
+    if (!isLocaleTag(row.html_lang) || html.has(row.html_lang)) sink.add(childPath(path, "html_lang"), "ui.language_tag", "HTML language is invalid or repeated", "Write a unique BCP 47 language tag");
     else html.add(row.html_lang);
     if (!supportedIntl(row.intl)) sink.add(childPath(path, "intl"), "ui.language_intl", "Intl does not support this language tag", "Write a language tag usable for dates and numbers");
     if (row.direction !== "ltr" && row.direction !== "rtl") sink.add(childPath(path, "direction"), "ui.language_direction", "Invalid text direction", "Write ltr or rtl");
     if (!safeLabel(row.name)) sink.add(childPath(path, "name"), "ui.language_name", "A language name cannot be empty, too long or contain markup", "Write the language's own readable name");
   }
-  if (!language(catalog.default) || !tags.has(catalog.default)) sink.add("$.default", "ui.language_default", "The default language is not in the list", "Choose a tag from languages");
+  if (!isLocaleTag(catalog.default) || !tags.has(catalog.default)) sink.add("$.default", "ui.language_default", "The default language is not in the list", "Choose a tag from languages");
   const checked = finishFile<UiLanguageCatalog>(sink, value);
   if (!checked.ok) return checked;
   return { ok: true, value: Object.freeze({ ...checked.value, languages: Object.freeze(checked.value.languages.map(row => Object.freeze(row))) }) };
@@ -472,7 +470,7 @@ export function frameUiLanguage({ tag, html_lang, intl, direction }: UiLanguageD
 }
 
 export function isFrameUiLanguage(value: unknown): value is UiFrameLanguage {
-  return isRecord(value) && Object.keys(value).length === 4 && language(value.tag) && language(value.html_lang) && supportedIntl(value.intl)
+  return isRecord(value) && Object.keys(value).length === 4 && isLocaleTag(value.tag) && isLocaleTag(value.html_lang) && supportedIntl(value.intl)
     && (value.direction === "ltr" || value.direction === "rtl");
 }
 

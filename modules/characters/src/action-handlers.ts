@@ -1,19 +1,19 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, type ActionAvailability, type ActionCallContext,
-  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type ActionReference, type ActionUsage,
+import { actionErrorFromAvailability, ActionError, bindActionHandler, type ActionAvailability, type ActionCallContext,
+  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type ActionUsage,
   type ActionUsagesInput, type ActionView, type EffectClass, type SearchEntriesInput, type SubjectContextRequest, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { characterErrors, characterRefKey, type CharacterChange, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
+import { characterErrors, characterRefKey, roleUsageParts, type CharacterChange, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
   type CharacterImportRuntimeId, type CharacterImportSnapshot, type CharacterMemberAddInput, type CharacterMemberSaveInput,
   type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRecord, type CharacterRoleReadInput, type CharacterRoleResolveInput,
   type CharacterTemplateAdoptionInput, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type CharacterPluginRoleStateInput, type PersonalCharacterRef, type PluginRoleTemplateRef,
   type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { charactersActions, type CharacterCreateInput, type CharacterDeleteInput, type CharacterExecutionInput, type CharacterImportFileInput, type CharacterImportInput,
+import { charactersActions, originalUsagesAction, type CharacterCreateInput, type CharacterDeleteInput, type CharacterExecutionInput, type CharacterImportFileInput, type CharacterImportInput,
   type CharacterLaunchInput, type CharacterRunsInput, type CharacterSourceFileInput, type CharacterStateInput, type CharacterUpdateInput } from "./actions.js";
 import type { CharacterNativeRun } from "./open.js";
 import type { CharactersService } from "./service.js";
@@ -91,28 +91,38 @@ function characterFilePreview(snapshot: CharacterImportSnapshot | undefined, inp
   return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };
 }
 
-/** Where an action sits in this person's roles (role-service-design §3): each saved original and each member of this project. */
-function characterActionUsages(drafts: CharactersService, projectId: string, action: ActionReference): ActionUsage[] {
-  const catalog = drafts.roles.catalog(projectId, drafts.list()), usages: ActionUsage[] = [];
-  for (const entry of catalog.originals) {
-    if (!entry.action_tools?.some(ref => referencesAction(ref, action))) continue;
-    usages.push({
+/** Where an action, or anything of a plugin, sits in the person's own roles (role-service-design §3). */
+function originalUsages(drafts: CharactersService, asked: ActionUsagesInput): ActionUsage[] {
+  return drafts.roles.catalog(null, drafts.list()).originals.flatMap((entry): ActionUsage[] => {
+    const uses = roleUsageParts(entry, asked);
+    return uses.length ? [{
       usage_id: `original:${entry.ref.character_id}`,
       title: tryUiText("workbench.characters.usage-original-title", { title: entry.title }) ?? `Role "${entry.title}"`,
       detail: tryUiText("workbench.characters.usage-original-detail") ?? "Available when running a task with this role",
       enabled: entry.availability.available,
-    });
-  }
-  for (const entry of catalog.members) {
-    if (!entry.action_tools?.some(ref => referencesAction(ref, action))) continue;
-    usages.push({
+      uses,
+    }] : [];
+  });
+}
+
+/** The same in this project: each member, and a role of the plugin that new tasks here take by default. */
+function projectRoleUsages(drafts: CharactersService, projectId: string, asked: ActionUsagesInput): ActionUsage[] {
+  const { members, plugin_roles, defaults } = drafts.roles.catalog(projectId, drafts.list()), chosen = defaults.project;
+  const usages = members.flatMap((entry): ActionUsage[] => {
+    const uses = roleUsageParts(entry, asked);
+    return uses.length ? [{
       usage_id: `member:${entry.role.current.member_id}`,
       title: tryUiText("workbench.characters.usage-member-title", { title: entry.title }) ?? `Role "${entry.title}" (this project)`,
       detail: tryUiText("workbench.characters.usage-member-detail") ?? "Available when running a task with this role in this project",
       enabled: entry.availability.available,
-    });
-  }
-  return usages;
+      uses,
+    }] : [];
+  });
+  if (chosen?.kind !== "plugin" || chosen.plugin_id !== asked.plugin_id) return usages;
+  // Its name is the plugin's to give, and is not there while the plugin is off.
+  const role = plugin_roles.find(entry => characterRefKey(entry.ref) === characterRefKey(chosen));
+  return [...usages, { usage_id: "default", title: tryUiText("workbench.characters.usage-default-title") ?? "Default role of this project", ...(role ? { detail: role.title } : {}),
+    enabled: role?.availability.available ?? false, uses: [{ kind: "role", id: chosen.role_id }] }];
 }
 
 const untitledRole = () => tryUiText("workbench.characters.untitled") || "Untitled role";
@@ -282,7 +292,7 @@ export function createCharactersActionHandlers(ports: CharactersActionPorts, run
     ...roleHandlers(drafts, runtime.projectId, write),
     actions: async () => ({ actions: [...await agentActionCatalog(runtime.agent)] }),
     execution: (input: CharacterExecutionInput) => imports().execution(drafts.requireActive(input.character_id)),
-    usages: (input: ActionUsagesInput) => ({ usages: characterActionUsages(drafts, runtime.projectId, input.action) }),
+    usages: (input: ActionUsagesInput) => ({ usages: projectRoleUsages(drafts, runtime.projectId, input) }),
     launch: (input: CharacterLaunchInput, control: CharacterLaunchControl) => {
       const current = () => drafts.requireActive(input.character_id);
       return imports().launch(current(), input, { ...control, assert_current: () => { control.assert_current(); current(); } });
@@ -319,6 +329,18 @@ const ownerAvailability = (actorId: string) => (caller: ActionCallContext): Acti
 
 /** Work this person let run with nobody there reads the role its step names; the grant it runs under says so (S-unattended-work). */
 const readerAvailability = (actorId: string) => (caller: ActionCallContext): ActionAvailability => caller.principal?.kind === "workflow" ? { available: true } : ownerAvailability(actorId)(caller);
+
+/** What the person's own roles use, bound for its owner like the project's actions, for a provider no project has to be open for. */
+export function bindOriginalUsages(actorId: string, open: CharactersActionPorts["open"]): ActionHandlerBinding {
+  const availability = ownerAvailability(actorId);
+  return bindActionHandler(originalUsagesAction, (input, caller) => {
+    const owner = availability(caller);
+    if (!owner.available) throw actionErrorFromAvailability(owner);
+    characterCallGuard(caller).current();
+    const store = open();
+    try { return { usages: originalUsages(store.service, input) }; } finally { store.close(); }
+  }, { availability });
+}
 
 /**
  * Every Characters action bound for its owner, for the Host's provider: a command makes its write checks before the handler runs

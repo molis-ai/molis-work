@@ -300,6 +300,8 @@ export async function runLocalPluginInstall(input: LocalPluginInstallInput): Pro
   const home = input.home ?? resolveConfiguredHome();
   const address = residentHostAddress(home);
   const connection = await connectResidentAccount(home, address, cliAccountUncertain);
+  // What the install sheet says of every package from elsewhere, before it goes in; stdout keeps the one JSON answer.
+  process.stderr.write(`${cliText("workbench.plugins.install.not-fully-separated")}\n`);
   const homeId = actionGatewayHomeId(connection.homeDirectory);
   const answer = await postToResidentHost({ origin: residentHostOrigin(address), homeDirectory: connection.homeDirectory,
     controlToken: connection.controlToken, homeId, path: ACTION_GATEWAY_PATH,

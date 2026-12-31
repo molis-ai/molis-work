@@ -744,7 +744,7 @@ test("sessions scope sheet handles initial read failure and conflict-reload fail
 
   const sampleScope = {
     sources: [{ entry_id: "claude", adapter: "available", allowed: true, connections: [], directories: { mode: "linked_projects" } }],
-    tool_meta: [{ id: "claude", display_name: "Claude", vendor: "Anthropic", surface: "cli", group: "connected", unsupported_kind: null, gap: null, can_tool_search: false, export_command: null }],
+    tool_meta: [{ id: "claude", display_name: "Claude", vendor: "Anthropic", surface: "cli", group: "connected", gap: null, does: "read", tried: null, here: true, can_tool_search: false, export_command: null }],
     project_ai_reads: [{ project: { project_id: "p-1", display_name: "Demo" }, current: true, allowed: false, counts: null }],
   };
   let readFails = true;

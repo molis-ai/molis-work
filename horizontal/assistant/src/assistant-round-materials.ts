@@ -162,7 +162,7 @@ type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "re
  * collaborators come through `link`.
  */
 export class AssistantRoundMaterials {
-  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "policies" | "delegatedBy" | "get" | "relations" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly link: AssistantRoundMaterialsLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "preferences" | "cards" | "policies" | "delegatedBy" | "get" | "relations" | "round" | "rounds" | "undos" | "unsettled">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly link: AssistantRoundMaterialsLinks) {}
 
   chosenMethods(work: StoredWork, materials: AssistantMaterial[]) {
     return chooseAssistantMethods(this.link, work, materials);
@@ -196,7 +196,7 @@ export class AssistantRoundMaterials {
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     // Listed by title, to be read again once the conversation was compacted: an old attachment is not given a second time.
-    const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, zone);
+    const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, history, zone);
     if (earlier) dynamic.push(planTextMaterial(earlier.material, budgets.untrustedChars));
     if (work.handoff?.checks.length) {
       dynamic.push(planTextMaterial({ material_id: "handoff-checks", title: "Original writes from the previous conversation",

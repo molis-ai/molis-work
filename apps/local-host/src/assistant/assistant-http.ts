@@ -105,7 +105,7 @@ function pageRoundLanguage(ports: Pick<AssistantHttpPorts, "homeDirectory">): { 
 }
 
 const isSubagentRun = (store: AssistantStore, workId: string, runId: unknown) =>
-  store.get(WEB_ACTOR, workId).executor.kind === "assistant" && !store.rounds(workId).some(one => one.run_id === runId);
+  store.get(WEB_ACTOR, workId).executor.kind === "assistant" && (typeof runId !== "string" || !store.round(workId, runId));
 /**
  * Tasks no conversation started report to the Assistant once they end (`reports_to: "assistant"`), read where something changed.
  * Only a project open now is read (the Home never opens one to read it), kept open while it is, in the language last used.

@@ -756,7 +756,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
       { material_id: "file", kind: "file", title: "file", explicit: true, file_attachment: file },
     ] });
     let failure: Error | undefined;
-    const list = earlierAttachments(store, { holds: () => true, read: async () => { throw failure!; } }, "web-user", work.work_id, "UTC")!;
+    const list = earlierAttachments(store, { holds: () => true, read: async () => { throw failure!; } }, "web-user", work.work_id, store.rounds(work.work_id), "UTC")!;
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { id: string; title: string }) => [item.id, item.title]), [["earlier-1", "pasted"], ["earlier-2", "page"], ["earlier-3", "file"]]);
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { clipped?: boolean }) => item.clipped ?? false), [true, false, false], "one kept only in part is not read back as whole");
     const { signal } = new AbortController();
@@ -769,7 +769,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
     store.addRound(work.work_id, { run_id: "two", text: "More", context: null, started_at: "2026-12-02T00:00:00.000Z", materials: [
       text("file", { text: "new copy" }), text("page", { text: "another page" }),
     ] });
-    const kept = earlierAttachments(store, { holds: () => false, read: async () => assert.fail("withdrawn") }, "web-user", work.work_id, "UTC")!;
+    const kept = earlierAttachments(store, { holds: () => false, read: async () => assert.fail("withdrawn") }, "web-user", work.work_id, store.rounds(work.work_id), "UTC")!;
     assert.deepEqual(kept.material.listed_texts, [
       { id: "earlier-1", title: "pasted" }, { id: "earlier-2", title: "page", nth: 1 },
       { id: "earlier-4", title: "file", nth: 2 }, { id: "earlier-5", title: "page", nth: 2 },

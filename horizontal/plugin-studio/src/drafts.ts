@@ -74,12 +74,12 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   CREATE TABLE IF NOT EXISTS plugin_studio_settings (id INTEGER PRIMARY KEY CHECK (id = 1), value TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_sessions (build_uuid TEXT PRIMARY KEY, session_id TEXT NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_requirements (
-    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, position INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT NOT NULL,
+    build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, position INTEGER NOT NULL, statement TEXT NOT NULL, expected TEXT NOT NULL, via TEXT NOT NULL, capability_id TEXT,
     PRIMARY KEY (build_uuid, requirement_id)
   );
   CREATE TABLE IF NOT EXISTS plugin_studio_qa_records (
     record_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, requirement_id TEXT NOT NULL, version TEXT NOT NULL, result TEXT NOT NULL,
-    evidence TEXT NOT NULL, carried_from TEXT, session_id TEXT NOT NULL, created_at TEXT NOT NULL
+    evidence TEXT NOT NULL, carried_from TEXT, verification TEXT, session_id TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS plugin_studio_qa_records_of ON plugin_studio_qa_records (build_uuid, version, requirement_id);
   CREATE TABLE IF NOT EXISTS plugin_studio_person_records (
@@ -334,6 +334,21 @@ export class StudioDrafts {
       await rm(staged, { recursive: true, force: true });
       if (await lstat(draft).catch(() => null)) await rm(previous, { recursive: true, force: true });
     }
+  }
+
+  /** Reuse action-only checks solely across a change confined to the page bundle. */
+  onlyPageChanged(buildUuid: string, from: string): boolean {
+    const before = this.keptBuild(buildUuid, from).build, after = this.folders(buildUuid).build;
+    const files = (root: string) => {
+      const report = parseJson<StudioBuildResult | null>(readFileOrNull(join(root, "build-result.json")), null);
+      return report?.outputs.filter(file => file !== PLUGIN_PACKAGE_FILES.client && file !== PLUGIN_PACKAGE_FILES.style).sort();
+    };
+    const a = files(before), b = files(after);
+    return !!a?.length && a.length === b?.length && a.every((file, index) => {
+      if (file !== b[index]) return false;
+      const text = readFileOrNull(join(before, file));
+      return text !== null && text === readFileOrNull(join(after, file));
+    });
   }
 
   /** The team may check only the latest attempt. The person can still use the last good build while a later attempt is broken. */

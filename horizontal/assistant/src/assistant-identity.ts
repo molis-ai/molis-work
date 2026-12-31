@@ -26,6 +26,15 @@ export function checkedPicture(value: unknown): AssistantPicture | null {
   return value;
 }
 
+/** What the person keeps of it, for a reader that opens the Home's database without the store. Undefined where nothing usable is. */
+export function readAssistantRow(db: Pick<ReplicaDatabase, "prepare">, key: "identity"): AssistantIdentity | undefined;
+export function readAssistantRow(db: Pick<ReplicaDatabase, "prepare">, key: "picture"): AssistantPicture | undefined;
+export function readAssistantRow(db: Pick<ReplicaDatabase, "prepare">, key: Row): AssistantIdentity | AssistantPicture | undefined {
+  const row = db.prepare("SELECT value FROM assistant_settings WHERE actor_id = ? AND key = ?").get(LOCAL_PERSON_ACTOR_ID, key) as { value: string } | undefined;
+  const found: unknown = row && JSON.parse(row.value);
+  return key === "identity" ? isAssistantIdentity(found) ? found : undefined : isAssistantPicture(found) ? found ?? undefined : undefined;
+}
+
 export const ASSISTANT_IDENTITY_JOURNAL = "personal_assistant_identity";
 export const assistantIdentityJournal = personalConfigJournal(ASSISTANT_IDENTITY_JOURNAL, "assistant_settings", row => `${row}.key`,
   row => `${row}.actor_id = '${LOCAL_PERSON_ACTOR_ID}' AND ${row}.key IN ('identity', 'picture')`);

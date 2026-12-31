@@ -6,7 +6,8 @@ import {
   ASSISTANT_COLORS, ASSISTANT_IDENTITY_SETTING, ASSISTANT_PICTURE_BYTES, ASSISTANT_PICTURE_SETTING, ASSISTANT_SHAPES, DEFAULT_ASSISTANT_IDENTITY, faceOfName, isAssistantIdentity,
   type AssistantIdentity,
 } from "@molis-ai/molis-work-contracts/services/assistant-identity";
-import { AssistantStore, assistantIdentityReplica } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore, assistantIdentity, assistantIdentityReplica, assistantPicture } from "@molis-ai/molis-work-app-local-host/testing";
+import { openTestHome } from "./fixtures/test-home.js";
 import { CATEGORY_COLOR_IDS } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installTextForTest, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -86,4 +87,23 @@ test("117-6 the platform fills its name in any sentence that has a place for it,
   assert.equal(named("<b>")[1], "Ask &lt;b&gt; about tea");
   assert.equal(named()[0], "Ask Assistant about tea");
   context.diagnostic("one place fills it: withAssistantName");
+});
+
+// Last: a Home installs the pages' own words for the rest of the process.
+test("117-6 the pages of a Home say the name it has now, and serve only the picture chosen now", async t => {
+  const { host, home, origin } = await openTestHome(t), { preferences } = host.assistantStore!();
+  // The Host hears of a change once it is committed.
+  const heard = () => new Promise(resolve => setImmediate(resolve));
+  assert.equal(assistantIdentity(home).name, "");
+  preferences.saveIdentity(ACTOR, met); await heard();
+  assert.deepEqual(assistantIdentity(home), met);
+  const page = async () => (await fetch(origin + "/settings/names", { headers: { accept: "text/html" } })).text();
+  assert.ok((await page()).includes("阿笺"), "what the Host draws says it too");
+  preferences.transaction({ actor_id: ACTOR, project_id: null } as never, tx => tx.writeChange({ key: ASSISTANT_PICTURE_SETTING, layer: "personal", change: { set: picture as never } }));
+  preferences.saveIdentity(ACTOR, { ...met, name: "小舟", picture: picture.sha256 }); await heard();
+  assert.equal(assistantIdentity(home).name, "小舟");
+  assert.deepEqual(assistantPicture(home, picture.sha256), png);
+  assert.equal(assistantPicture(home, "0".repeat(64)), null);
+  preferences.saveIdentity(ACTOR, met); await heard();
+  assert.equal(assistantPicture(home, picture.sha256), null, "taken off, it is no longer served");
 });

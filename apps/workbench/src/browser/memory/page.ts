@@ -45,6 +45,7 @@ function lately(rows: readonly MemoryBoardRow[]): { live: MemoryBoardRow[]; idle
 
 export function cardHtml(id: string, name: string, rows: readonly MemoryBoardRow[], state: PageState, front: string | undefined, settings: boolean, alwaysTotal = 0): string {
   const { live, idle } = lately(rows.filter(row => row.state === "active" && !row.expires_at)), passing = rows.filter(row => row.state === "active" && row.expires_at), away = rows.filter(row => row.state === "disabled");
+  live.sort((a, b) => Number(!!b.pattern) - Number(!!a.pattern));
   const always = live.filter(row => row.always), regular = live.filter(row => !row.always);
   const draw = (row: MemoryBoardRow) => rowHtml(row, state, front), open = state.opened.has(id), idleOpen = state.opened.has(IDLE + id);
   const alwaysGroup = always.length ? `<div class="memory-always-group" data-memory-always-group>${heading(say("workbench.memory-page.every-time"))}${alwaysTotal >= ALWAYS_USAGE_NOTICE_AT ? `<p class="memory-hint" data-memory-always-notice>${e(say("workbench.memory-page.always-usage-notice", { count: alwaysTotal }))}</p>` : ""}${list(always.map(draw))}</div>` : "";

@@ -1,4 +1,4 @@
-import { t as uiText, renderSettingRow, renderSettingsSection, renderSwitch, escapeHtml, icon, renderButton, t, renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch, escapeHtml, icon, renderButton, t, renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
 import { renderDetailTrail } from "@molis-ai/molis-work-design-system/capability-pack";
 import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -31,6 +31,8 @@ export function renderMemorySettings({ scope, projectId, projects }: { scope: "p
       ${pref("auto", text("workbench.settings-memory.by-itself"), text("workbench.settings-memory.by-itself-hint"))}
       ${pref("learn_from_ui", text("workbench.settings-memory.from-changes"), text("workbench.settings-memory.from-changes-hint"))}
       ${pref("auto_merge", text("workbench.settings-memory.tidy"), text("workbench.settings-memory.tidy-hint"))}
+      ${personal ? renderSettingRow({ name: text("workbench.settings-memory.nightly-calls"), hint: text("workbench.settings-memory.nightly-calls-hint"), label: true,
+        control: renderSelect({ disabled: true, attrs: { "data-memory-nightly": true, "aria-label": text("workbench.settings-memory.nightly-calls") }, optionsHtml: `<option value="">${uiText("workbench.settings-memory.nightly-any")}</option>` }) }) : ""}
       ${personal ? "" : renderSettingRow({ name: text("workbench.settings-memory.follow"), hint: "", hintAttrs: { "data-memory-source": true }, attrs: { "data-memory-follow": true, hidden: true }, control: button(text("workbench.settings-memory.follow-again"), { "data-memory-inherit": "" }) })}` })}
     ${renderSettingsSection({ title: text("workbench.settings-memory.who"), id: "memory-who-title",
       body: `<div data-memory-who aria-live="polite"><p class="settings-muted">${uiText("workbench.settings-memory.loading")}</p></div><p class="mw-settings-section__note">${uiText("workbench.settings-memory.who-note")}</p>` })}

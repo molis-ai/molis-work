@@ -319,16 +319,9 @@ async function reportSignal(ports: MemoryWritesPorts, caller: MemoryCaller, repo
   if (counted.state === "counted" && counted.count >= threshold.count && counted.distinct >= threshold.distinct) {
     const place = situation.label?.trim().slice(0, 40) || situation.object_kind || "";
     const label = report.subject.label.trim().slice(0, 80);
-    const text = report.signal === "accepted" || report.signal === "rewritten"
-      ? place
-        ? report.signal === "rewritten"
-          ? tryUiText("workbench.memory.signal.often-rewritten-in", { place, label }) ?? `Usually uses "${label}" in ${place} (typically edited first)`
-          : tryUiText("workbench.memory.signal.often-in", { place, label }) ?? `Usually uses "${label}" in ${place}`
-        : report.signal === "rewritten"
-          ? tryUiText("workbench.memory.signal.often-rewritten", { label }) ?? `Usually uses "${label}" (typically edited first)`
-          : tryUiText("workbench.memory.signal.often", { label }) ?? `Usually uses "${label}"`
-      : place
-        ? tryUiText("workbench.memory.signal.skip-in", { place, label }) ?? `Usually does not need "${label}" in ${place}`
+    const text = report.signal === "accepted"
+      ? place ? tryUiText("workbench.memory.signal.often-in", { place, label }) ?? `Usually uses "${label}" in ${place}` : tryUiText("workbench.memory.signal.often", { label }) ?? `Usually uses "${label}"`
+      : place ? tryUiText("workbench.memory.signal.skip-in", { place, label }) ?? `Usually does not need "${label}" in ${place}`
         : tryUiText("workbench.memory.signal.skip", { label }) ?? `Usually does not need "${label}"`;
     const candidate = await ports.candidates.propose({ ...caller, work: null }, { text, kind: "preference", basis: "inferred", from: "signal",
       why: tryUiText("workbench.memory.signal.why", { count: counted.count, distinct: counted.distinct }) ?? `Interface action: ${counted.count} times across ${counted.distinct} distinct situations`,

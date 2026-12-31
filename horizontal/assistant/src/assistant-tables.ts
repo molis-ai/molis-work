@@ -1,6 +1,7 @@
 import type { HomeTables } from "@molis-ai/molis-work-storage";
+import { forgetProactiveProject } from "./assistant-proactive.js";
 
-/** The Assistant's own ten tables in the Home's library. */
+/** The Assistant's own tables in the Home's library. */
 export const ASSISTANT_TABLES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS assistant_works (
   work_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS assistant_followups (
 );
 CREATE TABLE IF NOT EXISTS assistant_usage (
   run_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, ended_at TEXT NOT NULL, input INTEGER, output INTEGER, cached INTEGER,
-  input_source TEXT NOT NULL, output_source TEXT NOT NULL, cached_source TEXT NOT NULL
+  input_source TEXT NOT NULL, output_source TEXT NOT NULL, cached_source TEXT NOT NULL, fresh INTEGER
 );
 CREATE INDEX IF NOT EXISTS assistant_usage_by_day ON assistant_usage(actor_id, ended_at);
 CREATE TABLE IF NOT EXISTS assistant_unsettled (
@@ -43,10 +44,22 @@ CREATE TABLE IF NOT EXISTS assistant_requests (
   PRIMARY KEY(actor_id, request_id)
 );
 CREATE INDEX IF NOT EXISTS assistant_requests_by_work ON assistant_requests(actor_id, work_id, created_at, request_id);
+CREATE TABLE IF NOT EXISTS assistant_looks (
+  look_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, day TEXT NOT NULL, nth INTEGER NOT NULL,
+  started_at TEXT NOT NULL, ended_at TEXT, work_id TEXT, UNIQUE(actor_id, project_id, day, nth)
+);
+CREATE INDEX IF NOT EXISTS assistant_looks_by_day ON assistant_looks(actor_id, day);
+CREATE TABLE IF NOT EXISTS assistant_suggestions (
+  suggestion_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, look_id TEXT NOT NULL, day TEXT NOT NULL, said_at TEXT NOT NULL,
+  spoken_at TEXT, answer TEXT CHECK (answer IN ('started','declined','withdrawn')), answered_at TEXT, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_suggestions_by_project ON assistant_suggestions(actor_id, project_id, said_at);
 `;
 
 export const ASSISTANT_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "horizontal/assistant",
   schema: ASSISTANT_TABLES_SCHEMA,
+  // The conversations name their project in their body and go with it in a step of their own, which stops them first (`purgeAssistantWorks`).
+  forgetProject: { id: "assistant-proactive", label: null, forget: forgetProactiveProject },
 };

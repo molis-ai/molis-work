@@ -110,7 +110,10 @@ export async function readRefusedResponse(
  * replace the reserved headers below. With no answer a read can simply be asked again, but a write may or may not have been
  * done, and the helper does not guess. (Notes live here, not in the body: the body is sent to the page.)
  */
-export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLIENT_CODES): UiRequestCall {
+export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLIENT_CODES): UiRequestCall & {
+  /** A plugin's project decision may use the frame channel instead of HTTP. */
+  trackWrite<T extends { readonly ok: boolean }>(operation: Promise<T>): Promise<T>;
+} {
   /** The proof the page's session cookie binds (captureWebSessionAuthority on the Host side); named page-session, not a control token. */
   const pageSessionHeader = "x-molis-work-page-session";
   // Kept as controlHeaders/molisWorkControlHeaders for the callers that still use those names: the values are the page-session
@@ -140,11 +143,47 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     "x-molis-work-idempotency-key": key ?? ports.newKey(),
   });
 
-  async function call(url: string, init: UiRequestInit = {}): Promise<unknown> {
-    const as = init.as ?? "json";
+  let writes = 0;
+  const waiting = new Set<(ok: boolean) => void>();
+  function finished(ok: boolean) {
+    writes--;
+    for (const notify of waiting) notify(ok);
+  }
+  function waitForWrites(): Promise<void> {
+    if (!writes) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const notify = (ok: boolean) => {
+        if (!ok) {
+          waiting.delete(notify);
+          reject(new Error("Write did not complete"));
+        } else if (!writes) {
+          // Let a serial edit start its next request, even through several promise continuations.
+          setTimeout(() => { if (!writes && waiting.delete(notify)) resolve(); }, 0);
+        }
+      };
+      waiting.add(notify);
+    });
+  }
+  function track<T>(result: Promise<T>, accepted?: (value: T) => boolean): Promise<T> {
+    writes++;
+    void result.then(value => finished(!accepted || accepted(value)), () => finished(false));
+    return result;
+  }
+  function trackWrite<T extends { readonly ok: boolean }>(operation: Promise<T>) {
+    return track(operation, reply => reply.ok);
+  }
+  function call(url: string, init: UiRequestInit = {}): Promise<unknown> {
     const method = init.method ?? (init.body === undefined && init.file === undefined ? "GET" : "POST");
+    const write = method !== "GET" && !init.readOnly;
+    const result = send(url, init, method, write);
+    if (!write || init.waitOnQuit === false) return result;
+    // A form may need to read the raw conflict response itself.
+    return init.as === "response" ? trackWrite(result as Promise<Response>) : track(result);
+  }
+
+  async function send(url: string, init: UiRequestInit, method: string, write: boolean): Promise<unknown> {
+    const as = init.as ?? "json";
     const read = method === "GET";
-    const write = !read && !init.readOnly;
     let target: URL | null = null;
     try { target = new URL(url, ports.origin); } catch { target = null; }
     if (!target || target.origin !== ports.origin) throw failure(init.fallback ?? defaultMessage(), codes.crossOrigin, 0, null, null);
@@ -203,7 +242,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
   }
 
   async function stream(url: string, init: UiStreamRequestInit = {}): Promise<unknown> {
-    const response = await call(url, { ...init, method: "POST", as: "response" }) as Response;
+    const response = await call(url, { ...init, method: "POST", as: "response", waitOnQuit: false }) as Response;
     const write = !init.readOnly;
     const invalid = () => invalidResponse(response.status, write, init.fallback);
     const interrupted = () => noAnswer(response.status, write);
@@ -259,7 +298,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     }
   }
 
-  return Object.assign(call, { stream, headers: writeHeaders, token: () => ports.token() }) as UiRequestCall;
+  return Object.assign(call, { stream, waitForWrites, trackWrite, headers: writeHeaders, token: () => ports.token() }) as UiRequestCall & { trackWrite: typeof trackWrite };
 }
 
 /**

@@ -281,7 +281,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-read-state:not(:empty) { margin-block-start: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
   .home-read-state p { margin: 0; }
   .home-read-state[data-waiting] > p { animation: home-read-wait 1ms var(--ease-quint) var(--dur-arrive, 420ms) both; }
-  @keyframes home-read-wait { from { visibility: hidden; } to { visibility: visible; } }
+  @keyframes home-read-wait { from { opacity: 0; } to { opacity: 1; } }
   .home-groups { min-inline-size: 0; }
   /* What was published to the project is something in it, though none of its own. */
   [data-has-references] .home-groups [data-home-group="start"] > .mw-first-page__facts { display: none; }
@@ -509,7 +509,6 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   @media (max-width: 760px), (pointer: coarse) {
     .jot .jot__text { min-block-size: 44px; padding-block: 11px; }
     .jot .mw-select-picker__trigger, .jot__row > .mw-btn { margin-block: 0; }
-    .jot__row > .mw-btn { min-inline-size: 44px; min-block-size: 44px; }
   }
   .jot__note { margin: 6px 0 0; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); overflow-wrap: anywhere; }
   /* The line under the home's field is kept open, so what is said there moves nothing below it. */

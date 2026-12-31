@@ -634,7 +634,9 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   })()`);
   const approval = `${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]')`;
   const reviewId = `${card}.dataset.agentReviewItem`;
-  let firstId: string;
+  const under = (at: { x: number; y: number }) => evaluate<string | null>(`document.elementFromPoint(${at.x}, ${at.y})?.closest('[data-deck-choice]')?.dataset.deckChoice ?? null`);
+  const centerOf = (node: string) => evaluate<{ x: number; y: number }>(`(() => { const box = ${node}.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  let firstId: string, beforeHistory: { x: number; y: number };
   try {
     await say("ask twice");
     await waitFor("window.historyHeld && document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
@@ -642,10 +644,14 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
     assert.equal(await evaluate(`document.activeElement === ${approval}`), true);
     firstId = await evaluate<string>(reviewId);
     assert.ok(firstId);
+    beforeHistory = await centerOf(approval);
+    assert.equal(await under(beforeHistory), "approve");
   } finally { await evaluate("window.releaseHistory()"); }
   await waitFor(`!window.askSlot.isConnected && ${said("ask twice")} === 1`);
   assert.equal(await evaluate(reviewId), firstId);
   assert.equal(await evaluate(`document.activeElement === ${approval}`), true, "reading new history keeps the first answer focused");
+  assert.equal(await under(beforeHistory), "approve", "reading new history keeps the first answer in place under the pointer");
+  assert.deepEqual(await evaluate<string[]>(`[...document.querySelectorAll('[data-session-asks] [data-deck-card]')].map(item => item.innerText.includes('echo 1') ? '1' : item.innerText.includes('echo 2') ? '2' : '?')`), ["1", "2"], "session asks stay in arrival order");
   const cards = () => evaluate<number>("document.querySelectorAll('[data-session-asks] [data-deck-card]').length");
   for (const key of ["Enter", "1", "Enter", "1"]) {
     for (const type of ["keyDown", "keyUp"]) await harness.command("Input.dispatchKeyEvent", { type, key, code: key === "1" ? "Digit1" : "Enter", windowsVirtualKeyCode: key === "1" ? 49 : 13, ...(type === "keyDown" ? { text: key === "1" ? "1" : "\r" } : {}) }, sessionId);
@@ -660,8 +666,7 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   // Nor does the pointer: as the first goes, the second stands where it was, and pressing on answers nothing.
   await say("ask twice");
   await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
-  const under = (at: { x: number; y: number }) => evaluate<string | null>(`document.elementFromPoint(${at.x}, ${at.y})?.closest('[data-deck-choice]')?.dataset.deckChoice ?? null`);
-  const place = await evaluate<{ x: number; y: number }>(`(() => { const box = ${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  const place = await centerOf(approval);
   const click = async () => { for (const type of ["mousePressed", "mouseReleased"]) await harness.command("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 }, sessionId); };
   assert.equal(await under(place), "approve");
   await click();

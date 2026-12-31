@@ -227,6 +227,7 @@ export function prologueAdapterOptions(
     mcpProgramFolders: mcpProgramFolders(home),
     budgets: options.prologue!.budgets ?? options.localHost.assistantStore?.().preferences.budgets(LOCAL_PERSON_ACTOR_ID),
     permissions: options.prologue!.permissions ?? permissions,
+    folderAlone: workspace_id => options.localHost.assistantStore?.().dispatchSlots(LOCAL_PERSON_ACTOR_ID).aloneAt(workspace_id) !== undefined,
     // File, owner and background-job waits each recheck the authority of their own source.
     checks: hostConditionChecks(options, agentHost),
     // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json), found on
@@ -261,6 +262,8 @@ export function wireStartedAgentRuntime(
       void agentHost.heldThere({ project_id, plugin_id: owner.plugin_id }, { runtime_id, session_id }).catch(() => undefined);
     },
   );
+  const { outside } = agentHost;
+  if (outside) void outside.attach().catch(error => { hostLog.warn("agent-host", "outside_part_not_settled", error); });
   if (takers) endPartsOfTurnedOff(home, agentHost, takers, worksNow, closingSignal);
   agentContinuationStarts(agentHost).through((request, start) => works.goOn(request, start));
   void works.lookAtTurnedOff();

@@ -5,6 +5,8 @@ import type { AccountTransition, TransitionPurpose } from "./account-transition.
 import { outerWindow } from "./outer-window.js";
 
 export interface PageDialogHooks {
+  /** A pending save can continue while this dialog is open. Waiting returns false, cancelling returns null. */
+  waitLabel?: string;
   /** A text field's starting value; given only for a prompt. */
   initial?: string;
   /** What is edited may hold line breaks: a text area instead of one line, which would drop them. */
@@ -115,7 +117,16 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
         finish(inputEl ? inputEl.value : true);
       }
     });
-    footer.append(cancel, accept);
+    footer.append(cancel);
+    if (hooks.waitLabel) {
+      const wait = page.createElement("button");
+      wait.type = "button";
+      wait.className = "mw-btn mw-btn--secondary";
+      wait.textContent = hooks.waitLabel;
+      wait.addEventListener("click", () => finish(false));
+      footer.append(wait);
+    }
+    footer.append(accept);
     form.append(header, body, footer);
     page.body.append(dialog);
     dialog.showModal();
@@ -223,4 +234,96 @@ export async function confirmUnsavedLeave(options: ConfirmUnsavedLeaveOptions): 
   const confirmed = await confirm(options.prompt(state), options.signal);
   options.afterAsk?.(confirmed);
   return confirmed;
+}
+
+/**
+ * How long a preparation waits for drafts to be saved: the one deadline for handed saves (`molis-work:draft-flush` waitUntil) and for
+ * views that do not answer, set by the top document only (a nested carrier is one of its pages). Past it the preparation ends as
+ * `'late'`: the language switch, the account switch and sign-out each ask the person once before going on without that text
+ * (user decision 102, 2026-12-04); results that come later are ignored. Leaving the account (`invalidate`) waits for its browser copies
+ * to be deleted no longer than the same deadline.
+ */
+const DRAFT_SAVE_DEADLINE_MS = 10000;
+/** `work`, or `'late'` once the deadline passes first; only the top document waits with a deadline. */
+export async function byDeadline<T>(work: Promise<T>): Promise<T | "late"> {
+  if (window.parent !== window) return await work;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">(resolve => { deadline = setTimeout(() => resolve("late"), DRAFT_SAVE_DEADLINE_MS); });
+  try { return await Promise.race([work, late]); }
+  finally { clearTimeout(deadline); }
+}
+
+/** Desktop polls only while a quit is pending. Each attempt owns one flush and can be resumed by a cancelled native prompt. */
+export function desktopQuit(confirm = openPageDialog) {
+  type State = "waiting" | "ask" | "stay" | "ready" | "confirmed";
+  let active: { state: State; finish(): void } | undefined;
+  return (action: "start" | "status" | "resume", ownsHost: boolean): State => {
+    if (action === "resume") {
+      active?.finish();
+      active = undefined;
+      return "stay";
+    }
+    if (active || action === "status") return active?.state ?? "stay";
+    const transition = globalThis.molisWorkAccountTransition;
+    if (transition?.preparing) return "stay";
+    const focus = document.activeElement;
+    const controller = new AbortController();
+    const attempt = active = {
+      state: "waiting" as State,
+      finish() {
+        controller.abort();
+        if (transition?.quitting) transition.resume();
+        if (focus instanceof HTMLElement && focus.isConnected) focus.focus({ preventScroll: true });
+      },
+    };
+    const current = () => active === attempt && (!transition || transition.quitting);
+    const ask = (slow: boolean, signal: AbortSignal) => {
+      attempt.state = "ask";
+      return confirm({
+        title: slow ? uiText.text("workbench.quit.waiting") : uiText.text("workbench.quit.unsaved"),
+        ...(ownsHost ? { body: uiText.text("workbench.quit.also-stop") } : {}),
+        confirmLabel: uiText.text("workbench.quit.anyway"),
+        cancelLabel: uiText.text("workbench.native-tray.quit-confirm-cancel"),
+        tone: "danger",
+      }, { signal, ...(slow ? { waitLabel: uiText.text("workbench.quit.wait") } : {}) });
+    };
+    // The native window can also show a standalone page without an account transition.
+    const saving = (async () => {
+      if (!transition) await globalThis.molisWorkRequest?.waitForWrites();
+      return collectUnsavedLeave({ purpose: "quit", transition, signal: controller.signal });
+    })();
+    const decide = async (): Promise<State> => {
+      for (;;) {
+        const outcome = await byDeadline(saving);
+        if (!current()) return "stay";
+        if (outcome !== "late") {
+          if (!outcome.hasAny) return "ready";
+          return await ask(false, controller.signal) ? "confirmed" : "stay";
+        }
+        // A slow save can finish with the dialog still open. Close it as soon as the result arrives.
+        const dialog = new AbortController();
+        const close = () => dialog.abort();
+        controller.signal.addEventListener("abort", close, { once: true });
+        try {
+          const choice = await Promise.race([saving, ask(true, dialog.signal)]);
+          if (choice === true) return "confirmed";
+          if (choice === null) return "stay";
+          if (choice === false) attempt.state = "waiting";
+        } finally {
+          controller.signal.removeEventListener("abort", close);
+          close();
+        }
+        if (!current()) return "stay";
+      }
+    };
+    void decide().then(outcome => {
+      attempt.state = current() ? outcome : "stay";
+    }, () => {
+      attempt.state = "stay";
+      if (!current()) return;
+      const toast = document.querySelector<HTMLElement>("[data-toast], .toast");
+      if (toast) globalThis.molisWorkRequest.toast(toast, null, uiText.text("workbench.quit.failed"));
+    });
+    return attempt.state;
+  };
 }

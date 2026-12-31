@@ -1,8 +1,10 @@
 import type {
   MemoryCard, MemoryCardAccess, MemoryCardChange, MemoryCardChangeResult, MemoryCardGuide, MemoryCardLine,
-  MemoryCardPlace, MemoryCardRow, MemoryCategory, MemoryItem, MemoryLedgerPort, MemoryPackedCategory, MemoryProposedCard,
+  MemoryCardPlace, MemoryCardRow, MemoryCategory, MemoryItem, MemoryLedgerPort, MemoryPackedCategory, MemoryProposedCard, MemoryUndoPlan,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { reached, reachesPlugin, type MemoryReaderIdentity } from "./spaces.js";
+import { lastKnownOf } from "./facts.js";
+import type { PatternBasisApi } from "./pattern-basis.js";
+import { reached, reachesPlugin, readableBy, usedIn, type MemoryReaderIdentity } from "./spaces.js";
 import { carriesVendorKey, memoryErrors, personOnly, vendorKeyRefused, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 
 /** One guide a plugin or a platform part brings, in the person's language (`shown`), and what it is for in the English the model reads (`model`). An AI calls it by the name the person sees. */
@@ -17,9 +19,13 @@ export interface MemoryCardsPort {
   brought(): readonly BroughtCategories[];
   /** 谁会翻: how far one card opens to this reader now. */
   opens(card: Pick<MemoryCard, "card_id" | "category_id">, reader: MemoryReaderIdentity): MemoryCardAccess;
+  /** Whether the person closed it to anyone who would open it otherwise. */
+  closed(card: Pick<MemoryCard, "card_id" | "category_id">): boolean;
 }
 
-const OWN = "own/";
+/** Who asks for a memory, and from which spaces if it is bound to some. */
+export type CardReader = Pick<MemoryCaller, "actor_id" | "project_id" | "consumer" | "plugin_id" | "for_plugin" | "session_id" | "spaces" | "person">;
+const OWN = "own/", PLACED = "placed";
 type Settings = Pick<MemoryCardGuide, "everywhere" | "ai_adds">;
 const START: Settings = { everywhere: false, ai_adds: true };
 const wordsOf = ({ name, keeps, open_when }: GuideWords): GuideWords => ({ name, keeps, open_when });
@@ -31,8 +37,12 @@ interface Standing extends MemoryCard { parent: string | null; said: GuideWords;
  * 分类和卡片 (decision 122). What a plugin brings stays its Manifest's; the ledger keeps only what the person made or changed, and for what
  * holds a memory, what its plugin last said of it, so that a category outlives its plugin as the person's own.
  */
-export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string }) {
-  const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual" };
+export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: Pick<MemoryBackendPort, "withCaller">; cards?: MemoryCardsPort; now(): Date; newId(): string;
+  /** What a pattern rests on (`PatternBasisApi.rests`): an AI is let at it only as far as at all of that. */
+  rests?: PatternBasisApi["rests"];
+  /** The spaces a reader may use now, for a call that was bound to none. */
+  bindable?(caller: CardReader): readonly string[] }) {
+  const port: MemoryCardsPort = ports.cards ?? { brought: () => [], opens: () => "usual", closed: () => false };
   /** For the Assistant doing a piece of a plugin's work, as far as it opens to that plugin, and not where it is closed to either. */
   const opens: MemoryCardsPort["opens"] = (card, reader) => { const all = reached(reader).map(one => port.opens(card, one)); return all.includes("none") ? "none" : all.at(-1)!; };
   const screenWords = async (caller: MemoryCaller, texts: readonly unknown[], message: string): Promise<void> => {
@@ -130,10 +140,10 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       const there = live(caller.actor_id);
       return caller.person ? of : memoryId => of(memoryId).filter(id => opens(there.get(id)!, caller) !== "none");
     },
-    /** How far a memory's cards let this reader at it: the most any one of them does. One on no card is as any other. */
-    access: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin">): ((memoryId: string) => MemoryCardAccess) => {
-      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>();
-      return memoryId => {
+    /** How far a memory's cards let this reader at it: the most any one of them does. One on no card is as any other. `itself`: without what it rests on. */
+    access: (caller: CardReader, itself?: "itself"): ((memoryId: string) => MemoryCardAccess) => {
+      const there = live(caller.actor_id), of = cardsOf(caller.actor_id, there), asked = new Map<string, MemoryCardAccess>(), rests = itself || caller.person ? undefined : ports.rests?.(caller.actor_id);
+      const onCards = (memoryId: string): MemoryCardAccess => {
         const cards = of(memoryId);
         if (!cards.length) return "usual";
         let most: MemoryCardAccess = "none";
@@ -145,6 +155,10 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
         }
         return most;
       };
+      let bound: readonly string[] | undefined;
+      /** Whether this reader is given what a pattern rests on, too. What the person has it in use without is only not told to whom its card is closed. */
+      const given = (id: string) => { const { spaces, kind } = lastKnownOf(ports.ledger, caller.actor_id, id, ports.now()); return usedIn(spaces, bound ??= caller.spaces ?? ports.bindable?.(caller) ?? []) && readableBy(caller, { kind, spaces, plugin_id: null }, onCards(id)); };
+      return memoryId => { const on = rests?.(memoryId); return on === false || on && (!on.needs.every(given) || on.excused.some(id => onCards(id) === "none")) ? "none" : onCards(memoryId); };
     },
     /** Whether any card is open to this reader in full: a plugin the person let into one. */
     inFull: (caller: Pick<MemoryCaller, "actor_id" | "consumer" | "plugin_id" | "for_plugin">): boolean =>
@@ -176,6 +190,24 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
         return [{ card_id: card.card_id, category: category.name, name: card.name, keeps: card.model.keeps }];
       });
     },
+    /** The categories a card may be added to for what is kept here, told apart as `places` does. */
+    categories: (caller: MemoryCaller, items: readonly Pick<MemoryItem, "cards">[]): { category_id: string; name: string; keeps: string }[] => {
+      const there = live(caller.actor_id), of = (cards: readonly string[]) => new Set(cards.flatMap(id => there.get(id)?.parent ?? []));
+      const here = of(items.flatMap(item => item.cards)), used = of([...ports.ledger.filed(caller.actor_id).values()].flat());
+      const theirs = new Set(ports.ledger.cards(caller.actor_id).filter(row => !row.brought || row.set.name || row.set.keeps !== undefined || row.set.open_when !== undefined).map(row => row.id));
+      return [...there.values()].flatMap(one => one.parent || !one.ai_adds || opens({ card_id: one.card_id, category_id: one.card_id }, caller) === "none" || theirs.has(one.card_id) && used.has(one.card_id) && !here.has(one.card_id) ? [] : [{ category_id: one.card_id, name: one.name, keeps: one.model.keeps }]);
+    },
+    /** At night, a card for what fits none (decision 145), or the one of that name there already. Undefined: its category is gone, or its words may not be kept. */
+    madeFor: async (caller: MemoryCaller, card: MemoryProposedCard, id: string): Promise<{ card_id: string; made: boolean } | undefined> => {
+      const words = guided(card);
+      await screenWords(caller, [words.name, words.keeps, words.open_when], "Memory card carries a provider key");
+      const category = live(caller.actor_id).get(card.category_id), same = category && [...live(caller.actor_id).values()].find(one => one.parent === category.card_id && one.name === words.name);
+      if (!category || category.parent) return undefined;
+      // One the person lets no AI add to takes nothing here either.
+      if (same) return same.ai_adds ? { card_id: same.card_id, made: false } : undefined;
+      add(caller.actor_id, category, `${OWN}${id}`, words);
+      return { card_id: `${OWN}${id}`, made: true };
+    },
     /** The card something newly kept goes on, and whether the person had it used everywhere from there. Undefined: unfiled. */
     chosen: (caller: MemoryCaller, cardId: string | null | undefined): { card_id: string; everywhere: boolean } | undefined => {
       const card = cardId ? live(caller.actor_id).get(cardId) : undefined;
@@ -183,6 +215,28 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
       return { card_id: card.card_id, everywhere: card.everywhere };
     },
     file: put,
+    has: (actorId: string, cardId: string): boolean => !!live(actorId).get(cardId)?.parent,
+    /** What the person put on a card, or took off one, is where they want it, and a card they reworded is theirs: nothing at night changes that. */
+    placed: (actorId: string): ReadonlySet<string> => new Set(ports.ledger.prefsNotes(actorId, PLACED).map(one => one.name)),
+    /** What is on it stays there at night: on another card it would be read by whom the person closed this one to. */
+    closed: (actorId: string, cardId: string): boolean => { const card = live(actorId).get(cardId); return !!card?.parent && port.closed(card); },
+    /** At night: from the card it is on, if any, to this one. */
+    move: (actorId: string, cardId: string, memoryId: string, from: string | undefined): void => ports.ledger.transaction(() => {
+      put(actorId, cardId, [memoryId]);
+      if (from) ports.ledger.unfile(actorId, from, memoryId);
+    }),
+    /** The person takes back what a night put on a card. What they have moved since stays there. */
+    unmove: (actorId: string, { card_id, memory_ids, from, made }: Extract<MemoryUndoPlan, { action: "unfile" }>): void => ports.ledger.transaction(() => {
+      const there = live(actorId), filed = ports.ledger.filed(actorId), at = ports.now().toISOString();
+      for (const id of memory_ids) if (filed.get(id)?.includes(card_id)) {
+        ports.ledger.unfile(actorId, card_id, id);
+        const before = there.get(from[id] ?? "");
+        if (before?.parent) ports.ledger.file(actorId, before.card_id, id, at);
+        ports.ledger.savePrefsNote(actorId, PLACED, id, {});
+      }
+      const card = there.get(card_id);
+      if (made && card && !ports.ledger.prefsNote(actorId, PLACED, card_id) && ![...ports.ledger.filed(actorId).values()].some(on => on.includes(card_id))) ports.ledger.saveCard(actorId, { ...rowOf(actorId, card), removed: true });
+    }),
     /** A card an AI would add beside one it may file on. Nothing is made: it goes with a suggestion, for the person to accept. */
     proposed: (caller: MemoryCaller, card: { beside: string } & GuideWords): MemoryProposedCard => {
       const beside = live(caller.actor_id).get(card.beside);
@@ -247,6 +301,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
           // Put back to what its plugin says, it is the plugin's words again, in whatever language the page is in.
           for (const key of ["name", "keeps", "open_when"] as const) if (words[key] !== undefined) if (current.from && words[key] === current.said[key]) delete set[key]; else set[key] = words[key];
           ports.ledger.saveCard(actorId, { ...row, set: { ...set, ...(request.everywhere === undefined ? {} : { everywhere: request.everywhere }), ...(request.ai_adds === undefined ? {} : { ai_adds: request.ai_adds }) } });
+          ports.ledger.savePrefsNote(actorId, PLACED, current.card_id, {});
           return done(current.card_id);
         }
         case "remove": case "restore": {
@@ -259,6 +314,7 @@ export function createMemoryCards(ports: { ledger: MemoryLedgerPort; backend?: P
           readable(ids);
           if (request.action === "file") put(actorId, card, ids);
           else ports.ledger.transaction(() => { for (const id of ids) ports.ledger.unfile(actorId, card, id); });
+          for (const id of ids) ports.ledger.savePrefsNote(actorId, PLACED, id, {});
           return done(card);
         }
       }

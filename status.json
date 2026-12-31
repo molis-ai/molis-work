@@ -1,6 +1,6 @@
 {
   "revision": "5236744d4c917f885306ffd979adc42174b4762c",
-  "generatedAt": "2026-12-31T23:37:03Z",
+  "generatedAt": "2026-12-31T23:45:07Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -6988,8 +6988,8 @@
       "batch": "116",
       "title": "记忆质量、成本与恢复验收",
       "kind": "验收运维",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10250,6 +10250,10 @@
     {
       "number": 4923,
       "title": "创作台 · 切换草稿时把未发的要求和附件留在原处"
+    },
+    {
+      "number": 4924,
+      "title": "演示文稿 · 一次读取图表分组和合计，数据对不上时保留原图"
     }
   ]
 }

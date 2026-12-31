@@ -161,14 +161,19 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
   const restoreText = () => { restoreParts(); restoreWords(); };
   const css = { escape: (value: string) => value.replace(/["\\]/gu, "\\$&") };
   const factory = Function("CSS", "Element", `return (${pageClientScript("lingguang")})`)(css, Row) as (host: ReturnType<typeof lingguangHost>) => void;
-  const delivery = createRefreshHandlers(new AbortController().signal, () => {}, error => { throw error; });
+  const controller = new AbortController();
+  const life = Object.assign(lifetime.mount(), { signal: controller.signal });
+  life.own(() => controller.abort());
+  // refresh() awaits the handler's own promise, including a failed read.
+  const delivery = createRefreshHandlers(life.signal, () => {}, () => {});
   let handled = Promise.resolve();
   const onRefresh = (handler: Parameters<typeof delivery.onRefresh>[0]) =>
     delivery.onRefresh(event => { handled = Promise.resolve(handler(event)); return handled; });
   const toasts: Array<{ message: string; undo?: () => void }> = [];
   const openedBeside: (string | undefined)[][] = [];
   const openBeside = (surface: string, id: string, title?: string) => { openedBeside.push([surface, id, title, store.get(id)?.body]); };
-  factory(lingguangHost(lifetime, { root: workbench, onRefresh, openBeside, showToast: (message: string, shown?: { undo?: () => void }) => { toasts.push({ message, undo: shown?.undo }); } }));
+  factory(lingguangHost(lifetime, { root: workbench, mountPluginClient: () => life, onRefresh, openBeside,
+    showToast: (message: string, shown?: { undo?: () => void }) => { toasts.push({ message, undo: shown?.undo }); } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
@@ -829,6 +834,51 @@ test("P1-73 BCDR-03 brainstorm labels each speaker and keeps a reply that arrive
     await page.refresh();
     assert.equal(page.part("[data-lingguang-title]").value, "Renamed");
     assert.equal(page.part("[data-lingguang-count]").textContent, "6");
+  } finally { page.restore(); }
+});
+
+test("BCDR-03 checking a lost reply survives a failed refresh and cannot dismiss a later send failure", async t => {
+  const keys: string[] = [];
+  let reads = 0;
+  const page = await mounted([spark("S1", "Window")], {
+    priorDiscussion: "S1", history: [{ role: "user", body: "My thought" }, { role: "assistant", body: "Model reply" }],
+    async waitForDiscussion() {
+      switch (++reads) {
+        case 1: return page.send("Next idea"); // Retry before the check has shown the saved answer.
+        case 3: return assert.rejects(page.refresh(), { recovery: "retry" });
+        default: throw new Error("Disconnected"); // The second check, then the background refresh.
+      }
+    },
+  });
+  const show = t.mock.method(molisWorkRequest, "show");
+  const request = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).endsWith("/messages")) return request(url, init);
+    keys.push(new Headers(init?.headers).get("x-molis-work-idempotency-key")!);
+    if (keys.length === 1) await request(url, init); // Saved, then disconnected.
+    throw new Error("Connection lost");
+  };
+  const note = page.part("[data-lingguang-note]");
+  const check = async (step: "check_result" | "retry") => {
+    assert.equal(note.hidden, false);
+    const [, error, , steps] = show.mock.calls.at(-1)!.arguments;
+    assert.equal((error as { recovery: string }).recovery, step);
+    steps![step]!();
+    await page.elapse();
+  };
+  try {
+    await page.workbenchSelects("S1");
+    await page.fire(click(BRAINSTORM));
+    await page.send("Next idea");
+    await check("check_result");
+    await check("check_result");
+    await check("retry");
+    assert.ok(keys[0]);
+    assert.deepEqual(keys, [keys[0], keys[0]]);
+    assert.equal(reads, 4);
+    assert.equal(page.part("[data-lingguang-count]").textContent, "4");
+    assert.equal(page.part("[data-lingguang-messages]").children.at(-1)!.children[1]!.textContent, "New reply");
+    assert.equal(note.hidden, true);
   } finally { page.restore(); }
 });
 

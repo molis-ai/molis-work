@@ -171,17 +171,32 @@ export function installChat(page: LingguangPage): void {
     if (event.key === "Escape") { page.showAsk(false); el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.focus(); }
   });
 
-  // Checking a missing reply can start another read while the workbench refreshes.
-  let latestRead = 0;
-  page.refreshConversation = async signal => {
+  // Only a newer result on screen supersedes a check. Starting a refresh that fails does not.
+  let started = 0, shown = 0;
+  const checkReply = () => { void refreshConversation(page.life.signal, true); };
+  const refreshConversation = async (signal: AbortSignal, checking = false) => {
     const conversation = s.conversation;
     if (!conversation || s.sending) return;
-    const read = ++latestRead;
-    const payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(conversation.id)}`, undefined, signal);
-    if (signal.aborted || read !== latestRead || s.conversation !== conversation || s.sending) return;
+    const read = ++started, notice = el.note.firstChild;
+    const current = () => !signal.aborted && read > shown && s.conversation === conversation;
+    let payload: ConversationPayload;
+    try {
+      payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(conversation.id)}`, undefined, signal);
+    } catch (error) {
+      if (!checking) throw error;
+      if (current() && el.note.firstChild === notice) page.showFailure(error, undefined, { retry: checkReply });
+      return;
+    }
+    if (!current()) return;
     renderContext(el.views.hidden ? payload.sparks : []);
     renderMessages(payload.messages);
+    shown = read;
+    if (checking) {
+      attempt = null;
+      if (el.note.firstChild === notice) page.showNote("");
+    }
   };
+  page.refreshConversation = refreshConversation;
   page.openBrainstorm = async ids => {
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));
     const own = s.selected && ids.length === 1 && s.selected.id === ids[0] ? s.selected : null;
@@ -245,6 +260,7 @@ export function installChat(page: LingguangPage): void {
     if (!s.conversation || s.sending) return;
     const conversationId = s.conversation.id, body = el.chatInput.value;
     if (!body.trim()) { el.chatInput.focus(); return; }
+    shown = started; // No read from before this send owns its cards or its failure notice.
     s.sending = true;
     page.showNote("", false);
     const { draft, draftBody } = createDraftCard();
@@ -295,10 +311,7 @@ export function installChat(page: LingguangPage): void {
       // Whether the reply was saved is not known: reading the conversation again shows it, and the words are in the box either way.
       // Once the person has looked, the next send is a new one. A reply the model left empty is asked for again by the same send.
       else page.showFailure(error, undefined, {
-        check_result: () => {
-          attempt = null;
-          void page.refreshConversation(page.life.signal).then(() => page.showNote(""), (next: unknown) => page.showFailure(next));
-        },
+        check_result: checkReply,
         retry: () => el.chatForm.requestSubmit(),
       });
     } finally {

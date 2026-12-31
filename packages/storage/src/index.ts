@@ -59,6 +59,7 @@ export {
 export {
   assertVersionedFileWritable,
   backupSnapshotSqlite,
+  copySqliteInUse,
   entryAt,
   isSnapshotSqlite,
   readSnapshotFile,

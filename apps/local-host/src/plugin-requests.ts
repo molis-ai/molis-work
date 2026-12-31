@@ -1,6 +1,6 @@
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRequest, PluginRequestReader, PluginRequestWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
+import { sha256CanonicalJson, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import type { JournalSqliteDatabase, LibraryTransactionHooks, LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 
 /** The journal's records name whose they are. A request is nobody's: whoever repeats it asks for the same thing. */
@@ -47,4 +47,11 @@ export function pluginRequests({ project_id, owner, reader, writer }: { readonly
     }),
   };
 }
+
+/** What a plugin's library has a record of under one operation, by key: read from the file, for the Host's own look at it. */
+export function requestKeys(db: { prepare(sql: string): { all(...values: string[]): unknown[]; get(name: string): unknown } }, project_id: string, owner: string, operation: string): Set<string> {
+  if (!sqliteTableExists(db, "idempotency_records")) return new Set();
+  return new Set((db.prepare("SELECT idempotency_key AS key FROM idempotency_records WHERE project_id = ? AND actor_id = ? AND operation = ?").all(project_id, NOBODY, nameOf(owner, operation)) as { key: string }[]).map(({ key }) => key));
+}
+
 export type PluginRequests = ReturnType<typeof pluginRequests>;

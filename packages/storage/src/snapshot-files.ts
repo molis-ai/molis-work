@@ -168,6 +168,16 @@ function inspectDatabase(database: SqliteDatabase, file: string, previous?: Sqli
   return { user_version: userVersion, schema_sha256: schemaHash, integrity_check: "ok", foreign_key_check: "ok" };
 }
 
+/**
+ * A copy of a database that is in use, as it stands at one moment. It is made in one step, off the main thread: one made in parts begins again
+ * at every write in between, and beside a busy writer it never ends. What is in it is not checked: it may be as broken as the source is.
+ */
+export async function copySqliteInUse(source: string, destination: string): Promise<void> {
+  const database = openSqliteConnection(source, { readonly: true, fileMustExist: true, timeout: 5_000 });
+  try { await database.backup(destination, { rate: 0x7fffffff }); } finally { database.close(); }
+  chmodSync(destination, 0o600);
+}
+
 /** SQLite's backup API includes committed WAL pages. No live file/sidecar is copied or checkpointed. */
 export async function backupSnapshotSqlite(
   source: string,

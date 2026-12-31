@@ -29,7 +29,8 @@ export { renderStudioSandboxPreviewSrcdoc, studioSandboxPreviewSources, type San
 export {
   PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_READ_PERMISSION, PLUGIN_STUDIO_RUN_PERMISSION, PLUGIN_STUDIO_WRITE_PERMISSION,
   pluginStudioActionProvider, pluginStudioActions,
-  type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioRehearsal, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort,
+  type PluginStudioPorts, type SandboxDraftRef, type StudioQaBrowserPort, type StudioQaStep, type StudioQaPage, type StudioSandboxCall, type StudioSandboxKept, type StudioSandboxPeer, type StudioSandboxPlaced, type StudioSandboxPort, type StudioSandboxTables,
   type StudioSandboxPreview, type StudioSandboxProblem, type StudioSandboxRef, type StudioSandboxReport, type StudioSettingsView,
 } from './actions.js';
+export { stopsReplacement, type StudioRehearsal, type StudioRehearsalFinding, type StudioRehearsalTold, type StudioRehearsalView } from './rehearsal.js';
 export type { StudioRenewal, StudioTrialPort, StudioTrialVersion } from './trial.js';

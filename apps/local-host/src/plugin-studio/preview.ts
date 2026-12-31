@@ -12,7 +12,7 @@ import { escapeHtml, frameUiLanguage, NO_FAVICON_LINK, safeJsonScriptLiteral } f
 import { renderStudioSandboxPreviewSrcdoc, type StudioSandboxCall, studioSandboxPreviewSources } from "@molis-ai/molis-work-plugin-studio";
 import { checkedReference } from "../plugin-action-query.js";
 import { resolveOpenView } from "../plugin-page-authority.js";
-import { previewContribution, type SandboxPageFile, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
+import { isCopyInstance, previewContribution, type SandboxPageFile, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
 import { STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 import { codeClientRequest, codeStyleRequest } from "../project-plugin-http.js";
 import { projectHomeStageLocation } from "../project-plugin-stages.js";
@@ -36,6 +36,8 @@ import { currentLocale, htmlLang, webLanguage } from "../web-locale.js";
  * - `POST /api/plugin-studio/sandbox-preview/<build_uuid>/{invoke,stage}?i=<instance>&k=<hmac>`:
  *   Already behind `authorizeLocalWebRequest` (C-01 loopback Origin + session + idempotency key) + HMAC + live `instance_id`;
  *   routes action calls and `stage_data` reads EXCLUSIVELY into the sandbox instance, never into the real `ActionService` (C-10, C-11).
+ * - A sandbox on a copy of the person's own data (`lookAtCopy`) is shown by the same routes where `copies` says so: on the person's own
+ *   listener, never on the one QA's browser looks at.
  * - Resetting the sandbox or deleting the draft immediately invalidates `instance_id`, turning every route into 404 (C-09).
  */
 
@@ -105,7 +107,9 @@ export async function handlePluginStudioSandboxPreviewHttp(
   homeDirectory: string | undefined,
   origin: string,
   pageSessionToken?: string,
+  copies = false,
 ): Promise<boolean> {
+  if (!copies && isCopyInstance(url.searchParams.get("i")) && [FILE_ROUTE, EVENTS_ROUTE, PAGE_ROUTE, DATA_ROUTE].some(route => draftRoute(route, url.pathname))) return sendNotFound(response);
   const fileMatch = draftRoute(FILE_ROUTE, url.pathname);
   if (fileMatch) {
     const file = fileMatch[2] as SandboxPageFile;

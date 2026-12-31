@@ -82,6 +82,8 @@ export class ExtensionHost {
   async load(instance: string, entry: string, about: ExtensionHostPlugin, options: {
     readonly passive?: boolean;
     readonly proxy?: string;
+    /** What its code prints is dropped, not written to the Host's log. */
+    readonly quiet?: true;
     /** Host-side cleanup when the channel ends, including a worker or process crash. */
     readonly onEnd?: () => void;
   } = {}): Promise<PluginDefinition> {
@@ -109,7 +111,7 @@ export class ExtensionHost {
     this.#updateKeepAlive();
     const loaded = new Promise<PluginDefinition>((resolve, reject) => { channel.loading = { resolve, reject }; });
     const textProvider = encode(hostUiTextBridge, channel.peer.table, channel.activation);
-    this.#send({ t: "load", plugin: worker, entry, zone: channel.zone, textProvider, proxy: options.proxy });
+    this.#send({ t: "load", plugin: worker, entry, zone: channel.zone, textProvider, proxy: options.proxy, ...(options.quiet ? { quiet: true } : {}) });
     return loaded;
   }
 

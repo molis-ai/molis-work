@@ -84,7 +84,7 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
         <form class="creative-confirm-form lingguang-ask" data-lingguang-ask hidden>
           <h2 id="lingguang-ask-title">${uiText("lingguang.assistant.hand")}</h2>
           <div class="lingguang-attachment">${icon("idea")}<span data-lingguang-ask-title></span></div>
-          <p class="lingguang-hint" data-lingguang-ask-note></p>
+          <p class="lingguang-hint" data-lingguang-ask-note role="status"></p>
           <label>${uiText("lingguang.assistant.ask")}
             <textarea class="mw-textarea" data-lingguang-ask-input rows="3" autofocus placeholder="${uiText("lingguang.assistant.example")}"></textarea>
           </label>

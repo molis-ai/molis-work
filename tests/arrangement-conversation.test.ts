@@ -7,6 +7,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { arrangementActions as tools, type ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { blueprintActions as scenes } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import type { ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { arrangementCall as gateway, arrangingHome as home } from "./fixtures/arranging-home.js";
@@ -81,7 +82,16 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
 });
 
 test("118 the first words in a project with nothing in it become a proposal its own conversation is shown, and the person takes it there", { timeout: 120_000 }, async t => {
+  // What the last call answered, as the model reads it.
+  const answered = (at: number) => (JSON.parse(h.model.bodies[at]!) as { messages: { role: string; content: string }[] }).messages.findLast(message => message.role === "tool")!.content;
   const h = await home(t, [
+    { name: "read-round-text", input: { id: "methods", offset: 0 } },
+    // The handle is this round's own, so it is taken from the directory the call before answered with.
+    { name: "read-capability", get input() {
+      const { names } = JSON.parse((JSON.parse(answered(1)) as { text: string }).text.split("\n").find(line => line.startsWith('{"source":"methods"'))!) as { names: { skills: Record<string, string> } };
+      const handle = Object.entries(names.skills).find(([, name]) => name === "Setting up a space")?.[0];
+      return { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [handle] } };
+    } },
     gateway("read-capability", tools.state.capability_id, {}),
     gateway("change-reversible", tools.propose.capability_id, { understanding: "像是一次线下放映的筹备", title: "河岸放映会", plugins: [pages, todo], first_task: "写好周六的入场指引" }),
   ]);
@@ -95,6 +105,9 @@ test("118 the first words in a project with nothing in it become a proposal its 
   for (let tries = 0; tries < 600 && !open; tries++) { await new Promise(resolve => setTimeout(resolve, 50)); open = await offered(); }
   assert.ok(open, "the proposal the conversation saved is the space's one open proposal");
   assert.deepEqual([open.proposal.title, open.proposal.plugins], ["河岸放映会", [pages, todo]]);
+  // Few conversations set a space up or write a Skill, so none opens with those methods: they are found in the Methods directory and read when wanted.
+  assert.deepEqual(["space-setup", "skill-authoring", "connecting-services"].map(id => h.model.bodies[0]!.includes(id)), [false, false, true], "a round opens with its role's methods only");
+  assert.ok(answered(2).includes("## Which space"), "a conversation nobody named it in may still take it up");
 
   // The person's own press, through the scene's preview and adoption and the round's own end, as the page that makes a project uses them.
   const part_ids = [pages, todo];

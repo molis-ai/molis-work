@@ -1,6 +1,6 @@
 {
-  "revision": "f068c04b1e48d4043d5f584a23e5f84af77ae246",
-  "generatedAt": "2026-12-31T09:18:07Z",
+  "revision": "fedadfffb18d7233bd818a0d4d521f22c2668da0",
+  "generatedAt": "2026-12-31T09:39:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6598,8 +6598,8 @@
       "batch": "114",
       "title": "修改已装插件、恢复与导出",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
       "condition": "",
       "group": "active",
       "prs": [
@@ -6608,12 +6608,11 @@
         "4797"
       ],
       "openPrs": [
-        "4786",
         "4797"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4786 lane/114-4-revise、#4797 lane/114-4-who-uses。此前只交了 PR ⓪（手册的抄法和 SDK 的 moveRows）；114-4 其余各步未做",
+      "note": "开放 PR：#4797 lane/114-4-who-uses。此前只交了 PR ⓪（手册的抄法和 SDK 的 moveRows）；114-4 其余各步未做；只交定案、方案和样稿（文档）；①谁在用它、②副本试换、③换上换回、④各屏、⑤导出恢复、⑥参考它做一个、⑦操作面存成视图都未做，⓪ 在 4781",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9136,7 +9135,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f068c04b1e48d4043d5f584a23e5f84af77ae246/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fedadfffb18d7233bd818a0d4d521f22c2668da0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10179,7 +10178,7 @@
     },
     {
       "number": 4787,
-      "title": "122-4b · 新对话自己进它所属的已有事项（决定 150）"
+      "title": "122-4b · 新对话自己进它所属的已有事项（决定 151）"
     },
     {
       "number": 4792,
@@ -10194,16 +10193,8 @@
       "title": "从菜单、快捷键或托盘正常退出前，先等当前保存完成"
     },
     {
-      "number": 4799,
-      "title": "修复灵光刷新时刚保存的文字或新回复被换回旧内容"
-    },
-    {
       "number": 4800,
       "title": "测试修复 · 直接验证助理记忆等待由存储通知唤醒"
-    },
-    {
-      "number": 4801,
-      "title": "首次编写代码先了解项目，按需再请助理推荐任务"
     },
     {
       "number": 4802,
@@ -10252,6 +10243,26 @@
     {
       "number": 4813,
       "title": "统一五个 AI 设置页的详情导航，双栏用四格返回卡片墙"
+    },
+    {
+      "number": 4814,
+      "title": "重开应用时恢复最近一次仍可执行的定时任务，跳过暂停期间的安排"
+    },
+    {
+      "number": 4815,
+      "title": "逐包精简 46 · 复用已安装插件的宿主查询"
+    },
+    {
+      "number": 4816,
+      "title": "外壳浮层从哪来回哪去，底栏工具与圆同大、放平"
+    },
+    {
+      "number": 4817,
+      "title": "导入资料时保留已取消勾选的文件，调整日期或追加文件后不用再选"
+    },
+    {
+      "number": 4818,
+      "title": "知识库撤销合并只恢复冲突内容，保留其他人后来改的标题和正文"
     }
   ]
 }

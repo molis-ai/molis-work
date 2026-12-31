@@ -110,6 +110,13 @@ test("S-studio-sandbox-contained: a version on a copy has no model, no account, 
   for (const [, title] of SPENT) assert.ok(!all.toLowerCase().includes(title.toLowerCase()), `${title}: ${all.slice(0, 2_000)}`);
 });
 
+test("S-studio-sandbox-contained: a name in an answer that no Manifest declares is not told, for it may be what the person wrote", { timeout: 60_000 }, async t => {
+  const by = (amount: string) => ({ actions: [declaredAction("money.by", { query: true, permissions: ["money:read"] })],
+    more: `{ capability_id: "money.by", handle() { const all = db.all("SELECT * FROM entries"); return { totals: Object.fromEntries(all.map((row: any) => [row.title, ${amount}])), each: all.map((row: any) => ({ id: row.id, [row.title]: ${amount} })) }; } },` });
+  const h = await using(t, by("row.amount")), tried = await h.next(by("row.amount * 2"));
+  assert.deepEqual(found(tried), [{ code: "entries-changed", capability_id: "money.by", count: 5, at: [1, 2, 3, 4, 5] }, { code: "figures-changed", capability_id: "money.by", count: 5 }]);
+});
+
 test("S-studio-sandbox-contained: what the code on a copy prints is dropped before it reaches the Host's output, where an installed plugin's is kept", { timeout: 60_000 }, async t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-copy-quiet-"))), folder = join(home, "plugin-packages", "loud");
   t.after(() => rmSync(home, { recursive: true, force: true }));

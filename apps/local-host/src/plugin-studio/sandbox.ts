@@ -440,19 +440,18 @@ class StudioSandbox implements StudioSandboxPort {
     if (!installed) return { ok: false, alike: false, problems: [problemOf("not-installed", "common.error.not-found", draft.locale)], spaces: [] };
     if (!parsed.ok) return { ok: false, alike: false, problems: parsed.report.problems, spaces: [] };
     const versions = `${stagedBuildDigest(draft.build)} ${installed.digest}`;
-    // One of other versions is over, and so is one that everybody gave up on.
-    const same = () => { const one = this.#rehearsals.get(draft.build_uuid); return one?.versions === versions && !one.control.signal.aborted ? one : undefined; };
-    let going = same();
-    if (!going) {
-      const before = this.#rehearsals.get(draft.build_uuid);
-      before?.control.abort(stopped());
-      await before?.tried.catch(() => undefined);
-      if (this.#closed) throw stopped();
-      // Another caller may have begun it while that one came to its end.
-      going = same();
-      if (!going) {
-        const control = new AbortController(), begun: Rehearsing = { versions, control, waiting: 0, tried: outsideCalls(() => this.#rehearse(draft, parsed.manifest, installed, versions, control.signal)) };
-        going = begun;
+    let going: Rehearsing | undefined;
+    while (!going) {
+      const one = this.#rehearsals.get(draft.build_uuid);
+      if (one?.versions === versions && !one.control.signal.aborted) going = one;
+      else if (one) {
+        // One of other versions is over, and so is one that everybody gave up on.
+        one.control.abort(stopped());
+        await one.tried.catch(() => undefined);
+        if (this.#rehearsals.get(draft.build_uuid) === one) this.#rehearsals.delete(draft.build_uuid);
+        if (this.#closed) throw stopped();
+      } else {
+        const control = new AbortController(), begun = going = { versions, control, waiting: 0, tried: outsideCalls(() => this.#rehearse(draft, parsed.manifest, installed, versions, control.signal)) };
         this.#rehearsals.set(draft.build_uuid, begun);
         void begun.tried.catch(() => undefined).finally(() => { if (this.#rehearsals.get(draft.build_uuid) === begun) this.#rehearsals.delete(draft.build_uuid); });
       }
@@ -495,8 +494,8 @@ class StudioSandbox implements StudioSandboxPort {
   async lookAtCopy(buildUuid: string, partitionId: string, signal?: AbortSignal): Promise<StudioSandboxPreview | null> {
     const told = this.#told.get(buildUuid), space = told?.view.spaces.find(({ partition_id }) => partition_id === partitionId);
     if (!told || !space) return null;
-    const { draft, versions } = told, key = `${buildUuid}/${partitionId}`;
-    return raced(this.#onQueue(`copy ${key}`, async () => {
+    const { draft, versions } = told, key = `copy ${buildUuid}/${partitionId}`;
+    return raced(this.#onQueue(key, async () => {
       signal?.throwIfAborted();
       const parsed = parseDraftBuildManifest(draft), release = installedCopy(this.#home, draft.plugin_uuid), digest = stagedBuildDigest(draft.build);
       if (!parsed.ok || !release || this.#told.get(buildUuid) !== told || versions !== `${digest} ${release.digest}`) return null;

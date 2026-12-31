@@ -25,7 +25,6 @@ import { skillCatalogProviderFor } from "./agent-definitions/skill-catalog-host.
 import { promptsActionProvider } from "./agent-definitions/skill-settings-http.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { agentReviewProvider } from "./agent-review-http.js";
-import { assistantDelegationProvider } from "./assistant/assistant-delegation-actions.js";
 import { assistantPanelProvider } from "./assistant/assistant-http.js";
 import { assistantRefused, assistantSettingsProvider } from "@molis-ai/molis-work-service-assistant";
 import { modelSettingsProvider } from "@molis-ai/molis-work-service-models";
@@ -167,8 +166,7 @@ function adoptionProvider(
 
 /** What the Host offers for as long as it runs, registered here and nowhere else: all `system`, none a plugin's. */
 export function buildHostPlatformProviders(parts: {
-  readonly localHost: Parameters<typeof assistantDelegationProvider>[0]["host"]
-    & Parameters<typeof acceptanceProvider>[1]
+  readonly localHost: Parameters<typeof acceptanceProvider>[1]
     & Parameters<typeof hostBlueprints>[1]
     & Parameters<typeof hostOverviewSource>[0]
     & Parameters<typeof memoryHostFor>[0]
@@ -213,7 +211,7 @@ export function buildHostPlatformProviders(parts: {
     pluginContextSettingsProvider(), personalAccessSettingsProvider(), projectSettingsProvider(),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins, { ...(localHost.observation ? { observation: localHost.observation } : {}), ...(assistantStore ? { works: assistantStore } : {}), agents: () => readyAgentHost(plugins),
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
-      refusedAssistant: (caller, view) => assistantRefused(assistantStore?.().disabledActions(LOCAL_PERSON_ACTOR_ID), localHost.permissions?.service, view, caller) }, {
+      refusedAssistant: (caller, view) => assistantRefused(localHost.permissions?.service, view, caller) }, {
       home, permissions: () => localHost.permissions?.service, partitions: () => localHost.partitions(), lines: () => projectLinesFor(localHost, home), host: () => localHost,
       keptFromAi: (projectId, subject) => localHost.search?.keptFromAi(projectId, subject) ?? false,
       ...(assistantStore ? { conversationNames: conversationNames({ works: assistantStore, memory: () => memoryHostFor(localHost)?.service, agents: () => readyAgentHost(plugins), manifests: () => knownPluginManifests(home), clientFor: callerClient }) } : {}),
@@ -223,10 +221,7 @@ export function buildHostPlatformProviders(parts: {
       nameOf: manifest => pluginNameWords(manifest, manifestWordResolver(pluginPackageText(manifest))).name })] : []),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
     overviewReadProvider({ source: () => hostOverviewSource(localHost), partitions: () => localHost.partitions() }),
-    ...(assistantStore ? [
-      assistantSettingsProvider(assistantStore),
-      assistantDelegationProvider({ host: localHost, works: assistantStore, permissions: async () => (await readyAgentHost(plugins))?.workDelegations("prologue") }),
-    ] : []),
+    ...(assistantStore ? [assistantSettingsProvider(assistantStore)] : []),
     stateMachineRegistryProvider(home ? { homeDirectory: home, resolveProject } : undefined),
   ];
   if (home) {

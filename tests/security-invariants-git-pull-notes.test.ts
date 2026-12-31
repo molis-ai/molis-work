@@ -41,7 +41,7 @@ async function shop(t: TestContext) {
   };
   const revoke = async () => {
     const row = await allowed();
-    await home.web.post("/api/settings/authorizations", { owner: row.owner, id: row.id, expected: row.expected, kind: "revoke" });
+    await home.web.post("/api/settings/authorizations", { owner: row.owner, id: row.id, expected: row.expected, answer: null });
   };
   const log = () => home.host.callLog!.list(project.project_id).filter(row => row.capability_id.startsWith("git.notes.") && row.capability_id !== "git.notes.open").map(row => [row.capability_id, row.ok, row.code]);
   return { ...s, home, card, asks, view, open, due, look, words, say, stir, told, grants, allowed, revoke, log };

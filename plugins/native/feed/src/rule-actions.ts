@@ -14,9 +14,12 @@ import { feedOutRuleMatches } from "./out-rules.js";
 const rule = { type: "object", properties: { ...ruleFields, project_id: id, rule_id: id, created_at: text, updated_at: text, revision: id },
   required: ["project_id", "rule_id", "name", "match", "enabled", "judgment", "admission", "revision", "created_at", "updated_at"] };
 const result = { type: "object", properties: { rule }, required: ["rule"] };
-const define = <O>() => <const S extends ActionSchema>(suffix: string, title: string, description: string, input_schema: S, output_schema: ActionSchema, shape: ActionShape = "query", permissions?: string[], execution?: ActionDefinition["action"]["execution"]) => {
+type RuleUndo = Pick<ActionDefinition["action"], "undo" | "nothing_to_undo">;
+/** Takes the rule as it was, and the revision the change made (none where it deleted the rule). */
+const RESTORE = "feed.rules.restore";
+const define = <O>() => <const S extends ActionSchema>(suffix: string, title: string, description: string, input_schema: S, output_schema: ActionSchema, shape: ActionShape = "query", permissions?: string[], execution?: ActionDefinition["action"]["execution"], undo: RuleUndo = {}) => {
   return createActionDefinition<InferActionInput<S>, O>(`feed.rules.${suffix}`, shape, {
-    title, description, ...(execution ? { execution } : {}), kind: shape === "query" ? "query" : "operation", audiences: ["user", "agent", "workflow", "mcp"],
+    title, description, ...(execution ? { execution } : {}), ...undo, kind: shape === "query" ? "query" : "operation", audiences: ["user", "agent", "workflow", "mcp"],
     permissions: permissions ?? (shape === "query" ? ["feed:read"] : ["feed:read", "feed:write"]), subject_kinds: ["feed_item", "source"], input_schema, output_schema,
     // They keep or try a rule, which is neither an item nor a source. `evaluate` goes through several items at once.
     ...(shape === "query" ? {} : { result_subject: false as const }),
@@ -28,6 +31,8 @@ export interface FeedJudgmentChoice { reference: ActionReference; title: string;
 export interface FeedRuleJudgmentState { rule_id: string; enabled: boolean; available: boolean; code: string | null; text_key?: string; text_args?: TextArgs }
 export interface FeedJudgmentCatalog { choices: FeedJudgmentChoice[]; uses: readonly FeedRuleJudgmentState[] }
 interface FeedCaptureRecommendations { recommendations: { item_id: string; suggested_behavior_ids: string[] }[] }
+/** The slots after a change, the rule as it was before, and the revision the change made. */
+export interface FeedSlotChanged extends JudgmentSlots { readonly before: FeedOutRuleRecord; readonly revision: string }
 export interface FeedRulePreview { samples: { item_id: string; title: string; matched: boolean; input: string }[] }
 /** Where Feed uses a judgment, for the page where rules are written: every capture rule is one place. */
 const slotActions = defineJudgmentSlotActions({ use_id: FEED_CAPTURE_USE_ID, subject_kinds: ["feed_item"] },
@@ -40,16 +45,22 @@ export const feedRuleActions = {
     items: { type: "array", items: object({ reference, title: text, available: { type: "boolean" }, reason: text }, ["reference", "title", "available"]) }, next_cursor: cursorSchema, uses: { type: "array", items: { type: "object" } },
   }, required: ["items", "next_cursor", "uses"] }),
   previewJudgment: define<JudgmentUseResult>()("preview-judgment", "预览捕捉判断", "Try a compatible judgment function on one original item. Do not save the result or add anything to Inbox.", object({ judgment: reference, item_id: id }, ["judgment", "item_id"]),
-    { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: text } }, required: ["status", "suggested_behavior_ids"] }, "local_write", ["feed:read", "model:invoke"], { cost: "metered" }),
+    { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: text } }, required: ["status", "suggested_behavior_ids"] }, "local_write", ["feed:read", "model:invoke"], { cost: "metered" }, { nothing_to_undo: true }),
   list: withResultItems(define<Page<FeedOutRuleRecord>>()("list", "查看捕捉规则", "List this project's capture rules and their original function references, one page at a time.", object(pageFields, []), object({ items: { type: "array", items: rule }, next_cursor: cursorSchema }, ["items", "next_cursor"])), { list: "items", id: "rule_id", title: "name" }),
-  create: define<{ rule: FeedOutRuleRecord }>()("create", "创建捕捉规则", "Save a capture rule for this project. Existing items are not processed.", createRuleInput, result, "local_write"),
-  update: define<{ rule: FeedOutRuleRecord }>()("update", "修改捕捉规则", "Change the existing rule in this project without copying it or reprocessing items.", object({ rule_id: id, patch: object(ruleFields, []) }, ["rule_id", "patch"]), result, "local_write"),
-  delete: define<{ rule: FeedOutRuleRecord }>()("delete", "删除捕捉规则", "Delete this project's rule and its binding. Keep captured material and past judgments.", object({ rule_id: id }, ["rule_id"]), result, "local_write"),
+  create: define<{ rule: FeedOutRuleRecord }>()("create", "创建捕捉规则", "Save a capture rule for this project. Existing items are not processed.", createRuleInput, result, "local_write", undefined, undefined,
+    { undo: { capability_id: "feed.rules.delete", input: { rule_id: "rule.rule_id", revision: "rule.revision" } } }),
+  update: define<{ rule: FeedOutRuleRecord; before: FeedOutRuleRecord }>()("update", "修改捕捉规则", "Change the existing rule in this project without copying it or reprocessing items.", object({ rule_id: id, patch: object(ruleFields, []) }, ["rule_id", "patch"]),
+    { type: "object", properties: { rule, before: rule }, required: ["rule", "before"] }, "local_write", undefined, undefined, { undo: { capability_id: RESTORE, input: { rule: "before", revision: "rule.revision" } } }),
+  delete: define<{ rule: FeedOutRuleRecord }>()("delete", "删除捕捉规则", "Delete this project's rule and its binding. Keep captured material and past judgments. With revision, refuse a rule that has changed since that revision.", object({ rule_id: id, revision: id }, ["rule_id"]), result, "local_write", undefined, undefined,
+    { undo: { capability_id: RESTORE, input: { rule: "rule" } } }),
+  restore: define<{ rule: FeedOutRuleRecord }>()("restore", "撤销规则改动", "Undo one change of a capture rule. Pass the rule as it was and the revision the change made, or no revision for a deleted rule. Existing items are not processed. Refused if the rule changed since.", object({ rule, revision: id }, ["rule"]), result, "local_write"),
   evaluate: define<{ evaluated: number }>()("evaluate", "处理已有消息", "Apply current capture rules to the specified item and save the actual results.", object({ item_ids: { type: "array", minItems: 1, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
   preview: define<FeedRulePreview>()("preview", "预览关键词命中", "Check keyword matches and show the original text of the five most recent items from the current source. No model call, Inbox write or output is created.", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
     type: "object", properties: { samples: { type: "array", items: { type: "object", properties: { item_id: id, title: text, matched: { type: "boolean" }, input: text }, required: ["item_id", "title", "matched", "input"] } } }, required: ["samples"],
   }),
-  slots: slotActions.slots, changeSlot: slotActions.change,
+  slots: slotActions.slots,
+  changeSlot: { ...slotActions.change, action: { ...slotActions.change.action, undo: { capability_id: RESTORE, input: { rule: "before", revision: "revision" } },
+    output_schema: { ...slotActions.change.action.output_schema, properties: { ...slotActions.change.action.output_schema!.properties as object, before: rule, revision: id } } } },
 } as const;
 
 export interface FeedRuleJudgmentSelection {
@@ -58,7 +69,7 @@ export interface FeedRuleJudgmentSelection {
   recommendations(itemIds?: ReadonlySet<string>): Promise<FeedCaptureRecommendations>;
   preview(reference: ActionReference, content: string): Promise<JudgmentUseResult>;
   slots(caller: ActionCallContext): JudgmentSlots;
-  changeSlot(change: JudgmentSlotChange, caller: ActionExecutionContext): Promise<JudgmentSlots>;
+  changeSlot(change: JudgmentSlotChange, caller: ActionExecutionContext): Promise<FeedSlotChanged>;
 }
 /**
  * A rule is saved after its judgment has been chosen, which waits (for the judgment directory). A Runtime Feed writes that as a
@@ -124,23 +135,27 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
       // judgment was checked, so a field edited elsewhere during that wait is kept, not overwritten by the copy read before it. What is
       // written is checked again as written: automatic admission still needs `inbox:write`, and a judgment that is turned on is the one
       // checked above (a different one put on the rule meanwhile is not turned on unchecked).
-      return { rule: await write(caller, () => {
-        const current = read(), next = feed.outRules.prepareUpdate(projectId, args.rule_id, args.patch);
+      return await write(caller, () => {
+        const current = feed.outRules.get(projectId, args.rule_id), next = feed.outRules.prepareUpdate(projectId, args.rule_id, args.patch);
         checkAdmission(next, args.patch, caller, current);
         if ("judgment" in args.patch) next.judgment = checked.judgment;
         else if (needsCheck(next, args.patch, current)) {
           if (!checkedAsked || JSON.stringify(next.judgment) !== JSON.stringify(asked)) throw new ActionError("actions.binding_changed", "Capture judgment changed during save", { text_key: "feed.error.judgment-changed" });
           next.judgment = checked.judgment;
         }
-        return feed.outRules.saveUpdate(next);
-      }) };
+        return { rule: feed.outRules.saveUpdate(next), before: current };
+      });
     }),
     bindActionHandler(feedRuleActions.slots, (_input, caller) => judgments?.slots(caller) ?? { use_id: FEED_CAPTURE_USE_ID, slots: [] }),
     bindActionHandler(feedRuleActions.changeSlot, async (change, caller) => {
       if (!judgments) throw new ActionError("actions.service_unavailable", "Capture judgment service is missing", { text_key: "common.error.unavailable" });
       return judgments.changeSlot(change, caller);
     }),
-    bindActionHandler(feedRuleActions.delete, args => ({ rule: feed.outRules.delete(projectId, args.rule_id) })),
+    bindActionHandler(feedRuleActions.delete, args => ({ rule: feed.outRules.delete(projectId, args.rule_id, args.revision) })),
+    bindActionHandler(feedRuleActions.restore, async (args, caller) => {
+      const before = await select({ ...args.rule as FeedOutRuleRecord, project_id: projectId }, {}, caller);
+      return { rule: await write(caller, () => feed.outRules.restore(before, args.revision)) };
+    }),
     bindActionHandler(feedRuleActions.evaluate, (args, caller) => feed.evaluateItems(projectId, args.item_ids, retainActionAuthority(caller, feedRuleActions.evaluate, caller.beforeEffect))),
     bindActionHandler(feedRuleActions.preview, async args => {
       if (!feed.sources.list(projectId).some(source => source.source_id === args.source_id)) throw feedErrors.invalid_transition("Capture rule source is outside this project", { key: "feed.error.rule-project-source" });

@@ -45,6 +45,8 @@ const PAGES_SCHEMA = `
   CREATE TABLE page_changes (change_id TEXT PRIMARY KEY, page_id TEXT NOT NULL, to_version INTEGER NOT NULL, before_json TEXT NOT NULL, before_text TEXT NOT NULL, after_text TEXT NOT NULL, created_at TEXT NOT NULL);
   -- One-time creation tokens for pages.discard (C-08, Decision 88 / Ruling 28 D1): binds discard to the exact creation call and version.
   CREATE TABLE page_creations (token TEXT PRIMARY KEY, page_id TEXT NOT NULL, created_version INTEGER NOT NULL, created_at TEXT NOT NULL);
+  -- A deleted document with its comments, kept a while so the person can put it back (single use).
+  CREATE TABLE page_removals (removal_id TEXT PRIMARY KEY, page_id TEXT NOT NULL, row_json TEXT NOT NULL, comments_json TEXT NOT NULL, template_key TEXT, created_at TEXT NOT NULL);
   -- The documents kept as templates. A row comes and goes in the same transaction as a write of its document, which is what sync follows.
   CREATE TABLE page_templates (page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE, template_key TEXT NOT NULL);
   -- The pictures documents hold, each kept once by its bytes; a body only refers to them (pictures.ts). unused_since: when no document was found to show it.

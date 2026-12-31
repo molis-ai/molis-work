@@ -11,7 +11,7 @@ import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } fro
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skills.js";
 import { codingHeldChange, codingInputPatch } from "./inputs.js";
-import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
+import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord, sessionBegun } from "./store.js";
 import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CodingWaitView } from "./waits.js";
 import { stateFromStatus, type CodingSessionState, sessionState } from "./projection.js";
@@ -245,6 +245,16 @@ const ROUTES: RouteMaker[] = [
       const record = await execution.sessions.create(beforeWrite, { project_id: projectId, session_id: crypto.randomUUID(),
         untitled: !title, title, runtime_id: runtime.runtime_id, at: new Date().toISOString() });
       return { session: record };
+    });
+  },
+  (a) => {
+    const { context, busy, projectId, route } = a;
+    return route("coding.discard-session", async (request, _api, execution, beforeWrite) => {
+      const id = request.params.sessionId ?? "";
+      // What the person chose for it is kept beside the session's row.
+      const chosen = () => ["materials", "skills", "character", "character-skills", "mcp-sources", "budget", "goal-context"].some(key => context.services!.storage!.get(`${key}:${id}`) != null);
+      await execution.sessions.discard(beforeWrite, projectId, id, String(bodyOf(request).updated_at), () => { if (busy.has(id) || chosen()) throw sessionBegun(); });
+      return { discarded: true };
     });
   },
   // What the session is and where it stands, for whoever holds a reference to it (the Assistant's work, a reference

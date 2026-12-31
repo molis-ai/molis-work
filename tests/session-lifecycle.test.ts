@@ -17,7 +17,7 @@ import { prologueEffects } from "../horizontal/agent-host/dist/adapters/prologue
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { agentDelegationActions, agentHostCapabilities as agent, type AgentSessionRef, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentSessionRef, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -350,14 +350,10 @@ test("MEM-V0-A4-L real opposite Assistant requests do not let the earlier archiv
   const id = sent.body.work.work_id;
   await untilSetup(async () => { const read = await f.call<AssistantWorkView>(f.project.project_id, `/api/assistant/works/${id}`); return read.body.work.state === "completed" ? read : undefined; }, "opposite-request work completed");
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle!;
-  const project = f.project.project_id;
-  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
-    user_action: { source: "web" as const, conversation_ref: `web:${project}`, message_ref: "web:test:session-lifecycle" }, permissions: [] };
-  const reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path });
-  const personActions = bindActionClient(f.host.actionClient(reference), () => caller);
-  const scope = { work_id: id, lifetime: "work" as const, choices: [] };
-  const prepared = await personActions.invoke(agentDelegationActions.prepare, scope);
-  await personActions.invoke(agentDelegationActions.grant, { ...scope, mode: "confirm", expected_version: prepared.storage_version, candidate_digest: prepared.candidate_digest, expires_at: null });
+  const { owner } = await lifecycle.read({ runtime_id: "prologue", session_id: sent.body.work.session_id! }), lifetimes = ensureSystemAgentService(f.host, f.home).agentHost.workLifetimes("prologue")!;
+  const lifetime = () => lifetimes.read({ actor_id: owner.actor_id, project_id: owner.project_id, work: { owner_id: owner.plugin_id, id },
+    executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: owner.install_id, role_id: "assistant" } });
+  assert.equal((await lifetime())?.lifecycle, "open");
   const original = lifecycle.archive.bind(lifecycle), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
   t.mock.method(lifecycle, "archive", async (ref: AgentSessionRef) => { const result = await original(ref); entered.resolve(); await release.promise; return result; });
   const first = f.call(f.project.project_id, `/api/assistant/works/${id}/archive`, { archived: true });
@@ -365,9 +361,7 @@ test("MEM-V0-A4-L real opposite Assistant requests do not let the earlier archiv
   try {
     const second = await f.call(f.project.project_id, `/api/assistant/works/${id}/archive`, { archived: false });
     assert.equal(second.status, 200, JSON.stringify(second.body));
-    const restored = await personActions.invoke(agentDelegationActions.prepare, scope);
-    assert.equal(restored.lifecycle, "ended", "restore cannot resurrect the original authorization");
-    assert.ok(restored.selection?.revoked_at);
+    assert.equal((await lifetime())?.lifecycle, "ended", "bringing it back begins nothing: the person's next words do");
   } finally { release.resolve(); }
   const earlier = await first;
   assert.equal(earlier.status, 409, JSON.stringify(earlier.body));

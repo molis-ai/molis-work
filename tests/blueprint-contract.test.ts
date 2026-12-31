@@ -260,6 +260,8 @@ test("118-3 a scene may say where it goes and ask one thing; what it asks is che
   assert.deepEqual(inspectBlueprint(asking, packageOptions), []);
   assert.deepEqual(inspectBlueprint({ ...asking, ask: { ...ask, options: [] } }, packageOptions), [], "without options it is written");
   rejectAt({ ...asking, place: "project" }, "$.place", /personal/);
+  assert.deepEqual(inspectBlueprint({ ...asking, ask: { ...ask, first_task_on_skip: "blank" } }, packageOptions), []);
+  rejectAt({ ...asking, ask: { ...ask, first_task_on_skip: "choose" } }, "$.ask.first_task_on_skip");
   rejectAt({ ...asking, ask: { ...ask, required: true } }, "$.ask.required");
   rejectAt({ ...asking, ask: { ...ask, options: [{ literal: "AI" }] } }, "$.ask.options[0]");
   rejectAt({ ...asking, ask: { prompt: ask.prompt } }, "$.ask.first_task");
@@ -275,9 +277,9 @@ test("118-3 a scene may say where it goes and ask one thing; what it asks is che
 test("118-3 what a scene asks is said with its slot still open, and a scene that asks nothing says nothing of it", () => {
   const { blueprint } = fixture(), dictionary: Record<string, string> = { "notes.ask.title": "{answer}观察", "notes.ask.first": "先看看{answer}" };
   const say = (ref: TextRef) => "literal" in ref ? ref.literal : (dictionary[ref.key] ?? ref.key).replace("{answer}", () => ref.args?.flatMap(arg => arg.name === "answer" && arg.kind === "text" ? [arg.text] : []).join("") ?? "");
-  const ask = { prompt: { key: "notes.ask.prompt" }, options: [{ key: "notes.ask.ai" }], title: { key: "notes.ask.title" }, first_task: { key: "notes.ask.first" } };
+  const ask = { prompt: { key: "notes.ask.prompt" }, options: [{ key: "notes.ask.ai" }], title: { key: "notes.ask.title" }, first_task: { key: "notes.ask.first" }, first_task_on_skip: "blank" as const };
   const said = blueprintInWords({ ...blueprint, place: "personal", ask }, say);
-  assert.deepEqual([said.place, said.ask], ["personal", { prompt: { literal: "notes.ask.prompt" }, options: [{ literal: "notes.ask.ai" }], title: { literal: "{answer}观察" }, first_task: { literal: "先看看{answer}" } }]);
+  assert.deepEqual([said.place, said.ask], ["personal", { prompt: { literal: "notes.ask.prompt" }, options: [{ literal: "notes.ask.ai" }], title: { literal: "{answer}观察" }, first_task: { literal: "先看看{answer}" }, first_task_on_skip: "blank" }]);
   const plain = blueprintInWords(blueprint, say);
   assert.ok(!("ask" in plain) && !("place" in plain));
 });

@@ -353,7 +353,9 @@ const libraryInput = inputSchemaFor<BlueprintLibraryInput>()({ oneOf: [
 const libraryOutput = objectSchema({
   packs: items(objectSchema({ source: BLUEPRINT_SOURCE_SCHEMA, title: TEXT_REF_SCHEMA, work: TEXT_REF_SCHEMA, first_task: TEXT_REF_SCHEMA, part_ids: partIds, plugins: items(token),
     holds: items(objectSchema({ kind: token, name: TEXT_REF_SCHEMA, count: version }, ["kind", "count"])), opening: blueprintBody,
-    place: { const: "personal" }, ask: objectSchema({ prompt: TEXT_REF_SCHEMA, options: items(TEXT_REF_SCHEMA), title: TEXT_REF_SCHEMA, first_task: TEXT_REF_SCHEMA }),
+    place: { const: "personal" }, ask: objectSchema({
+      prompt: TEXT_REF_SCHEMA, options: items(TEXT_REF_SCHEMA), title: TEXT_REF_SCHEMA, first_task: TEXT_REF_SCHEMA, first_task_on_skip: { const: "blank" },
+    }, ["prompt", "options", "title", "first_task"]),
     in_use: { const: true } }, ["source", "title", "part_ids", "plugins"])),
   drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA })),
   adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput })),

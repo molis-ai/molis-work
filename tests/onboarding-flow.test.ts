@@ -12,7 +12,7 @@ const ASKS = "11111111-1111-4111-8111-111111111111", CODE = "22222222-2222-4222-
 const words = (literal: string) => ({ literal });
 const pack = (plugin_id: string, rest: { plugins?: string[] } & Record<string, unknown>) => ({ source: { kind: "package", plugin_id, version: "1", digest: "d" }, title: words("一套"), work: words("做事"), first_task: words("先做这件"), part_ids: ["one"], plugins: [], ...rest });
 const PACKS = [
-  pack(ASKS, { place: "personal", ask: { prompt: words("盯哪个？"), options: [words("甲"), words("乙")], title: words("{answer}观察"), first_task: words("跟进{answer}") } }),
+  pack(ASKS, { place: "personal", ask: { prompt: words("盯哪个？"), options: [words("甲"), words("乙")], title: words("{answer}观察"), first_task: words("跟进{answer}"), first_task_on_skip: "blank" } }),
   pack(CODE, { plugins: [CODING] }),
   pack(BOTH, { plugins: [CODING], ask: { prompt: words("叫什么？"), options: [], title: words("{answer}网站"), first_task: words("做{answer}") } }),
 ];
@@ -215,10 +215,18 @@ test("118-3 a scene the person picked speaks for itself: what the Assistant said
 });
 
 test("118-3 a new project the person named is made, also by a scene that usually goes in the personal space", async t => {
-  const { flow, previews } = openRound(t, "半导体周报");
+  const { flow, previews, open, said } = openRound(t, "半导体周报");
   await flow.load();
+  await flow.choosePack(ASKS);
+  flow.replies.set(1, { indexes: new Set(), words: "材料 $&  与设备" });
+  await flow.answer();
+  assert.equal(flow.firstTask(), "跟进材料 $&  与设备");
+  await flow.back();
   await flow.choosePack(ASKS); await flow.answer();
   assert.deepEqual([flow.personal(), flow.title(), previews.at(-1)!.target], [false, "半导体周报", { kind: "new_project", display_name: "半导体周报" }]);
+  const again = open().flow;
+  await again.load();
+  assert.deepEqual([flow.firstTask(), again.firstTask(), said], ["", "", []], "skipping the topic leaves the first message to the person");
 });
 
 test("118-3 a folder that gives nothing is left behind and the scene goes on, with what was answered", async t => {

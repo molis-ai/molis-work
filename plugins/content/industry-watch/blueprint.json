@@ -187,6 +187,7 @@
     "title": {
       "key": "industry-watch.ask.title"
     },
+    "first_task_on_skip": "blank",
     "first_task": {
       "key": "industry-watch.ask.first-task"
     }

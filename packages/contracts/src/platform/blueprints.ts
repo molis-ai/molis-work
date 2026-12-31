@@ -24,7 +24,7 @@ export interface Blueprint {
 /**
  * The one thing worth asking before the plan. The page shows it in the platform's question shape (`AgentQuestion`: a choice with room for the
  * person's own words, or a text field without `options`), so no model is needed. It can always be left blank; the scene then keeps its own
- * `title` and `example_task.input`.
+ * `title` and uses `example_task.input` unless the package asks for a blank message.
  */
 export interface BlueprintAsk {
   prompt: TextRef;
@@ -32,6 +32,8 @@ export interface BlueprintAsk {
   /** What the space is called and what the first task is once the question is answered. The answer goes, as the person gave it, where each says `BLUEPRINT_ANSWER`. */
   title: TextRef;
   first_task: TextRef;
+  /** Leave the message empty if its subject depends on the person's answer. */
+  first_task_on_skip?: "blank";
 }
 /** The slot of a `BlueprintAsk` sentence that takes the answer. */
 export const BLUEPRINT_ANSWER = "{answer}";

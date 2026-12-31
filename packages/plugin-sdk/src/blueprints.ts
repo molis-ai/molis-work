@@ -173,7 +173,7 @@ export function blueprintInWords(blueprint: Blueprint, say: (ref: TextRef) => st
     ...(example && { example_task: { ...example, title: words(example.title), input: words(example.input), result: { ...example.result, location: words(example.result.location) } } }),
     ...(blueprint.opening && { opening: blueprint.opening }),
     ...(blueprint.place && { place: blueprint.place }),
-    ...(ask && { ask: { prompt: words(ask.prompt), options: ask.options.map(words), title: open(ask.title), first_task: open(ask.first_task) } }),
+    ...(ask && { ask: { ...ask, prompt: words(ask.prompt), options: ask.options.map(words), title: open(ask.title), first_task: open(ask.first_task) } }),
   };
 }
 
@@ -321,8 +321,11 @@ function inspectOpening(value: unknown, path: string, problems: PluginDeclaratio
 
 function inspectAsk(value: unknown, inspection: Inspection): void {
   const path = "$.ask", { problems } = inspection;
-  const ask = objectAt(value, path, ["prompt", "options", "title", "first_task"], problems);
+  const ask = objectAt(value, path, ["prompt", "options", "title", "first_task", "first_task_on_skip"], problems);
   if (!ask) return;
+  if (ask.first_task_on_skip !== undefined && ask.first_task_on_skip !== "blank") {
+    problems.push({ path: `${path}.first_task_on_skip`, reason: "Only blank can replace the example when the question is skipped" });
+  }
   inspectText(ask.prompt, `${path}.prompt`, inspection);
   for (const [index, option] of listAt(ask.options, `${path}.options`, problems)?.entries() ?? []) inspectText(option, `${path}.options[${index}]`, inspection);
   for (const field of ["title", "first_task"] as const) {

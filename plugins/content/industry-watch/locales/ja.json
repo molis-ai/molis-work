@@ -16,7 +16,7 @@
     "industry-watch.step.gather": "情報源を選んで報道を比較する",
     "industry-watch.step.write": "観察記事を執筆する",
     "industry-watch.task.title": "最初の観察記事を書く",
-    "industry-watch.task.input": "継続的に追う価値のある業界をひとつ選び、信頼できる情報源をいくつか登録したうえで、それをもとに今週の観察記事を書いてください。",
+    "industry-watch.task.input": "購読中の情報源をもとに、注目している業界の今週の変化を出典とともにまとめてください。",
     "industry-watch.task.location": "Pages の新しい文書",
     "industry-watch.ask.prompt": "どの業界を重点的に追いますか？",
     "industry-watch.ask.ai": "AI 業界",

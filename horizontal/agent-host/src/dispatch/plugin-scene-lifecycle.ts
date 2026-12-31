@@ -122,13 +122,20 @@ export function beganOwnRound(state: PluginSceneState, { ref: run, frozen }: Age
   inTurn(state, run.session_id, () => { if (!state.closed) state.ports.passed(own); });
   watchOwnRound(state, run);
 }
-/** Told of as it stands, each time that is otherwise, until it is over. `last`: how it stood as it was told of already. */
+/**
+ * Told of as it stands, each time that is otherwise, until it is over; then what a part asked or brought that this round was not told goes on
+ * (`roundEnded`), however it ended. `last`: how it stood as it was told of already.
+ */
 function watchOwnRound(state: PluginSceneState, run: AgentRunRef, last?: AgentRunPhase): void {
-  const off = state.adapter.observe(run, ({ phase }) => {
-    if (phase === last) return;
-    last = phase;
-    if (!state.closed) { tellNews(state, run.session_id); state.ports.changed(); }
+  let ended = false;
+  const off = state.adapter.observe(run, view => {
+    const { phase } = view, over = agentRoundOver(view) && !ended;
+    if (phase === last && !over) return;
+    if (phase !== last && !state.closed) { tellNews(state, run.session_id); state.ports.changed(); }
+    last = phase; ended ||= over;
     if (isTerminalAgentPhase(phase)) queueMicrotask(() => off());
+    const own = over && !state.closed ? ownConversation(state, run.session_id) : undefined, { returns } = state.dispatches;
+    if (own) void returns.roundEnded(own).catch(error => { if (!returns.over) state.ports.failures.failed(own.id, error); });
   });
 }
 

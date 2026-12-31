@@ -285,10 +285,11 @@ export class DispatchReturns {
     // A question asked while the conversation was paused, or while a message to it was on its way, has nobody to answer it until now.
     const parts = this.parts(boards, of).filter(({ part, handout }) => !handout.pending && !part.taken_back && !part.archived);
     if (!parts.length) return;
+    // What the person gave up brings nothing about by itself, a question no more than a result: their next round is told of it.
+    if (boards.handouts.session(of.session_id)?.rounds.at(-1)?.given_up) return;
     for (const { part } of parts) this.asked(part);
     const latest = await this.latest(of);
-    // What the person gave up brings nothing about by itself: their next round is told of it.
-    if (!latest || !agentRoundOver(latest) || boards.handouts.session(of.session_id)?.rounds.at(-1)?.given_up) return;
+    if (!latest || !agentRoundOver(latest)) return;
     const [untold] = await this.back(of, false, latest);
     if (untold) await boards.goOn(of.board, untold.step.node_id, () => {
       untold.check();

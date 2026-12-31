@@ -98,16 +98,18 @@ async function withConnectionActions<T>(home: string, localHost: HostActionClien
     if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !work || work.archived || work.continuation_hold === "stopped" || work.executor.kind !== "assistant" || work.reply_target
       || workPartition(work) !== scope.project_id) throw new ActionError("actions.forbidden", "Original assistant work unavailable", { text_key: "workbench.assistant.error.work-unavailable" });
     const grants = () => JSON.stringify([...store.disabledActions(scope.actor_id)].sort()), expectedGrants = grants();
+    // Any change of the work counts, a draft the person types as well: this look says nothing then, and the next one reads the work as it is.
     const current = () => {
-      if (store.get(scope.actor_id, work.work_id).revision !== work.revision || grants() !== expectedGrants) throw new ActionError("actions.forbidden", "Work or grants changed during wait", { text_key: "workbench.assistant.error.work-permissions-changed" });
+      if (store.get(scope.actor_id, work.work_id).revision !== work.revision || grants() !== expectedGrants) throw new ActionError("actions.conflict", "Work or grants changed during wait", { text_key: "workbench.assistant.error.work-permissions-changed" });
     };
     // The role this work carries is the round's own: its pinned version is checked by the round's guards, not again here.
     const authority = assistantRoundActions(localHost, work, () => store.disabledActions(scope.actor_id));
     const actions = await authority.actions!("prologue", { validate: current });
     const expected = required;
     const available = !!(await exactBoundActionView(actions, { ...expected, provider_id: "system.connectors" }))?.availability.available;
+    current();
     if (!available) throw new ActionError("actions.forbidden", "Assistant cannot read connection status", { text_key: "workbench.assistant.error.connection-forbidden" });
-    current(); const result = await read(actions, work); current(); return result;
+    const result = await read(actions, work); current(); return result;
   } finally { db.close(); }
 }
 

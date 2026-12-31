@@ -311,7 +311,9 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
   if (!opened) return;
   closeEditor(page);
   const text = material?.role !== "attachment", chosen = filterValue(page, "domain");
-  const base = { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
+  // A pending save owns the whole sheet, even a field changed back to its initial value (absent from the draft).
+  const pending = page.savingMaterials?.get(id);
+  const base = pending?.base ?? { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
   if (!material) { page.cur = null; page.draft = null; page.trail = []; }
   const sheet = editorForm(page), top = material ? position(page).top : 0;
   sheet.innerHTML = `<div class="cognia-page"><textarea class="mw-textarea cognia-title" name="title" rows="1" data-fit spellcheck="false" aria-label="${uiText("cognia.field.title")}" placeholder="${uiText("cognia.field.title")}"></textarea>`
@@ -323,12 +325,12 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
         ${material ? `<button type="button" aria-pressed="false" data-mode="saved">${uiText("cognia.edit.saved")}</button>` : ""}
       </div><div class="cognia-body" hidden></div><textarea class="mw-textarea cognia-text" name="body" data-fit aria-label="${uiText("cognia.field.body")}" placeholder="${uiText("cognia.edit.placeholder")}"></textarea>` : "") + "</div>";
   // The HTML parser would swallow an initial newline in a textarea.
-  part<HTMLTextAreaElement>(sheet, "[name=title]").value = base.title;
-  if (text) part<HTMLTextAreaElement>(sheet, "[name=body]").value = base.body;
-  part<HTMLSelectElement>(sheet, "[name=domain_id]").value = base.domain;
+  const words = pending?.left ?? base;
+  part<HTMLTextAreaElement>(sheet, "[name=title]").value = words.title;
+  if (text) part<HTMLTextAreaElement>(sheet, "[name=body]").value = words.body;
+  part<HTMLSelectElement>(sheet, "[name=domain_id]").value = words.domain;
   const kept = keepWords(page, id, sheet, base);
-  const pending = page.savingMaterials?.get(id);
-  page.editing = pending ? Object.assign(pending, { kept, base, left: undefined, view: undefined })
+  page.editing = pending ? Object.assign(pending, { kept, left: undefined, view: undefined })
     : { id, kept, base, saving: false, follow: () => follow(page) };
   openSheet(page, "editor");
   named(page);
@@ -339,6 +341,7 @@ export async function openEditor(page: CogniaPage, material: Material | null): P
   if (material) focus.setSelectionRange(0, 0);
   window.molisFit?.(focus);
   sheet.scrollTop = top;
+  if (pending) return;
   const editing = page.editing;
   const restored = await kept.restore();
   if (page.editing !== editing) return;
@@ -445,8 +448,12 @@ async function save(page: CogniaPage, editing: Editing): Promise<void> {
   const { id, base } = editing;
   const pending = page.savingMaterials ??= new Map();
   pending.set(id, editing);
-  const { material, previous } = await page.api<{ material: Material; previous?: Material }>(path, { title: sent.title, body: sent.body, domain_id: sent.domain || null,
-    ...(id ? { read: { title: base.title, body: base.body, domain_id: base.domain || null } } : {}) }).finally(() => pending.delete(id));
+  let result: { material: Material; previous?: Material };
+  try {
+    result = await page.api(path, { title: sent.title, body: sent.body, domain_id: sent.domain || null,
+      ...(id ? { read: { title: base.title, body: base.body, domain_id: base.domain || null } } : {}) });
+  } finally { pending.delete(id); }
+  const { material, previous } = result;
   const here = () => page.editing === editing;
   const kept = keepAfterSave(page, editing, material, sent);
   const read = here() ? await readMaterial(page, material.id, undefined, page.host.scope.signal).then(detail => ({ detail, error: null }), (error: unknown) => ({ detail: null, error })) : null;

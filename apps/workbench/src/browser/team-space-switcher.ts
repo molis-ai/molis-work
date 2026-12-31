@@ -5,7 +5,7 @@ import { bindSpaceMenu, SPACE_MENU_STYLES, type SpaceTarget } from "./space-menu
 import { syncDetailsHref } from "./account-desktop-nav.js";
 import type { AccountIdentity } from "../account-cache-key.js";
 import { toastFailure } from "./browser-utils.js";
-import { teamDestination, teamSaveNotice } from "./team-workbench.js";
+import { askTeam, teamDestination, teamSaveNotice } from "./team-workbench.js";
 import { openPageDialog } from "./page-dialog.js";
 import { subscribeShellEvents } from "./shell-event-stream.js";
 
@@ -246,7 +246,7 @@ export function teamAiPanel(signal: AbortSignal, initial: TeamSpaceStatus) {
     reply.hidden=save.hidden=true;
     output.textContent = t("workbench.team-ai.running");
     try {
-      const result = await molisWorkRequest<{ label: string; text: string; truncated?: boolean }>("/api/team-ai", { method: "POST", body: attempt, key: attempt.requestId, signal });
+      const result = await askTeam(attempt, signal);
       if(signal.aborted||!panel.isConnected)return;
       reply.value=result.text;
       reply.hidden=save.hidden=false;

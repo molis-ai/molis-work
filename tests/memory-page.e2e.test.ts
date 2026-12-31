@@ -40,7 +40,10 @@ async function opened(t: TestContext) {
     const text = key === "Enter" ? "\r" : key.length === 1 ? key : undefined, windowsVirtualKeyCode = ({ Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, Delete: 46 } as Record<string, number>)[key] ?? key.toUpperCase().charCodeAt(0);
     for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, ...(text && type === "keyDown" ? { text } : {}) });
   };
-  const until = (expression: string) => page.wait(expression, { timeoutMs: 20_000 });
+  /** What it waited for did not come: what stood beside the page then says why, on a machine where this cannot be seen. */
+  const until = (expression: string) => page.wait(expression, { timeoutMs: 20_000 }).catch(async (cause: unknown) => {
+    throw new Error(`${String(cause)}\nBeside the page: ${await page.evaluate<string>("[...document.querySelectorAll('[data-side-memory], .mw-toast')].map(node => node.innerText).join(' | ')")}`, { cause });
+  });
   const open = async () => { await page.viewport(1440, 1000); await page.command("Page.navigate", { url: `${env.origin}/projects/${project.project_id}/?openPlugin=memory` }); await until(`${at("[data-memory-page] h1")}?.textContent === "对话"`); };
   const row = (id: string) => `[data-memory-page] [data-memory-row="${id}"]`, beside = (act: string, arg?: string) => `[data-side-memory] [data-memory-act="${act}"]${arg === undefined ? "" : `[data-memory-arg="${arg}"]`}`;
   const show = async (id: string) => { await page.click(row(id) + " .memory-row__open"); await until(`${at('[data-side-memory] [data-memory-edit="text"]')} && ${at(beside("forget", id))}`); };

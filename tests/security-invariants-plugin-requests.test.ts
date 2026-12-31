@@ -131,6 +131,11 @@ test("moveRows leaves out only the row whose copy fails or does not arrive, and 
   assert.equal(s.kept().length, 449, "nothing of a failed copy stays");
   assert.deepEqual(await s.start((async (row: PluginSqlRow, tx: PluginDatabaseTransaction) => { s.copy({ ...row, amount: "0" }, tx); }) as typeof s.copy), { moved: 0, failed: ["r210"] });
   assert.deepEqual([await s.start((row, tx) => s.copy({ ...row, amount: "0" }, tx)), s.kept().length], [{ moved: 1, failed: [] }, 450]);
+  // Every start of the plugin waits for this, so one with nothing to copy does not ask for each row.
+  let asked = 0;
+  const { all, transaction, requests } = s.client();
+  await moveRows({ all, transaction, requests: { done: (operation, key) => { asked += 1; return requests.done(operation, key); } } }, { from: "entries", key: "id", to: "entries_2", to_key: "id" }, s.copy);
+  assert.equal(asked, 1);
 });
 
 test("moveRows copies a row that refers to a later one of its own table", async t => {

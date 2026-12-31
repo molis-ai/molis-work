@@ -60,13 +60,13 @@ export async function moveRows(database: Pick<PluginDatabase, "all" | "requests"
     for (let at = 0; at < waiting.length; at += BATCH) {
       const ids = waiting.slice(at, at + BATCH);
       const batch = await database.transaction(transaction => {
-        const there = new Set(first ? transaction.all(`SELECT ${toKey} AS id FROM ${to} WHERE ${toKey} IN (${sqlPlaceholders(ids.length)})`, ids).map(row => row.id) : []);
+        const there = new Set(first ? transaction.all(`SELECT ${toKey} AS id FROM ${to} WHERE ${toKey} IN (${sqlPlaceholders(ids.length)})`, ids).map(row => String(row.id)) : []);
         const refused: typeof failed = [];
         let copied = 0;
         for (const id of ids) {
           try {
             once(transaction, operation, String(id), () => {
-              if (there.has(id)) return;
+              if (there.has(String(id))) return;
               const row = transaction.get(`SELECT * FROM ${from} WHERE ${key} = ?`, [id]);
               if (!row) throw new Error(`A row of ${move.from} has no id in ${move.key}`);
               requireSynchronous(copy(row, transaction), "A row is copied in the synchronous transaction it was read in");
@@ -75,7 +75,7 @@ export async function moveRows(database: Pick<PluginDatabase, "all" | "requests"
                 throw new Error(`Row ${String(id)} of ${move.from} is not in ${move.to} after it was copied: insert it there under its own id, in a column of the same type`);
               }
             });
-            if (!there.has(id)) copied += 1;
+            if (!there.has(String(id))) copied += 1;
           } catch (error) { refused.push({ id, key: String(id), error }); }
         }
         return { copied, refused };

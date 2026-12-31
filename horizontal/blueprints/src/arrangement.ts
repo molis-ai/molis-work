@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { randomUUID } from "node:crypto";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, pluginBehind, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sceneIdOf, type Blueprint, type BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import {
   ARRANGEMENT_PROVIDER_ID, arrangementActions as a, arrangementErrors, type ArrangementMaterial, type ArrangementPlugin, type ArrangementProposal,
@@ -27,6 +27,8 @@ export interface ReplacedProposal { readonly change_id: string; readonly proposa
 export interface ArrangementHostPorts {
   readonly home: string;
   readonly locale: () => string;
+  /** Whether the caller is one of the Assistant's own conversations: the tools that read and propose are offered to no one else. */
+  readonly held: (caller: ActionCallContext) => ActionAvailability;
   /** The open arrangement the calling round's conversation belongs to. Throws when it has none, or it was adopted or left meanwhile. */
   readonly current: (caller: ActionExecutionContext) => ArrangementRecord;
   /** Every plugin on this computer a space can open, in the reader's language. */
@@ -84,18 +86,20 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
   const store = new AdoptionStore(host.home);
   /** The person's own saved setups, then the ready-made scenes. */
   const scenes = (caller: ActionExecutionContext): SceneSnapshot[] => [...store.setups(caller), ...host.packs(caller)];
+  /** A tool of the conversation's alone: a plugin's own Agent is an agent too, and is not offered it. */
+  const held: typeof bindActionHandler = (definition, run) => bindActionHandler(definition, run, { availability: host.held });
   const handlers = [
-    bindActionHandler(a.state, async (_input, caller) => {
+    held(a.state, async (_input, caller) => {
       const record = host.current(caller), [space, materials] = await Promise.all([host.space(caller, record), host.readable(record)]);
       assertCurrent(caller);
       return { target: record.target, space, available_plugins: [...host.plugins()], materials: [...materials], proposal: record.proposal };
     }),
-    bindActionHandler(a.scenes, (_input, caller) => {
+    held(a.scenes, (_input, caller) => {
       const { project_id } = host.current(caller), used = store.scenesInUse({ actor_id: caller.actor_id, project_id });
       assertCurrent(caller);
       return { scenes: scenes(caller).map(scene => sceneRow(scene, used)) };
     }),
-    bindActionHandler(a.material, async (input, caller) => {
+    held(a.material, async (input, caller) => {
       const record = host.current(caller), text = await host.material(record, input.label);
       // Asked after the text is in hand: what may be read is what it is when the round gets it.
       const material = (await host.readable(record)).find(one => one.label === input.label);
@@ -109,7 +113,7 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
         throw error;
       }
     }),
-    bindActionHandler(a.propose, async (input, caller) => {
+    held(a.propose, async (input, caller) => {
       const { understanding, title, first_task, gaps = [] } = input;
       if (input.scene !== undefined) {
         const scene = scenes(caller).find(({ source }) => sceneIdOf(source) === input.scene);
@@ -151,7 +155,7 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       const proposal = { ...replaced.proposal, source: draft.source };
       host.keepProposal(record, proposal);
       return { proposal };
-    }),
+    }, { availability: caller => pluginBehind(caller) ? { available: false, code: "actions.forbidden", reason: "No plugin takes a proposal back", text_key: "common.error.forbidden" } : { available: true } }),
     bindActionHandler(a.setup, (_input, caller) => {
       assertCurrent(caller);
       if (!caller.project_id) throw new ActionError("actions.project_required", "Only a space can be saved as a setup", { text_key: "common.error.project-required" });

@@ -1,5 +1,5 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantNameable, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_PLUGIN_ID, type AssistantNameable, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createImeGuard, stepOf, type ImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ComposerControl, ComposerDelivery, ComposerDraftAdapter, ComposerHandle, ComposerOptions, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
@@ -122,7 +122,7 @@ export function createComposer(options: Options) {
     return JSON.stringify([session.project.id, session.curId, session.curEvent]);
   });
   /** Only the Assistant's own conversations hand on: there, @ names whom. */
-  const handsOn = () => { const work = getWork(); return !editorState.boundPage && (work ? work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by && !work.arrangement : true); };
+  const handsOn = () => { const work = getWork(); return !editorState.boundPage && (work ? work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by : true); };
   const names = namePicker(options.store, readText, () => "molis.assistant.names:" + choices.selectedPartition(), () => handsOn() ? choices.partitionApi<AssistantNameable[]>(choices.selectedPartition(), "names" + (session.curId ? "?work=" + encodeURIComponent(session.curId) : "")) : null);
   const namedIn = (words: string) => handsOn() ? names.named(words) : [];
   const withFiles = new WeakSet<Draft>(), attachments = new WeakMap<Draft, ReturnType<typeof createAttachments>>();
@@ -137,9 +137,12 @@ export function createComposer(options: Options) {
   const askAssistant = () => { const page = globalThis.molisBarReceivers?.front() || null; if (page && editorState.declined !== page) { editorState.declined = page; syncComposer(); heading.drawHead(); } };
   if (panel) { const observer = new MutationObserver(() => { if (panel.hidden) editorState.declined = null; syncComposer(); }); observer.observe(panel, { attributes: true, attributeFilter: ["hidden", "data-max"] }); session.signal.addEventListener("abort", () => observer.disconnect(), { once: true }); }
   const asOutcome = (res: Awaited<ReturnType<typeof sender.post>>, id: string): ComposerOutcome => res.consumed === false ? { state: "failed", message: readText("workbench.assistant-composer.the-original-send-is-confirmed-the-draft-here") } : ({ state: "sent", ...(res.outcome === "repeated" || res.outcome === "queued" ? { receipt: { input_id: "send." + id, replayed: res.outcome === "repeated", delivered: res.outcome === "queued" ? "queued" : "run" } } : {}) });
-  const submit = async (sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce, cleared?: (revision: number) => void): Promise<ComposerOutcome> => {
+  const submit = async (sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce, begins: boolean, cleared?: (revision: number) => void): Promise<ComposerOutcome> => {
     const { materials: list, over, positions } = attachments.get(draftHere!)!.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
+    // The first words in a project with nothing in it yet say what it is for: they go with the method that sets a space up, unless the person
+    // brought something of their own to work on or named a method themselves.
+    if (begins && !list.length) { const setup = await catalog.named(ASSISTANT_PLUGIN_ID, "space-setup"); if (setup) list.push(setup); }
     const folder = folders.current(), asked = { workspace_id: folder?.workspace_id, hand_to: namedIn(sent.text), projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials: list, ...(before ? { before } : {}) };
     return sender.post(sent.text.trim(), asked).then(res => {
       if (res.consumed) {
@@ -158,9 +161,11 @@ export function createComposer(options: Options) {
     const owner = id ? drafts.draftFor(id) : undefined;
     const mine = { text: sent.text, mount: mountedFor }, before = owner?.prepare!(sent.text);
     const answered = id ? undefined : drafts.sending(draftHere!); let unknown = false;
+    // Read before anything of the send shows: the page stops standing as an empty project once the conversation opens.
+    const begins = !id && document.body.hasAttribute("data-home-start");
     editorState.sending += 1; if (id) drafts.going.set(id, mine);
     try {
-      const outcome = await submit(sent, before, projectOnce, projectOnce ? undefined : owner?.cleared);
+      const outcome = await submit(sent, before, projectOnce, begins, projectOnce ? undefined : owner?.cleared);
       const settleProjectSend = async () => { if (!projectOnce) return; if (session.currentWorkItem?.id === projectOnce.id) { editorState.itemScopeDismissed = false; paintItemPill(); } if (owner && before) { try { await owner.settle!(await before); } catch { /* Send already landed. */ } } };
       if (outcome.state === "sent") await settleProjectSend();
       if (outcome.state === "unknown") { unknown = true; return { ...outcome, check: async () => { const state = await outcome.check(); if (state !== "unknown") answered?.(); if (state === "sent") await settleProjectSend(); return state; } }; }

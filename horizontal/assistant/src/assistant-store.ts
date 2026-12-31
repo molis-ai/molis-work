@@ -61,6 +61,11 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   opened_by?: string;
   /** The other plugins that are given what comes of it, and the permissions nothing is read by here (`assistant.scheduled.run`): as lasting as `opened_by`. */
   opened_with?: { readonly plugins?: readonly string[]; readonly without?: readonly string[] };
+  /**
+   * The round of arranging this conversation was opened for (118-2), where an arranging entry opened it: the space its arranging tools work
+   * on, which a new project's is not the conversation's own. A link and nothing more: the conversation is an ordinary one in every other way.
+   */
+  arrangement?: { id: string };
   /** Whose piece of work it is, as the plugin's call said it (`ActionCallContext.pieces_of_work`): what this conversation changes for it was changed for that work. */
   handed_for?: ActionCallContext["pieces_of_work"];
   /** The Host binds executable works to the destination partition when it creates them. */

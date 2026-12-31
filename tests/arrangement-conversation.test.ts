@@ -1,4 +1,3 @@
-import { roundMaterialText } from "./fixtures/round-parts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
+import { arrangementActions as tools, type ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { blueprintActions as scenes } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -54,11 +53,11 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
   assert.equal(h.model.bodies.length, 4, "three calls and one reply, with nothing summarized beforehand");
   const [first, , third] = h.model.bodies as [string, string, string];
   assert.ok(first.includes(JSON.stringify(wish.trim()).slice(1, -1)), "the person's sentence reaches the model as written");
-  assert.equal(roundMaterialText(first, "space"), undefined, "it runs in the personal space, whose plugins are not the ones being arranged");
+  assert.ok(first.includes("## Which space"), "the conversation the entry opens carries the method that says how a space is set up");
   const offered = (JSON.parse(first) as { tools: { function: { name: string } }[] }).tools.map(tool => tool.function.name);
   assert.ok(offered.includes("ask-user") && offered.includes("change-reversible"), offered.join(", "));
-  assert.deepEqual([offered.includes("list-memories"), first.includes("memory-cards"), first.includes(HABIT)], [true, true, false], "it is told of what is kept and may look, and keeps nothing");
-  for (const other of ["dispatch-subagent", "delegate-work", "remember", "suggest-memory", "forget-memory", "erase-from-memory", "write", "board-plan"]) assert.ok(!offered.includes(other), `${other} is not for arranging`);
+  // An ordinary conversation of the personal space: what is kept there is its to look at and to add to, as in any other.
+  assert.deepEqual([offered.includes("list-memories"), offered.includes("remember"), first.includes("memory-cards")], [true, true, true]);
   assert.ok(!first.includes("东门") && third.includes("东门"), "the material is read when the round asks for it, not before");
   const projects = () => h.withCatalog({ homeDirectory: h.directory }, catalog => catalog.listProjects().map(project => project.display_name));
   assert.ok(!(await projects()).includes("河岸放映会"), "a proposal makes no project");
@@ -79,6 +78,31 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
   assert.deepEqual([await h.folders(PERSONAL_SPACE_PROJECT_ID), await h.folders(project_id)], [[], [[realpathSync(brought), "read"]]], "the folder goes with the project");
 
   assert.equal((await h.request(`/api/onboarding/context/${id}/say`, { text: "再加一个看板", request_id: "say-too-late" })).status, 400, "an adopted round is over");
+});
+
+test("118 the first words in a project with nothing in it become a proposal its own conversation is shown, and the person takes it there", { timeout: 120_000 }, async t => {
+  const h = await home(t, [
+    gateway("read-capability", tools.state.capability_id, {}),
+    gateway("change-reversible", tools.propose.capability_id, { understanding: "像是一次线下放映的筹备", title: "河岸放映会", plugins: [pages, todo], first_task: "写好周六的入场指引" }),
+  ]);
+  await h.setModel();
+  const space = (await h.createProject("周六放映")).reference.project_id, at = `/projects/${space}`;
+  const offered = async () => (await h.ok(`/api/onboarding/context?proposal=1&project=${space}`) as unknown as { open: { id: string; proposal: ArrangementProposal } | null }).open;
+  assert.equal(await offered(), null, "nothing is on offer before anything is said");
+  // An ordinary send in the project: no arranging entry opened this conversation, so it arranges the space it is in.
+  await h.ok(`${at}/api/assistant/send`, { request_id: randomUUID(), text: "筹备周六的河岸放映会，先把入场安排好" });
+  let open = await offered();
+  for (let tries = 0; tries < 600 && !open; tries++) { await new Promise(resolve => setTimeout(resolve, 50)); open = await offered(); }
+  assert.ok(open, "the proposal the conversation saved is the space's one open proposal");
+  assert.deepEqual([open.proposal.title, open.proposal.plugins], ["河岸放映会", [pages, todo]]);
+
+  // The person's own press, through the scene's preview and adoption and the round's own end, as the page that makes a project uses them.
+  const part_ids = [pages, todo];
+  const preview = await h.ok(`${at}/api/blueprints/preview`, { source: open.proposal.source, target: { kind: "current_project" }, part_ids }) as unknown as { preview_id: string };
+  const applied = await h.ok(`${at}/api/blueprints/apply`, { preview_id: preview.preview_id, part_ids, request_id: "take-it" }) as unknown as { adoption_id: string };
+  const done = await h.ok(`/api/onboarding/context/${open.id}/adopt`, { adoption_id: applied.adoption_id }) as unknown as ContextJourney;
+  assert.deepEqual([done.phase, done.project_id], ["complete", space]);
+  assert.equal(await offered(), null, "once taken it is no longer on offer");
 });
 
 test("118-2 without a model the words are kept and the round says a model is needed; an empty start needs neither", { timeout: 60_000 }, async t => {

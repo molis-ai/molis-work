@@ -7,6 +7,7 @@ import {
   type ActionReference,
   type ActionView,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import type {
@@ -16,6 +17,7 @@ import type {
   EvaluationRecordedCapability,
   EvaluationReplayReceipt,
   EvaluationRunExecuteInput,
+  EvaluationRunUsage,
   EvaluationRunView,
   EvaluationSampleView,
   EvaluationStep,
@@ -39,12 +41,13 @@ import {
   readObservationCoverage,
   readRetryReceipts,
   readSampleHold,
+  summarizeRecords,
   summarizeRunRecords,
   type CommandReceipt,
 } from "./observation-bridge.js";
 import { evaluateExpectation, type EvaluationJudge } from "./rules.js";
 import { evaluationErrors } from "./schema.js";
-import { attemptsRefusedOnTheWay, countWorkOutcomes, deriveRunCoverageUnknowns, extractObservedConditions, funnelOf, isActionCommandRecord, usageOf } from "./unknown-and-funnel.js";
+import { addUsage, attemptsRefusedOnTheWay, countWorkOutcomes, deriveRunCoverageUnknowns, extractObservedConditions, funnelOf, isActionCommandRecord, usageOf } from "./unknown-and-funnel.js";
 import { words } from "./words.js";
 
 /** Everything the rules read about one piece of work, taken out of wherever it was recorded. Plain data: it can come from another process. */
@@ -67,6 +70,8 @@ export interface EvaluationBenchResult {
   readonly work: CollectedWork;
   readonly answer: Omit<EvaluationAnswer, "steps">;
   readonly model: EvaluationModelChoice & { readonly api_format?: ModelApiFormat };
+  /** The plugin that was made and installed there, as anybody would be handed it (`EvaluationTask.make`). It outlives the environment, for the person to try. */
+  readonly package?: PluginPackageBundle;
 }
 
 /**
@@ -77,6 +82,8 @@ export interface EvaluationBench {
   do(request: EvaluationBenchRequest): Promise<EvaluationBenchResult>;
   /** The model a round will use and its provider's name, so the round can say so before its first answer. Refuses when there is none. */
   resolveModel(choice?: EvaluationModelChoice): Promise<EvaluationModelChoice & { readonly provider_name?: string }>;
+  /** Refuses, before anything is done, questions that this computer lacks something for: they would all come out the same for no fault of what is evaluated. */
+  refuse?(samples: readonly EvaluationSampleView[]): void;
 }
 
 /** The bench could not do the question. `model_unavailable`: no model is set up, or it refused or failed the request. */
@@ -163,7 +170,8 @@ const evidenceText = (items: readonly ObservationEvidenceItemView[] | undefined,
  * What the Assistant did, in order: each action it called and each tool of its own that brought something in. The board's own tools are left
  * out, the board itself says what came of them. An action refused before it reached its owner has only the tool attempt's record, so that counts.
  */
-function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedCapability[] = []): readonly EvaluationStep[] {
+function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedCapability[] = [], madePlugin?: string): readonly EvaluationStep[] {
+  const by = (provider_id: unknown) => madePlugin !== undefined && provider_id === madePlugin ? { made: true as const } : {};
   const recorded = new Map(capabilities.map(item => [`${item.provider_id}:${item.capability_id}`, item]));
   const refused = new Set(attemptsRefusedOnTheWay(work.records));
   return work.records.flatMap((record): EvaluationStep[] => {
@@ -172,7 +180,7 @@ function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedC
     const content = { ...(input === undefined ? {} : { input }), ...(result === undefined ? {} : { result }) };
     if (record.fact === "action.call" && typeof record.detail.action === "string") {
       const known = recorded.get(`${record.provider_id}:${record.detail.action}`);
-      return [{ action: record.detail.action, ...(record.provider_id ? { provider_id: record.provider_id } : {}), ...(known ? { title: known.title, recorded: true } : {}),
+      return [{ action: record.detail.action, ...(record.provider_id ? { provider_id: record.provider_id } : {}), ...(known ? { title: known.title, recorded: true } : {}), ...by(record.provider_id),
         change: isActionCommandRecord(record), outcome: record.outcome, ...failure, ...content }];
     }
     if (record.fact !== "agent.tool" || !record.stage) return [];
@@ -180,7 +188,7 @@ function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedC
     if (capability_id !== undefined || calls_action === true) {
       if (!refused.has(record) || typeof capability_id !== "string") return [];
       const known = recorded.get(`${provider_id}:${capability_id}`);
-      return [{ action: capability_id, ...(typeof provider_id === "string" ? { provider_id } : {}), ...(known ? { title: known.title, recorded: true } : {}),
+      return [{ action: capability_id, ...(typeof provider_id === "string" ? { provider_id } : {}), ...(known ? { title: known.title, recorded: true } : {}), ...by(provider_id),
         change: known ? known.effect !== "read" : false, outcome: record.outcome, ...failure }];
     }
     return record.stage.startsWith("board-") ? [] : [{ action: record.stage, change: false, outcome: record.outcome, ...failure, ...content }];
@@ -205,6 +213,7 @@ type Executed = {
   readonly runView: EvaluationRunView;
   readonly holdRecordIds: readonly string[];
   readonly outcomeCounts: Readonly<Partial<Record<ObservationOutcome, number>>>;
+  readonly package?: PluginPackageBundle;
 };
 
 async function collectEvaluationRecords(
@@ -252,11 +261,30 @@ async function collectWork(client: ActionClient, caller: ActionCallContext, clie
   return { records, evidence, coverage, ...(totals ? { totals } : {}), ...(retryReceipts ? { retryReceipts } : {}) };
 }
 
-/** What the Assistant's rounds left in the environment of one question. What was set up before it spoke has no round and is left out; `since`: so are the rounds of earlier conversations. */
+/** What the Assistant's rounds left in the environment of one question. What was set up before it spoke has no round and is left out; `since`: so are the rounds of earlier conversations; null: nobody was asked to do anything, so whatever is on record is not the question's. */
 export async function collectTaskWork(client: ActionClient, caller: ActionCallContext, clientFor: (caller: ActionCallContext) => ActionClient, sample: EvaluationSampleView,
-  project_id: string, since?: string): Promise<CollectedWork> {
-  const records = await queryAllObservationRecords(client, caller, { project_id });
-  return collectWork(client, caller, clientFor, { project_id, query: {}, expectations: sample.expectations }, records.filter(record => record.work.run_id !== undefined && (since === undefined || record.occurred_at >= since)));
+  project_id: string, since?: string | null): Promise<CollectedWork> {
+  const records = since === null ? [] : await queryAllObservationRecords(client, caller, { project_id });
+  // Making a plugin leaves more on record than is kept: what is gone from before the question was asked is no gap in what it left.
+  return collectWork(client, caller, clientFor, { project_id, query: since ? { since } : {}, expectations: sample.expectations }, records.filter(record => record.work.run_id !== undefined && (!since || record.occurred_at >= since)));
+}
+
+/**
+ * What the rounds in a question's environment cost while a plugin was made there, which is no part of the work it is judged by. The records give
+ * up their oldest once they reach their size (`L5-15`), and one plugin fills that: it is counted while it is made, each stretch once.
+ */
+export function makingCost(client: ActionClient, caller: () => ActionCallContext | Promise<ActionCallContext>, project_id: string) {
+  const counted: EvaluationRunUsage[] = [];
+  let since: string | undefined;
+  const upTo = async (until: number): Promise<void> => {
+    counted.push(usageOf((await summarizeRecords(client, await caller(), { project_id, ...(since ? { since } : {}), until: new Date(until).toISOString() })).model, []));
+    since = new Date(until + 1).toISOString();
+  };
+  return { upTo, async total(until: number): Promise<EvaluationRunUsage> {
+    await upTo(until);
+    const { timed_runs: _, ...usage } = addUsage(counted);
+    return usage;
+  } };
 }
 
 /** A question nobody answered: every expectation stays open, for that reason and no other. */
@@ -321,12 +349,12 @@ async function doTask(ctx: RunExecutionContext, startedMs: number): Promise<Exec
     if (error.reason === "model_unavailable") throw evaluationErrors.model_unavailable("The model gave no answer", { key: "workbench.evaluation.error.model-unavailable" });
     return { runView: runViewOf(ctx, "live_model", startedMs, { results: unanswered(sample), unknowns: ["not_answered"], limitations: [], records: [], funnel: funnelOf(undefined), usage: usageOf(undefined, []) }), outcomeCounts: {}, holdRecordIds: [] };
   }
-  const answer = { ...done.answer, steps: stepsOf(done.work, sample.task!.capabilities) };
+  const answer = { ...done.answer, steps: stepsOf(done.work, sample.task!.capabilities, done.answer.made?.plugin_id) };
   const scored = await score(ctx, done.work, deriveRunCoverageUnknowns(done.work.coverage, sample, ctx.nowIso()), answer);
   const unknowns = answer.ended === "timed_out" ? [...scored.unknowns, "not_answered" as const] : scored.unknowns;
   const runView = { ...runViewOf(ctx, "live_model", startedMs, { ...scored, unknowns }), answer, model_run_info: { mode: "live" as const, provider: done.model.provider_id, model_id: done.model.model_id,
     ...(done.model.api_format ? { api_format: done.model.api_format } : {}) } };
-  return { runView, outcomeCounts: countWorkOutcomes(done.work.records), holdRecordIds: [] };
+  return { runView, outcomeCounts: countWorkOutcomes(done.work.records), holdRecordIds: [], ...(done.package ? { package: done.package } : {}) };
 }
 
 export async function executeSampleEvaluationRun(ctx: RunExecutionContext): Promise<Executed> {

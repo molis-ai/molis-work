@@ -7,6 +7,7 @@ import { CODING_TEXT_EXCERPT_SCHEMA_VERSION, CODING_TEXT_EXCERPT_TYPE, type Codi
 import { type CodingActivation, selected } from "./route-activation.js";
 import { CODING_EXCERPT_KIND, subjectRange } from "./route-actions.js";
 import { bodyOf } from "./route-entry.js";
+import { codingMaterialKey, savedMaterials, type CodingMaterial } from "./materials.js";
 import { filled } from "./run-inputs.js";
 import { codingText } from "./words.js";
 
@@ -54,7 +55,12 @@ export const excerptRoutes = (a: CodingActivation): PluginRouteBinding[] => [
     const excerpt: CodingTextExcerpt = { session_id: record.session_id, text: filled(body.text, "coding.field.excerpt", true), source: sourceOf(body.source) };
     await beforeWrite(); beforeWrite.assert_current();
     const { subject, revision } = keepExcerpt(a.context, excerpt);
-    return { ref: { subject, pin: { mode: "current", read_revision: revision } }, title: excerptTitle(excerpt) };
+    const kept: CodingMaterial = { ref: { subject, pin: { mode: "current", read_revision: revision } }, title: excerptTitle(excerpt) };
+    if (body.bring === true) {
+      const there = savedMaterials(a.context, record.session_id, "brought");
+      if (!there.some(one => codingMaterialKey(one) === codingMaterialKey(kept))) a.context.services!.storage!.set(`brought:${record.session_id}`, JSON.stringify([...there, kept]));
+    }
+    return kept;
   }),
   a.route("coding.excerpt", async (request, _api, _execution, _beforeWrite, { reader }) => {
     const id = request.params.excerptId ?? "", { excerpt, revision } = readExcerpt(a.context, id);

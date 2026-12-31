@@ -43,8 +43,10 @@ function renderLimit({ daily_tokens }: AssistantProactive, { today, per_look }: 
 /** The page once read. `limitOpen`: the limit stays open while the person chooses one. */
 export function renderProactiveBody(preference: AssistantProactive, status: ProactiveStatus, notificationsHref: string, limitOpen = false): string {
   if (!preference.enabled) return renderOff();
-  const { today, kinds, places, model } = status, out = places.filter(place => place.out), rest = places.filter(place => !place.out);
-  const looked = !model || !today.projects ? t.text("workbench.proactive.not-yet") : today.said ? t.text("workbench.proactive.today-said", { projects: today.projects, said: today.said }) : t.text("workbench.proactive.today-nothing", { projects: today.projects });
+  const { today, kinds, places } = status, out = places.filter(place => place.out), rest = places.filter(place => !place.out);
+  // Held back, opening a project begins nothing: only that it has not looked is said then.
+  const waits = !status.model || status.paused_until || status.stopped || !kinds.some(({ on }) => on);
+  const looked = !today.projects ? waits ? t.text("workbench.proactive.not-yet-today") : t.text("workbench.proactive.not-yet") : today.said ? t.text("workbench.proactive.today-said", { projects: today.projects, said: today.said }) : t.text("workbench.proactive.today-nothing", { projects: today.projects });
   const switchOf = (what: string, name: string, checked: boolean) => renderSwitch({ checked, attrs: { "data-proactive": what, "aria-label": name } });
   const days = [...new Set([...A_DAY, preference.daily_suggestions])].sort((a, b) => a - b);
   return `${renderStopped(status, preference)}

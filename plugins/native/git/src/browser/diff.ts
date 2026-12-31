@@ -4,7 +4,7 @@ import { renderDiff, unifiedPatch, type DiffMode, type DiffView, type DiffViewLa
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { changeId } from "../changes.js";
 import { conflictBlocks } from "../conflict-blocks.js";
-import { followingOf, home, openNext, openPlace, rowElement } from "./list.js";
+import { followingOf, home, openNext, openPlace, rowElement, rowOf } from "./list.js";
 import { begin, clearResultSelection, currentResult, diffState, drawPath, indexTitle, inFolder, note, noteFailure, openKey, placeOf, request, reviewAsked, sayRefusal, selectResult, stillOpen, tell, wasRefused, type DiffResult, type GitPage, type ResultSelection, type ShowOptions } from "./page.js";
 import { chosenLines, compose, conflictKey, conflictValue, endingsLike, isPlace, partsOf, type Choice, type ConflictDraft, type ConflictAnswer, type DiffAnswer, type Selected } from "./types.js";
 
@@ -75,6 +75,16 @@ export async function openDiff(page: GitPage, path: readonly string[], side: Sel
   page.detail.setAttribute("aria-busy", "true");
   opened.set(page, new Set());
   drawPath(page, name);
+  page.q("[data-git-location]").textContent = [page.summary?.branch, path.slice(0, -1).join("/")].filter(Boolean).join(" · ");
+  const sides = page.q("[data-git-sides]");
+  const other = rowOf(page, changeId(path, side === "index" ? "worktree" : "index"));
+  const both = other !== undefined && other.kind !== "conflicts";
+  sides.querySelectorAll<HTMLButtonElement>("[data-git-side]").forEach(button => {
+    const current = button.dataset.gitSide === side;
+    button.hidden = !both && !current;
+    button.disabled = !both;
+    button.setAttribute("aria-pressed", String(current));
+  });
   const said = page.q("[data-git-reading]"), slow = setTimeout(() => { if (currentResult(page, selection)) said.textContent = uiText.text("git.diff.reading"); }, 400);
   try {
     const value = await request<DiffAnswer>(page, "/diff", "POST", { workspace_id: page.workspace, path, side });
@@ -165,6 +175,13 @@ export function installDiff(page: GitPage): void {
   const { lifetime } = page;
   if (readStoredText(LAYOUT_KEY) === "split") page.layout = "split";
   bindDiffFolds(page.q("[data-git-diff]"), { signal: lifetime.signal, onReveal: fold => opened.get(page)?.add(fold) });
+  lifetime.listen(page.q("[data-git-sides]"), "click", event => {
+    const side = (event.target as Element).closest<HTMLElement>("[data-git-side]")?.dataset.gitSide;
+    const selection = page.resultSelection;
+    if (selection.kind !== "diff" || side === selection.side || (side !== "index" && side !== "worktree")) return;
+    const other = rowOf(page, changeId(selection.path, side));
+    if (other && other.kind !== "conflicts") void openDiff(page, selection.path, side);
+  });
   lifetime.listen(page.q("[data-git-layouts]"), "click", event => {
     const mode = (event.target as Element).closest<HTMLElement>("[data-git-layout]")?.dataset.gitLayout;
     if (mode !== "unified" && mode !== "split") return;

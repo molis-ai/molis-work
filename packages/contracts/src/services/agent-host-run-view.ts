@@ -86,7 +86,7 @@ type Step = AgentRunView["activity"][number];
  * A published view and everything in it is read-only. Host and page subscribers share entries. Freeze only the new parts
  * of each publication; an unchanged tail or field is already frozen.
  */
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
   Object.freeze(value);
   for (const child of Object.values(value)) deepFreeze(child);
@@ -745,6 +745,20 @@ export function agentRoundMessages(rounds: readonly AgentRunView[]): Array<Agent
   });
 }
 
+/** A session's place among its conversation's: its own rounds, and where the earlier ones are. */
+export type AgentConversationPart = Pick<AgentSessionView, "continues" | "forked_from" | "runs">;
+
+/**
+ * A conversation's rounds, oldest first, each under the session it was run in, which is where it is read: this session's (up to round `through`), and
+ * before them those of the session it took over from, or of the conversation it branched off up to the last one it carried over.
+ */
+export async function agentConversationRounds({ continues, forked_from, runs }: AgentConversationPart, readSession: (session: AgentSessionRef) => Promise<AgentConversationPart>, through?: string): Promise<AgentRunRef[]> {
+  const upto = through === undefined ? runs.length : runs.findIndex(run => run.run_id === through) + 1, further = upto ? undefined : through;
+  const earlier = continues ? await agentConversationRounds(await readSession(continues), readSession, further)
+    : forked_from?.run ? await agentConversationRounds(await readSession(forked_from.session), readSession, further ?? forked_from.run.run_id) : [];
+  return [...earlier, ...runs.slice(0, upto)];
+}
+
 /** Where a session stands, without its rounds: enough for a directory of many sessions. */
 export interface AgentSessionStatus {
   session_id: string;
@@ -760,6 +774,8 @@ export interface AgentSessionStatus {
   steps?: { mine: number; subtasks: number; unowned: number };
   /** The rounds the platform started (`AgentFrozenStart.goes_on`), oldest first: a plugin that keeps something of each round itself takes in here those it has not got, however late it looks. */
   goes_on_runs?: string[];
+  /** As `AgentSessionView.forked_from`: a page that lists conversations says which one branched off which. */
+  forked_from?: import("./agent-conversations.js").AgentForkOrigin;
 }
 
 /** One of a plugin's own conversations in the list of them. `state`: where the whole of it stands (`WORK_EXECUTOR_SESSION_STATES`), not only its latest round. */

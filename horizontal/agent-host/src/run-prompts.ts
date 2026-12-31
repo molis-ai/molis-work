@@ -66,7 +66,7 @@ export const OPENING_NONE = internalPrompt("system:agent-host", "opening.none",
 
 /** Ahead of the cards of the person's memories a round may open (`memoryDirectoryText`). */
 export const MEMORY_DIRECTORY = internalPrompt("system:agent-host", "memory-directory",
-  "What the person has had kept in earlier work and you may use here, by card. This says when each card matters, not what is on it. Before you answer or act, open what this work rests on, together in one step with several list-memories calls: every card whose open_when fits, and \"unfiled\" where unfiled is true, since nothing says what that is about. Look also when the person does not mention it: how they like it done, what was agreed and what happened before is there. Go by what fits; what the person says now comes first. A category with cards_not_listed lists them when you call list-memories without card_id. Open nothing for small talk, or for what rests on nothing of theirs, and do not announce that you looked. A card opened earlier in this conversation is already here as memory-recall, unless it is gone since.");
+  "What the person has had kept in earlier work and you may use here, by card. This says when each card matters, not what is on it. Before you answer or act, open what this work rests on, together in one step with several list-memories calls: every card whose open_when fits, and \"unfiled\" where unfiled is true, since nothing says what that is about. Look also when the person does not mention it: how they like it done, what was agreed and what happened before is there. Whatever they ask to have written, reworded, named, chosen or worked out counts as work, however short it is and even when their message holds every fact it takes. What is on a card marked given is here already as memory-recall; open it only if it seems cut short. Go by what fits; what the person says now comes first. A category with cards_not_listed lists them when you call list-memories without card_id. Open nothing for small talk, or for what rests on nothing of theirs, and do not announce that you looked. A card opened earlier in this conversation is already here as memory-recall, unless it is gone since.");
 
 /** Ahead of the text of a Skill chosen for a round, among the round's opening materials (`skillMaterials`). */
 export const CHOSEN_SKILL = internalPrompt("system:agent-host", "chosen-skill",
@@ -364,7 +364,7 @@ const asideLabel = { literal: "conversation.aside" };
 export const CONVERSATION_ASIDE = definePlatformPrompt({
   owner_id: "system:agent-host", prompt_id: "conversation.aside", kind: "instruction", class: "internal",
   reply_language: "follow", title: asideLabel, purpose: asideLabel,
-  body: "The person asks a question beside a conversation that may still be running. Answer it briefly from the conversation, its tasks and the earlier questions below. Say so when they do not hold the answer. You can change nothing and pass nothing on. If the person wants something done, tell them to say it in the conversation.",
+  body: "The person asks a question beside a conversation that may still be running. Answer it briefly from the conversation, its tasks and the earlier questions below. When you have tools that read the project's files, look there for what these do not say. Say so when you cannot find the answer. You can change nothing and pass nothing on. If the person wants something done, tell them to say it in the conversation.",
 });
 
 export const RUN_PROMPTS = [

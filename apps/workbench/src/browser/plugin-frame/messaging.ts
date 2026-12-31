@@ -25,6 +25,8 @@ export function childPresentation(port: MessagePort, scope: FrameScope, takeCred
   scope.listen(window, "molis:placement-request", send("placement-request"));
   scope.listen(document, "molis:acceptance-review-requested", send("acceptance-review-requested"));
   for (const name of ["input", "pointerdown"]) scope.listen(document, name, event => {
+    // The bar's words are copied into the page's own field, and that is nobody's hand on this page: it may be the other half's turn by then.
+    if (name === "input" && !event.isTrusted) return;
     // Use the same clock as the parent even when the frame was created later.
     port.postMessage({ type: "interaction", at: performance.timeOrigin + event.timeStamp } satisfies FrameUp);
   });

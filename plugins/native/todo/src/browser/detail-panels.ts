@@ -200,7 +200,7 @@ export function installWorks(page: TodoPage): void {
   const read = async (item: TodoItem, ticket: number, signal?: AbortSignal): Promise<boolean> => {
     const current = () => !signal?.aborted && state.selected?.id === item.id;
     let found: AssistantWork[];
-    try { found = (await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true })).works; }
+    try { found = (await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true }, { readOnly: true })).works; }
     catch (error) {
       if (ticket !== sequence) return latest;
       if (!current() || isAbort(error)) return false;

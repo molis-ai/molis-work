@@ -151,7 +151,7 @@ export interface AgentMemoryCandidateEntry {
   created_at_ms: number;
 }
 
-/** A memory the Host chose for one run, by the Prologue scope and owner it lives in. `always`: every round is given it, so it is this round's own and not one an earlier round opened. */
+/** A memory the Host chose for one run, by the Prologue scope and owner it lives in. `always`: the person has every round given this one, so it is told as this round's own. Without it, an earlier round opened it or its card brings it (`MemoryCard.always`): this round did not look at it. */
 export interface AgentPinnedMemory { scope: "user" | "project" | "character"; owner: string; memory_id: string; version?: number; always?: true }
 /** Those given again because an earlier round of the conversation opened them. */
 export const carriedMemories = ({ pinned }: { readonly pinned: readonly AgentPinnedMemory[] }): string[] => pinned.flatMap(one => one.always ? [] : [one.memory_id]);
@@ -161,7 +161,7 @@ export const carriedMemories = ({ pinned }: { readonly pinned: readonly AgentPin
  * on it. Said as the round opens, as data (S-13).
  */
 export interface AgentMemoryDirectory {
-  cards: Array<{ card_id: string; category: string; name: string; open_when: string }>;
+  cards: Array<{ card_id: string; category: string; name: string; open_when: string; /** What is on it is given to the round already. */ given?: true }>;
   /** Some of what may be read here is on no card. */
   unfiled: boolean;
 }
@@ -175,7 +175,7 @@ export interface AgentRecalledMemory {
   spaces: string[];
   /** The Character carrying this Run: what is kept for that Character alone is read by it and by no other. */
   character_id?: string;
-  /** What every round is given by the person's choice, then what the conversation opened in an earlier round: those that may still be read, in the words they have now. */
+  /** What every round is given by the person's choice, then what the conversation opened in an earlier round, then what is on cards that are always given: those that may still be read, in the words they have now. */
   pinned: AgentPinnedMemory[];
   /** What the person kept out of this conversation as the Run began (本次对话不用): never handed over in it. What they keep out later is for the next Run. */
   skipped?: string[];

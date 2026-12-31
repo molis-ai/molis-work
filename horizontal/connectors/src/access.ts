@@ -5,15 +5,16 @@ import { type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } 
 import { type ConnectorCallControl, type ConnectorConnectionRecord, type ConnectorRequestService, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { type PluginConnectionTarget, type PluginConnectionsPort, type SourceAccountPort, currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { DOCUMENT_RESPONSE_BYTES, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { DOCUMENT_RESPONSE_BYTES, ProgramStopped, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { assertProviderEvents, bindingOf } from "./access-sources.js";
 import {
   type AccountAction, attachTokenPartsHeader, checkAccountRead, createDeclaredSourceAccountClient, exchangeCredential, exchangedTokenRefused, followWithin,
   type PluginConnectionsPortOptions, pluginRequestErrors, queryCredential, reachable, type ReaderTarget, refuseCredentialHeaders,
   requireAccountGrant, resolveApiConnection, sendOnce, sendThrough, type SourceAccountCall, targetScope, type UsableConnection, usableConnection,
 } from "./access-transport.js";
-import { accountText, inspectCliConnection } from "./cli.js";
+import { accountText, ConnectorCliError, inspectCliConnection } from "./cli.js";
 import { connectorHost, type ConnectorIntegrations, declaredRequestService } from "./connector-host.js";
 import type { StoredMcpConfiguration } from "./mcp-pool.js";
 import { closeProjectMcpSessions, inspectMcpConnection } from "./mcp-transport.js";
@@ -192,9 +193,15 @@ export async function withAccount<T>(home: string, declaration: PluginConnection
       const readOnly = connection && !delivery && !action?.declaration.post;
       const checkRead = readOnly ? checkAccountRead(home, { service_id: id, readMethods: scope.readMethods, readPosts: scope.readPosts }, connection, dispatch) : undefined;
       if (cli) {
-        const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal });
+        const tooLarge = () => pluginRequestErrors.too_large("Document exceeds the import limit", { key: "workbench.connectors.error.document-limit", args: { limit: DOCUMENT_RESPONSE_BYTES / 1024 / 1024 } });
+        const response = await cli(dispatch.url, { method: dispatch.method, signal: dispatch.signal }).catch(error => {
+          if (error instanceof ProgramStopped && error.reason === "output_limit") throw tooLarge();
+          // The client's own trouble (another account, not installed) keeps its sentence: to a reader, an invalid connection is a wrong key.
+          if (error instanceof ConnectorCliError) throw pluginRequestErrors.connection_unavailable(error.message, { key: error.text_key!, args: error.text_args });
+          throw error;
+        });
         const body = await response.text();
-        if (Buffer.byteLength(body) > DOCUMENT_RESPONSE_BYTES) throw pluginRequestErrors.too_large("Document exceeds the import limit", { key: "workbench.connectors.error.document-limit", args: { limit: DOCUMENT_RESPONSE_BYTES / 1024 / 1024 } });
+        if (Buffer.byteLength(body) > DOCUMENT_RESPONSE_BYTES) throw tooLarge();
         return { status: response.status, body, headers: {}, authenticated: true };
       }
       const sendWith = async (account: { token: string; authExtras?: Record<string, string> }): Promise<PluginConnectionResponse> => {
@@ -454,8 +461,9 @@ export async function checkConnectorConnection(home: string, id: string, remembe
 /** Enabling is already committed; an unsuccessful check must not pretend it undid that change. */
 export async function verifyEnabledConnection(home: string, id: string, remember: ConnectorMcpDirectory["remember"], control: ConnectorCheckControl = {}) {
   try { return { available: true, result: await checkConnectorConnection(home, id, remember, control) }; }
-  catch {
+  catch (error) {
     control.signal?.throwIfAborted(); await control.beforeEffect?.(); requireSynchronous(control.assertCurrent?.());
-    return { available: false, reason: readWorkbenchText("workbench.connectors.error.enabled-unverified") };
+    const reason = resolveActionErrorText(error);
+    return { available: false, reason: reason ? readWorkbenchText("workbench.connectors.error.enabled-unverified", undefined, textArgs({ reason })) : readWorkbenchText("workbench.connectors.error.enabled-failed") };
   }
 }

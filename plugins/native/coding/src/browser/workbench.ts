@@ -11,7 +11,7 @@ import { boardActions, drawTasks, paintBoard, type OpenedStages } from "./task-l
 /**
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "checksCard" | "surfaceCard" | "onRefresh" | "invalidate" | "showToast" | "scope" | "route" | "projectId" | "mount" | "runs" | "boards" | "messages" | "side" | "recordSelected"> {
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "download" | "closeItem" | "checksCard" | "surfaceCard" | "onRefresh" | "invalidate" | "showToast" | "scope" | "route" | "projectId" | "mount" | "runs" | "boards" | "messages" | "side" | "recordSelected"> {
   readonly root: HTMLElement;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */
@@ -54,8 +54,8 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
   // What every client mounted here gets besides its own ports.
   const lent = { root, projectId: host.projectId, route: host.route, mountPluginClient, readRefusal, pluginId, pluginRoute, confirm, showToast: host.showToast };
   const showReviews = (element: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null,
-    query?: { runSession?: string; limit?: number }, control?: { signal?: AbortSignal }) => host.reviews.show(element,
-    { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId, ...query }, { signal: control?.signal });
+    query?: { runSession?: string; limit?: number }, control?: { signal?: AbortSignal; onDecision?: (outcome: string) => void }) => host.reviews.show(element,
+    { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId, ...query }, { signal: control?.signal, ...(control?.onDecision ? { onDecision: control.onDecision } : {}) });
   mountCoding({ ...lent, onRefresh: host.onRefresh, runs: host.runs, boards: host.boards, messages: host.messages, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
     revealTask: () => { if (matchMedia("(max-width: 600px)").matches) host.hideDirectory?.(); },
     showReviews, showNetwork: (element, session) => host.network.show(element, session), checksCard: host.checksCard, surfaceCard: host.surfaceCard, showKept: (element, about) => host.memory.show(element, about),
@@ -66,6 +66,8 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
     recordSelected: (id: string, title: string) => host.recordSelected?.(id, title),
     openBeside: (plugin: string, id: string, title?: string) => host.openBeside?.(plugin, id, title),
     openPlugin: (plugin: string) => host.openPlugin?.(plugin),
+    closeItem: (...args: Parameters<NonNullable<CodingHost["closeItem"]>>) => host.closeItem?.(...args),
+    download: host.download,
     surfaceFor: host.surfaceFor,
   });
 }

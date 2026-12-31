@@ -13,7 +13,7 @@
  * Bundled into the worker: nothing but this directory.
  */
 import { isThenable, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
-import { decode, encode, FunctionTable, sendError, type Answer, type CallMessage } from "./marshal.js";
+import { askedAt, callSite, decode, encode, FunctionTable, sendError, type Answer, type CallMessage } from "./marshal.js";
 
 type Call = CallMessage & { readonly t: "call" };
 type Fn = (...args: unknown[]) => unknown;
@@ -80,7 +80,7 @@ export class Peer<Binding> {
    */
   readonly #early = new Map<number, Answer>();
   /** Calls answered `pending`, or (`answering`) made without waiting and not answered yet. */
-  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; binding: Binding; end?: () => void; answering?: boolean; requireSynchronous?: boolean }>();
+  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; binding: Binding; end?: () => void; answering?: boolean; requireSynchronous?: boolean; site?: Error }>();
   #promises = 0;
   /** The other side's promises this side received and that have not settled, by the other side's number. */
   readonly #awaited = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; binding?: Binding }>();
@@ -167,7 +167,10 @@ export class Peer<Binding> {
         const within = this.#running.at(-1);
         this.side.send({ t: "call", id, token, ref, args: encode(args, this.table, binding), ...(within === undefined ? {} : { within }) });
         answer = this.#wait(id);
-        if ("pending" in answer) return new Promise((resolve, reject) => this.#pending.set(id, { resolve, reject, binding, ...(end ? { end } : {}) }));
+        if ("pending" in answer) {
+          const site = callSite();
+          return new Promise((resolve, reject) => this.#pending.set(id, { resolve, reject, binding, ...(end ? { end } : {}), ...(site ? { site } : {}) }));
+        }
       } catch (error) {
         end?.();
         throw error;
@@ -241,7 +244,7 @@ export class Peer<Binding> {
         if (!waiting) return;
         this.#pending.delete(message.id);
         try {
-          if ("error" in message.outcome) waiting.reject(this.receive(message.outcome.error, waiting.binding));
+          if ("error" in message.outcome) waiting.reject(askedAt(this.receive(message.outcome.error, waiting.binding), waiting.site));
           else waiting.resolve(this.#receiveResult(message.outcome.value, waiting.binding));
         } finally { waiting.end?.(); }
         return;

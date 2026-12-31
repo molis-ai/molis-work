@@ -273,7 +273,7 @@ export class EvaluationService {
 
   private async evaluateAndCommit(caller: ActionExecutionContext, input: EvaluationRunExecuteInput, sample: EvaluationSampleView): Promise<EvaluationRunView> {
     const origin = originOf(caller, evaluationActions.runsExecute);
-    const { runView, outcomeCounts, holdRecordIds } = await executeSampleEvaluationRun({
+    const { runView, outcomeCounts, holdRecordIds, package: bundle } = await executeSampleEvaluationRun({
       caller, origin, clientFor: this.options.clientFor, sample, input, scenarios: this.scenarios,
       runInReplayScope: this.options.runInReplayScope, nowIso: () => this.nowIso(), judge: this.options.judge?.(), bench: this.options.bench?.(),
     });
@@ -287,7 +287,7 @@ export class EvaluationService {
       checkSample();
       return commitWithHold(this.options.clientFor, caller, origin, sample, holdRecordIds, hold => {
         checkSample();
-        this.store.insertRun(runView, outcomeCounts, hold);
+        this.store.insertRun(runView, outcomeCounts, hold, bundle);
         return runView;
       });
     });
@@ -352,6 +352,12 @@ export class EvaluationService {
       defineAction(evaluationActions.runsGet, (caller, input): EvaluationRunView => {
         assertPersonCaller(caller);
         return needRun(input.run_id, `Evaluation run not found: ${input.run_id}`, "workbench.evaluation.error.run-missing");
+      }),
+      defineAction(evaluationActions.runsPackage, (caller, input) => {
+        assertPersonCaller(caller);
+        const bundle = this.store.packageOf(input.run_id);
+        if (!bundle) throw evaluationErrors.not_found(`No plugin is kept with this run: ${input.run_id}`, { key: "workbench.evaluation.error.package-missing" });
+        return { bundle };
       }),
       defineAction(evaluationActions.runsList, (caller, input): EvaluationRunListOutput => {
         assertPersonCaller(caller);

@@ -96,6 +96,20 @@ test("S-task-report-read-only what a look hands in is kept only when each quote 
   assert.deepEqual(await again.handIn(SOUTH, { ...SOUTH, words: "换一种说法" }), { kept: 1, said_before: 1, no_room: 0 });
 });
 
+test("S-task-report-read-only what nobody answered in its time may be said again on the same grounds; what was declined may not", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-30T01:00:00.000Z") });
+  const b = bench(), EAST = { words: "从东门进", sources: [SOUTH.sources[1]!] }, next = async (day: string) => { b.gate.endOpen(); t.mock.timers.setTime(Date.parse(`${day}T06:00:00.000Z`)); await b.arrive(); };
+  await b.arrive();
+  assert.deepEqual(await b.handIn(SOUTH, EAST), { kept: 2, said_before: 0, no_room: 0 });
+  b.gate.answer(b.gate.suggestions(PROJECT)[1]!.suggestion_id, "declined");
+  await next("2026-12-31");
+  assert.deepEqual(await b.handIn(SOUTH, EAST), { kept: 0, said_before: 2, no_room: 0 }, "one still stands and one was declined");
+  await next("2027-01-03");
+  assert.deepEqual((b.world.intent!.event as LookEvent).said_before.map(({ words, answer }) => [words, answer]), [["提醒里还写着南门", "lapsed"], ["从东门进", "declined"]], "and the round is told which is which");
+  assert.deepEqual(await b.handIn(SOUTH, EAST), { kept: 1, said_before: 1, no_room: 0 });
+  assert.deepEqual((await b.looks.read(project, b.reads)).map(one => one.words), ["提醒里还写着南门"]);
+});
+
 test("S-task-report-read-only a habit needs three times the person did it by hand", async () => {
   const b = bench({ records: [{ record_id: "a", entry: "workbench" }, { record_id: "b", entry: "desktop" }, { record_id: "c", entry: "workbench" }, { record_id: "ai", entry: "assistant", who: "assistant" }, { record_id: "flow", entry: "workflow" }, { record_id: "hers", entry: "workbench", who: "plugin" },
     { record_id: "seen", entry: "workbench", fact: "ui.dwell" }, { record_id: "read", entry: "workbench", operation: "query" }, { record_id: "failed", entry: "workbench", outcome: "failed" }] });

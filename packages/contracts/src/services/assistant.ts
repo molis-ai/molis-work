@@ -345,6 +345,8 @@ export interface AssistantWork {
   created_at: string;
   updated_at: string;
   archived: boolean;
+  /** One the Assistant had with itself, as a look it took (decision 141): in no list and no search, opened only from what names it, and the person's own once they speak there. */
+  unlisted?: true;
   /** Stable role choice for the next round onward. Host pins the version. Personal work selects an original. */
   character?: AssistantCharacter;
   /** Set on a work another work delegated: which one, what it was asked to deliver, optional originating Character label (3C #22), and (`taken_back_at`) when the person took this part back into it (it stopped; what it made stays). */

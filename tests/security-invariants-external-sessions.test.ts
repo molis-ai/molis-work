@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -203,6 +203,40 @@ test("S-sessions-read-only-commands 1: unknown executable, disallowed subcommand
   });
 });
 
+test("S-sessions-read-only-commands 4: OpenCode is asked only the list and one session, in the fixed words of its version", async () => {
+  await withSandbox(async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user"), binDir = path.join(root, "bin"), asked = path.join(root, "asked");
+    for (const dir of [homeDir, userHome, binDir]) await mkdir(dir, { recursive: true });
+    await writeFile(path.join(binDir, "opencode"), [`#!${process.execPath}`, `if (process.argv[2] === "--version") { console.log("1.19.6"); process.exit(0); }`,
+      `require("node:fs").appendFileSync(${JSON.stringify(asked)}, "x"); console.log("[]");`].join("\n"), "utf8");
+    await chmod(path.join(binDir, "opencode"), 0o755);
+    const { commands } = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, commandPath: binDir, env: {} }), signal = AbortSignal.any([]);
+    const { discover, read } = externalTool("opencode").sessions;
+    assert.ok(discover.via === "command" && discover.older && read.via === "command" && read.older);
+    assert.equal(await commands.version("opencode", signal), "1.19");
+    for (const argv of [discover.argv, discover.older.argv, read.argv.map(part => (part === "{session_id}" ? "ses_1" : part)), ["export", "ses_1"]]) assert.equal((await commands.run("opencode", argv, signal)).exit_code, 0);
+    const refused = [
+      ["--standalone", "api", "session.delete", "--param", "sessionID=ses_1"], ["--standalone", "api", "POST", "/api/session"], ["api", "session.list"], [...discover.argv, "--data", "{}"],
+      ["db", "--format", "json", "delete from session"], ["db", "--format", "json", `${discover.older.argv.at(-1)}; delete from session`], ["session", "delete", "ses_1"], ["export", "--help"], ["--standalone", "session", "export", "ses_1; rm"],
+    ];
+    for (const argv of refused) await assert.rejects(commands.run("opencode", argv, signal), (error: unknown) => error instanceof ActionError && error.code === "sessions.not_allowed", argv.join(" "));
+    assert.equal((await readFile(asked, "utf8")).length, 4, "what is refused never starts the program");
+  });
+});
+
+test("S-sessions-read-roots 3: a tool's folder of sessions never holds its settings or credentials", () => {
+  // What each of these keeps beside its sessions, seen on a real install.
+  const beside: Record<string, readonly string[]> = {
+    "qwen-code": [".qwen/oauth_creds.json", ".qwen/settings.json"], "copilot-cli": [".copilot/config.json", ".copilot/providers.json"], codebuddy: [".codebuddy/models.json", ".codebuddy/settings.json"],
+    "kimi-code": [".kimi-code/config.toml", ".kimi-code/credentials/kimi-code.json"], qoder: [".qoder/settings.json"],
+  };
+  for (const [id, files] of Object.entries(beside)) {
+    const root = externalTool(id)?.data_root;
+    assert.ok(root, id);
+    for (const file of files) assert.equal(`${file}/`.startsWith(`${root.segments.join("/")}/`), false, `${id}: ${file}`);
+  }
+});
+
 test("S-sessions-read-only-commands 2: subprocess environment strips injection variables, closes stdin, and enforces output byte and timeout bounds", async () => {
   await withSandbox(async root => {
     const homeDir = path.join(root, "home");
@@ -213,16 +247,16 @@ test("S-sessions-read-only-commands 2: subprocess environment strips injection v
     await mkdir(binDir, { recursive: true });
 
     const envDumpFile = path.join(root, "env-dump.json");
-    const fakeQwen = path.join(binDir, "qwen");
+    const fakeDroid = path.join(binDir, "droid");
     const script = [
       `#!${process.execPath}`,
       `const fs = require("node:fs");`,
-      `if (process.argv.includes("--version")) { console.log("qwen-code 0.14.0"); process.exit(0); }`,
+      `if (process.argv.includes("--version")) { console.log("droid 0.14.0"); process.exit(0); }`,
       `fs.writeFileSync(${JSON.stringify(envDumpFile)}, JSON.stringify(process.env));`,
-      `console.log(JSON.stringify([{ id: "qwen-ok", title: "Clean env", updated_at: "2026-11-10T01:00:00Z" }]));`,
+      `console.log(JSON.stringify([{ id: "droid-ok", title: "Clean env", updated_at: "2026-11-10T01:00:00Z" }]));`,
     ].join("\n");
-    await writeFile(fakeQwen, script, "utf8");
-    await chmod(fakeQwen, 0o755);
+    await writeFile(fakeDroid, script, "utf8");
+    await chmod(fakeDroid, 0o755);
 
     const ports = createHostSessionsPorts(homeDir, () => undefined, () => {}, {
       homeRoot: userHome,
@@ -238,8 +272,8 @@ test("S-sessions-read-only-commands 2: subprocess environment strips injection v
       },
     });
 
-    const discover = externalTool("qwen-code").sessions.discover;
-    const res = await ports.commands.run("qwen-code", discover.via === "command" ? discover.argv : [], AbortSignal.any([]));
+    const discover = externalTool("droid").sessions.discover;
+    const res = await ports.commands.run("droid", discover.via === "command" ? discover.argv : [], AbortSignal.any([]));
     assert.equal(res.exit_code, 0);
     const seenEnv = JSON.parse(await (await import("node:fs/promises")).readFile(envDumpFile, "utf8")) as Record<string, string>;
     for (const stripped of ["NODE_OPTIONS", "DYLD_INSERT_LIBRARIES", "LD_PRELOAD", "PYTHONPATH", "GIT_SSH_COMMAND", "BASH_ENV"]) {
@@ -248,29 +282,29 @@ test("S-sessions-read-only-commands 2: subprocess environment strips injection v
     assert.equal(seenEnv.HOME, userHome);
 
     // A command that waits for stdin must see EOF immediately instead of holding the 15-second timeout.
-    const stdinQwen = [
+    const stdinDroid = [
       `#!${process.execPath}`,
-      `if (process.argv.includes("--version")) { console.log("qwen-code 0.14.0"); process.exit(0); }`,
+      `if (process.argv.includes("--version")) { console.log("droid 0.14.0"); process.exit(0); }`,
       `process.stdin.resume();`,
       `process.stdin.on("end", () => { console.log(JSON.stringify([{ id: "stdin-closed", title: "stdin", updated_at: "2026-11-10T01:00:00Z" }])); });`,
     ].join("\n");
-    await writeFile(fakeQwen, stdinQwen, "utf8");
-    await chmod(fakeQwen, 0o755);
-    const stdinRes = await ports.commands.run("qwen-code", ["sessions", "list", "--json"], AbortSignal.any([]));
+    await writeFile(fakeDroid, stdinDroid, "utf8");
+    await chmod(fakeDroid, 0o755);
+    const stdinRes = await ports.commands.run("droid", ["search", "--json"], AbortSignal.any([]));
     assert.equal(stdinRes.exit_code, 0);
     assert.match(stdinRes.stdout, /stdin-closed/);
 
-    // Oversized stdout (> 8 MiB) is killed and converted to sessionSourceFailure("read_error").
-    const floodQwen = [
+    // Oversized stdout (> 64 MiB) is killed and converted to sessionSourceFailure("read_error").
+    const floodDroid = [
       `#!${process.execPath}`,
-      `if (process.argv.includes("--version")) { console.log("qwen-code 0.14.0"); process.exit(0); }`,
-      `process.stdout.write("A".repeat(10 * 1024 * 1024));`,
+      `if (process.argv.includes("--version")) { console.log("droid 0.14.0"); process.exit(0); }`,
+      `process.stdout.write("A".repeat(66 * 1024 * 1024));`,
     ].join("\n");
-    await writeFile(fakeQwen, floodQwen, "utf8");
-    await chmod(fakeQwen, 0o755);
+    await writeFile(fakeDroid, floodDroid, "utf8");
+    await chmod(fakeDroid, 0o755);
 
     await assert.rejects(
-      () => ports.commands.run("qwen-code", ["sessions", "list", "--json"], AbortSignal.any([])),
+      () => ports.commands.run("droid", ["search", "--json"], AbortSignal.any([])),
       (err: unknown) => readSessionSourceFailure(err)?.kind === "read_error",
     );
   });
@@ -313,6 +347,7 @@ test("S-sessions-recheck-before-return 1: disabling a source or narrowing its di
           stderr: "",
           stdout: JSON.stringify([{ id: "droid-1", title: "Droid in unlinked", cwd: unlinkedDir, updated_at: "2026-11-10T02:00:00Z" }]),
         }),
+        version: async () => "1.0",
       },
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },

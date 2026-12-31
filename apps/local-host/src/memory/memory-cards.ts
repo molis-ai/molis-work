@@ -37,8 +37,8 @@ const ASSISTANT_MEMORY = { categories: [{ category_id: "conversation", name: "Co
       keeps: "How they travel, the routes they take, and habits about time.", keeps_text: { key: "workbench.memory-cards.getting-around-keeps" },
       open_when: "When arranging a route, a trip or a day.", open_when_text: { key: "workbench.memory-cards.getting-around-open" } },
   ] }] } satisfies PluginMemoryDeclaration;
-/** Those of them that hold whatever the person is working on. */
-const ANY_WORK: ReadonlySet<string> = new Set(["working"]);
+/** Those of them that start out always given (`MemoryCard.always`): they hold whatever the person is working on. Only how they start; the person switches it on any card. */
+const START_ALWAYS: ReadonlySet<string> = new Set(["working"]);
 
 type Words = { name: string; name_text?: TextRef; keeps: string; keeps_text?: TextRef; open_when: string; open_when_text?: TextRef; suggested_scope?: "everywhere" };
 const guide = (words: Words, say: (original: string, ref: TextRef | undefined) => string): BroughtGuide => ({ suggests_everywhere: words.suggested_scope === "everywhere",
@@ -47,8 +47,8 @@ const guide = (words: Words, say: (original: string, ref: TextRef | undefined) =
 const categoriesOf = (declared: PluginMemoryDeclaration | undefined, say: (original: string, ref: TextRef | undefined) => string): BroughtCategories["categories"] =>
   (declared?.categories ?? []).map(category => ({ category_id: category.category_id, ...guide(category, say), cards: (category.cards ?? []).map(one => ({ card_id: one.card_id, ...guide(one, say) })) }));
 
-const anyWork = (categories: BroughtCategories["categories"]): BroughtCategories["categories"] =>
-  categories.map(category => ({ ...category, cards: category.cards.map(card => ANY_WORK.has(card.card_id) ? { ...card, any_work: true } : card) }));
+const startAlways = (categories: BroughtCategories["categories"]): BroughtCategories["categories"] =>
+  categories.map(category => ({ ...category, cards: category.cards.map(card => START_ALWAYS.has(card.card_id) ? { ...card, always: true } : card) }));
 
 /** `goes_by`: the cards its prompts go by (`PromptDeclaration.memory_cards`), each once, by the card's whole id. */
 interface PluginMemory extends BroughtCategories { reads: ReadonlyArray<MemoryCategoryRead & { shown: string }>; goes_by: ReadonlyMap<string, { shown: string }>; agent: boolean }
@@ -72,7 +72,7 @@ function declaredMemory(home: string | undefined): () => { assistant: BroughtCat
   return () => {
     if (held) return held;
     held = inWords(() => ({
-      assistant: { provider_id: ASSISTANT_PLUGIN_ID, name: tryUiText("workbench.memory.consumer.assistant") ?? "Assistant", categories: anyWork(categoriesOf(ASSISTANT_MEMORY, (original, ref) => resolveManifestText(WORKBENCH_TEXT_OWNER, original, ref, word => uiTextOrFallback(original, () => say.text(word))))) },
+      assistant: { provider_id: ASSISTANT_PLUGIN_ID, name: tryUiText("workbench.memory.consumer.assistant") ?? "Assistant", categories: startAlways(categoriesOf(ASSISTANT_MEMORY, (original, ref) => resolveManifestText(WORKBENCH_TEXT_OWNER, original, ref, word => uiTextOrFallback(original, () => say.text(word))))) },
       plugins: installedPluginDeclarations(home).flatMap((entry): PluginMemory[] => {
         const { manifest, record } = entry;
         if (!manifest || !record || record.state === "uninstalled" || !isAvailableInstallState(record)) return [];

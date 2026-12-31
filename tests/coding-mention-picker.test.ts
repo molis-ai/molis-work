@@ -124,7 +124,7 @@ test("P2-9: active-round supplement deduplicates repeated @file and +file picks 
         current: "s1",
         sessionOnShow: true,
         lastRun: { phase: "running", ref: { session_id: "rs1", run_id: "run-1" }, frozen: {} },
-        materialSelections: new Map(),
+        materialSelections: new Map(), brought: new Map(),
         state: { models: [], sessions: [], workspaces: [] },
         follow: { resume() {} },
         freshSentText: new Set<string>(),

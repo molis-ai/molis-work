@@ -31,7 +31,6 @@
     "risk.empty.body": "Record potential risks and track them by impact and likelihood.",
     "risk.empty.title": "No risks yet",
     "risk.error.failed": "Couldn’t complete the action. Try again in a moment.",
-    "risk.error.no-answer": "No response received. Check your connection and try again.",
     "risk.error.verify": "We didn’t get a response. Check whether your changes were saved before trying again.",
     "risk.error.link-unreadable": "The item to link no longer exists or can’t be read right now.",
     "risk.error.link-self": "A risk can’t be linked to itself.",

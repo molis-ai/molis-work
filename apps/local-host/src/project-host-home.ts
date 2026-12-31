@@ -65,7 +65,8 @@ export function homeSearchHost(parts: HomeServicesParts): SearchHost {
       const open = parts.host().openRuntimes().find(runtime => runtime.project_id === projectId);
       // Nobody can say here what it tells of: not given.
       if (!open) return true;
-      const version = open.artifacts.query.getArtifactVersion(projectId, { version_uuid }), preview = version && projectArtifactDeclaration(open.store.db, version)?.preview;
+      // One that was only just kept is not on the library's list yet: that is brought up to date for such a one alone.
+      const { query } = open.artifacts, version = query.peekArtifactVersion?.(projectId, { version_uuid }) ?? query.getArtifactVersion(projectId, { version_uuid }), preview = version && projectArtifactDeclaration(open.store.db, version)?.preview;
       return version !== null && (!preview || readsWithout(caller, preview.action));
     },
     // A project is gone only when the catalog no longer has it and no runtime of it is open (deletion closes it first).

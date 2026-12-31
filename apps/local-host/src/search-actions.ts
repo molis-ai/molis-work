@@ -92,6 +92,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     knownProjects: () => ports.knownProjects(),
     personalSpace: PERSONAL_SPACE_PROJECT_ID,
     projects: async () => (await ports.catalogProjects?.() ?? []).map(project => ({ ...project, open: Boolean(backgroundProject(project.project_id)) })),
+    ...(ports.goesWithout ? { goesWithout: ports.goesWithout } : {}),
     ...(ports.onError ? { onError: ports.onError } : {}),
   });
   const access = (caller: ActionCallContext): SearchAccess => ({ client: searchClient(clientFor(caller)), caller });

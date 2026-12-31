@@ -1,7 +1,6 @@
 import { actionReferenceOf, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import {
   ActionError, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, actionReachesAudience, bindActionHandler,
   isSearchEntriesSource, isSubjectReader, searchRevisionOf,
@@ -282,10 +281,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
   });
   const discoverViews = (asked: KnowledgeAccess) => matchingActions(asked.client as HostActionClient, knowledgeReader(asked), isKnowledgeSourceAction);
   const service = new KnowledgeService({
-    sourceState: async (access, subject, source, views) => {
-      const reader = knowledgeReader(access);
-      return subject.kind === ARTIFACT_SUBJECT_KIND && reader.reads_without?.length && reader.project_id && ports.goesWithout?.(reader, reader.project_id, subject.id) ? "unknown" : querySubjectState(access, subject, source, views);
-    }, discoverViews,
+    sourceState: querySubjectState, discoverViews, ...(ports.goesWithout ? { goesWithout: ports.goesWithout } : {}),
     search: (access, input) => ports.search.query({ client: access.client, caller: knowledgeReader(access) }, input),
     cards: store,
     cut: projectId => knowledgeCutPieces(ports.index, projectId),

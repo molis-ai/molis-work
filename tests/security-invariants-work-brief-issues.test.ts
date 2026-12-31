@@ -266,7 +266,7 @@ test("C-11 what was left alone is not read on another road either: not from the 
 /** One whose two results stand in the library: of a conversation, and of nothing of the person's own. It has something going on as well, named after that conversation. */
 const TALKS = "6c1e7a2f-4b3d-4c8e-9f10-2a3b4c5d6e7f";
 const keepTalks: ActionDefinition = { capability_id: "talks.keep", operation: "command", action: { title: "Keep", description: "Keep both.", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private", "artifact:write"],
-  subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
+  subject_kinds: [], input_schema: { type: "object", properties: { talks: { type: "integer" } } }, output_schema: { type: "object" } } };
 function talks(): PluginDefinition {
   const of = (name: string) => `talks.${name}`, types = [["talk", "ZEBRATALK"], ["leaflet", "OPENLEAFLET"]] as const;
   const previews = types.map(([type]) => defineArtifactPreviewAction(of(`${type}.preview`), type, ["artifact:read"])), actions = [tellsOf(previews[0]!, "sessions:history"), previews[1]!, tellsOf(defineBackgroundTasksAction(of("tasks"), ["talk"], "Talks", ["storage:private"]), "sessions:history"), keepTalks];
@@ -278,6 +278,9 @@ function talks(): PluginDefinition {
     const { fixedVersions, database } = context.services!;
     return { actions: actions.map(definition => ({ ...definition, handle: async (_caller: unknown, input: unknown) => {
       if (definition === keepTalks) {
+        const more = (input as { talks?: number }).talks ?? 0;
+        for (let at = 1; at <= more; at++) await fixedVersions!.fix({ object_kind: "talk", object_id: `talk-${at}`, artifact_type_id: "example.talk", schema_version: 1, title: `ZEBRATALK ${at}`, content: { json: { text: "ZEBRATALK BODY" } } });
+        if (more) return {};
         for (const [type, title] of types) await fixedVersions!.fix({ object_kind: type, object_id: type, artifact_type_id: `example.${type}`, schema_version: 1, title, content: { json: { text: `${title} BODY` } } });
         await database!.transaction(tx => { overviewRows(tx).upsert("background_task", { row_id: "talk", title: "ZEBRATALK", state: "running", waiting: false, updated_at: new Date().toISOString() }); });
         return {};
@@ -310,6 +313,14 @@ test("C-11 what a plugin made of what is left alone is told of neither by the li
   await until("each road to have both", async () => Object.values(last = await told()).every(found => (found as string[]).length === 2)).catch(error => { throw new Error(JSON.stringify(last), { cause: error }); });
   assert.deepEqual(await told(["sessions:history"]), Object.fromEntries(Object.keys(last).map(road => [road, ["OPENLEAFLET"]])));
   assert.deepEqual(await told(["feed:read"]), last, "what is left alone is another thing");
+  // However many there are of those, they take the place of nothing that may be read.
+  await client.invoke(me, { ...keepTalks, provider_id: TALKS }, { talks: 45 });
+  await until("all of them to be listed", async () => (await call(round(project.project_id), "knowledge.list", {}) as { total: number }).total === 47);
+  const off = ["sessions:history"], found = async (road: string, input: object) => await call(round(project.project_id, off), road, input) as { hits?: { title: string }[]; cards?: { title: string }[]; pieces?: { title: string }[]; total?: number; next_cursor?: string | null };
+  const [query, search, list] = [await found("search.query", { query: "BODY" }), await found("knowledge.search", { query: "BODY" }), await found("knowledge.list", {})];
+  assert.deepEqual([query.hits, search.cards, list.pieces].map(rows => rows!.map(row => row.title)), [["OPENLEAFLET"], ["OPENLEAFLET"], ["OPENLEAFLET"]]);
+  assert.deepEqual([query.next_cursor, list.total], [null, 1]);
+  assert.deepEqual((await f.host.search!.knowledgeCatalog(project.project_id, views, "", { caller: { ...me, reads_without: off }, client })).catalog.pieces.map(piece => piece.title), ["OPENLEAFLET"]);
   const goesOn = async (without?: readonly string[]) => heard(await f.host.actionClient(space.reference).invoke(round(space.project_id, without), { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["background_task"] }));
   await until("what goes on to be told", async () => (await goesOn()).length);
   assert.deepEqual(await goesOn(["sessions:history"]), []);

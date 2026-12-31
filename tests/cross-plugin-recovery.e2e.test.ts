@@ -6,7 +6,8 @@ import { openCharacters } from './fixtures/characters-store.js';
 import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/characters';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
-import { openHomePluginStore } from '@molis-ai/molis-work-app-local-host/testing';
+import { scheduleActions } from '@molis-ai/molis-work-plugin-schedule';
+import { molisWorkHostProjectReference, openHomePluginStore } from '@molis-ai/molis-work-app-local-host/testing';
 import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
 
 const chrome = sharedGoalChrome();
@@ -164,11 +165,16 @@ test('Schedule keeps the submitting draft stable, retries failures, and opens th
   const task = await child.evaluate<string>(`document.querySelector('${current}').dataset.scheduleRow`);
   assert.match(await child.evaluate<string>("document.querySelector('dialog[open] .sch-panel > [role=status]').textContent"), /9:30/);
   assert.match(await child.evaluate<string>(`document.querySelector('${current} .sch-when').textContent`), /9:30/);
+  // Another window changes the words before the person confirms the new time.
+  const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: projectId! });
+  await b.localHost!.actionClient(ref).invoke(await b.localHost!.localPersonContext(ref), scheduleActions.update,
+    { task_id: task, title: '核对发货和退货', instructions: '同时列出已退货的订单' });
   await child.click(save);
   await child.waitFor(`!${form} && document.querySelector('${current} .sch-when')?.textContent.includes('11:15')`);
   assert.equal(await child.evaluate(`document.querySelector('${current}').dataset.scheduleRow`), task);
   assert.deepEqual(await writes(), [3, 1]);
-  assert.equal(await child.evaluate("document.querySelector('.sch-open > h1').textContent"), '核对发货');
+  assert.deepEqual(await child.evaluate("[document.querySelector('.sch-open > h1').textContent, document.querySelector('.sch-open .sch-said').textContent]"),
+    ['核对发货和退货', '同时列出已退货的订单']);
   await child.click('[data-schedule-act="close"]');
   await child.waitFor("document.querySelector('.sch-main .sch-notice')?.checkVisibility()");
   assert.ok(await child.evaluate("document.querySelector('.sch-notice p')?.textContent.includes('第二轮交互检查')"), "the earlier task is still next");

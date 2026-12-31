@@ -5,12 +5,14 @@ import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-wor
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountPluginStage, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem, ScheduleTaker } from "../manifest.js";
-import { createScheduleEditor, type Failure, type ScheduleAction, type ScheduleHost } from "./editor.js";
+import { createScheduleEditor, handOf, type Failure, type ScheduleAction, type ScheduleHost } from "./editor.js";
 import { renderDetail } from "./detail.js";
 import { linesOf, nextMorning, renderHead, renderList, renderNoModel, renderSentence, rowKey, takerOf, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 const PAGE = 100;
+const stillChosen = (current: ScheduleItem | null, item: ScheduleItem) => current?.id === item.id &&
+  current.updated_at === item.updated_at && handOf(current.hand_to) === handOf(item.hand_to);
 
 type ListPage = Page<ScheduleItem> & { readonly model_ready: boolean };
 
@@ -180,7 +182,7 @@ function bindScheduleEvents(
           // The task or its designated plugin can change in another window during confirmation.
           const current = await read(item.id);
           if (state.open !== item.id) return;
-          if (current?.updated_at !== item.updated_at || JSON.stringify(current.hand_to) !== JSON.stringify(item.hand_to)) {
+          if (!stillChosen(current, item)) {
             host.showToast(uiText.text("schedule.run.changed"));
             return load();
           }
@@ -345,9 +347,11 @@ export function scheduleClient(host: ScheduleHost): void {
     try { Object.assign(state, { takers: (await call<{ takers: ScheduleTaker[] }>("schedule.takers.list", {})).takers, takersUnread: false }); }
     catch (error) { if (!isAbort(error)) Object.assign(state, { takers: null, takersUnread: true }); }
   }
+  let approvalsAsked = 0;
   /** The card stands at the head of the page, where the shell draws it, and the call waits for the answer. What it comes to is read anew, whatever that was. */
   async function letGo({ id }: ScheduleItem): Promise<void> {
     if (state.asking) return;
+    approvalsAsked++;
     state.asking = id;
     paintPanel();
     inView();
@@ -359,9 +363,12 @@ export function scheduleClient(host: ScheduleHost): void {
     }
   }
   const askToLet = (item: ScheduleItem) => run(async () => {
-    if (!item.hand_to) return;
+    if (!item.hand_to || state.asking) return;
+    const before = approvalsAsked;
     await readTakers();
     paintPanel();
+    // The person may have asked by hand, edited the task or switched it while the choices were being read.
+    if (before !== approvalsAsked || state.draft || state.sentence || !stillChosen(state.detail, item)) return;
     const to = takerOf(state, item.hand_to.plugin_id);
     if (item.id === state.open && to && !to.lets && !to.problem) await letGo(item);
   });

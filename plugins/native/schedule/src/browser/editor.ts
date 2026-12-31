@@ -18,11 +18,11 @@ type CallAction = <O>(capability: ScheduleAction, input: unknown) => Promise<O>;
 type ShowError = (slot: HTMLElement | null, error: unknown, fallback: string, retry?: () => void) => void;
 
 const timingOf = (draft: Omit<Draft, "opened">) => JSON.stringify(draft.mode === "once" ? [draft.date, draft.time] : draft.repeat);
-const handOf = (draft: Omit<Draft, "opened">) => JSON.stringify(draft.hand);
+export const handOf = (hand: ScheduleItem["hand_to"]) => JSON.stringify([hand?.plugin_id ?? "", hand?.folder ?? ""]);
 const written = (draft: Omit<Draft, "opened">) =>
-  ({ title: draft.title, instructions: draft.instructions, timing: timingOf(draft), hand: handOf(draft) });
+  ({ title: draft.title, instructions: draft.instructions, timing: timingOf(draft), hand: handOf(draft.hand) });
 const changed = (draft: Draft) => draft.title !== draft.opened.title || draft.instructions !== draft.opened.instructions ||
-  timingOf(draft) !== draft.opened.timing || handOf(draft) !== draft.opened.hand;
+  timingOf(draft) !== draft.opened.timing || handOf(draft.hand) !== draft.opened.hand;
 const isoWeekday = (day: string): number => new Date(`${day}T12:00:00`).getDay() || 7;
 
 function draftOf(item: ScheduleItem | null): Draft {
@@ -54,11 +54,11 @@ function validateAndBuildSaveInput(draft: Draft, state: Pick<ScheduleState, "tak
   if (!draft.id && hand.plugin_id && (!to || to.problem)) return { ok: false, field: "hand", message: uiText.text("schedule.error.hand-unavailable") };
   if (to && to.folders.length > 1 && !to.folders.some(one => one.workspace_id === hand.folder)) return { ok: false, field: "folder", message: uiText.text("schedule.error.hand-folder") };
   const before = draft.id ? draft.opened : null;
-  // An unchanged time is left out: sending it again would also turn a paused one on. So is an unchanged plugin.
-  const timed = !before || before.timing !== timingOf(draft), handed = before ? before.hand !== handOf(draft) : hand.plugin_id !== "";
+  // Leave untouched fields out. Repeating a time would turn a paused task on, and old words would replace edits from another window.
+  const timed = !before || before.timing !== timingOf(draft), handed = before ? before.hand !== handOf(draft.hand) : hand.plugin_id !== "";
   const input = {
-    title: draft.title,
-    instructions: draft.instructions,
+    ...(before?.title === draft.title ? {} : { title: draft.title }),
+    ...(before?.instructions === draft.instructions ? {} : { instructions: draft.instructions }),
     ...(!timed ? {} : draft.mode === "once" ? { at: at.toISOString() } : { repeat: { ...draft.repeat, time } }),
     ...(!handed ? {} : { hand_to: hand.plugin_id ? { plugin_id: hand.plugin_id, ...(to && to.folders.length > 1 ? { folder: hand.folder } : {}) } : null }),
   };
@@ -209,7 +209,7 @@ export function createScheduleEditor(
     const edit = draftOf(item);
     if (sent.title !== draft.title) edit.title = draft.title;
     if (sent.instructions !== draft.instructions) edit.instructions = draft.instructions;
-    if (sent.hand !== handOf(draft)) edit.hand = draft.hand;
+    if (sent.hand !== handOf(draft.hand)) edit.hand = draft.hand;
     if (sent.timing !== timingOf(draft)) {
       Object.assign(edit, { mode: draft.mode, date: draft.date, time: draft.time, repeat: draft.repeat });
     }
@@ -228,19 +228,20 @@ export function createScheduleEditor(
   }
 
   function added(item: ScheduleItem, replayed = false, draft: Draft | null = null) {
+    const ask = !replayed || item.state === "on" && pending?.sent.hand === handOf(item.hand_to);
     pending = undefined;
     unfinished = "";
     state.history = false;
     state.expanded = null;
     showSaved(item, draft);
     if (draft) return;
-    if (replayed) { host.showToast(uiText.text("schedule.new.recovered")); return; }
-    host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
+    if (replayed) host.showToast(uiText.text("schedule.new.recovered"));
+    else host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
       await call("schedule.tasks.delete", { id: item.id });
       recordLatest(item.id, null);
       await load();
     }) });
-    askToLet(item);
+    if (ask) askToLet(item);
   }
 
   async function submit(draft: Draft): Promise<void> {

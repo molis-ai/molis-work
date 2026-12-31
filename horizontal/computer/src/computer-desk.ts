@@ -113,6 +113,8 @@ export class ComputerDesk implements DeskContext {
   private readonly without = new WeakSet<HostSurfaceContext>();
   /** How long the round with the computer has been doing something else since it last was at it; `since` stands while such a step is under way. Null while it is at the computer. */
   private elsewhere: { spent: number; since: number | null } | null = null;
+  /** What that round is at, as last told. */
+  private at: HostSurfaceStep = "doing";
   private monitorGeneration = 0;
   private targetApp: Target | null = null;
   private activityNow: ComputerActivity | null = null;
@@ -275,13 +277,16 @@ export class ComputerDesk implements DeskContext {
     }
     if (!elsewhere) { this.elsewhere = null; return; }
     this.elsewhere ??= { spent: 0, since: null };
-    this.elsewhere.since ??= Date.now();
+    // Another of its steps may be waiting for an answer beside this one.
+    if (this.at !== "asking") this.elsewhere.since ??= Date.now();
   }
 
   /** The model thinking, or a step that waits for the person's answer, is no time spent at something else (Decision 138). */
   private step(control: HostSurfaceContext, now: HostSurfaceStep): void {
+    if (this.lease?.control !== control) return;
+    this.at = now;
     const away = this.elsewhere;
-    if (this.lease?.control !== control || !away || (now === "doing") === (away.since !== null)) return;
+    if (!away || (now === "doing") === (away.since !== null)) return;
     this.elsewhere = { spent: this.awayFor(away), since: now === "doing" ? Date.now() : null };
   }
 
@@ -406,6 +411,7 @@ export class ComputerDesk implements DeskContext {
     if (lease.record_id) this.options.records.settle(lease.record_id, ended);
     if (this.mode === "assistant" || this.stopping === lease) { this.mode = "idle"; this.pausedReason = null; }
     this.lease = this.stopping = this.letFirst = this.elsewhere = null;
+    this.at = "doing";
     this.targetApp = null;
     this.activityNow = null;
     this.produced.length = 0;

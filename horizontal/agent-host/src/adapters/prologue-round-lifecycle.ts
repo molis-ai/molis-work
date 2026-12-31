@@ -269,7 +269,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
   const settle = (type: TerminalRunState) => {
     if (settled) return;
     settled = true;
-    queueMicrotask(() => { unsubscribe?.(); });
+    queueMicrotask(() => { unsubscribe?.(); offAnswers?.(); });
     if (at.actionReviews.releaseRun(started.run.ref.id) && deps.state.actionReviews.get(at.session.ref.id) === at.actionReviews) {
       deps.state.actionReviews.delete(at.session.ref.id);
     }
@@ -284,6 +284,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
   const observeSupplement = appliedSupplements(deps.index, input.session_id, input.selectPrompt,
     () => stopForHost("supplement-unavailable", "An instruction or method the supplement named is unavailable"),
     [input.action_gateway?.client, input.actions?.client], input.materialDispatch?.replay);
+  const offAnswers = deps.approvals?.subscribeAnswered((run, pendingId) => { if (run.run_id === started.run.ref.id) at.surface.steps?.answered(pendingId); });
   unsubscribe = started.run.subscribe(withInteractionRepairLimit(stopForHost, (event) => {
     if (event.type === "model-switched" && at.compactionConnection.pending) {
       at.compactionConnection.current = at.compactionConnection.pending;

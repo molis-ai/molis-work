@@ -314,7 +314,7 @@
     "workbench.assistant-process.wait-browser-turn": "Another step is using this page. It goes on when its turn comes",
     "workbench.assistant-process.wait-desktop-pause": "You are using the computer. It goes on once you stop",
     "workbench.assistant-process.wait-desktop-person": "You have the computer. It goes on once you hand it back",
-    "workbench.assistant-process.wait-desktop-turn": "Another task is using the computer. It goes on when its turn comes",
+    "workbench.assistant-process.wait-desktop-turn": "It is not its turn on the computer yet. It goes on when its turn comes",
     "workbench.assistant-process.waiting": "Waiting {time}",
     "workbench.assistant-process.used": "Used Skills: {skills}",
     "workbench.assistant-stream.offline": "Reconnecting. Progress may be out of date.",

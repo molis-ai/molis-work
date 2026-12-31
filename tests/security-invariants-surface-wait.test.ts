@@ -129,11 +129,20 @@ test("S-surface-computer-round the runtime tells the computer where each step go
     perform: async () => undefined, close: async () => undefined, masked: () => false, waitsFor: () => without ? "turn" : null, declined: () => without,
     turned: (_round, elsewhere) => { told.push(elsewhere ? "elsewhere" : "here"); }, step: (_round, now) => { told.push(now); } };
   const lookThere = (body: Body) => ({ name: "surface-observe", input: { target: /\\n([A-Za-z0-9_-]+) — desktop/u.exec(wire(body))![1]!, kind: "accessibility-tree" } });
-  const s = await stand(t, [() => listed, lookThere, () => ({ name: "context-remaining", input: {} }), body => { without = true; return lookThere(body); }], { desktop });
-  assert.equal((await s.settled(await s.start())).phase, "completed");
+  const press = (body: Body) => ({ name: "surface-act", input: { observation: /observation ([A-Za-z0-9_-]+)/u.exec(lastResult(body))![1]!, do: "key", keys: ["Enter"] } });
+  const s = await stand(t, [() => listed, lookThere, press, lookThere, press, () => ({ name: "context-remaining", input: {} }), body => { without = true; return lookThere(body); }], { desktop });
+  const run = await s.start(), seen = new Set<string>();
+  // The person allows the first step and declines the second: from either answer on it is under way again, and then over.
+  for (const decision of ["approve", "reject"] as const) {
+    const { review_id, reference } = await until(() => s.queue.list("project").find(review => !seen.has(review.review_id) && s.queue.get(review.review_id)), "the question");
+    seen.add(review_id);
+    await s.queue.respond({ review_id, version: reference.version, decision, actor_id: "person" });
+  }
+  assert.equal((await s.settled(run)).phase, "completed");
   // Of one step, the event that it was called and the hook before it come in either order.
-  assert.deepEqual(told.join(" ").split("thinking").map(step => step.trim().split(" ").toSorted()), [["doing", "elsewhere"], ["doing", "here"], ["doing", "elsewhere"], ["doing", "here"], [""]]);
-  assert.equal(looks, 1, "not looked at again");
+  const steps = told.join(" ").split("thinking").map(step => step.trim().split(" ").toSorted()), asked = ["asking", "doing", "doing", "here"];
+  assert.deepEqual(steps, [["doing", "elsewhere"], ["doing", "here"], asked, ["doing", "here"], asked, ["doing", "elsewhere"], ["doing", "here"], [""]]);
+  assert.equal(looks, 2, "not looked at again");
   assert.ok(lastResult(s.requests.at(-1)!).includes(SURFACE_PROMPTS.find(prompt => prompt.prompt_id === "surface.declined")!.body));
 });
 

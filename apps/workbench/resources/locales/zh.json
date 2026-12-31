@@ -230,7 +230,7 @@
     "workbench.assistant-process.wait-browser-turn": "这个页面还有别的步骤在用，轮到后接着做",
     "workbench.assistant-process.wait-desktop-pause": "你正在用电脑，停手后它接着做",
     "workbench.assistant-process.wait-desktop-person": "电脑在你手里，交还后它接着做",
-    "workbench.assistant-process.wait-desktop-turn": "别的任务在用电脑，轮到后它接着做",
+    "workbench.assistant-process.wait-desktop-turn": "还没轮到它用电脑，轮到后接着做",
     "workbench.assistant-process.waiting": "已等 {time}",
     "workbench.assistant-process.used": "已使用技能：{skills}",
     "workbench.assistant-stream.offline": "暂时无法更新进度，正在重新连接。",

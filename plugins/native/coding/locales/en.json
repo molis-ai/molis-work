@@ -777,7 +777,7 @@
     "coding.live.wait-browser-turn": "Another step is using this page. It goes on when its turn comes",
     "coding.live.wait-desktop-pause": "You are using the computer. It goes on once you stop",
     "coding.live.wait-desktop-person": "You have the computer. It goes on once you hand it back",
-    "coding.live.wait-desktop-turn": "Another task is using the computer. It goes on when its turn comes",
+    "coding.live.wait-desktop-turn": "It is not its turn on the computer yet. It goes on when its turn comes",
     "coding.material.earlier-words": "Original requests and supplements from earlier turns",
     "coding.material.knowledge-catalog": "Project materials catalog",
     "coding.material.space-overview": "Space overview",

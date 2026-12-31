@@ -164,8 +164,10 @@ function createAreaEntryApi(
       return null;
     },
     close() {
-      // Answered from the keyboard, it goes with the focus in it: that goes on in the page it stood in, not at the top of the window.
-      const held = !closed && ctx.scope.visible && entry.dom?.surface.contains(ctx.root.ownerDocument.activeElement);
+      // It goes with the focus in it, which then goes on in the page it stood in and not at the top of the window. A button that was pressed is drawn
+      // again as one that cannot be, which holds none: the area still knows it had it (`entry.focus`), unless the person has gone elsewhere since.
+      const { activeElement: on, body } = ctx.root.ownerDocument;
+      const held = !closed && ctx.scope.visible && entry.dom && entry.focus && (!on || on === body || entry.dom.surface.contains(on));
       closed = true; ctx.areas.delete(entry); ctx.unmount(entry); ctx.schedule();
       if (held) ctx.toPage();
     },

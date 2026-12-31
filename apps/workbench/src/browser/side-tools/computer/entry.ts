@@ -378,7 +378,7 @@ export function mountComputer() {
       await putComputerRecordOnShelf({ request: molisWorkRequest, say: sayBriefly, sayError, readText, state });
       return;
     }
-    if (!ws.sendRaw({ type: action })) say(readText("workbench.side-panel-browser.not-connected"));
+    if (!ws.sendRaw({ type: action })) sayBriefly(readText("workbench.side-panel-browser.not-connected"));
   };
   block.addEventListener("click", (event) => {
     const target = event.target as Element;

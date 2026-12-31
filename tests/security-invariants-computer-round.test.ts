@@ -425,6 +425,8 @@ test("S-surface-computer-round only the time its other steps take counts as bein
   assert.equal(another("thinking", 300_000), "turn", "one short step, and then a long thought");
   f.surface.turned!(holder.control, true);
   assert.equal(another("asking", 300_000), "turn", "its next one waits for the person");
+  f.surface.turned!(holder.control, true); ahead += 300_000;
+  assert.equal(f.surface.waitsFor!(next.control), "turn", "and so it does while one beside it begins");
   assert.equal(another("doing", 50_000), "turn");
   assert.equal(another("thinking", 300_000), "turn");
   assert.equal(another("doing", 10_000), null, "a minute of other steps, however it was spread");

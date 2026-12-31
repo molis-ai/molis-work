@@ -24,21 +24,28 @@ export class UnheardWords {
   get any(): boolean { return this.waiting.size > 0; }
 }
 
-/** What a round is at, from the runtime's own events: every call has a result, also one that was refused, and every question an end. */
+/**
+ * What a round is at, from the runtime's own events: every call has a result, also one that was refused. A question of the model's has an end of its
+ * own; an approval has none there, and the Host says when it was answered (`answered`). With no call left nothing is asked any more, however it ended.
+ */
 export class RoundSteps {
   private calls = 0;
   private readonly asked = new Set<string>();
   private now: HostSurfaceStep = "thinking";
   constructor(private readonly tell: (now: HostSurfaceStep) => void) {}
+  answered(pendingId: string): void { if (this.asked.delete(pendingId)) this.told(); }
   observe(event: PrologueEvent): void {
     const pending = (event as { pendingRef?: { id: string } }).pendingRef?.id;
     switch (event.type) {
       case "tool-call": this.calls += 1; break;
-      case "tool-result": this.calls = Math.max(0, this.calls - 1); break;
+      case "tool-result": this.calls = Math.max(0, this.calls - 1); if (!this.calls) this.asked.clear(); break;
       case "awaiting-approval": case "awaiting-input": this.asked.add(pending!); break;
       case "pending-settled": case "pending-expired": case "pending-cancelled": this.asked.delete(pending!); break;
       default: return;
     }
+    this.told();
+  }
+  private told(): void {
     const now = this.asked.size ? "asking" : this.calls ? "doing" : "thinking";
     if (now !== this.now) this.tell(this.now = now);
   }

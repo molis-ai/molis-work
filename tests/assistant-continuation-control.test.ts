@@ -178,6 +178,10 @@ test("an account the person has yet to connect holds up nothing else they talk a
   const asks = "workbench.assistant-notice.waiting-input", done = "workbench.assistant-notice.completed";
   await look("running");
   assert.deepEqual(await look("completed"), [asks]);
+  // A timed round of its own talks of something else as well.
+  store.addRound(work.work_id, { run_id: "timed", text: "看一眼", written_by: "host", materials: [], context: null, started_at: work.created_at });
+  assert.deepEqual(await look("running"), [asks]);
+  assert.deepEqual(await look("completed"), [done, asks].toSorted());
   store.addRound(work.work_id, { run_id: "r2", text: "二加二呢", materials: [], context: null, started_at: work.created_at, goes_on_from: { rounds: ["r1"], said: true } });
   assert.deepEqual(await look("running"), [asks], "talking of something else answers nothing");
   assert.deepEqual(await look("completed"), [done, asks].toSorted());
@@ -185,6 +189,33 @@ test("an account the person has yet to connect holds up nothing else they talk a
   // A round that stopped on a question is another matter.
   status = "awaiting-input";
   assert.equal(await service.reads.stateBeside(host, now()), "waiting-input");
+  // They connected it: what was asked is answered.
+  Object.assign(wait, { state: "satisfied" });
+  assert.equal((await look("running")).includes(asks), false);
+});
+
+test("a reply that failed or was stopped ended, and what the work waited for before still stands: it says so, and a failure is told", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: "web-user", title: "等文件", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
+  store.update("web-user", work.work_id, null, { session_id: "s" }, false);
+  store.addRound(work.work_id, { run_id: "r2", text: "二加二呢", materials: [], context: null, started_at: work.created_at });
+  const wait = { wait_id: "w", for_rounds: ["r1"], by: "agent", state: "waiting", conditions: [{ kind: "external", ref: "molis.file-present" }] } as Record<string, unknown>;
+  let status = "running";
+  const adapter = { collaboration: { read: async () => [{ session_id: "s", wait }] }, readSessionStatus: async () => ({ status: { latest_phase: status } }) };
+  const service = new AssistantService(store, { personalSpace, host: async () => ({ adapter: () => adapter }) as never, authority: async () => { throw new Error("not reached"); } }, "web-user");
+  t.after(() => service.close());
+  const host = { adapter: () => adapter } as never, now = () => store.get("web-user", work.work_id), look = async (phase: string) => {
+    status = phase;
+    const state = await service.reads.stateFor(host, now());
+    service.notices.notice(now(), state); await new Promise(resolve => setImmediate(resolve));
+    return [state, toldNow(store.notices).map(({ text }) => "key" in text && text.key)];
+  };
+  await look("running");
+  assert.deepEqual(await look("stopped"), ["waiting", []], "they stopped it themselves");
+  await look("running");
+  assert.deepEqual(await look("failed"), ["waiting", ["workbench.assistant-notice.failed"]]);
+  // Helpers that outlive a reply are no wait of this kind: it reads as stopped, as they stopped it.
+  Object.assign(wait, { background_subtasks: [] });
+  assert.equal((await look("stopped"))[0], "stopped");
 });
 
 test("a message gives back what was held for the person and nothing else: a wait that is over but could not begin by itself is told to the round, one still open stands", async t => {

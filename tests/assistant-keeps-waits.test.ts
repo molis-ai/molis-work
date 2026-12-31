@@ -70,7 +70,12 @@ async function conversation(t: TestContext, script: Reply[], helper?: () => Prom
     const [view] = await agentHost.adapter("prologue").collaboration!.read(project.project_id, (await read()).work.session_id!);
     return openWaits(view).map(({ wait }) => ({ id: wait.wait_id, for: wait.reason, state: wait.state }));
   };
-  return { f, at, seen, read, say, stands, waits, arrives: (path: string) => writeFile(join(folder, path), "HERE\n"), id: () => work_id!, another: () => { work_id = undefined; } };
+  /** The helper the conversation sent off first. */
+  const helperId = async () => {
+    const { work, rounds } = await read();
+    return (await agentHost.adapter("prologue").subagents!.list({ runtime_id: "prologue", session_id: work.session_id!, run_id: rounds[0]!.run_id }))[0]!.subagent_id;
+  };
+  return { f, at, seen, read, say, stands, waits, helperId, arrives: (path: string) => writeFile(join(folder, path), "HERE\n"), id: () => work_id!, stopReply: async () => { const { rounds } = await read(); await f.web.post(`${at}/works/${work_id}/control`, { kind: "stop", reply_run_id: rounds.at(-1)!.run_id }); }, another: () => { work_id = undefined; } };
 }
 const quiet = () => new Promise(resolve => setTimeout(resolve, 1_500));
 
@@ -186,6 +191,34 @@ test("a conversation that only waits can be archived: it stops waiting first, an
   assert.equal((await c.read()).rounds.length, 1);
 });
 
+test("a reply the person stops leaves the wait: the conversation says it still waits, and goes on once that is here", { timeout: 120_000 }, async t => {
+  const busy = Promise.withResolvers<void>();
+  t.after(() => busy.resolve());
+  const c = await conversation(t, [waitFor("report.txt"), "Waiting.", async () => { await busy.promise; return "Too late."; }, "The report is there."]);
+  await c.say("Read report.txt once it is there.");
+  await c.stands(1, "waiting");
+  await c.say("Tell me a long story.");
+  await until("the round to be at the model", () => c.seen.length === 3);
+  await c.stopReply();
+  await until("it to wait again", async () => { const { work, rounds } = await c.read(); return rounds.at(-1)!.phase === "stopped" && work.state === "waiting"; }, async () => (await c.read()).work.state);
+  assert.deepEqual((await c.waits()).map(one => one.for), ["The file report.txt"]);
+  busy.resolve();
+  await c.arrives("report.txt");
+  await c.stands(3, "completed");
+});
+
+test("a helper of the work's own step is not called back while that step waits: nothing would bring back what it finds", { timeout: 180_000 }, async t => {
+  let refused = "";
+  const c = await conversation(t, [{ name: "delegate-work", input: { subagent: { instruction: "HELPER_TASK: check March.", idempotencyKey: "march", background: true } } },
+    "The helper is on it.", waitFor("report.txt"), "March is right. Now I wait.",
+    async () => ({ name: "follow-up-delegated-work", input: { work_id: await c.helperId(), text: "Check April too." } }), said => { refused = said; return "I will send another one."; }], async () => "March adds up.");
+  await c.say("Read report.txt once it is there, and have a helper check March.");
+  await c.stands(2, "waiting");
+  await c.say("Ask the helper to check April too.");
+  await c.stands(3, "waiting");
+  assert.match(refused.slice(-2_000), /Send a new helper from a step you hold/u);
+});
+
 test("a stop gives up all it waits for", { timeout: 120_000 }, async t => {
   const c = await conversation(t, [waitFor("first.txt"), "Waiting for the first.",
     said => lists(said, "second"), takesUp("second"), waitFor("second.txt"), "Waiting for both."]);
@@ -204,13 +237,14 @@ test("a helper sent off while an earlier wait holds the work's own step has the 
   const send: Call = { name: "delegate-work", input: { subagent: { instruction: "HELPER_TASK: check the figures of March.", idempotencyKey: "figures", background: true } } };
   let told = "", back = "";
   const c = await conversation(t, [waitFor("report.txt"), "Waiting.",
-    send, said => { told = said; return lists(said, "figures"); }, takesUp("figures"), send, "The helper is on it.",
+    send, takesUp("work"), said => { told = said; return lists(said, "figures"); }, takesUp("figures"), send, "The helper is on it.",
     "Four.", said => { back = said; return "March is right."; }, "The report is there."], () => found.promise);
   await c.say("Read report.txt once it is there.");
   await c.stands(1, "waiting");
   await c.say("Have a helper check the figures of March.");
   await c.stands(2, "running");
   assert.match(told, /Take up a step for this with board-open first/u);
+  assert.match(told, /List the step with board-plan first/u, "the step that waits is not for a round to take");
   await c.say("What is two and two?");
   await c.stands(3, "running");
   found.resolve("The figures of March add up.");

@@ -497,7 +497,9 @@ const DELEGATION_REFUSALS = {
   delegateEnded: internalPrompt("system:agent-host", "tool.feedback.delegate-ended",
     "The original work ended or was transferred. No further delegation is available from it."),
   delegateStep: internalPrompt("system:agent-host", "tool.feedback.delegate-step",
-    "Take up a step for this with board-open first, then hand the part out. It is done under that step, which waits for it."),
+    "Take up a step for this with board-open first, then hand the part out. A step that is not on the board yet is listed with board-plan before. It is done under that step, which waits for it."),
+  delegateHelperStep: internalPrompt("system:agent-host", "tool.feedback.delegate-helper-step",
+    "This helper was sent off from a step this turn does not hold, so nothing would bring back what it finds. Send a new helper from a step you hold, and give it what this one found and what is still to do."),
   delegateBoard: internalPrompt("system:agent-host", "tool.feedback.delegate-board",
     "This runtime has no work graph. It cannot delegate or track subtasks."),
 } as const;

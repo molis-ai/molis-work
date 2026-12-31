@@ -2,7 +2,7 @@ import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { type AgentBoardCell, type AgentHandout, WORK_STEP } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, type AgentActionReviewControl, type AgentDelegatedWork, type AgentChosenTaker, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { boardsOf, calledBack, checked, endedAs, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personsOwn, personStep, standsAs, theirOwn, unstartedOf } from "./parts.js";
@@ -36,6 +36,7 @@ const refusal = {
   gone: () => agentErrors.handout_changed("Helper can no longer be sent on", { key: "workbench.prologue.error.subtask-changed" }, { reason: "delegateGone" }),
   leave: () => agentErrors.handout_scope("Nobody let this work go to another plugin", { key: "workbench.agent-host.error.handout-declined" }, { reason: "delegateDeclined" }),
   step: () => agentErrors.handout_state("No step to hand out from", { key: "workbench.agent-host.error.handout-no-step" }, { reason: "delegateStep" }),
+  helperStep: () => agentErrors.handout_state("The round does not hold the step this helper was sent off from", { key: "workbench.agent-host.error.handout-no-step" }, { reason: "delegateHelperStep" }),
   materials: (limit: number) => agentErrors.handout_limit("Too many delegated materials", { key: "workbench.agent-host.error.handout-materials", args: { limit } }, { reason: "delegateMaterials", limit }),
 };
 
@@ -185,6 +186,11 @@ export class Dispatches {
     const { run, child } = found, { child_run, budget } = child, title = cutHead(child.task.split("\n")[0] ?? "", 60);
     if (!child_run || child.state === "running") throw refusal.running();
     if (budget && budget.attempt >= budget.max_attempts) throw refusal.followUps(budget.max_attempts - 1);
+    // A work is brought on by what hangs on the step its round holds. While an earlier wait keeps the round off the work's own step, a helper of that step would come back to nobody.
+    if (from.board && from.session_id) {
+      const { boards } = await boardsOf(this.scene), nodes = await boards.read(from.board), above = nodes.find(node => node.attempt_run === child_run.run_id)?.parent;
+      if (above !== undefined && nodes.some(node => node.node_id === WORK_STEP && node.session_id === from.session_id && node.state === "waiting") && boards.standing(from.board, from.session_id) !== above) throw refusal.helperStep();
+    }
     const result = await this.scene.callBack(from, run, id, { kind: "retry", child_run, request_id: `called-back-${child_run.run_id}`, source: "check-failed", reason: text }, assertCurrent);
     if (result.state !== "applied") throw refusal.gone();
     return { work_id: id, title, state: "running", follow_ups: budget?.attempt ?? 1 };

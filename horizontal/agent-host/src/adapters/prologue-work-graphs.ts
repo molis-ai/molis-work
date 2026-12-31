@@ -44,7 +44,8 @@ const ownSteps = (planned: readonly PlannedStep[], parent: string, session: stri
 export function registerWorkSteps({ runtime, conversationBoards, state }: { readonly runtime: Runtime; readonly conversationBoards: ConversationBoards; readonly state: Pick<RoundState, "activeRuns"> }): void {
   /** The board tools of a round that stands beside the root of its own work: on no step, or on one it took up itself. */
   const beside = (toolName: string | undefined, call: { node?: unknown; change?: unknown; nodes?: unknown }, session: string, held: string | undefined, refuse: (why: (typeof TOOL_PROMPTS)["workHeld"]) => { kind: "deny"; why: string }) => {
-    if (toolName === "board-open" && typeof call.node !== "string") return refuse(TOOL_PROMPTS.workListed);
+    // The root is not for a round to take: it would stand on a step that waits already, and could neither wait nor hand anything out.
+    if (toolName === "board-open" && (typeof call.node !== "string" || call.node === ROOT)) return refuse(TOOL_PROMPTS.workListed);
     if (toolName === "board-revise" && call.change === "add") return refuse(TOOL_PROMPTS.workAdd);
     if (toolName !== "board-plan" || !Array.isArray(call.nodes)) return { kind: "allow" as const };
     if (call.nodes.some((node: PlannedStep) => node?.parent !== undefined && node.parent !== ROOT && node.parent !== held)) return refuse(TOOL_PROMPTS.workFlat);

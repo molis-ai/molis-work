@@ -283,6 +283,8 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
         }
       }
       written = undefined;
+      // One that this round was about to take up is the work's again with it stopped, and is given up like the others.
+      if (control.kind === "stop" && waits) await ports.continuations.withdraw(work, "The user stopped this work", effect);
       if (control.kind === "stop") host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
     }
     // Withdraw queued children first, before a running sibling frees a place.

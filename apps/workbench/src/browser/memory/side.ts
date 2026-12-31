@@ -223,6 +223,8 @@ interface SideContext {
   readonly root: HTMLElement;
   readonly unsaved: Map<string, Unsaved>;
   getShown(): Shown | undefined;
+  /** What stands on screen, which a field in it was drawn for: another may be on its way already. */
+  drawn(): Shown | undefined;
   target(): SideTarget | undefined;
   writtenAt(one: SideTarget | undefined, field: string): string;
   kept(field: string): Unsaved | undefined;
@@ -298,7 +300,7 @@ function createMemoryActions(ctx: SideContext): Record<string, (arg: string, but
 }
 
 function bindMemorySideEvents(ctx: SideContext): void {
-  const { root, unsaved, getShown, target, writtenAt, kept, paint, settled, editCard, after, save } = ctx;
+  const { root, unsaved, getShown, drawn, target, writtenAt, paint, settled, editCard, after, save } = ctx;
   const actions = createMemoryActions(ctx);
   root.addEventListener("click", event => { const button = (event.target as Element).closest<HTMLElement>("[data-memory-act]"); if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? "", button); });
   /** The day chosen for how long it is kept, to the end of that day where the person is. */
@@ -336,11 +338,11 @@ function bindMemorySideEvents(ctx: SideContext): void {
   });
   root.addEventListener("focusout", event => {
     const field = (event.target as Element).closest<HTMLElement>("[data-memory-edit]");
-    // Drawn anew under the person's hands, it is not them leaving it.
     if (!field?.isConnected) return;
-    const next = (field.textContent ?? "").trim(), was = field.dataset.was ?? "", name = field.dataset.memoryEdit!;
-    if (next === was.trim()) { if (unsaved.delete(writtenAt(target(), name))) settled(paint); return; }
-    if (next === kept(name)?.text) return;
+    // Drawn over it counts as left too: its words are those of what it was drawn for, never of what takes its place.
+    const next = (field.textContent ?? "").trim(), was = field.dataset.was ?? "", name = field.dataset.memoryEdit!, written = writtenAt(drawn()?.target, name);
+    if (next === was.trim()) { if (unsaved.delete(written)) settled(paint); return; }
+    if (next === unsaved.get(written)?.text) return;
     if (!next && name !== "keeps" && name !== "open_when") { field.textContent = was; return; }
     void save(name, next, was);
   });
@@ -348,7 +350,7 @@ function bindMemorySideEvents(ctx: SideContext): void {
 
 /** The block beside the page (and beside any conversation): one memory, one card, one category, or what a conversation was given. */
 export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?: boolean) => void {
-  let shown: Shown | undefined, turn = 0;
+  let shown: Shown | undefined, drawn: Shown | undefined, turn = 0;
   const target = () => shown?.target;
   /** By where it was written: it is there again whenever that is opened, until the person saves it or lets it go. */
   const unsaved = new Map<string, Unsaved>(), writtenAt = (one: SideTarget | undefined, field: string) => `${one?.view} ${one && "id" in one ? one.id : ""} ${field}`;
@@ -392,6 +394,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     const guide = row && !shown.erasing && !store.leaving(row.memory_id) && !isOver(row) && ownProject(row)
       ? act(say("workbench.memory-page.to-guidance"), "to-guidance", "", { variant: "ghost", icon: "edit" }) + (row.kind === "experience" || row.pattern ? act(say("workbench.memory-page.to-skill"), "to-skill", "", { variant: "ghost", icon: "sparkles" }) : "") : "";
     root.innerHTML = `<div class="memory-side__body">${renderSideBody(shown, kept)}<div class="memory-actions memory-all">${act(say("workbench.memory-page.all"), "all", "", { variant: "ghost", icon: "note", attrs: { "data-work-surface-open": "memory" } })}${guide}</div></div>`;
+    drawn = shown;
     const places = root.querySelector<HTMLElement>("[data-memory-places]");
     if (places && row) places.replaceWith(spacesPicker({ value: row.spaces, projects: store.board!.projects, choose: spaces => {
       store.patch(row.memory_id, { spaces });
@@ -419,7 +422,7 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
     await Promise.all([store.load(), load()]);
   };
   const save = async (name: string, text: string, was: string) => {
-    const at = shown, one = target(), written = writtenAt(one, name);
+    const at = drawn, one = at?.target, written = writtenAt(one, name);
     if (!at || one?.view !== "one" && one?.view !== "card" && one?.view !== "category") return;
     try {
       // Reworded by the person, it is theirs: upkeep leaves it alone from now on.
@@ -431,10 +434,10 @@ export function mountMemorySide(root: HTMLElement): (target: SideTarget, along?:
       if (shown?.target !== one) tellUnsaved(one);
       void store.load();
     }
-    if (shown === at) await load();
+    if (shown === at) await load(); else settled(paint);
   };
 
-  bindMemorySideEvents({ root, unsaved, getShown: () => shown, target, writtenAt, kept, load, paint, settled, editCard, guideInFront, after, save });
+  bindMemorySideEvents({ root, unsaved, getShown: () => shown, drawn: () => drawn, target, writtenAt, kept, load, paint, settled, editCard, guideInFront, after, save });
 
   const show = (next: SideTarget, along = false) => {
     // The conversation it stands beside has gone on: read again where the person is looking.

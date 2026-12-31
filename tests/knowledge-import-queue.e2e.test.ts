@@ -363,7 +363,7 @@ test("QEA-25 online import offers Hide while waiting and retains the result on r
   assert.match(await b.evaluate<string>(result), /document transport unavailable/);
   await b.click("[data-knowledge-import-dialog] header [data-knowledge-import-close]");
   await b.click("[data-knowledge-import-open]");
-  await b.idle();
+  await b.waitFor("!document.querySelector('[data-knowledge-import-submit]').disabled");
   assert.match(await b.evaluate<string>(result), /document transport unavailable/);
   assert.equal(b.records().length, 0);
 });

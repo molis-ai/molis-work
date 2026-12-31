@@ -677,6 +677,23 @@ function linkPrograms(scans: Map<string, TranslationFileScan>, rescan: (file: st
 }
 
 export const sourceOf = (file: string, text: string, js = false) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, js ? ts.ScriptKind.JS : undefined);
+/** What a source file says, each comment blanked in its place: what stands in one is said to whoever reads the code, and is no part of what it does. */
+export function withoutComments(file: string, text: string): string {
+  const source = sourceOf(file, text), spans: [from: number, to: number][] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isJSDoc(node)) { spans.push([node.pos, node.end]); return; }
+    const parts = node.getChildren(source);
+    // Whatever stands before a token and is no part of it is space or a comment.
+    if (parts.length) parts.forEach(visit); else spans.push([node.getFullStart(), node.getStart(source)]);
+  };
+  visit(source);
+  let said = "", at = 0;
+  for (const [from, to] of spans.sort(([a], [b]) => a - b)) if (to > at) {
+    said += text.slice(at, Math.max(at, from)) + text.slice(Math.max(at, from), to).replace(/[^\n]/gu, " ");
+    at = to;
+  }
+  return said + text.slice(at);
+}
 const SDK = "@molis-ai/molis-work-plugin-sdk";
 const PLATFORM_SCOPE = "@molis-ai/molis-work-";
 const SDK_UI = SDK + "/ui";

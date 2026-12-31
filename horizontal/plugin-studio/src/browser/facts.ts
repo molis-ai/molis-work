@@ -99,6 +99,8 @@ export const missing = (use: StudioUse): boolean => !use.available;
 /** What only the person can tell: QA could not check it, and they have not said yet. */
 export const toLookAt = ({ requirements, version }: StudioQaState): StudioRequirementState[] =>
   requirements.filter(one => one.result === "unverifiable" && one.person?.version !== version);
+/** What the person looked at in this very version and found not to be so. */
+export const foundWrong = ({ requirements, version }: StudioQaState): StudioRequirementState[] => requirements.filter(({ person }) => person?.version === version && person?.result === "wrong");
 export const notDone = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(one => one.result === "failed");
 
 /** The latest build has something in it to try: an empty start is nothing to stand beside the ways to choose from, or to be offered. */

@@ -176,7 +176,8 @@ function commitDiscoveredBatch(params: {
         const resolved = resolveSessionAttribution({ decision: decisionMap.get(sessionKey) ?? null, derived, binding, suggestion: null, projectMap });
         store.upsertSession({
           session_key: sessionKey, entry_id: entryId, location_key: locationKey, native_id: candidate.native_id,
-          seen_via: seenVia, title: candidate.title, directory_key: dirKey, directory_path: canonicalPath,
+          // One made from here has the title of its work, which its first message (all that was told to the tool) does not replace.
+          seen_via: seenVia, title: (candidate.unnamed ? store.getSession(sessionKey)?.title : null) ?? candidate.title, directory_key: dirKey, directory_path: canonicalPath,
           activity: candidate.activity, return_target: candidate.return_target, reported_project_id: resolved.reported_project_id,
           last_activity_at: candidate.last_activity_at, forked_from: forkedFromKey,
           ...(candidate.subagent ? { subagent: true as const } : {}), gone_at: null, passed_at: now,

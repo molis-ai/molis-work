@@ -90,6 +90,7 @@ const codexAdapter: ExternalSessionSourceAdapter = {
       sessions.push({
         native_id: thread.id,
         title: normalizeTitle(thread.title),
+        ...(thread.unnamed ? { unnamed: true as const } : {}),
         directory: thread.cwd?.trim() ? thread.cwd.trim() : null,
         last_activity_at: updatedAt,
         activity: thread.activity,

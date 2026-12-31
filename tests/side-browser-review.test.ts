@@ -284,6 +284,23 @@ test("the side panel comes when an AI starts on the page, and not again when tha
   assert.equal(after(away, { mode: "person", work_id: null }, at), 2, "that round is over, and another one starts");
 });
 
+test("on a page of this computer the site panel says whether each step is asked about in this project, whatever the switch for all of them says", async () => {
+  const text = pageTextForPacks("en", [shippedPagePack("workbench", "en")]), asked: string[] = [];
+  const says = async (unasked: boolean, tier: string) => {
+    const { bindSites } = browserModule("side-tools/browser/chrome", { document: { querySelector: () => null }, window: {}, URL, URLSearchParams, t: { text }, molisWorkRequest: async (path: string) => {
+      asked.push(path);
+      return path === "/api/browser/local-pages" ? { unasked } : path.startsWith("/api/settings/authorizations/command-tier?") ? { tier } : path === "/api/browser/ai" ? { enabled: true } : { sites: [] };
+    } });
+    const box = { hidden: false, innerHTML: "", addEventListener() {} };
+    await bindSites("p 1", box, () => ({ origin: "http://localhost:4310" }), (error: unknown) => assert.fail(String(error))).renderSites();
+    return [/data-browser-here>[^<]* · ([^<]*)</u.exec(box.innerHTML)?.[1], /data-browser-local checked/u.test(box.innerHTML)];
+  };
+  assert.deepEqual(await says(true, "workspace-auto"), [text("workbench.side-panel-browser.local-pages-state"), true]);
+  assert.deepEqual(await says(true, "cautious"), [text("workbench.side-panel-browser.local-pages-cautious"), true]);
+  assert.deepEqual(await says(false, "cautious"), [text("workbench.side-panel-browser.asks-before-every-action"), false]);
+  assert.ok(asked.includes("/api/settings/authorizations/command-tier?project=p+1"));
+});
+
 test("P1-9 browser side panel entry refuses untrusted review clicks and accepts trusted clicks", async () => {
   const site = "https://example.org";
   const packs = [shippedPagePack("workbench", "en")], text = pageTextForPacks("en", packs);
@@ -309,13 +326,13 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
     activeElement: null as unknown,
     querySelector: (selector: string) => selector === "[data-computer]" ? null : front.find(selector) ?? (front.find(selector) === null ? null : root.querySelector(selector)),
   });
-  const writes: Array<{ path: string; body: unknown }> = [];
+  const writes: Array<{ path: string; body: unknown }> = [], said: string[] = [];
   let decided = false;
   runInNewContext(SIDE_CONTROLS_SCRIPT, {
-    document, window: {}, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder, crypto: { randomUUID },
+    document, window: { molisAnnounce(words: string) { said.push(words); } }, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder, crypto: { randomUUID },
     ...front.realm, ResizeObserver: class { observe() {} },
     t: { text }, say: createTextReader({ locale: "en", packs }),
-    async molisWorkRequest(path: string, init?: { body?: unknown }) {
+    molisWorkRequest: Object.assign(async (path: string, init?: { body?: unknown }) => {
       if (init?.body) {
         writes.push({ path, body: structuredClone(init.body) });
         if (path === "/api/browser/sites") return { sites: [{ scope: site, decision: "allow" }] };
@@ -328,7 +345,7 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
         } },
         decisions: { approve: { available: true }, reject: { available: true } },
       }] };
-    },
+    }, { text: (_error: unknown, fallback: string) => fallback, show() {} }),
   });
   document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: "browser", open: true } }));
   front.listed();
@@ -355,4 +372,8 @@ test("P1-9 browser side panel entry refuses untrusted review clicks and accepts 
   await setImmediate();
   assert.deepEqual(writes, [{ path: "/projects/p/api/agent/reviews/decide", body: { review_id: "r", version: "1", decision: "approve", lifespan: "once" } }],
     "trusted click must dispatch the browser review decision");
+
+  said.length = 0;
+  clickHandler!({ isTrusted: true, target: makeBtn("handback") });
+  assert.deepEqual(said, [text("workbench.side-panel-browser.not-connected")], "nothing went out while the connection is made again, and it does not say that the page was given back");
 });

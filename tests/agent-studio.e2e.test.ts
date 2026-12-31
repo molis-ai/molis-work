@@ -511,8 +511,8 @@ test("Studio shows nothing of a draft that was left: what was still being read o
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
   await frame.waitFor("document.querySelectorAll('.as-drafts [data-act=open]').length === 2", WAIT_MS);
   const bar = "document.querySelector('[data-assistant-island]')", field = `${bar}.querySelector('.mw-composer__input')`;
-  const ready = `globalThis.molisBarReceivers.front()?.options.entry === 'studio' && ${field}?.disabled === false`;
-  const unsent = `${field}.value === '做报销工具' && ${bar}.querySelector('.mw-upload:not(.is-reading) .mw-composer__name')?.textContent === '报销表.csv'`;
+  const ready = `globalThis.molisBarReceivers.front()?.options.entry === 'studio' && !!globalThis.molisBarReceivers.front().box?.() && !${field}.disabled`;
+  const unsent = `${field}.value === '做报销工具' && ${bar}.querySelector('.mw-upload:not(.is-reading,.is-failed) .mw-composer__name')?.textContent === '报销表.csv' && ${bar}.querySelector('[data-composer-send]')?.disabled === false`;
   await browser.waitFor(ready, WAIT_MS);
   await browser.evaluate(`(() => {
     const box = ${field}, data = new DataTransfer();

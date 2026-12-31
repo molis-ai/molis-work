@@ -430,6 +430,7 @@ function studioPage(host: StudioHost): void {
       if (!await host.confirm({ title: t("plugin-builder.page.delete"), body: t(installed?.trial ? "plugin-builder.page.delete.note-trial" : installed ? "plugin-builder.page.delete.note-installed" : "plugin-builder.page.delete.note", { title: draft.title }), confirmLabel: t("plugin-builder.page.delete"), tone: "danger" })) return;
       await call("drafts.delete", { build_uuid: one.id });
       boxes.delete(one.id);
+      if (begun === one.id) begun = null;
       await openStart();
     }),
   };

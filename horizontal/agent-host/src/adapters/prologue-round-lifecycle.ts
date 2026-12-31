@@ -14,7 +14,7 @@ import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
 import { executionReminders } from "./prologue-execution-reminders.js";
 import { projectHostInput } from "./prologue-inputs.js";
-import { type PrologueHostStop, sameRef } from "./prologue-node-kit.js";
+import { type PersonAskListener, type PrologueHostStop, sameRef } from "./prologue-node-kit.js";
 import { workPaths } from "./prologue-conversation-board.js";
 import { withInteractionRepairLimit } from "./prologue-questions.js";
 import { roundGateway } from "./prologue-round-gateway.js";
@@ -269,7 +269,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
   const settle = (type: TerminalRunState) => {
     if (settled) return;
     settled = true;
-    queueMicrotask(() => { unsubscribe?.(); offAnswers?.(); });
+    queueMicrotask(() => { unsubscribe?.(); offAnswers?.(); deps.state.personAsks.delete(hostAsks); });
     if (at.actionReviews.releaseRun(started.run.ref.id) && deps.state.actionReviews.get(at.session.ref.id) === at.actionReviews) {
       deps.state.actionReviews.delete(at.session.ref.id);
     }
@@ -285,6 +285,8 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     () => stopForHost("supplement-unavailable", "An instruction or method the supplement named is unavailable"),
     [input.action_gateway?.client, input.actions?.client], input.materialDispatch?.replay);
   const offAnswers = deps.approvals?.subscribeAnswered((run, pendingId) => { if (run.run_id === started.run.ref.id) at.surface.steps?.answered(pendingId); });
+  const hostAsks: PersonAskListener = (run, reviewId, asking) => { if (run.run_id === started.run.ref.id) at.surface.steps?.hostAsks(reviewId, asking); };
+  deps.state.personAsks.add(hostAsks);
   unsubscribe = started.run.subscribe(withInteractionRepairLimit(stopForHost, (event) => {
     if (event.type === "model-switched" && at.compactionConnection.pending) {
       at.compactionConnection.current = at.compactionConnection.pending;

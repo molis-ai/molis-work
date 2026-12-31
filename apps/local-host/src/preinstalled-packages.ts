@@ -12,11 +12,11 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { freezeCatalogActions } from "@molis-ai/molis-work-kernel";
-import { assertPluginPackagePath, pluginLocaleFilePaths, pluginLocaleReader, pluginManifestDigest, type PluginLocaleRead, type PluginLocaleReader, type PreinstalledPackages } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginPackagePath, isListedDefinition, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleRead, type PluginLocaleReader, type PreinstalledPackages } from "@molis-ai/molis-work-plugin-runtime";
 import { freezeReleaseManifest } from "@molis-ai/molis-work-plugin-runtime/release-manifest";
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { packagedMethodBodies } from "./code-package.js";
@@ -107,9 +107,8 @@ export const isWithdrawnRecord = (record: Pick<PluginInstanceRecord, "plugin_id"
   record.package_source === "release" && !isPreinstalledRecord(record);
 
 /** Whether a definition is a listed package, run in the extension process (S-75): its UUID, package digest and Manifest are the list's. */
-export const isPreinstalledDefinition = (definition: Pick<PluginDefinition, "manifest" | "package_digest" | "execution">): boolean =>
-  definition.execution === "sandbox" && definition.package_digest !== undefined && listed.has(definition.manifest.plugin_uuid)
-  && PREINSTALLED_PACKAGES.matches(definition.manifest.plugin_uuid, definition.package_digest, pluginManifestDigest(definition.manifest));
+export const isPreinstalledDefinition = (definition: Parameters<typeof isListedDefinition>[1]): boolean =>
+  isListedDefinition({ preinstalled: PREINSTALLED_PACKAGES }, definition);
 
 /** The folder a listed package is unpacked in. */
 export function preinstalledDirectory(entry: PreinstalledDeclaration): string {

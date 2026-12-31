@@ -218,18 +218,21 @@ test("a banner goes to the first window that asks, within a minute, and never tw
 test("a quiet time applies as written: on its pages, until its end, between its hours, and not to its exceptions", t => {
   const { all, clock } = setup(t), nudge = { owner_id: OWNER, channel_id: "nudge" }, other = { owner_id: OWNER, channel_id: "failed" };
   const rule = (over: Partial<NotificationQuietRule>): NotificationQuietRule => ({ rule_id: "r", kind: "pause", except: [], enabled: true, created_at: "2026-12-23T00:00:00.000Z", ...over });
-  const quiet = (over: Partial<NotificationQuietRule>, surface: string | null = null) => { all.saveQuietRule(rule(over)); return all.quiet(nudge, surface) !== undefined; };
-  assert.deepEqual([quiet({ kind: "places", surfaces: ["pages"] }, "pages"), quiet({ kind: "places", surfaces: ["pages"] }, "git"), quiet({ kind: "places", surfaces: ["pages"] }), quiet({ kind: "places" })], [true, false, false, true]);
-  assert.deepEqual([quiet({ until: new Date(clock.at + 1).toISOString() }), quiet({ until: new Date(clock.at).toISOString() }), quiet({ enabled: false })], [true, false, false]);
+  const quiet = (over: Partial<NotificationQuietRule>) => { all.saveQuietRule(rule(over)); return all.quiet(nudge); };
+  assert.deepEqual([quiet({ kind: "places", surfaces: ["pages"] }), quiet({ kind: "places", surfaces: [] }), quiet({ kind: "places" })], [["pages"], true, true]);
+  assert.deepEqual([quiet({ until: new Date(clock.at + 1).toISOString() }), quiet({ until: new Date(clock.at).toISOString() }), quiet({ enabled: false })], [true, [], []]);
   const at = (hour: number, minute = 0) => { clock.at = new Date(2026, 11, 23, hour, minute).getTime(); };
   for (const [hour, minute, night, day] of [[21, 59, false, false], [22, 0, true, false], [3, 0, true, false], [8, 0, false, false], [9, 0, false, true], [18, 0, false, false]] as const) {
     at(hour, minute);
-    assert.deepEqual([quiet({ kind: "hours", from: "22:00", to: "08:00" }), quiet({ kind: "hours", from: "09:00", to: "18:00" })], [night, day], `${hour}:${minute}`);
+    assert.deepEqual([quiet({ kind: "hours", from: "22:00", to: "08:00" }), quiet({ kind: "hours", from: "09:00", to: "18:00" })], [night || [], day || []], `${hour}:${minute}`);
   }
   all.saveQuietRule(rule({ except: [nudge] }));
-  assert.deepEqual([all.quiet(nudge, null), all.quiet(other, null)?.rule_id], [undefined, "r"]);
-  all.removeQuietRule("r");
-  assert.deepEqual([all.quiet(other, null), all.quietRules()], [undefined, []]);
+  assert.deepEqual([all.quiet(nudge), all.quiet(other)], [[], true]);
+  all.saveQuietRule(rule({ kind: "places", surfaces: ["pages", "git"] }));
+  all.saveQuietRule(rule({ rule_id: "second", kind: "places", surfaces: ["git", "todo"], except: [other] }));
+  assert.deepEqual([all.quiet(nudge), all.quiet(other)], [["pages", "git", "todo"], ["pages", "git"]], "the pages of all that apply");
+  all.removeQuietRule("r"); all.removeQuietRule("second");
+  assert.deepEqual([all.quiet(other), all.quietRules()], [[], []]);
 });
 
 test("after 48 hours it is no longer news, unless the person is being waited for", t => {

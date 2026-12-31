@@ -1,6 +1,6 @@
 # 可信决定与项目审批规则回平台
 
-状态：2026-11-14 用户批准隔离迁移及第 39 批先写共用合同。同一只读代理完成共用类型、原队列投影及项目库与同步方案的设计复核。接口见[授权需求 §3.5–3.6](spec.md#review-contract)，原需求见 [D3 与片 3](../plugin-equal-standing/spec.md)，交付见 [39-2](../post-anticorruption-roadmap/reference/batches/39.md#batch-39-item-2)。
+状态：2026-11-14 用户批准隔离迁移及第 39 批先写共用合同。同一只读代理完成共用类型、原队列投影及项目库与同步方案的设计复核。接口见[授权需求 §3.5–3.6](spec.md#review-contract)，原需求见 [D3 与片 3](../archive/plugin-equal-standing/spec.md)，交付见 [39-2](../post-anticorruption-roadmap/reference/batches/39.md#batch-39-item-2)。
 
 ## 1. 要闭合的路径
 

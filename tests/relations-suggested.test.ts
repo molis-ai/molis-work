@@ -204,3 +204,36 @@ test("122-3 an answer stays for as long as what it was given to: settling anothe
   await another("停车场在西侧。");
   assert.deepEqual((await f.find()).relations, [], "both are too old to be told of");
 });
+
+test("122-3 suggesting a relation pointing at a plugin-done matter is rejected cleanly without saving", { timeout: 90_000 }, async t => {
+  const f = await relationsRig(t), m1 = await f.matter("更新入场指引"), m3 = await f.bound("旧报名页");
+  const guide = f.note("guide", OPENS), page = f.note("page", ENTERS);
+  await f.put(guide, m1); await f.put(page, m3.item_id);
+  const kept = () => withHomeDatabase(f.home, MAINLINE_HOME_TABLES, ({ writer }) => JSON.stringify(writer.prepare("SELECT relation_id FROM mainline_suggestions").all())) ?? "";
+  const req: RelationSuggestRequest = { kind: "affected", words: "开放时间不一致", a: { item_id: m1, subject: guide, quote: OPENS, mark: "18:30" }, b: { item_id: m3.item_id, subject: page, quote: ENTERS, mark: "18:00" } };
+  m3.says("done");
+  await assert.rejects(f.suggest(req), { code: "mainline.item_missing" }, "plugin-done matter is rejected cleanly");
+  assert.equal(kept(), "[]", "no stale suggestion saved for plugin-done matter");
+  m3.says("open");
+  const saved = await f.suggest(req);
+  assert.equal(saved.state, "open");
+  assert.deepEqual((await f.find()).relations.map(one => one.relation_id), [saved.relation_id]);
+});
+
+test("C-09 relation check re-checks kept_from_ai on a bound item.source in beforeDispatch even when source body is empty", { timeout: 90_000 }, async t => {
+  const f = await relationsRig(t), { item: bound } = await f.client.invoke(f.person, mainlineItemActions.create, { create_as: { kind: "note", name: "机密项目代号" }, request_id: "empty-source" });
+  const signup = await f.matter("报名页加场次"), guide = f.note("guide", OPENS), page = f.note("page", ENTERS);
+  // Give the bound source note an empty body so it is omitted from matter.things while its title is still sent as work_item.
+  f.notes.state.notes.set(bound.source!.id, { ...f.notes.state.notes.get(bound.source!.id)!, text: "" });
+  await f.put(guide, bound.item_id); await f.put(page, signup);
+  let kept = false;
+  const asked: string[] = [];
+  await assert.rejects(
+    f.check(prompt => { asked.push(prompt); return { relations: [] }; }, {
+      keptFromAi: (_project, { id }) => kept && id === bound.source!.id,
+      on_progress: ({ stage }) => { kept ||= stage === RELATIONS_COMPARING; },
+    }),
+    { code: "mainline.relation_changed" },
+  );
+  assert.deepEqual(asked, [], "source.title must never reach the model once item.source is kept from AI");
+});

@@ -293,7 +293,6 @@ export function createGovernanceGoalTreeRecords(db: GovernanceSqliteDatabase, jo
   };
   return self;
 }
-export type GovernanceGoalTreeRecords = ReturnType<typeof createGovernanceGoalTreeRecords>;
 
 /** Goal Tree submission, check and decision keys share one idempotent journal. */
 export function createGovernanceProposalOperationStore(db: GovernanceSqliteDatabase, journal: GovernanceJournal) {
@@ -387,7 +386,6 @@ export function createGovernanceProposalOperationStore(db: GovernanceSqliteDatab
   },
   };
 }
-export type GovernanceProposalOperationStore = ReturnType<typeof createGovernanceProposalOperationStore>;
 
 export function createGovernanceRecordStore(db: GovernanceSqliteDatabase, journal: GovernanceJournal, approvals?: GoalTreeApprovalHistory): GovernanceRecordsApi {
   const goalTrees = createGovernanceGoalTreeRecords(db, journal, approvals);

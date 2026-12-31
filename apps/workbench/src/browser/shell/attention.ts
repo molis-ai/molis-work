@@ -446,18 +446,16 @@ interface AttentionState {
   stream: ReturnType<typeof subscribeShellEvents> | null;
   lost: boolean;
   last: AttentionRead | undefined;
-  sent: string | undefined;
   patcher: LinePatcher;
   tasks: ReturnType<typeof createBackgroundTasksView>;
 }
 
-const attentionAddress = (s: AttentionState) => {
-  const surface =
-    document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]")?.dataset.workSurfaceOpen ??
-    "";
-  const scoped =
-    s.item && !lineIsWhole() ? "&item=" + encodeURIComponent(s.item) : "";
-  return s.route("/api/attention?surface=" + encodeURIComponent(surface) + scoped);
+/** The page in front is no part of it: moving to another plugin reads nothing again. `slice`: one provider's part of the line alone. */
+const attentionAddress = (s: AttentionState, slice: Readonly<Record<string, string>> = {}) => {
+  const query = Object.entries({ ...(s.item && !lineIsWhole() ? { item: s.item } : {}), ...slice })
+    .map(([name, value]) => name + "=" + encodeURIComponent(value))
+    .join("&");
+  return s.route("/api/attention" + (query && "?" + query));
 };
 
 const inReaderPartition = (s: AttentionState, id: string) =>
@@ -510,13 +508,11 @@ function createLinePatcher(s: AttentionState) {
           continue;
         const ac = (controller = new AbortController());
         const reply = await molisWorkRequest<AttentionRead>(
-          address +
-            "&line_source=" +
-            encodeURIComponent(frame.plugin_uuid) +
-            "&line_partition=" +
-            encodeURIComponent(frame.partition_id ?? "") +
-            "&line_at=" +
-            encodeURIComponent(base.line.read_at),
+          attentionAddress(s, {
+            line_source: frame.plugin_uuid,
+            line_partition: frame.partition_id ?? "",
+            line_at: base.line.read_at,
+          }),
           { signal: ac.signal },
         );
         if (ac.signal.aborted || document.hidden || address !== attentionAddress(s) || s.last !== base || !reply.line)
@@ -569,7 +565,6 @@ async function runAttentionRead(s: AttentionState, immediate = false) {
     return;
   }
   const cur = { addr, ac: new AbortController() };
-  s.sent = addr;
   s.patcher.abort();
   s.req = cur;
   s.again = false;
@@ -682,11 +677,6 @@ function bindAttentionStreamAndObservers(s: AttentionState) {
     void runAttentionRead(s, true);
   });
   document.addEventListener("visibilitychange", listen);
-  const rail = document.querySelector<HTMLElement>(".plugin-rail-items");
-  if (rail)
-    new MutationObserver(() => {
-      if (attentionAddress(s) !== s.sent) void runAttentionRead(s, true);
-    }).observe(rail, { subtree: true, attributes: true, attributeFilter: ["aria-current"], childList: true });
   const chooser = document.querySelector<HTMLElement>(".chooser");
   let selected = chooser?.dataset.selected;
   if (chooser) {
@@ -732,7 +722,6 @@ export const mountAttention = (host: {
     stream: null,
     lost: false,
     last: undefined,
-    sent: undefined,
     patcher: undefined!,
     tasks: undefined!,
   };

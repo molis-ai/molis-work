@@ -1,5 +1,6 @@
 import { STATE_RING_FAMILIES, type StateRingState } from "../platform/ui-core-types.js";
 import { actionSubjectKey, type ActionSubject, type WorkEventWindow } from "../platform/actions.js";
+import { compareCodeUnits } from "../platform/json.js";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, Mainline, WorkLineEvent } from "./mainline.js";
 import type { NotificationPutOff } from "./notifications.js";
 
@@ -70,7 +71,6 @@ export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap
 
 /** Keep a partial line in the same order as a complete read. */
 export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
-  const compareCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
   const ahead = (event: WorkLineEvent) => event.scheduled_at ?? event.occurred_at;
   const order: Record<WorkLineEvent["wing"], (a: WorkLineEvent, b: WorkLineEvent) => number> = {
     done: (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at),

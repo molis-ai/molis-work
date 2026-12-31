@@ -49,7 +49,6 @@ export function createConfirmedRelationCommands(context: GoalsCommandContext) {
   },
   };
 }
-export type ConfirmedRelationCommands = ReturnType<typeof createConfirmedRelationCommands>;
 
 /** Own Board creation and the current Goal pointer alongside Goal lifecycle facts. */
 export function createMolisWorkCommands(context: GoalsCommandContext) {
@@ -142,7 +141,6 @@ export function createMolisWorkCommands(context: GoalsCommandContext) {
   },
   };
 }
-export type MolisWorkCommands = ReturnType<typeof createMolisWorkCommands>;
 
 export interface GoalRelationGraphIssue {
   code: string;
@@ -360,4 +358,3 @@ export function createGoalCommands(context: GoalsCommandContext, lifecycle: Goal
   };
   return self;
 }
-export type GoalCommands = ReturnType<typeof createGoalCommands>;

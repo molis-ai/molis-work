@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { capability, permissionScopeKey, subjectKeyOf, type PermissionCaller, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { AGENT_CHECK_LIMITS, MOLIS_HOOKS_FILE, checkName, type AgentCheck, type AgentCheckInput, type AgentCheckLast, type AgentCheckProblem, type AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_LIMITS, AGENT_CHECK_MOMENTS, AGENT_CHECK_REASONS, AGENT_CHECK_STATES, MOLIS_HOOKS_FILE, checkName, type AgentCheck, type AgentCheckInput, type AgentCheckLast, type AgentCheckProblem, type AgentCheckRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isPrologueError, type Runtime } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { projectScope, type ReviewPermission } from "../review-decisions.js";
@@ -41,24 +41,78 @@ const KEPT = "molis-folder-checks", LAST = "molis-folder-check-runs";
 /** How many checks' last runs are kept for a folder: one that is gone stops counting once this many others have run since. */
 const LAST_KEPT = 200;
 
+const isStringList = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every(item => typeof item === "string");
+const isOptionalString = (value: unknown): value is string | undefined => value === undefined || typeof value === "string";
+const isOptionalNumber = (value: unknown): value is number | undefined => value === undefined || typeof value === "number" && Number.isFinite(value);
+
+const isCheckInput = (value: unknown): value is AgentCheckInput =>
+  isRecord(value)
+  && typeof value.display_name === "string"
+  && typeof value.when === "string" && (AGENT_CHECK_MOMENTS as readonly string[]).includes(value.when)
+  && typeof value.command === "string"
+  && (value.pace === undefined || value.pace === "batch" || value.pace === "file")
+  && (value.files === undefined || isStringList(value.files))
+  && (value.steps === undefined || value.steps === "edit" || value.steps === "command" || value.steps === "all")
+  && (value.edge === undefined || value.edge === "start" || value.edge === "end")
+  && isOptionalString(value.matcher)
+  && isOptionalNumber(value.timeout_ms);
+
+const isAgentCheck = (value: unknown): value is AgentCheck =>
+  isRecord(value)
+  && typeof value.check_id === "string"
+  && (value.origin === "own" || value.origin === "repository")
+  && isCheckInput(value);
+
+const isHookPlace = (value: unknown): value is HookPlace =>
+  isRecord(value)
+  && typeof value.event === "string"
+  && typeof value.group === "number" && Number.isInteger(value.group) && value.group >= 0
+  && typeof value.hook === "number" && Number.isInteger(value.hook) && value.hook >= 0;
+
+const isSeenCheck = (value: unknown): value is SeenCheck =>
+  isRecord(value)
+  && typeof value.check_id === "string"
+  && isHookPlace(value.place)
+  && isCheckInput(value);
+
+const isKeptChecks = (value: unknown): value is KeptChecks =>
+  isRecord(value)
+  && Array.isArray(value.own) && value.own.every(isAgentCheck)
+  && Array.isArray(value.seen) && value.seen.every(isSeenCheck)
+  && isOptionalString(value.imported);
+
+const isCheckLast = (value: unknown): value is AgentCheckLast =>
+  isRecord(value)
+  && typeof value.state === "string" && (AGENT_CHECK_STATES as readonly string[]).includes(value.state)
+  && (value.reason === undefined || typeof value.reason === "string" && (AGENT_CHECK_REASONS as readonly string[]).includes(value.reason))
+  && isOptionalNumber(value.exit_code)
+  && isOptionalString(value.output)
+  && (value.changed === undefined || isStringList(value.changed))
+  && typeof value.at === "string"
+  && isOptionalNumber(value.ms)
+  && typeof value.files === "number" && Number.isInteger(value.files) && value.files >= 0;
+
+const isLastRuns = (value: unknown): value is Record<string, AgentCheckLast> =>
+  isRecord(value) && Object.values(value).every(isCheckLast);
+
 export function createFolderChecksStore(runtime: Pick<Runtime, "collections">): FolderChecksStore {
   const collection = (id: string) => {
     if (!runtime.collections.list().some(one => one.id === id)) runtime.collections.register({ id, sensitivity: "header-only" });
     return runtime.collections.open(id);
   };
   const recordId = (projectId: string, workspaceId: string) => sha256Json([projectId, workspaceId]);
-  const get = async <T>(kind: string, projectId: string, workspaceId: string, none: T): Promise<{ version: number; value: T }> => {
+  const get = async <T>(kind: string, projectId: string, workspaceId: string, none: T, valid: (value: unknown) => value is T): Promise<{ version: number; value: T }> => {
     const record = await collection(kind).get(recordId(projectId, workspaceId));
     if (!record) return { version: 0, value: none };
-    if (record.header.project_id !== projectId || record.header.workspace_id !== workspaceId || typeof record.header.value !== "object" || record.header.value === null) {
+    if (record.header.project_id !== projectId || record.header.workspace_id !== workspaceId || !valid(record.header.value)) {
       throw agentErrors.check_unreadable("Unsupported stored check record", { key: "common.error.internal" });
     }
-    return { version: record.version, value: structuredClone(record.header.value) as T };
+    return { version: record.version, value: structuredClone(record.header.value) };
   };
-  const put = async <T>(kind: string, projectId: string, workspaceId: string, none: T, change: (value: T) => T): Promise<T> => {
+  const put = async <T>(kind: string, projectId: string, workspaceId: string, none: T, valid: (value: unknown) => value is T, change: (value: T) => T): Promise<T> => {
     const id = recordId(projectId, workspaceId);
     for (let attempt = 0; ; attempt += 1) {
-      const held = await get(kind, projectId, workspaceId, none), value = change(held.value);
+      const held = await get(kind, projectId, workspaceId, none, valid), value = change(held.value);
       const header = { project_id: projectId, workspace_id: workspaceId, value: structuredClone(value) as never };
       try {
         if (held.version === 0) await collection(kind).create({ id, header });
@@ -71,20 +125,25 @@ export function createFolderChecksStore(runtime: Pick<Runtime, "collections">): 
     }
   };
   return {
-    read: async (project, workspace) => (await get(KEPT, project, workspace, EMPTY)).value,
+    read: async (project, workspace) => (await get(KEPT, project, workspace, EMPTY, isKeptChecks)).value,
     async all() {
       const found: { project: string; workspace: string; kept: KeptChecks }[] = [];
       for (let cursor: string | undefined, more = true; more;) {
         const page = await collection(KEPT).list({ limit: 200, ...(cursor ? { cursor } : {}) });
-        for (const { header } of page.rows) if (typeof header.workspace_id === "string" && typeof header.project_id === "string") found.push({ project: header.project_id, workspace: header.workspace_id, kept: structuredClone(header.value) as unknown as KeptChecks });
+        // Isolate malformed stored records here so one damaged project cannot break read-only guards for healthy projects (BL221-REFUSAL-03).
+        for (const { header } of page.rows) {
+          if (typeof header.workspace_id === "string" && typeof header.project_id === "string" && isKeptChecks(header.value)) {
+            found.push({ project: header.project_id, workspace: header.workspace_id, kept: structuredClone(header.value) });
+          }
+        }
         cursor = page.cursor; more = cursor !== undefined;
       }
       return found;
     },
-    change: (project, workspace, change) => put(KEPT, project, workspace, EMPTY, change),
-    last: async (project, workspace) => (await get<Record<string, AgentCheckLast>>(LAST, project, workspace, {})).value,
+    change: (project, workspace, change) => put(KEPT, project, workspace, EMPTY, isKeptChecks, change),
+    last: async (project, workspace) => (await get<Record<string, AgentCheckLast>>(LAST, project, workspace, {}, isLastRuns)).value,
     ran: async (project, workspace, id, last) => {
-      await put<Record<string, AgentCheckLast>>(LAST, project, workspace, {}, held => {
+      await put<Record<string, AgentCheckLast>>(LAST, project, workspace, {}, isLastRuns, held => {
         const { [id]: _before, ...others } = held;
         return Object.fromEntries([...Object.entries(others).slice(-(LAST_KEPT - 1)), [id, last]]);
       });

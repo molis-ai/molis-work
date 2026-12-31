@@ -40,6 +40,7 @@ import {
   scopeMapOf,
   sourceKey,
   topLevelTools,
+  withNews,
   type SessionsCaller,
 } from "./runtime-view.js";
 import type { SessionsStore, StoredDirectoryRow } from "./store.js";
@@ -370,7 +371,7 @@ export async function runAttributionSet(
       assertCallerCurrent(caller);
       store.updateReportedProjectId(session.session_key, materialized.resolved.reported_project_id);
     }
-    return materialized.row;
+    return withNews(store, session, materialized.row);
   });
 
   if (!caller.signal?.aborted) ports.searchChanged();

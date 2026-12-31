@@ -9,7 +9,8 @@ import { ActionError, defineSubjectContextAction, type ActionCallContext, type A
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementAttachActions, type PlacementCreateRequest } from "@molis-ai/molis-work-contracts/services/placement";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { fixture, sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";

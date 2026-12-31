@@ -15,7 +15,7 @@ export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelega
   AgentDelegationPreparation } from "./agent-delegation-types.js";
 export type {AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-delegation-types.js';
 export type { AgentBoardDoneWhen, AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardStepWork, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
-  AgentConversationBoardCapability, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
+  AgentConversationBoardCapability, AgentFollowedNews, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
 export { agentRoundOver, endedOnUnknownWrite, AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime, stoppedByPerson } from "./agent-host-runtime.js";
 export type {
@@ -137,6 +137,7 @@ export type {
   AgentEvidenceCheck,
   AgentEvidenceCheckRequest,
   AgentRunView,
+  AgentSurfaceWait,
   AgentRetryWait,
   AgentTurnChanges,
   AgentSessionView,

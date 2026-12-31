@@ -20,7 +20,8 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginEventError } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { buildEventContract, ledBy, MemoryPluginEventsRepository, PLUGIN_EVENTS_SCHEMA_SQL, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository, workBehind } from "@molis-ai/molis-work-plugin-runtime";
+import { buildEventContract, ledBy, PLUGIN_EVENTS_SCHEMA_SQL, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository, workBehind } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const BOARD = "board-events";

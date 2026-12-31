@@ -38,7 +38,8 @@ test("W3-09-AUTH-03 a client whose access is withdrawn while the model answers r
     const owners = ["feed.subject.read", "inbox.subject.read", "inbox.actions.prepare", "inbox.entry.status"];
     const ownerActions = directory.filter(view => owners.includes(view.capability_id) && view.action.audiences.includes("mcp"));
     assert.deepEqual(ownerActions.map(view => view.capability_id).sort(), owners.sort());
-    const { choices } = await home.web.post<{ choices: ReturnType<typeof subjectOfferChoices> }>(`/projects/${project.project_id}/api/home/actions/choices`, { subject_kind: "inbox_entry" });
+    const personActions = home.host.actionClient(project.reference);
+    const { choices } = await personActions.invoke(await home.host.localPersonContext(project.reference), { capability_id: "home.actions.choices" }, { subject_kind: "inbox_entry" }) as { choices: ReturnType<typeof subjectOfferChoices> };
     const choice = choices.find(value => value.offer_id === "inbox.done");
     assert.ok(choice?.availability.available);
     const dismiss = choices.find(value => value.offer_id === "inbox.dismiss");
@@ -50,7 +51,9 @@ test("W3-09-AUTH-03 a client whose access is withdrawn while the model answers r
       option_map: { finish: choice.key, dismiss: dismiss.key } });
     const judgment = ruleFunctionAction(rule);
     assert.deepEqual(judgment.action.permissions, ["functions:invoke"], "the judgment does not itself grant Home's independent permissions");
-    const configured = await home.web.post<{ slot: JudgmentSlot }>(`/projects/${project.project_id}/api/home/dock-judgment`, { function_key: rule.function_key });
+    const person = await home.host.localPersonContext(project.reference);
+    await personActions.invoke(person, { capability_id: "home.judgment.write" }, { function_key: rule.function_key });
+    const configured = await personActions.invoke(person, { capability_id: "home.judgment.read" }, {}) as { slot: JudgmentSlot };
     assert.ok(configured.slot.enabled);
     const used = [...ownerActions, judgment, evaluate, functionContextActions.history];
     const savedGrants = await home.grant(clientId, project.project_id, used.filter(view => view.action.scope !== "home"));
@@ -74,7 +77,7 @@ test("W3-09-AUTH-03 a client whose access is withdrawn while the model answers r
     assert.equal(refused.kind, "forbidden");
     assert.deepEqual((await actions.invoke(functionContextActions.history, {})).judgments, before, "neither the answer nor a failure was saved");
     await home.host.withProject(project.reference, runtime => assert.deepEqual(createLocalFeedApplication(runtime.store.db).getInboxEntry(project.project_id, entry.entry_id), entry));
-    assert.deepEqual((await home.web.get<{ slot: JudgmentSlot }>(`/projects/${project.project_id}/api/home/dock-judgment`)).slot, configured.slot);
+    assert.deepEqual((await personActions.invoke(person, { capability_id: "home.judgment.read" }, {}) as { slot: JudgmentSlot }).slot, configured.slot);
     assert.ok(home.host.callLog);
     const rows = home.host.callLog.find(callId);
     assert.equal(rows.filter(row => row.capability_id === evaluate.capability_id && !row.ok).length, 1, "the call log keeps that it was refused");

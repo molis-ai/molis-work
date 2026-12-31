@@ -25,7 +25,7 @@ const attentionPartFailures = repeatingFailure("attention", "part_failed");
 export interface AttentionSources {
   backgroundTasks?(): HomeBackgroundTasksReadResult | Promise<HomeBackgroundTasksReadResult>;
   currentBackgroundTasks?(result: HomeBackgroundTasksReadResult): HomeBackgroundTasksReadResult;
-  notifications(surface: string | null): Promise<PersonNotifications>;
+  notifications(): Promise<PersonNotifications>;
   boardCursor?(): number;
   mainline?: {
     line(item?: string | null, slice?: { plugin: string; partition: string | null; now: string }): Promise<{ table: unknown }>;
@@ -36,7 +36,7 @@ export interface AttentionSources {
 
 /**
  * `GET /api/attention`: what waits on the person, read in one request (W4-10). The page has a single subscription for it,
- * read while the page is visible and again when the person comes back, moves to another surface or acts; a part whose reader fails is null
+ * read while the page is visible and again when the person comes back or acts, or the Host says something changed (never for moving to another page: nothing here depends on it); a part whose reader fails is null
  * and the page keeps what it last showed for that part.
  */
 export async function handleAttentionHttp(request: IncomingMessage, response: ServerResponse, url: URL, sources: AttentionSources): Promise<boolean> {
@@ -51,7 +51,6 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
       return null; /* that part keeps its last answer on the page */
     }
   };
-  const surface = url.searchParams.get("surface") || null;
   const item = url.searchParams.get("item")?.trim() || null;
   const absent = Promise.resolve(null), mainline = sources.mainline;
   const plugin = url.searchParams.get("line_source"), now = url.searchParams.get("line_at"), partition = url.searchParams.get("line_partition");
@@ -59,7 +58,7 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
     sendLocalWebJson(response, 200, { line: await part("line", () => mainline.line(item, { plugin, now, partition: partition || null })) }); return true;
   }
   const [background_tasks, notifications, board_cursor, line, mainline_summary] = await Promise.all([
-    sources.backgroundTasks ? part("background_tasks", () => sources.backgroundTasks!()) : absent, part("notifications", () => sources.notifications(surface)),
+    sources.backgroundTasks ? part("background_tasks", () => sources.backgroundTasks!()) : absent, part("notifications", () => sources.notifications()),
     sources.boardCursor ? part("board_cursor", () => sources.boardCursor!()) : absent,
     mainline ? part("line", () => mainline.line(item)) : absent,
     mainline?.summary ? part("mainline_summary", () => mainline.summary!()) : absent]);

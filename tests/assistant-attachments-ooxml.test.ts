@@ -11,7 +11,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore, assistantAttachments } from "@molis-ai/molis-work-app-local-host/testing";
 import { extractOoxmlText, OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "@molis-ai/molis-work-service-materials/testing";
-import { AssistantMaterialAccess, ATTACHMENT_CHUNK_CHARS, splitAttachmentChunks } from "../horizontal/assistant/dist/assistant-attachments.js";
+import { AssistantMaterialAccess, splitAttachmentChunks } from "../horizontal/assistant/dist/assistant-attachments.js";
+import { MATERIAL_PART_UNITS } from "../horizontal/assistant/dist/assistant-external-sessions.js";
 import { biff, bytesOf, compoundFile, office97 } from "./fixtures/office-97.js";
 import { odp, ods, odt, pptx as fixturePptx, rtf, xlsx as fixtureXlsx } from "./fixtures/office-files.js";
 
@@ -435,7 +436,7 @@ test("BLIND-20 AssistantMaterialAccess attaches .xlsx/.pptx, refuses ZIP bombs c
     assert.equal(existsSync(bombBlob), false, "rejected ZIP bomb writes no orphan blob to disk");
 
     // Surrogate-safe chunking helper
-    const emojiText = "🟢".repeat(ATTACHMENT_CHUNK_CHARS + 5);
+    const emojiText = "🟢".repeat(MATERIAL_PART_UNITS + 5);
     const emojiChunks = splitAttachmentChunks(emojiText);
     assert.equal(emojiChunks.map(c => c.text).join(""), emojiText, "surrogate pairs are never corrupted across chunk boundaries");
     assert.ok(emojiChunks.every(c => !/[\uD800-\uDBFF]$|^[\uDC00-\uDFFF]/u.test(c.text)));

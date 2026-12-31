@@ -29,8 +29,8 @@ export type AgentBoardTaskState = "queued" | "running" | "waiting" | "held" | "c
 /**
  * Who holds a task. A session is this conversation's own (`self`), one of its subtasks (`subtask`), or another conversation it
  * was handed to (`conversation`, with that conversation's plugin, so a page can say which Agent has it). A role holds a task no
- * session has taken up yet; a person holds one they took on themselves. `external` is a session of another tool the person
- * follows here: only the Host writes its task, from what that session reports, and no round takes it up.
+ * session has taken up yet; a person holds one they took on themselves. `external` is a session of another tool: one the person put
+ * here, whose task only the Host writes and no round takes up, or the one a step of this conversation waits for.
  */
 export type AgentBoardHolder =
   | { readonly kind: "session"; readonly relation: "self"; readonly session_id: string }
@@ -40,7 +40,7 @@ export type AgentBoardHolder =
   | { readonly kind: "person"; readonly actor_id: string }
   /** Background work of a plugin's action (`background_job`): the plugin does it, no session and no round. */
   | { readonly kind: "job"; readonly plugin_id: string; /** Where the person opens it, when its owner says so (`job_report`). */ readonly open?: { readonly surface: string; readonly id: string } }
-  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession);
+  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession & Partial<AgentFollowedNews>);
 
 /** The current attempt at a task: the session and round doing it. What was done is read when a person opens the task (`AgentBoardStepWork`). */
 export interface AgentBoardAttempt {
@@ -134,6 +134,9 @@ export type AgentConversationBoardFrame =
 /** A session another tool keeps (an entry of the external tool registry), by the key Sessions knows it by. */
 export interface AgentFollowedSession { readonly entry_id: string; readonly session_key: string }
 
+/** What is told of a session beside where it stands: the tool it is in, and how many messages in it the person has not seen. */
+export interface AgentFollowedNews { readonly tool: string; readonly new_count: number }
+
 export type AgentFollowedState = Extract<AgentBoardTaskState, "running" | "waiting" | "held" | "unknown">;
 
 /** The conversation whose board a followed session is on, or would be. */
@@ -151,6 +154,8 @@ export interface AgentFollowedSessionsCapability {
   follow(session: AgentFollowedSession, on: { readonly session_id: string; readonly title: string; readonly state: AgentFollowedState }): Promise<void>;
   /** Where the session stands now; nothing happens to one that is not followed. */
   report(session: AgentFollowedSession, state: AgentFollowedState): Promise<void>;
+  /** Said of the session wherever a board shows it, also where a step only waits for it. It is kept as long as the runtime runs, and is told again after that. */
+  tell(session: AgentFollowedSession, news: AgentFollowedNews): void;
   unfollow(session: AgentFollowedSession): Promise<void>;
 }
 
@@ -463,6 +468,11 @@ export interface AgentRuntimeAdapter {
   sessionsOf?(...owners: AgentSessionOwner[]): Promise<{ sessions: ReadonlyArray<AgentSessionRecord | { owner: AgentSessionOwner; session_id: string; changed_at: string; unreadable: unknown }>; damaged: number }>;
   /** One of them, by its own id, whoever's it is; none where it would not be among theirs. `sessions`: itself, those it went on from and what it branched off, back to the first still kept; null where the record of one of them cannot be read. */
   sessionOf?(session_id: string): Promise<Omit<AgentSessionRecord, "changed_at"> & { sessions: string[] | null } | undefined>;
+  /**
+   * The conversation a session belongs to, whoever's it is: `conversation`, the session it began in, stays the same as it goes on in fresh ones;
+   * `session_id` is the one it is in now, and `title` what it is called now. None for a session without a record of its own.
+   */
+  conversationOf?(session_id: string): Promise<{ conversation: string; session_id: string; title: string; owner: AgentSessionOwner } | undefined>;
   /**
    * The words of one conversation of this owner's that hold `text`, letter case apart: what the person wrote there and what the AI answered.
    * Not what the platform or another AI put before the model, nor its thinking or its tools, nor what a branch carried over. Read-only. `stop` is

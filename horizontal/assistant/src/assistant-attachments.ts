@@ -19,9 +19,6 @@ import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/creden
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { localizeActionErrorResponse, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
-/** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
-export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;
-
 /** One ordered chunk of an attachment's extracted text, cut only on whole-character boundaries. */
 export interface AttachmentTextChunk {
   /** 1-based chunk index (`1..total`). */
@@ -34,7 +31,7 @@ export interface AttachmentTextChunk {
 }
 
 /** Splits an attachment's text into ordered readable chunks without dropping any tail content. */
-export function splitAttachmentChunks(text: string, chunkSize = ATTACHMENT_CHUNK_CHARS): AttachmentTextChunk[] {
+export function splitAttachmentChunks(text: string, chunkSize = MATERIAL_PART_UNITS): AttachmentTextChunk[] {
   const parts = materialParts(text, Math.max(2, chunkSize));
   const total = parts.length;
   let offset = 0;

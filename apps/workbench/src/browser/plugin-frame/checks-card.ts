@@ -14,7 +14,7 @@ const HEIGHTS = { least: 72, most: 480 } as const;
 interface Entry {
   readonly id: number; readonly target: UiChecksCardTarget; readonly heights: { narrow: number; wide: number };
   area?: FramedArea; box: FrameBox | null; sizes?: ResizeObserver;
-  rows: readonly AgentCheckRow[]; held?: AgentHeldCheck; folder?: string; /** The plugin whose settings page has the whole list. */ page?: string; scripts?: string; busy: boolean; catching?: true; refused?: string;
+  rows: readonly AgentCheckRow[]; held?: AgentHeldCheck; sandboxed?: boolean; folder?: string; /** The plugin whose settings page has the whole list. */ page?: string; scripts?: string; busy: boolean; catching?: true; refused?: string;
   /** Its height is known and the page has not brought it into view yet. */
   arrives?: boolean;
 }
@@ -33,7 +33,7 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
   const send = (kind: string, id: number, more: object = {}) => { if (scope.alive) port.postMessage({ type: "checks-card-" + kind, id, ...more } as ChecksCardDown); };
   const ask = <T>(own: Entry, body?: AgentChecksChange | { readonly catch_up: string; readonly checks: readonly string[] }) =>
     molisWorkRequest<T>(route(`/api/agent/checks?${new URLSearchParams({ session: own.target.session_id })}`), { ...(body ? { body } : {}), headers: { "x-molis-context-page": pageId }, scope });
-  const htmlOf = (own: Entry) => own.catching ? renderCatchingUp() : own.held ? renderHeldStep(own.held, own) : renderRepositoryAsk({ ...own, look: own.page !== undefined });
+  const htmlOf = (own: Entry) => own.catching ? renderCatchingUp() : own.rows.length ? renderRepositoryAsk({ ...own, look: own.page !== undefined }) : renderHeldStep(own.held!, own);
   const fit = (own: Entry) => {
     const card = own.area?.surface?.firstElementChild as HTMLElement | null | undefined;
     if (!card) return;
@@ -65,10 +65,27 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
   scope.own(() => close());
   const settle = (own: Entry, status: UiChecksCardOutcome["status"]) => { if (entry !== own) return; send("done", own.id, { outcome: { status } }); close(); };
 
+  const sync = (own: Entry, view: AgentChecksView) => {
+    own.rows = view.checks.filter(row => row.unseen);
+    own.held = view.round?.held;
+    own.sandboxed = view.sandboxed;
+    own.folder = view.folder.workspace_id;
+    own.page = view.settings_page;
+  };
+  const showRemaining = (own: Entry): boolean => {
+    if (!own.rows.length && !own.held) return false;
+    own.busy = false; own.catching = undefined; own.scripts = undefined; draw(own, true);
+    return true;
+  };
+
   /** Until what the round had changed is checked. With none named it waits for a run another page, or this one before it was drawn again, had begun. */
   const catchUp = async (own: Entry, checks: readonly string[]) => {
     own.catching = true; draw(own);
-    await ask(own, { catch_up: own.target.run_id, checks });
+    const view = await ask<AgentChecksView>(own, { catch_up: own.target.run_id, checks });
+    if (entry !== own) return;
+    own.catching = undefined;
+    sync(own, view);
+    if (showRemaining(own)) return;
     settle(own, "on");
   };
 
@@ -85,17 +102,21 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
     try {
       if (name === "skip") { await ask(own, { turn: own.held!.check_id, on: false }); settle(own, "go-on"); return; }
       const on = name === "decide:all", shown = own.rows.map(row => row.check_id);
-      await ask(own, { decide: on ? shown : [], shown });
+      const view = await ask<AgentChecksView>(own, { decide: on ? shown : [], shown });
+      if (entry !== own) return;
+      sync(own, view);
       if (name === "decide:some") {
-        settle(own, "off");
-        document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: new URL(`/settings/${own.page}?project=${route("").split("/").at(-1) ?? ""}${own.folder ? `&checks_folder=${encodeURIComponent(own.folder)}` : ""}`, location.origin).href } }));
+        const href = new URL(`/settings/${own.page}?project=${route("").split("/").at(-1) ?? ""}${own.folder ? `&checks_folder=${encodeURIComponent(own.folder)}` : ""}`, location.origin).href;
+        if (!showRemaining(own)) settle(own, "off");
+        document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href } }));
+        return;
       }
-      if (!on) { settle(own, "off"); return; }
+      if (!on) { if (!showRemaining(own)) settle(own, "off"); return; }
       await catchUp(own, shown);
     } catch (error) {
       if (entry !== own || isAbortError(error)) return;
       // Turned on, and the run of this once did not come back: the round's own record says what became of each check.
-      if (own.catching) { settle(own, "on"); return; }
+      if (own.catching) { own.catching = undefined; if (!showRemaining(own)) settle(own, "on"); return; }
       own.busy = false; own.refused = molisWorkRequest.text(error); draw(own, true);
     }
   };
@@ -108,9 +129,7 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
     try {
       const view = await ask<AgentChecksView>(own);
       if (entry !== own) return;
-      own.rows = view.checks.filter(row => row.unseen);
-      own.folder = view.folder.workspace_id; own.page = view.settings_page;
-      own.held = own.rows.length ? undefined : view.round?.held;
+      sync(own, view);
       if (view.round?.catching_up) own.catching = true;
       else if (!own.rows.length && !own.held) { settle(own, "none"); return; }
     } catch (error) { if (entry === own) close(isAbortError(error) ? "AbortError" : UNAVAILABLE); return; }
@@ -128,7 +147,7 @@ export function pageChecksCard(port: MessagePort, scope: FrameScope, areas: Page
     if (own.box) own.area.layout(own.box);
     send("shown", id);
     // What came of it stands in the round's own record, whether or not this wait came back.
-    if (own.catching) await catchUp(own, []).catch(error => { if (entry === own && !isAbortError(error)) settle(own, "on"); });
+    if (own.catching) await catchUp(own, []).catch(error => { if (entry === own && !isAbortError(error)) { own.catching = undefined; if (!showRemaining(own)) settle(own, "on"); } });
   };
   return (message: ChecksCardUp) => {
     if (!message || !isSafePositiveId(message.id)) return;

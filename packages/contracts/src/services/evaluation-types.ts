@@ -11,7 +11,7 @@ import type {
 } from "./observation.js";
 import type { EvaluationAnswer, EvaluationAwaits, EvaluationModelChoice, EvaluationOrigin, EvaluationSetId, EvaluationTask } from "./evaluation-tasks.js";
 
-export { EVALUATION_ANSWER_ENDS, EVALUATION_ROUND_DIFFERENCES, EVALUATION_ROUND_STATES, EVALUATION_ROUND_STOPS, EVALUATION_SETS, type EvaluationAnswer, type EvaluationAnswerEnd, type EvaluationAwaits, type EvaluationBoardTask, type EvaluationDraftGap, type EvaluationDraftMaterial, type EvaluationMaterial, type EvaluationModelChoice, type EvaluationOrigin, type EvaluationRecordedAnswer, type EvaluationRecordedCapability, type EvaluationRoundComparison, type EvaluationRoundDetail, type EvaluationRoundDifference, type EvaluationRoundGetInput, type EvaluationRoundListInput, type EvaluationRoundQuestion, type EvaluationRoundRefInput, type EvaluationRoundScope, type EvaluationRoundStartInput, type EvaluationRoundState, type EvaluationRoundStop, type EvaluationRoundView, type EvaluationSampleDraft, type EvaluationSampleDraftInput, type EvaluationSetId, type EvaluationStep, type EvaluationTally, type EvaluationTask, type EvaluationTaskStep } from "./evaluation-tasks.js";
+export { EVALUATION_ANSWER_ENDS, EVALUATION_ROUND_DIFFERENCES, EVALUATION_ROUND_STATES, EVALUATION_ROUND_STOPS, EVALUATION_SETS, type EvaluationAnswer, type EvaluationAnswerEnd, type EvaluationAwaits, type EvaluationBoardTask, type EvaluationDraftGap, type EvaluationDraftMaterial, type EvaluationMaterial, type EvaluationModelChoice, type EvaluationOrigin, type EvaluationRecordedAnswer, type EvaluationRecordedCapability, type EvaluationRoundComparison, type EvaluationRoundDetail, type EvaluationRoundDifference, type EvaluationRoundGetInput, type EvaluationRoundListInput, type EvaluationRoundQuestion, type EvaluationRoundRefInput, type EvaluationRoundScope, type EvaluationRoundStartInput, type EvaluationRoundState, type EvaluationRoundStop, type EvaluationRoundView, type EvaluationSampleDraft, type EvaluationSampleDraftInput, type EvaluationSetId, type EvaluationStep, type EvaluationTally, type EvaluationTask, type EvaluationEarlierTurn, type EvaluationTaskStep } from "./evaluation-tasks.js";
 
 /**
  * Which questions a change may look at (PWA-54): `tuning` while it is being made, `validation` to see whether it holds, `holdout_ood` kept
@@ -164,6 +164,8 @@ export interface EvaluationEvaluatorRule {
   /** Fact and content role supplying the text the points are judged on. */
   readonly evidence_source?: { readonly fact: string; readonly role: string };
   readonly points?: readonly EvaluationPoint[];
+  /** `kept`: the points are about what was kept of the earlier conversations (`EvaluationAnswer.kept`), beside what the person said in them. Absent: about the answer. */
+  readonly about?: "kept";
   readonly expected_posture?: EvaluationOpportunityPosture;
   /** Other postures that are as good as the expected one here. */
   readonly accepted_postures?: readonly EvaluationOpportunityPosture[];

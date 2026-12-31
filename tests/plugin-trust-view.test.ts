@@ -9,7 +9,7 @@ import { PERMISSION_WORDS, permissionTarget, permissionWords, settingsClientAsse
 import { packageInstallHeight, packageInstallHtml, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
 import { PLUGIN_RETAINED_ICONS, PLUGIN_RETAINED_WORDS } from "../apps/workbench/dist/settings-plugins.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { escapeHtml, format, listArg, t as uiText, pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";

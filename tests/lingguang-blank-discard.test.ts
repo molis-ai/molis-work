@@ -23,7 +23,7 @@ interface FakeNode {
   classList: { toggle(): void; add(): void; remove(): void };
   setAttribute(name?: string, value?: string): void; toggleAttribute(name?: string, force?: boolean): boolean; getAttribute(): null; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
   querySelector(selector?: string): FakeNode | null; querySelectorAll(): FakeNode[]; closest(): null; contains(): boolean;
-  focus(): void; select(): void; removeEventListener(): void; showModal(): void; close(): void;
+  focus(): void; select(): void; remove(): void; removeEventListener(): void; showModal(): void; close(): void;
   addEventListener(type: string, fn: (event: unknown) => void): void;
 }
 function element(): FakeNode {
@@ -32,7 +32,7 @@ function element(): FakeNode {
     classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, toggleAttribute(_name, force) { return force ?? false; }, getAttribute() { return null; },
     append(...nodes) { node.children.push(...nodes); }, replaceChildren(...nodes) { node.children = nodes.flat(); },
     querySelector() { return element(); }, querySelectorAll() { return []; }, closest() { return null; }, contains() { return false; },
-    focus() {}, select() {}, removeEventListener() {}, showModal() {}, close() {},
+    focus() {}, select() {}, remove() {}, removeEventListener() {}, showModal() {}, close() {},
     addEventListener(type, fn) { node.listeners[type] = fn; },
   };
   return node;
@@ -106,7 +106,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/conversations") {
       const ids = body.spark_ids as string[];
-      return json({ conversation: { id: "C1" }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
+      return json({ conversation: { id: ids.length > 1 ? "C-multi" : "C1", spark_ids: ids }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/discard") {
       const refused = options.discard?.(); if (refused) return refused;
@@ -1035,5 +1035,129 @@ test("D6 words typed while a save is out are merged by the next one, and a title
     assert.equal(body.value, "theirs\none\nmine\nmore\n");
     assert.equal(page.store.get("S1")!.title, "Renamed");
     assert.equal(page.part("[data-lingguang-title]").value, "Renamed");
+  } finally { page.restore(); }
+});
+
+test("P1-20 fold -> multi-spark brainstorm -> re-open single spark editor never leaks multi-spark discussion or locks out the editor", async () => {
+  const s1 = spark("S1", "第一条", "第一条正文"), s2 = spark("S2", "第二条", "第二条正文");
+  const history = [{ role: "user", body: "多条共同讨论" }, { role: "assistant", body: "群聊回复" }];
+  const page = await mounted([s1, s2], { history });
+  const list = page.part("[data-lingguang-rows]");
+  const makeOption = (id: string) => Object.assign(new Row({ lingguangId: id }, list), {
+    attrs: new Map<string, string>(),
+    classList: { toggle() {}, add() {}, remove() {} },
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; },
+    setAttribute(name: string, value: string) { this.attrs.set(name, value); },
+    querySelector() { return null; },
+  });
+  const optionRows = new Map([["S1", makeOption("S1")], ["S2", makeOption("S2")]]);
+  list.querySelectorAll = (() => [...optionRows.values()]) as unknown as FakeNode["querySelectorAll"];
+  const pickRow = async (id: string) => {
+    await list.listeners.click!({ target: optionRows.get(id)!, button: 0, metaKey: true, preventDefault() {} });
+    await page.elapse();
+  };
+  try {
+    // 1. Open single spark S1, enter single-spark brainstorm, then fold stage back to list.
+    await page.openRow("S1");
+    await page.fire(click(BRAINSTORM));
+    assert.equal(page.part("[data-lingguang-pane=chat]").hidden, false);
+    assert.equal(page.part("[data-lingguang-count]").textContent, "2");
+    await page.workbenchSelectsNothing(true);
+    page.part("[data-lingguang-stage-workspace]").hidden = true;
+    assert.equal(page.part("[data-lingguang-pane=editor]").hidden, false, "folding resets chat view back to editor");
+
+    // 2. Pick S1 + S2 and open multi-spark brainstorm: must succeed (not blocked by prior single-spark conversation) and clear S1's selection/discussion.
+    await pickRow("S1");
+    await pickRow("S2");
+    assert.ok(page.part("[data-selection-count]").textContent.includes("2"), `picks count: ${JSON.stringify(page.part("[data-selection-count]").textContent)}`);
+    await page.fire(click("[data-lingguang-brainstorm]"));
+    const convPosts = page.calls.filter(c => c.method === "POST" && c.path.endsWith("/sparks/conversations"));
+    assert.deepEqual(convPosts.map(c => c.body.spark_ids), [["S1"], ["S1", "S2"]], `multi-spark brainstorm opens cleanly after fold (note=${JSON.stringify(page.part("[data-lingguang-note]").textContent)})`);
+    assert.equal(page.part("[data-lingguang-pane=chat]").hidden, false);
+    assert.equal(page.part("[data-lingguang-pane=editor]").hidden, true);
+    assert.equal(page.part("[data-lingguang-count]").textContent, "", "multi-spark conversation must not write discussion count onto S1");
+    assert.equal(page.context()?.object, undefined, "multi-spark brainstorm clears the prior single-spark object context");
+
+    // 3. Fold multi-spark brainstorm and re-open S1: editor must open cleanly and not stay locked in multi-spark chat!
+    await page.workbenchSelectsNothing(true);
+    page.part("[data-lingguang-stage-workspace]").hidden = true;
+    await page.openRow("S1");
+    assert.equal(page.editorOpen(), true);
+    assert.equal(page.expanded(), "true");
+    assert.equal(page.part("[data-lingguang-pane=editor]").hidden, false, "re-opening S1 after multi-spark brainstorm restores the editor view");
+    assert.equal(page.part("[data-lingguang-pane=chat]").hidden, true);
+    assert.equal(page.part("[data-lingguang-body]").value, "第一条正文");
+    assert.equal(page.part("[data-lingguang-count]").textContent, "", "S1 must not inherit multi-spark discussion count");
+
+    // 4. Directly opening S2 from an active multi-spark brainstorm also restores the single-spark editor.
+    await page.fire(click("[data-lingguang-brainstorm]"));
+    assert.equal(page.part("[data-lingguang-pane=chat]").hidden, false);
+    await page.openRow("S2");
+    assert.equal(page.part("[data-lingguang-pane=editor]").hidden, false);
+    assert.equal(page.part("[data-lingguang-pane=chat]").hidden, true);
+    assert.equal(page.part("[data-lingguang-body]").value, "第二条正文");
+  } finally { page.restore(); }
+});
+
+test("P2-8① Lingguang title input guards Enter during WebKit IME compositionend tail", async () => {
+  const page = await mounted([spark("S1", "标题", "正文")]);
+  try {
+    await page.openRow("S1");
+    const title = page.part("[data-lingguang-title]"), body = page.part("[data-lingguang-body]");
+    let focused = 0;
+    body.focus = () => { focused += 1; };
+    const now = performance.now();
+    // Simulate WebKit compositionstart -> compositionend -> Enter keydown with isComposing=false within tail window.
+    title.listeners.compositionstart?.({ timeStamp: now });
+    title.listeners.compositionend?.({ timeStamp: now + 5 });
+    let prevented = false;
+    title.listeners.keydown?.({ key: "Enter", isComposing: false, timeStamp: now + 20, preventDefault() { prevented = true; } });
+    assert.equal(focused, 0, "Enter right after compositionend must not steal focus to body");
+    assert.equal(prevented, false);
+
+    // Real Enter outside IME composition focuses bodyInput.
+    title.listeners.keydown?.({ key: "Enter", isComposing: false, timeStamp: now + 600, preventDefault() { prevented = true; } });
+    assert.equal(focused, 1, "plain Enter moves focus to body");
+    assert.equal(prevented, true);
+  } finally { page.restore(); }
+});
+
+test("P2-9⑧ Lingguang chat settles active molisStreamText reveal before removing draft on stream failure", async () => {
+  const page = await mounted([spark("S1", "标题", "正文")]);
+  const win = (globalThis as unknown as { window: Record<string, unknown> }).window;
+  const origFetch = globalThis.fetch;
+  const events: string[] = [];
+  win.molisStreamText = (_node: unknown, text: string, opts?: { reveal?: boolean }) => {
+    events.push(`stream:${opts?.reveal ? "reveal" : "settle"}:${text}`);
+  };
+  try {
+    await page.openRow("S1");
+    await page.fire(click(BRAINSTORM));
+    // Override fetch for the stream POST so it emits one text_delta and then errors before result.
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/messages")) {
+        return new Response(
+          JSON.stringify({ type: "progress", stage: "reply", progress: 50, text_delta: "半句回复" }) + "\n"
+          + JSON.stringify({ type: "error", status: 500, code: "actions.internal", error: "stream failed" }) + "\n",
+          { status: 200, headers: { "content-type": "application/x-ndjson" } },
+        );
+      }
+      return origFetch(url, init);
+    }) as typeof fetch;
+    const origCreate = (globalThis as unknown as { document: { createElement: () => FakeNode } }).document.createElement;
+    (globalThis as unknown as { document: { createElement: () => FakeNode } }).document.createElement = () => {
+      const node = origCreate();
+      node.remove = () => {
+        if (node.dataset.lingguangDraft !== undefined) events.push("draft:remove");
+      };
+      return node;
+    };
+    page.part("[data-lingguang-chat-input]").value = "请展开说说";
+    await page.part("[data-lingguang-chat]").listeners.submit!({ preventDefault() {} });
+    await page.elapse();
+    const settleAt = events.indexOf("stream:settle:半句回复");
+    const removeAt = events.indexOf("draft:remove");
+    assert.ok(settleAt >= 0, `expected stream settle call, saw: ${JSON.stringify(events)}`);
+    assert.ok(removeAt > settleAt, `draft must be settled before removal, saw: ${JSON.stringify(events)}`);
   } finally { page.restore(); }
 });

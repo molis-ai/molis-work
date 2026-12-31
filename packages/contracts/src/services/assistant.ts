@@ -9,7 +9,7 @@ import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
-import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
+import type { AgentReviewWords, AgentMaterialUse, AgentRetryWait, AgentRunPhase, AgentRunPicture, AgentRunUsage, AgentSurfaceWait, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
@@ -99,6 +99,8 @@ export interface AssistantSurfaceContext {
   /** What the person calls this surface, e.g. "Pages". */
   surface_title?: string;
   object?: AssistantObjectRef;
+  /** The AI conversation that stands open, by its Agent Host session: the browser panel shows that conversation's page beside it. */
+  conversation_id?: string;
   /** What stands open, by the id it is opened with, when that is not the object's: one day of a repeating entry, or something that is no object of its own. */
   open_id?: string;
   /** The object has edits not saved yet. */
@@ -190,14 +192,6 @@ export interface AssistantPageCardInput {
   work_id?: string;
   /** For a new work; defaults to the current project, or personal work outside one. */
   scope?: PartitionId;
-}
-
-export interface AssistantEffectDetail {
-  work_id: string;
-  /** The capability it ran, e.g. `notes.docs.update`; surfaces match on their own prefix. */
-  capability_id: string;
-  /** For work carried by a plugin's own session. */
-  session_id?: string | null;
 }
 
 /** An object a surface shows, by its owner's identity and version. */
@@ -326,8 +320,6 @@ export type AssistantExecutorChoice = { kind: "assistant" } | { kind: "plugin"; 
 export interface AssistantHeldDraft { id: string; text: string }
 
 export interface AssistantWork {
-  /** This conversation arranges a space (118-2): its rounds hold the arranging tools of this arrangement and no others. */
-  arrangement?: { id: string };
   /** This work replies into an owner-held discussion; its scope cannot become global. */
   reply_target?: AssistantReplyTarget;
   work_id: string;
@@ -413,6 +405,8 @@ export interface AssistantRound {
   /** The relations between the person's matters this round told them of (`relations.find`): the page draws each as it stands now. */
   relations?: readonly string[];
   awaiting_input: readonly AgentPendingQuestion[];
+  /** What of the person's the round waits to use, and for whom (`AgentRunView.surface_wait`). */
+  surface_wait?: AgentSurfaceWait;
   usage?: AgentRunUsage;
   /**
    * The model this round really ran on, as the runtime froze it at its start (`model_id`), the one its calls went to after
@@ -966,7 +960,7 @@ export interface AssistantReplyDelivery {
 }
 
 /** One of the Assistant's own methods (the Host lists them as its content), as a role's `skills` or an instruction's names it. */
-export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring"): SkillRef =>
+export const assistantMethod = (skill_id: "project-materials" | "connecting-services" | "skill-authoring" | "space-setup"): SkillRef =>
   ({ source: { kind: "plugin", plugin_id: ASSISTANT_PLUGIN_ID }, skill_id });
 
 /** A review as the Assistant's card shows it: a field in the words a review document carries, or a text of its own format. */

@@ -5,7 +5,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import type { PresentationLede } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { workBriefActions, workBriefPresentationActions } from "@molis-ai/molis-work-plugin-work-brief";
-import { issueActions, type RunLine } from "../plugins/native/work-brief/dist/issue-actions.js";
+import { issueActions, type IssuesView, type RunLine } from "../plugins/native/work-brief/dist/issue-actions.js";
 import { timeBefore } from "../plugins/native/work-brief/dist/rhythm.js";
 import { briefIssueBench, fridays, MAIL, morning, PROJECT, SHOP, weekdays } from "./fixtures/brief-issue-bench.js";
 
@@ -108,7 +108,7 @@ test("a kind of the person's content they took back is named as not read; it is 
   await b.rhythm();
   await b.at(morning(17)); await b.handIn(); await b.ends();
   const { reads, issues, runs } = await b.view();
-  assert.deepEqual([reads.filter(one => !one.held).map(one => one.permission), issues.items[0]!.issue.gaps, runs], [["sessions:history"], [{ permission: "sessions:history", since: morning(16) }], []]);
+  assert.deepEqual([reads.filter(one => !one.on).map(one => one.permission), issues.items[0]!.issue.gaps, runs], [["sessions:history"], [{ permission: "sessions:history", since: morning(16) }], []]);
 });
 
 test("nothing changed is one line; at most three next steps are taken", async t => {
@@ -337,4 +337,155 @@ test("the first issue begins at the time the rule last came up, whatever its sta
   assert.equal(timeBefore({ ...fridays(), start: "2026-12-18" }, at("2026-12-18T09:00:00.000Z")), "2026-12-11T09:00:00.000Z");
   assert.equal(timeBefore({ rule: { unit: "month", every: 1, day: { on: "date", date: 1 }, count: 3 }, start: "2027-01-01", time: "09:00", time_zone: zone }, at("2027-01-01T01:00:00.000Z")), "2026-12-01T01:00:00.000Z");
   assert.equal(timeBefore({ rule: { unit: "week", every: 2, weekdays: [1] }, start: "2026-12-21", time: "08:30", time_zone: zone }, at(morning(21))), morning(7));
+});
+
+test("a source missed twice is made up for since the first time, and one the issue never looked up stays behind", async t => {
+  const b = await briefIssueBench(t), mail = { name: "订阅", read: (): { subjects: { kind: string; id: string }[] } => ({ subjects: [] }) };
+  const down = () => { throw new ActionError("feed.unavailable", "Not signed in", { text_key: "common.error.unavailable" }); }, gaps = async () => (await b.view()).issues.items[0]!.issue.gaps;
+  const looked = [{ provider_id: MAIL, plugin_id: MAIL, name: { literal: "订阅" }, state: "read" as const }], since = (at: string) => [{ source: MAIL, name: { literal: "订阅" }, since: at }];
+  b.world.sources.set(MAIL, mail);
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn(); await b.ends("succeeded", { reads: looked });
+  mail.read = down;
+  await b.at(morning(18)); await b.handIn(); await b.ends();
+  await b.at(morning(21)); await b.handIn(); await b.ends("succeeded", { reads: [{ ...looked[0]!, state: "failed" }] });
+  assert.deepEqual(await gaps(), since(morning(17)), "and not only since the last issue");
+  mail.read = () => ({ subjects: [] });
+  await b.at(morning(22));
+  assert.match(b.last().input.text, /订阅上次只读到/u);
+  // It is there again, and the round did not look: nothing of those days was told.
+  await b.handIn(); await b.ends();
+  assert.deepEqual([await gaps(), (await b.view()).issues.items[0]!.issue.behind], [since(morning(17)), since(morning(17))]);
+  await b.at(morning(23)); await b.handIn(); await b.ends("succeeded", { reads: looked });
+  assert.deepEqual(await gaps(), []);
+});
+
+test("C-09 a kind of the person's own content they turn off is not read from then on: what is being written is let go, later ones say so, and only they turn it on again", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm(), set = (on: boolean) => b.call<{ reads: IssuesView["reads"] }>(issueActions.read_from, { permission: "feed:read", on });
+  await b.rhythm({ repeat: fridays() });
+  await b.at(morning(17));
+  const { reads } = await set(false);
+  assert.deepEqual(reads.filter(one => !one.on).map(one => one.permission), ["feed:read"]);
+  assert.deepEqual([b.stopped, (await b.view()).runs], [["work-1"], []]);
+  await assert.rejects(b.handIn(), code("work_brief.conflict"));
+  await b.call(issueActions.write, { rhythm_id });
+  assert.deepEqual(b.last().input.without, ["feed:read"], "the platform holds the round to it");
+  assert.match(b.last().input.text, /订阅和邮件这次不读，也不用提/u);
+  // A sentence names something of it all the same: Work Brief, which may read it, looks up not even its title.
+  b.world.reads_by = ["feed:read"];
+  await b.handIn(); await b.ends();
+  const { version } = await b.get((await b.view()).issues.items[0]!.brief_id);
+  assert.deepEqual(version!.claims[0]!.cites.map(({ title, gap }) => [title, gap]), [["", "unreadable"]]);
+  assert.deepEqual((await b.view()).issues.items[0]!.issue.gaps, [{ permission: "feed:read", since: morning(16) }]);
+  b.world.behind = ["x"];
+  await assert.rejects(set(true), code("actions.forbidden"), "whoever else presses for them does not");
+  b.world.behind = [];
+  await set(true);
+  await b.call(issueActions.write, { rhythm_id });
+  assert.equal(b.last().input.without, undefined);
+  assert.deepEqual([issueActions.read_from.action.audiences, (await b.view()).reads.every(one => one.on)], [["user"], true]);
+});
+
+test("U-01 what another plugin sets, changes, turns on or has written is written for it as well: it is named with the rhythm and for each of its issues", async t => {
+  const b = await briefIssueBench(t), as = async <T>(plugin: string, run: () => Promise<T>) => { b.world.behind = [plugin]; try { return await run(); } finally { b.world.behind = []; } };
+  const named = async (id: string) => (await b.view()).rhythms.find(one => one.rhythm_id === id)!.for?.map(one => one.plugin_id), asked = () => b.last().input.for_plugins;
+  b.world.lacks = ["feed:read"];
+  const mine = (await b.rhythm()).rhythm_id, theirs = (await as("x", () => b.rhythm({ focus: "What the mail says" }))).rhythm_id;
+  assert.deepEqual([await named(mine), await named(theirs)], [undefined, ["x"]]);
+  // By the time it comes nobody stands behind Work Brief but itself.
+  await b.at(morning(17));
+  // Both come at the same moment, in either order.
+  const own = [...b.works.values()].find(work => !work.input.for_plugins)!, other = [...b.works.values()].find(work => work !== own)!;
+  assert.deepEqual([b.works.size, other.input.for_plugins], [2, ["x"]]);
+  await b.handIn(undefined, other); await b.ends("succeeded", {}, other);
+  assert.deepEqual((await b.view()).issues.items[0]!.issue.gaps, [{ permission: "feed:read", since: morning(16) }], "and says what was not read for it");
+  await b.handIn(undefined, own); await b.ends("succeeded", {}, own);
+  await as("y", () => b.call(issueActions.write, { rhythm_id: mine }));
+  assert.deepEqual([asked(), await named(mine)], [["y"], undefined], "one it had written, and no more than that one");
+  await b.handIn(); await b.ends();
+  await as("x", () => b.call(issueActions.setEnabled, { rhythm_id: mine, enabled: false }));
+  assert.equal(await named(mine), undefined, "turning one off reads nothing");
+  await as("x", () => b.call(issueActions.setEnabled, { rhythm_id: mine, enabled: true }));
+  assert.deepEqual(await named(mine), ["x"]);
+  await as("y", () => b.call(issueActions.save, { rhythm_id: mine, focus: "All of it" }));
+  assert.deepEqual(await named(mine), ["x", "y"]);
+});
+
+test("C-09 something taken back while the sources are looked up ends the issue as well: asked again as it is written", async t => {
+  const b = await briefIssueBench(t);
+  b.world.sources.set(MAIL, { name: "订阅", read: () => ({ subjects: [] }) });
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn();
+  // Judged as its sources are looked up, which comes after it was asked about first.
+  b.world.sources.get(MAIL)!.read = () => { Object.assign(b.works.get("work-1")!, { taken_back: true, state: "failed", problem: { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" } }); return { subjects: [] }; };
+  await b.ends();
+  const { issues, runs } = await b.view();
+  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text]), b.stopped], [[], [["failed", { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]], ["work-1"]]);
+});
+
+test("started again while a conversation is still at it, its end is heard of though what waited for it was let go", async t => {
+  const b = await briefIssueBench(t);
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn();
+  // Turning a plugin off takes its entries out of the platform's registry.
+  b.due.clearInstall("brief-install", "personal");
+  await b.start();
+  assert.equal((await b.view()).runs.length, 1);
+  await b.ends();
+  assert.deepEqual([(await b.view()).runs, (await b.view()).issues.items.length], [[], 1]);
+});
+
+test("an issue is called by what it is in the language it is read in; nothing of that is kept", async t => {
+  const b = await briefIssueBench(t);
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn(); await b.ends();
+  assert.match((await b.view()).issues.items[0]!.title, /^日报 · 2026年12月1[67]日$/u);
+  assert.equal(b.owner.client.get("SELECT title FROM briefs WHERE scope = 'issue'")!.title, "");
+  assert.doesNotMatch(JSON.stringify(b.owner.client.all("SELECT * FROM brief_runs")), /日报/u);
+});
+
+test("one another plugin had written is not where the person's next one goes on from: what it left out is told then", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
+  await b.at(morning(17)); await b.handIn(); await b.ends();
+  b.set("2026-12-17T06:00:00.000Z");
+  b.world.behind = ["x"]; b.world.lacks = ["feed:read"];
+  await b.call(issueActions.write, { rhythm_id });
+  b.world.behind = [];
+  await b.handIn(); await b.ends();
+  await b.at(morning(18)); await b.handIn(); await b.ends();
+  const { issues } = await b.view();
+  assert.deepEqual(issues.items.map(({ issue }) => [issue.from, issue.for ?? []]), [[morning(17), []], [morning(17), ["x"]], [morning(16), []]]);
+});
+
+test("U-01 a change another plugin makes as it turns a rhythm off is one it made", async t => {
+  const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm();
+  b.world.behind = ["x"];
+  await b.call(issueActions.save, { rhythm_id, enabled: false, length: "page" });
+  assert.deepEqual((await b.view()).rhythms[0]!.for?.map(one => one.plugin_id), ["x"]);
+});
+
+test("a source that is behind and left alone now stays behind without being called a failure", async t => {
+  const b = await briefIssueBench(t), mail = { name: "订阅", read: (): { subjects: { kind: string; id: string }[] } => ({ subjects: [] }) };
+  b.world.sources.set(MAIL, mail);
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn(); await b.ends("succeeded", { reads: [{ provider_id: MAIL, plugin_id: MAIL, name: { literal: "订阅" }, state: "read" }] });
+  mail.read = () => { throw new ActionError("feed.unavailable", "Not signed in", { text_key: "common.error.unavailable" }); };
+  await b.at(morning(18)); await b.handIn(); await b.ends();
+  mail.read = () => { throw new ActionError("actions.forbidden", "Left alone", { text_key: "common.error.forbidden" }); };
+  await b.at(morning(21)); await b.handIn(); await b.ends("succeeded", { reads: [{ provider_id: MAIL, plugin_id: MAIL, name: { literal: "订阅" }, state: "refused" }] });
+  assert.deepEqual((await b.view()).issues.items[0]!.issue.gaps, [{ source: MAIL, name: { literal: "订阅" }, since: morning(17), left: true }]);
+  mail.read = () => ({ subjects: [] });
+  await b.at(morning(22));
+  assert.match(b.last().input.text, /订阅上次只读到/u);
+});
+
+test("a conversation that ends between being looked at and being waited for is not waited for in vain", async t => {
+  const b = await briefIssueBench(t);
+  await b.rhythm();
+  await b.at(morning(17)); await b.handIn();
+  // Turned off and on again, nothing waits for its end; it comes just after it was seen to be still at it.
+  b.due.clearInstall("brief-install", "personal");
+  b.world.answered = () => { b.world.answered = () => {}; Object.assign(b.last(), { state: "succeeded" }); };
+  await b.start();
+  assert.deepEqual([(await b.view()).runs, (await b.view()).issues.items.length], [[], 1]);
 });

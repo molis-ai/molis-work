@@ -35,6 +35,7 @@ import { agentContinuationStarts, workAuthorityCheck } from "./agent-continuatio
 import { materialPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import type { AgentHostCompositionOptions } from "./agent-host-composition.js";
 import type { AgentWorks } from "./agent-works.js";
+import { externalSessionWait } from "./sessions-wait.js";
 import { assistantConnectionCheckers, executorDelivery } from "./assistant/assistant-action-policy.js";
 import { codeIntelligenceConfig } from "./directory-picker.js";
 import { draftMaterials } from "./model-draft.js";
@@ -135,7 +136,11 @@ export function hostConditionChecks(options: AgentHostCompositionOptions, agentH
   return {
     directoryAuthorized: async (project, directory) => draft(project, directory) !== undefined || await runsIn(project, directory) !== undefined,
     workspaceAt: runsIn,
-    foldersOf: async project => (await runPlaces(options, project)).directories?.folders ?? [],
+    foldersOf: async project => {
+      const listed = options.directoriesFor ? await options.directoriesFor(project) : undefined;
+      const rows = listed ? listed.directories : await workspaceGrants(options, project);
+      return rows.filter(row => row.realpath_verified).map(row => ({ workspace_id: row.workspace_id, canonical_path: row.canonical_path }));
+    },
     folderState,
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
     holdWorkspaceDirectory: async (project, directory) => {
@@ -149,7 +154,7 @@ export function hostConditionChecks(options: AgentHostCompositionOptions, agentH
       if (!tree) return undefined;
       return holdCommandWorkspace(options.localHost, project, places.default.workspace_id, directory, tree.worktree_id);
     },
-    owned: assistantConnectionCheckers(home, options.localHost),
+    owned: [...assistantConnectionCheckers(home, options.localHost), externalSessionWait(options.localHost)],
     // A job a plugin's conversation started is looked at as a round there could now, while that plugin runs; before that the look is not known yet.
     workAuthority: async at => {
       const session_id = conversationOfJob(at.node_id);

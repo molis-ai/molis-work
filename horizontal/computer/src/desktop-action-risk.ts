@@ -33,7 +33,7 @@ export type DesktopActionRiskAssessor = (
 /**
  * Deterministic structural pre-classification before invoking AI (zero wordlists):
  * - Purely non-mutating viewport/observation primitives (`wait`, `scroll`, `hover`) are provably reversible.
- * - `app` and `navigate` keep their own dedicated approval/refusal gates.
+ * - `app` and `navigate` keep their own dedicated approval/refusal gates; `viewport` is a browser's and never gets here.
  * - `upload` and `download` cross the machine/app file boundary and are unconditionally C-08 irreversible.
  * - Every other action (`pointer`, `menu`, `key`, `drag`, `text`) returns `null` so AI judges it.
  */
@@ -42,6 +42,7 @@ export function preAssessDesktopAction(action: HostSurfaceAction): DesktopAction
     case "wait":
     case "scroll":
     case "hover":
+    case "viewport":
     case "app":
     case "navigate":
       return { irreversible: false, why: "" };

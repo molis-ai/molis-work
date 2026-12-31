@@ -397,7 +397,7 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
     async order(linked: Linked, first: string) {
       const { relation_id } = linked.relation, then = otherOf(linked, first);
       if (!await send("decide", { relation_id, choice: "first", first })) return false;
-      if (wantsOf(linked.relation)?.item_id === first) return letGo(linked.relation);
+      if (wantsOf(linked.relation)?.item_id === first && !await letGo(linked.relation)) return false;
       // What they had passed over in the later one until something changes would hide that its turn has come.
       for (const step of path().ahead) if (step.item_id === then && step.way.code === "put_off" && step.way.at === null) host.line.takeBack(step.subject.id);
       return true;

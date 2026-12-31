@@ -4,15 +4,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import test from "node:test";
 import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import {
-  MemoryPluginEventsRepository,
-  MemoryPluginRuntimeRepository,
-  NativePluginExecutor,
-  PluginEventBus,
-  PluginRuntime,
-  PluginSupervisor,
-  pluginManifestDigest,
-} from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, NativePluginExecutor, PluginEventBus, PluginRuntime, PluginSupervisor, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { servicePlugin } from "./fixtures/integration-plugins.js";
 import { listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 

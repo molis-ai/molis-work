@@ -5,8 +5,8 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, type ActionDefinition, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PluginRuntime,
-  SqlitePluginRuntimeRepository, resolveActionProviderId, type PluginOwners, type ReleasePackages } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PluginRuntime, SqlitePluginRuntimeRepository, resolveActionProviderId, type PluginOwners, type ReleasePackages } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime/testing";
 import { ISOLATED_OWNERS, listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;

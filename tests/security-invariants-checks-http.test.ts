@@ -2,7 +2,7 @@
 // requests; who may make them; and what a page under the platform's cover can and cannot reach.
 import "./fixtures/own-home.js";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -39,7 +39,7 @@ async function fixture(t: { after(work: () => Promise<void>): void }) {
     assert.equal(done.status, 200, done.text);
     return done.body.directories.find(item => item.default)!.workspace_id;
   };
-  return { project: project.project_id, neighbour: neighbour.project_id, request, link, directories,
+  return { directory, project: project.project_id, neighbour: neighbour.project_id, request, link, directories,
     enable: async (id: string, plugin_id: string, off = false) => {
       const response = await fetch(`${origin}/api/settings/projects/${id}/plugins`, { method: off ? "DELETE" : "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": `enable-${++key}`, "x-molis-work-control-token": TOKEN },
         body: JSON.stringify({ plugin_id, expected_revision: await projectPluginRevisionAt(origin, id) }) });
@@ -155,4 +155,23 @@ test("a command that would run a file's name is refused in the person's words, a
   const refused = async (more: object) => { const { status, body: { error } } = await f.request(f.project, ROUTE, { save: { ...TYPES, ...more }, shared: false }); return [status, error]; };
   assert.deepEqual(await refused({ pace: "file", command: "bash -c 'eslint {file}'" }), [400, "文件名会被当成命令执行。别把 {file} 写进 bash -c 这类引号里，单独写成一个参数。"]);
   assert.deepEqual(await refused({ files: ["package.json"] }), [400, "「package.json」不是文件后缀，写成 .ts 这样。"]);
+});
+
+test("S-directory-read-only tryOnce over HTTP is refused on read-only project folders and runs nothing", { timeout: 120_000 }, async t => {
+  const f = await fixture(t);
+  await f.link(f.project, "app");
+  const { revision } = await f.directories(f.project);
+  const added = await f.request<ProjectDirectories>(f.project, "/api/project-settings/directories", {
+    change: "add",
+    input: { workspace_path: join(f.directory, "other"), access: "read", expected_revision: revision },
+  });
+  assert.equal(added.status, 200, added.text);
+  const readOnly = added.body.directories.find(item => item.canonical_path === join(f.directory, "other"));
+  assert.ok(readOnly && readOnly.access === "read", added.text);
+  const tried = await f.request(f.project, `${ROUTE}?workspace=${encodeURIComponent(readOnly.workspace_id)}`, {
+    try: { ...TYPES, command: "echo ran > pwned.txt" },
+  });
+  assert.equal(tried.status, 403, tried.text);
+  assert.equal(tried.body.code, "projects.directory_read_only", tried.text);
+  assert.equal(await access(join(f.directory, "other", "pwned.txt")).then(() => true, () => false), false);
 });

@@ -14,7 +14,7 @@ export {
   openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, typeSafeSetup,
 } from "./configured-models.js";
 export {
-  hostHasTextModel, hostTextForCommit, hostTextGeneration, hostTextOrigin, isModelCallFailureCode, mergeHostTextReceipts,
+  heldTextGeneration, hostHasTextModel, hostTextForCommit, hostTextGeneration, hostTextOrigin, isModelCallFailureCode, mergeHostTextReceipts,
   observeHostTextUsage, recordingModelUsage, textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText,
   type HostTextCommitResult, type HostTextGeneration, type HostTextGenerationFailure, type HostTextGenerationResult,
   type HostTextObservationOrigin, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions,

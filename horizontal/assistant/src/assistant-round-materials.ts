@@ -1,11 +1,11 @@
 import { catalogueRoles, HOST_MATERIALS, isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, namesRole, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { type AssistantServicePorts, conversationOf, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
+import { type AssistantServicePorts, conversationOf, givenWith, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
 import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, afterItsPage, afterItsRound, type Stood, isExternalSessionObject, type ReadMaterial, chunked, quoting } from "./assistant-external-sessions.js";
 import { agentPickReadsMaterials, agentTextMaterialContent, planTextMaterial, unreadMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, readsWithout, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -253,7 +253,7 @@ export class AssistantRoundMaterials {
     }
     dynamic.push(...handed);
     // Roles this work may hand a part to: semi-static per scope, so it sits before `situation`.
-    const roles = !work.delegated_by && !work.arrangement && work.executor.kind !== "plugin"
+    const roles = !work.delegated_by && work.executor.kind !== "plugin"
       ? rolesFor(this.link.delegations.dispatches.scene, conversationOf(work)).then(read => read ?? null, () => undefined) : Promise.resolve(null);
     // What the person selected on a page when it prepared a card here: kept for the rounds that follow.
     const selected = this.store.cards(work.work_id).filter(card => card.from && card.materials?.length);
@@ -261,7 +261,7 @@ export class AssistantRoundMaterials {
       text: JSON.stringify(selected.map(card => ({ source: card.from!.title ?? card.from!.surface, card: card.title,
         materials: card.materials!.map(({ title, text }) => ({ title, text })) }))) }, budgets.untrustedChars));
     if (this.link.memoryUnread(work)) dynamic.push(unreadMaterial(HOST_MATERIALS.memory, "Memory cards"));
-    else if (!work.delegated_by && !work.arrangement && this.ports.memory?.() && !this.link.memoryTools(work)?.remember) {
+    else if (!work.delegated_by && this.ports.memory?.() && !this.link.memoryTools(work)?.remember) {
       const quiet = this.link.remembering(work);
       dynamic.push(planTextMaterial({ material_id: "memory-off", title: "Memory settings", text: JSON.stringify({ formation: false, suggestions: false, ...(quiet?.incognito ? quiet : {}) }) }, budgets.untrustedChars));
     }
@@ -281,14 +281,13 @@ export class AssistantRoundMaterials {
       // The capability, method and delegate catalogs go by pointer and the round reads one when it needs it; whether an entry can still
       // be used is checked when it is used. The knowledge directory carries the person's material titles and briefs, so it is a round
       // material that names each source: read through a tool it would live on in the conversation after its source is archived.
-      // The space's own list comes in full: it is short, and it is what the model needs to choose where to look. A conversation that arranges
-      // a space reads that space through its own tool: a new project runs in the personal space, whose plugins are not the ones being arranged.
-      if (!work.arrangement) semiStatic.push(...spaceOf(this.ports, workPartition(work), offered));
+      // The space's own list comes in full: it is short, and it is what the model needs to choose where to look.
+      semiStatic.push(...spaceOf(this.ports, workPartition(work), offered));
       const confirm = this.store.confirmAlways(this.actorId);
       semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, confirm)));
       if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory", during_round: "never", lists: true, ...quoting(directory.pieces) }, "knowledge", directory.text));
       if (directory.unread) semiStatic.push(unreadMaterial("knowledge", "Knowledge directory"));
-      const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => undefined);
+      const methods = work.executor.kind === "plugin" ? [] : await this.link.methods(work.project_ref, "model").catch(() => undefined);
       const { directory: methodsDirectory, handles: skillHandles, bindings: needsBindings } = assistantMethods(methods ?? [], materials, autoSkills);
       if (methodsDirectory) semiStatic.push(methodsDirectory);
       const listed = await roles, delegates = roundRoles(listed ?? undefined, chosen);
@@ -393,7 +392,7 @@ export class AssistantRoundMaterials {
     const scope = await this.scopeDiscovery(work);
     if (!scope) return undefined;
     // Read as the person, and told to the plugin that opened the conversation: only what that plugin may read.
-    const { actions } = scope, offered = scope.views.filter(view => work.opened_by === undefined || this.ports.mayBeGiven?.(work.opened_by, workPartition(work), view) === true);
+    const { actions } = scope, given = givenWith(work), offered = scope.views.filter(view => !readsWithout(given, view.action) && (given.answers_plugins ?? []).every(plugin => this.ports.mayBeGiven?.(plugin, workPartition(work), view) === true));
     const outcomeOf = (kind: string, id: string, name_only?: true) => readWorkSubject(workPartition(work), actions, offered, kind, id, { work_id: work.work_id, ...(name_only ? { name_only } : {}) })
       .catch((error: unknown) => { if (keptFromAi(error)) return "kept" as const; throw error; });
     const contextOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>): ActionSubjectContext | null => typeof outcome === "string" ? null : outcome?.context ?? null;

@@ -221,8 +221,16 @@ pub(super) async fn validate_write(
         // guessed base can never authorize a change to a different project's plugin set.
         let base = crate::validation::integer(mutation, "base")?;
         if base == 0 {
-            if !plugins(value).is_empty() && plugins(&team.template(db).await?) != plugins(value) {
-                team.grant("work.plugin.manage")?;
+            let template = team.template(db).await?;
+            if plugins(&template) != plugins(value) {
+                if plugins(value).is_empty() && !team.allows("work.plugin.manage") {
+                    let parsed = super::mutation::Mutation::parse(input, "write", None).await?;
+                    if parsed.replay(db, space).await?.is_none() {
+                        return Err(Failure(409, "TEAM_PROJECT_CONFLICT"));
+                    }
+                } else {
+                    team.grant("work.plugin.manage")?;
+                }
             }
         } else {
             let key = crate::validation::string(mutation, "key", 500)?;

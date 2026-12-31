@@ -20,7 +20,7 @@ export { ACTION_CHANGE_TEXT_SCHEMA, actionDotPathValue, type ActionChangeText, d
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
 export { actionFieldChild, actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
-export { assertCallerCurrent, errorCode, type CallerCurrentCheck, requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
+export { assertCallerCurrent, checkAll, type CheckPart, errorCode, errorMessage, type CallerCurrentCheck, requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
 export { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_KINDS, ACTION_RECOVERY_NAMES, ACTION_RECOVERY_SETTINGS, ActionError, type ActionErrorKind, type ActionErrorOptions, type ActionErrorText, type ActionRecovery, asActionError, defineErrorCodes, type ErrorCodeRaisers, isActionErrorKind, isActionRecovery, PLATFORM_REFUSAL_REF, platformErrorKind, platformErrorRecovery } from "./action-errors-and-client.js";
 export { delegationPersonEntry } from "./action-types-meta.js";
@@ -53,8 +53,6 @@ export { actionSchemaForModel, type ActionSchema } from "./action-types-meta.js"
 
 // Keep a named table here so callers' choices are visible to the translation checker.
 export const ACTION_ERROR_TEXT_KEYS = errorTextKeys;
-/** The Assistant's conversations with tools of their own: `arrangement` sets up a space (`services/arrangement.ts`). */
-export type AgentSessionKind = "arrangement";
 
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
@@ -236,6 +234,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * may not read is kept from the round. It only narrows.
    */
   readonly answers_plugins?: readonly string[];
+  /**
+   * Host only: permissions nothing this call causes may read by, whoever holds them: what the plugin its round is for was told to leave alone, or
+   * another plugin that is given what comes of it may not read (`assistant.scheduled.run`). See `readsWithout`. It only narrows.
+   */
+  readonly reads_without?: readonly string[];
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
@@ -257,8 +260,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * (`S-acceptance-subject-owner`). Never business input.
    */
   readonly acting_for?: { readonly provider_id: string; readonly kind: string; readonly id: string };
-  /** The kind of conversation this Assistant round is in, from its own work's record. It reaches the actions of that kind and no others. Never business input. */
-  readonly agent_session?: AgentSessionKind;
   /** Host-bound installation identity for private Plugin SDK services. */
   readonly plugin_install_id?: string;
   /** Exact Host-issued installations whose code this read passed through; never supplied by business input. */
@@ -601,12 +602,6 @@ export interface ActionMetadata {
   readonly intake?: ActionIntake;
   /** This command puts material into an existing Item of the provider's own kind, at a position in it (context-program §3.4). */
   readonly attach?: ActionAttach;
-  /**
-   * This action belongs to one kind of the Assistant's conversations (118-2): among agents it is seen and called only by a round of that
-   * kind, which the Host writes on the call (`ActionCallContext.agent_session`), and such a round sees no other action. Only the
-   * platform's own actions declare it.
-   */
-  readonly agent_session?: AgentSessionKind;
   /** On a judgment whose rule was written for one declared use (`JudgmentUse`): it serves that use and no other. */
   readonly result_use?: JudgmentUseReference;
   /** Mandatory nested calls use the same caller's authority; this never grants access. */
@@ -789,9 +784,10 @@ export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "p
   return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && !isIrreversible(action.effect);
 }
 
-/** Whether an Agent's call is in the kind of conversation the action belongs to (`agent_session`). Other callers are not in one. */
-export function actionReachesSession(action: Pick<ActionMetadata, "agent_session">, caller: Pick<ActionCallContext, "audience" | "agent_session">): boolean {
-  return caller.audience !== "agent" || action.agent_session === caller.agent_session;
+
+/** Whether an action reads by something its caller goes without (`reads_without`). */
+export function readsWithout(caller: Pick<ActionCallContext, "reads_without">, { permissions, explicit_plugin_permissions = [] }: Pick<ActionMetadata, "permissions" | "explicit_plugin_permissions">): boolean {
+  return caller.reads_without?.some(permission => permissions.includes(permission) || explicit_plugin_permissions.includes(permission)) === true;
 }
 
 /** Whether a plugin is behind a call. How the person's matters bear on each other is not told to one here (S-plugin-context). */
@@ -869,6 +865,11 @@ export interface ActionHandlerBinding {
   readonly observation_source?: "trial";
   handle(context: ActionExecutionContext, input: unknown): unknown | Promise<unknown>;
   availability?(context: ActionCallContext): ActionAvailability;
+  /**
+   * All `availability` asks is whether the caller is the activation's owner and whether these actions are available, in order: the Host
+   * may answer that itself, without asking the plugin's process.
+   */
+  readonly availability_asks?: readonly ActionReference[];
 }
 
 /**

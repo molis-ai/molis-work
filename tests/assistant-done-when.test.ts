@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { AssistantDispatch } from "../horizontal/assistant/dist/assistant-dispatch.js";
 import { bench, HAND, until, type Call, type Reply } from "./fixtures/assistant-bench.js";
 
 // 「完成条件」 (117-2, decision 129): one line the person may write. The conversation keeps it, its board says how far it is, and the Assistant
@@ -163,4 +164,65 @@ test("only a new conversation takes it with a message, and a part of another one
   await assert.rejects(b.service.dispatcher.setDoneWhen(id, "按钮是红色的"), { text_key: "common.error.invalid" });
   await b.service.archive(id, false);
   assert.equal((await b.read(id)).done_when, "按钮是蓝色的");
+});
+
+test("setDoneWhen and setAskEachStep serialize with openSession so stale pre-session state never overwrites live session flags", async () => {
+  let stored: {
+    work_id: string; scope: { project_id: string }; project_ref: string; title: string; archived: boolean;
+    executor: { kind: "assistant" }; session_id?: string; done_when?: string; ask_each_step?: true;
+  } = { work_id: "w1", scope: { project_id: "proj" }, project_ref: "proj", title: "Test", archived: false, executor: { kind: "assistant" }, done_when: "旧条件", ask_each_step: true };
+
+  let liveGoal: string | undefined;
+  let livePause: "auto" | "ask_before_next_step" = "auto";
+  const createGate = Promise.withResolvers<void>();
+  const flushEntered = Promise.withResolvers<void>();
+  const flushGate = Promise.withResolvers<void>();
+  let firstPause = true;
+
+  const conversation = {
+    read: async () => ({ goal: liveGoal ? { description: liveGoal, with_open_steps: true as const } : undefined, step_pause_mode: livePause }),
+    setGoal: async (_ref: unknown, goal: { description: string }) => { liveGoal = goal.description; },
+    closeGoal: async () => { liveGoal = undefined; },
+    setStepPause: async (_ref: unknown, mode: "auto" | "ask_before_next_step") => {
+      if (firstPause) { firstPause = false; flushEntered.resolve(); await flushGate.promise; }
+      livePause = mode;
+    },
+  };
+  const host = {
+    createSession: async () => { await createGate.promise; return { session_id: "s1" }; },
+    adapter: () => ({ conversation }),
+  };
+  const store = {
+    get: () => ({ ...stored }),
+    update: (_actor: string, _id: string, _rev: unknown, patch: Partial<typeof stored>) => { stored = { ...stored, ...patch }; return { ...stored }; },
+  };
+  const dispatcher = new AssistantDispatch(
+    store as never,
+    { host: async () => host, authority: async () => ({}) } as never,
+    "user",
+    () => new Date(),
+    new Map(),
+    new Map(),
+    {} as never,
+  );
+
+  // Start openSession (via prepareDelegation) while pre-session flags exist; mutate done_when during createSession
+  // and flip both flags while openSession is flushing onto the live session.
+  const opening = dispatcher.prepareDelegation(stored as never, () => undefined);
+  await dispatcher.setDoneWhen("w1", "创建期间的新条件");
+  assert.equal(stored.done_when, "创建期间的新条件");
+  createGate.resolve();
+  await flushEntered.promise;
+
+  // Concurrent updates arrive while openSession is flushing pre-session flags: they must run after the flush and win.
+  const toggleOff = dispatcher.setAskEachStep("w1", false);
+  const clearGoal = dispatcher.setDoneWhen("w1", "");
+  flushGate.resolve();
+  await Promise.all([opening, toggleOff, clearGoal]);
+
+  assert.equal(stored.session_id, "s1");
+  assert.equal(stored.done_when, undefined, "pre-session done_when slot must be cleared once session exists");
+  assert.equal(stored.ask_each_step, undefined, "pre-session ask_each_step slot must be cleared once session exists");
+  assert.equal(livePause, "auto", "latest concurrent setAskEachStep(false) must not be overwritten by pre-session flush");
+  assert.equal(liveGoal, undefined, "latest concurrent setDoneWhen('') must close goal and not be overwritten by stale pre-session goal");
 });

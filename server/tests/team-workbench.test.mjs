@@ -13,7 +13,13 @@ async function fixture(t,limit=100000) {
     const req=new Request(url,init);
     const user=req.headers.get('Authorization').slice(7),path=new URL(req.url).pathname;
     if(path==='/api/v1/users/me')return Response.json({data:{user:{userId:user,issuer:origin},session:{applicationId:'work'}}});
-    if(path.endsWith('/members')&&state.fail)return Response.json({}, {status:503});
+    if(path.endsWith('/members')){
+      if(state.fail)return Response.json({}, {status:503});
+      if(state.extraMembers){
+        const items=[...state.extraMembers,...[...state.roles].map(([userId,role])=>({userId,role,status:'ACTIVE',tenantId:'team1',membershipId:'m-'+userId,version:1}))];
+        return Response.json({data:{items,nextCursor:null}});
+      }
+    }
     return teamAuth.member(req,Response);
   },origin,'work',{teamAuth});
   t.after(worker.close);
@@ -168,4 +174,18 @@ test('scheduled membership checks archive once with every owner device offline a
     assert.equal(index.desks[0].id,desk);
     assert.deepEqual(index.notices.map(row=>row.action),['archive']);
   }
+});
+
+test('P2-2①: Auth member directory with LEFT and REMOVED rows does not break /v1/team/workbench',async t=>{
+  const {request,state,seed}=await fixture(t);
+  const desk=await seed();
+  state.roles.delete('bob');
+  state.extraMembers=[
+    {userId:'bob',role:'MEMBER',status:'LEFT',tenantId:'team1',membershipId:'m-bob',version:2},
+    {userId:'old-admin',role:'ADMIN',status:'REMOVED',tenantId:'team1',membershipId:'m-old-admin',version:3},
+  ];
+  const index=await request('alice','index');
+  assert.equal(index.desks[0].id,desk);
+  assert.ok(index.desks[0].archived);
+  assert.ok(!index.recipients.some(r=>r.userId==='bob' || r.userId==='old-admin'));
 });

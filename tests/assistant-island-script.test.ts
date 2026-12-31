@@ -47,7 +47,7 @@ test("whom the person names is who still stands in their words: a longer name is
   assert.deepEqual(who(both), [], "another space's names are not this one's");
 });
 
-test("the browser hand-back, re-ask and skill redo are page sends, while the input preserves its author", async () => {
+test("a re-ask and a skill redo are page sends, while the input preserves its author", async () => {
   const sent: Array<{ written_by?: string; text?: string; submission_id?: string; steer_run_id?: string; materials?: unknown[]; context?: unknown }> = [];
   const work = { ...assistantWorkFixture, session_id: "held" };
   const rounds: Array<{ run_id: string; phase: string }> = [];
@@ -57,11 +57,8 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
     sent.push(body);
     return { work, submission_id: body.submission_id };
   };
-  const doc = new EventTarget();
-  const globals = { t, crypto, document: doc, window: listener };
+  const globals = { t, crypto, document: new EventTarget(), window: listener };
   const shared = { api, session, reload: async () => {}, poll: noop, getWork: () => work, host: { route: (path: string) => path } };
-  assistantModule("browser-handback", globals).createBrowserHandback({ ...shared, paintSum: noop });
-  doc.dispatchEvent(new CustomEvent("molis:side-browser-control", { detail: { session_id: "held", action: "handback" } }));
   const sender = assistantModule("send", globals).createSend({ ...shared, entered: noop, said: noop, inPartition: (_: string, path: string) => path, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
     drafts: { writing: new Map() }, heading: { drawHead: noop }, scoped: String, store: { get: () => null, set: noop },
     targeting: {}, choices: {}, materials: { pageContext: () => ({ selection: { text: "not for the page" } }), sendMaterials: () => [], takeMaterials: noop },
@@ -72,12 +69,12 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
   rounds.push({ run_id: "held", phase: "awaiting-input" });
   await sender.post("person", { delivery: "next-boundary" });
   await sender.post("page", { written_by: "page" });
-  assert.deepEqual(sent.map(body => body.written_by), ["page", "page", "page", undefined, "page"]);
-  assert.equal(sent[3]!.text, "person");
-  assert.equal(sent[3]!.steer_run_id, "held");
-  assert.equal(sent[4]!.steer_run_id, undefined);
+  assert.deepEqual(sent.map(body => body.written_by), ["page", "page", undefined, "page"]);
+  assert.equal(sent[2]!.text, "person");
+  assert.equal(sent[2]!.steer_run_id, "held");
+  assert.equal(sent[3]!.steer_run_id, undefined);
   for (const body of sent) assert.ok(!("target" in body || "answer_to" in body), "messages never answer a waiting question");
-  assert.equal(sent[4]!.context, undefined);
+  assert.equal(sent[3]!.context, undefined);
 });
 
 test("CUI-18: a read-only check after refresh unlocks the draft only while this page owns the checked attempt", async () => {

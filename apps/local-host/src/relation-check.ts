@@ -73,7 +73,9 @@ async function compare(home: string, generate: HostTextGeneration, matters: read
       // The person may have taken a project out, or put something away from AI, since it was read (C-09): asked last, right before it is sent.
       await allowed();
       caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.());
-      if ([...things.values()].some(({ project, subject }) => keptFromAi(project, subject))) throw mainlineErrors.relation_changed("Something that was read is kept from AI now", { key: "workbench.mainline.error.check-kept" });
+      if (matters.some(({ project, source }) => source && keptFromAi(project, source)) || [...things.values()].some(({ project, subject }) => keptFromAi(project, subject))) {
+        throw mainlineErrors.relation_changed("Something that was read is kept from AI now", { key: "workbench.mainline.error.check-kept" });
+      }
     } }));
   // A withdrawn model or connection, or the person's stop, drops the answer (C-09).
   reply.validateResult();
@@ -118,11 +120,14 @@ export function relationCheck({ home, items, relations, keptFromAi, refusedAssis
         const projects = let_in.flatMap(({ project }) => refused.includes(project) ? [] : [project]);
         const result = { checked: matters.filter(({ title }) => title !== undefined).length, unread: matters.flatMap(({ item_id, title, project, unread }) => unread ? [{ item_id, ...(title === undefined ? {} : { title }), ...(project ? { project } : {}) }] : []),
           ...(projects.length ? { projects } : {}), ...(joined?.asleep.length ? { asleep: [...joined.asleep] } : {}), ...(refused.length ? { refused } : {}), ...(withheld.length ? { withheld } : {}) };
-        // Two of one other project are for a check there.
-        if (sides.size < 2 && readable.filter(({ project }) => !project).length < 2) { if (joined) await assertStillJoined(joined); return { ...result, compared: false, found: 0 }; }
-        caller.on_progress?.({ stage: RELATIONS_COMPARING, progress: 1 });
         // Also what the person refused their Assistant since: asked before it is sent, and again before anything is kept.
         const allowed = () => { if (places.some(place => withholds(place.caller)) || [...used.values()].some(refused => refused())) throw forbidden(); };
+        // Two of one other project are for a check there.
+        if (sides.size < 2 && readable.filter(({ project }) => !project).length < 2) {
+          if (joined) await keepRead(caller, client, items, relations, readable, [], joined, allowed);
+          return { ...result, compared: false, found: 0 };
+        }
+        caller.on_progress?.({ stage: RELATIONS_COMPARING, progress: 1 });
         const found = await compare(home, generate, readable, kept, async () => { if (joined) await assertStillJoined(joined); allowed(); }, caller);
         requireSynchronous(caller.assert_authority_current?.());
         return { ...result, compared: true, found: await keepRead(caller, client, items, relations, readable, found, joined, allowed) };

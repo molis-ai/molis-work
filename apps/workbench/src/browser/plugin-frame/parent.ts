@@ -303,7 +303,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     }
     if (message.type === "copy") { void copyFromPage(port, message, h.interactionGate.consume); return; }
     if (message.type === "announce") {
-      if (typeof message.text === "string" && message.text.trim() && scope.visible && !frame.hidden) window.molisAnnounce?.(message.text, { urgent: message.urgent === true });
+      if (typeof message.text === "string" && message.text.trim() && scope.visible && !frame.hidden) window.molisAnnounce?.(message.text, { urgent: message.urgent === true, hold: false });
       return;
     }
     dispatchFrameUiEffect(message, d);

@@ -77,12 +77,12 @@ const readSubjectForCard = (directory: BriefDirectory, views: readonly ActionVie
   return found?.state === "ok" ? found.context : found?.state === "gone" ? "missing" : null;
 };
 
-/** The plugins that offer a home overview to this caller now, other than Work Brief itself, by plugin id. */
+/** Who offers a home overview to this caller now, other than Work Brief itself: a plugin by its id, a service of the platform by its provider id. */
 function overviewReaders(views: readonly ActionView[]): Map<string, ActionView[]> {
   const readers = new Map<string, ActionView[]>();
   for (const view of views) {
-    if (view.provider.kind !== "plugin" || !view.provider.plugin_id || view.provider.plugin_id === WORK_BRIEF_PLUGIN_ID || !isPresentationOverviewReader(view)) continue;
-    readers.set(view.provider.plugin_id, [...readers.get(view.provider.plugin_id) ?? [], view]);
+    if (view.provider.kind !== "plugin" && view.provider.kind !== "system" || ownerOf(view) === WORK_BRIEF_PLUGIN_ID || !isPresentationOverviewReader(view)) continue;
+    readers.set(ownerOf(view), [...readers.get(ownerOf(view)) ?? [], view]);
   }
   return readers;
 }
@@ -106,7 +106,7 @@ const SOURCE_SUBJECTS = 20;
 export async function readBriefSources(directory: BriefDirectory, views: readonly ActionView[], before: readonly SourceRow[], at: string, signal: AbortSignal): Promise<SourceRow[]> {
   const known = new Map(before.map(row => [row.plugin_id, row]));
   const readers = [...overviewReaders(views)].sort(([a], [b]) => compareCodeUnits(a, b));
-  return mapLimited(readers, async ([pluginId, matches]): Promise<SourceRow> => {
+  const rows = await mapLimited(readers, async ([pluginId, matches]): Promise<SourceRow> => {
     const view = matches[0]!, name: OwnedTextRef = view.provider.title_text ?? { literal: view.provider.title }, old = known.get(pluginId);
     const names = view.provider.title_locales;
     const source = { plugin_id: pluginId, name, ...(names ? { names } : {}) };
@@ -125,6 +125,9 @@ export async function readBriefSources(directory: BriefDirectory, views: readonl
       return failed(actionErrorKind(error) === "forbidden" ? "unauthorized" : "unreadable");
     }
   });
+  // The person put a plugin here, so it is told of whatever it says. A service of the platform is there in every project: it is a source once it has something, and stays one.
+  const service = new Set(readers.flatMap(([id, [view]]) => view!.provider.kind === "system" ? [id] : []));
+  return rows.filter(row => !service.has(row.plugin_id) || known.has(row.plugin_id) || row.subjects.length > 0);
 }
 
 /** What the brief actions need of the project half's start: its store, one transaction per write, the caller's directory, the clock. */

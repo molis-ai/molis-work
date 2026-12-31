@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { AgentReviewQueue, createPrologueNodeAdapter, SURFACE_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { browserErrors } from "@molis-ai/molis-work-service-browser";
 import {
   PrologueApprovalBridge,
@@ -64,7 +64,7 @@ type SdkSurface = Parameters<RuntimePort["surfaces"]["attach"]>[0];
 const sdkTarget = { identity: "original-page", scope: "https://example.com", assertCurrent() {} };
 
 /** Only the SDK attachment boundary is a fixture; the Molis owner and every per-round wrapper are production code. */
-function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: HostSurfaceDriver) {
+function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: HostSurfaceDriver, theirs?: HostSurfaceDriver, keep?: SurfaceDeps[4]) {
   const targets = new Map<string, SdkSurface>(), attached: Array<{ id: string; surface: SdkSurface }> = [];
   const closing = new Map<string, Promise<void>>();
   let online = true, allowed = true;
@@ -78,6 +78,7 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
         targets.set(id, surface); attached.push({ id, surface });
         return { ref: { kind: "ui-target", id, revision: 1 }, kind: surface.kind, open: true, owner: options?.owner };
       },
+      targetOfObservation: ref => ({ ref: { kind: "ui-target", id: ref.id.replace("seen-", ""), revision: 1 } }) as never,
       reviewTarget(ref) {
         const item = attached.find(({ id }) => ref.id === id);
         if (!item) return undefined;
@@ -93,7 +94,7 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
       },
     },
   };
-  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
+  const host = createPrologueSurfaces(() => runtime, { driverFor: (owner, conversation) => findDriver(owner, conversation), ...(theirs ? { personPage: () => theirs } : {}), ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online, keep);
   t.after(() => host.close());
   const attach = (id: string, control: ReviewDecisionControl = authority().control) => host.attach(session(id), "project", id, { readOnly: false, allowed: () => allowed, control });
   return { host, attached, targets, attach,
@@ -118,6 +119,43 @@ test("S-agent-network with the network off a page's text is not read, and an id 
   assert.deepEqual(asked, ["page-1"], "nothing was asked of the browser while it is off");
 });
 
+test("S-surface-round the person's own page comes after the conversation's, is read by its own ids, and a step on it is refused before anybody is asked", async t => {
+  const own = driver(), theirs = driver(), text = (words: string) => async () => ({ text: words, offset: 0, total: words.length }) as never;
+  const f = assembly(t, { ...own.surface, holdsObservationText: id => id.startsWith("own-"), readObservationText: text("Own words") }, undefined,
+    { ...theirs.surface, looks_only: true, holdsObservationText: id => id.startsWith("theirs-"), readObservationText: text("Their words") });
+  const round = await f.attach("session"); round.noteRun("run-1");
+  assert.deepEqual([f.attached.map(one => one.surface.kind), round.surfaces], [["browser", "browser"], ["browser"]], "one browser guidance, the conversation's page first");
+  assert.deepEqual([(await round.readObservationText!("own-1", 0))?.text, (await round.readObservationText!("theirs-1", 0))?.text, await round.readObservationText!("call-1", 0)], ["Own words", "Their words", undefined]);
+  const [mine, other] = f.attached.map(one => one.id);
+  // A step names what it saw, not where: whose page that was decides.
+  assert.deepEqual([f.host.targetOf({ observation: `seen-${other}`, do: "pointer" }), f.host.targetOf({ target: mine, kind: "dom" }), f.host.targetOf({})], [other, mine, undefined]);
+  assert.equal(f.host.beforeAct("session", mine), null);
+  assert.match(f.host.beforeAct("session", other)!, /only look/u);
+  assert.throws(() => f.host.review("run-1", "session", { kind: "effect", id: other!, revision: 1 }, { surface: "browser", scope: sdkTarget.scope, action: "pointer" }), { text_key: "workbench.prologue.error.surface-mismatch" });
+  await round.release("completed");
+  const offline = assembly(t, own.surface, undefined, { ...theirs.surface, looks_only: true });
+  offline.network(false);
+  assert.deepEqual((await offline.attach("session")).surfaces, [], "with the network off neither page is the round's");
+});
+
+test("S-round-pictures a screenshot of the person's own page, or of a page that looks the same, is kept with the conversation that took it", async t => {
+  const own = driver(), theirs = driver(), kept: Array<[string, string | undefined]> = [];
+  // One driver for every round that looks at the person's page: it knows the bytes as its own whoever asked for them.
+  const f = assembly(t, own.surface, undefined, { ...theirs.surface, looks_only: true, observe: async () => new Uint8Array([42, 1]) },
+    async (session, { site }) => { kept.push([session, site]); });
+  await f.attach("conversation-a"); await f.attach("conversation-b");
+  const [mineA, theirsA, , theirsB] = f.attached.map(one => one.surface);
+  const shot = await theirsB!.observe("screenshot", sdkTarget);
+  await f.host.redact(shot);
+  assert.deepEqual(kept.splice(0), [["conversation-b", "https://example.com"]]);
+  const same = await theirsA!.observe("screenshot", sdkTarget);
+  assert.deepEqual([...same], [...shot], "byte for byte the same picture");
+  await f.host.redact(same);
+  assert.deepEqual(kept, [["conversation-a", "https://example.com"]]);
+  await assert.rejects(f.host.redact(new Uint8Array([42, 1])), /redaction/u, "bytes no look of theirs read belong to nobody");
+  assert.ok(mineA);
+});
+
 test("APR-11: each Surface round gets a new target; delayed old close cannot clear the new round", async t => {
   const page = driver(), f = assembly(t, page.surface), release = deferred(), entered = deferred();
   t.after(() => release.resolve());
@@ -138,7 +176,9 @@ test("APR-11: each Surface round gets a new target; delayed old close cannot cle
   assert.throws(() => f.host.review("run-1", "session", { kind: "effect", id: f.attached[0]!.id, revision: 1 },
     { surface: "browser", scope: sdkTarget.scope, action: "text" }), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-mismatch" });
   await f.attached[1]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget);
-  assert.deepEqual(page.inputs, [nextContext]); assert.deepEqual(await f.host.redact(new Uint8Array([42])), new Uint8Array([42]));
+  assert.deepEqual(page.inputs, [nextContext]);
+  page.surface.observe = async () => new Uint8Array([42]);
+  assert.deepEqual(await f.host.redact(await f.attached[1]!.surface.observe("screenshot", sdkTarget)), new Uint8Array([42]));
 });
 
 /** As the real browser driver: the first round that looks has the page until it lets go. */
@@ -148,13 +188,14 @@ function claimedOnFirstLook(surface: HostSurfaceDriver): HostSurfaceDriver {
   return Object.assign(surface, {
     async identity(context: HostSurfaceContext) {
       const found = await identity(context);
-      if (holder && holder !== context) throw browserErrors.busy("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" });
+      if (holder && holder !== context) throw Object.assign(browserErrors.busy("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" }), { refusal: "person-present" });
       holder = context; return found;
     },
     async release(context: HostSurfaceContext) { if (holder === context) holder = undefined; await release!(context); },
   });
 }
-const busy = (error: unknown) => (error as { code?: string }).code === "UI_TARGET_UNAVAILABLE" && (error as Error).message.includes(SURFACE_PROMPTS.find(prompt => prompt.prompt_id === "browser.busy")!.body);
+/** The driver's own answer when a look came without its wait: the model is told to look once more, and that look waits (`waitForSurface`). */
+const busy = (error: unknown) => (error as { code?: string }).code === "UI_SURFACE_REFUSED" && (error as { reason?: string }).reason === "person-present";
 
 test("APR-11: two rounds are offered the browser; the one that looks second is told it is taken, keeps its tools and gets it once the first ends", async t => {
   const page = driver(), f = assembly(t, claimedOnFirstLook(page.surface)), old = authority();
@@ -193,7 +234,6 @@ test("S-surface-round a switch turned off between the attach and the start refus
   const f = assembly(t, driver().surface, driver("desktop").surface), round = await f.attach("session");
   f.allow(false);
   round.noteRun("run");
-  assert.equal(f.host.runOf("session"), "run");
   for (const { surface } of f.attached) await assert.rejects(async () => surface.observe("dom", sdkTarget), { code: "EFFECT_NOT_AUTHORIZED" });
 });
 
@@ -290,11 +330,12 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 test("APR-11: actual Adapter credential failure after attach releases that Surface; the same session can start a fresh round", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-surface-start-")), page = driver();
   let fail = true, modelCalls = 0;
+  const asked: string[][] = [];
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls += 1; return cogniaScriptedResponse(undefined, "Finished."); });
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential() { if (fail) throw new Error("credential temporarily unreadable"); return "test-only"; },
-    surfaces: { driverFor: () => page.surface },
+    surfaces: { driverFor: (...of) => { asked.push(of); return page.surface; } },
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
@@ -307,6 +348,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   const started = await adapter.start(request);
   await until(async () => { const view = await adapter.read(started.ref); return view.phase === "completed" ? view : undefined; }, "fresh round did not finish");
   assert.equal(modelCalls, 1); assert.equal(page.releases.length, 2); assert.notEqual(page.releases[0], page.releases[1]);
+  assert.deepEqual(asked, [["project", original.session_id], ["project", original.session_id]], "each round asks for its own conversation's page (Decision 138)");
 });
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);

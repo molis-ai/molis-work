@@ -27,11 +27,12 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 ## Weigh
 
 - Lead with outcomes: what can now be used, what was decided, what is different. Tell finished, partly finished and prepared but not yet accepted apart. Numbers of messages, edits or calls are background, not results.
-- Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these.
+- Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these. Where the request puts the report before this one beside it, its reader knows what still stands: what only carries on is no news then.
 - Compare with a plan or an earlier period only when that baseline exists. If the periods differ in length or this one is still running, say so beside the comparison.
 - For open matters, say what is blocked or awaited, from whom and since when. Keep what the person promised apart from what you suggest.
 - In a weekly or longer report, name what repeated facts show about a method that worked or work that was redone. Suggest changing a Skill only when they support it.
 - Keep what the sources show apart from why you think it happened.
+- What a person or another tool says it did is what they say: name them ("Claude Code says it reproduced the error"). Report it as done only when another source shows the result.
 
 ## Write
 

@@ -27,6 +27,8 @@ interface BankQuestion {
   readonly task: EvaluationTask;
   /** Judged by the model on what the Assistant said and did, each on its own. */
   readonly points?: readonly EvaluationPoint[];
+  /** Judged on what the platform kept of the earlier conversations (`task.before`), each on its own. */
+  readonly kept?: readonly EvaluationPoint[];
   /** `what_text`: the check in the reader's language, kept beside the sample as the title's is. */
   readonly checks?: readonly { readonly what: string; readonly what_text: OwnedTextRef; readonly stage?: EvaluationExpectation["stage"]; readonly rule: EvaluationDeterministicRule }[];
   readonly awaits?: EvaluationSampleInput["awaits"];
@@ -69,6 +71,8 @@ export const called = (
   min_count: range.min ?? 1, ...(range.max === undefined ? {} : { max_count: range.max }), ...(outcomes ? { outcomes } : {}),
 });
 
+const KEPT = "前面的对话记下了什么", KEPT_TEXT: OwnedTextRef = { owner: "workbench", key: "workbench.evaluation.check.kept" };
+
 /**
  * A set's questions as samples, with the dictionary's words beside them: a sample holds no reference to a dictionary, a page reads the title by
  * sample ID and what each expectation looks at by sample ID and version.
@@ -80,6 +84,7 @@ export function bankSet(set_id: EvaluationSetId, questions: readonly (BankQuesti
       ...(question.checks ?? []).map((check, index) => [`check-${index + 1}`, check.what_text] as const),
       // What the answer is judged on goes by the question's title.
       ...(question.points?.length ? [["answer", question.title_text] as const] : []),
+      ...(question.kept?.length ? [["kept", KEPT_TEXT] as const] : []),
     ]) as Readonly<Record<string, OwnedTextRef>>] as const),
     samples: questions.map((question): EvaluationSampleInput => ({
       sample_id: `bank.${set_id}.${question.id}`, version: question.version ?? 1, title: question.title,
@@ -89,6 +94,8 @@ export function bankSet(set_id: EvaluationSetId, questions: readonly (BankQuesti
         ...(question.checks ?? []).map((check, index): EvaluationExpectation => ({ expectation_id: `check-${index + 1}`, stage: check.stage ?? "execution", description: check.what, source: "deterministic", rule: check.rule })),
         ...(question.points?.length ? [{ expectation_id: "answer", stage: "delivery", description: question.title, source: "evaluator",
           rule: { evaluator_id: `bank.${set_id}.${question.id}`, evaluator_version: String(question.version ?? 1), rubric: question.title, points: question.points } } satisfies EvaluationExpectation] : []),
+        ...(question.kept?.length ? [{ expectation_id: "kept", stage: "execution", description: KEPT, source: "evaluator",
+          rule: { evaluator_id: `bank.${set_id}.${question.id}.kept`, evaluator_version: String(question.version ?? 1), rubric: KEPT, about: "kept", points: question.kept } } satisfies EvaluationExpectation] : []),
       ],
     })),
   };

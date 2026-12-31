@@ -1,14 +1,30 @@
-import { ACTION_ERROR_CODE, ACTION_ERROR_TEXT_KEYS, ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ACTION_ERROR_CODE, ACTION_ERROR_TEXT_KEYS, ActionError, defineErrorCodes, type ActionErrorText } from '@molis-ai/molis-work-contracts/platform/actions';
 import { isCodedFailure } from './errors.js';
 import { STABLE_KEY } from './ui/text-lookup.js';
 import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
 
-const errors = /* @__PURE__ */ defineErrorCodes("plugin", SYNC_ERROR_KINDS);
-
-export function syncError(kind: SyncFailureReason, reason: `${string}.${string}`, details?: Readonly<Record<string, unknown>>): ActionError {
-  const code = `sync_${kind}` as const;
-  return errors[code](`Sync refused: ${reason}`, { key: ACTION_ERROR_TEXT_KEYS[SYNC_ERROR_KINDS[code]] }, { ...details, reason, sync_waiting: syncWaitsForDependencies(kind) });
+export interface SyncErrorFactoryOptions<Reason extends string = string> {
+  readonly message?: (reason: Reason, kind: SyncFailureReason) => string;
+  readonly text?: (reason: Reason, kind: SyncFailureReason) => ActionErrorText | undefined;
 }
+
+export function createSyncErrorFactory<Reason extends string = string>(
+  owner: string,
+  options: SyncErrorFactoryOptions<Reason> = {},
+): (kind: SyncFailureReason, reason: Reason, details?: Readonly<Record<string, unknown>>, text?: ActionErrorText) => ActionError {
+  const errors = defineErrorCodes(owner, SYNC_ERROR_KINDS);
+  return (kind, reason, details, text) => {
+    const code = `sync_${kind}` as const;
+    const message = options.message ? options.message(reason, kind) : `Sync refused: ${reason}`;
+    return errors[code](
+      message,
+      text ?? options.text?.(reason, kind) ?? { key: ACTION_ERROR_TEXT_KEYS[SYNC_ERROR_KINDS[code]] },
+      { ...details, reason, sync_waiting: syncWaitsForDependencies(kind) },
+    );
+  };
+}
+
+export const syncError = /* @__PURE__ */ createSyncErrorFactory<`${string}.${string}`>("plugin");
 
 export function syncRefusalReason(error: unknown): `${string}.${string}` | undefined {
   const reason = isCodedFailure(error) ? (error as { details?: { reason?: unknown } }).details?.reason : undefined;

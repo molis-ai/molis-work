@@ -150,13 +150,15 @@ function hostBoard(say: CatalogSay, hand?: BoardHand): string {
       holder: { kind: "session", relation: "conversation", session_id: "coding", plugin_id: "coding" }, attempt: attempt("coding") },
     // A session of another tool the person follows here (115-6), whose tool cannot say whether it is running.
     { id: "layout", generation: 1, title: say("workbench.catalog-board.ws.task-external"), title_from: "host", state: "unknown", holder: { kind: "external", entry_id: "codex", session_key: "xs_sample", open: { surface: "sessions", id: "xs_sample" } } },
+    // One of a project whose sessions the person follows (115-12): the tool is named, and what came since they last looked is counted.
+    { id: "followed", generation: 1, title: say("workbench.catalog-board.ws.task-followed"), title_from: "host", state: "held", holder: { kind: "external", entry_id: "claude-code", session_key: "xs_followed", open: { surface: "sessions", id: "xs_followed" }, tool: "Claude Code", new_count: 2 } },
     { id: "send", generation: 1, title: say("workbench.catalog-board.ws.task-send"), title_from: ai, state: "queued", after: ["reminder"], ...(hand ? { changeable: true as const } : {}) },
   ] };
   const worker = (holder: AgentBoardHolder): TaskWorker | undefined => holder.kind === "external" ? { icon: "terminal" } : holder.kind !== "session" ? undefined
     : holder.relation === "subtask" ? EDITOR : holder.relation === "conversation" ? DEVELOPER : ASSISTANT;
   const states: TaskLineState[] = ["done", "running", "waiting", "failed", "held", "checking", "skipped", "queued", "unknown"];
   const words = { states: Object.fromEntries(states.map(state => [state, stateLabel(say, state)])) as Record<TaskLineState, string>,
-    elapsed: (ms: number) => say("workbench.catalog-board.ws.minutes", { n: Math.max(1, Math.round(ms / 60_000)) }) };
+    elapsed: (ms: number) => say("workbench.catalog-board.ws.minutes", { n: Math.max(1, Math.round(ms / 60_000)) }), fresh: (n: number) => say("workbench.catalog-board.ws.fresh", { n }) };
   return renderTaskBoard({ label: boardLabel(say), lines: folded(say, conversationTaskLines(view, { words, worker, now, ...(hand ? { hand } : {}) })), ...(hand ? { foot: renderBoardFoot(hand, view.tasks) } : {}) });
 }
 const eveningBoard = (say: CatalogSay, current = "") => renderTaskBoard({ label: boardLabel(say), lines: eveningTasks(say, current) });

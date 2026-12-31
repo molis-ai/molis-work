@@ -1,4 +1,5 @@
 import { defineErrorCodes } from "./action-errors-and-client.js";
+import { isRecord } from "./json.js";
 import type { TextArgs, PluginLocalesDeclaration, TextRef } from "./ui-surface-types.js";
 import type { PluginLifecycleState } from "./plugin.js";
 import type { PluginFrameStyleFeature, UiIconDeclaration, UiPageRouteDeclaration, UiRecordRowDeclaration, UiViewDeclaration } from "./ui.js";
@@ -496,7 +497,7 @@ export interface PluginContributionPolicy {
 }
 
 type Loose = Record<string, unknown>;
-const loose = (value: unknown): Loose | undefined => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Loose : undefined;
+const loose = (value: unknown): Loose | undefined => isRecord(value) ? value : undefined;
 const entries = (value: unknown): readonly unknown[] => Array.isArray(value) ? value : [];
 const policy = (point: PluginContributionPoint["id"], topic: InvalidateTopic, path: string, owner: Loose): PluginContributionPolicy => {
   const refresh = loose(owner.refresh) as PluginRefreshPolicy | undefined;

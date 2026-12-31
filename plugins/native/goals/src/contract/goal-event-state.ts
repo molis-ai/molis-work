@@ -64,7 +64,6 @@ export const goalEventSystemOperations = [
   "intent_created",
   "input_acknowledged",
 ] as const;
-export type GoalEventSystemOperation = (typeof goalEventSystemOperations)[number];
 /** Why a completed Goal was opened again: the person continued it, or a later decision of theirs rejected what completed it. */
 export const goalEventReopenCauses = ["resumed", "decision_rejected"] as const;
 export type GoalEventReopenCause = (typeof goalEventReopenCauses)[number];

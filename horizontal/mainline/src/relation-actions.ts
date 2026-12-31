@@ -1,16 +1,16 @@
-import { ActionError, answersModel, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionSubjectKey as keyOf, answersModel, pluginBehind, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionSubject, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { mainlineErrors, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ObjectTouches, Relation, RelationDecideRequest, RelationDecideResult, RelationHabitThing, RelationPart, RelationReasonCode, RelationsFindRequest, RelationsFindResult, RelationSuggestRequest, RelationSuggestResult, RelationUndoRequest, RelationWithdrawRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
-import { calledDone, readMainline, withMainlineStore, type MainlineItemPorts } from "./items.js";
-import { dropLink, other, readLinks, writeLink, type StoredLink } from "./links.js";
-import { assertNoPlugin, assertStillJoined, type JoinedProjects, type Matters, mattersOf, type MatterText, type Names, namesFor, type RelationPlaces, type RelationPorts } from "./matter-text.js";
-import { assertTold, BY_HABIT, dismissAcross, findAcross, placesFor, projectsOf, quotesAcross, relationChanged, toldTo } from "./relations-across.js";
+import { readMainline, withMainlineStore, type MainlineItemPorts } from "./items.js";
+import { dropLink, other, readLinks, relationChanged, writeLink, type StoredLink } from "./links.js";
+import { activeMatters, assertNoPlugin, assertStillJoined, type JoinedProjects, type Matters, mattersOf, type MatterText, type Names, namesFor, type RelationPlaces, type RelationPorts } from "./matter-text.js";
+import { assertTold, BY_HABIT, dismissAcross, findAcross, placesFor, projectsOf, quotesAcross, toldTo } from "./relations-across.js";
 import { goesAlong, mayGoAlong, openedTogether } from "./habits.js";
 import { type Intent, keepIntent, type KeptIntent, readIntents } from "./intents.js";
 import { type BareHabit, type BareRelation, pairOf, relationsAmong, type FoundRelation, type RelationConversation } from "./relations.js";
-import { dropSuggestion, type KeptSuggestion, type NewSuggestion, passageOf, type SaidPart, subjectKey as keyOf, type Suggestion, writeSuggestions } from "./suggestions.js";
+import { dropSuggestion, type KeptSuggestion, type NewSuggestion, passageOf, type SaidPart, type Suggestion, writeSuggestions } from "./suggestions.js";
 
 /** What a round that begins is recorded with. */
 const SESSION_KIND = "agent_session", NO_MATTER = "";
@@ -44,8 +44,8 @@ function belongsTo(chain: readonly RelationPlaces[], itemsOf: (at: RelationPlace
  * Every relation that stands now, for one caller's project, with what the person settled left out: an order they made stands for its pair. `asked`:
  * what conversations stopped for before a change and have not made yet; `past`: those of them where the conversation went on to something else.
  */
-async function standing(caller: ActionCallContext, ports: MainlineItemPorts, relations: RelationPorts, since: string, about?: Intent): Promise<{ matters: Matters; found: FoundRelation[]; missing: ObjectTouches["missing"]; asked: readonly KeptIntent[]; past: ReadonlySet<string>; touches: ObjectTouches["touches"]; ignored(subject: ActionSubject): boolean; mine?: { root: string; item_id: string } }> {
-  const matters = mattersOf(caller, ports), kept = withMainlineStore(ports, caller, store => readIntents(store.scope, since));
+async function standing(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, since: string, about?: Intent): Promise<{ matters: Matters; found: FoundRelation[]; missing: ObjectTouches["missing"]; asked: readonly KeptIntent[]; past: ReadonlySet<string>; touches: ObjectTouches["touches"]; ignored(subject: ActionSubject): boolean; mine?: { root: string; item_id: string } }> {
+  const matters = await activeMatters(caller, client, ports), kept = withMainlineStore(ports, caller, store => readIntents(store.scope, since));
   if (matters.open.size < (about ? 1 : 2) && !kept.length) return { matters, found: [], missing: [], asked: [], past: new Set(), touches: [], ignored: () => false };
   const [{ touches, missing }, waits] = await Promise.all([relations.touches(caller, since), relations.waits(caller)]);
   // Made since, it is no longer about to be. One that only went on may still be answered: the person may have said so in the conversation.
@@ -103,13 +103,12 @@ interface Candidate { readonly relation_id: string; readonly link?: StoredLink; 
 async function candidatesNow(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts) {
   assertNoPlugin(caller);
   const now = ports.now?.() ?? new Date().toISOString(), since = new Date(Date.parse(now) - LOOK_BACK_MS).toISOString();
-  const { matters, found, missing, asked, past, touches, ignored } = await standing(caller, ports, relations, since), settled = new Set(matters.links.map(link => link.relation_id));
+  const { matters, found, missing, asked, past, touches, ignored } = await standing(caller, client, ports, relations, since), settled = new Set(matters.links.map(link => link.relation_id));
   const theirs = matters.open.size > 1 && toldTo(caller) ? [...matters.open].map(item_id => ({ item_id, things: matters.things.get(item_id) ?? [], itself: matters.items.get(item_id)?.source })) : [];
   // What the page draws comes first: what is only told in the matter itself hides nothing that is drawn.
   const habits = [...theirs.length ? openedTogether(theirs, await relations.views(caller, since), ignored) : [],
     ...mayGoAlong(theirs, touches, now, ignored) ? goesAlong(theirs, await relations.touches(caller, new Date(Date.parse(now) - HABIT_BACK_MS).toISOString(), { changed: true }), touches, now, ignored) : []];
-  const linked = new Set([...matters.links.flatMap(({ first, relation }) => first === null ? [] : [relation.a, relation.b]), ...[...found, ...matters.suggestions, ...habits].flatMap(({ a, b }) => [a, b])]), { done } = await calledDone(caller, client, ports, [...linked].flatMap(id => matters.items.get(id) ?? []));
-  const open = (id: string) => matters.open.has(id) && !done.has(id);
+  const open = (id: string) => matters.open.has(id);
   const ordered = matters.links.filter(({ first, relation }) => first !== null && matters.items.has(first) && open(other(relation, first))), pairs = new Set(ordered.map(({ relation }) => pairOf(relation)));
   // They do not want to hear of what these two open together: the next thing in them would only take the place of the one they put away.
   const unwanted = new Set(matters.links.flatMap(({ relation }) => relation.code === "opened_together" && !relation.joined ? [pairOf(relation)] : []));
@@ -258,7 +257,8 @@ const quoteMissing = (which: string) => mainlineErrors.quote_missing(`The quote 
 
 export async function suggestRelation(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: RelationSuggestRequest): Promise<RelationSuggestResult> {
   assertNoPlugin(caller);
-  const matters = mattersOf(caller, ports), names = namesFor(caller, client, matters), { a, b, kind } = request;
+  const { a, b, kind } = request;
+  const matters = await activeMatters(caller, client, ports, undefined, [a.item_id, b.item_id]), names = namesFor(caller, client, matters);
   for (const { item_id } of [a, b]) if (!matters.open.has(item_id)) throw mainlineErrors.item_missing("Mainline item not found", { key: "workbench.mainline.error.item-missing" });
   if (a.item_id === b.item_id || keyOf(a.subject) === keyOf(b.subject)) throw new ActionError("actions.input_invalid", "Name two different work items, and a different thing in each", { text_key: "common.error.invalid" });
   const parts = await Promise.all(([["a", a], ["b", b]] as const).map(async ([which, { item_id, subject, quote, mark }]): Promise<SaidPart> => {
@@ -279,14 +279,15 @@ export async function suggestRelation(caller: ActionExecutionContext, client: Ac
  * for a check there. Answers how many of these the person is told now, as they are told everywhere.
  */
 export async function keepRead(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, texts: readonly MatterText[], found: readonly RelationSuggestRequest[], joined?: JoinedProjects, allowed?: () => void): Promise<number> {
+  const partKey = ({ project, subject }: Pick<SaidPart, "project" | "subject">): string => JSON.stringify([project ?? null, subject.kind, subject.id]);
   const within = new Map(texts.map(text => [text.item_id, text]));
   const said = found.flatMap(({ kind, words, a, b }): NewSuggestion[] => {
-    if (a.item_id === b.item_id || keyOf(a.subject) === keyOf(b.subject) || !words.trim()) return [];
+    if (a.item_id === b.item_id || !words.trim()) return [];
     const parts = [a, b].flatMap(({ item_id, subject, quote, mark }): SaidPart[] => {
       const its = within.get(item_id), thing = its?.things.find(one => keyOf(one.subject) === keyOf(subject)), passage = thing && passageOf(thing.content, { quote, mark });
       return passage ? [{ ...(its!.project ? { project: its!.project.project_id } : {}), subject: thing.subject, passage }] : [];
     });
-    return parts.length === 2 && (parts[0]!.project === undefined || parts[0]!.project !== parts[1]!.project) ? [{ kind, words: words.trim(), a: a.item_id, b: b.item_id, parts: [parts[0]!, parts[1]!], quotes: [a.quote, b.quote] }] : [];
+    return parts.length === 2 && partKey(parts[0]!) !== partKey(parts[1]!) && (parts[0]!.project === undefined || parts[0]!.project !== parts[1]!.project) ? [{ kind, words: words.trim(), a: a.item_id, b: b.item_id, parts: [parts[0]!, parts[1]!], quotes: [a.quote, b.quote] }] : [];
   });
   // With nothing new, what was kept of other projects is still held against how they are now.
   if (!said.length) { if (joined) await keepSuggestions(caller, client, ports, [], joined, allowed); return 0; }
@@ -305,7 +306,7 @@ export async function withdrawRelation(caller: ActionExecutionContext, ports: Ma
 
 /** What stands in the way of this conversation changing this thing now: the order the person made (`link`), or else what they have not answered (`one`). */
 async function standsInTheWay(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, relations: RelationPorts, since: string, about: Intent): Promise<{ matters: Matters; mine: { root: string; item_id: string }; link?: StoredLink | undefined; one?: FoundRelation | undefined } | undefined> {
-  const { matters, found, mine } = await standing(caller, ports, relations, since, about), key = keyOf(about.subject);
+  const { matters, found, mine } = await standing(caller, client, ports, relations, since, about), key = keyOf(about.subject);
   if (!mine) return undefined;
   // Between two conversations: what the person changed themself, this one reads again and goes on.
   const clashes = found.filter(({ code, subject: about, rests_on }) => code === "both_change" && about && keyOf(about) === key && rests_on.includes(mine.root) && !rests_on.includes(""));
@@ -313,10 +314,7 @@ async function standsInTheWay(caller: ActionExecutionContext, client: ActionClie
   // An order they made about this thing holds until the first one is done, also while its conversation rests.
   const behind = orders.filter(({ first, relation }) => first !== mine.item_id && matters.open.has(first!) && (relation.subject !== undefined && keyOf(relation.subject) === key || clashes.some(one => pairOf(one) === pairOf(relation))));
   const unanswered = clashes.filter(one => matters.links.every(link => link.relation_id !== relationId(one)) && !orders.some(({ relation }) => pairOf(relation) === pairOf(one)));
-  const { done } = await calledDone(caller, client, ports, [...new Set([...behind.map(({ first }) => first!), ...unanswered.map(one => other(one, mine.item_id)), mine.item_id])].flatMap(id => matters.items.get(id) ?? []));
-  // Its own matter is done as its plugin says it: like one that was ticked off, it is in none that anything can be put before.
-  if (done.has(mine.item_id)) { const one = clashes.find(clash => !done.has(other(clash, mine.item_id))); return one && { matters, mine: { ...mine, item_id: NO_MATTER }, one }; }
-  const link = behind.find(({ first }) => !done.has(first!)), one = link ? undefined : unanswered.find(clash => !done.has(other(clash, mine.item_id)));
+  const link = behind[0], one = link ? undefined : unanswered[0];
   return link || one ? { matters, mine, link, one } : undefined;
 }
 

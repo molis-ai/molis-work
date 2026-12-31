@@ -15,7 +15,10 @@ async function fixture(t) {
     const user=req.headers.get('Authorization').slice(7), path=new URL(req.url).pathname;
     if (path==='/api/v1/users/me') return Response.json({data:{user:{userId:user,issuer:origin},session:{applicationId:'work'}}});
     if (path.endsWith('/members')) {
-      const items=[...state.roles].map(([userId,role])=>({userId,role,status:'ACTIVE',tenantId:tenant,membershipId:'m-'+userId,version:1}));
+      const items=[
+        ...(state.extraMembers ?? []),
+        ...[...state.roles].map(([userId,role])=>({userId,role,status:'ACTIVE',tenantId:tenant,membershipId:'m-'+userId,version:1})),
+      ];
       if (state.pauseList) { const pause=state.pauseList; delete state.pauseList; await pause(); }
       return Response.json({data:{items,nextCursor:state.incomplete?'again':null}});
     }
@@ -32,8 +35,10 @@ async function fixture(t) {
   const ns=['io.molis.work.module.projects.v1','projects'],namespace=JSON.stringify(ns);
   await call('alice','policy',{spaceId,revision:0,selections:[{plugin_uuid:ns[0],collection_id:ns[1],cascade_children:true},{plugin_uuid:'system.project-guidance',collection_id:'guidance'}]},200,'PUT');
   const time='2026-12-10T12:00:00.000Z';
-  const write=(user,key,base=0,status=200,plugins=[])=>call(user,'changes',{namespace,policyRevision:1,attachments:[],mutation:{
-    key,base,operationId:randomUUID(),value:{spaceId,format:1,project:{id:key,title:key,created_at:time,updated_at:time},plugins}}},status);
+  const write=(user,key,base=0,status=200,plugins=[],operationId=randomUUID())=>call(user,'changes',{namespace,policyRevision:1,attachments:[],mutation:{
+    key,base,operationId,value:{spaceId,format:1,project:{id:key,title:key,created_at:time,updated_at:time},plugins}}},status);
+  const check=(user,key,base=0,status=200,plugins=[],operationId=randomUUID())=>call(user,'changes/check',{namespace,policyRevision:1,attachments:[],mutation:{
+    key,base,operationId,value:{spaceId,format:1,project:{id:key,title:key,created_at:time,updated_at:time},plugins}}},status);
   const {revision}=await write('bob','p');
   const show=(user,status)=>call(user,'team/projects?projectId=p',undefined,status);
   const inbox=user=>call(user,'team/projects');
@@ -46,7 +51,7 @@ async function fixture(t) {
   const invite=async (userId,role)=>{
     await change('bob',(await show('bob')).revision,'invite',{role,userId,membershipId:'m-'+userId});
   };
-  return {worker,call,state,write,show,inbox,change,accept,invite,revision,sql:worker.sql,
+  return {worker,call,state,write,check,show,inbox,change,accept,invite,revision,sql:worker.sql,
     list:async user=>(await call(user,'changes?'+new URLSearchParams({namespace,after:'0'}))).events.map(e=>e.key)};
 }
 
@@ -326,4 +331,74 @@ test('pending offers depend on current issuer and recipient assignments, includi
   await change('new',offer.revision,'accept',{invitationId:offer.id},403);
   assert.deepEqual(await list('new'),[]);
   assert.equal((await show('alice')).reinstate,true);
+});
+
+test('P2-2①: Auth member directory skips LEFT and REMOVED rows without failing /v1/team/projects',async t=>{
+  const {state,show,inbox,change}=await fixture(t);
+  const tenant='team1';
+  state.extraMembers=[
+    {userId:'departed',role:'MEMBER',status:'LEFT',tenantId:tenant,membershipId:'m-departed',version:1},
+    {userId:'removed',role:'ADMIN',status:'REMOVED',tenantId:tenant,membershipId:'m-removed',version:2},
+    // Historical LEFT row for a member who later rejoined with an ACTIVE row
+    {userId:'new',role:'MEMBER',status:'LEFT',tenantId:tenant,membershipId:'m-new-old',version:1},
+  ];
+  const view=await show('bob');
+  assert.equal(view.responsible,true);
+  assert.ok(!view.directory.some(m=>m.userId==='departed' || m.userId==='removed'));
+  assert.equal(view.directory.filter(m=>m.userId==='new').length,1);
+  assert.equal(view.directory.find(m=>m.userId==='new')?.membershipId,'m-new');
+  assert.deepEqual((await inbox('new')).pending,[]);
+  await change('bob',view.revision,'invite',{role:'viewer',userId:'departed',membershipId:'m-departed'},403);
+  // Unknown status still fails closed with 503
+  state.extraMembers=[{userId:'corrupt',role:'MEMBER',status:'UNKNOWN',tenantId:tenant,membershipId:'m-corrupt',version:1}];
+  await show('bob',503);
+});
+
+test('P2-2②: reinstate verifies the suspended lead holds a live Billing seat before creating an offer',async t=>{
+  const {state,show,change,list,accept}=await fixture(t);
+  // Seat change suspends bob's grant while bob remains active in Auth directory
+  state.seatIds=new Map([['bob','replacement-seat']]);
+  assert.deepEqual(await list('bob'),[]);
+  const owner=await show('alice');
+  assert.equal(owner.reinstate,true);
+  // While bob has no live Billing seat, reinstate is refused with 403 TEAM_PROJECT_DENIED
+  state.unseated=new Set(['bob']);
+  const refused=await change('alice',owner.revision,'reinstate',{confirm:true},403);
+  assert.equal(refused.error,'TEAM_PROJECT_DENIED');
+  // Once bob receives a live seat, reinstate succeeds and bob can accept
+  state.unseated.clear();
+  await change('alice',owner.revision,'reinstate',{confirm:true});
+  await accept('bob');
+  assert.equal((await show('bob')).responsible,true);
+});
+
+test('P2-2④: /v1/changes/check aligns with /v1/changes on empty plugins against a non-empty team template',async t=>{
+  const {write,check,state,call,invite,accept,change}=await fixture(t);
+  state.grants['work.plugin.manage'].MEMBER='NONE';
+  const approved='94020ba8-1177-4976-a21a-f2ee58b702e2';
+  const other='11111111-1111-4111-8111-111111111111';
+  // A project created with empty plugins before the template was configured can still replay idempotently afterwards
+  const preTemplateOp=randomUUID();
+  const pre=await write('new','pre-template',0,200,[],preTemplateOp);
+  await invite('admin','manager');
+  await accept('admin');
+  await write('admin','p',1,200,[approved]);
+  await change('admin',3,'template');
+  const {projectTemplate}=await call('new','team/status');
+  assert.deepEqual(projectTemplate,{revision:1,plugins:[approved]});
+  // Member without work.plugin.manage: plugins: [] fails BOTH /v1/changes/check and /v1/changes with 409 TEAM_PROJECT_CONFLICT
+  const checkedEmpty=await check('new','other',0,409,[]);
+  assert.equal(checkedEmpty.error,'TEAM_PROJECT_CONFLICT');
+  const writtenEmpty=await write('new','other',0,409,[]);
+  assert.equal(writtenEmpty.error,'TEAM_PROJECT_CONFLICT');
+  // Non-empty mismatch returns 403 TEAM_POLICY_DENIED on both
+  assert.equal((await check('new','other',0,403,[other])).error,'TEAM_POLICY_DENIED');
+  // Approved template succeeds on /v1/changes/check
+  assert.deepEqual(await check('new','other',0,200,projectTemplate.plugins),{allowed:true});
+  // Owner with work.plugin.manage is allowed plugins: [] on both /v1/changes/check and /v1/changes
+  assert.deepEqual(await check('alice','owner-empty',0,200,[]),{allowed:true});
+  await write('alice','owner-empty',0,200,[]);
+  // Idempotent replay of pre-template creation still succeeds after template change
+  const replay=await write('new','pre-template',0,200,[],preTemplateOp);
+  assert.equal(replay.revision,pre.revision);
 });

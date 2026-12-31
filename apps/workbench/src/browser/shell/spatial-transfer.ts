@@ -15,6 +15,9 @@ import {
 import { pressLook, rememberPresses } from "@molis-ai/molis-work-design-system/browser";
 import type { TransferFrame } from "../plugin-frame/transfer.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
+import { bitmapOf, boxInFrame, clamp, finite, release, viewOf } from "./pane-messages.js";
+
+export { boxInFrame, release };
 
 const PRESS_MS = 10_000;
 const FRAME_BURST = 4;
@@ -41,8 +44,6 @@ export interface TransferPlace {
 }
 
 type Box = UiTransferVisualSnapshot<CanvasImageSource>;
-const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
 const words = (value: unknown, chars: number) =>
   typeof value === "string"
     ? Array.from(
@@ -103,36 +104,12 @@ export function checkAnchor(value: unknown): UiTransferAnchor | null {
   }
 }
 
-function viewOf(frame: HTMLIFrameElement) {
-  const box = frame.getBoundingClientRect(),
-    scale = frame.offsetWidth ? box.width / frame.offsetWidth : 1;
-  const left = box.left + frame.clientLeft * scale,
-    top = box.top + frame.clientTop * scale;
-  const right = Math.min(left + frame.clientWidth * scale, innerWidth),
-    bottom = Math.min(top + frame.clientHeight * scale, innerHeight);
-  return { left, top, scale, shown: { x: Math.max(left, 0), y: Math.max(top, 0), right, bottom } };
-}
-
-/** A box in the frame's viewport moved into the shell's and cut to what of the frame is on screen; null when nothing is left. */
-export function boxInFrame(value: unknown, frame: HTMLIFrameElement): UiTransferBox | null {
-  if (!value || typeof value !== "object") return null;
-  const { x, y, width, height } = value as Record<string, unknown>;
-  if (![x, y, width, height].every(finite) || (width as number) < 0 || (height as number) < 0) return null;
-  const { left, top, scale, shown } = viewOf(frame);
-  const x0 = Math.max(left + (x as number) * scale, shown.x),
-    y0 = Math.max(top + (y as number) * scale, shown.y);
-  const x1 = Math.min(left + ((x as number) + (width as number)) * scale, shown.right),
-    y1 = Math.min(top + ((y as number) + (height as number)) * scale, shown.bottom);
-  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
-}
-
 /** A frame's description of its source, checked (C-05, C-10). */
 export function checkSource(value: unknown, frame: HTMLIFrameElement): CheckedSource | null {
   if (!isRecord(value)) return null;
   const given = value as Record<string, unknown>;
   const rect = boxInFrame(given.rect, frame);
-  const picture =
-    typeof ImageBitmap === "function" && given.thumbnail instanceof ImageBitmap ? given.thumbnail : undefined;
+  const picture = bitmapOf(given);
   const side = UI_TRANSFER_LIMITS.thumbnailPx;
   const thumbnail =
     picture && picture.width <= side && picture.height <= side ? picture : (picture?.close(), undefined);
@@ -172,10 +149,6 @@ export function checkSource(value: unknown, frame: HTMLIFrameElement): CheckedSo
 export const countOf = (value: unknown) => (finite(value) ? clamp(Math.floor(value), 1, 999) : undefined);
 export const keyOf = (value: unknown, pluginId: string) =>
   typeof value === "string" && value && value.length <= LONGEST_KEY ? `${pluginId}:${value}` : undefined;
-export const release = (value: unknown) => {
-  const picture = (value as { thumbnail?: unknown } | null)?.thumbnail;
-  if (typeof ImageBitmap === "function" && picture instanceof ImageBitmap) picture.close();
-};
 
 /** On screen now: drawn, not hidden or folded away into the bar's 「更多」, and at least partly in the window. */
 export function shown(element: Element | null | undefined): element is HTMLElement {

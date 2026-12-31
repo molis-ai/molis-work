@@ -6,6 +6,7 @@ import {
   type ObjectRef,
 } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { ProjectReplicaDefinition, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { isNonBlankText, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ContextLedgerRepository, ledgerErrors, sameRef, type ContextLedgerDatabase } from "./repository.js";
 
@@ -14,7 +15,6 @@ import { ContextLedgerRepository, ledgerErrors, sameRef, type ContextLedgerDatab
 const VALID_MODULES = new Set(['artifacts', 'private-work-context', 'projects', 'assistant', 'plugins', 'agent-host']);
 const VALID_STATES = new Set(['active', 'removed']);
 
-const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const validTimestamp = (value: unknown): value is string => typeof value === 'string' && value.length <= 40 && Number.isFinite(Date.parse(value));
 
 function parseRef(raw: unknown): ObjectRef {
@@ -56,7 +56,7 @@ function validateEdges(rows: ProjectReplicaRows, projectId: string, pluginId: st
   const seen = new Map<string, { revision: number; relationType: string; source: ObjectRef }>();
   for (const row of rows.context_edges!) {
     if (row.scope_kind !== 'personal' || row.scope_id !== projectId
-      || !nonEmpty(row.edge_key) || !nonEmpty(row.relation_type) || !nonEmpty(row.actor_id) || !nonEmpty(row.cause)
+      || !isNonBlankText(row.edge_key) || !isNonBlankText(row.relation_type) || !isNonBlankText(row.actor_id) || !isNonBlankText(row.cause)
       || typeof row.state !== 'string' || !VALID_STATES.has(row.state) || !validTimestamp(row.recorded_at)) invalid();
     const source = parseRef(row.source_json);
     const target = parseRef(row.target_json);
@@ -96,16 +96,15 @@ export interface ContextHistoryReplicationOptions {
 const HISTORY_VALID_MODULES = new Set(['artifacts', 'private-work-context', 'projects', 'assistant', 'plugins']);
 
 function record(value: unknown, keys: readonly string[]): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw ledgerErrors.invalid_reference('Invalid fields in a synced reference', { key: 'common.error.invalid' });
   }
-  const source = value as Record<string, unknown>;
   const known: Record<string, unknown> = {};
-  for (const key of keys) if (Object.hasOwn(source, key)) known[key] = source[key];
+  for (const key of keys) if (Object.hasOwn(value, key)) known[key] = value[key];
   return known;
 }
 
-const historyText = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= 1000;
+const historyText = (value: unknown): value is string => isNonBlankText(value) && value.length <= 1000;
 
 function reference(input: unknown, scope: ContextScope): ObjectRef {
   const ref = record(input, ['module', 'id', 'version', 'revision', 'scope', 'project_id', 'object_type', 'plugin_id']);

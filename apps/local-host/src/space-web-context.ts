@@ -419,7 +419,7 @@ function openSpaceSurface(state: SpaceState, selected: SelectedSpace): Surface {
     return { endpoint, teamId, lease: { ...surfaceLease, signal: AbortSignal.any([surfaceLease.signal, auth.cloudSignal()]) } };
   }, readOnly, undefined, () => {
     try { assertAccountCurrent(); } catch { return; }
-    void refreshSpaceTeam(state, initialLease, true).then(onTeamRevoked, onTeamRevoked);
+    void refreshSpaceTeam(state, initialLease, true).catch(() => undefined);
   }) : undefined;
   const coreOptions = space.kind === "local" ? { ...state.options, homeDirectory: directory } : { homeDirectory: directory };
   const token = tokenForSpace(state, selected);

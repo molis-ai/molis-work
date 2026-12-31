@@ -1760,7 +1760,7 @@ test("X1-05 the SDK serializes each handler, merges hidden work and aborts on un
   assert.equal(calls.length, 3); assert.deepEqual(subscriptions, [true, false, true, false]);
 });
 
-test("X1-10 P1-1 a follower whose first attention read races tab restore paints the current line and then follows only its partition", async () => {
+test("X1-10 P1-1 a follower whose first attention read races tab restore paints that read, asks nothing again for the page that came in front, and then follows only its partition", async () => {
   let surface = "", resume: (() => void) | undefined;
   const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: { projectId: "p" } },
     createElement: () => ({ dataset: {} }),
@@ -1780,14 +1780,13 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   });
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   start({ projectId: "p", route: (path: string) => "/projects/p" + path });
-  assert.deepEqual(paths, ["/projects/p/api/attention?surface="]);
+  assert.deepEqual(paths, ["/projects/p/api/attention"]);
   surface = builtinPluginUuid("feed");
-  pending.shift()!.resolve(read("old")); await settle(); resume?.();
-  assert.deepEqual(paths.slice(1), [`/projects/p/api/attention?surface=${builtinPluginUuid("feed")}`]);
   pending.shift()!.resolve(read("feed:done")); await settle(); resume?.();
+  assert.equal(paths.length, 1, "nothing in the answer depends on the page in front");
   const tell = (id: number, partition: string) => channel!.onmessage!({ data: { id: "boot:" + id, frame: { kind: "attention", partition_id: partition, seq: id } } });
-  tell(1, "other"); assert.equal(paths.length, 2);
-  tell(2, "p"); assert.equal(paths.length, 3);
+  tell(1, "other"); assert.equal(paths.length, 1);
+  tell(2, "p"); assert.equal(paths.length, 2);
   pending.shift()!.resolve(read("feed:done", "another:done")); await settle();
   assert.deepEqual(drawn, [["feed:done"], ["feed:done", "another:done"]]);
 });

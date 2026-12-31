@@ -53,7 +53,6 @@ export function throwIfAborted(access: KnowledgeAccess, error?: unknown): void {
 export const knowledgeErrors = defineErrorCodes("knowledge", {
   invalid: "invalid", scope: "forbidden", anchor_unknown: "invalid", unreadable: "unavailable", excluded: "forbidden", unknown: "not_found", revision_changed: "conflict", answer_invalid: "upstream",
 });
-export type KnowledgeErrorCode = `knowledge.${keyof typeof knowledgeErrors}`;
 
 /** The caller's own project; knowledge has no personal or cross-project scope. */
 export function requireProject(caller: ActionCallContext, message: string): string {

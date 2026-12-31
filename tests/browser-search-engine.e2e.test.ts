@@ -42,7 +42,7 @@ test("the address bar waits for the person's choice, remembers it and follows ch
   await ui.waitFor("document.querySelector('[data-search-picker]')?.hidden === false");
   await ui.click('[data-browser-action="choose-engine"][data-scope="duckduckgo"]');
   const received = async (term: string, hostname: string) => {
-    await ui.waitFor(`URL.canParse(document.querySelector('[data-browser-address]').value) && new URL(document.querySelector('[data-browser-address]').value).searchParams.get("q") === ${JSON.stringify(term)}`);
+    await ui.waitFor(`URL.canParse(document.querySelector('[data-browser-address]').dataset.url) && new URL(document.querySelector('[data-browser-address]').dataset.url).searchParams.get("q") === ${JSON.stringify(term)}`);
     assert.equal(destinations.at(-1)?.hostname, hostname);
     assert.equal(destinations.at(-1)?.searchParams.get("q"), term);
     assert.equal(await ui.evaluate("document.querySelector('[data-search-picker]').hidden"), true);

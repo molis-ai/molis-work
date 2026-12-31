@@ -14,10 +14,27 @@ export const attemptPictures = (kept: readonly KeptPicture[]): AgentRunPicture[]
 
 interface Deps { readonly runtime: Pick<Runtime, "resources">; readonly state: Pick<RoundState, "pictureListeners">; readonly index: Pick<SessionIndexStore, "read" | "update"> }
 
-/** Tells the round's surfaces which step looks next. The runtime makes a round's looks one after another, never two at once. */
-export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => Pick<PrologueSurfaces, "looking"> | undefined): void {
-  runtime.hooks.register({ id: "molis-surface-look", event: "tool-before", blocking: true, toolFilter: ["surface-observe"], handler: ({ origin }) => {
-    if (origin?.session && origin.run && origin.toolCall) surfaces()?.looking(origin.session, { run_id: origin.run, call_id: origin.toolCall });
+/**
+ * Before each look: it waits here while the page or the computer is the person's or another round's, for as long as that lasts, and the round's
+ * surfaces are told which step looks next. The runtime makes a round's looks one after another, never two at once.
+ */
+export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => Pick<PrologueSurfaces, "looking" | "beforeLook" | "beforeAct" | "stepping" | "targetOf"> | undefined): void {
+  runtime.hooks.register({ id: "molis-surface-step", event: "tool-before", blocking: true, handler: ({ origin, toolName, input }) => {
+    const host = surfaces();
+    if (host && origin?.session) host.stepping(origin.session, toolName === "surface-observe" || toolName === "surface-act" ? host.targetOf(input) : undefined);
+    return Promise.resolve({ kind: "allow" as const });
+  } });
+  // Refused here, so that nobody is asked to allow what is never done.
+  runtime.hooks.register({ id: "molis-surface-act", event: "tool-before", blocking: true, toolFilter: ["surface-act"], handler: ({ origin, input }) => {
+    const host = surfaces(), why = host && origin?.session ? host.beforeAct(origin.session, host.targetOf(input)) : null;
+    return Promise.resolve(why ? { kind: "deny" as const, why } : { kind: "allow" as const });
+  } });
+  runtime.hooks.register({ id: "molis-surface-look", event: "tool-before", blocking: true, toolFilter: ["surface-observe"], timeoutMs: Infinity, handler: async ({ origin, input, signal }) => {
+    if (!origin?.session) return { kind: "allow" };
+    const target = (input as { target?: unknown } | null)?.target;
+    const why = typeof target === "string" ? await surfaces()?.beforeLook(origin.session, target, signal) : null;
+    if (why) return { kind: "deny", why };
+    if (origin.run && origin.toolCall) surfaces()?.looking(origin.session, { run_id: origin.run, call_id: origin.toolCall });
     return { kind: "allow" };
   } });
 }
@@ -28,7 +45,7 @@ export function registerLooks(runtime: Pick<Runtime, "hooks">, surfaces: () => P
  * pictures (`showsModel`). One that could not be kept is a look that failed: what the model is told of it (`SURFACE_GUIDANCE`) holds only
  * while they can see it.
  */
-export async function keepPicture({ runtime, state, index }: Deps, session: string, { bytes, look, site }: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string }, assertCurrent: () => void): Promise<void> {
+export async function keepPicture({ runtime, state, index }: Deps, session: string, { bytes, look, site, view }: { readonly bytes: Uint8Array; readonly look: SurfaceLook | undefined; readonly site?: string; readonly view?: AgentRunPicture["view"] }, assertCurrent: () => void): Promise<void> {
   const refused = () => createPrologueError("UI_OBSERVATION_DENIED", "The screenshot could not be kept for the person, so nothing was captured.");
   if (!look) throw refused();
   const stage = runtime.resources.stage({ mediaKind: "binary", byteLength: bytes.byteLength, label: "browser screenshot" });
@@ -36,7 +53,7 @@ export async function keepPicture({ runtime, state, index }: Deps, session: stri
   try {
     stage.write(bytes);
     ref = (await stage.publishDurable()).ref;
-    const kept: KeptPicture = { picture_id: ref.id, call_id: look.call_id, media_type: "image/png", ...(site ? { site } : {}), at: new Date().toISOString(), ref };
+    const kept: KeptPicture = { picture_id: ref.id, call_id: look.call_id, media_type: "image/png", ...(site ? { site } : {}), ...(view ? { view } : {}), at: new Date().toISOString(), ref };
     assertCurrent();
     await index.update(session, saved => {
       assertCurrent();

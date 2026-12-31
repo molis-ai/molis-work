@@ -211,16 +211,21 @@ export class DispatchReturns {
     return latest ? { run: await adapter.read(latest.ref) } : undefined;
   }
 
-  /** What the parts of `parent` ask that is the person's to answer, each by the round that asks. */
-  async forPerson(parent: DispatchConversation): Promise<Array<{ readonly part: DispatchConversation; readonly handout: AgentHandout; readonly run: AgentRunView }>> {
+  /** The parts of `parent` that stand still for the person now, each with what for (`waitsOnPerson`). */
+  async waiting(parent: DispatchConversation) {
     const { boards } = await boardsOf(this.scene);
     if (!parent.session_id) return [];
     await boards.handouts.load(parent.session_id);
-    const asks = await Promise.all(this.parts(boards, parent).map(async ({ part, handout }) => {
+    const waiting = await Promise.all(this.parts(boards, parent).map(async ({ part, handout }) => {
       const waits = await this.waitsOnPerson(part);
-      return waits && "run" in waits ? [{ part, handout, run: waits.run }] : [];
+      return waits ? [{ part, handout, waits }] : [];
     }));
-    return asks.flat();
+    return waiting.flat();
+  }
+
+  /** What the parts of `parent` ask that is the person's to answer, each by the round that asks. */
+  async forPerson(parent: DispatchConversation): Promise<Array<{ readonly part: DispatchConversation; readonly handout: AgentHandout; readonly run: AgentRunView }>> {
+    return (await this.waiting(parent)).flatMap(({ part, handout, waits }) => "run" in waits ? [{ part, handout, run: waits.run }] : []);
   }
 
   /**

@@ -1,4 +1,4 @@
-import { type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionHandlerBinding, checkAll } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInFlightCoalescer, type InFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
 import { codingInFlightCaller, isCancelledOrDenied } from "./errors.js";
 import { codingSubtaskFollow } from "./subtask-follow.js";
@@ -80,7 +80,7 @@ export const savedBudget = (a: CodingActivation, sessionId: string): { tokens: n
 export const priorityOf = (a: CodingActivation, sessionId: string) => Boolean(a.context.services?.storage?.get(`priority:${sessionId}`));
 
 const sharedReadFence = (signal: AbortSignal): CodingBeforeWrite => {
-  const assert_current = () => { signal.throwIfAborted(); };
+  const assert_current = checkAll(signal);
   return Object.assign(async () => { assert_current(); }, { assert_current, signal });
 };
 

@@ -1,10 +1,13 @@
+import { lstatSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEAM_ID_HEADER, type TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
+import { syncPath } from "@molis-ai/molis-work-storage";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
 import type { TeamAiAuthority } from "./team-ai.js";
 import { requestTeamJson, teamPolicyDenied, teamReadOnlyError } from "./team-spaces.js";
-import { deskFiles, deskIdentity, type WorkProduct } from "./team-workbench-files.js";
+import { deskFiles, deskIdentity, deskMember, type WorkProduct } from "./team-workbench-files.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 
 type Payload = Record<string, unknown>;
@@ -43,6 +46,21 @@ function product(data: Payload): WorkProduct {
   return {item,title,content,kind,revision,operationId,trashed:trashed===true};
 }
 
+function discardPending(home: string, member: string, row: WorkProduct, check: () => void) {
+  check();
+  if (!row.operationId || deskMember(home) !== member) return;
+  const root = join(home, "team-workbench"), dir = join(root, "pending"), file = join(dir, row.item + ".json");
+  for (const [target, isDir] of [[root, true], [dir, true], [file, false]] as const) {
+    const stat = lstatSync(target, { throwIfNoEntry: false });
+    if (!stat) return;
+    if ((isDir ? !stat.isDirectory() : !stat.isFile()) || realpathSync(target) !== target) throw new Error("SPACE_DIRECTORY_UNSAFE");
+  }
+  const stored = JSON.parse(readFileSync(file, "utf8")) as WorkProduct;
+  if (stored.item !== row.item || stored.operationId !== row.operationId) return;
+  unlinkSync(file);
+  syncPath(dir);
+}
+
 export async function handleTeamWorkbench(req: IncomingMessage, res: ServerResponse, url: URL, authority: TeamAiAuthority,
     home: string, status: () => TeamSpaceStatus | null) {
   const control=requestAbortSignal(req,res);
@@ -55,7 +73,8 @@ export async function handleTeamWorkbench(req: IncomingMessage, res: ServerRespo
       if (status()?.membershipId!==member || status()?.workbenchEpoch!==current.workbenchEpoch || status()?.role!==current.role || status()?.readOnly!==current.readOnly) throw teamPolicyDenied();
     };
     const send=deskTransport({...authority,assertCurrent:check},member,current.workbenchEpoch,AbortSignal.any([authority.lease.signal,control.signal,AbortSignal.timeout(20000)]));
-    const files=deskFiles(home,deskIdentity(current),check);
+    const identity=deskIdentity(current);
+    const files=deskFiles(home,identity,check);
     const finish=(value: unknown)=>{check();res.setHeader("Cache-Control","no-store");sendLocalWebJson(res,200,value);};
     if (req.method==="POST") {
       const body=await readLocalWebBody(req,520000);
@@ -82,6 +101,9 @@ export async function handleTeamWorkbench(req: IncomingMessage, res: ServerRespo
         files.ack(row);
         finish({accepted:true});
       } catch (error) {
+        if (!existing && error instanceof ActionError) {
+          try { discardPending(home, identity, row, check); } catch { /* account or seat scope changed */ }
+        }
         check();
         if (error instanceof ActionError) throw error;
         finish({pending:true});

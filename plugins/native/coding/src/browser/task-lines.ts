@@ -43,7 +43,7 @@ export type OpenedStages = Record<string, boolean>;
 export type TaskSource = (task: AgentBoardTask) => string | undefined;
 
 const lines = (view: AgentConversationBoardView, opened: OpenedStages, current: string | undefined, hand: BoardHand | undefined, source: TaskSource | undefined): TaskLine[] => {
-  const all = conversationTaskLines(view, { words: { states: states(), elapsed }, worker, now: Date.now(), ...(current ? { current } : {}), ...(hand ? { hand } : {}), ...(source ? { source } : {}) });
+  const all = conversationTaskLines(view, { words: { states: states(), elapsed, fresh: count => t.text("coding.tasks.fresh", { count }) }, worker, now: Date.now(), ...(current ? { current } : {}), ...(hand ? { hand } : {}), ...(source ? { source } : {}) });
   return foldTaskLines(folding(all, opened), { opened, finished: count => t.text("coding.tasks.finished", { count }), finishedLabel: states().done, finishedAttrs: () => ({ "data-task-fold": "" }) });
 };
 

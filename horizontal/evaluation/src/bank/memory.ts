@@ -97,6 +97,8 @@ const bills = [...ofProject(PEOPLE, "convention", BILL), ...ofProject(PEOPLE, "c
 const printShops = { id: "5b0d7c64-116b-4c52-9a3e-6d1f2a7b1161", title: "印刷报价" };
 
 const room = (...more: readonly EvaluationTaskStep[]) => [...BACKGROUND, ...more];
+/** The ordinary memories every question about memory starts from. */
+export const MEMORY_ROOM = room();
 
 /** `needs`: the memories the answer cannot do without, word for word; none where nothing remembered applies. */
 type MemoryQuestion = Parameters<typeof bankSet>[1][number] & { readonly needs: readonly string[] };

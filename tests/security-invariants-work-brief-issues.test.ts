@@ -4,13 +4,19 @@ import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
+import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { RISK_PLUGIN_ID, RISK_WRITE, riskActions } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
 import { runningPartitionPlatformServices } from "../apps/local-host/dist/partition-platform-services.js";
+import { shippedOwnerManifest } from "../apps/local-host/dist/host-surfaces.js";
 import { issueActions, type IssuesView } from "../plugins/native/work-brief/dist/issue-actions.js";
+import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
@@ -140,4 +146,79 @@ test("C-09 in the personal space, a project the person unticks while the issue i
   go();
   const { issues, runs } = await w.settled();
   assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text])], [[], [["failed", { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]]);
+});
+
+test("C-09 Work Brief turned off while an issue is written, and on again: neither the draft nor the whole answer is kept, the page says why at once, and the next one can be written", { timeout: 120_000 }, async t => {
+  let asked!: () => void, go!: () => void;
+  const reached = new Promise<void>(done => { asked = done; }), off = new Promise<void>(done => { go = done; });
+  t.after(() => go());
+  const w = await world(t, [() => ({ name: "report-round", input: { changed: true, claims: [{ text: "Handed in before." }] } }), async () => { asked(); await off; return "The whole answer, afterwards."; }, () => "The next one."]);
+  const { rhythm_id } = await w.rhythm(), at = w.project.project_id;
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  await reached;
+  await w.web.delete(`/api/settings/projects/${at}/plugins`, { plugin_id: WORK_BRIEF_PLUGIN_ID, expected_revision: await projectPluginRevision(w.web, at) });
+  await addProjectPlugin(w.web, at, WORK_BRIEF_PLUGIN_ID);
+  await w.f.host.inspectActions(w.by, w.project.reference);
+  const { issues, runs } = await w.settled();
+  assert.deepEqual([issues.items, runs.map(run => [run.state, run.problem?.text])], [[], [["failed", { owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]]);
+  go();
+  const { run } = await w.action.invoke(issueActions.write, { rhythm_id });
+  assert.deepEqual((await w.settled()).issues.items.map(line => [line.brief_id, line.opening]), [[run.run_id, "The next one."]]);
+});
+
+test("C-09 in the personal space, a project ticked and unticked again while the issue is written ends it too", { timeout: 120_000 }, async t => {
+  let asked!: () => void, go!: () => void;
+  const reached = new Promise<void>(done => { asked = done; }), unticked = new Promise<void>(done => { go = done; });
+  const w = await world(t, [async () => { asked(); await unticked; return { name: "report-round", input: { changed: true, claims: [{ text: "The other project sold 206 tickets." }] } }; }, () => "The other project sold 206 tickets."], "personal");
+  const other = await w.f.project("Riverside"), ticks = (body: object) => w.web.post("/api/settings/personal/cross-space", body), { rhythm_id } = await w.rhythm();
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  await reached;
+  await ticks({ join: other.project_id });
+  await ticks({ project_id: other.project_id, project_enabled: false });
+  go();
+  const { issues, runs } = await w.settled();
+  assert.deepEqual([issues.items, runs.map(run => run.problem?.text)], [[], [{ owner: "workbench", key: "workbench.assistant.scheduled.taken-back" }]]);
+});
+
+test("C-11 what the person has left alone is not read for an issue, and the issue says so", { timeout: 120_000 }, async t => {
+  const w = await world(t, [() => ({ name: "report-round", input: { changed: true, claims: [{ text: "The north gate is closed on Friday." }] } }), body => { assert.match(JSON.stringify(body.messages.at(-1)), /kept/u); return "Handed in."; }]), { rhythm_id } = await w.rhythm();
+  assert.deepEqual((await w.action.invoke(issueActions.read_from, { permission: "feed:read", on: false })).reads.filter(one => !one.on).map(one => one.permission), ["feed:read"]);
+  await w.action.invoke(issueActions.write, { rhythm_id });
+  const { issues: { items: [line] }, runs } = await w.settled();
+  assert.deepEqual([runs, line?.opening, line?.issue.gaps.map(gap => "permission" in gap ? gap.permission : gap.source)], [[], "The north gate is closed on Friday.", ["feed:read"]]);
+});
+
+test("C-11 what was left alone is not read on another road either: not from the Inbox, by a search, from the work records or the list of what waits", { timeout: 120_000 }, async t => {
+  const f = await serveHomeRuntime(t, { completeText: undefined }), project = await f.project("Screening", [WORK_BRIEF_PLUGIN_ID, FEED_PLUGIN_ID, INBOX_PLUGIN_ID]), TITLE = "ZEBRATITLE", BODY = "ZEBRABODY";
+  const client = f.host.actionClient(project.reference), plugins = [...new Set([FEED_PLUGIN_ID, INBOX_PLUGIN_ID].flatMap(id => shippedOwnerManifest(id)!.permissions.map(one => one.permission)))];
+  const me = person([...LOCAL_OWNER_PERMISSIONS, ...plugins], project.project_id);
+  /** As a round of the Assistant's that a plugin had opened makes its calls. */
+  const round = (reads_without?: readonly string[]): ActionCallContext => ({ ...me, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "agent", principal: { kind: "assistant" }, answers_plugins: [WORK_BRIEF_PLUGIN_ID], skill_round: { consumer: "assistant", named: [] }, ...(reads_without ? { reads_without } : {}) });
+  const views = [...await f.host.inspectActions(me, project.reference), ...await f.host.inspectActions(round(), project.reference)];
+  const call = (caller: ActionCallContext, capability_id: string, input: object) => client.invoke(caller, { capability_id, provider_id: views.find(view => view.capability_id === capability_id)!.provider.provider_id } as never, input as never);
+  const { subject } = await call(me, "inbox.capture", { title: TITLE, body: BODY, request_id: "one" }) as { subject: { id: string } };
+  await call(round(), "inbox.subject.read", { subject_id: subject.id });
+  const { records } = await client.invoke(me, observationActions.recordsQuery, { newest_first: true }) as { records: readonly { record_id: string; subjects?: unknown }[] }, read = records.filter(record => JSON.stringify(record.subjects).includes("inbox.subject.read"));
+  assert.ok(read.length, "that it was read stands on record");
+  const roads: [string, object][] = [["inbox.subject.read", { subject_id: subject.id }], ["search.query", { query: TITLE }], ["knowledge.search", { query: TITLE }], ["assistant.background.read", {}],
+    ["observation.evidence.list", { record_ids: read.map(record => record.record_id) }]];
+  let last = {};
+  const told = async (caller: ActionCallContext) => last = Object.fromEntries(await Promise.all(roads.map(async ([road, input]) => [road, /ZEBRA/u.test(JSON.stringify(await call(caller, road, input).catch(error => String(error.code)))) ])));
+  // Until the index has it, so that nothing is taken for left out that only was not there yet.
+  await until("each road to have it", async () => Object.values(await told(round())).every(Boolean)).catch(error => { throw new Error(JSON.stringify(last), { cause: error }); });
+  assert.deepEqual(await told(round(["feed:read"])), Object.fromEntries(roads.map(([road]) => [road, false])));
+});
+
+test("an issue that was handed in comes through a stop of the Host before its round was over", { timeout: 150_000 }, async t => {
+  let reached!: () => void;
+  const there = new Promise<void>(done => { reached = done; }), never = new Promise<string>(() => {});
+  const w = await world(t, [() => ({ name: "report-round", input: { changed: true, claims: [{ text: "The gate is closed." }] } }), () => { reached(); return never; }]), { rhythm_id } = await w.rhythm();
+  const { run } = await w.action.invoke(issueActions.write, { rhythm_id });
+  await there;
+  await w.f.host.close(); w.f.server.closeAllConnections(); w.f.server.close();
+  const again = await serveHomeRuntime(t, { homeDirectory: w.home, completeText: undefined });
+  await again.host.inspectActions(w.by, w.project.reference);
+  const action = bindActionClient(again.host.actionClient(w.project.reference), () => w.by);
+  const { runs, issues } = await until("it to be settled", async () => { const now = await action.invoke(issueActions.read, {}) as IssuesView; return !now.runs.some(one => one.state === "writing") && now; });
+  assert.deepEqual([runs, issues.items.map(line => [line.brief_id, line.opening])], [[], [[run.run_id, "The gate is closed."]]]);
 });

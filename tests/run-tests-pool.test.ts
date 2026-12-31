@@ -521,17 +521,17 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
   assert.match(output, /left out 1 visual-audit files of 1/);
   assert.match(output, /shard 1\/1 of 0 files has no file/);
   // The person's decision of 2026-12-21: the live-model evaluations (every case needs a model key) are left out of the full suite.
-  assert.equal(LIVE_MODEL_TESTS.length, 2);
+  assert.equal(LIVE_MODEL_TESTS.length, 3);
   for (const file of LIVE_MODEL_TESTS) {
     assert.equal(existsSync(path.join(root, file)), true, `${file} exists`);
     assert.equal(isLiveModelTest(file), true, file);
-    assert.match(readFileSync(path.join(root, file), "utf8"), /MINIMAX_API_KEY/, `${file} needs the model key`);
+    assert.match(readFileSync(path.join(root, file), "utf8"), /MINIMAX_API_KEY|LIVE_KEY/, `${file} needs the model key`);
   }
   assert.equal(isLiveModelTest("tests/live-product-integration.e2e.test.ts"), false, "a file with cases that run without a key stays in");
   const live = spawnSync(process.execPath, [runner, "--exclude-live-model", "--shard", "1/1", ...LIVE_MODEL_TESTS], { encoding: "utf8", timeout: 60_000 });
   const liveOutput = `${live.stdout}${live.stderr}`;
   assert.equal(live.status, 0, liveOutput);
-  assert.match(liveOutput, /left out 2 live-model files of 2/);
+  assert.match(liveOutput, /left out 3 live-model files of 3/);
 });
 
 test("P0-04 A4-2 --fail-on-all-skipped fails when every case in a file skips and passes when at least one case executes", () => {

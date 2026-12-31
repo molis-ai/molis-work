@@ -9,6 +9,7 @@ import { conversationTaskLines, conversationTaskProgress, foldTaskLines, followC
 const words = {
   states: { queued: "没轮到", running: "在办", waiting: "等你", held: "停着", checking: "在核对", failed: "没成", skipped: "跳过", done: "办完", unknown: "无法确认是否正在运行" },
   elapsed: (ms: number) => `${Math.round(ms / 60_000)} 分`,
+  fresh: (count: number) => `新增 ${count} 条`,
 } as const;
 const NOW = 1_800_000_000_000;
 const self = { kind: "session", relation: "self", session_id: "talk" } as const;
@@ -55,6 +56,10 @@ test("a session of another tool has no attempt here, yet its line leads to it, a
   const line = (state: "held" | "unknown") => conversationTaskLines({ session_id: "talk", version: 1, tasks: [{ ...task, state }] }, { words, worker, now: NOW })[0]!;
   assert.deepEqual([line("held").note, line("held").opens], ["停着", true]);
   assert.deepEqual([line("unknown").note, line("unknown").opens], ["无法确认是否正在运行", true]);
+  // Once the project's sessions are followed, the line names the tool and says how much came that the person has not seen; what it said is not on the board.
+  const followed = (new_count: number) => conversationTaskLines({ session_id: "talk", version: 1, tasks: [{ ...task, state: "held", holder: { ...holder, tool: "Codex", new_count } }] }, { words, worker, now: NOW })[0]!;
+  assert.deepEqual([followed(2).by, followed(2).note], ["Codex", "新增 2 条"]);
+  assert.deepEqual([followed(0).by, followed(0).note], ["Codex", "停着"]);
 });
 
 test("a stage with more than two tasks done ahead of the one under way folds them into one line; a finished stage is one line", () => {

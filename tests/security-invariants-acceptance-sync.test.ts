@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AcceptanceSubject, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
-import { acceptanceReplica, acceptanceSyncKey, openAcceptance } from "@molis-ai/molis-work-module-acceptance";
+import { ACCEPTANCE_JOURNAL, acceptanceReplica, openAcceptance } from "@molis-ai/molis-work-module-acceptance";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 
 // The platform's requirements and acceptance between one person's devices (contract-design §10.5, user 2026-11-18 「Add sync now」): one
@@ -51,7 +51,7 @@ test("PEQ-16 acceptance sync carries requirements, deliveries, checks and decisi
   a.service.set(PROVIDER, { subject: SUBJECT, requirements: [{ id: "r1", statement: "能打开", requires_person: false }, { id: "r2", statement: "看得懂", requires_person: true }] });
   await a.service.deliver(PROVIDER, { subject: SUBJECT, version: "v1" }, NO_EVIDENCE);
   const first = a.replica.next()!;
-  assert.equal(first.key, acceptanceSyncKey("p1", SUBJECT), "one key per subject");
+  assert.equal(first.key, JSON.stringify(["p1", ACCEPTANCE_JOURNAL, SUBJECT.provider_id, SUBJECT.subject.kind, SUBJECT.subject.id]), "one key per subject");
   b.replica.receive({ ...first, revision: 1 });
   b.replica.receive({ ...first, revision: 1 }, { retry: true });
   a.replica.acknowledge(first.key, first.operationId, 1);

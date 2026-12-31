@@ -1,6 +1,6 @@
 # Molis Work Computer Helper
 
-The process that actually looks at the screen and moves the mouse and keyboard when the personal assistant operates a macOS desktop app ([specs/computer-use](../../../../specs/computer-use/spec.md)). It makes no decisions: which app to look at and what to do is told by the desktop driver in local-host, and the Prologue policy and the person's approval come before it. At the last moment it refuses only what it can see is unsafe: a landing spot covered by another window, focus inside a password field, or the person's hand on the mouse or keyboard. It also reports the person's input, screen lock and system permissions.
+The process that actually looks at the screen and moves the mouse and keyboard when the personal assistant operates a macOS desktop app ([specs/archive/computer-use](../../../../specs/archive/computer-use/spec.md)). It makes no decisions: which app to look at and what to do is told by the desktop driver in local-host, and the Prologue policy and the person's approval come before it. At the last moment it refuses only what it can see is unsafe: a landing spot covered by another window, focus inside a password field, or the person's hand on the mouse or keyboard. It also reports the person's input, screen lock and system permissions.
 
 ## Shape
 

@@ -24,6 +24,7 @@ import {
   type CommandTierState,
 } from "./controls.js";
 import { pluginContextView } from "./plugin-context.js";
+import { AUTHORIZATION_OWNER_WORD as OWNER_WORD } from "../../../settings-view.js";
 
 interface DirectoryGrant {
   grant_id: string;
@@ -54,21 +55,6 @@ export function bindAuthorizationSettings(container: SettingsContainer = documen
   if (!root || root.dataset.bound) return;
   mount(root);
 }
-
-const OWNER_WORD = {
-  "work-delegation": "workbench.authorization.work-delegation",
-  "desktop-app": "workbench.authorization.desktop-app",
-  command: "workbench.authorization.command",
-  browser: "workbench.authorization.browser",
-  "mcp-client": "workbench.authorization.mcp-client",
-  "assistant-policy": "workbench.authorization.assistant-policy",
-  "uninstalled-plugin": "workbench.authorization.uninstalled-plugin",
-  "unsandboxed-commands": "workbench.authorization.unsandboxed-commands",
-  "voice-transcription": "workbench.authorization.voice-transcription",
-  "unattended-work": "workbench.authorization.unattended-work",
-  "plugin-handover": "workbench.authorization.plugin-handover",
-  "trial-renewal": "workbench.authorization.trial-renewal",
-};
 const ORIGIN_WORD = {
   hand: "workbench.authorization.origin-hand",
   install: "workbench.authorization.origin-install",

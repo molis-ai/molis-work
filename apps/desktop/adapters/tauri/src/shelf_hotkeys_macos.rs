@@ -760,27 +760,6 @@ fn show_notice(
     crate::shelf_notice(app, message, partial, warning, code, 80);
 }
 
-#[allow(dead_code)]
-fn unregister() {
-    let Ok(mut handles) = HANDLES.lock() else {
-        return;
-    };
-    unsafe {
-        if handles.toggle_ref != 0 {
-            let _ = UnregisterEventHotKey(handles.toggle_ref as EventHotKeyRef);
-            handles.toggle_ref = 0;
-        }
-        if handles.capture_ref != 0 {
-            let _ = UnregisterEventHotKey(handles.capture_ref as EventHotKeyRef);
-            handles.capture_ref = 0;
-        }
-        if handles.files_ref != 0 {
-            let _ = UnregisterEventHotKey(handles.files_ref as EventHotKeyRef);
-            handles.files_ref = 0;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{admit_page_with, register_chord, HotKeyChord};

@@ -86,7 +86,7 @@ test("123-2 while the table's plugin is off the form keeps collecting, and after
   await answer("何川", "1", "b-3");
   assert.deepEqual([(await status()).link?.state, (await status()).waiting], ["missing", 1]);
   // R-57: nobody watches the results page of a form that fills its table by itself, so it is told, once for as long as it lasts.
-  const told = () => personNotifications(home, null, () => ({})).items.filter(notice => notice.open?.id === form.id);
+  const told = () => personNotifications(home, () => ({})).items.filter(notice => notice.open?.id === form.id);
   assert.equal(told().length, 1);
   await answer("高远", "2", "b-4");
   assert.equal(told().length, 1);

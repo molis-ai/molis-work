@@ -32,10 +32,6 @@ export {
   CARBON_KEY_NAME,
   CARBON_OPTION_KEY,
   CARBON_SHIFT_KEY,
-  HOTKEY_GUIDE,
-  HOTKEY_OCCUPIED,
-  HOTKEY_RECORDING,
-  HOTKEY_RESET,
   KEYBOARD_CODE_TO_CARBON,
   MODIFIER_EVENT_CODES,
   SHELF_HOTKEY_SLOTS,
@@ -71,4 +67,3 @@ export {
   shortcutSlotId,
 } from "./settings.js";
 export { isConcealedClipboard, isHttpUrl, clipLabel } from "./action-schema.js";
-export { SHELF_CATALOG_FILE } from "./catalog.js";

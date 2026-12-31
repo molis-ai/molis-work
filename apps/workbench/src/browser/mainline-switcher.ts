@@ -1,3 +1,4 @@
+import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -430,7 +431,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       // It goes on from the round before it, in the same folder and with the same tools.
       const { rounds } = await request<{ rounds: readonly { readonly run_id: string }[] }>(host.route(`/api/assistant/works/${encodeURIComponent(work_id)}`)), goes_on_run = rounds.at(-1)?.run_id;
       await api("/api/assistant/send", { work_id, request_id: crypto.randomUUID(), written_by: "page", board_go_on: true, ...(goes_on_run ? { goes_on_run } : {}), text });
-      window.dispatchEvent(new CustomEvent("molis:assistant-went-on", { detail: { work_id } }));
+      window.dispatchEvent(new CustomEvent(ASSISTANT_WENT_ON_EVENT, { detail: { work_id } }));
     },
     view: { read: () => view, state: () => loadState, refresh: () => refresh(true), changed: run => { viewListeners.add(run); return () => { viewListeners.delete(run); }; } } });
   const openAll = () => { close(); openMatters(); };

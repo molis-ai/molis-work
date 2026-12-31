@@ -22,7 +22,6 @@ const BASE_SHELL_STYLES = `
 
 export const TREE_DOCUMENT_STYLES = `
   .tree-chrome { position: relative; z-index: 4; padding: 12px 12px 8px; background: var(--nav-bg); display: grid; gap: 8px; }
-  .tree-tools { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; width: 100%; }
   [data-tree-filter-trigger] { width: 28px; min-width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); display: inline-grid; place-items: center; flex: none; cursor: pointer; }
   [data-tree-filter-trigger] > span { display: none; }
   [data-tree-filter-trigger] svg { width: 14px; height: 14px; color: inherit; }
@@ -44,30 +43,6 @@ export const TREE_DOCUMENT_STYLES = `
   @media (prefers-reduced-motion: reduce) {
     .mw-collection-caret svg { transition: none; }
   }
-  .tree-filter-control { position: static; display: flex; align-items: center; flex: none; }
-  .tree-filter-options { display: grid; max-height: 280px; overflow: auto; }
-  .tree-filter-summary { margin-bottom: 0 !important; padding-top: 8px; border-top: 1px solid var(--line); }
-  .tree-scroll { min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px 16px; }
-  .tree-filter-empty { margin: 32px 4px; padding: 16px 12px; color: var(--muted); background: var(--page); font-size: 13px; line-height: 1.5; text-align: center; }
-  .tree-filter-empty p { margin: 0 0 8px; }
-  .tree-filter-empty .mw-btn { margin-top: 4px; }
-  .mw-tree, .tree-children { list-style: none; padding: 0; margin: 0; }
-  .tree-item { position: relative; }
-  .tree-children { margin-left: 16px; padding-left: 8px; border-left: 1px solid var(--line); }
-  .tree-item.is-collapsed > .tree-children { display: none; }
-  .tree-item.is-collapsed > .tree-row .tree-toggle svg { transform: rotate(-90deg); }
-  .tree-row { min-width: 0; min-height: 38px; display: flex; align-items: center; }
-  .tree-toggle, .tree-guide { flex: 0 0 20px; width: 20px; height: 26px; border: 0; padding: 0; background: transparent; display: grid; place-items: center; color: var(--faint); }
-  .tree-toggle { cursor: pointer; }
-  .tree-toggle:hover { color: var(--ink); }
-  .tree-node { min-width: 0; min-height: 34px; flex: 1; padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; cursor: pointer; text-align: left; }
-  .tree-node:hover { background: var(--nav-hover); }
-  .tree-node.is-selected { color: var(--ink); background: var(--nav-active); box-shadow: none; }
-  .tree-copy { min-width: 0; flex: 1; display: grid; overflow: hidden; line-height: 1.2; }
-  .tree-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: var(--weight-control, 500); }
-  .tree-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 11px; letter-spacing: .02em; }
-  .tree-node.is-selected .tree-copy small { color: var(--muted); }
-  .tree-deps { display: grid; gap: 4px; margin: 0 0 8px 24px; }
   .tree-dep-mark { flex: 0 0 auto; margin-top: 4px; color: var(--faint); }
   .tree-dep-mark svg { width: 12px; height: 12px; }
   .mw-object-status { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 12px; font-weight: 400; }
@@ -145,7 +120,6 @@ export const MORE_STYLES = `
   [aria-invalid="true"] { border-color: var(--red) !important; outline: 1px solid var(--red); outline-offset: -1px; }
   .fact-row { display: flex; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .fact-row:last-child { border-bottom: 0; }
-  .fact-icon { flex: 0 0 auto; margin-top: 4px; color: var(--accent-strong); }
   .fact-row > span:last-child { min-width: 0; display: grid; }
   .fact-row small { color: var(--muted); overflow-wrap: anywhere; }
   .history-list { list-style: none; margin: 0; padding: 0; }
@@ -172,16 +146,7 @@ export const MORE_STYLES = `
   .dialog-body label > span, .dialog-body legend { font-weight: 400; }
   .dialog-body small { color: var(--muted); font-weight: 400; }
   .dialog-body input:not([type=checkbox]), .dialog-body textarea, .dialog-body select { width: 100%; border: 1px solid var(--control-input); border-radius: var(--radius-control); padding: 8px 12px; background: var(--paper); resize: vertical; }
-  .field-row { display: grid; gap: 12px; }
-  .field-row--split { grid-template-columns: 1fr 120px; }
   .dialog-body fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-  .relation-field { min-width: 0; padding: 12px 0 4px; border-top: 1px solid var(--line); }
-  .relation-field-heading, .relation-field > legend { width: 100%; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 12px; text-align: left; }
-  .relation-field-heading > span, .relation-field > legend > span { width: fit-content; height: fit-content; padding: 4px 8px; border-radius: 3px; color: var(--muted); background: var(--rail); font-size: 11px; font-weight: 400; }
-  .relation-field-heading h3 { margin: 0; font-size: 15px; }
-  .relation-field-heading p, .relation-field > legend small { margin: 4px 0 0; color: var(--muted); font-size: 12px; font-weight: 400; }
-  .relation-field > legend strong, .relation-field > legend small { display: block; }
-  .relation-preview { margin: 8px 0 0; padding: 8px 8px; border-radius: 4px; color: var(--ink-soft); background: var(--nav-hover); font-size: 12px; overflow-wrap: anywhere; }
   .form-error { margin: 0; padding: 8px 12px; border-radius: 4px; color: var(--red); background: var(--red-soft); }
   .create-dialog footer { padding: 12px 24px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
   /* Over the assistant's panel (50) too, as the shared one is (.mw-toast--host): what it says and offers must be reached. */
@@ -198,8 +163,6 @@ export const RESPONSIVE_STYLES = `
     .tree-resizer { display: none; }
     .history-list li { grid-template-columns: 1fr; gap: 4px; }
     .decision-receipt { grid-template-columns: 1fr; }
-    .field-row--split { grid-template-columns: 1fr; }
-    .relation-field-heading, .relation-field > legend { grid-template-columns: 1fr; gap: 8px; }
     .dialog-body input:not([type=checkbox]), .dialog-body textarea, .dialog-body select { font-size: 16px; }
     .create-dialog { width: 100vw; max-width: none; height: 100vh; max-height: none; margin: 0; border-radius: 0; }
     .dialog-shell { max-height: 100vh; height: 100%; }

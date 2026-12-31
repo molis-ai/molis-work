@@ -1,4 +1,5 @@
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { LingguangPage, Spark } from "./page.js";
 
 const uiText = globalThis.t;
@@ -148,11 +149,13 @@ export function installCommands(page: LingguangPage): void {
       return;
     }
   });
+  const titleIme = createImeGuard();
+  titleIme.bind(el.titleInput, page.life.signal);
   el.titleInput.addEventListener("keydown", event => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.key !== "Enter" || titleIme.isActive(event)) return;
     event.preventDefault();
     el.bodyInput.focus();
-  });
+  }, { signal: page.life.signal });
   el.workspace.addEventListener("input", event => {
     if ((event.target as Element).closest("[data-lingguang-title], [data-lingguang-body]")) {
       page.queueSave();

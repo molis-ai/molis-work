@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { homeTransaction } from "@molis-ai/molis-work-storage";
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSubjectKey as subjectKey, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RelationSuggestRequest } from "@molis-ai/molis-work-contracts/services/relations";
 import { pairOf } from "./relations.js";
 
@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS mainline_suggestions (owner_actor_id TEXT NOT NULL, p
 `;
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 40);
-export const subjectKey = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
 /** Line breaks and runs of spaces are how a sentence is set, not what it says. */
 const plain = (text: string): string => text.replace(/\s+/gu, " ").trim();
 

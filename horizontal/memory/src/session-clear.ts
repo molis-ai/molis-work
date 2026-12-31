@@ -9,6 +9,7 @@ import {
 import type { AgentMemoryClearResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isMergedAway, mergedInto } from "./facts.js";
 import { learnedInSession, type MemoryForgettingApi } from "./forgetting.js";
+import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryOperations } from "./operations.js";
 import { assertManagedMemorySession } from "./policy.js";
 import type { MemoryScopeCommandsApi } from "./scope-commands.js";
@@ -35,6 +36,7 @@ export interface MemorySessionClearApi {
 /** One fixed Session cleanup: complete scans, all durable acceptances, original SDK tuples, then ledger closure. */
 export function createMemorySessionClear(ports: {
   ledger: MemoryLedgerPort; backend: MemoryBackendPort; scopes: MemoryScopeCommandsApi; forgetting: MemoryForgettingApi;
+  conversations: Pick<MemoryConversationsApi, "noteCleared">;
   newId(): string; now(): Date; beforeEffect?(): void | Promise<void>; assertCurrent?(): void; sourceSession?: MemorySourceSession;
   recordRemoval?(caller: MemoryCaller, memoryId: string): void;
 }): MemorySessionClearApi {
@@ -152,6 +154,7 @@ export function createMemorySessionClear(ports: {
         ports.ledger.transaction(() => { if (!known()) save(selected); });
       }
       const plan = load(caller.actor_id, operationId, binding), backend = ports.backend.withCaller(caller);
+      ports.conversations.noteCleared(caller.actor_id, binding.session.session_id);
       if (plan.complete) return formatResult(plan, accepted(plan));
       if (!backend.purgeSessionTarget) throw memoryErrors.unavailable("Runtime cannot resume session cleanup", { key: "common.error.unavailable" });
       const ordinary = ports.backend.withCaller({ ...caller, memory_session: undefined, session_id: undefined });

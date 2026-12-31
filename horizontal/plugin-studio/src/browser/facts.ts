@@ -13,11 +13,13 @@ import type { StudioUse, StudioUses } from "../uses.js";
 export interface StudioFacts {
   readonly draft: StudioDraft;
   /** The plugin as it stands in the personal space; null while it is not installed. */
-  readonly installed: { readonly trial: boolean; readonly content: string; readonly current: boolean; readonly renewal: StudioRenewal | null; /** Tables the person handed over that are not in it yet. */ readonly tables_waiting: number } | null;
+  readonly installed: { readonly trial: boolean; readonly content: string; readonly current: boolean; readonly renewal: StudioRenewal | null; /** Tables the person handed over that are not in it yet. */ readonly tables_waiting: number; /** Files they handed over again, while the one before by that name is in it. */ readonly tables_replacing: readonly string[]; /** Files with a table that it has no place for, though it is the latest. */ readonly tables_untaken: readonly string[] } | null;
   readonly session: AgentSessionView | null;
   readonly waits: AgentCollaborationSessionView | null;
   /** What it waits for goes on only once the person does: Molis Work was closed meanwhile. */
   readonly resting: boolean;
+  /** The person stopped it between two of its turns: the last of them ended well, and what was to follow it did not come. */
+  readonly stopped: boolean;
   readonly plan: StudioPlanState;
   readonly qa: StudioQaState;
   readonly builds: readonly StudioKeptBuild[];
@@ -62,9 +64,9 @@ export const standingPicks = (plan: StudioPlan, { later, rules }: { readonly lat
 /** What was asked of it and QA has not seen hold on the latest build. */
 export const unseen = ({ requirements }: StudioQaState): StudioRequirementState[] => requirements.filter(({ result }) => result === null);
 /** The last round ended before its end: with Molis Work, by a failure or by the person. */
-export function cutOff(facts: Pick<StudioFacts, "session" | "resting">, live?: AgentRunView | null): boolean {
+export function cutOff(facts: Pick<StudioFacts, "session" | "resting" | "stopped">, live?: AgentRunView | null): boolean {
   const latest = latestRound(facts, live);
-  return !!facts.session?.recovery || facts.resting || latest !== null && agentRoundOver(latest) && latest.phase !== "completed";
+  return !!facts.session?.recovery || facts.resting || facts.stopped || latest !== null && agentRoundOver(latest) && latest.phase !== "completed";
 }
 
 export function stageOf(facts: StudioFacts, live?: AgentRunView | null): StudioStage {

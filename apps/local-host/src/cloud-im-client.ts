@@ -129,6 +129,8 @@ const saidAt = (seconds: number) => new Date(seconds * 1000).toISOString();
 const cloudLine = ({ id, authorDisplayName, authorUserId, createdAt, body }: CloudMessage, user: string): DiscussionLine =>
   ({ message_id: id, author: authorDisplayName, mine: authorUserId === user, at: saidAt(createdAt), text: body });
 
+const imLowerReady = new WeakSet<object>();
+
 export class CloudImCache {
   constructor(private db: PartitionLibrary["writer"]) {}
   link(project: string) {
@@ -226,10 +228,15 @@ export class CloudImCache {
    * Whether that is all of the room cannot be told: its server numbers the messages of every room together.
    */
   find(room: string, user: string, query: string | undefined, lines: number): DiscussionFound {
+    if (!imLowerReady.has(this.db)) {
+      this.db.function("im_lower", { deterministic: true }, value => (typeof value === "string" ? value.toLowerCase() : null));
+      imLowerReady.add(this.db);
+    }
+    const needle = query?.toLowerCase() ?? null;
     const rows = this.db.prepare(`SELECT * FROM (SELECT thread, data, seq, ROW_NUMBER() OVER (PARTITION BY thread ORDER BY seq DESC) AS place, COUNT(*) OVER (PARTITION BY thread) - ? AS more,
         (SELECT data FROM cloud_im_messages newest WHERE newest.room=said.room AND newest.thread=said.thread AND json_extract(newest.data,'$.retractedAt') IS NULL ORDER BY newest.seq DESC LIMIT 1) AS last
-        FROM cloud_im_messages said WHERE room=? AND json_extract(data,'$.retractedAt') IS NULL AND (? IS NULL OR instr(lower(json_extract(data,'$.body')),lower(?))>0)) WHERE place<=? ORDER BY seq DESC`)
-      .all(lines, room, query ?? null, query ?? null, lines), topics = this.topics(room), talks = new Map<string, DiscussionTalk>();
+        FROM cloud_im_messages said WHERE room=? AND json_extract(data,'$.retractedAt') IS NULL AND (? IS NULL OR instr(im_lower(json_extract(data,'$.body')),?)>0)) WHERE place<=? ORDER BY seq DESC`)
+      .all(lines, room, needle, needle, lines), topics = this.topics(room), talks = new Map<string, DiscussionTalk>();
     for (const row of rows) {
       const thread = String(row.thread), line = cloudLine(JSON.parse(String(row.data)) as CloudMessage, user), talk = talks.get(thread);
       if (talk) talk.lines.push(line);

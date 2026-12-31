@@ -1254,7 +1254,7 @@ test("parseProcessList keeps the node and pnpm processes of a run and drops cont
     "import test from \"node:test\";",
     "const x = 1; // run-tests.mjs in a heredoc",
     "104 bash -lc node scripts/run-tests.mjs tests/c.test.ts",
-    "105 sh -c pnpm build:migrated-packages && tsc -p tsconfig.json",
+    "105 sh -c pnpm workspace:build && tsc -p tsconfig.json",
     "106 node scripts/affected-tests.mjs --run",
     "107 node scripts/run-tests.mjs tests/affected-tests.test.ts",
     "108 timeout 600 node scripts/run-tests.mjs tests/d.test.ts",

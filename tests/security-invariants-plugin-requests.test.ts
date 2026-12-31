@@ -127,7 +127,7 @@ test("moveRows leaves out only the row whose copy fails or does not arrive, and 
   const s = await entries(t, Array.from({ length: 450 }, (_, at) => [`r${String(at).padStart(3, "0")}`, at === 210 ? "" : "1"] as const));
   assert.deepEqual([await s.start(), s.kept().length, s.done("r210", "moved:entries:entries_2")], [{ moved: 449, failed: ["r210"] }, 449, null]);
   assert.deepEqual(await s.start((row, tx) => { tx.run("INSERT OR IGNORE INTO entries_2 (id, amount) VALUES (?, ?)", [row.id!, row.amount!]); }), { moved: 0, failed: ["r210"] }, "a copy that says nothing is not taken at its word");
-  assert.deepEqual(await s.start((row, tx) => { tx.run("INSERT INTO entries_2 (id, amount) VALUES (?, ?)", ["another", "0"]); }), { moved: 0, failed: ["r210"] });
+  assert.deepEqual(await s.start((_row, tx) => { tx.run("INSERT INTO entries_2 (id, amount) VALUES (?, ?)", ["another", "0"]); }), { moved: 0, failed: ["r210"] });
   assert.equal(s.kept().length, 449, "nothing of a failed copy stays");
   assert.deepEqual(await s.start((async (row: PluginSqlRow, tx: PluginDatabaseTransaction) => { s.copy({ ...row, amount: "0" }, tx); }) as typeof s.copy), { moved: 0, failed: ["r210"] });
   assert.deepEqual([await s.start((row, tx) => s.copy({ ...row, amount: "0" }, tx)), s.kept().length], [{ moved: 1, failed: [] }, 450]);

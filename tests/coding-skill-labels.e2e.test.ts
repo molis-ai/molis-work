@@ -44,7 +44,8 @@ test("A Coding pick and the run details follow the exact installation's current 
       import { installTextForTest, t } from "@molis-ai/molis-work-plugin-sdk/ui";
       const holder = document.createElement("section"), details = document.createElement("section"), status = document.createElement("p");
       document.body.append(holder, details, status);
-      // Stop at the actual POST boundary. The refusal leaves the original turn available for another click.
+      globalThis.t = t; // The shared request client uses the page's words for its retry button.
+      // The first check starts, but both reads fail. A refusal of the next action leaves the turn available.
       globalThis.operations = async (locale, packs, ref) => {
         const restore = installTextForTest({ locale, packs }), listeners = new AbortController();
         try {
@@ -54,16 +55,19 @@ test("A Coding pick and the run details follow the exact installation's current 
             activity: [write, { call_id: "original-check", name: "run-command", activity_kind: "command", state: "completed", command_end: 0, target: "pnpm check @test.ts" }, { ...write, call_id: "later" }] };
           const project = { ...first, ref: { ...first.ref, run_id: "project" }, activity: [write] };
           const check = { ...first, ref: { ...first.ref, run_id: "check" }, frozen: { role_id: "reader" }, round: { request: t.text("coding.round.card.rerun-check") } };
-          const sent = [], s = { allRuns: [first, check, project], lastRun: project, current: "app", intent: "execute", workspaceId: "w" };
+          const sent = [], reads = [], s = { allRuns: [first, check, project], lastRun: project, current: "app", intent: "execute", workspaceId: "w",
+            follow: { resume() {} }, state: { sessions: [] }, records: [], subagentGroups: [], windowRuns: [] };
           for (const name of ["methodSelections", "mcpSourceSelections", "materialSelections",
             "characterSelections", "characterSkills"]) s[name] = new Map();
           const done = Promise.withResolvers();
-          const page = { s, q: () => node, turns: node, lifetime: { alive: true,
+          const page = { s, host: { pluginRoute: path => path }, q: key => key.endsWith("-status]") ? status : node, turns: node, lifetime: { alive: true,
+            assertCurrent() {}, fetch: async (url, { method }) => { reads.push(method + " " + new URL(url).pathname); throw new Error("offline"); },
             listen: (on, type, handler) => on.addEventListener(type, handler, { signal: listeners.signal }) },
-            refs: { draft: { owns: () => true },
+            refs: { draft: { owns: () => true, choicesAsOf: () => 0 },
               composerModels: { value: () => '["p","m"]', effort: () => ({}), controls: ({ sending }) => { if (sent.length === 3 && !sending) done.resolve(); } },
               inputReceipts: inputReceipts({ api: async (path, method, body) => {
                 sent.push(JSON.parse(JSON.stringify(body)));
+                if (sent.length === 1) return { run: check };
                 throw new Error(t.text("coding.turn.redo-unavailable"));
               } }) } };
           for (const run of [first, project]) {
@@ -71,13 +75,17 @@ test("A Coding pick and the run details follow the exact installation's current 
             const op = node.querySelector("[data-coding-read-check]");
             const handler = ROUND_CLICKS.find(([selector]) => op.matches(selector))[1];
             await Promise.all([handler(page, op), handler(page, op)]);
+            if (run === first) {
+              status.querySelector("[data-molis-failure-step=retry]").click();
+              await s.reading;
+            }
           }
           if (sent.length !== 2 || s.intent !== "execute") throw new Error("Expected one read per check and the initial composer choice");
           bindSkillRedo(page);
           document.dispatchEvent(new CustomEvent("molis:skill-redo", { detail: { reply: "coding:check", named: [{ ref }] } }));
           if (sent.length !== 3) throw new Error(node.textContent || "No redo was sent");
           await done.promise;
-          return { sent, error: node.textContent };
+          return { sent, reads, error: status.textContent };
         } finally { listeners.abort(); restore(); }
       };
       globalThis.redraw = (locale, packs, skills, run) => {
@@ -128,8 +136,9 @@ test("A Coding pick and the run details follow the exact installation's current 
       await page.viewport(width, 820);
       const [line, facts, wake, answered, missing] = await page.evaluate<[string, string, string[], string[], string[]]>(`redraw(...${JSON.stringify([locale,
         ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), catalog, body.runs[0]])})`);
-      const { sent, error } = await page.evaluate<{ sent: Array<Record<string, unknown>>; error: string }>(`operations(...${JSON.stringify([
+      const { sent, reads: retried, error } = await page.evaluate<{ sent: Array<Record<string, unknown>>; reads: string[]; error: string }>(`operations(...${JSON.stringify([
         locale, ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), ref])})`);
+      assert.deepEqual(retried.sort(), ["GET /sessions/app", "GET /sessions/app", "GET /state"], "retry reads the accepted round without starting it again");
       for (const [index, run_id, request] of [[0, "first", { call_id: "original-check" }], [1, "project", "project"]] as const) {
         assert.deepEqual(sent[index]!.continued_from, { session_id: "sdk", run_id });
         assert.deepEqual(sent[index]!.read_check, request);

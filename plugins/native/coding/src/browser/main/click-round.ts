@@ -8,15 +8,13 @@ import { commitRound } from "./workspace.js";
 import { showHome } from "./home.js";
 import { wayOfRole } from "../../words.js";
 import type { ClickRule } from "./helpers.js";
-import { continueRound, currentSelection, recoverAndContinue, startRound } from "./configuration.js";
-import { refreshState } from "./configuration.js";
+import { continueRound, currentSelection, followStarted, recoverAndContinue, refreshState, startRound } from "./configuration.js";
 import { shut } from "./helpers.js";
 import { controls, followMemory, sessionSending } from "./helpers.js";
 import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RoundSelection } from "./shapes.js";
 import { goOnAnswered, showRound } from "./board.js";
-import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
 import { sendBeside } from "./composer-mount.js";
@@ -32,9 +30,7 @@ async function startFromRound(page: Page, intent: string, extra: Record<string, 
     const selection = currentSelection(page, id);
     await startRound(page, id, undefined, intent, page.refs.composerModels.value(), skills ? { ...selection, skills } : selection, extra);
     if (s.current !== id || !page.lifetime.alive) return;
-    s.follow.resume();
-    await refreshState(page);
-    if (s.current === id) await readCurrent(page);
+    await followStarted(page);
   } catch (error) {
     if (s.current === id) status(page, { error });
   } finally {

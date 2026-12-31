@@ -402,6 +402,26 @@ test("RT-2 a terminal round keeps checker authority for a waiting call and relea
   }
 });
 
+test("a wait a round asks for before its start has answered is judged once the round is known, not refused as a stranger's", async () => {
+  type Hook = (context: unknown) => Promise<{ kind: string }>;
+  let hook!: Hook;
+  const runtime = { hooks: { register(entry: { handler: Hook }) { hook = entry.handler; } }, waits: { get: () => undefined, list: () => [], subscribe: () => () => {} } };
+  const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, online: () => true, project: async () => "p", owner: async () => undefined, ports: { directoryAuthorized: async () => true } });
+  checks.open();
+  const asks = (run: string) => hook({ toolName: "board-wait", origin: { session: "s", run }, input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: "a" } }] } });
+  const known = Promise.withResolvers<void>();
+  const start = checks.starting("s", async () => { await known.promise; checks.remember("r", { session_id: "s", root_path: "/work" }, { subscribe: () => () => {} }); });
+  const early = asks("r");
+  known.resolve(); await start;
+  assert.equal((await early).kind, "allow");
+  assert.equal((await asks("someone else's")).kind, "deny");
+  // A start that failed leaves its round unknown: refused, and nothing waits on it.
+  const failed = checks.starting("s", async () => { throw new Error("not started"); }), orphan = asks("never");
+  await assert.rejects(failed, /not started/);
+  assert.equal((await orphan).kind, "deny");
+  checks.close();
+});
+
 test("P1-6: nativeBack uses delivery receipts rather than clock comparisons for settled children and open questions", async () => {
   const parentSession = { kind: "session" as const, id: "s-parent", revision: 1 };
   const childSession = { kind: "session" as const, id: "s-child", revision: 1 };

@@ -20,6 +20,7 @@ import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { createTurnActs } from "./turn-acts.js";
 import type { TerminalPane } from "./terminal.js";
 import type { Api, Host, Problem, ReadText, Round, Session, StableReply, View } from "./types.js";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { represented, workRoute } from "./work-stream.js";
 
 export const problemOf = (error: unknown) => {
@@ -137,14 +138,19 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
   objects.filter((o) => o.relation === "session").forEach((o) => step("code", "", globalThis.t.text("workbench.assistant-side-path.agent-session"), kit.objectCard(o, "", globalThis.t.text("workbench.assistant-side-path.open-executor"))));
   if (children.length) {
     const done = children.filter((child) => child.state === "completed" || child.taken_back).length, waiting = children.some((child) => WAITING.has(child.state) && !child.taken_back);
-    const rows = children.map((child) => {
+    const rows = children.flatMap((child) => {
       const row = el("div", "assistant-subtask" + (WAITING.has(child.state) && !child.taken_back ? " is-attention" : ""));
       const tone = child.taken_back ? "" : child.state === "completed" ? "done" : WAITING.has(child.state) ? "attention" : child.state === "failed" ? "blocked" : "";
       const mark = el("span", "assistant-subtask-mark" + (tone ? " is-" + tone : "")); mark.append(kit.spinner(ringState(child.state)));
-      const name = el("button", "assistant-subtask-name", child.title); name.type = "button"; name.setAttribute("aria-label", globalThis.t.text("workbench.assistant-side-path.open-named", { title: child.title })); name.id = subtasks.subtaskEntryId(child.work_id);
-      name.addEventListener("click", event => { event.stopPropagation(); subtasks.openSubtask(child.work_id); });
+      // One a tool does is seen in that tool's session; until there is one, it leads nowhere.
+      const tool = child.by?.tool, key = tool?.session_key, opens = tool ? key && (() => opts.host.openItem?.(EXTERNAL_SESSION_SURFACE, key, child.title)) : () => subtasks.openSubtask(child.work_id);
+      const name = el(opens ? "button" : "span", "assistant-subtask-name", child.title); name.id = subtasks.subtaskEntryId(child.work_id);
+      if (opens) {
+        (name as HTMLButtonElement).type = "button"; name.setAttribute("aria-label", globalThis.t.text("workbench.assistant-side-path.open-named", { title: child.title }));
+        name.addEventListener("click", event => { event.stopPropagation(); opens(); });
+      }
       row.append(mark, name, el("span", "assistant-subtask-state", (child.taken_back ? globalThis.t.text("workbench.assistant-side-path.taken-back") : stateLabel(child.state)) + (child.follow_ups ? " · " + globalThis.t.text("workbench.assistant-side-path.follow-ups") + " " + child.follow_ups : "")));
-      return row;
+      return tool?.problem ? [row, el("p", "assistant-item-sub", tool.problem)] : [row];
     });
     step(done + "/" + children.length, waiting ? "attention" : done === children.length ? "done" : "", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), kit.progress(done, children.length, globalThis.t.text("workbench.assistant-side-path.sub-task")), ...rows);
   }
@@ -243,7 +249,7 @@ export function createSidePath(options: SidePathOptions) {
     const node = blocks.attention;
     if (!node) return;
     const objects = work && session.view!.objects ? session.view!.objects.filter((o) => o.state !== "current") : [];
-    const children = work && session.view!.delegated ? session.view!.delegated.filter((child) => WAITING.has(child.state) && !child.taken_back && !represented(session, child.work_id)) : [];
+    const children = work && session.view!.delegated ? session.view!.delegated.filter((child) => WAITING.has(child.state) && !child.taken_back && !child.by?.tool && !represented(session, child.work_id)) : [];
     const suggestions = work && session.view!.memory_candidates ? session.view!.memory_candidates : [];
     const suggestionsUnavailable = Boolean(work && session.view!.memory_candidates === null);
     const signature = JSON.stringify([work?.work_id, objects.map((o) => [o.subject.id, o.state, o.title, o.current_revision]), children.map((c) => [c.work_id, c.state, c.title]), suggestionsUnavailable, suggestions.map((c) => [c.candidate_id, c.version])]);

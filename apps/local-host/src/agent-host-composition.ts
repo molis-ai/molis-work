@@ -7,11 +7,13 @@ import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/char
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
+import { hostErrors, hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import {
   AgentHost,
   createPrologueNodeAdapter,
+  followFolders,
   goOn,
+  OutsideParts,
   registerAgentHostCapabilities,
   type AgentPromptResolver,
   type AgentStartAuthority,
@@ -22,6 +24,7 @@ import {
 } from "@molis-ai/molis-work-service-agent-host";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { createExternalMcpDirectory } from "@molis-ai/molis-work-service-connectors";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostTextOrigin } from "@molis-ai/molis-work-service-models";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import {
@@ -53,6 +56,7 @@ import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { capabilityStepReader } from "./action-words.js";
 import { projectActionLocaleReaders, runReader } from "./web-mcp-action-settings.js";
+import { outsideTools } from "./outside-tools.js";
 import { workTakers } from "./work-takers.js";
 
 export { codeIntelligenceConfig } from "./directory-picker.js";
@@ -234,6 +238,15 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
   const ownerOf = ({ project_id, plugin_id, install_id, actor_id }: HostPluginCaller) => ({ project_id: project_id!, plugin_id, install_id, actor_id });
   const { projectReference } = options;
   const takers = projectReference && workTakers({ localHost: options.localHost, homeDirectory: home, project: projectReference });
+  const line = options.localHost.assistantStore, lineOf = () => line!().dispatchSlots(LOCAL_PERSON_ACTOR_ID), outsideFailures = repeatingFailure("agent-host", "outside_part_failed");
+  if (projectReference && line) {
+    const parts = new OutsideParts({ host: async () => { await initialize(); return agentHost; }, slots: lineOf, failures: outsideFailures,
+      mayWork: plugin => isPlatformAgent(plugin.plugin_id) || worksNow(plugin) !== false,
+      tools: outsideTools({ localHost: options.localHost, project: projectReference, places: space => runPlaces(options, space) }) });
+    agentHost.bindOutside(parts);
+    const unfollow = followFolders(agentHost, lineOf, (run, error) => outsideFailures.failed(run, error));
+    closing.signal.addEventListener("abort", () => { unfollow(); parts.close(); }, { once: true });
+  }
   const resumeAgents = (caller: HostPluginCaller) => {
     const { project_id, plugin_id, install_id } = caller;
     if (!project_id || !options.prologue) return;

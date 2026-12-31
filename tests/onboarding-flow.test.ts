@@ -4,7 +4,7 @@ import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/service
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
 import { folderTaker, planView, type PlanHost } from "../apps/workbench/src/browser/onboarding/plan.js";
 import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
-import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Journey, type Talk } from "../apps/workbench/src/browser/onboarding/state.js";
+import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Journey, type Space, type Talk } from "../apps/workbench/src/browser/onboarding/state.js";
 
 // The course of a round between its steps, against a Host that answers as the real one does. What is drawn and pressed is in onboarding-journey.e2e.
 
@@ -23,9 +23,11 @@ function openRound(t: test.TestContext, named = "", send?: (message: Message, ac
   let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: "" }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
   let missed = "";
+  let space: (() => Promise<Space>) | undefined;
   const answer = (path: string, body?: Record<string, unknown>): unknown => {
     if (path === missed) throw new Error("Could not read the result");
-    if (path === "/api/onboarding/context") return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
+    if (path.split("?")[0] === "/api/onboarding/context") return { ai_available: true, folder_takers: [{ plugin_id: CODING, name: "Coding" }], resume: null };
+    if (path.endsWith("/space?project=project")) return space!();
     if (path.endsWith("/library")) return { packs: PACKS };
     if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"], previewed: body!.previewed as boolean }; return host; }
     if (path.endsWith("/start")) return host = { ...host, phase: "arranging", drafts: { plugin_id: null, surface: null, status: "pending", batches: [], total: 0, error: null, timing: { ms: 0, calls: 0 } } };
@@ -71,6 +73,12 @@ function openRound(t: test.TestContext, named = "", send?: (message: Message, ac
   const { flow, page, selection, choices } = open();
   return {
     flow, page, selection, choices, previews, said, open,
+    tidy(read: () => Promise<Space>) {
+      host = { ...host, existing: true, project_id: "project" };
+      globals.location.search += "&project=project&tidy";
+      space = read;
+      return open();
+    },
     /** Notes or a folder the person brought, already read by the Host. */
     bring(kind: "files" | "directory", path: string) {
       Object.assign(selection.source(kind)!, { selected: true, metadata: { files: [{ path, size: 1, modified_ms: 0, identity: path }], skipped: 0, truncated: false }, staged_digests: { [path]: "d" } });
@@ -135,6 +143,23 @@ for (const first of [true, false]) test("Retry only reads an accepted " + (first
   assert.deepEqual(round.said, expected);
   assert.deepEqual(flow.talk()?.rounds.map(turn => turn.text), expected);
   assert.equal(flow.waiting(), false);
+});
+
+test("a late project read can be retried without failing the conversation", async t => {
+  const round = openRound(t), pending = Promise.withResolvers<Space>();
+  const space = { title: "放映会", plugins: [], roles: ["编辑"] };
+  let reads = 0;
+  const { flow, page, selection } = round.tidy(async () => ++reads === 1 ? pending.promise : space);
+  await flow.load();
+  selection.journey!.wish = "整理项目";
+  await flow.begin();
+  pending.reject(new Error("Project unavailable"));
+  await round.read();
+  assert.equal(page.error, "");
+  assert.ok(page.spaceError);
+  await flow.back();
+  await flow.readSpace();
+  assert.deepEqual([flow.space(), page.spaceError, round.said], [space, "", ["整理项目"]]);
 });
 
 test("a refused follow-up can be retried but cannot go into a different conversation", async t => {

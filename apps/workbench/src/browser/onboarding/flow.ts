@@ -359,6 +359,16 @@ export function createFlow(host: FlowHost) {
     if (journey.phase === "arranging" && !state.talk) { page.at = selection.config.ai_available ? "ask" : "model"; return; }
     await conv.settle(journey.phase);
   }
+  // Only tidying compares the project before and after. A failed read here says nothing about a message.
+  async function readSpace() {
+    const { id, project_id } = journeyOf();
+    if (page.spaceError) { page.spaceError = ""; render(); }
+    const result = await api<Space>(requests.endpoint("space") + "?project=" + encodeURIComponent(project_id)).catch(error => ({ error: keepFailure(error) }));
+    if (selection.journey?.id !== id || selection.journey.project_id !== project_id || adoption.adopting().state !== "idle") return;
+    if ("error" in result) page.spaceError = result.error;
+    else state.space = result;
+    if (page.at === "ask" || page.at === "plan") render();
+  }
   async function load() {
     const { params } = requests;
     page.tidy = params.has("tidy"); page.title = (params.get("name") ?? "").trim();
@@ -381,7 +391,7 @@ export function createFlow(host: FlowHost) {
         applyMailDefaults(selection, sources);
       }
       await host.sessions.refresh();
-      if (journeyOf().existing) void api<Space>(requests.endpoint("space") + "?project=" + encodeURIComponent(journeyOf().project_id)).then(now => { state.space = now; render(); }, error => { page.error = keepFailure(error); render(); });
+      if (page.tidy && journeyOf().existing) void readSpace();
       await resume(params.get("oauth"));
     } catch (error) { page.loadError = error; }
     render();
@@ -398,7 +408,7 @@ export function createFlow(host: FlowHost) {
       if (state.missed) { clearTimeout(state.timer); return look(); }
       return state.talk && journeyOf().phase !== "selecting" ? conv.tell(say("workbench.arrange.talk.once-more")) : conv.onward();
     },
-    readAgain: conv.read,
+    readAgain: conv.read, readSpace,
     decide: async () => { page.decide = true; await conv.settle(journeyOf().phase); },
     where: async () => {
       choices.personal = !adoption.personal();

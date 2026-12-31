@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { forgetWritten } from "../plugins/native/goals/src/browser/dialogs-trash.js";
-import { eventFormKey } from "../plugins/native/goals/src/browser/dom.js";
+import { eventFormKey, keepUnsent } from "../plugins/native/goals/src/browser/dom.js";
 import { eventDeliverables } from "../plugins/native/goals/src/browser/event-forms.js";
 import { formDrafts, type FormDraftsHost } from "../plugins/native/goals/src/browser/form-drafts.js";
 
 function goalForms(t: TestContext) {
   const prevGlobals = {
     t: Reflect.get(globalThis, "t"),
+    CSS: Reflect.get(globalThis, "CSS"),
     document: Reflect.get(globalThis, "document"),
     HTMLElement: Reflect.get(globalThis, "HTMLElement"),
     HTMLFormElement: Reflect.get(globalThis, "HTMLFormElement"),
@@ -77,6 +78,7 @@ function goalForms(t: TestContext) {
     matches(selector: string): boolean {
       return selector.split(",").some(part => {
         const s = part.trim();
+        if (s === '[data-live-form="' + this.dataset.liveForm + '"]') return true;
         if (s === "[data-goal-view]") return "goalView" in this.dataset;
         if (s === "[data-event-form]") return "eventForm" in this.dataset;
         if (s === "[data-goal-tree-decision-form]") return "goalTreeDecisionForm" in this.dataset;
@@ -129,6 +131,7 @@ function goalForms(t: TestContext) {
     constructor() { super("textarea"); }
   }
 
+  Reflect.set(globalThis, "CSS", { escape: (id: string) => id });
   Reflect.set(globalThis, "HTMLElement", StubElement);
   Reflect.set(globalThis, "HTMLFormElement", StubFormElement);
   Reflect.set(globalThis, "HTMLSelectElement", StubSelectElement);
@@ -152,7 +155,42 @@ function goalForms(t: TestContext) {
     t.after(() => ac.abort());
     return formDrafts({ root: root as never, drafts: draftStorage, signal: ac.signal, failed });
   };
-  return { StubElement, StubFormElement, StubTextAreaElement, savedDrafts, draftStorage, settled, mount };
+  const makePlan = () => {
+    const form = new StubFormElement(), reason = new StubTextAreaElement();
+    Object.assign(form.dataset, { goalTreeDecisionForm: "", liveForm: "decision-1", goalTreeProposalId: "prop-1" });
+    reason.name = "reason";
+    form.append(reason);
+    return { form, reason };
+  };
+  const openPage = async (failed?: FormDraftsHost["failed"]) => {
+    const root = new StubElement("div");
+    root.dataset.goalView = "goal-1";
+    const { form: plan, reason: planReason } = makePlan();
+    const form = new StubFormElement(), create = new StubFormElement();
+    form.dataset.eventForm = "closure";
+    create.dataset.createForm = "";
+    const reason = new StubTextAreaElement(), title = new StubElement("input");
+    reason.name = "reason";
+    title.name = "title";
+    const status = new StubElement("div");
+    status.dataset.formStatus = "";
+    status.hidden = true;
+    form.append(reason);
+    create.append(title, status);
+    const tree = new StubElement("div");
+    tree.append(plan);
+    root.append(form, tree, create);
+    const drafts = mount(root, failed);
+    await drafts.restore(form as never);
+    await drafts.restorePlans(root as never);
+    await drafts.restore(create as never);
+    return { root, tree, drafts, title, reason, planReason, status, form, plan, create };
+  };
+  const type = (field: StubElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  return { StubElement, StubFormElement, savedDrafts, draftStorage, settled, mount, openPage, type, makePlan };
 }
 
 test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore and dataset.ticks while preserving other edited controls", async t => {
@@ -258,35 +296,7 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
 });
 
 test("P2-11: submitting after a failed read preserves unseen drafts for the next opening", async t => {
-  const { StubElement, StubFormElement, StubTextAreaElement, savedDrafts, draftStorage, settled, mount } = goalForms(t);
-  const openPage = async (failed?: FormDraftsHost["failed"]) => {
-    const root = new StubElement("div");
-    root.dataset.goalView = "goal-1";
-    const form = new StubFormElement(), plan = new StubFormElement(), create = new StubFormElement();
-    form.dataset.eventForm = "closure";
-    plan.dataset.goalTreeDecisionForm = "";
-    plan.dataset.goalTreeProposalId = "prop-1";
-    create.dataset.createForm = "";
-    const reason = new StubTextAreaElement(), planReason = new StubTextAreaElement(), title = new StubElement("input");
-    reason.name = planReason.name = "reason";
-    title.name = "title";
-    const status = new StubElement("div");
-    status.dataset.formStatus = "";
-    status.hidden = true;
-    form.append(reason);
-    plan.append(planReason);
-    create.append(title, status);
-    root.append(form, plan, create);
-    const drafts = mount(root, failed);
-    await drafts.restore(form as never);
-    await drafts.restorePlans(root as never);
-    await drafts.restore(create as never);
-    return { drafts, title, reason, planReason, status, form, plan, create };
-  };
-  const type = (field: InstanceType<typeof StubElement>, value: string) => {
-    field.value = value;
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-  };
+  const { savedDrafts, draftStorage, settled, openPage, type } = goalForms(t);
   const other = await openPage();
   type(other.reason, "Keep this evidence");
   type(other.planReason, "Review this first");
@@ -315,10 +325,7 @@ test("P2-11: submitting after a failed read preserves unseen drafts for the next
   await settled();
   assert.deepEqual(savedDrafts, unseen, "submitting a new goal must not discard another draft");
 
-  // Retrying the read can fill the store without putting the result into the current form.
-  retries[0]!();
-  await settled();
-  assert.deepEqual([reason.value, planReason.value], ["", ""]);
+  // Submitting without a reason while the read is still unresolved must not remove one from elsewhere.
   drafts.save(form as never);
   drafts.clear(form as never);
   drafts.clear(plan as never);
@@ -344,6 +351,59 @@ test("P2-11: submitting after a failed read preserves unseen drafts for the next
   last.drafts.clear(last.form as never);
   await settled();
   assert.equal(savedDrafts.size, 0, "a known draft can be discarded");
+});
+
+test("retry puts the unseen title back before editing and never replaces typing while it reads", async t => {
+  const { savedDrafts, draftStorage, settled, openPage, type } = goalForms(t);
+  const other = await openPage();
+  type(other.title, "Original proposal");
+  await settled();
+  const read = draftStorage.read;
+  for (const typing of [true, false]) {
+    draftStorage.read = async key => { if (key === "create") throw new Error("offline"); return read(key); };
+    const retries: Array<() => void> = [];
+    const { drafts, create, title, status } = await openPage((_, retry) => retries.push(retry));
+    const before = savedDrafts.get("create");
+    const response = Promise.withResolvers<string | null>();
+    draftStorage.read = () => response.promise;
+    retries[0]!();
+    if (typing) type(title, "Different goal");
+    response.resolve(before!);
+    await settled();
+    if (typing) {
+      assert.equal(title.value, "Different goal");
+      drafts.save(create as never);
+      await settled();
+      forgetWritten(create as never, drafts);
+      await settled();
+      assert.equal(savedDrafts.get("create"), before, "the other draft never appeared in this form");
+    } else {
+      assert.equal(title.value, "Original proposal");
+      assert.ok(status.querySelector("[data-form-draft-clear]"));
+      type(title, title.value + " with notes");
+      await settled();
+      assert.equal(JSON.parse(savedDrafts.get("create")!).controls["title\n\n0"], "Original proposal with notes");
+    }
+  }
+});
+
+test("a redrawn plan can clear its submitted reason without clearing a newer edit in the detail", async t => {
+  const { savedDrafts, openPage, type, settled, makePlan } = goalForms(t);
+  for (const detailEdited of [true, false]) {
+    const { drafts, planReason, tree, root } = await openPage();
+    type(planReason, "Keep the earlier scope");
+    await settled();
+    const putBack = keepUnsent(tree as never);
+    const list = makePlan(), detail = makePlan();
+    tree.replaceChildren(list.form);
+    putBack();
+    assert.equal(list.reason.value, "Keep the earlier scope");
+    root.append(detail.form);
+    if (detailEdited) type(detail.reason, "Newer edit");
+    drafts.clear(list.form as never);
+    await settled();
+    assert.equal(savedDrafts.get("plan:prop-1"), detailEdited ? JSON.stringify("Newer edit") : undefined);
+  }
 });
 
 test("P1-15: a conflict is recognized even when the language changes between the error and its display", async t => {

@@ -1,6 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { escapeHtml, icon, renderButton, renderCollapsible, renderHelpButton, renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImmersiveShellPrimitives } from "./immersive-shell.js";
+import { renderHomeWaiting } from "./home-waiting.js";
 import { workbenchSurfaceHelpDeclaration } from "./settings-help-topics.js";
 
 /**
@@ -65,7 +66,7 @@ function renderFirstRunCard({ resume }: FirstRunCard): string {
  * line under it (`data-home-margin`) opens on where the page's facts were read from. The personal space also has 「记一句」 and,
  * until the first run ends, the first card.
  */
-export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShellPrimitives, projectId?: string, firstRun?: FirstRunCard): string {
+export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShellPrimitives, projectId?: string, firstRun?: FirstRunCard, rows = false): string {
   const personal = projectId === PERSONAL_SPACE_PROJECT_ID;
   return `<section class="desktop-work-surface immersive-home" data-work-surface="home" data-work-surface-label="${uiText("workbench.project-home.project-home")}" aria-label="${e(name)} · ${uiText("workbench.project-home.project-home")}" hidden>
     <div class="home-scroll mw-first-page" data-home-scroll><div class="mw-first-page__grid">
@@ -79,7 +80,7 @@ export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShel
           summary: uiText.text("workbench.personal-tasks.all"), attrs: { "data-personal-tasks": true },
           body: '<div data-personal-tasks-body aria-live="polite"></div>',
         })}` : ""}
-        <div class="home-read-state" data-home-status aria-live="polite"></div>
+        <div class="home-read-state" data-home-status aria-live="polite"></div>${rows ? renderHomeWaiting() : ""}
         <div class="home-groups" data-home-groups></div>
         ${personal ? `<section class="placement-related" data-home-published aria-label="${uiText("workbench.publishing.published")}" hidden></section>` : `<section class="placement-related" data-placement-related aria-label="${uiText("workbench.project-home.linked-materials")}" hidden></section>`}
       </div>

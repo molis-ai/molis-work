@@ -116,6 +116,22 @@ test("BL-359 S-50: observers see the original authority and cannot leave one att
   } finally { queue.close(); }
 });
 
+test("a listing hands out the queue's own read-only proposals, and a proposal changed after it was asked changes nothing here", () => {
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  try {
+    const asked = request("listed");
+    queue.request(asked, { plugin_id: "review-plugin", install_id: "install", kind: "example-write", holds: () => true });
+    asked.requested_at = "changed";
+    const [first] = queue.list("project"), [second] = queue.list("project", "pending");
+    assert.equal(first, second, "nothing is copied to list it");
+    assert.notEqual(first!.requested_at, "changed");
+    assert.throws(() => { (first!.document as { kind: string }).kind = "forged"; }, TypeError);
+    const own = queue.get("listed")!;
+    (own.document as { kind: string }).kind = "mine";
+    assert.equal(queue.get("listed")!.document.kind, "operation");
+  } finally { queue.close(); }
+});
+
 test("BL-359: terminal queue entries release execution closures without discarding the receipt", () => {
   execFileSync(process.execPath, ["--expose-gc", new URL("./fixtures/review-lifecycle-gc.mjs", import.meta.url).pathname], { timeout: 20_000 });
 });

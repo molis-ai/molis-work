@@ -53,12 +53,16 @@ export interface Ask { readonly title: string; readonly input: AskInput; readonl
 /** What a sheet holds. */
 export interface Words { readonly title: string; readonly body: string; readonly domain: string }
 
-/**
- * The sheet being written on: a material of the library (`id`), or a new one until its first save. `base` is what the library holds,
- * `left` what the sheet held when it was put away. One save is out at a time (`saving`).
- */
-/** The sheet being written on. `base` is the words it stands on, which a save says it started from. */
-export interface Editing { view?: Viewport; id: string | null; /** The library's version when the sheet was opened. */ revision?: number; kept: FormDraft; base: Words; left?: Words; saving: boolean; /** Says again what the sheet holds: the words changed, or whether they are kept did. */ follow(): void }
+/** The open sheet or a save in progress. `base` holds the words this edit started from, `left` the last words on a closed sheet. */
+export interface Editing {
+  id: string | null;
+  kept: FormDraft;
+  base: Words;
+  left?: Words;
+  view?: Viewport;
+  saving: boolean;
+  follow(): void;
+}
 
 /** One request to Cognia's library routes; `path` is relative to `/library`. A body makes it a POST. `key` is the write's one-time key. */
 export type CogniaApi = <T>(path: string, body?: unknown, signal?: AbortSignal, key?: string) => Promise<T>;
@@ -93,6 +97,8 @@ export interface CogniaPage {
   /** The draft open in the reader. */
   draft: Draft | null;
   editing: Editing | null;
+  /** Until the write returns, reopening that material resumes the same edit. */
+  savingMaterials?: Map<string | null, Editing>;
   trail: Place[];
   asks: Ask[];
   /** Back from the settings with the model they went for: the ask line says so until something else is typed. */

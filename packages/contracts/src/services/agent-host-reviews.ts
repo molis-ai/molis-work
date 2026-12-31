@@ -365,6 +365,7 @@ export interface AgentReviewRecoveryInput {
  * Host records a decision, and only a recorded approval releases an effect.
  */
 export interface AgentReviewQueueApi {
+  /** The queue's own proposals, read-only throughout: copy one before changing it or giving it to a plugin. */
   list(projectId: string, status?: AgentReviewStatus): AgentReviewRequest[];
   get(reviewId: string): AgentReviewRequest | null;
   receipt(reviewId: string): AgentReviewReceipt | null;

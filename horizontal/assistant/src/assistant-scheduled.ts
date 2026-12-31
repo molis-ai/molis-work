@@ -190,7 +190,8 @@ export function createScheduledWorks(ports: ScheduledPorts): ScheduledWorks {
     async stop(id: string, projectId: string, caller: ActionExecutionContext): Promise<{ stopped: boolean }> {
       const at = () => { const work = theirs(id, projectId, caller.host_plugin?.plugin_id); return work && stillHosted(ports.store, id) ? work : undefined; };
       const work = at();
-      if (!work || (await hostedOutcome(ports, work, false)).state !== "running") return { stopped: false };
+      // One that stands still for the person is at it as well: gone on with, it would do what is not wanted any more.
+      if (!work || !["running", "waiting"].includes((await hostedOutcome(ports, work, false)).state)) return { stopped: false };
       await caller.beforeEffect();
       // The person may have gone on there while that was asked.
       const now = at();

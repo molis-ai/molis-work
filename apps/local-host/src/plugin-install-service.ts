@@ -19,7 +19,7 @@ import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
 import type { PluginInstallConfirmInput, PluginInstallPreviewInput, PluginPermissionsInput, PluginRestoreInput, PluginTrialKeepInput } from "./installed-plugin-consent-actions.js";
 import { hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
-import { artifactReadViews, installedPageRelease, type InstalledPluginEntry, installedPluginViews, jobViews, permissionViews } from "./installed-stage-identity.js";
+import { artifactReadViews, installationChangedError, installedPageRelease, type InstalledPluginEntry, installedPluginViews, jobViews, permissionViews } from "./installed-stage-identity.js";
 import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf } from "./plugin-scenes.js";
 import type { PluginPackageStore } from "./plugin-package-store.js";
 import { assertSafeManifestPatterns, type KeptPackage, readKeptPackage } from "./plugin-package.js";
@@ -642,11 +642,10 @@ export class PluginInstallService {
    */
   async permissions(input: PluginPermissionsInput, projectId: string, caller: ActionExecutionContext): Promise<{ permissions: readonly ClosedPluginPermission[] }> {
     const { plugin_id, target } = input;
-    const changed = () => new ActionError("actions.provider_changed", "Plugin installation changed", { text_key: "workbench.installed.error.changed" });
     return this.ports.packages.withInstallation(plugin_id, async () => {
       const selected = async () => {
         const entry = (await this.ports.installed(projectId)).find(({ record }) => record.plugin_id === plugin_id && record.state !== "uninstalled");
-        if (!entry?.manifest || !sameInstalledRelease(target, entry.record)) throw changed();
+        if (!entry?.manifest || !sameInstalledRelease(target, entry.record)) throw installationChangedError();
         return { manifest: entry.manifest, failed: entry.record.state === "crashed" || entry.recoveryCode !== undefined };
       };
       await selected();
@@ -687,7 +686,7 @@ export class PluginInstallService {
       const selected = () => {
         const record = this.ports.packages.record(plugin_id);
         if (!record || record.state === "uninstalled" || !sameInstalledRelease(target, record))
-          throw new ActionError("actions.provider_changed", "Plugin installation changed", { text_key: "workbench.installed.error.changed" });
+          throw installationChangedError();
         return record;
       };
       selected();

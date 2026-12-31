@@ -36,7 +36,7 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
   t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("work-brief") }));
   const due = openDueRegistry(home, { now: () => new Date(clock.now) }), of = { install_id: "brief-install", plugin_id: WORK_BRIEF_PLUGIN_ID, partition_id: PROJECT };
   Date.now = () => clock.now;
-  const works = new Map<string, AssistantScheduledWork & { input: AssistantScheduledRunInput }>(), told: PluginNotificationPost[] = [], stopped: string[] = [], failures: unknown[] = [];
+  const works = new Map<string, AssistantScheduledWork & { input: AssistantScheduledRunInput }>(), told: PluginNotificationPost[] = [], hushed: string[] = [], stopped: string[] = [], failures: unknown[] = [];
   const world = {
     open: async (): Promise<void> => {}, authority: () => {}, withheld: new Set<string>(),
     /** The other plugins that stand behind the calls made now, and what those may not read of the person's own. */
@@ -101,7 +101,7 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
     due: { register: (entry: { entry_key: string; due_at: string }) => due.register(of, entry), repeat: (key: string, timing: DueRepeat) => due.repeat(of, key, timing), cancel: (key: string) => due.cancel(of, key),
       watch: (key: string, watch: { subject: { plugin_uuid: string; kind: string; id: string }; quiet_ms?: number }) => due.watch(of, key, { quiet_ms: 1, most_ms: 60_000, ...watch }),
       list: (request = {}) => page(due.entries({ ...request, partition_id: PROJECT })), missed: (request: { entry_key?: string } = {}) => { const all = page(due.expired({ ...request, partition_id: PROJECT })); return { ...all, items: all.items.filter(one => !request.entry_key || one.entry_key === request.entry_key) }; } },
-    notifications: { settle: async () => {}, send: async (post: PluginNotificationPost) => { const at = told.findIndex(one => one.key === post.key); if (at < 0) told.push(post); else told[at] = post; } },
+    notifications: { settle: async ({ id }: { id: string }) => { hushed.push(id); }, send: async (post: PluginNotificationPost) => { const at = told.findIndex(one => one.key === post.key); if (at < 0) told.push(post); else told[at] = post; } },
     background: { keep: (_job: string, run: (control: object) => Promise<void>) => { reconciled = run({ signal: new AbortController().signal, beforeEffect: async () => { world.authority(); }, assert_authority_current() {} }); } } };
   const timer = new DueTimer(due, { now: () => new Date(clock.now), failed: (_entry, error) => { failures.push(error); },
     wake: async entry => { await instance.onDue!({ entry_key: entry.entry_key, due_at: entry.due_at, source: entry.source, late: false }, { project_id: PROJECT, plugin_id: WORK_BRIEF_PLUGIN_ID, install_id: of.install_id, signal: new AbortController().signal, beforeEffect: () => world.authority() }); } });
@@ -119,7 +119,7 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
   t.after(async () => { Date.now = realNow; await timer.close(); due.close(); owner.close(); await rm(home, { recursive: true, force: true }); });
   const last = () => [...works.values()].at(-1)!;
   return {
-    owner, due, works, world, told, stopped, failures, start, call, last, clock,
+    owner, due, works, world, told, hushed, stopped, failures, start, call, last, clock,
     view: (input: object = {}) => call<IssuesView>(issueActions.read, input),
     rhythm: async (input: object = {}) => (await call<{ rhythm: RhythmView }>(issueActions.save, { repeat: weekdays(), length: "three", ...input })).rhythm,
     get: (brief_id: string) => call<BriefView>(workBriefActions.get, { brief_id }),
@@ -132,6 +132,8 @@ export async function briefIssueBench(t: TestContext, startAt = "2026-12-16T02:0
       clock.now += 1000;
       await timer.fire(new Date(clock.now));
     },
+    /** Somebody who asks and can leave: from then on nothing is written or called for them. */
+    leaves() { const gone = new AbortController(); return { leave: () => gone.abort(new ActionError("actions.cancelled", "The page closed", { text_key: "common.error.cancelled" })), caller: { signal: gone.signal, beforeEffect: async () => { gone.signal.throwIfAborted(); } } as Partial<ActionExecutionContext> }; },
     async at(at: string) { clock.now = Date.parse(at); await timer.fire(new Date(clock.now)); },
     set(at: string) { clock.now = Date.parse(at); },
   };

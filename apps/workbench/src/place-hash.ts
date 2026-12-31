@@ -1,4 +1,5 @@
 /** Where a link says what to open beside a page: in the fragment, out of request logs and referrers. */
+export const MATTER_HASH = "#matter=";
 export const WORK_HASH = "#assistant-work=";
 /** `round`: which of its rounds to show. */
 export const workHash = (id: string, round?: string): string => WORK_HASH + encodeURIComponent(id) + (round ? "&round=" + encodeURIComponent(round) : "");

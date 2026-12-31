@@ -1,10 +1,9 @@
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { type ProjectLine, projectLineAt, type ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import { escapeHtml, format, icon, isCalendarDate, localDate, renderButton, renderSkeleton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stop } from "../matters-parts.js";
 import { dayWords, leadOf, ownReason, whyWords } from "../matters-words.js";
-import { placeHash, workHash } from "../place-hash.js";
+import { MATTER_HASH, placeHash, workHash } from "../place-hash.js";
 
 /**
  * A project's line of matters as the project list shows it (docs/design/whole-product, 项目入口): the last thing done, the one before the
@@ -29,7 +28,7 @@ export interface ProjectLineView {
 type Place = Pick<ProjectLineRow, "open" | "item_id">;
 export function hrefFor(projectId: string, { open, item_id }: Place): string {
   const base = `/projects/${encodeURIComponent(projectId)}/`;
-  if (!open) return item_id ? base + placeHash(WORK_ITEM_KIND, item_id) : base;
+  if (!open) return item_id ? base + MATTER_HASH + encodeURIComponent(item_id) : base;
   if (open.surface === "assistant") return open.id ? base + workHash(open.id) : base;
   if (open.surface === "discussion") return base + placeHash(open.surface, open.id);
   return objectLink(projectId, open.id ? open : { surface: open.surface });

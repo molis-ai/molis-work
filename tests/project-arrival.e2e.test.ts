@@ -663,21 +663,20 @@ test("a matter without a source opens in its project without switching the curre
   const chooser = await openChooser(t);
   if (!chooser) return;
   const { others, web, open, press, click, waitFor, navigate, evaluate } = chooser, project = others[2]!;
-  const items = `/projects/${project}/api/mainline/items`;
-  const add = async (name: string) => (await web.post<{ item: { item_id: string } }>(items + "/create", { name })).item.item_id;
-  const current = async () => (await web.post<{ mainline: { current: string | null } }>(items + "/view", {})).mainline.current;
-  const hall = await add("准备会场"), photo = await add("联系摄影师"), before = await current();
+  const api = `/projects/${project}/api/mainline`;
+  const add = async (name: string) => (await web.post<{ item: { item_id: string } }>(api + "/items/create", { name })).item.item_id;
+  const hall = await add("准备会场"), photo = await add("联系摄影师");
+  await web.post(api + "/switch", { item_id: hall });
   chooser.remember();
   await chooser.view(1440);
   await open();
   await press("End");
-  const [target, label] = before === photo ? [hall, "准备会场"] : [photo, "联系摄影师"];
-  await waitFor("document.querySelectorAll('#chooser-line .mt-row').length === 2");
-  const index = await evaluate<number>(`[...document.querySelectorAll('#chooser-line .mt-row')].findIndex(row => row.textContent === '${label}')`);
+  await waitFor(`${lineText}.includes("联系摄影师")`);
+  const index = await evaluate<number>(`[...document.querySelectorAll('#chooser-line .mt-row')].findIndex(row => row.textContent === "联系摄影师")`);
   await navigate(() => click(`#chooser-line [data-mt-key="${index}"] .mt-row`));
-  await waitFor(`document.querySelector('[data-mt-open="${target}"][aria-expanded=true]')?.checkVisibility()`);
+  await waitFor(`document.querySelector('[data-mt-open="${photo}"][aria-expanded=true]')?.checkVisibility()`);
   assert.equal(await evaluate("location.pathname + location.hash"), `/projects/${project}/`);
-  assert.equal(await current(), before);
+  assert.equal((await web.post<{ mainline: { current: string } }>(api + "/items/view", {})).mainline.current, hall);
 });
 
 test("reading the open projects again fails quietly over what was kept; a line that never came says so, and retry reads it", { timeout: 90_000 }, async t => {

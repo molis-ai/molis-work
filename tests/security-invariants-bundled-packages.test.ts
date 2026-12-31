@@ -23,7 +23,7 @@ import { contentBundle } from "./fixtures/content-package.js";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";
 
-// S-bundled-packages (batch 08, 08-10): the packages a release ships uninstalled (「随包带上、还没装」, specs/skill-packs/contract-design.md
+// S-bundled-packages (batch 08, 08-10): the packages a release ships uninstalled (「随包带上、还没装」, specs/archive/skill-packs/contract-design.md
 // §3, §9) lie in one folder of the release's own build output. Lying there gives a package nothing: it is verified as any package is,
 // installing it is the person's preview and confirmation, and before that it is in no Skill
 // catalog, registers no method and keeps no setting. Listing them (`plugins.bundled.list@1`) is the person's own read and writes

@@ -141,7 +141,7 @@ export interface RiskActionPorts {
 // --- Scheduled reviews (one-off Schedule tasks about a risk) ------------------------------------------------------------------
 
 /**
- * A risk's review is a one-off Schedule task about the risk that this plugin set (specs/risk-plugin/implementation.md §4.5): Schedule keeps when, and each time
+ * A risk's review is a one-off Schedule task about the risk that this plugin set (specs/archive/risk-plugin/implementation.md §4.5): Schedule keeps when, and each time
  * opens a conversation with the Assistant, which holds what came of it; the risk only asks Schedule, as its own caller (`actions:delegate`),
  * and shows what Schedule says. Nothing about a review is written in the risk's own tables. The task's title and words are the person's (the risk's title, the focus they gave), so
  * nothing translated is stored in Schedule.

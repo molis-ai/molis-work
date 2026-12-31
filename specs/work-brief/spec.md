@@ -4,7 +4,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（`108`～`109`）：Work Brief 废除双实例与 Home 共用库（删 `scope` 枚举、`project_id`、`project_rows` 与 Home 半 `personal.get/refresh`），改为每个分区独立库（`databases.partition`），个人空间里的个人简报直接读取平台零唤醒 `overview_projection` 索引，并声明 `push` 支持将个人空间简报推送到项目。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（`108`～`109`）：Work Brief 废除双实例与 Home 共用库（删 `scope` 枚举、`project_id`、`project_rows` 与 Home 半 `personal.get/refresh`），改为每个分区独立库（`databases.partition`），个人空间里的个人简报直接读取平台零唤醒 `overview_projection` 索引，并声明 `push` 支持将个人空间简报推送到项目。
 
 ## 1. 目标与范围
 
@@ -145,13 +145,13 @@ Feed 的项目／个人归属从原主人和真实项目关联读取，不因它
 
 ### 3.5 结合项目风险总览
 
-2026-10-27 用户已确定提供[项目风险总览](../risk-plugin/spec.md)，并与 Work Brief 结合。总览由风险插件管理，集中查看当前项目风险；简报由个人助理按 Skill 选择本次范围内值得关注的变化、影响和下一步，结合其他来源作综合说明。风险插件通过公共读取、摘要、定位和更新能力参与，Work Brief 沿用通用引用与卡型，不增加写死的风险分析流程或第二份风险状态。
+2026-10-27 用户已确定提供[项目风险总览](../archive/risk-plugin/spec.md)，并与 Work Brief 结合。总览由风险插件管理，集中查看当前项目风险；简报由个人助理按 Skill 选择本次范围内值得关注的变化、影响和下一步，结合其他来源作综合说明。风险插件通过公共读取、摘要、定位和更新能力参与，Work Brief 沿用通用引用与卡型，不增加写死的风险分析流程或第二份风险状态。
 
 已登记风险使用风险对象引用，保留具体影响、依据与下一步，并可打开该风险详情及所属项目总览。简报里从其他业务对象分析出的潜在风险仍须引用具体来源，不能伪装成已登记风险，也不因文字出现“风险”便自动登记或创建（装着 Goals 时的）Goal 顾虑。登记或后续处置由对应公开工具按已有授权完成；编辑简报正文不改变风险原件。
 
 总览的当前状态与已保存简报的历史依据分别呈现。刷新遵守 §3 的版本与人工修改规则；风险来源不可用时明确缺口或过期，其他来源仍可生成。跨项目汇总只读取已授权范围，不将无权限或未接入解释为零风险。是否纳入本次简报由助理按 Skill、当前变化和用户关注点判断，不因本次接入自动订阅通知。
 
-2026-10-27 已定风险复查采用“按需复查、结果并入简报”：用户或 AI 在已有委托内安排时间，调度与取消仍由原调度能力负责，个人助理到期读取最新依据。普通结果并入相应范围的简报，无实质变化时安静处理，不强制每次新建一份报告；重要变化或必要决定按已有通知设置提醒。简报区分复查后的无变化、未完成复查和来源缺口；失败、重启、重试与合并展示不重复报告同一结果。安排与完整边界归[风险需求](../risk-plugin/spec.md)，Work Brief 不维护复查任务状态。
+2026-10-27 已定风险复查采用“按需复查、结果并入简报”：用户或 AI 在已有委托内安排时间，调度与取消仍由原调度能力负责，个人助理到期读取最新依据。普通结果并入相应范围的简报，无实质变化时安静处理，不强制每次新建一份报告；重要变化或必要决定按已有通知设置提醒。简报区分复查后的无变化、未完成复查和来源缺口；失败、重启、重试与合并展示不重复报告同一结果。安排与完整边界归[风险需求](../archive/risk-plugin/spec.md)，Work Brief 不维护复查任务状态。
 
 ## 4. 后续操作与恢复
 

@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Security invariants S-return-trip-source, S-return-trip-destination and S-return-trip-delivery (docs/system/security-invariants/,
-// specs/draft-and-return/spec.md §5): the checks and the one writer of the return trips, run on a small in-memory storage. The shell's
+// specs/archive/draft-and-return/spec.md §5): the checks and the one writer of the return trips, run on a small in-memory storage. The shell's
 // wiring (the frame host, the pane relay, the settings cover) is in tests/settings-return-trips.e2e.test.ts. Public entries only
 // (tests may not reach into package sources: pnpm health:check).
 import assert from "node:assert/strict";

@@ -674,7 +674,12 @@ test("a matter without a source opens in its project without switching the curre
   await waitFor(`${lineText}.includes("联系摄影师")`);
   const index = await evaluate<number>(`[...document.querySelectorAll('#chooser-line .mt-row')].findIndex(row => row.textContent === "联系摄影师")`);
   await navigate(() => click(`#chooser-line [data-mt-key="${index}"] .mt-row`));
-  await waitFor(`document.querySelector('[data-mt-open="${photo}"][aria-expanded=true]')?.checkVisibility()`);
+  await waitFor(`(() => {
+    const row = document.querySelector('[data-mt-open="${photo}"][aria-expanded=true]');
+    if (!row?.checkVisibility()) return false;
+    const box = row.getBoundingClientRect(), list = row.closest(".mt-scroll").getBoundingClientRect();
+    return box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+  })()`);
   assert.equal(await evaluate("location.pathname + location.hash"), `/projects/${project}/`);
   assert.equal((await web.post<{ mainline: { current: string } }>(api + "/items/view", {})).mainline.current, hall);
 });

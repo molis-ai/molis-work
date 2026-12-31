@@ -3,6 +3,7 @@ export {
   type MemoryBackendPort, type MemoryCaller, type MemoryServicePorts, type MemoryProposal, type MemoryLearned,
 } from "./service.js";
 export { TAKE_BACK_MS } from "./forget-soon.js";
+export { nightlyMost, saveNightlyMost } from "./nightly.js";
 export { memoryDuplicateState } from "./mutations.js";
 export { type MemoryConversationState } from "./conversations.js";
 export { isUnreadableRow, memoryErrors } from "./support.js";
@@ -18,6 +19,8 @@ export { sameText, sameWords, looksLikeInstruction } from "./text.js";
 export { lastSaid, type MemoryInputIdentity, memoryInputSnapshots, typedIn, memoryInputSource, readMemoryInputSource, saidAt } from "./sources.js";
 export { DO_NOT_REMEMBER, quotedFrom, theirMessage } from "./spoken.js";
 export { prepareMatterAccounts, projectMatterAccounts, tonight, type MatterModelAccount, type MatterRound } from "./matters.js";
+export { type PatternsAsked, type PatternsTold } from "./patterns.js";
+export { type RenamesAsked, type RenamesTold } from "./renames.js";
 export {
   answered, prepareMemoryExtraction, projectMemoryExtractionDrafts,
   type MemoryExtractionModelDraft, type PreparedMemoryExtraction,

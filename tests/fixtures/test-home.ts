@@ -6,6 +6,7 @@ import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
+import type { CleanupScope } from "./ordered-cleanup.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalActionGatewayClient, MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { changeMcpClientCredential, molisWorkHostProjectReference, projectActionAvailability, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host/testing";
@@ -164,7 +165,7 @@ const reopenedOn = new Map<string, CloseSteps[]>();
  * host's options and may replace the policy or directory ports; `catalogPolicy: false` leaves every action available.
  * The test context closes the server, the host and the Home, in that order.
  */
-export async function openTestHome(t: TestContext, options: { homeDirectory?: string; host?: Partial<HostOptions>; catalogPolicy?: boolean; assertAccountCurrent?: () => void } = {}) {
+export async function openTestHome(t: CleanupScope, options: { homeDirectory?: string; host?: Partial<HostOptions>; catalogPolicy?: boolean; assertAccountCurrent?: () => void } = {}) {
   const ownedHome = options.homeDirectory === undefined;
   const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "molis-test-home-"));
   const workspaceFor = options.host?.workspaceFor;

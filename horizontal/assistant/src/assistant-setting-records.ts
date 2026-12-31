@@ -1,4 +1,5 @@
 import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, isAssistantBudget, assistantBudgetSchema } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { ASSISTANT_PROACTIVE_SETTING, DEFAULT_ASSISTANT_PROACTIVE, isAssistantProactive, assistantProactiveSchema } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt, bindSettingsHandlers, defineSettingsActions, isRecord } from "@molis-ai/molis-work-plugin-sdk";
@@ -16,18 +17,35 @@ function checkedBudgets(value: unknown) {
 
 export const LOOKBACK_KEY = "assistant.lookback";
 
-const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"]]);
+function checkedProactive(value: unknown) {
+  if (!isAssistantProactive(value)) throw assistantErrors.setting_invalid("Invalid proactive help preference", { key: "workbench.settings-assistant.proactive-invalid" });
+  return value;
+}
+
+/** Each preference: the row it is kept in, what holds until the person says otherwise, and what a value has to be. */
+const PREFERENCES: ReadonlyMap<string, { readonly name: string; readonly fallback: () => JsonValue; readonly check: (value: JsonValue) => unknown }> = new Map([
+  [ASSISTANT_BUDGET_SETTING, { name: "budgets", fallback: (): JsonValue => DEFAULT_ASSISTANT_BUDGETS, check: checkedBudgets }],
+  [LOOKBACK_KEY, { name: "lookback", fallback: (): JsonValue => LOOKBACK_DEFAULT, check: (value: JsonValue) => lookbackHours(value) }],
+  [ASSISTANT_PROACTIVE_SETTING, { name: "proactive", fallback: (): JsonValue => ({ ...DEFAULT_ASSISTANT_PROACTIVE }), check: checkedProactive }],
+]);
+function preference(key: string) {
+  const found = PREFERENCES.get(key);
+  if (!found) throw assistantErrors.setting_invalid("Unknown assistant setting", { key: "common.error.invalid" });
+  return found;
+}
 
 export const assistantReceiptPrefix = (projectId: string | null) => "preferences/receipt/" + JSON.stringify(projectId) + "/";
 
 /** The active preferences, their revisions and accepted requests share the Assistant's original SQLite table. */
 export class AssistantSettingRecords {
   constructor(private readonly db: ReturnType<typeof openHomeSqliteDatabase>) {}
-  readonly #budgetChanges = new Set<(actor: string) => void>();
+  readonly #changes = new Map<string, Set<(actor: string) => void>>();
 
-  onBudgetsChanged(notify: (actor: string) => void) {
-    this.#budgetChanges.add(notify);
-    return () => this.#budgetChanges.delete(notify);
+  /** Told once a preference has been written, by the name of its row (`PREFERENCES`). */
+  onChanged(name: "budgets" | "proactive", notify: (actor: string) => void) {
+    const told = this.#changes.get(name) ?? new Set();
+    this.#changes.set(name, told.add(notify));
+    return () => told.delete(notify);
   }
 
   private row(actorId: string, key: string) {
@@ -43,7 +61,8 @@ export class AssistantSettingRecords {
     this.db.prepare(`INSERT INTO assistant_settings(actor_id,key,revision,value) VALUES (?, ?, 1, ?)
       ON CONFLICT(actor_id,key) DO UPDATE SET revision=assistant_settings.revision+1, value=excluded.value`).run(actorId, key, value);
     // Readers run after the surrounding synchronous transaction and always read the committed value.
-    if (key === "budgets") queueMicrotask(() => { for (const notify of this.#budgetChanges) notify(actorId); });
+    const told = this.#changes.get(key);
+    if (told) queueMicrotask(() => { for (const notify of told) notify(actorId); });
   }
 
   remove(actorId: string, key: string) { this.db.prepare("DELETE FROM assistant_settings WHERE actor_id=? AND key=?").run(actorId, key); }
@@ -68,17 +87,17 @@ export class AssistantSettingRecords {
     return checkedBudgets(this.effectiveValue(actor, ASSISTANT_BUDGET_SETTING));
   }
 
+  proactive(actor: string) {
+    return checkedProactive(this.effectiveValue(actor, ASSISTANT_PROACTIVE_SETTING));
+  }
+
   private snapshot(actor: string, key: string): SettingSnapshot {
-    const name = names.get(key);
-    if (!name) throw assistantErrors.setting_invalid("Unknown assistant setting", { key: "common.error.invalid" });
-    const row = this.row(actor, name), revision = String(row?.revision ?? 0);
-    const observed = { key, revision, layer_revisions: { personal: revision } };
-    const fallback = key === ASSISTANT_BUDGET_SETTING ? DEFAULT_ASSISTANT_BUDGETS : LOOKBACK_DEFAULT;
+    const { name, check, ...kept } = preference(key), row = this.row(actor, name), revision = String(row?.revision ?? 0);
+    const observed = { key, revision, layer_revisions: { personal: revision } }, fallback = kept.fallback();
     if (!row || this.get(actor, "inherited/" + name) === revision) return { ...observed, state: "ok", layers: { provider_default: fallback } };
     try {
       const value: JsonValue = JSON.parse(String(row.value));
-      if (key === ASSISTANT_BUDGET_SETTING) checkedBudgets(value);
-      if (key === LOOKBACK_KEY) lookbackHours(value);
+      check(value);
       return { ...observed, state: "ok", layers: { provider_default: fallback, personal: value } };
     } catch { return { key, revision, state: "unavailable", reason: readWorkbenchText("common.error.conflict") }; }
   }
@@ -94,17 +113,9 @@ export class AssistantSettingRecords {
       },
       readReceipt: identity => { const raw = this.get(actor, receiptKey(identity)); return raw ? JSON.parse(raw) as SettingsWriteReceipt : undefined; },
       writeChange: ({ key, change }) => {
-        const name = names.get(key);
-        if (!name) throw assistantErrors.setting_invalid("Unknown assistant setting", { key: "common.error.invalid" });
-        const value = "set" in change ? change.set : null;
-        let encoded: string;
-        if (key === ASSISTANT_BUDGET_SETTING) {
-          encoded = JSON.stringify("set" in change ? checkedBudgets(value) : DEFAULT_ASSISTANT_BUDGETS);
-        } else {
-          if ("set" in change) lookbackHours(value);
-          encoded = JSON.stringify(value ?? LOOKBACK_DEFAULT);
-        }
-        this.set(actor, name, encoded);
+        const { name, fallback, check } = preference(key);
+        if ("set" in change) check(change.set);
+        this.set(actor, name, JSON.stringify("set" in change ? change.set : fallback()));
         if ("inherit" in change) this.set(actor, "inherited/" + name, String(this.row(actor, name)!.revision));
       },
       saveReceipt: (identity, receipt) => this.set(actor, receiptKey(identity), JSON.stringify(receipt)),
@@ -140,6 +151,7 @@ const declaration: SettingsDeclaration = {
       schema: { type: "object", required: ["count", "unit"], properties: {
         count: { type: "integer", minimum: 1 }, unit: { type: "string", enum: ["hours", "days", "weeks"] } } } },
     { key: ASSISTANT_BUDGET_SETTING, title: { key: "workbench.settings-assistant.budgets" }, layers: ["personal"], schema: assistantBudgetSchema },
+    { key: ASSISTANT_PROACTIVE_SETTING, title: { key: "workbench.settings-assistant.proactive" }, layers: ["personal"], consequence: ["reach"], schema: assistantProactiveSchema },
   ],
   read: { capability_id: assistantSettingActions.read.capability_id },
   write: { capability_id: assistantSettingActions.write.capability_id },

@@ -1,4 +1,4 @@
-import type { UiFailureView } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiDraftFlushDetail, UiFailureView } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SettingsEditor } from "../../settings-view.js";
 import type { FrameDown, FrameScope, FrameUp } from "../plugin-frame/types.js";
@@ -32,21 +32,31 @@ function settingRow({ title, key, hint, field }: Entry, form: Form) {
 export function mountSettingsForm(root: HTMLElement, data: Form, port: MessagePort, scope: FrameScope,
   take: TakeInteractionCredential, show: UiFailureView["show"]) {
   root.innerHTML = renderSettingsSection({ title: data.title, body: data.rows.map(entry => settingRow(entry, data)).join(""), className: "settings-section" });
-  const pending = new Map<string, (reply: Saved) => void>();
+  // The static settings frame has no HTTP client. Wait for the parent to return the value the form will display.
+  const pending = new Map<string, { resolve(result: Saved): void; reply: Promise<Saved> }>();
+  scope.listen(document, "molis-work:draft-flush", event => {
+    const detail = (event as CustomEvent<UiDraftFlushDetail>).detail;
+    if (detail?.quitting) for (const { reply } of pending.values()) {
+      detail.waitUntil(reply.then(saved => { if ("error" in saved) throw new Error(saved.error); }));
+    }
+  });
   scope.listen(port, "message", event => {
     const message = (event as MessageEvent<FrameDown>).data;
     if (message.type !== "setting-saved") return;
-    pending.get(message.key)?.(message.result);
+    pending.get(message.key)?.resolve(message.result);
     pending.delete(message.key);
   });
   scope.own(() => pending.clear());
   scope.listen(root, "submit", event => {
     event.preventDefault();
     if (!(event.target instanceof HTMLFormElement)) return;
-    void submitSetting(event.target, data, show, change => new Promise(resolve => {
-      pending.set(change.key, resolve);
+    void submitSetting(event.target, data, show, change => {
+      let resolve!: (result: Saved) => void;
+      const reply = new Promise<Saved>(accept => { resolve = accept; });
+      pending.set(change.key, { resolve, reply });
       port.postMessage({ type: "setting-submit", ...change, credential: take() } satisfies FrameUp);
-    }));
+      return reply;
+    });
   });
 }
 

@@ -43,7 +43,7 @@
   button.mw-color-dot {
     position: relative; display: grid; place-items: center; width: 32px; height: 32px; min-width: 0; padding: 0;
     background: transparent; border: 0; border-radius: 50%; cursor: pointer;
-    &::before { content: ""; width: 22px; height: 22px; border-radius: 50%; background: var(--category); }
+    &::before { content: ""; width: var(--mw-color-dot-size, 22px); aspect-ratio: 1; border-radius: 50%; background: var(--category); }
     &:hover::before { outline: 1px solid var(--ink-soft); outline-offset: 2px; }
     &:is([aria-pressed=true], [aria-current=true])::before { outline: 2px solid var(--ink); outline-offset: 2px; }
     &:is([aria-pressed=true], [aria-current=true])::after {
@@ -552,7 +552,7 @@
   .mw-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 
-  /* Keep compact actions the same size across panes. Touch needs a larger target. */
+  /* The row follows the hit target. The painted action stays compact on both inputs. */
   :root { --compact-h: 28px; }
   @media (pointer: coarse) { :root { --compact-h: 44px; } }
   .mw-failure-actions {
@@ -564,7 +564,6 @@
     white-space: normal;
     > .mw-btn {
       max-width: 100%; white-space: normal; overflow-wrap: anywhere;
-      @media (pointer: coarse) { min-height: 44px; }
     }
     /* A diagnostic's inline hit area must not reach into a wrapped action. */
     > [data-molis-call-id] { --reach: 0px; min-height: 28px; }
@@ -621,8 +620,7 @@
   }
   body .mw-btn:active { filter: none; }
   .mw-btn--sm { --control-pad-x: 9px; gap: 5px; }
-  .mw-input-group > .mw-btn { --control-h: inherit; }
-  .mw-btn--lg { min-height: max(36px, var(--compact-h)); padding-inline: 16px; svg { width: 16px; height: 16px; } }
+  .mw-btn--lg { padding-inline: 16px; svg { width: 16px; height: 16px; } }
   .mw-btn--icon, .mw-btn--icon-only {
     width: var(--control-h);
     min-width: var(--control-h);
@@ -654,7 +652,7 @@
     &:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-soft); }
   }
   .mw-btn--ghost {
-    border-color: transparent; background: transparent; color: var(--ink-soft);
+    background: transparent; color: var(--ink-soft);
     &:hover:not(:disabled) { background: var(--nav-hover); color: var(--ink); }
     /* A ghost with words keeps an outline, so a button never reads as plain text; one that is only an icon stays bare. */
     &:not(.mw-btn--icon, .mw-btn--icon-only) { border-color: var(--line-strong); }
@@ -695,17 +693,24 @@
     &:hover:not(:disabled) {
       text-decoration: underline;
       text-underline-offset: 3px;
-      background: transparent;
     }
     &:active:not(:disabled) { color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
-  /* Transparent borders leave the whole key hittable and keep native hover, pressed and disabled fills. */
-  @media (pointer: coarse) and (forced-colors: none) {
-    .mw-btn:is(.mw-btn--primary, .mw-btn--secondary, .mw-btn--danger):not(.mw-btn--icon-only, .mw-btn--icon, .mw-btn--lg) {
-      min-height: 44px; padding-block: 0; border: solid transparent; border-width: 8px 0;
+  /* Reserve 8px inside each end of the 44px target, without reaching into the next row.
+     The transparent border image leaves the variant's actual border color available to
+     the inner edge through every state. The composer foot owns its joined send control. */
+  @media (pointer: coarse) {
+    :root body .mw-btn:not(.mw-btn--link, .mw-composer__foot .mw-btn) {
+      min-width: 44px; min-height: 44px; padding-block: 0;
+      border-width: 8px 0; border-image: linear-gradient(transparent, transparent) 1;
       background-clip: padding-box; border-radius: 8px / 16px; box-shadow: none;
-      &.mw-btn--secondary::before { content: ""; position: absolute; inset: 0; border: 1px solid var(--control-border); border-radius: 8px; }
+      &:is(.mw-btn--icon-only, .mw-btn--icon) { border-inline-width: 8px; border-radius: 16px; }
+      &::before { content: ""; position: absolute; inset: 0; pointer-events: none; border-width: 1px; border-style: inherit; border-color: inherit; border-radius: 8px; }
+      @media (forced-colors: active) {
+        border-color: transparent;
+        &::before { border-color: ButtonText; }
+      }
     }
   }
   @keyframes mw-loading-out { from { opacity: 1; visibility: visible; } to { opacity: 0; visibility: hidden; } }
@@ -790,10 +795,9 @@
   }
   .mw-input-group .mw-input, .mw-number .mw-input {
     border: 0; outline: 0; min-height: 26px; padding: 0; min-width: 0; background: transparent; box-shadow: none; border-radius: 0;
-  }
-  .mw-input-group .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]),
-  .mw-number .mw-input:is(:hover, :focus, :focus-visible, [aria-invalid="true"]) {
-    border: 0; outline: 0; background: transparent; box-shadow: none;
+    &:is(:hover, :focus, :focus-visible, [aria-invalid="true"]) {
+      border: 0; outline: 0; background: transparent; box-shadow: none;
+    }
   }
   @media (forced-colors: active) {
     :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger):not(.mw-input-group *, .mw-number *):focus-visible,
@@ -1150,8 +1154,8 @@
     padding: 0 8px; overflow: hidden;
   }
   .mw-layout-primitives .mw-sidebar--rail .mw-btn {
-    width: 36px; min-width: 36px; height: 32px; min-height: 32px; padding: 0;
-    border: 0; border-radius: 8px; background: transparent; color: var(--faint);
+    width: 36px; min-width: 36px; padding: 0;
+    border-color: transparent; border-radius: 8px; background: transparent; color: var(--faint);
     box-shadow: none;
   }
   .mw-layout-primitives .mw-sidebar--rail .mw-btn svg { width: 20px; height: 20px; color: inherit; stroke-width: 1.6; }
@@ -1414,7 +1418,7 @@
   /* Compact variants shrink the chrome for a mouse. A finger still needs the
      full target in both directions, including buttons inserted after mount. */
   @media (pointer: coarse) {
-    body :is(.mw-btn:not(.mw-btn--link), button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
+    body :is(button.mw-btn--link, a.mw-btn--link[href], button.mw-toggle, .mw-tabs__tab, [data-view-switch] > :is(button, a)) { min-width: 44px; min-height: 44px; }
     .mw-form label.mw-check-row { min-height: 44px; align-items: center; }
     .mw-menu__item, .mw-select-picker > .mw-select-picker__trigger { min-height: 44px; }
     .mw-menu.mw-select-picker__menu .mw-select-picker__item { min-height: 44px; font-size: 15px; }
@@ -2391,6 +2395,7 @@
     & :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } & .assistant-round > .mw-receipt { justify-self: end; max-width: 88%; margin-top: -8px; }
     & .assistant-round-status[hidden] { display: none; } & .assistant-round-status [data-retry-until] { font-variant-numeric: tabular-nums; }
     & .assistant-round-status[data-phase="failed"] { color: var(--danger); }
+    & .assistant-round-status > [data-assistant-hand-back] { margin-inline-start: 10px; }
     /* What needs the person: a question to answer, or an exact effect to allow. */
     & .assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-strong); }
     & .assistant-card-title { margin: 0; font-weight: 500; color: var(--ink); }
@@ -2500,53 +2505,57 @@
   body.immersive-workbench .tree-resizer:is(:hover, :focus-visible, .is-dragging, [data-dragging])::after { background: var(--focus); opacity: .7; }
 
   /* ─── Controls ─── */
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-btn {
-    transition:
-      background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint),
-      border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint),
-      transform var(--dur-move) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
-    will-change: auto;
-  }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger):active:not(:disabled, [aria-disabled="true"], [aria-expanded="true"], [aria-haspopup]) {
-    transform: scale(.97); filter: none; transition-duration: var(--dur-press);
-  }
-  /* Buttons: graphite primary keeps a flat fill; secondary keeps its paper border and lift from BUTTON_STYLES. */
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-btn--primary { background-image: none; }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-btn:disabled, body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-btn[aria-disabled="true"] { box-shadow: none; background-image: none; }
-
-  /* Segmented controls: the thumb settles on a spring; slots brighten on hover. */
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-toggle-group[data-seg-thumb]::before { border-radius: 6px; background: var(--paper); box-shadow: var(--lift-1); transition-timing-function: var(--ease-quint); }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-toggle-group:where(:not([data-view-switch])) > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-toggle svg { transition: transform var(--dur-move) var(--ease-spring); }
-
-  /* Fields: the edge of the one you are writing in darkens to a thin grey line; a grouped field gets it on its group. */
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) :is(.mw-input, .mw-textarea, .mw-select, .mw-input-group) {
-    transition: border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
-  }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) :is(.mw-input, .mw-textarea, .mw-select):not([data-plain-field], [aria-invalid="true"], .mw-input-group *, .mw-number *):focus-visible,
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-input-group:not(:has([aria-invalid="true"])):focus-within {
-    outline: none; border-color: var(--control-ring); box-shadow: none;
-  }
-  @media (forced-colors: active) {
-    body:is(.immersive-workbench, .settings-page, .project-preferences-page) :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger, .mw-otp__cell):not([data-plain-field], .mw-input-group *, .mw-number *):focus-visible,
-    body:is(.immersive-workbench, .settings-page, .project-preferences-page) :is(.mw-input-group, .mw-number):not([data-plain-field]):focus-within {
-      outline: 2px solid Highlight; outline-offset: 1px;
+  body:is(.immersive-workbench, .settings-page, .project-preferences-page) {
+    & .mw-btn {
+      transition:
+        background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint),
+        border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint),
+        transform var(--dur-move) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
+      will-change: auto;
     }
-  }
+    & :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger):active:not(:disabled, [aria-disabled="true"], [aria-expanded="true"], [aria-haspopup]) {
+      transform: scale(.97); filter: none; transition-duration: var(--dur-press);
+    }
+    /* Buttons: graphite primary keeps a flat fill; secondary keeps its paper border and lift from BUTTON_STYLES. */
+    & .mw-btn--primary { background-image: none; }
+    & .mw-btn:disabled, & .mw-btn[aria-disabled="true"] { box-shadow: none; background-image: none; }
 
-  /* Check and switch: the tick draws itself; the knob lands on a spring. */
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-check, body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-radio { transition: background-color var(--dur-hover) var(--ease-quint), border-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-check:active:not(:disabled), body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-radio:active:not(:disabled) { transform: scale(.86); }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-check:checked::after { animation: craft-tick 250ms var(--ease-quint) both; transform-origin: 30% 70%; }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-radio:checked::after { animation: craft-pop 250ms var(--ease-spring) both; }
+    /* Segmented controls: the thumb settles on a spring; slots brighten on hover. */
+    & .mw-toggle-group[data-seg-thumb]::before { border-radius: 6px; background: var(--paper); box-shadow: var(--lift-1); transition-timing-function: var(--ease-quint); }
+    & .mw-toggle-group:where(:not([data-view-switch])) > .mw-toggle:not(.is-current, [aria-pressed="true"], [aria-current]):hover { color: var(--ink); }
+    & .mw-toggle svg { transition: transform var(--dur-move) var(--ease-spring); }
+
+    /* Fields: the edge of the one you are writing in darkens to a thin grey line; a grouped field gets it on its group. */
+    & :is(.mw-input, .mw-textarea, .mw-select, .mw-input-group) {
+      transition: border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
+    }
+    & :is(.mw-input, .mw-textarea, .mw-select):not([data-plain-field], [aria-invalid="true"], .mw-input-group *, .mw-number *):focus-visible,
+    & .mw-input-group:not(:has([aria-invalid="true"])):focus-within {
+      outline: none; border-color: var(--control-ring); box-shadow: none;
+    }
+    @media (forced-colors: active) {
+      & :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger, .mw-otp__cell):not([data-plain-field], .mw-input-group *, .mw-number *):focus-visible,
+      & :is(.mw-input-group, .mw-number):not([data-plain-field]):focus-within {
+        outline: 2px solid Highlight; outline-offset: 1px;
+      }
+    }
+
+    /* Check and switch: the tick draws itself; the knob lands on a spring. */
+    & .mw-check, & .mw-radio { transition: background-color var(--dur-hover) var(--ease-quint), border-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
+    & .mw-check:active:not(:disabled), & .mw-radio:active:not(:disabled) { transform: scale(.86); }
+    & .mw-check:checked::after { animation: craft-tick 250ms var(--ease-quint) both; transform-origin: 30% 70%; }
+    & .mw-radio:checked::after { animation: craft-pop 250ms var(--ease-spring) both; }
+  }
   @keyframes craft-tick { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
   @keyframes craft-pop { from { transform: scale(.2); opacity: 0; } to { transform: none; opacity: 1; } }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-switch__track::after { transition: transform 250ms var(--ease-spring), background-color var(--dur-hover) var(--ease-quint); }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-switch input:active:not(:disabled) + .mw-switch__track::after { width: 17px; }
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) .mw-switch input:checked:active:not(:disabled) + .mw-switch__track::after { transform: translateX(11px); }
+  body:is(.immersive-workbench, .settings-page, .project-preferences-page) {
+    & .mw-switch__track::after { transition: transform 250ms var(--ease-spring), background-color var(--dur-hover) var(--ease-quint); }
+    & .mw-switch input:active:not(:disabled) + .mw-switch__track::after { width: 17px; }
+    & .mw-switch input:checked:active:not(:disabled) + .mw-switch__track::after { transform: translateX(11px); }
 
-  /* Disclosure chevrons turn on the same curve everywhere. */
-  body:is(.immersive-workbench, .settings-page, .project-preferences-page) :is(.mw-disclosure, details > summary) > svg:is(:first-child, :last-child) { transition: transform var(--dur-move) var(--ease-quint); }
+    /* Disclosure chevrons turn on the same curve everywhere. */
+    & :is(.mw-disclosure, details > summary) > svg:is(:first-child, :last-child) { transition: transform var(--dur-move) var(--ease-quint); }
+  }
 
   /* ─── Overlays ─── */
   /* Creating a Goal is writing: two borderless lines; focus draws a pen line under the one you are on. */
@@ -2813,7 +2822,7 @@
 
   @media (max-width: 600px), (pointer: coarse) {
     body.immersive-workbench .assistant-strip-chip { height: 44px; }
-    body.immersive-workbench :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) :is(button:not(.assistant-inline-object), summary, a[href]:not(.assistant-link), input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 44px; min-height: 44px; }
+    body.immersive-workbench :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) :is(button:not(.assistant-inline-object, .mw-btn:not(.mw-btn--link)), summary, a[href]:not(.assistant-link, .mw-btn:not(.mw-btn--link)), input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 44px; min-height: 44px; }
     body.immersive-workbench :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) .mw-check-row { min-height: 44px; }
     body.immersive-workbench .assistant-head { height: 52px; }
     /* The 44px target grows 8px on either side of the 28px key. Take that space from its lower margin. */
@@ -3056,8 +3065,6 @@
 .mw-ix-answered dd, .mw-ix-preview dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; white-space: pre-line; }
 @media (max-width: 760px), (pointer: coarse) {
   :is(.mw-ix-option, .mw-ix-choices .mw-choice) { min-height: 44px; }
-  .mw-ix-card .mw-btn { min-height: 44px; }
-  .mw-ix-card .mw-btn--icon-only { width: 44px; min-width: 44px; }
 }
 @media (max-width: 600px) {
   .mw-ix-card { padding: 12px 12px 14px; }

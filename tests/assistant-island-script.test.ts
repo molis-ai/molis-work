@@ -1,3 +1,4 @@
+import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { buildSync } from "esbuild";
@@ -103,14 +104,19 @@ test("CUI-18: a read-only check after refresh unlocks the draft only while this 
 
 test("a page handover sends directly with stable keys without touching the person's input", async () => {
   const sent: Array<[string, { named: string; written_by: string }]> = [];
+  const tray = { files: [], materialRevision: 0 }, opened: string[] = [];
+  const bind = async (id: string) => { opened.push(id); tray.materialRevision++; };
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
-    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, heading: { aboutObject: async () => {} },
-    composer: { checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
+    session: { signal: new AbortController().signal, works: [{ work_id: "report" }] }, tray, editorState: { sending: 0 },
+    heading: { aboutObject: () => bind("new") }, switchTo: bind,
+    composer: { askAssistant: noop, checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
   });
   const text = "from the page", long = "page-message-".repeat(8);
-  for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
-    await delegate({ message_id, text, materials: [] });
+  await delegate({ message_id: "handover", text, materials: [] });
+  for (const message_id of [long + "a", long + "a", long + "b"]) {
+    await delegate({ message_id, work_id: "report", text, materials: [] });
   }
+  assert.deepEqual(opened, ["new", "report", "report", "report"]);
   assert.equal(sent.length, 4);
   for (const [words, options] of sent) {
     assert.equal(words, text);
@@ -945,6 +951,15 @@ test("91-3: question-editors passes surfaceProblem to adoptView so transient par
     problem: { message: "Answered, but next turn could not start: no model", action: "Send continue" },
   };
   const adopted: Array<[string, unknown, boolean | undefined]> = [];
+  let changed!: () => void;
+  const saves: unknown[] = [];
+  const request = createUiRequest({
+    origin: "https://page.example", token: () => "test", newKey: () => "one", readText: t.text,
+    fetch: async (_, init) => {
+      saves.push(JSON.parse(String(init.body)).values);
+      return Response.json({}, { status: saves.length === 1 ? 503 : 200 });
+    },
+  }, UI_HOST_CLIENT_CODES);
   let submitHandler!: () => Promise<void>;
   const submitButton = new MiniElement("button");
   const note = new MiniElement("p");
@@ -961,14 +976,16 @@ test("91-3: question-editors passes surfaceProblem to adoptView so transient par
   parent.append(card);
   const doc = Object.assign(new EventTarget(), { createElement: (tag: string) => new MiniElement(tag) });
   const editors = assistantModule("question-editors", {
-    document: doc, window: new EventTarget(), HTMLElement: MiniElement, Element: MiniElement,
+    document: doc, window: Object.assign(new EventTarget(), { setTimeout }), HTMLElement: MiniElement, Element: MiniElement,
     setTimeout, clearTimeout,
   }).questionEditors({
     session: { signal: new AbortController().signal, curId: work.work_id, works: [work], project: null },
-    api: async () => transientView,
+    api: async (_: string, _method: string, body: unknown, path: string) => path.endsWith("/question-draft")
+      ? request(path, { body }) : transientView,
     host: { route: String },
     readText: t.text,
-    drawn(_node: MiniElement, _html: string, handlers: { onSubmit: () => Promise<void> }, key: string) {
+    drawn(_node: MiniElement, _html: string, handlers: { onChange: () => void; onSubmit: () => Promise<void> }, key: string) {
+      changed = handlers.onChange;
       submitHandler = handlers.onSubmit;
       const client = { read: () => ({ minutes: 45 }), write: noop, destroy: noop, showErrors: noop, composing: false };
       card.ix = client;
@@ -982,6 +999,15 @@ test("91-3: question-editors passes surfaceProblem to adoptView so transient par
   });
 
   editors.renderQuestion(card, work, round, question);
+  // A button selection has no typed field. An immediate quit must notice if the delayed draft write fails.
+  const { flushTypedDrafts } = browserModule("browser-utils", { CustomEvent, molisWorkRequest: request });
+  changed();
+  await assert.rejects(flushTypedDrafts(doc, () => true), /Write did not complete/);
+  assert.deepEqual(saves, [{ minutes: 45 }]);
+  assert.equal(note.dataset.tone, "error");
+  changed();
+  await flushTypedDrafts(doc, () => true);
+  assert.deepEqual(saves, [{ minutes: 45 }, { minutes: 45 }]);
   await submitHandler();
   assert.equal(adopted.length, 1);
   assert.deepEqual(adopted[0], [work.work_id, transientView, true]);

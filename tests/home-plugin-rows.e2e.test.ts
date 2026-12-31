@@ -18,8 +18,9 @@ test("the brief version and home controls stay reachable in a narrow pane", { ti
   await client.invoke(me, workBriefActions.save, { request_id: "second", draft: {
     claims: [{ text: "Delivery delayed by ten days." }, { text: "Confirm the other supplier on Thursday." }],
   } });
-  await b.setViewport(390, 844, true);
-  for (const lang of ["en", "zh"]) {
+  for (const [lang, width, touch] of [["en", 390, false], ["en", 390, true], ["ja", 600, false], ["zh", 390, true]] as const) {
+    await b.setViewport(width, 844, touch);
+    await b.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, b.sessionId);
     const url = b.origin + "/locale?lang=" + lang + "&next=" + encodeURIComponent("/projects/" + project + "/");
     await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
     await b.waitFor("document.querySelector('[data-home-version] button')?.checkVisibility()", 30_000);
@@ -30,6 +31,14 @@ test("the brief version and home controls stay reachable in a narrow pane", { ti
         button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
     })`);
     assert.deepEqual(reachable, [true, true, true, true], lang);
+    await b.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    const actions: [number, boolean, boolean][] = await b.evaluate<[number, boolean, boolean][]>(`[...document.querySelectorAll('.home-page-actions button')].map(el => {
+      const r = el.getBoundingClientRect(), x = r.left + r.width / 2;
+      return [${touch} ? el.clientHeight : r.height,
+        !${touch} || Math.min(r.width, r.height) >= 44,
+        [r.top + 1, r.bottom - 1].every(y => el.contains(document.elementFromPoint(x, y)))];
+    })`);
+    assert.deepEqual(actions, Array(3).fill([28, true, true]), `${lang} at ${width}, touch=${touch}`);
   }
 });
 

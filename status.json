@@ -1,6 +1,6 @@
 {
-  "revision": "65bb3cf3b1e511b3a89949cbbdcfa8f23aa64e00",
-  "generatedAt": "2026-12-31T14:30:39Z",
+  "revision": "cd387f88fc8c97c838605b75da6d1f9f7e0374a3",
+  "generatedAt": "2026-12-31T14:44:58Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9135,7 +9135,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/65bb3cf3b1e511b3a89949cbbdcfa8f23aa64e00/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/cd387f88fc8c97c838605b75da6d1f9f7e0374a3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10153,14 +10153,6 @@
       "title": "统一全仓单行按钮为 28px，保留触屏点击范围"
     },
     {
-      "number": 4767,
-      "title": "逐包精简 32 · 复用插件事件来源、订阅身份和日志字段"
-    },
-    {
-      "number": 4769,
-      "title": "逐包精简 33 · 收拢缩略图展示和浏览器观察范围判断"
-    },
-    {
       "number": 4770,
       "title": "逐包精简 34 · 预装插件复用运行时的发布清单判断"
     },
@@ -10243,10 +10235,6 @@
     {
       "number": 4832,
       "title": "审批列表不再复制整段历史，收件箱只取没处理完的，Cognia 只读相关来源和草稿"
-    },
-    {
-      "number": 4834,
-      "title": "平台卡片在插件页面里的占位念出自己的名称"
     },
     {
       "number": 4835,

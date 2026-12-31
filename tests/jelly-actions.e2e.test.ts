@@ -118,11 +118,17 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   assert.deepEqual(await evaluate("(line => [line.textContent, line.hasAttribute('data-mw-state')])(document.querySelector('[data-jelly-note-status]'))"), ["", false]);
 
   // One line after another: the box empties and keeps the caret.
+  const quickControls = () => evaluate(`[document.querySelector(".jelly-quick > svg").checkVisibility(),
+    document.querySelector('[data-jelly-act="quick"]').checkVisibility()]`);
   await click("[data-jelly-quick]");
-  await type("Pick the night photos"); await key("Enter", 13, "\r");
+  assert.deepEqual(await quickControls(), [true, false]);
+  await type("Pick the night photos");
+  assert.deepEqual(await quickControls(), [false, true]);
+  await key("Enter", 13, "\r");
   const row = ".jelly-rail [data-jelly-toggle]";
   await waitFor(seen(row));
   assert.deepEqual(await evaluate("[document.activeElement.matches('[data-jelly-quick]'), document.activeElement.value]"), [true, ""]);
+  assert.deepEqual(await quickControls(), [true, false]);
 
   // What is sent from here on can be refused.
   await evaluate(`(() => { const original = window.fetch; window.refused = [];

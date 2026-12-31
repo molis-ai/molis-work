@@ -1624,7 +1624,7 @@ test("122-2 the calendar tells the line what is not over yet and starts inside t
   const f = fixture(t), action = (id: string) => jellyManifest.actions!.find(one => one.capability_id === id)! as never;
   const make = (input: object) => f.bound.invoke(action("jelly.work-item.create"), input as never) as Promise<{ subject: { kind: string; id: string } }>;
   const made = await make({ name: "开放日", request_id: "r-1", date: "2026-09-20" });
-  assert.deepEqual(await make({ name: "开放日", request_id: "r-1", date: "2026-09-20" }), made, "the same request, the same entry");
+  assert.deepEqual(await make({ name: "开放日", request_id: "r-1", date: "2026-09-20" }), { subject: made.subject }, "the same request, the same entry, and nothing new to take back");
   await assert.rejects(make({ name: "没有日子", request_id: "r-2" }), { code: "actions.input_invalid" });
   await make({ name: "已经过了", request_id: "r-3", date: "2026-09-10" });
   await make({ name: "太远了", request_id: "r-4", date: "2026-11-01" });
@@ -1767,4 +1767,40 @@ test("P2-9 Jelly UI: molis-work:select-item guards unsaved entry draft modal and
   await selectItem({ itemId: created.id });
   assert.equal(categoriesDialog.open, false, "categories modal closes on select-item");
   assert.equal(panelDialog.open, true, "selected calendar entry opens after closing categories modal");
+});
+
+test("S-agent-undo an edit or a creation is taken back whole from its receipt, the later one first, and refused once a row changed since", async t => {
+  const { bound, month } = fixture(t), conflict = { code: "jelly.conflict" };
+  const { item } = await bound.invoke(a.createItem, { item: { title: "交稿", start_date: "2026-09-10" } });
+  const first = await bound.invoke(a.updateItem, { id: item.id, patch: { title: "交初稿" } });
+  const second = await bound.invoke(a.updateItem, { id: item.id, patch: { completed: true } });
+  await assert.rejects(bound.invoke(a.revert, { changes: first.undo }), conflict);
+  await bound.invoke(a.revert, { changes: second.undo });
+  await bound.invoke(a.revert, { changes: first.undo });
+  const back = (await bound.invoke(a.item, { id: item.id })).item!;
+  assert.deepEqual([back.title, back.completed_at, back.revision], ["交稿", null, 5]);
+
+  const made = await bound.invoke(a.createSeries, { series: { title: "站会", start_date: "2026-09-01", rule: { unit: "day", every: 1 } } });
+  const split = await bound.invoke(a.updateSeries, { id: made.series.id, original_date: "2026-09-05", scope: "thisAndFuture", patch: { title: "晨会" } });
+  assert.notEqual(split.series.id, made.series.id);
+  await assert.rejects(bound.invoke(a.revert, { changes: made.undo }), conflict);
+  await bound.invoke(a.revert, { changes: split.undo });
+  assert.deepEqual([...new Set((await month()).items.map(entry => entry.title))].sort(), ["交稿", "站会"].sort());
+  await bound.invoke(a.revert, { changes: made.undo });
+  assert.deepEqual((await month()).items.map(entry => entry.title), ["交稿"]);
+
+  const category = await bound.invoke(a.saveCategory, { name: "写作" });
+  await bound.invoke(a.updateItem, { id: item.id, patch: { category_id: category.category.id } });
+  await assert.rejects(bound.invoke(a.revert, { changes: category.undo }), conflict, "an entry was filed under it");
+
+  const note = await bound.invoke(a.saveNote, { title: "一", body: "原文" }), edited = await bound.invoke(a.saveNote, { id: note.note.id, body: "改过" });
+  await bound.invoke(a.revert, { changes: edited.undo });
+  assert.equal((await bound.invoke(a.note, { id: note.note.id })).note.body, "原文");
+  await bound.invoke(a.revert, { changes: note.undo });
+  await assert.rejects(bound.invoke(a.note, { id: note.note.id }), { code: "jelly.not_found" });
+
+  const kept = await bound.invoke(jellyContentActions.receive, { title: "交来的", body: "一", request_id: "undo-1" }), taken = await bound.invoke(jellyContentActions.receive, { title: "交来的", body: "二", request_id: "undo-2" });
+  await bound.invoke(a.saveNote, { id: kept.subject.id, body: "接着写" });
+  await assert.rejects(bound.invoke(a.discardReceived, { id: kept.subject.id }), conflict);
+  assert.deepEqual(await bound.invoke(a.discardReceived, { id: taken.subject.id }), { ok: true });
 });

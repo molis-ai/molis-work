@@ -43,14 +43,6 @@ export interface FeedAttentionPort {
   };
 }
 
-/** One Inbox entry that ignoring an item closed (`feed_items.ignored_attention_json`). */
-export interface FeedIgnoredAttention {
-  entry_id: string;
-  reason: AttentionEntryRecord["reason"];
-  status: "open" | "in_progress";
-  detail: Record<string, unknown>;
-}
-
 /** The project journal's record of an item change; the journal keeps its own event names. */
 export interface FeedJournalEvent {
   project_id: string;

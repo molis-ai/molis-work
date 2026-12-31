@@ -558,13 +558,13 @@ test("S-agent-handout a follow-up that cannot start takes nothing from what the 
   assert.equal(w.failures.length, 1, "it is logged");
 });
 
-test("S-agent-handout a part whose permission ended while it waited for its turn is shown as one to check, and the person can stop it", { timeout: 60_000 }, async t => {
+test("S-agent-handout a part whose work ended while it waited for its turn is shown as one to check, and the person can stop it", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out."], part: [] }, { limit: 0 });
   const { ref: from } = await w.start("WRITE_THE_REPORT");
   await w.ended(from);
   const id = (await w.parts())[0]!.part_id, shown = async () => (await w.subtasks().list(from)).find(one => one.subagent_id === id)!;
   assert.deepEqual([(await shown()).state, (await shown()).queued], ["running", true]);
-  await w.adapter.delegations!.endSessionWork(OWNER, id, { beforeEffect: async () => {}, assertCurrent: () => {} });
+  await w.adapter.workLifetimes!.endSessionWork(OWNER, id, { beforeEffect: async () => {}, assertCurrent: () => {} });
   w.allow(3);
   await until(() => w.failures.length);
   assert.deepEqual([(await shown()).state, (await shown()).queued], ["reconcile-required", undefined]);
@@ -605,7 +605,7 @@ test("S-agent-handout S-agent-works C-09 a part that waited for its turn while t
   const id = (await w.parts())[0]!.part_id;
   w.takeBack(); w.allow(3);
   await until(async () => (await w.subtasks().list(from)).find(one => one.subagent_id === id)?.state === "failed");
-  assert.deepEqual([(await w.rounds(id)).length, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [0, 0, "agent.delegation_ended"]);
+  assert.deepEqual([(await w.rounds(id)).length, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [0, 0, "agent.work_ended"]);
 });
 
 test("what a helper asks while a role is still at work for the same step is told to the conversation once, and the role's result still comes back", { timeout: 60_000 }, async t => {

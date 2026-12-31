@@ -1,7 +1,7 @@
 import { type AttrValue, cx, escapeHtml, renderAttrs, safeLocalHref } from "./html.js";
 import { renderButton, icon, type PluginIconName } from "./state-ring.js";
 import { trySharedUiText, tryUiText } from "./text.js";
-import { composing } from "../browser.js";
+import { composing } from "../browser/floating-and-ime.js";
 import type { SettingsPageContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MwTone } from "./feedback.js";
 

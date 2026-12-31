@@ -280,7 +280,7 @@ async function assistantHost(t: { after(fn: () => unknown): void }) {
     handlers: [{ ...pagesDefinition, async handle() { return { saved: true }; } }] });
   const store = new AssistantStore(db);
   const assistant = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+    authority: async work => assistantRoundActions(local, work), projectTitle: async () => "Project" }, "web-user");
   return async (body: Record<string, unknown>) => {
     const placed = await assistant.offers.offerFromPage(body as never, { project_ref: project });
     return { work_id: placed.work_id, card: store.card(placed.work_id, placed.card.card_id) };

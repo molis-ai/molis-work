@@ -269,6 +269,9 @@ export function tellNews(state: PluginSceneState, id: string, late = false): voi
   });
 }
 
+/** What the parts of this conversation ask may be the person's from now on. */
+export function tellPartsNews(state: PluginSceneState, id: string): void { for (const { part_id } of state.boards.handouts.of(id)) tellNews(state, part_id); }
+
 /** A round that was told what a part asks is over: what it left unanswered is the person's. */
 export function afterTurnNews(state: PluginSceneState, id: string, told: HandedBackNow): void {
   const run_id = state.dispatches.scene.latestRun(conversationOf(state, id)!);
@@ -276,7 +279,7 @@ export function afterTurnNews(state: PluginSceneState, id: string, told: HandedB
   const off = state.adapter.observe({ session_id: id, run_id }, view => {
     if (!agentRoundOver(view) || state.closed) return;
     queueMicrotask(() => off());
-    for (const { part_id } of state.boards.handouts.of(id)) tellNews(state, part_id);
+    tellPartsNews(state, id);
   });
 }
 

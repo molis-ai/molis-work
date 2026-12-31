@@ -923,14 +923,42 @@ test("the round that handed a role its part fails before it hears what that asks
   assert.deepEqual([(await w.rounds()).map(round => round.phase), w.failures], [["failed", "failed"], []]);
 });
 
-test("the person stops the round that handed a role its part, and what it waits for, before it hears what that asks: no round starts for the question", { timeout: 60_000 }, async t => {
-  const { w, ref, words } = await asksUnheard(t);
+test("the person stops the round that handed a role its part, and what it waits for, before it hears what that asks: no round starts for the question, which is the person's to answer", { timeout: 60_000 }, async t => {
+  const { w, ref, words, asks } = await asksUnheard(t);
   assert.equal(await w.dispatches.stopOwn(await w.dispatches.own(ref.session_id), ref.run_id, { beforeEffect: async () => {}, assertCurrent: () => {} }), true);
   words.resolve();
   assert.equal((await w.ended(ref)).phase, "stopped");
   await until(async () => (await wait(w))?.wait?.state === "waiting", "it waiting for May all the same");
   await staysWaiting(w);
   assert.deepEqual([(await w.rounds()).length, w.answers, w.failures], [1, [], []]);
+  // Nobody goes on to answer it, so it is the person's: on the plugin's page, and told of once.
+  assert.deepEqual(await asks(), ["Which May?"]);
+  const { part_id } = (await w.parts())[0]!;
+  await until(() => w.told.get(part_id)?.what === "asks", "the person told of it");
+  assert.equal(w.toldEver.filter(([id]) => id === part_id).length, 1);
+  const [part] = await w.subtasks().list(ref), [question] = (await w.adapter.read(part!.child_run!)).awaiting_input;
+  await w.subtasks().command!(ref, part_id, { kind: "answer", child_run: part!.child_run!, request_id: "says", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "This year's" }, { actor_id: OWNER.actor_id, original_text: "This year's", execution: {} });
+  await until(async () => (await w.rounds())[1]?.ended_at, "the round with what May brings");
+  assert.deepEqual([await asks(), w.told.has(part_id), (await w.rounds()).length, w.failures], [[], false, 2, []]);
+});
+
+test("the person speaks after they stopped the round that handed a role its part: what that asks is theirs no more while their round is at work, which is told of it", { timeout: 60_000 }, async t => {
+  const { w, ref, words, asks } = await asksUnheard(t), going = Promise.withResolvers<string>();
+  t.after(() => going.resolve("Ready."));
+  await w.dispatches.stopOwn(await w.dispatches.own(ref.session_id), ref.run_id, { beforeEffect: async () => {}, assertCurrent: () => {} });
+  words.resolve();
+  await w.ended(ref);
+  await until(async () => (await asks()).length, "the question with the person");
+  const before = w.seen.parent.length;
+  w.script.parent.unshift(() => going.promise);
+  const { ref: next } = await w.start("WRITE_THE_REPORT once more.");
+  await until(() => w.seen.parent.length > before, "their round at work");
+  assert.match(said(w.seen.parent[before]!), /Which May/u);
+  assert.deepEqual(await asks(), [], "that round has a turn to answer it");
+  going.resolve("Ready.");
+  await w.ended(next);
+  await until(async () => (await asks()).length, "it with the person again, unanswered");
+  assert.deepEqual([(await w.rounds()).length, w.failures], [2, []]);
 });
 
 test("the person gives up waiting for March while the round is at work, and that hands May out and ends before it hears what May asks: the conversation goes on with the question, which they did not give up", { timeout: 60_000 }, async t => {

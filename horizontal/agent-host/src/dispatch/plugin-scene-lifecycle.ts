@@ -12,6 +12,7 @@ import type { AgentStartAuthority } from "../index.js";
 import { eachRound, stopAll, stopThere } from "./hand-over.js";
 import { calledBy, checked, handoutChanged, handoutOf, inHandoutEffect, nextOf, openSteps, partSteps, theirOwn } from "./parts.js";
 import { tellsOf, type DispatchConversation, type DispatchTaken, type DispatchTakers } from "./port.js";
+import { givenUp } from "./returns.js";
 import { dispatchRole } from "./roles.js";
 import {
   conversationOf,
@@ -25,6 +26,7 @@ import {
   sessionRef,
   STOPS_WITHIN_MS,
   tellNews,
+  tellPartsNews,
   worksForPart,
   type OwnCall,
   type OwnControl,
@@ -124,7 +126,7 @@ export function beganOwnRound(state: PluginSceneState, { ref: run, frozen }: Age
 }
 /**
  * Told of as it stands, each time that is otherwise, until it is over; then what a part asked or brought that this round was not told goes on
- * (`roundEnded`), however it ended. `last`: how it stood as it was told of already.
+ * (`roundEnded`), however it ended, and what was given up is the person's to answer. `last`: how it stood as it was told of already.
  */
 function watchOwnRound(state: PluginSceneState, run: AgentRunRef, last?: AgentRunPhase): void {
   let ended = false;
@@ -135,7 +137,9 @@ function watchOwnRound(state: PluginSceneState, run: AgentRunRef, last?: AgentRu
     last = phase; ended ||= over;
     if (isTerminalAgentPhase(phase)) queueMicrotask(() => off());
     const own = over && !state.closed ? ownConversation(state, run.session_id) : undefined, { returns } = state.dispatches;
-    if (own) void returns.roundEnded(own).catch(error => { if (!returns.over) state.ports.failures.failed(own.id, error); });
+    if (!own) return;
+    void returns.roundEnded(own).catch(error => { if (!returns.over) state.ports.failures.failed(own.id, error); });
+    if (givenUp(state.boards.handouts, own)) tellPartsNews(state, own.id);
   });
 }
 

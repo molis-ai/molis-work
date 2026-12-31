@@ -186,6 +186,10 @@ test("an account the person has yet to connect holds up nothing else they talk a
   assert.deepEqual(await look("running"), [asks], "talking of something else answers nothing");
   assert.deepEqual(await look("completed"), [done, asks].toSorted());
   assert.deepEqual([await service.reads.stateFor(host, now()), await service.reads.stateBeside(host, now())], ["waiting-input", "waiting"]);
+  for (const ended of ["failed", "stopped"]) {
+    status = ended;
+    assert.deepEqual([await service.reads.stateFor(host, now()), await service.reads.stateBeside(host, now())], ["waiting-input", "waiting"], `a reply that is ${ended} holds up no more than one that is done`);
+  }
   // A round that stopped on a question is another matter.
   status = "awaiting-input";
   assert.equal(await service.reads.stateBeside(host, now()), "waiting-input");
@@ -213,6 +217,12 @@ test("a reply that failed or was stopped ended, and what the work waited for bef
   assert.deepEqual(await look("stopped"), ["waiting", []], "they stopped it themselves");
   await look("running");
   assert.deepEqual(await look("failed"), ["waiting", ["workbench.assistant-notice.failed"]]);
+  // Paused and gone on with, that same reply is not told of again.
+  store.notices.over("stuck", `${work.work_id}:`);
+  store.update("web-user", work.work_id, null, { continuation_hold: "paused" }, false);
+  assert.equal((await look("failed"))[0], "paused");
+  store.update("web-user", work.work_id, null, { continuation_hold: undefined }, false);
+  assert.deepEqual(await look("failed"), ["waiting", []]);
   // Helpers that outlive a reply are no wait of this kind: it reads as stopped, as they stopped it.
   Object.assign(wait, { background_subtasks: [] });
   assert.equal((await look("stopped"))[0], "stopped");

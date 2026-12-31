@@ -322,7 +322,8 @@ export class AssistantWorkReads {
   /** As above, for what may be done beside a wait: one that the person has to bring about holds up no other round, and nothing of it has to be dealt with first. */
   async stateBeside(host: AgentHost, work: StoredWork, inspectActual = false): Promise<AssistantWorkState> {
     const state = await this.stateFor(host, work, inspectActual);
-    return state === "waiting-input" && this.phases.get(work.work_id) === "completed" && await this.link.continuations.onlyWaits(work) ? "waiting" : state;
+    // However its last reply ended, a round that stopped on a question of its own is another matter.
+    return state === "waiting-input" && ["completed", "failed", "stopped", "cancelled"].includes(this.phases.get(work.work_id) ?? "") && await this.link.continuations.onlyWaits(work) ? "waiting" : state;
   }
 
   async stateSafely(work: StoredWork, inspectActual = false): Promise<AssistantWorkState> {

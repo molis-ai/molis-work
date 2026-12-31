@@ -55,6 +55,8 @@ export class AssistantNotices {
     if (work.executor.kind === "plugin") { this.#carried(work, state); return; }
     const before = this.store.observed.of(this.actorId, work.work_id);
     if ((state === "running" || state === "waiting" || state === "waiting-input") && before !== null) this.#learnBeforeWait(work);
+    // Of two such waits one may be over with the state as it was.
+    this.#answeredWaits(work);
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
@@ -62,13 +64,13 @@ export class AssistantNotices {
     // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
     // What a wait left for them to bring about is told and over by itself (`#askedByWaits`): it stands while they talk of something else.
     this.store.notices.over("confirm", `${work.work_id}:`, state === "needs-check" ? this.#heldKey(work) : undefined);
-    this.#answeredWaits(work);
     if (state === "running") this.#goesOn(work);
     // One round may ask more than once: each time it comes to ask is told.
     const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
     const still = () => this.store.observed.of(this.actorId, work.work_id) === state && this.store.rounds(work.work_id).at(-1)?.run_id === round;
-    // How its last reply ended, where the state speaks of what the work still waits for. That they stopped it themselves is no news to them.
-    const phase = this.link.phases.get(work.work_id), ended = phase === "completed" ? "done" : phase === "failed" ? "unfinished" : phase === "stopped" || phase === "cancelled" ? null : undefined;
+    // How its last reply ended, where the state speaks of what the work still waits for: told once, as it would be without a wait. That they stopped it themselves, or what became of what was broken off, is no news to them.
+    const phase = this.link.phases.get(work.work_id), ended = phase === "completed" ? "done" : phase === "failed" && before !== "needs-check" ? "unfinished" : phase && ["failed", "stopped", "cancelled"].includes(phase) ? null : undefined;
+    const tellEnd = () => { if (ended) this.#tell(work, ended, `${work.work_id}:${round}:${phase}`); };
     const raise = (what: WorkExecutorNews["what"]) => { this.#tell(work, what, `${work.work_id}:${round}:${state}${asks}`); };
     // A delegated work reports to the work that asked for it; only what the person must do reaches them directly: decide, or look at what was broken off.
     if (work.delegated_by && !assistantWaitsOnPerson(state)) return;
@@ -85,11 +87,11 @@ export class AssistantNotices {
     // An approval, the question before a next step included, is told from the platform's queue (`notifications/platform-notices.ts`).
     else if (state === "waiting-input" && ended === undefined) raise("asks");
     // No round asks: something the work waits for is theirs to bring about, or a helper of it asks.
-    else if (state === "waiting-input") this.#askedByWaits(work, round, still, () => raise("asks"), () => { if (ended) raise(ended); });
+    else if (state === "waiting-input") this.#askedByWaits(work, round, still, () => raise("asks"), tellEnd);
     else if (state === "completed" && assistantCanStop(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
     // What still waits here was asked for before: what the person said since then is answered.
-    else if (state === "waiting" && ended === "unfinished") raise(ended);
-    else if (state === "waiting" && ended) this.#unlessItWaits(work, round, still, () => raise(ended));
+    else if (state === "waiting" && ended === "unfinished") tellEnd();
+    else if (state === "waiting" && ended) this.#unlessItWaits(work, round, still, tellEnd);
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
     // words are the delegating work's, not the person's, so it never learns from those).
     if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") void this.#learn(work, round);
@@ -172,9 +174,9 @@ export class AssistantNotices {
 
   /** What was told of a wait is over once it is: they brought it about, or it was given up. */
   #answeredWaits(work: StoredWork): void {
-    const told = this.store.notices.all.current().filter(one => one.work_id === work.work_id && one.key.startsWith(waitKey(work, "")));
+    const told = this.store.notices.standing("confirm", waitKey(work, ""));
     if (told.length) void this.link.continuations.personsWaits(work).then(waits => {
-      if (!this.lifetime.aborted) for (const { key } of told) if (!waits.some(wait => key === waitKey(work, wait))) this.store.notices.over("confirm", key);
+      if (!this.lifetime.aborted) for (const key of told) if (!waits.some(wait => key === waitKey(work, wait))) this.store.notices.over("confirm", key);
     }).catch(() => undefined);
   }
 

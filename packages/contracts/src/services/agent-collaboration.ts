@@ -480,6 +480,8 @@ export interface AgentConversationBoardPort {
   standing(taskboard_id: string, session_id: string): string | undefined;
   /** The step this round was the latest to run on, whether it is over or not. Synchronous. */
   stepOf(taskboard_id: string, run_id: string): string | undefined;
+  /** The step the round stood on that sent this helper off, by the helper's latest run: what it brings has the conversation go on only from there. */
+  sentFrom(taskboard_id: string, run_id: string): string | undefined;
   /** Every board change, with its current original projection when available. A missing projection cannot prove an unchanged assignment. */
   watch(taskboard_id: string, listener: (nodes?: readonly AgentBoardCell[]) => void): () => void;
   /**

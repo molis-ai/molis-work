@@ -324,6 +324,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       if (run && !agentRoundOver(run)) {
         if (assistantWorkEnding(host, child)) await stopForControl(run.ref, childControl);
         else { await childControl.beforeEffect(); childControl.assertCurrent(); await host.adapter(RUNTIME).control(run.ref, { kind: "stop" }); }
+        if (childWaits) await ports.continuations.withdraw(child, "The delegating work stopped", childControl);
         host.reviews.cancelPending(run.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-review.parent-stopped" });
       }
     }

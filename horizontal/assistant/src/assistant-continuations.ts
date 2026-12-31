@@ -286,7 +286,7 @@ async function readContinuationState(
   const hold = !inspectActual && work.executor.kind === "assistant" && work.continuation_hold;
   if (hold && pendingAssistantControl(work, fallback)) return fallback;
   // Its last reply failed or was stopped. That ended the reply; what the work waited for before still brings it on (S-agent-works).
-  const cut = fallback === "failed" && !hold || fallback === "stopped";
+  const cut = fallback === "failed" && (!hold || hold === "paused") || fallback === "stopped";
   if (fallback === "needs-check" || fallback === "failed" && !cut) {
     if (hold !== "stopped") return fallback;
     try {

@@ -207,16 +207,20 @@ test("a reply the person stops leaves the wait: the conversation says it still w
   await c.stands(3, "completed");
 });
 
-test("a helper of the work's own step is not called back while that step waits: nothing would bring back what it finds", { timeout: 180_000 }, async t => {
-  let refused = "";
+test("a helper of the work's own step is not called back by a round that does not hold it, whether that step still waits or was just let go: nothing would bring back what it finds", { timeout: 180_000 }, async t => {
+  const refused: string[] = [], callBack = async (): Promise<Call> => ({ name: "follow-up-delegated-work", input: { work_id: await c.helperId(), text: "Check April too." } });
+  const hears = (said: string) => { refused.push(said.slice(-2_000)); return "I will send another one."; };
   const c = await conversation(t, [{ name: "delegate-work", input: { subagent: { instruction: "HELPER_TASK: check March.", idempotencyKey: "march", background: true } } },
     "The helper is on it.", waitFor("report.txt"), "March is right. Now I wait.",
-    async () => ({ name: "follow-up-delegated-work", input: { work_id: await c.helperId(), text: "Check April too." } }), said => { refused = said; return "I will send another one."; }], async () => "March adds up.");
+    callBack, hears, said => withdraw(listed(said).at(-1)!.id), callBack, hears], async () => "March adds up.");
   await c.say("Read report.txt once it is there, and have a helper check March.");
   await c.stands(2, "waiting");
   await c.say("Ask the helper to check April too.");
   await c.stands(3, "waiting");
-  assert.match(refused.slice(-2_000), /Send a new helper from a step you hold/u);
+  await c.say("Never mind the report, but have the helper check April.");
+  await c.stands(4, "completed");
+  assert.equal(refused.length, 2);
+  for (const said of refused) assert.match(said, /Send a new helper from a step you hold/u);
 });
 
 test("a stop gives up all it waits for", { timeout: 120_000 }, async t => {

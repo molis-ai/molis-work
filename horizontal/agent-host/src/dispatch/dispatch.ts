@@ -186,10 +186,10 @@ export class Dispatches {
     const { run, child } = found, { child_run, budget } = child, title = cutHead(child.task.split("\n")[0] ?? "", 60);
     if (!child_run || child.state === "running") throw refusal.running();
     if (budget && budget.attempt >= budget.max_attempts) throw refusal.followUps(budget.max_attempts - 1);
-    // A work is brought on by what hangs on the step its round holds. While an earlier wait keeps the round off the work's own step, a helper of that step would come back to nobody.
+    // A work goes on from what its helpers bring only by the step they were sent off from. A round that stands elsewhere, or on none beside an earlier wait, would call one back for nobody.
     if (from.board && from.session_id) {
-      const { boards } = await boardsOf(this.scene), nodes = await boards.read(from.board), above = nodes.find(node => node.attempt_run === child_run.run_id)?.parent;
-      if (above !== undefined && nodes.some(node => node.node_id === WORK_STEP && node.session_id === from.session_id && node.state === "waiting") && boards.standing(from.board, from.session_id) !== above) throw refusal.helperStep();
+      const { boards } = await boardsOf(this.scene), works = (await boards.read(from.board)).some(node => node.node_id === WORK_STEP && node.session_id === from.session_id);
+      if (works && boards.sentFrom(from.board, child_run.run_id) !== boards.standing(from.board, from.session_id)) throw refusal.helperStep();
     }
     const result = await this.scene.callBack(from, run, id, { kind: "retry", child_run, request_id: `called-back-${child_run.run_id}`, source: "check-failed", reason: text }, assertCurrent);
     if (result.state !== "applied") throw refusal.gone();

@@ -443,6 +443,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
         || node.state === "running" && last.run?.id === index.handouts.session(session)?.rounds.at(-1)?.run_id);
     })?.id,
     stepOf: (graphId, run) => runtime.boards.get(boardRef(graphId)).nodes.find(node => node.attempts.at(-1)?.run?.id === run)?.id,
+    sentFrom: (graphId, run) => runtime.subagents.list().find(child => child.run.id === run && child.authority?.board.id === graphId)?.authority?.parentNode,
     async read(graphId) { return runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node)); },
     watch(graphId, listener) { return runtime.boards.subscribe(event => { if (event.board === graphId) listener(runtime.boards.get(boardRef(graphId)).nodes.map(node => view(graphId, node))); }); },
     goOn: waits.goOn,

@@ -16045,6 +16045,7 @@
     "workbench.discussion.excerpt-own-assistant": "From the Assistant",
     "workbench.discussion.excerpt-checking": "Checking source…",
     "workbench.discussion.remove-excerpt": "Remove quote {at}",
+    "workbench.plugins.install.not-fully-separated": "Plugins are not fully separated from one another. This one might be able to use permissions you gave to other plugins. Install only plugins you trust.",
     "workbench.plugins.install.personal-space-scope-warning": "Installing in My Workbench activates this plugin across all your projects.",
     "workbench.plugins.install.unnamed-predecessor": "This plugin claims to replace an earlier plugin. Installing it grants read-only access to that plugin’s data in the same space. Revoke access anytime in Settings › Permissions.",
     "workbench.plugins.install.predecessor-read-notice": "This plugin identifies “{name}” as its predecessor. Installing it grants read-only access to that plugin’s data in the same space. Revoke access anytime in Settings › Permissions.",

@@ -407,6 +407,30 @@ test("the sheet gives each Skill, each missing capability and the plugins turned
   }
 });
 
+test("every package from elsewhere says plugins are not fully separated, whatever it asks for; the person's own draft does not", () => {
+  const plain: PackageInstallSheet = { preview_id: "preview", plugin_id: PACKAGE_PLUGIN_ID, name: "Reader", replacing: false,
+    runtime_scope: "project", publisher: { label: "Studio" }, already_installed: false, permissions: [], jobs: [] };
+  const sheets: Record<string, PackageInstallSheet> = {
+    "asks for nothing": plain,
+    "asks for much": { ...plain, permissions: [{ permission: "model:invoke", reason: "Sum up", fresh: false }], local_access: { files: true, network: true, reason: "Sync" } },
+    replaces: { ...plain, replacing: true },
+    "joins another space": { ...plain, already_installed: true, installed_elsewhere: true },
+    "a page's word that it is on trial": { ...plain, trial: { state: "starts" } },
+  };
+  const own: PackageInstallSheet = { ...plain, trial: { state: "starts" }, own_work: true };
+  const view = (sheet: PackageInstallSheet) => ({ stage: "review" as const, sheet, step: 0, note: "", busy: false, answered: false });
+  const key = "workbench.plugins.install.not-fully-separated";
+  installHostUiText();
+  const said = (["zh", "en", "ja"] as const).map(lang => runWithLocale(lang, () => {
+    const words = escapeHtml(uiText.text(key));
+    for (const [name, sheet] of Object.entries(sheets)) assert.equal(packageInstallHtml(uiText.text, "Studio", view(sheet)).split(words).length - 1, 1, `${lang}: ${name}`);
+    assert.equal(packageInstallHtml(uiText.text, "Studio", view(own)).includes(words), false, `${lang}: the person's own draft`);
+    return words;
+  }));
+  assert.equal(new Set(said).size, 3, "each language says it in its own words");
+  for (const width of [420, 720]) assert.ok(packageInstallHeight(view(plain), width) > packageInstallHeight(view({ ...plain, own_work: true }), width), "the sheet makes room for it");
+});
+
 test("P1-19 & P2-4 install preview resolves companion/provider names by caller locale and matches optional requires by plugin_uuid", async () => {
   const gitId = "11111111-1111-4111-8111-111111111111";
   const otherId = "22222222-2222-4222-8222-222222222222";
@@ -538,7 +562,7 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
   };
   const molisWorkRequest = Object.assign(
     async (path: string) => {
-      if (path.endsWith("/bundled/list")) return { plugins: [], refused: [] };
+      if (path.endsWith("/bundled/list")) return { plugins: [{ plugin_id: "shipped", package_digest: "digest", name: "Shipped" }], refused: [] };
       if (path === "/api/settings/project-plugins") {
         return { projects: [
           { project_id: "proj-origin", display_name: "Origin", canManagePlugins: true },
@@ -597,6 +621,8 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
     for (let i = 0; i < 10 && !elements.get("preview")!.querySelector("[data-install-confirm]"); i++) {
       await new Promise(resolve => setImmediate(resolve));
     }
+    const notes = () => elements.get("preview")!.querySelectorAll("[data-trust-note]").map(node => node.textContent);
+    assert.deepEqual(notes(), [uiText.text("workbench.plugins.install.not-fully-separated")], "joining from another space says it too");
     const previewText = elements.get("preview")!.allText();
     assert.ok(previewText.includes(uiText.text("workbench.package-install-card.turns-on", { list: "Beta" })), previewText);
     assert.equal(previewText.includes(uiText.text("workbench.package-install-card.turns-on", { list: "Alpha" })), false, "direct dependency Alpha must not be duplicated");
@@ -611,5 +637,11 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
     assert.equal(toasts.length, 1);
     assert.ok(toasts[0]!.includes("Target Space"), toasts[0]);
     assert.ok(toasts[0]!.includes("Alpha") && toasts[0]!.includes("Beta"), toasts[0]);
+
+    // What ships with Molis Work goes through the same review, without the sentence about packages from elsewhere.
+    elements.get("bundled")!.walk().find(node => node.textContent === "Shipped")!.click();
+    for (let i = 0; i < 10 && !elements.get("preview")!.querySelector("[data-install-confirm]"); i++) await new Promise(resolve => setImmediate(resolve));
+    assert.ok(elements.get("preview")!.querySelector("[data-install-confirm]"));
+    assert.deepEqual(notes(), []);
   });
 });

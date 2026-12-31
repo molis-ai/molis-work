@@ -14704,6 +14704,7 @@
     "workbench.discussion.excerpt-own-assistant": "来自助理",
     "workbench.discussion.excerpt-checking": "正在核对来源…",
     "workbench.discussion.remove-excerpt": "移除第 {at} 段引文",
+    "workbench.plugins.install.not-fully-separated": "插件之间没有完全隔开，它有可能借用你给别的插件的权限。只装你信得过的。",
     "workbench.plugins.install.personal-space-scope-warning": "安装到我的工作台后，该插件会在你的所有项目中生效。",
     "workbench.plugins.install.unnamed-predecessor": "此插件声明将接替旧插件。安装后，它可读取同一空间内旧插件的数据，但不能修改。可随时在「设置 › 权限与授权」撤销此授权。",
     "workbench.plugins.install.predecessor-read-notice": "此插件声明将接替「{name}」。安装后，它可读取同一空间内旧插件的数据，但不能修改。可随时在「设置 › 权限与授权」撤销此授权。",

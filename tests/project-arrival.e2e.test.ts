@@ -660,6 +660,31 @@ test("a live project shows its running indicator beside the name when nothing is
   }
 });
 
+test("a matter without a source opens in its project without switching the current matter", { timeout: 60_000 }, async t => {
+  const chooser = await openChooser(t);
+  if (!chooser) return;
+  const { others, web, open, press, click, waitFor, navigate, evaluate } = chooser, project = others[2]!;
+  const api = `/projects/${project}/api/mainline`;
+  const add = async (name: string) => (await web.post<{ item: { item_id: string } }>(api + "/items/create", { name })).item.item_id;
+  const hall = await add("准备会场"), photo = await add("联系摄影师");
+  await web.post(api + "/switch", { item_id: hall });
+  chooser.remember();
+  await chooser.view(1440);
+  await open();
+  await press("End");
+  await waitFor(`${lineText}.includes("联系摄影师")`);
+  const index = await evaluate<number>(`[...document.querySelectorAll('#chooser-line .mt-row')].findIndex(row => row.textContent === "联系摄影师")`);
+  await navigate(() => click(`#chooser-line [data-mt-key="${index}"] .mt-row`));
+  await waitFor(`(() => {
+    const row = document.querySelector('[data-mt-open="${photo}"][aria-expanded=true]');
+    if (!row?.checkVisibility()) return false;
+    const box = row.getBoundingClientRect(), list = row.closest(".mt-scroll").getBoundingClientRect();
+    return box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+  })()`);
+  assert.equal(await evaluate("location.pathname + location.hash"), `/projects/${project}/`);
+  assert.equal((await web.post<{ mainline: { current: string } }>(api + "/items/view", {})).mainline.current, hall);
+});
+
 test("reading the open projects again fails quietly over what was kept; a line that never came says so, and retry reads it", { timeout: 90_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;

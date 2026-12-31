@@ -62,6 +62,7 @@ interface MattersState {
   readonly settled: SettledStep[];
   face: "line" | "all";
   open: string;
+  reveal?: string;
   starting: string;
   later: string;
   expanded: string;
@@ -431,7 +432,7 @@ function relationAnswers(host: MattersHost, state: MattersState, relations: Retu
     thing({ relation: { a, b, reason, read, habit } }: Linked, on: string) {
       const project = [a, b].find(one => one.item_id === on)?.project, part = read?.parts.find(one => one.item_id === on);
       // What is done about one of another project is done there.
-      if (project) { location.assign(hrefFor(project.project_id, part?.open ? { ...part.open, title: part.subject.title } : null)); return; }
+      if (project) { location.assign(hrefFor(project.project_id, { item_id: on, open: part?.open ? { ...part.open, title: part.subject.title } : null })); return; }
       const subject = reason.subject ?? habit?.things[1].subject ?? read?.parts.find(part => part.item_id === on)?.subject; if (subject) void host.openObject({ kind: subject.kind, id: subject.id }, true);
     },
   };
@@ -542,6 +543,11 @@ function paintMatters(
   // With two of them at the front the rest is out of sight, and goes where it belongs with them.
   if (state.face === "line" && !first && stop() !== previous && !links.isOpen() && !projects.isOpen()) { park(); fly(from, page, 380); }
   const wanted = focus ?? at; if (wanted) focusOn(page, wanted);
+  // A link can arrive while the list is still loading. Reveal its row once, without moving later reads.
+  if (state.reveal && ready) {
+    if (state.face === "all" && state.open === state.reveal) page.querySelector(tail(state.open))?.scrollIntoView({ block: "nearest" });
+    delete state.reveal;
+  }
   const field = document.activeElement;
   if (focus && field instanceof HTMLInputElement && field.closest(".mt-inline")) field.select();
   links.painted(page); projects.painted(page); comes();
@@ -786,8 +792,7 @@ export function createMatters(host: MattersHost) {
       draw('[data-stop="now"] .mt-title'); park();
       if (pinContents) related.pinStarted(id);
     } else {
-      state.open = id; draw(tail(id));
-      state.page?.querySelector(tail(id))?.scrollIntoView({ block: "nearest" });
+      state.reveal = state.open = id; draw(tail(id));
     }
     void load(id);
   };
@@ -903,7 +908,7 @@ export function createMatters(host: MattersHost) {
       if (!expanding) state.list = (next && drafts.get(next)) || newList(edits);
       if (next) drafts.delete(next);
       state.list.editing = ""; state.list.adding = false; delete state.list.selected;
-      state.page = root; state.drawn = "";
+      state.page = root; state.drawn = ""; delete state.reveal;
       if (!expanding) { state.later = ""; Object.assign(state, readPosition(root)); }
       if (!root) { links?.left(); projects?.left(); return; }
       if (!("mattersBound" in root.dataset)) {

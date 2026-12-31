@@ -479,7 +479,28 @@ function layoutEditOf(key: string): LayoutEdit | null {
 export function mountHome(host: HomeHost) {
   const surface = host.root ?? document.querySelector<HTMLElement>('[data-work-surface="home"]');
   if (!surface) return null;
-  const root = surface;
+  const cleanups: (() => void)[] = [];
+  const rollbackOnly: (() => void)[] = [];
+  const drain = (steps: (() => void)[], isolate: boolean) => {
+    while (steps.length) {
+      const step = steps.pop()!;
+      if (!isolate) step();
+      else try { step(); } catch { /* Best-effort rollback so every acquired resource tears down and the original mount error surfaces. */ }
+    }
+  };
+  try {
+    return mountHomeSurface(host, surface, cleanups, rollbackOnly, () => {
+      rollbackOnly.length = 0;
+      drain(cleanups, false);
+    });
+  } catch (error) {
+    drain(cleanups, true);
+    drain(rollbackOnly, true);
+    throw error;
+  }
+}
+
+function mountHomeSurface(host: HomeHost, root: HTMLElement, cleanups: (() => void)[], rollbackOnly: (() => void)[], disposeAll: () => void) {
   const groups = root.querySelector<HTMLElement>("[data-home-groups]")!, status = root.querySelector<HTMLElement>("[data-home-status]")!;
   const margin = root.querySelector<HTMLElement>("[data-home-margin]")!, version = root.querySelector<HTMLElement>("[data-home-version]"), bar = root.querySelector<HTMLElement>("[data-home-bar]");
   const peek = root.querySelector<HTMLDialogElement>("[data-home-peek]")!, peekContent = peek.querySelector<HTMLElement>("[data-home-peek-content]")!;
@@ -504,12 +525,15 @@ export function mountHome(host: HomeHost) {
   let going = goingTasks(attentionStore().read().tasks?.tasks), sessions: SessionNews | undefined;
   // Let the first account check reach the Host before the overview starts reading every source.
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
-  const primary = yieldPrimary(root);
+  const primary = yieldPrimary(root); cleanups.push(() => primary.stop());
   const [peekControls, closePeek, openPeek, onPeekClose, checkPeekChanged, refreshPeekOffers, peekRequest] = createHomePeek(root, groups, peek, peekContent, host, visible, () => sync());
+  rollbackOnly.push(() => closePeek());
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,
     { source: () => ({}), expanded: () => false, visible, displayed: () => shared[0] ?? undefined, lookup: key => controls.get(key), navigate: async () => {} });
+  rollbackOnly.push(() => placement.close(false));
   const [syncBlocks, refreshBlocks, disposeBlocks] = createCustomBlockController(groups, { display: () => shared[0],
     invoke: (id, reference, input, signal, pressed) => asking.invoke(id, reference, input, signal, pressed), crashed: (id, asset, reason) => asking.broke(id, asset, reason) });
+  rollbackOnly.push(disposeBlocks);
   const caption = (word?: string, button?: string, error?: unknown) => { captionHomeStatus(status, word, button, error); if (!word && !error) tellUnsaved(); };
   /** The line over the page being customized says it there; at any other time the page itself does, for as long as it is so. */
   function tellUnsaved(): void {
@@ -524,6 +548,7 @@ export function mountHome(host: HomeHost) {
     put(id, content) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id }, undefined, [{ piece_id, content }]); },
     reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
   });
+  cleanups.push(() => cards.dispose());
   function drop() {
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
     layoutTurn++; pendingRowSync = false;
@@ -587,9 +612,16 @@ export function mountHome(host: HomeHost) {
   const [applySlices, dirtySlices, clearDirtySlices, abortSlices, disposeSlices] = createHomeSliceApplier(
     host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, plugin => { void readFigures(owner => owner === plugin); cards.refresh(); }, repaint,
     error => { if (unsafeError(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); }, () => void rereadLayout());
-  const releases = [bindMyWorkbench(root), bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) { paint(shared[0]); primary.apply(); } })];
+  cleanups.push(disposeSlices);
+  for (const bind of [
+    () => bindMyWorkbench(root),
+    () => bindPersonalTasks(root),
+    () => bindJotLine(root),
+    () => bindFirstRun(root, () => { if (shared[0]) { paint(shared[0]); primary.apply(); } }),
+  ]) cleanups.push(bind());
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
+  cleanups.push(() => root.removeEventListener("molis-work:view-refresh", onHomeRefresh));
 
   async function sync(invalidate = false) {
     needsRead = true;
@@ -764,6 +796,7 @@ export function mountHome(host: HomeHost) {
     if (editing) redraw();
   }
   const life = new AbortController();
+  cleanups.push(() => life.abort());
   const sessionsTimer = window.setInterval(() => { if (document.visibilityState === "visible") void readSessions(); }, SESSIONS_EVERY_MS);
   life.signal.addEventListener("abort", () => window.clearInterval(sessionsTimer));
   let lastTrustedAt = 0;
@@ -783,6 +816,7 @@ export function mountHome(host: HomeHost) {
     open(id) { if (!editing) { customize(true, id); return; } own.flush(); openCell = openCell === id ? null : id; redraw(); },
     rest() { if (late) { late = false; redraw(); } },
   });
+  cleanups.push(() => arranging.dispose());
   const stepBack = () => void act("layout:undo", groups);
   // The step back of every page that is written on.
   root.addEventListener("keydown", event => {
@@ -835,6 +869,7 @@ export function mountHome(host: HomeHost) {
     keep: (file, signal) => host.keepPicture(file, signal),
     reason: error => why(error, "workbench.home.picture.failed"), failed: message => host.receipt(message),
   });
+  cleanups.push(() => own.dispose());
   /** The page has already read the objects its own list shows, by the names their owner gives them now. */
   const objectsHere = (offer: SurfaceBlockOffer) => shared[0]?.display.rows.filter(row => row.owner === offer.plugin_id && row.subject.kind === offer.of).flatMap(row => {
     const field = row.declaration.fields.find(field => field.role === "title")?.key, title = field && "values" in row.read ? row.read.values?.[field] : undefined;
@@ -867,6 +902,7 @@ export function mountHome(host: HomeHost) {
         placeholder: homeWord(suggested ? "workbench.home.ask.more-hint" : innerWidth <= 600 ? "workbench.home.ask.label" : "workbench.home.ask.hint"), ideas: ideasFor(standings(), suggested?.changes.map(change => change.id)), running: asking.arranging() !== null };
     },
   });
+  cleanups.push(() => box.dispose());
   /** The suggestion is at the top of the page and the words were written at the bottom: the page goes there, and so does whoever has nothing more to say. */
   function showProposal() {
     const bar = groups.querySelector<HTMLElement>(".home-edit.is-proposal");
@@ -888,6 +924,7 @@ export function mountHome(host: HomeHost) {
     // A press inside the frame puts the page's focus on it. What was pressed elsewhere is no press of this block.
     pressed: id => { const frame = groups.querySelector(`[data-home-custom-block="${CSS.escape(id)}"] iframe`); const activation = typeof navigator !== "undefined" ? navigator.userActivation : undefined; return frame !== null && document.activeElement === frame && (activation ? activation.isActive : lastTrustedAt > 0 && Date.now() - lastTrustedAt <= 5_000); },
   });
+  cleanups.push(() => asking.dispose());
   function besideDrawn(block: { id: string; piece_id: string }, piece: { kind: string }): string {
     if (piece.kind !== "page") return "";
     // What is being drawn, and what came of it, is said by the block's own tools while they are open, and under it everywhere else.
@@ -1054,13 +1091,12 @@ export function mountHome(host: HomeHost) {
     if (shown && needsRead) void sync(); else if (!shown) leave();
   };
   const unwatch = watchHome(root, visibility, () => { cancel(true); if (visible()) void sync(); }, () => { shown = false; leave(); });
+  cleanups.push(() => askedWatch?.stop.abort(), unwatch);
   return {
     sync,
     show(block: string) { sought = block; reveal(); },
     dispose() {
-      root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
-      disposeSlices(); life.abort(); arranging.dispose(); own.dispose(); box.dispose(); asking.dispose(); cards.dispose(); askedWatch?.stop.abort(); for (const release of releases) release();
-      unwatch(); primary.stop(); shown = false; cancel(true);
+      disposeAll(); shown = false; cancel(true);
     },
   };
 }

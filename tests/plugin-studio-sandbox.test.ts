@@ -113,6 +113,12 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   assert.deepEqual(added.invalidated, [{ topics: ["home"], reason: "note added" }]);
   const listed = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.list" });
   assert.deepEqual(listed.output, ["first"]);
+  const own = { build_uuid: draft.build_uuid, conversation: "person" }, same = sandbox.instance(own);
+  assert.ok(same);
+  assert.equal(await sandbox.reopen(own), true);
+  assert.equal(sandbox.instance(own), same);
+  const reopened = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.list" });
+  assert.deepEqual(reopened.output, ["first"], "restarting keeps the sandbox database without reseeding it");
 
   // Its permissions are its Manifest's, in memory: one it did not declare is refused, and is reported rather than thrown.
   const network = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.network" });
@@ -409,7 +415,8 @@ test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocat
       rehearse: async () => { throw new Error("unused"); },
       kept: () => [],
       reset: async () => { throw new Error("unused"); },
-      running: () => null,
+      observePage: async () => { throw new Error("Unexpected page check"); },
+      running: () => null, instance: () => null, reopen: async () => false,
       clear: async () => { resetEntered.resolve(); await resetRelease.promise; },
     }),
   }));

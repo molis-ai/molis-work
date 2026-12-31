@@ -1,6 +1,6 @@
 import type { MemoryBoard, MemoryCandidate, MemoryChange, MemoryPair } from "@molis-ai/molis-work-contracts/services/memory";
 import { say, store } from "./store.js";
-import { act, correctionWords, e, isOver, shortDay } from "./words.js";
+import { act, cardsById, correctionWords, e, isOver, shortDay } from "./words.js";
 
 const more = (left: number) => left ? `<span class="memory-ask__more">${e(say("workbench.memory-page.ask-more", { count: left }))}</span>` : "";
 
@@ -38,6 +38,7 @@ export function didHtml(change: MemoryChange): string {
   const row = change.memory_id ? store.row(change.memory_id) : undefined;
   // One past its day does not come back by reversing: its page says how long it is kept.
   const back = row && isOver(row) ? act(say("workbench.memory-page.did-look"), "open", row.memory_id) : change.undoable ? act(say("workbench.memory-page.did-undo"), "undo-did", change.change_id) : "";
-  const words = change.text ? say(change.account ? "workbench.memory-page.did-accounted" : DID[change.kind] ?? "workbench.memory-page.did-changed", { text: change.text }) : say("workbench.memory-page.did-gone");
-  return `<li class="memory-line"><span>${e(words)}<small>${e([change.reason, shortDay(change.at)].filter(Boolean).join(" · "))}</small></span>${change.state === "undone" ? `<span class="memory-hint">${e(say("workbench.memory-page.did-undone"))}</span>` : back}</li>`;
+  const other = change.overturned_by ? store.row(change.overturned_by) : undefined, card = change.filed && store.board && cardsById(store.board).get(change.filed.card_id)?.card.name;
+  const words = change.filed ? card ? say(!change.filed.count ? "workbench.memory-page.did-new-card" : change.filed.made ? "workbench.memory-page.did-filed-new" : "workbench.memory-page.did-filed", { count: change.filed.count, card }) : say("workbench.memory-page.card-gone") : change.text ? say(change.account ? "workbench.memory-page.did-accounted" : change.pattern ? "workbench.memory-page.did-patterned" : DID[change.kind] ?? "workbench.memory-page.did-changed", { text: change.text }) : say("workbench.memory-page.did-gone");
+  return `<li class="memory-line"><span>${e(words)}<small>${e([other ? say("workbench.memory-page.did-overturned", { text: other.text }) : change.reason, shortDay(change.at)].filter(Boolean).join(" · "))}</small></span>${change.state === "undone" ? `<span class="memory-hint">${e(say("workbench.memory-page.did-undone"))}</span>` : back}</li>`;
 }

@@ -281,7 +281,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-read-state:not(:empty) { margin-block-start: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
   .home-read-state p { margin: 0; }
   .home-read-state[data-waiting] > p { animation: home-read-wait 1ms var(--ease-quint) var(--dur-arrive, 420ms) both; }
-  @keyframes home-read-wait { from { visibility: hidden; } to { visibility: visible; } }
+  @keyframes home-read-wait { from { opacity: 0; } to { opacity: 1; } }
   /* A home that had things on it shows where they will stand; that it is being read is then only read out. */
   .home-waiting { display: none; margin-block-start: 44px; }
   .opening .home-waiting, .home-read-state[data-waiting] + .home-waiting { display: block; }

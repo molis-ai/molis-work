@@ -11,6 +11,7 @@ import { isMergedAway, mergedInto } from "./facts.js";
 import { learnedInSession, type MemoryForgettingApi } from "./forgetting.js";
 import type { MemoryConversationsApi } from "./conversations.js";
 import type { MemoryOperations } from "./operations.js";
+import { createPatternBasis, patternsOn } from "./pattern-basis.js";
 import { assertManagedMemorySession } from "./policy.js";
 import type { MemoryScopeCommandsApi } from "./scope-commands.js";
 import { freezeCaller, memoryErrors, optSignal, personOnly, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
@@ -40,14 +41,16 @@ export function createMemorySessionClear(ports: {
   newId(): string; now(): Date; beforeEffect?(): void | Promise<void>; assertCurrent?(): void; sourceSession?: MemorySourceSession;
   recordRemoval?(caller: MemoryCaller, memoryId: string): void;
 }): MemorySessionClearApi {
-  /** What was learned in the session beside the entries of its own (`own`), and every duplicate merged into either. */
+  const basis = createPatternBasis(ports.ledger);
+  /** What was learned in the session beside the entries of its own (`own`), every duplicate merged into either, and what was summed up from any of them. */
   const learned = async (caller: MemoryCaller, own: readonly string[]): Promise<SessionClearTarget[]> => {
     const plain: MemoryCaller = { ...caller, memory_session: undefined, session_id: undefined };
-    if (!ports.sourceSession && !mergedInto(ports.ledger, caller.actor_id, own).size) return [];
+    if (!ports.sourceSession && !mergedInto(ports.ledger, caller.actor_id, own).size && !basis.restingOn(caller.actor_id, own).length) return [];
     const kept = await ports.scopes.located(plain, { merged: true });
     const here = kept.filter(one => learnedInSession(caller, one.entry.meta, ports.ledger.sources(caller.actor_id, one.entry.memory_id), ports.sourceSession));
     const twins = mergedInto(ports.ledger, caller.actor_id, [...own, ...here.map(one => one.entry.memory_id)]);
-    const out: SessionClearTarget[] = kept.filter(one => !own.includes(one.entry.memory_id) && (here.includes(one) || isMergedAway(one.entry) && twins.has(one.entry.memory_id)))
+    const { patterns } = patternsOn(basis, caller.actor_id, [...own, ...here.map(one => one.entry.memory_id), ...twins], kept.map(one => one.entry));
+    const out: SessionClearTarget[] = kept.filter(one => !own.includes(one.entry.memory_id) && (here.includes(one) || isMergedAway(one.entry) && twins.has(one.entry.memory_id) || patterns.includes(one.entry.memory_id)))
       .map(one => ({ kind: "memory", id: one.entry.memory_id, version: one.entry.version, operation_id: ports.newId(), learned: true }));
     const notes = new Set(ports.ledger.candidates(caller.actor_id).map(note => note.candidate_id));
     for (const one of await ports.backend.withCaller(plain).candidates.list())

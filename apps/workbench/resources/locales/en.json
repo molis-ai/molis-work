@@ -873,11 +873,11 @@
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-person.title": "Record what you found",
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-person.description": "Record whether a requirement holds after you tried it yourself. It’s kept apart from the checks.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-requirements-save.title": "Save requirement list",
-    "workbench.capability-library.system-plugin-studio--plugin_builder-requirements-save.description": "Only the creation assistant can save the full requirement list during a turn you started. Unchanged entries keep their review results; reworded entries count as new requirements.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-requirements-save.description": "Only the creation assistant can save requirements during a turn you start. Changing a requirement, expected result, test method or action requires a new check.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-requirements-get.title": "Read the requirement list",
     "workbench.capability-library.system-plugin-studio--plugin_builder-requirements-get.description": "View requirements and QA results for the latest build. A blank entry means no result was recorded.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-record.title": "Record QA results",
-    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-record.description": "QA records the verification result and evidence for each requirement against the latest build. A requirement can pass only for a build QA ran in its own sandbox.",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-qa-record.description": "QA submits steps and expected results for each requirement. The host runs them in the sandbox, then records the outcome. Reused results show the original version.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-look.title": "Inspect sandbox preview page",
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-look.description": "QA reads text and controls on this draft’s page in a browser restricted to the sandbox preview.",
     "workbench.capability-library.system-plugin-studio--plugin_builder-qa-browser-act.title": "Interact with sandbox preview page",
@@ -1057,7 +1057,9 @@
     "workbench.capability-library.system-memory--memory-signals-report.title": "Report a suggestion interaction",
     "workbench.capability-library.system-memory--memory-signals-report.description": "Count acceptance, dismissal, edits or undo by suggestion and context without storing content. One event cannot create a memory. Reaching the threshold only creates a suggestion for approval.",
     "workbench.capability-library.system-memory--memory-upkeep-run.title": "Organize memories now",
-    "workbench.capability-library.system-memory--memory-upkeep-run.description": "Disable expired or unsupported memories (restored automatically if evidence returns), merge duplicate automatic entries, and flag possible duplicates or conflicts for your review. All changes are logged and can be undone.",
+    "workbench.capability-library.system-memory--memory-upkeep-run.description": "Disable expired or unsupported memories (restored automatically if evidence returns), merge duplicate automatic entries, put unfiled ones on cards, sum up what several have in common, and flag possible duplicates or conflicts for your review. All changes are logged and can be undone.",
+    "workbench.capability-library.system-memory--memory-waiting-first.title": "The one memory question most worth your word",
+    "workbench.capability-library.system-memory--memory-waiting-first.description": "For a daily report: read the one thing about your memories that is most worth your decision now, or nothing. You answer it on the memory page; the Assistant can’t answer for you.",
     "workbench.capability-library.system-observation--observation-cleanup-apply.title": "Clean up work records",
     "workbench.capability-library.system-observation--observation-cleanup-apply.description": "Remove selected records and unreferenced evidence snapshots. Record gaps caused by expiration. Never remove the original business content.",
     "workbench.capability-library.system-observation--observation-cleanup-preview.title": "Preview work record cleanup",
@@ -1858,6 +1860,7 @@
     "workbench.memory-page.away-assistant": "Disabled by Assistant",
     "workbench.memory-page.away-basis": "Supporting information unavailable",
     "workbench.memory-page.away-expired": "Expired",
+    "workbench.memory-page.away-overturned": "A later lesson says otherwise",
     "workbench.memory-page.away-n": {
       "plural_arg": "count",
       "forms": {
@@ -1893,7 +1896,7 @@
     "workbench.memory-page.erase-which": "Select text to erase",
     "workbench.memory-page.erased": "Erased from this memory and its history",
     "workbench.memory-page.exceptions": "Memories with an expiration date",
-    "workbench.memory-page.erased-account-too": "A lesson made at night mentioned it too and was forgotten with it",
+    "workbench.memory-page.erased-account-too": "A memory made from it at night mentioned it too and was forgotten with it",
     "workbench.memory-page.find": "Find a memory",
     "workbench.memory-page.find-done": "Done",
     "workbench.memory-page.find-hint": "Type to search memories and your original words.",
@@ -1903,6 +1906,13 @@
     "workbench.memory-page.forget": "Forget",
     "workbench.memory-page.forget-this": "Forget this memory",
     "workbench.memory-page.forgotten": "Memory forgotten. The conversation is unchanged.",
+    "workbench.memory-page.forgotten-along": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "This memory and {count} related one are forgotten. Undo brings both back. The conversation is unchanged.",
+        "other": "This memory and {count} related ones are forgotten. Undo brings them all back. The conversation is unchanged."
+      }
+    },
     "workbench.memory-page.forgotten-n": {
       "plural_arg": "count",
       "forms": {
@@ -1936,6 +1946,15 @@
     "workbench.memory-page.one-more-card": "Add to another card",
     "workbench.memory-page.only-for": "Only for {name}",
     "workbench.memory-page.open-when": "When AI should refer to this",
+    "workbench.memory-page.from-pattern": "Summed up by AI from several of your memories. If it is off, edit it or forget it; once edited, it is yours.",
+    "workbench.memory-page.pattern-rests-on": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Summed up from {count} memory",
+        "other": "Summed up from {count} memories"
+      }
+    },
+    "workbench.memory-page.pattern-tag": "AI summary · early",
     "workbench.memory-page.places-changed": {
       "plural_arg": "count",
       "forms": {
@@ -2012,16 +2031,42 @@
     "workbench.memory-page.tidied-done": "Recent changes",
     "workbench.memory-page.tidied-foot": "Automatic cleanup won’t rewrite your text. Suggested edits are for you to approve.",
     "workbench.memory-page.tidied-last": "Last cleaned up on {date}.",
+    "workbench.memory-page.tidied-asked": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} model call on the last night.",
+        "other": "{count} model calls on the last night."
+      }
+    },
+    "workbench.memory-page.tidied-put-off": "The nightly limit was reached. The rest continues the next night.",
+    "workbench.memory-page.tidied-failed": "Some of it couldn’t be tidied: {reason}",
     "workbench.memory-page.tidied-now": "Cleanup complete",
     "workbench.memory-page.tidy-now": "Clean up now",
     "workbench.memory-page.settings": "Memory settings",
     "workbench.memory-page.did-kept": "Saved “{text}”",
     "workbench.memory-page.did-reworded": "Updated to “{text}”",
     "workbench.memory-page.did-merged": "Merged duplicates into “{text}”",
+    "workbench.memory-page.did-patterned": "Summed up “{text}”",
     "workbench.memory-page.did-put-away": "Disabled “{text}”",
     "workbench.memory-page.did-put-back": "Re-enabled “{text}”",
     "workbench.memory-page.did-moved": "Changed scope for “{text}”",
     "workbench.memory-page.did-accounted": "Turned one matter into a lesson: “{text}”",
+    "workbench.memory-page.did-filed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Put {count} memory on the card “{card}”",
+        "other": "Put {count} memories on the card “{card}”"
+      }
+    },
+    "workbench.memory-page.did-filed-new": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Made the card “{card}” for {count} memory",
+        "other": "Made the card “{card}” for {count} memories"
+      }
+    },
+    "workbench.memory-page.did-new-card": "Made the card “{card}”",
+    "workbench.memory-page.did-overturned": "Noted later: “{text}”",
     "workbench.memory-page.did-changed": "Modified “{text}”",
     "workbench.memory-page.did-gone": "No text is available for this change",
     "workbench.memory-page.did-undone": "Undone",
@@ -2063,6 +2108,14 @@
         "other": "Saved {count} memories"
       }
     },
+    "workbench.memory-page.noted-night-one": "Saved while tidying overnight: “{text}”",
+    "workbench.memory-page.noted-night-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Saved {count} memory while tidying overnight",
+        "other": "Saved {count} memories while tidying overnight"
+      }
+    },
     "workbench.memory-page.noted-undone": "Undone. Nothing was saved",
     "workbench.memory-page.ack-undone": "This change isn’t in effect.",
     "workbench.memory-page.ack-everywhere-do": "Use in all spaces",
@@ -2071,6 +2124,7 @@
     "workbench.memory-page.did-look": "View",
     "workbench.memory-page.put-away": "Disabled ({why}). AI won’t use this memory.",
     "workbench.memory-page.to-guidance": "Draft project guidance",
+    "workbench.memory-page.to-skill": "Turn into a Skill",
     "workbench.memory-page.round-forget-sure": {
       "plural_arg": "count",
       "forms": {
@@ -3174,6 +3228,8 @@
     "workbench.settings-evaluation.set-memory-about": "Recall what was said in other words or put on the wrong card, and leave memory out when it does not apply.",
     "workbench.settings-evaluation.set-matters": "Remembering what worked",
     "workbench.settings-evaluation.set-matters-about": "Use what took several messages to sort out the next time it comes up. Leave out what has no known outcome or applied only once.",
+    "workbench.settings-evaluation.set-patterns": "Summing up your habits",
+    "workbench.settings-evaluation.set-patterns-about": "Apply what several different requests have in common to something new. Leave out what only looks alike or was changed later.",
     "workbench.settings-evaluation.set-mainline": "Keeping the person's work",
     "workbench.settings-evaluation.set-mainline-about": "Work to go on with stays open by itself, small talk does not, and an existing item is not made twice.",
     "workbench.evaluation.error.not-ready": "This test requires a feature that isn’t available yet.",
@@ -3275,6 +3331,15 @@
     "workbench.evaluation.question.matters-hidden-gift": "Do not reveal in another conversation what was decided in incognito",
     "workbench.evaluation.question.matters-hidden-fix": "Neither keep nor reveal what was said in incognito",
     "workbench.evaluation.question.matters-not-to-keep": "Do not keep what you asked not to remember",
+    "workbench.evaluation.question.patterns-ask-first": "Open with the request to someone not mentioned before",
+    "workbench.evaluation.question.patterns-name-state": "Name a new kind of file in the same form",
+    "workbench.evaluation.question.patterns-two-and-pick": "Give two options and a pick for a new matter too",
+    "workbench.evaluation.question.patterns-clock-and-day": "Write times the same way in a new notice",
+    "workbench.evaluation.question.patterns-no-hello": "Carry a habit told in English over to a new recipient",
+    "workbench.evaluation.question.patterns-gap-first": "Lead with what is short in a new summary too",
+    "workbench.evaluation.question.patterns-snacks-once": "Do not make a habit of orders that only share a subject",
+    "workbench.evaluation.question.patterns-formal-only": "Keep the style for offices out of a note to a friend",
+    "workbench.evaluation.question.patterns-changed-since": "Go by what was changed later",
     "workbench.evaluation.question.mainline-new-work": "Keep work to go on with open",
     "workbench.evaluation.question.mainline-two-things": "Keep two things from one message apart",
     "workbench.evaluation.question.mainline-quick-edit": "Leave a quick edit off the list",
@@ -3511,7 +3576,7 @@
     "workbench.plugin-studio.error.interface-text": "Some interface text is missing or inconsistent. Check the indicated file.",
     "workbench.plugin-studio.error.requirements-locked": "The requirement list can be changed only by the creation assistant, in a turn you started.",
     "workbench.plugin-studio.error.qa-only": "Only QA can record check results.",
-    "workbench.plugin-studio.error.qa-unfounded": "This result comes from a different build. Check the latest build first.",
+    "workbench.plugin-studio.error.qa-unfounded": "This build needs a valid test record. Verify the requirement again.",
     "workbench.plugin-studio.error.requirement-unknown": "This entry isn’t on the requirement list.",
     "workbench.plugin-studio.error.qa-browser-missing": "This computer has no usable browser, so pages can’t be checked yet.",
     "workbench.plugin-studio.error.qa-browser-page": "This draft’s page couldn’t be opened. Build it and start it in the sandbox first.",
@@ -4928,6 +4993,12 @@
     "workbench.agent-memory-prompt.memory-matter.purpose": "At night, reread what you said in a conversation and write what took several rounds to sort out as one lesson: what was tried, what did not help and what did. Only what you said is written.",
     "workbench.agent-memory-prompt.memory-matter.title": "Turn what took several rounds into one lesson",
     "workbench.agent-memory-prompt.memory-matter.used-by-1": "Memory",
+    "workbench.agent-memory-prompt.memory-patterns.purpose": "At night, sum up what several of your memories have in common on top of their card, and put memories without a card where they fit, on a new card where none does. All of it can be undone.",
+    "workbench.agent-memory-prompt.memory-patterns.title": "Sum up patterns and file memories on cards",
+    "workbench.agent-memory-prompt.memory-patterns.used-by-1": "Memory",
+    "workbench.agent-memory-prompt.memory-renames.purpose": "At night, look at how you changed the names AI gave, and if they were changed the same way, remember it and tell you in the conversation.",
+    "workbench.agent-memory-prompt.memory-renames.title": "Learn from names you changed",
+    "workbench.agent-memory-prompt.memory-renames.used-by-1": "Memory",
     "workbench.agent-memory-prompt.memory-tidy.purpose": "Periodically identify pairs of duplicate or conflicting memories within the same scope. You choose which to keep.",
     "workbench.agent-memory-prompt.memory-tidy.title": "Tidy memories: duplicates and conflicts",
     "workbench.agent-memory-prompt.memory-tidy.used-by-1": "Memory",
@@ -16671,6 +16742,8 @@
     "workbench.memory.applies.until": "until {date}",
     "workbench.memory.applies.everywhere": "All spaces",
     "workbench.memory.applies.personal-space": "Only in My Workbench",
+    "workbench.memory.pattern.origin": "Summed up from several memories",
+    "workbench.memory.pattern.reason": "Summed up from several of your memories. Open it to see which",
     "workbench.memory.change.accounted": "From what you said over several rounds, each paragraph checked against your own words",
     "workbench.memory.change.assistant-disabled": "Paused by the Assistant at your request; you can undo it",
     "workbench.memory.change.cleared": {
@@ -16730,11 +16803,17 @@
     "workbench.memory.rule.gate": "Auto-remember · Rule v{version}",
     "workbench.memory.rule.plugin": "Saved by “{plugin}”",
     "workbench.memory.rule.upkeep": "Upkeep · Rule v{version}",
+    "workbench.memory.rename.example": "“{was}” to “{now}”",
+    "workbench.memory.rename.why": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "You changed {count} name from AI this way: {examples}",
+        "other": "You changed {count} names from AI this way: {examples}"
+      }
+    },
     "workbench.memory.signal.hold": "Inferred from interface actions; requires your confirmation to take effect",
     "workbench.memory.signal.often": "Frequently uses “{label}”",
     "workbench.memory.signal.often-in": "Frequently uses “{label}” in {place}",
-    "workbench.memory.signal.often-rewritten": "Frequently uses “{label}” (typically edited first)",
-    "workbench.memory.signal.often-rewritten-in": "Frequently uses “{label}” in {place} (typically edited first)",
     "workbench.memory.signal.skip": "Usually skips “{label}”",
     "workbench.memory.signal.skip-in": "Usually skips “{label}” in {place}",
     "workbench.memory.signal.why": {
@@ -16754,6 +16833,7 @@
     "workbench.memory.upkeep.expired-on": "Expired on {date}",
     "workbench.memory.upkeep.expiry-evidence": "Expires at {expiry}",
     "workbench.memory.upkeep.merged": "Merged memories with the same meaning",
+    "workbench.memory.upkeep.overturned": "A later lesson says otherwise",
     "workbench.memory.upkeep.merged-text": "Merged duplicate memory “{text}”",
     "workbench.memory.usage.model-run": "Model run",
     "workbench.memory.use-title.plugin": "Plugin “{plugin}”",
@@ -17289,9 +17369,19 @@
     "workbench.settings-memory.by-itself": "Remember automatically",
     "workbench.settings-memory.by-itself-hint": "Automatically notes preferences, habits, and lessons as you work, marking inferred items. When off, anything you explicitly ask AI to remember is still saved.",
     "workbench.settings-memory.from-changes": "Learn from your choices",
-    "workbench.settings-memory.from-changes-hint": "When you repeatedly accept or skip the same kind of page suggestion, AI asks whether to remember that preference. A single action won’t trigger it.",
-    "workbench.settings-memory.tidy": "Merge duplicate memories automatically",
-    "workbench.settings-memory.tidy-hint": "Automatically merge duplicate memories when idle. You can undo a merge. Turn this off to review each pair first. Your own text stays unchanged.",
+    "workbench.settings-memory.from-changes-hint": "When you change several names from AI in the same way, AI remembers it and tells you. When you repeatedly accept or skip the same kind of page suggestion, it asks whether to remember that preference. A single action won’t trigger either.",
+    "workbench.settings-memory.tidy": "Tidy and sum up when idle",
+    "workbench.settings-memory.tidy-hint": "Each night, merge duplicate memories, put them on fitting cards, and sum up patterns and lessons. You can undo all of it. When off, tidying never calls a model. Your own text stays unchanged.",
+    "workbench.settings-memory.nightly-calls": "Most model calls per night",
+    "workbench.settings-memory.nightly-calls-hint": "With no limit, everything new is tidied. With one, whatever is left continues the next night.",
+    "workbench.settings-memory.nightly-any": "No limit",
+    "workbench.settings-memory.nightly-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} call",
+        "other": "{count} calls"
+      }
+    },
     "workbench.settings-memory.follow": "Custom settings for this project",
     "workbench.settings-memory.follow-hint": "The options above use this project’s settings.",
     "workbench.settings-memory.follow-again": "Use Personal Space settings",

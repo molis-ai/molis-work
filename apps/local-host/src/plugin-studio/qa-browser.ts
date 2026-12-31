@@ -13,6 +13,7 @@ import { type StudioQaBrowserPort, type StudioQaStep, type StudioSandboxRef, stu
 import { BrowserHost, createBrowserSurfaceDriver, fetchHomeBrowser, FIXED_BROWSER, homeBrowser, isBrowserError, type LocatedBrowser } from "@molis-ai/molis-work-service-browser";
 import { createFrameAssets } from "../web-assets.js";
 import { isWebLocale } from "../web-locale.js";
+import { containsVisible, measureLayout } from "./qa-layout.js";
 import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
 
 /**
@@ -153,6 +154,26 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       await shown.driver.perform(action, shown.context, await target(shown));
     }
     return this.#read(shown, call.signal);
+  }
+
+  async check(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, shows: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<boolean> {
+    const shown = await this.#open(sandbox, address, call);
+    const current = () => { call.signal?.throwIfAborted(); shown.context.assertCurrent(); };
+    // Use the token from the last observation. Another look would retire it before the press.
+    if (await containsVisible(shown.page, shows, current)) return false;
+    await this.act(sandbox, address, step, call);
+    const until = Date.now() + DRAWS_WITHIN_MS;
+    do {
+      current();
+      if (await containsVisible(shown.page, shows, current)) return true;
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
+    } while (Date.now() < until);
+    return false;
+  }
+
+  async measure(sandbox: StudioSandboxRef, address: string, shows: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }) {
+    const shown = await this.#open(sandbox, address, call);
+    return measureLayout(shown.page, shows, () => { call.signal?.throwIfAborted(); shown.context.assertCurrent(); });
   }
 
   async download(signal?: AbortSignal): Promise<{ name: string; version: string }> {

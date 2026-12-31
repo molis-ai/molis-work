@@ -4,7 +4,7 @@ import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/pla
 import type { StorageSpace, TeamRevocationCode } from "@molis-ai/molis-work-contracts/platform/storage";
 import { PersonalSync, syncNamespace, type SyncRegistration, type SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
 import { createSyncConflictState } from "@molis-ai/molis-work-plugin-sdk";
-import { homeSqlitePath, readStorageSpace } from "@molis-ai/molis-work-storage";
+import { databaseStamp, fileStamp, homeSqlitePath, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectSyncMap } from "./catalog-lookup.js";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
@@ -27,7 +27,6 @@ import { projectPluginJudge } from "./project-plugin-state.js";
 import { publishingArrived } from "./publishing-record.js";
 import type { LocalSyncRegistration } from "./runtime-sync-discovery.js";
 import { withSyncOwnerConnections } from "./sync-owner-connections.js";
-import { databaseStamp, fileStamp } from "./sync-owner-connections.js";
 import { syncWorkbench, type DiscoverWorkbench } from "./team-workbench-sync.js";
 import { watchTeamHints } from "./team-realtime-socket.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";

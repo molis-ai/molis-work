@@ -177,6 +177,8 @@ test("115-5: a side question is answered beside the running task, goes on, comes
   const again = await c.half(1, 2);
   await again.waitFor(`document.querySelectorAll("[data-coding-aside] [data-kind=assistant]").length === 2 && document.querySelectorAll(".coding-aside__asked").length === 3`, 20_000);
   await untilSetup(async () => waiting() === 2 || undefined, "it is asked again");
+  assert.equal(await again.evaluate(`Promise.race([molisWorkRequest.waitForWrites().then(() => "free"), new Promise(done => setTimeout(() => done("held up"), 2_000))])`), "free",
+    "nothing is being saved: quitting does not wait for the answer");
 
   // Brought in meanwhile, what is answered goes and the open question stays with its page.
   await again.click("[data-coding-aside-bring]");

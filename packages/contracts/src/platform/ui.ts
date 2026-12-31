@@ -930,6 +930,8 @@ export interface UiRequestInit {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** A query carried by POST has no business effect. A lost reply is a read failure. HTTP credentials still follow the verb. */
   readonly readOnly?: boolean;
+  /** Set false for a relay whose caller tracks the save or a background task with its own exit policy. */
+  readonly waitOnQuit?: boolean;
   /** Sent as JSON. A `GET` carries none. */
   readonly body?: unknown;
   /**
@@ -982,6 +984,8 @@ export interface UiRequestFailure extends Error {
 
 /** The request half: what `createUiRequest` returns. */
 export interface UiRequestCall {
+  /** Wait for this page's current writes without resubmitting them. Reject on the first failure. */
+  waitForWrites(): Promise<void>;
   <T = unknown>(url: string, init?: UiRequestInit): Promise<T>;
   /** Uses the same origin/control headers and refuses an incomplete or malformed stream. */
   stream<T = unknown>(url: string, init?: UiStreamRequestInit): Promise<T>;

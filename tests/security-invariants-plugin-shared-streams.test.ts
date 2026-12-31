@@ -50,12 +50,12 @@ test("S-plugin-shared-streams a stream carried on the window's connection is adm
 });
 
 test("S-plugin-shared-streams a page reads its stream as from a connection of its own; one that falls behind or whose connection is lost is told so", async () => {
-  const sent: string[] = [];
+  const sent: string[] = [], heldUp: string[] = [];
   let push!: (frame: Frame) => void, cut!: () => void, answer = 204;
-  const request = async (url: string, options: { method?: string; body?: unknown; headers?: Record<string, string> }) => {
+  const request = async (url: string, options: { method?: string; body?: unknown; headers?: Record<string, string>; waitOnQuit?: boolean }) => {
     sent.push([options.method ?? "GET", url, options.headers?.["x-molis-plugin-stream"] ?? JSON.stringify(options.body ?? null)].join(" "));
     if (url !== "/api/host/plugin-streams") return new Response(null, { status: answer });
-    if (options.method === "POST") return {};
+    if (options.method === "POST") { if (options.waitOnQuit !== false) heldUp.push(url); return {}; }
     return new Response(new ReadableStream<Uint8Array>({ start(out) {
       push = frame => out.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`));
       cut = () => out.close();
@@ -87,6 +87,7 @@ test("S-plugin-shared-streams a page reads its stream as from a connection of it
   for (let n = 0; n <= 256; n++) push({ n: 5, text: `data: ${n}\n\n` });
   await untilPasses(() => assert.equal(sent.at(-1), 'POST /api/host/plugin-streams {"id":"line","drop":5}'));
   await assert.rejects(slow.read(), /fell behind/u);
+  assert.deepEqual(heldUp, [], "quitting waits for what the person saves, not for a stream to be given up");
 
   cut();
   await assert.rejects(second!.read(), /Stream lost/u);

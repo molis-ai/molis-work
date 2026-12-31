@@ -58,7 +58,7 @@ export function createSharedStreams(): SharedStreams {
       const drop = () => {
         const held = sinks.delete(n);
         settle();
-        if (held && name) void molisWorkRequest(LINE, { method: "POST", control: true, body: { id: name, drop: n } }).catch(() => { /* It ends with the connection. */ });
+        if (held && name) void molisWorkRequest(LINE, { method: "POST", control: true, waitOnQuit: false, body: { id: name, drop: n } }).catch(() => { /* It ends with the connection. */ });
       };
       try {
         name = await (line ??= open()).name;

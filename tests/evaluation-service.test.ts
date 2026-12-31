@@ -21,7 +21,7 @@ import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { evaluationJudge, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
-import { EvaluationService, collectTaskWork, type EvaluationBench, type EvaluationJudge } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationService, collectTaskWork, makingCost, type EvaluationBench, type EvaluationJudge } from "@molis-ai/molis-work-service-evaluation";
 import { judgeAnswer, judgedIn, startStandInModelServer } from "@molis-ai/molis-work-service-evaluation/harness";
 import {
   ObservationLayer,
@@ -85,7 +85,7 @@ const literalJudge: EvaluationJudge = async ({ text, points }) => ({ prompt_hash
 const must = (...requirements: string[]) => requirements.map((requirement, index) => ({ point_id: `must-${index}`, requirement }));
 const mustNot = (...requirements: string[]) => requirements.map((requirement, index) => ({ point_id: `must-not-${index}`, requirement, forbidden: true }));
 
-function createEvaluationFixture(t: test.TestContext, resolveSubject?: ObservationEnvironment["resolveSubject"]) {
+function createEvaluationFixture(t: test.TestContext, resolveSubject?: ObservationEnvironment["resolveSubject"], maxDiskBytes?: number) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-svc-"));
   const secrets = memorySecrets();
   let currentNow = new Date("2026-11-15T10:00:00.000Z");
@@ -108,6 +108,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     env,
     keys: (has) => observationKeys(secrets, has),
     flushDelayMs: 5,
+    ...(maxDiskBytes === undefined ? {} : { maxDiskBytes }),
   });
   const service = new ActionService(undefined, {
     observed: (caller, action, value) => layer.observed(caller, action, value),
@@ -2788,4 +2789,30 @@ test("a shorter series can change the displayed score but cannot earn admission 
   const worse = await compare([fresh[0]!, other], baseline);
   assert.equal(worse.gate.admitted, false);
   assert.ok(worse.gate.reasons.includes("validation_worse"));
+});
+
+test("114-3b: what the records gave up of a long making is no gap in what was done with the plugin, and still counts in what making it cost", async t => {
+  const fx = createEvaluationFixture(t, undefined, 60_000), at = (minute: number, ms = 0) => Date.parse("2026-11-15T09:00:00.000Z") + minute * 60_000 + ms;
+  const agent = fx.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "assistant", project_id: "p1" });
+  const round = (minute: number, run_id: string) => {
+    const model_call_id = `call-${minute}`, work = { run_id }, when = (ms: number) => ({ work, occurred_at: new Date(at(minute, ms)).toISOString() });
+    agent.record({ fact: "agent.model_request", outcome: "succeeded", stage: "response-observed", detail: { model_call_id }, ...when(0) });
+    agent.record({ fact: "agent.usage", outcome: "succeeded", stage: "model", detail: { model_call_id, input_tokens: 100, output_tokens: 1, prompt_includes_cache: true }, ...when(20) });
+    agent.record({ fact: "agent.reply", outcome: "succeeded", ...when(30), evidence: [{ role: "reply", ref: { kind: "content", media_type: "text/plain", text: Array.from({ length: 1_000 }, (_, index) => `${minute}.${index}`).join(" ") } }] });
+    fx.layer.flush();
+  };
+  const client = fx.service as never, sample = { expectations: [] } as never, gone = (work: Awaited<ReturnType<typeof collectTaskWork>>) => work.coverage.gaps.filter(gap => gap.state === "expired").length;
+  const counted = makingCost(client, () => person(), "p1");
+  for (let minute = 0; minute < 30; minute++) { round(minute, "making"); if (minute % 5 === 4) await counted.upTo(at(minute, 500)); }
+  const asked = at(40);
+  fx.setNow(new Date(at(42)).toISOString());
+  round(41, "using");
+
+  const cost = await counted.total(asked), afterwards = await makingCost(client, () => person(), "p1").total(asked);
+  assert.deepEqual([cost.model_requests, cost.input_tokens, cost.output_tokens, cost.requests_without_usage], [30, 3_000, 30, 0]);
+  assert.ok(afterwards.model_requests < 30, "by the end the oldest are gone from the records");
+  const work = await collectTaskWork(client, person(), () => client, sample, "p1", new Date(asked).toISOString());
+  assert.deepEqual([...new Set(work.records.map(record => record.work.run_id))], ["using"]);
+  assert.equal(gone(work), 0);
+  assert.ok(gone(await collectTaskWork(client, person(), () => client, sample, "p1")) > 0, "asked about all of it, the gap is told");
 });

@@ -214,6 +214,9 @@ test("S-studio-sandbox-contained: only the person's own page is told what is in 
   await h.built("Money", `\n\n${same.code}`, same.manifest, same.prompts, h.draft);
   const rebuilt = await look();
   assert.equal((await h.f.request(rebuilt.preview_url)).status, 200);
+  const untried = money({ shown: "id, lower(title) AS title, amount, note" });
+  await h.built("Money", untried.code, untried.manifest, untried.prompts, h.draft);
+  assert.equal((await h.f.request(`${address}/look`, { method: "POST", body })).status, 404, "another build that was not tried");
   await h.next({});
   assert.equal((await h.f.request(rebuilt.preview_url)).status, 404, "another build");
   const third = await look();

@@ -96,3 +96,35 @@ test("VUX-40: switching the language from Settings reloads in place with the spl
     t.diagnostic(`${name} (${htmlLang}): Settings and both panes came back after the reload, and the returned project layout fits`);
   }
 });
+
+// The home's 「正在读取首页…」 is held back for a moment so a quick read shows no flash. The holding must not give the line a
+// visibility of its own: a home that is still reading under Settings is hidden with its pane, and its line with it.
+test("Home's waiting line is hidden with its page: it shows on the open home and does not show through Settings", { timeout: 120_000 }, async (t) => {
+  const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
+  const { evaluate, waitFor, navigate, command, sessionId, origin, projectId } = browser;
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+  // A waiting line put where the home writes its own, read once its wait is over.
+  const shownAfterWait = `(() => {
+    const home = document.querySelector('.home-scroll');
+    if (!home) return 'no home';
+    const state = document.createElement('div');
+    state.className = 'home-read-state';
+    state.setAttribute('data-waiting', '');
+    state.append(Object.assign(document.createElement('p'), { textContent: 'reading' }));
+    (home.querySelector('.home-read-state')?.parentElement ?? home).append(state);
+    const line = state.firstElementChild;
+    line.checkVisibility({ visibilityProperty: true });
+    for (const going of line.getAnimations()) going.finish();
+    const shown = line.checkVisibility({ visibilityProperty: true });
+    state.remove();
+    return shown;
+  })()`;
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  await command("Page.bringToFront", {}, sessionId);
+  await waitFor("document.readyState === 'complete' && !!document.querySelector('.home-scroll')", 20_000);
+  assert.equal(await evaluate<boolean | string>(shownAfterWait), true, "on the open home the line shows once its wait is over");
+  await navigate(() => command("Page.navigate", { url: `${origin}/settings/appearance?project=${projectId}` }, sessionId));
+  await command("Page.bringToFront", {}, sessionId);
+  await waitFor("document.readyState === 'complete' && document.body.dataset.desktopSurface === 'settings' && !!document.querySelector('[data-settings-panel]') && !!document.querySelector('.home-scroll')", 20_000);
+  assert.equal(await evaluate<boolean | string>(shownAfterWait), false, "under Settings the line stays hidden with its home");
+});

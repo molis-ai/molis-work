@@ -280,8 +280,9 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-read-state { margin: 0; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); min-block-size: 0; }
   .home-read-state:not(:empty) { margin-block-start: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
   .home-read-state p { margin: 0; }
-  .home-read-state[data-waiting] > p { animation: home-read-wait 1ms var(--ease-quint) var(--dur-arrive, 420ms) both; }
-  @keyframes home-read-wait { from { visibility: hidden; } to { visibility: visible; } }
+  /* Held back only while it waits: once shown the line has no visibility of its own, so a home hidden under Settings or in a pane that is not in front keeps it hidden too. */
+  .home-read-state[data-waiting] > p { animation: home-read-wait 1ms var(--ease-quint) var(--dur-arrive, 420ms) backwards; }
+  @keyframes home-read-wait { from { visibility: hidden; } }
   .home-groups { min-inline-size: 0; }
   /* What was published to the project is something in it, though none of its own. */
   [data-has-references] .home-groups [data-home-group="start"] > .mw-first-page__facts { display: none; }

@@ -13,8 +13,8 @@ The result is a set of findings about one field that someone else can write from
 
 ## Start from what is there
 
-1. Settle the field and the period. The person's own words decide both; when no period is given, use the last seven days and say so.
-2. See which sources this space already follows, and read what they brought in the period. If they cover the field, go straight to comparing.
+1. Settle the field and the period. The person's own words decide both. When this continues an earlier piece, such as the next issue, read the latest one: the period starts where that one stopped. Otherwise, when no period is given, use the last seven days. Say which period you used.
+2. See every source this space already follows: knowledge.list with kinds ["source"] lists them. They hold what the last fetch brought, so fetch each one again first, unless it fetches by itself and has done so since. Then read what they brought in the period. If they cover the field, go straight to comparing.
 3. Look for new sources only where the field is not covered: something nobody here reports on, or only one side of it.
 
 ## Choose a few sources

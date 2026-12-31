@@ -11,6 +11,7 @@ import {
   type ExternalSessionHandoffReadOutput,
   type ExternalSessionHandoffReceiver,
   type ExternalSessionHandoffRefInput,
+  type ExternalSessionHandoffRetryInput,
   type ExternalSessionHandoffSettleInput,
   type ExternalSessionHandoffView,
   type ExternalSessionHistoryInput,
@@ -122,31 +123,35 @@ export class SessionHandoffs {
     return this.store.handoff(input.handoff_id)!;
   }
 
-  async retry(input: ExternalSessionHandoffRefInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {
+  async retry(input: ExternalSessionHandoffRetryInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {
     return this.inTurn(this.of(input, caller).session_key, () => this.retried(input, caller));
   }
 
-  private async retried(input: ExternalSessionHandoffRefInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {
+  private async retried(input: ExternalSessionHandoffRetryInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {
     const handoff = this.of(input, caller);
-    if (handoff.stage !== "failed") throw changed();
-    await this.control.checked(handoff.session_key, caller);
+    const parallel = input.parallel_in !== undefined;
+    if (handoff.stage !== (parallel ? "stopping" : "failed")) throw changed();
+    const { session } = await this.control.checked(handoff.session_key, caller);
+    const original = parallel ? "parallel" : handoff.original;
+    if (parallel && (input.parallel_in !== handoff.project_id || this.control.glance(session) !== "stuck")) throw changed();
     // It was handed over as stopped; it may have been taken up again since.
-    if (handoff.original !== "parallel" && await this.control.isOpen(handoff.session_key, caller)) throw errors.open_elsewhere("The original session is running", { key: "workbench.sessions.error.handoff-original-open" });
+    if (original !== "parallel" && await this.control.isOpen(handoff.session_key, caller)) throw errors.open_elsewhere("The original session is running", { key: "workbench.sessions.error.handoff-original-open" });
     await caller.beforeEffect?.();
-    const files = written(handoff) ? this.ports.handoff?.() : undefined;
+    const files = !parallel && written(handoff) ? this.ports.handoff?.() : undefined;
     if (files) {
       // Written again where the message says it is: the scope may have been closed in between, and the conversation gone on.
       await files.discardConversation(handoff.handoff_id);
       await files.writeConversation(handoff.handoff_id, this.conversation(handoff.session_key, caller));
     }
     try {
-      await this.control.checked(handoff.session_key, caller);
+      const current = await this.control.checked(handoff.session_key, caller);
+      if (parallel && (this.control.glance(current.session) !== "stuck" || this.store.latestHandoff(handoff.session_key)?.handoff_id !== handoff.handoff_id)) throw changed();
       caller.assert_authority_current?.();
     } catch (error) {
       if (files) await files.discardConversation(handoff.handoff_id);
       throw error;
     }
-    await this.go(this.save(handoff, { stage: "ready", failure: null }));
+    await this.go(this.save(handoff, { stage: "ready", original, failure: null }));
     return this.store.handoff(input.handoff_id)!;
   }
 

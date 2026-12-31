@@ -553,7 +553,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   mount(host);
   await flush();
 
-  // The page opens on the briefs written at set times; the main brief is one step from there. Either's read fails the same way.
+  // A failed read of the current page offers an inline retry.
   const failedRead = (index: number) => {
     assert.equal(showCalls.length, index + 1, "a read failure renders through molisWorkRequest.show");
     assert.equal(showCalls[index]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
@@ -565,14 +565,21 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   await flush();
   assert.deepEqual([lists, reads], [2, 0]);
   assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the page");
-  root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: root.querySelector('[data-wb-act="main"]')!, preventDefault() {} });
+  // A failed switch keeps the scheduled briefs in place. The same action can open the main brief again.
+  const openMain = () => {
+    const button = root.querySelector('[data-wb-act="main"]');
+    assert.ok(button && !button.disabled);
+    root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: button, preventDefault() {} });
+  };
+  openMain();
   await flush();
   assert.equal(reads, 1);
-  failedRead(1);
+  assert.equal(toastCalls.length, 1);
+  assert.equal(toastCalls[0]!.error, structuredReadError);
+  assert.equal(root.querySelector("[data-wb-failure]"), null, "a failed switch must not replace the current page");
 
-  // Retry succeeds and clears the failure alert.
   mode = "ok-read";
-  showCalls[1]!.steps!.retry!();
+  openMain();
   await flush();
   assert.equal(reads, 2);
   assert.equal(root.querySelector("[data-wb-failure]"), null, "retry recovers the brief view");
@@ -584,21 +591,32 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   root.querySelector("[data-work-brief-body]")!.dispatchEvent({ type: "click", target: refreshBtn, preventDefault() {} });
   await flush();
 
-  assert.equal(toastCalls.length, 1, "failed write routes through SDK createFailureToast -> molisWorkRequest.toast");
+  assert.equal(toastCalls.length, 2, "failed write routes through SDK createFailureToast -> molisWorkRequest.toast");
   assert.ok(refreshBtn.isConnected && !refreshBtn.disabled, "the same refresh button is available again after the failure");
-  assert.equal(toastCalls[0]!.error, outcomeUnknown);
-  assert.equal((toastCalls[0]!.error as Error).message, "Outcome not confirmed", "ui_host.outcome_unknown message must not be clobbered with work-brief.error.no-answer");
-  assert.equal((toastCalls[0]!.error as { recovery?: string }).recovery, "check_result");
-  assert.equal(typeof toastCalls[0]!.options?.steps?.check_result, "function", "check_result recovery step is wired");
+  const write = toastCalls[1]!;
+  assert.equal(write.error, outcomeUnknown);
+  assert.equal((write.error as Error).message, "Outcome not confirmed", "ui_host.outcome_unknown message must not be clobbered with work-brief.error.no-answer");
+  assert.equal((write.error as { recovery?: string }).recovery, "check_result");
+  assert.equal(typeof write.options?.steps?.check_result, "function", "check_result recovery step is wired");
 
   // Unreachable read (status 0, not outcome_unknown) still applies work-brief.error.no-answer.
   mode = "fail-read-unreachable";
-  toastCalls[0]!.options!.steps!.check_result!();
+  write.options!.steps!.check_result!();
   await flush();
   assert.equal(reads, 3, "check_result reads the brief again");
   assert.equal(refreshes, 1, "check_result must not repeat the write");
-  assert.equal(showCalls.length, 3);
-  assert.equal((showCalls[2]!.error as Error).message, "No response received. Check your connection and try again.");
+  assert.equal(showCalls.length, 2);
+  assert.equal((showCalls[1]!.error as Error).message, "No response received. Check your connection and try again.");
+  mode = "fail-read";
+  showCalls[1]!.steps!.retry!();
+  await flush();
+  failedRead(2);
+  mode = "ok-read";
+  showCalls[2]!.steps!.retry!();
+  await flush();
+  assert.deepEqual([reads, refreshes], [5, 1], "both retries read without repeating the write");
+  assert.equal(root.querySelector("[data-wb-failure]"), null);
+  assert.ok(root.querySelector('[data-wb-act="refresh"]'), "the main brief is available again");
   scope.dispose();
 });
 

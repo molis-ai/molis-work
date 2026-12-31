@@ -498,7 +498,7 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
 
     assert.equal(bodyListeners.length, 1);
     assert.equal(bodyListeners[0]?.type, "click");
-    assert.equal(bodyListeners[0]?.signal, lifetimeController.signal, "bindDiffFolds receives lifetime.signal");
+    assert.equal(bodyListeners[0]?.signal, lifetimeController.signal, "the fold controls receive lifetime.signal");
 
     // Initial load selects latest ready source (change-set); explicitly pick it and select file index 1.
     assert.match(lastHtml, /data-group="change-set"/);
@@ -529,10 +529,10 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
     let foldQueried = false;
     const unfoldEvent = new Event("click");
     Object.defineProperty(unfoldEvent, "target", {
-      value: { closest: (sel: string) => { if (sel === "[data-diff-unfold]") foldQueried = true; return null; } },
+      value: { closest: () => { foldQueried = true; return null; } },
     });
     body.dispatchEvent(unfoldEvent);
-    assert.equal(foldQueried, false, "aborted lifetime disconnects bindDiffFolds click handler");
+    assert.equal(foldQueried, false, "aborted lifetime disconnects the fold controls");
   } finally {
     lifetimeController.abort();
     visibleController.abort();

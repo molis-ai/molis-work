@@ -1,6 +1,6 @@
 # 114-4 · 改已装的插件、恢复与导出：方案
 
-状态：2026-12-31 细化版，**主线待本人定**（第 1 节）。对着 `origin/main`（`a45ddf09fc`）和还没合入的 [molis-work#4749](https://github.com/molis-ai/molis-work/pull/4749) 逐处查过代码，再请两位没参与写的评审分别对代码和对审查 Skill 挑过错，查出的都改在下面。除了写明「实测」的，结论都来自读代码。范围见 [114 批](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-4)，样稿见[整体设计](../../docs/design/whole-product/README.md#studio-114-4)。
+状态：2026-12-31 细化版，**主线待本人定**（第 1 节）。对着 `origin/main`（`a45ddf09fc`）和当时还没合入的 [molis-work#4749](https://github.com/molis-ai/molis-work/pull/4749)（写完当天已合入）逐处查过代码，再请两位没参与写的评审分别对代码和对审查 Skill 挑过错，查出的都改在下面。除了写明「实测」的，结论都来自读代码。范围见 [114 批](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-4)，样稿见[整体设计](../../docs/design/whole-product/README.md#studio-114-4)。
 
 第 1 节要本人定；第 2 节是一次修改从头到尾；第 3 节是每一步怎么做；第 4 节是边界情况；第 5 节逐条对审查 Skill；第 6、7 节是分几个 PR 和怎么验。
 
@@ -430,7 +430,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | ⓪ 手册的抄法 | SDK 的 `moveRows` 和登记的写法，手册改成用它，加「删掉、重启、不回来」的用例。这是现在就有的错，和 114-4 的定案无关 | `packages/plugin-sdk`、`skills/molis-plugin-dev/elements.md`、迁移提示词 | 不等 | 1、4、5、7 |
 | 定案 PR | 主线定下当天：决定、批次页、总规范和审查 Skill 的几句（5.4 前两条） | 只有文档 | 本人定主线 | 7 |
 | ① 谁在用它 | 按插件问、首页和导航的回答、工作流补全。界面在 ④ | `action-words.ts`、首页和导航的主人、工作流的 `usages` | 不等 | 1、2、5、7 |
-| ② 副本试换 | `moved`、副本沙箱和它的画面、逐条比、关出口、`S-studio-sandbox-contained` | `plugin-data-specs.ts`、`plugin-studio/sandbox*.ts`、`preview.ts`、`plugin-holdings.ts`、`host-relay.ts` | #4749、定案 PR、⓪ | 1～5、7 |
+| ② 副本试换 | `moved`、副本沙箱和它的画面、逐条比、关出口、`S-studio-sandbox-contained` | `plugin-data-specs.ts`、`plugin-studio/sandbox*.ts`、`preview.ts`、`plugin-holdings.ts`、`host-relay.ts` | 定案 PR、⓪ | 1～5、7 |
 | ③ 换上和换回 | 共用的等待、在等谁、`previous`、每个空间的核对、还没同意的权限、清掉旧的、试用中的自动换新改用副本试。等待先不对本人的换上打开，等 ④ 有了说明再打开 | `plugin-trial.ts`、`plugin-install-service.ts`、`installed-plugin-lifecycle.ts`、`extension-host.ts` | ② | 1、3、5、7 |
 | ④ 各屏 | 「改一改」、`plugin_studio_installs`、拿掉先问、确认单、等它做完、换好以后、少了几条、还差 1 样、清掉旧的、停用和卸载前的说明、三语 | `horizontal/plugin-studio`、确认单、设置里的插件行 | ①②③、样稿定稿 | 全部 |
 | ⑤a 导出和两类修复 | 流式导出、应用自带的和选文件的修复、`S-plugin-data` | `plugin-data-export.ts`、`plugin-package-store.ts` | 不等；界面等样稿 | 1、3、5、7 |

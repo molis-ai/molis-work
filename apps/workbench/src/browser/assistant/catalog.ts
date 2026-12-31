@@ -163,5 +163,17 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
       run: () => emit(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "assistant:" + uuid(), max: 10 } })) }] : []),
   ];
   const resetCatalog = () => { catalogSeq++; catalog = null; rows = []; rowsIn = unread = false; };
-  return { readCatalog, commands, mentions, resetCatalog };
+  /**
+   * One of the platform's own methods as a material of the message being sent, named as the person would name it with `/`. The first words in
+   * a project with nothing in it carry `space-setup` this way. Null when the list cannot be read or no longer has it: the message goes as written.
+   */
+  async function named(pluginId: string, skillId: string): Promise<AssistantMaterial | null> {
+    const partition = choices.selectedPartition();
+    if (!catalogReady() || unread) await readCatalog();
+    if (!catalogReady() || partition !== choices.selectedPartition()) return null;
+    const row = rows.find(one => one.kind === "skill" && one.skill.pack.plugin_id === pluginId && one.skill.ref.skill_id === skillId && one.skill.state !== "off");
+    return row?.kind === "skill" ? { material_id: "method-" + skillId, kind: "method", title: readText("workbench.assistant-composer.method-title", { name: row.skill.name }), explicit: true,
+      method: { kind: "skill", ref: row.skill.ref } } : null;
+  }
+  return { readCatalog, commands, mentions, resetCatalog, named };
 }

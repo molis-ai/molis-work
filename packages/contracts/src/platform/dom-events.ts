@@ -161,6 +161,10 @@ export const PAGE_STATE_OWNERS = {
     files: ["apps/workbench/src/browser/shell/spatial-transfer.ts"],
     state: "The flights of spatial transfer drawn above the page (specs/archive/spatial-transfer): where each named place is on screen now, what the person last pressed (in the page or in which plugin frame), and the flights under way. It holds no record and changes no other state.",
   },
+  "project-home": {
+    files: ["apps/workbench/src/browser/project-home.ts"],
+    state: "The home page of a project or of the personal space as it is drawn now: its blocks, and whether there is anything on it yet.",
+  },
 } as const satisfies Readonly<Record<string, PageStateOwner>>;
 
 export type PageStateOwnerId = keyof typeof PAGE_STATE_OWNERS;
@@ -531,6 +535,11 @@ export const DOM_EVENTS = [
     name: "molis-work:carry-place", kind: "request", owner: "context-actions", on: "element", bubbles: true,
     detail: "OwnPlaceAsked (apps/workbench/src/browser/contextual/carry-source.ts)",
     summary: "What is dragged is over a part of the workbench's own page that may take it, or the keyboard lists those in sight: the part answers with what letting go there means and how it is put there (119-4).",
+  },
+  {
+    name: "molis:home-painted", kind: "announcement", owner: "project-home", on: "element", bubbles: true,
+    detail: "none",
+    summary: "The home page has drawn itself again; dispatched on its root. The Assistant's input reads from the page whether the project still has nothing in it, and stays in the middle of the page for as long as that is so.",
   },
   {
     name: "molis:landing-at", kind: "request", owner: "surface-landing", on: "element", bubbles: true, cancelable: true,

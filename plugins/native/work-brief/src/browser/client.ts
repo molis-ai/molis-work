@@ -513,11 +513,11 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   let issues: IssuesPart | undefined;
   const page = briefPage(host, view => { if (issues) draw(view, drawn, issues); });
   if (!page) return;
-  const scheduled = issues = issuesPart(page, () => loadHead(page, { open: null }));
+  const scheduled = issues = issuesPart(page, () => openAny());
   const { scope, body, state } = page;
-  /** The header, the directory and links all leave the same editor and proposal behind. */
-  const openAny = async (id: string | null, quiet = false, signal = scope.signal): Promise<boolean> => {
-    if (signal.aborted || scope.signal.aborted || state.busy) return false;
+  /** With no id, open the project brief. The directory's explicit null opens scheduled briefs. */
+  const openAny = async (id?: string | null, quiet = false, signal = scope.signal): Promise<boolean> => {
+    if (signal.aborted || scope.signal.aborted || state.busy || (state.mode === "issues" && scheduled.editing())) return false;
     const current = state.mode === "issues" ? scheduled.state.shown : state.briefId ?? state.head?.brief?.brief_id;
     const same = id === null ? state.mode === "issues" : current === id;
     const editing = Boolean(state.editing) || [...state.picks.values()].some(pick => pick.take);
@@ -533,8 +533,8 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       })) return false;
       if (signal.aborted || scope.signal.aborted) return false;
       page.render();
-      const scheduledItem = id === null || /^(?:issue|rhythm)-/u.test(id);
-      const shown = scheduledItem ? await scheduled.load({ signal, ...(id === null ? {} : { show: id }) }) : await loadHead(page, { open: id, signal });
+      const scheduledItem = id === null || (id !== undefined && /^(?:issue|rhythm)-/u.test(id));
+      const shown = scheduledItem ? await scheduled.load({ signal, ...(id ? { show: id } : {}) }) : await loadHead(page, { open: id ?? null, signal });
       if (signal.aborted || scope.signal.aborted) return false;
       if (shown && scheduledItem) {
         state.headRead++;

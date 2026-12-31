@@ -1555,6 +1555,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
   const unreadableEvents: Array<Record<string, unknown>> = [];
   const bodyNode = Object.assign(new EventTarget(), {
     scrollTop: 0,
+    inert: false,
     contains: () => true,
     querySelector: () => null,
     querySelectorAll: () => [],
@@ -1600,7 +1601,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     console,
   });
   vm.runInContext(pageTextScript("zh", "work-brief"), wbCtx);
-  let readGate = Promise.resolve();
+  let readGate = Promise.withResolvers<void>();
   const wbHost = {
     root: rootNode,
     projectTitle: () => "简报项目",
@@ -1620,7 +1621,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     invokeAction: async (actionRef: { capability_id: string }, input: unknown) => {
       const def = actionMap.get(actionRef.capability_id);
       assert.ok(def, `unexpected action ${actionRef.capability_id}`);
-      if (def === workBriefActions.get) await readGate;
+      if (def === workBriefActions.get) await readGate.promise;
       return call(def, input);
     },
     readRefusal: () => null,
@@ -1651,6 +1652,12 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     Object.defineProperty(event, "target", { value: target });
     bodyNode.dispatchEvent(event);
   };
+
+  click("main", "");
+  await waitUntil(() => bodyNode.inert, "cannot edit scheduled briefs while opening the project brief");
+  assert.equal(await open(topic.brief.brief_id), false, "one switch at a time");
+  readGate.resolve();
+  await waitUntil(() => !bodyNode.inert && bodyHtml.includes("Home brief body"), "opened the project brief");
 
   assert.equal(await open(topic.brief.brief_id), true);
   await waitUntil(() => bodyHtml.includes("Topic Alpha body") && bodyHtml.includes("Topic Alpha"), "topic brief via onOpenRecord");
@@ -1711,13 +1718,12 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
   assert.ok(selected(true));
 
   confirmAnswer = true;
-  const gate = Promise.withResolvers<void>();
-  readGate = gate.promise;
+  readGate = Promise.withResolvers<void>();
   const opening = open("missing-brief-id");
   const merge = () => button('data-wb-act="resolve"');
   await waitUntil(() => Boolean(merge()?.includes("disabled")), "cannot merge while switching");
   assert.equal(await open(copy.brief.brief_id), false, "one switch at a time");
-  gate.resolve();
+  readGate.resolve();
   assert.equal(await opening, false);
   assert.ok(selected(true) && merge() && !merge()!.includes("disabled"), "can still merge here after a failed switch");
   click("issues", "");

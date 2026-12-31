@@ -1,7 +1,7 @@
 import { ASSISTANT_REPORT_ROLE_ID } from "./assistant-agent.js";
 import { hostLog, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { askingNobody, BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentActionClient, AgentChosenTaker, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -348,7 +348,8 @@ export const REPORT_SURFACE = "assistant-report";
 export function reportOnlyAuthority(authority: AgentStartAuthority, { report, chosen, inside }: { readonly report?: BindRoundReport | undefined; readonly chosen?: AgentChosenTaker | undefined; readonly inside?: boolean | undefined } = {}): AgentStartAuthority {
   const actions = authority.actions;
   if (!actions) return authority;
-  return { ...authority, actions: async (...args: Parameters<NonNullable<AgentStartAuthority["actions"]>>) => {
+  // What goes from here to the plugin they chose asks nobody either, and neither does what comes of it there.
+  return { ...authority, ...(chosen ? { pieces_of_work: askingNobody(authority.pieces_of_work) } : {}), actions: async (...args: Parameters<NonNullable<AgentStartAuthority["actions"]>>) => {
     const all = await actions(...args), session = args[1]?.session;
     const may = async (view: ActionView) => inside ? readsInside(view) && !await actionReaches(all, view) : view.operation === "query";
     const reads = async () => { const views = await all.discover(), kept = await Promise.all(views.map(may)); return views.filter((_, at) => kept[at]); };

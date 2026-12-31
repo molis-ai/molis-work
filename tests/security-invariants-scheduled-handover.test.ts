@@ -10,7 +10,7 @@ import { reportOnlyAuthority } from "@molis-ai/molis-work-service-assistant";
 import { createScheduledWorks } from "../horizontal/assistant/dist/assistant-scheduled.js";
 import { ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
-import { bench, HAND, PROJECT, until, type Call } from "./fixtures/assistant-bench.js";
+import { bench, HAND, PROJECT, there, theyAsk, until, type Call } from "./fixtures/assistant-bench.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { scheduleHome } from "./fixtures/schedule-home.js";
 import { MAKER, TAKER } from "./fixtures/work-taker.js";
@@ -42,6 +42,26 @@ test("S-agent-handover with nobody there a time hands the change to the plugin t
   await b.say("再说说", id);
   await b.ended(id, 3);
   assert.equal((await rolesOf(b, id)).at(-1), "assistant");
+});
+
+test("S-agent-handover nobody is asked while a time's work goes on: what needs a yes it does not have is left undone, the round goes on and is told so", { timeout: 90_000 }, async t => {
+  const heard: string[] = [], WRITE: Call = { name: "write", input: { path: "button.txt", text: "蓝" } };
+  const b = await once(t, { assistant: [() => HAND, () => "交给它了。", () => "按钮没改成。"], maker: [() => WRITE, said => { heard.push(said); return "没写进去。"; }, () => WRITE, () => "这次写好了。"] });
+  b.taker.changes = true;
+  await choose(b); await letIt(b);
+  const cards: string[] = [];
+  b.queue.observeWaiting((request, waiting) => { if (waiting) cards.push(request.kind); });
+  const id = await come(b, "one"), view = await b.ended(id, 2);
+  assert.deepEqual([b.taker.started.length, cards, b.queue.list(PROJECT.project_id, "pending").length], [1, [], 0], "no card, and nothing waits");
+  assert.match(heard[0]!, /nobody is asked during scheduled work/u);
+  assert.equal((await b.part(id))?.state, "completed", JSON.stringify(view));
+  const [refused] = b.queue.list(PROJECT.project_id, "rejected");
+  assert.deepEqual([refused?.kind, b.queue.receipt(refused!.review_id)?.source], ["text-edit", { ...b.queue.receipt(refused!.review_id)?.source, kind: "policy", owner: "agent.nobody-asked" }], "on record as left undone, not as the person's no");
+  // What they ask for there in their own words is theirs, and asked about as ever.
+  await theyAsk(b, (await b.part(id))!.work_id, "那现在写吧");
+  assert.equal((await asked(b)).kind, "text-edit");
+  await answer(b, "approve");
+  await until(async () => (await there(b, (await b.part(id))!.work_id)).at(-1)!.phase === "completed", "their round over");
 });
 
 test("S-agent-handover with nobody there work goes to no role but the chosen plugin's, and a part of it is sent on, never one of its own", { timeout: 90_000 }, async t => {

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
-import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionSource, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 import { resolve } from "node:path";
 import { capability, handsToKey, subjectKeyOf, type EffectClass, type HandsTo, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -405,6 +405,10 @@ export function pushPermission(project_id: string, asked_by: PermissionSubject, 
     action: { provider_id: action.provider_id, object: repository, by_agent: { undoable: false } },
     lasting: { label: repository, coverage: { kind: "action", ...action, object: repository, place: repository } } };
 }
+
+/** Who answers no for the person in work a time they set gave out (`asksNobody`): the platform, in no rule of theirs. */
+export const NOBODY_ASKED = "agent.nobody-asked";
+export const nobodyAsked = (now: Date = new Date()): Extract<ReviewDecisionSource, { kind: "policy" }> => ({ kind: "policy", owner: NOBODY_ASKED, id: "scheduled-work", revision: 1, set_by: "molis-work", set_at: now.toISOString() });
 
 /** Anything else a person approves once: the review kind itself, in the project the review belongs to. */
 export function reviewKindPermission(request: { project_id: string; plugin_id: string; kind: string }): ReviewPermission {

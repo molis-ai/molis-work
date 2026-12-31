@@ -134,6 +134,15 @@ const BY_ITSELF: PieceOfWork = Object.freeze({ plugin_uuid: "platform", work: "b
 export const setOffByItself = (prior: readonly PieceOfWork[] | undefined): readonly PieceOfWork[] => piecesOnce([...prior ?? [], BY_ITSELF]);
 export const wasSetOffByItself = (pieces: readonly PieceOfWork[] | undefined): boolean => pieces?.some(({ plugin_uuid, work }) => plugin_uuid === BY_ITSELF.plugin_uuid && work === BY_ITSELF.work) === true;
 
+/**
+ * What the platform adds where a time the person set comes and the work goes to the plugin they chose for it (decision 143 ⑤): nobody is asked anything
+ * while it goes on. What needs their yes and has none is refused at once and left out. Like `setOffByItself` it goes on to whatever comes of that work, ends
+ * with the person's own words there, and only ever holds back.
+ */
+const ASKS_NOBODY: PieceOfWork = Object.freeze({ plugin_uuid: "platform", work: "asks-nobody", led: true });
+export const askingNobody = (prior: readonly PieceOfWork[] | undefined): readonly PieceOfWork[] => piecesOnce([...prior ?? [], ASKS_NOBODY]);
+export const asksNobody = (pieces: readonly PieceOfWork[] | undefined): boolean => pieces?.some(({ plugin_uuid, work }) => plugin_uuid === ASKS_NOBODY.plugin_uuid && work === ASKS_NOBODY.work) === true;
+
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */

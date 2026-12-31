@@ -1,6 +1,6 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import path from "node:path";
-import { invalidActionInput as invalid, type ActionCallContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { asksNobody, invalidActionInput as invalid, type ActionCallContext, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isDirectLocalPerson, permissionScopeKey, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -14,7 +14,7 @@ import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platf
 import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { isTerminalAgentPhase, type AgentPluginOperation, type AgentPluginReviewDocument, type AgentReviewReceipt, type AgentReviewRequest, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
-  assertPluginReviewHeld, pluginOperationOf, pushPermission, reviewProposalVersion,
+  assertPluginReviewHeld, nobodyAsked, pluginOperationOf, pushPermission, reviewProposalVersion,
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
 import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, isPluginRaised, platformRefusal, pluginCallSignal, pluginInvocationReadOnly, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
@@ -363,7 +363,7 @@ async function preparePluginReview<Result>(
     }
     if (parsed.commitAs) document = { ...document, fields: [...document.fields ?? [], ...await commitAsFields(runtime.options.vcs, parsed.workspace_id, parsed.commitAs)] };
     assertCallCurrent();
-    const agent = askingAgent(scope.caller), repository = parsed.pushesTo === undefined ? undefined : await pushedRepository(runtime.options.vcs, parsed.workspace_id, parsed.pushesTo);
+    const agent = askingAgent(scope.caller), unattended = !pressed && asksNobody(scope.caller.pieces_of_work), repository = parsed.pushesTo === undefined ? undefined : await pushedRepository(runtime.options.vcs, parsed.workspace_id, parsed.pushesTo);
     const pushesTo = repository === undefined ? undefined : { remote: parsed.pushesTo!, repository };
     const lets = agent && repository !== undefined ? pushPermission(projectId, agent, { provider_id: manifest.plugin_uuid, capability_id: scope.definition.capability_id }, repository) : undefined;
     const operation: AgentPluginOperation = {
@@ -406,7 +406,7 @@ async function preparePluginReview<Result>(
     const stored = await port.prepare({ project_id: projectId, proposal_fingerprint: fingerprint, operation, document }, {
       authority,
       isPluginRaised,
-      ...(lets ? { permission: lets } : {}),
+      ...(lets ? { permission: lets } : {}), ...(lets || unattended ? { answered_first: true as const } : {}),
       async check() {
         const now = await platformCheck();
         // While the review is being asked the plugin's own command is running: its reads bind to that call, and nothing writes yet.
@@ -442,12 +442,15 @@ async function preparePluginReview<Result>(
     reviewId = stored.review_id;
     const queue = await runtime.ports().queue(), standing = () => queue.receipt(stored.review_id);
     if (!pressed) {
-      // What the person let this AI do for good, or told it not to, answers for them; with neither, or once it was taken back, the card is theirs (C-09).
-      if (!lets || standing()?.status !== "pending") return { review_id: stored.review_id, ...(lets ? { outcome: outcomeOf(standing()) } : {}) };
-      const refused = queue.refusal(lets), kept = refused ? undefined : await queue.matchRule(lets, true);
-      if (refused) await queue.respondAutomatically(stored, refused, assertCallCurrent, undefined, "reject").catch(() => undefined);
-      else if (kept) await queue.respondAutomatically(stored, kept.source, () => { assertCallCurrent(); kept.assertCurrent(); }, () => scope.caller.beforeEffect()).catch(() => undefined);
-      if (standing()?.status !== "pending") return { review_id: stored.review_id, outcome: outcomeOf(standing()) };
+      if (!lets && !unattended) return { review_id: stored.review_id };
+      const waits = () => standing()?.status === "pending", refuse = (source: Parameters<AgentReviewQueue["respondAutomatically"]>[1]) => queue.respondAutomatically(stored, source, assertCallCurrent, undefined, "reject").catch(() => undefined);
+      // What the person let this AI do for good, or told it not to, answers for them. With neither, or once it was taken back, the card is theirs (C-09);
+      // in work a time they set gave out nobody is asked, and it is left undone.
+      const refused = lets && waits() ? queue.refusal(lets) : undefined, kept = lets && waits() && !refused ? await queue.matchRule(lets, true) : undefined;
+      if (refused) await refuse(refused);
+      if (kept) await queue.respondAutomatically(stored, kept.source, () => { assertCallCurrent(); kept.assertCurrent(); }, () => scope.caller.beforeEffect()).catch(() => undefined);
+      if (waits() && unattended) await refuse(nobodyAsked());
+      if (!waits()) return { review_id: stored.review_id, outcome: outcomeOf(standing()) };
       queue.awaitPerson(stored.review_id);
       return { review_id: stored.review_id };
     }

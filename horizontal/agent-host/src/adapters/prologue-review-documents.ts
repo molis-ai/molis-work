@@ -1,4 +1,4 @@
-import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
+import { NOBODY_TO_ASK, REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS, feedbackFor } from "../gateway-prompts.js";
 import { ROUND_REPORT_TOOL, gatewayInput, parseCapability } from "./prologue-action-invocation.js";
@@ -9,7 +9,7 @@ import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-app
 import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
 import { actionReferenceOf, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { asksNobody, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewDocument, AgentReviewLaterStep, AgentReviewWords, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -27,7 +27,7 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { reviewRefresh, reviewNotice, type PolicySource } from "../review-helpers.js";
 import { commandFile } from "../command-rules.js";
-import { actionReviewPermission, askedAlike, commandPermission, localPagePermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
+import { actionReviewPermission, askedAlike, commandPermission, localPagePermission, mcpToolPermission, nobodyAsked, NOBODY_ASKED, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
 import { BLANK_PAGE, reversibleAppAction, servedHere, standingPlaces } from "./prologue-surfaces.js";
 
 /**
@@ -59,6 +59,17 @@ const attemptOf = async (deps: ReviewDeps, pending: Pending) => {
   const index = await deps.index.read(pending.origin!.session!);
   return { index, attempt: index?.attempts.find(item => item.run_id === pending.origin!.run) };
 };
+/** Whether this is work a time the person set gave out, where nobody is asked (`asksNobody`): said by the round, or by the one it is a sub-task of. */
+async function inScheduledWork(deps: ReviewDeps, { origin }: Pending): Promise<boolean> {
+  let at = origin?.session && origin.run ? { session_id: origin.session as string, run_id: origin.run as string | undefined } : undefined;
+  for (const seen = new Set<string>(); at && !seen.has(at.session_id);) {
+    seen.add(at.session_id);
+    const index = await deps.index.read(at.session_id), run_id = at.run_id;
+    if (asksNobody(index?.attempts.find(item => item.run_id === run_id)?.pieces_of_work)) return true;
+    at = index?.parent_run;
+  }
+  return false;
+}
 const jsonObject = (input: string, message: string) => {
   const args = JSON.parse(input);
   if (!isRecord(args)) throw agentErrors.review_unreadable(message, { key: "workbench.agent-review.unreadable" });
@@ -354,12 +365,13 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const rule = theirs || refused ? undefined : permission?.lasting || permission?.download || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
       const automatic = theirs || refused ? undefined : !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent, toPerson: () => { byPage = false; } }
         || rule && { ...rule, activate: rule.assertCurrent };
+      const left = refused || automatic || !await inScheduledWork(deps, pending) ? undefined : nobodyAsked();
       const assertCurrent = () => {
         if (!run.live()) throw agentErrors.pending_not_open("Original run has ended", { key: "workbench.prologue.error.round-ended" }); run.assertAuthority(); checked()?.assertCurrent();
         if (rule && action?.mcp_tool?.confirmationRequired()) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
       };
       assertCurrent();
-      return { assertCurrent, ...(refused ? { refused } : {}), ...(automatic ? { automatic } : {}), ...(permission ? { permission } : {}),
+      return { assertCurrent, ...(refused ?? left ? { refused: refused ?? left } : {}), ...(automatic ? { automatic } : {}), ...(permission ? { permission } : {}),
         ...(surfaceReview?.control.beforeAnswer ? { beforeAnswer: () => { if (!byPage || surfaceReview.reviewable()) surfaceReview.control.beforeAnswer!(); } } : {}), beforeEffect: async () => {
         assertCurrent(); await checked()?.beforeEffect();
         assertCurrent();
@@ -436,7 +448,8 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       // takes the person's "no" for a setting and asks them to allow it again (134-2, seen with a real model). A person's decision
       // carries their own note as they wrote it, never a queue notice.
       const note = typeof receipt.note === "string" ? receipt.note : null;
-      if (receipt.source?.kind !== "person" || receipt.source.handoff) return;
+      const nobody = receipt.source?.kind === "policy" && receipt.source.owner === NOBODY_ASKED;
+      if (!nobody && (receipt.source?.kind !== "person" || receipt.source.handoff)) return;
       // Deliver once to the original live run before denying. A second session-level input could race
       // completion and leave this decision for an unrelated round. A saved reason must never be silently lost.
       const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);
@@ -451,9 +464,10 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
         : document.kind === "command" ? [document.command, ...document.args].join(" ")
         : document.kind === "tool-operation" ? { tool: document.tool, ...action }
         : document.kind === "mcp" ? { server: document.server, tool: document.tool } : request.kind;
-      const told = active.steer(hostNote(REJECTED_EDIT, {
-        source: "review-rejected", review_id: receipt.review_id, target, reason: note,
-      }), REJECTED_EDIT, { note: { notice: "review-declined" } });
+      const told = nobody ? active.steer(hostNote(NOBODY_TO_ASK, { source: "review-rejected", review_id: receipt.review_id, target }), NOBODY_TO_ASK, { note: { notice: "host-note" } })
+        : active.steer(hostNote(REJECTED_EDIT, {
+          source: "review-rejected", review_id: receipt.review_id, target, reason: note,
+        }), REJECTED_EDIT, { note: { notice: "review-declined" } });
       // Without words of the person's to lose, a round that can take no note (its authority ended while it waited) is still refused:
       // a failed note must not keep the declined permission open.
       await (note?.trim() ? told : told.catch(() => undefined));

@@ -156,8 +156,10 @@ export interface ProloguePluginOperationPort {
     check(): Promise<void>;
     execute(assertCurrent: () => void): Promise<void>;
     isPluginRaised?(error: unknown): boolean;
-    /** What the person may let the asking AI do for good with their yes. Whoever prepares it looks for that answer first and says when only the person is left (`awaitPerson`). */
+    /** What the person may let the asking AI do for good with their yes. */
     permission?: ReviewPermission;
+    /** Whoever prepares it looks for an answer that needs no one first, and says when only the person is left (`awaitPerson`). */
+    answered_first?: true;
   }): Promise<AgentReviewRequest>;
   close(): Promise<void>;
 }
@@ -413,7 +415,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
           void track(runtime.effects.cancel(effect.ref)).then(() => checking.delete(request.review_id),
             () => checking.set(request.review_id, { effect, restored: true }));
         };
-        try { queue.request(request, execution.authority, withdraw, execution.permission !== undefined); }
+        try { queue.request(request, execution.authority, withdraw, execution.answered_first); }
         catch (error) {
           live.delete(effect.ref.id); checking.delete(request.review_id);
           await runtime.effects.cancel(effect.ref);

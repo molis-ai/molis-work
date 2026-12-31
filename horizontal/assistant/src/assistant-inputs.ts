@@ -51,7 +51,7 @@ type RoundInputOutcome = "steered" | "queued";
 
 /** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
 export type DelegationEvent =
-  | { source: "delegation"; /** The person's own words it is handed out for, each as they wrote it. */ person_said?: readonly string[]; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
+  | { source: "delegation"; /** The person's own words it is handed out for, each as they wrote it. */ person_said?: readonly string[]; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[]; /** A time the person set gave it out (`asksNobody`). */ asks_nobody?: true }
   | CorrectionEvent | HandBackEvent;
 /**
  * What a look the Assistant takes by itself goes by: the kinds that are on (`habit`: one that stands only on what the person did themselves), when it

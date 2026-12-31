@@ -1,5 +1,6 @@
+import { personalSupplement } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stateFromStatus } from "./projection.js";
-import { personalSupplement, visibleRun, withRound } from "./rounds.js";
+import { visibleRun, withRound } from "./rounds.js";
 import { shownActivity } from "./shown-round.js";
 import { isCancelledOrDenied, rethrowIfCancelledOrDenied } from "./errors.js";
 import { type CodingActivation, priorityOf } from "./route-activation.js";

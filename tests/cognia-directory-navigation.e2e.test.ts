@@ -379,6 +379,8 @@ test("D6 Cognia offers undo only for competing edits and undoes title and text t
   assert.equal(await browser.evaluate("!!document.querySelector('[data-toast-action]')"), false);
   const mine = "\nBus\nSaturday";
   await save("Ride", { title: "Hike", body: "\nTrain\nSunday" }, 5, mine);
+  const { material: merged } = await browser.web.get<{ material: Material }>(url);
+  assert.deepEqual([merged.title, merged.body], ["Ride", "\nBus\nSunday"]);
   await browser.waitFor(visible("[data-toast-action]"));
   await browser.click("[data-toast-action]");
   await frame.waitFor(shown({ ...material, revision: 6 }));

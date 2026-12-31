@@ -45,7 +45,7 @@ function openSheet(page: CogniaPage, bar: Bar): void {
 
 /** Closes the sheet and gives the list back its place; focus goes to the row the person came from. */
 export function fold(page: CogniaPage): void {
-  page.opening?.abort();
+  page.opening?.controller.abort();
   hideProof(page);
   const id = page.cur?.material.id ?? page.draft?.id ?? null;
   if (page.root.dataset.expanded !== "true" && !page.cur && !page.draft && !page.editing) return;
@@ -116,11 +116,11 @@ export function readMaterial(page: Pick<CogniaPage, "api">, id: string, revision
 /** Runs one reader fetch so a newer selection or fold cancels it cleanly. */
 async function withOpening<T>(page: CogniaPage, run: (signal: AbortSignal) => Promise<T>,
   { refresh, quiet }: { refresh?: AbortSignal; quiet?: boolean } = {}): Promise<{ value: T } | null> {
-  page.opening?.abort();
-  const opening = page.opening = new AbortController();
-  const signal = AbortSignal.any([opening.signal, page.host.scope.signal, ...(refresh ? [refresh] : [])]);
+  page.opening?.controller.abort();
+  const opening = page.opening = { controller: new AbortController(), refreshing: Boolean(refresh) };
+  const signal = AbortSignal.any([opening.controller.signal, page.host.scope.signal, ...(refresh ? [refresh] : [])]);
   // A quiet restore yields to interaction in this frame, even after its read has started.
-  const stop = (event: Event) => { if (event.isTrusted) opening.abort(); };
+  const stop = (event: Event) => { if (event.isTrusted) opening.controller.abort(); };
   if (quiet) { document.addEventListener("pointerdown", stop, true); document.addEventListener("keydown", stop, true); }
   try {
     const value = await run(signal);
@@ -318,7 +318,7 @@ const keepWords = (page: CogniaPage, id: string | null, sheet: HTMLElement): For
  */
 export async function openEditor(page: CogniaPage, material: Material | null): Promise<void> {
   // A read still under way would take the sheet from under the words.
-  page.opening?.abort();
+  page.opening?.controller.abort();
   closeEditor(page);
   const text = material?.role !== "attachment", chosen = filterValue(page, "domain");
   const base = { title: material?.title ?? "", body: material?.body ?? "", domain: material ? material.domain_id ?? "" : page.state.domains.some(domain => domain.id === chosen) ? chosen : "" };
@@ -379,7 +379,7 @@ function putAway(page: CogniaPage): void {
 export async function leaveEditor(page: CogniaPage, discard: boolean): Promise<void> {
   const editing = page.editing;
   if (!editing || editing.saving) return;
-  page.opening?.abort();
+  page.opening?.controller.abort();
   const top = editorForm(page).scrollTop;
   if (unsaved(page) && (discard || page.drafts.state !== "ready")) {
     if (!await page.host.confirm({ title: uiText.text("cognia.edit.discard"), body: uiText.text("cognia.edit.discard-note"), confirmLabel: uiText.text("cognia.edit.discard-action"),
@@ -427,7 +427,8 @@ function sayMerged(page: CogniaPage, sent: Words, base: Words, previous: Materia
   // Keep undo available when quoting the entire title would exceed the frame message limit.
   if (said.join(" ").length > 4_000) said[said.length - 1] = uiText.text("cognia.edit.title-kept-short");
   const refresh = async (): Promise<void> => {
-    if (!page.editing && !page.opening && page.fixedRevision === undefined && page.cur?.material.id === material.id) {
+    // A background read can still have the pre-undo text. A deliberate navigation takes precedence.
+    if (!page.editing && (!page.opening || page.opening.refreshing) && page.fixedRevision === undefined && page.cur?.material.id === material.id) {
       try { await openMaterial(page, material.id, undefined, { refresh: page.host.scope.signal }); }
       catch (error) { noticeFailure(page, error, { retry: () => void refresh() }); }
     }

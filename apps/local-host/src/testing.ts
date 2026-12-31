@@ -175,6 +175,7 @@ export {
 export { checksFolder } from "./agent-checks.js";
 export { folderState } from "./folder-state.js";
 export { agentNetworkActions } from "./agent-network.js";
+export { agentSurfaceActions } from "./agent-surface.js";
 export { rereadSurfaceFallback } from "./surface-home-display.js";
 // A project's installed packages as pages and calls (47-1: the platform's).
 export {

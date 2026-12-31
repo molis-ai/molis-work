@@ -93,11 +93,15 @@ export async function summarizeRunRecords(client: ActionClient, nestedCaller: Ac
   records: readonly ObservationQueriedRecord[]): Promise<ObservationSummaryTotals | undefined> {
   if (!records.length) return undefined;
   const { project_id, all_projects } = effectiveQueryForSample(sample);
-  const summary = await client.invoke(nestedCaller, obsRef(observationActions.recordsSummarize), {
-    record_ids: records.map(record => record.record_id), use: "evaluation", include_simulated: true,
+  return summarizeRecords(client, nestedCaller, {
+    record_ids: records.map(record => record.record_id),
     ...(project_id === undefined ? {} : { project_id }), ...(all_projects === undefined ? {} : { all_projects }),
-  } satisfies ObservationSummaryInput) as ObservationSummary;
-  return summary.totals;
+  });
+}
+
+/** The platform's one count over what these conditions select, as an evaluation reads it. */
+export async function summarizeRecords(client: ActionClient, caller: ActionCallContext, of: ObservationSummaryInput): Promise<ObservationSummaryTotals> {
+  return (await client.invoke(caller, obsRef(observationActions.recordsSummarize), { ...of, use: "evaluation", include_simulated: true } satisfies ObservationSummaryInput) as ObservationSummary).totals;
 }
 
 /**

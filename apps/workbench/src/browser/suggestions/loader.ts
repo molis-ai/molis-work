@@ -70,6 +70,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
       try {
         const answer = await post<ProactiveStart>("/start", { suggestion_id: one.suggestion_id });
         if (answer.state === "started") { list = list.filter(({ suggestion_id }) => suggestion_id !== one.suggestion_id); stage?.close(); host.openWork(answer.work_id); }
+        else if (answer.state === "unconfirmed") { stage?.close(); host.openWork(answer.work_id); host.toast(t.text("workbench.assistant.error.pending-request"), true); }
         else settle(one, { words: t.text("workbench.suggestions.gone") });
       } catch (error) { host.toast(error, true); }
     },
@@ -125,8 +126,15 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
   setTimeout(() => void arrive(), AFTER_OPEN_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void arrive(); });
   document.addEventListener("molis-work:attention", () => { if (askedAt) readSoon(); });
-  // Changed in the settings of this window: what stands may be gone, and the next time the person comes back counts as opening the project.
-  document.addEventListener("molis-work:proactive-changed", () => { askedAt = 0; known = ""; readSoon(); });
+  // Settings and the like cover the project in the same page: closing them is coming back to it, as from another window.
+  let covered = false;
+  document.addEventListener("molis-work:place-changed", event => {
+    const was = covered;
+    covered = Boolean((event as CustomEvent<{ cover?: string | null }>).detail?.cover);
+    if (was && !covered) void arrive();
+  });
+  // Changed in the settings of this window: what stands may be gone, and coming back counts as opening the project, however lately that was.
+  document.addEventListener("molis-work:proactive-changed", () => { askedAt = 0; known = ""; if (covered) readSoon(); else void arrive(); });
 
   document.addEventListener("click", event => {
     const pressed = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-suggestion-undo], [data-suggestion-again]") : null;

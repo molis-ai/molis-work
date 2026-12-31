@@ -179,7 +179,7 @@ export class KnowledgeService {
     const more = this.options.cards.search(project, input.query, limit * 2).map(match => this.options.cards.get(project, match.subject))
       .filter((card): card is KnowledgeCardRecord => !!card && !card.excluded && card.state !== "missing" && !seen.has(subjectKey(card.subject)) && matchesFilter(card, input));
     const views = await discoverViewsFor(this.options, access);
-    const visible = this.shownTo(access, views);
+    const visible = this.shownTo(knowledgeReader(access), views, project);
     for (const card of more.filter(visible).slice(0, limit - cards.length)) {
       cards.push(cardHit(card, "card"));
       seen.add(subjectKey(card.subject));
@@ -198,7 +198,7 @@ export class KnowledgeService {
   /** What the project holds, newest first, as cards the caller may see; pieces kept from agents are not listed. */
   async list(access: KnowledgeAccess, input: KnowledgeListRequest, listing = false): Promise<KnowledgeListResponse> {
     const project = projectOf(access), views = await discoverViewsFor(this.options, access);
-    const seen = this.listed(project, this.shownTo(access, views));
+    const seen = this.listed(project, this.shownTo(knowledgeReader(access), views, project));
     const sources = new Map<string, { plugin_id: string; plugin_title: string; count: number }>();
     for (const card of seen) {
       const source = sources.get(card.plugin_id) ?? { plugin_id: card.plugin_id, plugin_title: card.plugin_title, count: 0 };
@@ -214,7 +214,7 @@ export class KnowledgeService {
 
   /** A round's catalog of the project's knowledge (§6.4): whole when small, otherwise most related to the round's words. */
   async catalog(projectId: string, views: readonly ActionView[], words: string, access?: KnowledgeAccess): Promise<{ total: number; whole: boolean; pieces: KnowledgeListEntry[] }> {
-    const shown = this.listed(projectId, access ? this.shownTo(access, views, projectId) : visibility(views, projectId));
+    const shown = this.listed(projectId, this.shownTo(access ? knowledgeReader(access) : {}, views, projectId));
     const newest = relatedFirst(shown, []).slice(0, KNOWLEDGE_CATALOG_WHOLE_PIECES).map(entryOf);
     const whole = knowledgeCatalogWhole({ pieces: newest, total: shown.length });
     const selected = whole ? newest : relatedFirst(shown, this.related(projectId, shown, words)).slice(0, KNOWLEDGE_CATALOG_RELATED).map(entryOf);
@@ -223,9 +223,9 @@ export class KnowledgeService {
   }
 
   /** How many pieces `list` would show a caller whose directory is `views`, by source (PMAT-33). Counts only. */
-  tally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> } {
+  tally(projectId: string, views: readonly ActionView[], reader: Pick<ActionCallContext, "reads_without"> = {}): { total: number; sources: Array<{ plugin_title: string; count: number }> } {
     const counts = new Map<string, number>();
-    for (const card of this.listed(projectId, visibility(views, projectId))) counts.set(card.plugin_title, (counts.get(card.plugin_title) ?? 0) + 1);
+    for (const card of this.listed(projectId, this.shownTo(reader, views, projectId))) counts.set(card.plugin_title, (counts.get(card.plugin_title) ?? 0) + 1);
     return { total: [...counts.values()].reduce((sum, count) => sum + count, 0), sources: [...counts].map(([plugin_title, count]) => ({ plugin_title, count })) };
   }
 
@@ -373,7 +373,7 @@ export class KnowledgeService {
     }
     const cut = new Set((this.options.cut?.(project) ?? []).map(subjectKey));
     if (cut.size) {
-      const visible = this.shownTo(access, await discoverViewsFor(this.options, access));
+      const visible = this.shownTo(knowledgeReader(access), await discoverViewsFor(this.options, access), project);
       for (const card of this.listed(project, visible)) if (cut.has(subjectKey(card.subject))) subjects.set(subjectKey(card.subject), card.subject);
     }
     return { subjects: [...subjects.values()], more };
@@ -392,9 +392,9 @@ export class KnowledgeService {
     return relatedCards(shown, [this.options.related?.(project, words, RELATED_POOL) ?? [], this.options.cards.related(project, words, RELATED_POOL)]);
   }
 
-  private shownTo(access: KnowledgeAccess, views: readonly ActionView[], project = knowledgeReader(access).project_id ?? null): (card: KnowledgeCardRecord) => boolean {
-    const reader = knowledgeReader(access), seen = visibility(views, project), { goesWithout } = this.options;
-    if (!goesWithout || !reader.reads_without?.length || project === null) return seen;
+  private shownTo(reader: Pick<ActionCallContext, "reads_without">, views: readonly ActionView[], project: string): (card: KnowledgeCardRecord) => boolean {
+    const seen = visibility(views, project), { goesWithout } = this.options;
+    if (!goesWithout || !reader.reads_without?.length) return seen;
     return card => seen(card) && !(card.subject.kind === ARTIFACT_SUBJECT_KIND && goesWithout(reader, project, card.subject.id));
   }
 

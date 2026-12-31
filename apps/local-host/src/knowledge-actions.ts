@@ -62,7 +62,7 @@ export interface KnowledgeHost {
   projectClosed(projectId: string): void;
   settled(projectId: string): Promise<void>;
   projectDeleted(projectId: string): void;
-  tally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
+  tally(projectId: string, views: readonly ActionView[], reader?: Pick<ActionCallContext, "reads_without">): { total: number; sources: Array<{ plugin_title: string; count: number }> };
   catalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): Promise<PreparedKnowledgeCatalog>;
   /** What a call that answers a model may be given of the pieces the person keeps from AI (`aiReadingAuthority`). */
   aiReading(caller: ActionCallContext, definition: ActionDefinition, input: unknown): ActionInputAuthority | undefined;
@@ -386,7 +386,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
         if (!timers.has(projectId) && !settling.size) return;
       }
     },
-    tally: (projectId, views) => service.tally(projectId, views),
+    tally: (projectId, views, reader) => service.tally(projectId, views, reader),
     catalog: async (projectId, views, words, catalogAccess) => {
       if (catalogAccess.caller.project_id !== projectId) throw new Error("Knowledge catalog and caller belong to different projects");
       const action = { ...knowledgeActions.list, provider_id: KNOWLEDGE_PROVIDER_ID };

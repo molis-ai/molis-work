@@ -28,7 +28,7 @@ export interface SearchServiceOptions {
   personalSpace?: typeof PERSONAL_SPACE_PROJECT_ID;
   projects?(): Promise<readonly { project_id: string; title: string; open: boolean }[]>;
   /** Whether a fixed version tells of something this caller goes without (`reads_without`). */
-  goesWithout?(caller: ActionCallContext, projectId: string, versionUuid: string): boolean;
+  goesWithout?(caller: Pick<ActionCallContext, "reads_without">, projectId: string, versionUuid: string): boolean;
   onError?(error: unknown, where: string): void;
 }
 

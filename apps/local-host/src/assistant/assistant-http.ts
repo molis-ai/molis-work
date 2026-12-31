@@ -297,7 +297,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     spacePlugins: projectId => spacePlugins(projectId, ports.homeDirectory),
     connectedServices: () => connectedAccountServices(ports.homeDirectory),
     // How many documents the round could list in the project, for 「本轮情况」 (specs/project-knowledge PMAT-33).
-    knowledgeTally: (projectId, views) => ports.localHost.search?.knowledgeTally(projectId, views) ?? null,
+    knowledgeTally: (projectId, views, reads_without) => ports.localHost.search?.knowledgeTally(projectId, views, reads_without ? { reads_without } : {}) ?? null,
     keptFromAi: (projectId, subject) => ports.localHost.search?.keptFromAi(projectId, subject) ?? false,
     knowledgeCatalog: async (projectId, views, words, without) => {
       if (!ports.localHost.search) return null;

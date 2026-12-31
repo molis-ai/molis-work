@@ -321,6 +321,7 @@ test("C-11 what a plugin made of what is left alone is told of neither by the li
   assert.deepEqual([query.hits, search.cards, list.pieces].map(rows => rows!.map(row => row.title)), [["OPENLEAFLET"], ["OPENLEAFLET"], ["OPENLEAFLET"]]);
   assert.deepEqual([query.next_cursor, list.total], [null, 1]);
   assert.deepEqual((await f.host.search!.knowledgeCatalog(project.project_id, views, "", { caller: { ...me, reads_without: off }, client })).catalog.pieces.map(piece => piece.title), ["OPENLEAFLET"]);
+  assert.deepEqual([undefined, { reads_without: off }].map(reader => f.host.search!.knowledgeTally(project.project_id, views, reader).total), [47, 1], "how many there are, as the round is told");
   const goesOn = async (without?: readonly string[]) => heard(await f.host.actionClient(space.reference).invoke(round(space.project_id, without), { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, { kinds: ["background_task"] }));
   await until("what goes on to be told", async () => (await goesOn()).length);
   assert.deepEqual(await goesOn(["sessions:history"]), []);

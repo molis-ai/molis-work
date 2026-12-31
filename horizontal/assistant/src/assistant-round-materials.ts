@@ -192,7 +192,7 @@ export class AssistantRoundMaterials {
     const situation = { timestamp, zone, ...dayOfWeek(now, zone, this.ports.lastLocale?.()), work: title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
       ...(folder && { folder: "unavailable" in folder ? folder : { name: folder.name, access: folder.access, chosen_by: folder.default ? "nobody: the default folder" : "the person",
         ...(folder.before && { before: folder.before }) } }),
-      previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
+      previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered, givenWith(work).reads_without) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     // Listed by title, to be read again once the conversation was compacted: an old attachment is not given a second time.
@@ -479,11 +479,11 @@ export class AssistantRoundMaterials {
 /** What the Host reads for a round's situation besides the directory itself. */
 export interface AssistantRoundFactPorts {
   /** How many pieces of project knowledge a round whose directory is `views` would see listed in a project, by source. */
-  knowledgeTally?(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> } | null;
+  /** `without`, here and below: nothing that tells of these is counted or listed (`reads_without`). */
+  knowledgeTally?(projectId: string, views: readonly ActionView[], without?: readonly string[]): { total: number; sources: Array<{ plugin_title: string; count: number }> } | null;
   /** Whether the person keeps an object of that project from AI, or what it is part of. */
   keptFromAi?(projectId: string, subject: { readonly kind: string; readonly id: string }): boolean;
   /** The project's catalog for that round (specs/project-knowledge §6.4): whole when small, otherwise the pieces related to `words`. */
-  /** `without`: what is told of nothing that is read by these (`reads_without`). */
   knowledgeCatalog?(projectId: string, views: readonly ActionView[], words: string, without?: readonly string[]): Promise<PreparedKnowledgeCatalog | null>;
   /** The plugins on in the space and the ones the person could add, each with its author's one-line summary. */
   spacePlugins?(projectId: string): SpacePlugins;
@@ -509,10 +509,10 @@ function spaceOf(ports: AssistantRoundFactPorts, projectId: PartitionId, offered
  * Empty for a round without 「列出项目资料」 (the personal space has its own knowledge, read like a project's), a count the Host cannot read now, and none counted: a project whose
  * sources are still being listed would otherwise be said to hold nothing.
  */
-export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[]) {
+export function knowledgeFact(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[], without?: readonly string[]) {
   if (!ports.knowledgeTally || !offered.some(view => view.capability_id === knowledgeActions.list.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID)) return;
   try {
-    const tally = ports.knowledgeTally(projectId, offered);
+    const tally = ports.knowledgeTally(projectId, offered, without);
     return tally?.total ? tally : undefined;
   } catch { return; }
 }

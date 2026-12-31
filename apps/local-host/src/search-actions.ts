@@ -54,7 +54,7 @@ export interface SearchHost {
   projectDeleted(projectId: string): void;
   confirmReferences(projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]): Promise<boolean[]>;
   readReferences(projectId: string, picked: readonly ActionSubject[], kinds?: readonly string[]): Promise<({ label: string; revision: string } | null)[]>;
-  knowledgeTally(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> };
+  knowledgeTally(projectId: string, views: readonly ActionView[], reader?: Pick<ActionCallContext, "reads_without">): { total: number; sources: Array<{ plugin_title: string; count: number }> };
   knowledgeCatalog(projectId: string, views: readonly ActionView[], words: string, access: KnowledgeAccess): ReturnType<KnowledgeHost["catalog"]>;
   knowledgeSettled(projectId: string): Promise<void>;
   aiReading: KnowledgeHost["aiReading"];
@@ -144,7 +144,7 @@ export function createSearchHost(ports: SearchHostPorts): SearchHost {
     projectDeleted,
     confirmReferences: async (projectId, picked, kinds) => (await read(projectId, picked, kinds)).map(found => found !== null),
     readReferences: (projectId, picked, kinds) => read(projectId, picked, kinds),
-    knowledgeTally: (projectId, views) => knowledge.tally(projectId, views),
+    knowledgeTally: (projectId, views, reader) => knowledge.tally(projectId, views, reader),
     knowledgeCatalog: (projectId, views, words, catalogAccess) => knowledge.catalog(projectId, views, words, catalogAccess),
     knowledgeSettled: projectId => knowledge.settled(projectId),
     aiReading: (caller, definition, input) => knowledge.aiReading(caller, definition, input),

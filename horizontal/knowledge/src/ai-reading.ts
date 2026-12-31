@@ -12,7 +12,7 @@ type Item = Readonly<Record<string, unknown>>;
 type Kept = readonly ActionSubject[];
 export type SameContentResolver = (projectId: string) => ((subject: ActionSubject) => (other: ActionSubject) => boolean) | undefined;
 /** Whether a fixed version tells of something the caller goes without (`reads_without`), by what its producer's own reading of it says. */
-export type GoesWithout = (caller: ActionCallContext, projectId: string, versionUuid: string) => boolean;
+export type GoesWithout = (caller: Pick<ActionCallContext, "reads_without">, projectId: string, versionUuid: string) => boolean;
 
 interface KeptSet {
   readonly pieces: Kept;

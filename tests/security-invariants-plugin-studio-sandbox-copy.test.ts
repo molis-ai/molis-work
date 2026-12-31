@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -121,18 +121,22 @@ test("S-studio-sandbox-contained: a name in an answer that no Manifest declares 
 });
 
 test("S-studio-sandbox-contained: what runs on a copy has a process of its own, apart from the team's sandbox and the plugins at work, which ends with the last copy", { timeout: 120_000 }, async t => {
-  // The plugins of one process share its descriptors, so one that holds what the person wrote could hand it to another through them.
-  const where = { actions: [declaredAction("money.where", { query: true, permissions: ["money:read"] })], more: `{ capability_id: "money.where", handle() { return { pid: process.pid }; } },` };
-  const h = await using(t, where), { build_uuid, plugin_uuid } = h.draft, alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  // The plugins of one process share its descriptors, so one that holds what the person wrote could hand it to another through them. A process is
+  // told by when it began, on the clock all of them share: on Linux each sandbox counts its process ids from the start.
+  const where = { actions: [declaredAction("money.where", { query: true, permissions: ["money:read"] })], more: `{ capability_id: "money.where", handle() { return { began: Number(process.hrtime.bigint()) / 1e6 - process.uptime() * 1e3 }; } },` };
+  const h = await using(t, where), { build_uuid, plugin_uuid } = h.draft, one = (a: { began: number }, b: { began: number }) => Math.abs(a.began - b.began) < 5;
+  const started = () => { const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }); assert.equal(ps.status, 0, ps.stderr); return ps.stdout.trim().split("\n").map(line => line.trim().split(/\s+/).map(Number)).filter(([pid, parent]) => parent === process.pid && pid !== ps.pid).map(([pid]) => pid!); };
   await h.next({ ...where, shown: "id, title, amount, note, 1 AS more" });
+  const team = (await h.run(h.draft, "money.where")).output as { began: number }, use = await h.installed(plugin_uuid, "money.where") as { began: number }, before = started();
   const shown = await (await h.f.request(`/api/plugin-studio/sandbox-copy/${build_uuid}/look`, { method: "POST", body: { partition_id: "personal" } })).json() as { preview_url: string }, { searchParams } = new URL(shown.preview_url, h.f.origin);
-  const { output: copy } = await (await h.f.request(`/api/plugin-studio/sandbox-preview/${build_uuid}/invoke?${searchParams}`, { method: "POST", body: { capability_id: "money.where", input: {} } })).json() as { output: { pid: number } };
-  const team = (await h.run(h.draft, "money.where")).output as { pid: number }, use = await h.installed(plugin_uuid, "money.where") as { pid: number };
-  assert.ok(copy.pid !== team.pid && copy.pid !== use.pid && copy.pid !== process.pid, JSON.stringify({ copy, team, use }));
-  assert.equal(alive(copy.pid), true);
+  const ask = async () => (await (await h.f.request(`/api/plugin-studio/sandbox-preview/${build_uuid}/invoke?${searchParams}`, { method: "POST", body: { capability_id: "money.where", input: {} } })).json() as { output: { began: number } }).output;
+  const copy = await ask(), own = started().filter(pid => !before.includes(pid));
+  assert.ok(one(copy, await ask()), "one process tells the same each time");
+  assert.ok(!one(copy, team) && !one(copy, use), JSON.stringify({ copy, team, use }));
+  assert.equal(own.length, 1, "one process more while a copy stands");
   await h.sandbox.clear(build_uuid);
-  await until(() => !alive(copy.pid));
-  assert.equal(alive(use.pid), true);
+  await until(() => !started().includes(own[0]!));
+  assert.ok(one(use, await h.installed(plugin_uuid, "money.where") as { began: number }), "the plugin at work goes on in its own");
 });
 
 test("S-studio-sandbox-contained: what the code on a copy prints, by whatever way, does not reach the Host's output, where an installed plugin's does", { timeout: 60_000 }, async t => {

@@ -209,7 +209,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 不动的：替换只认本人按（`S-84`）、没人在场不新增授权、收回过的不自己回来、旧插件的数据只读（`S-predecessor-read`，留给别处发来的、用新编号升级的插件）。
 
-#### ② 要改的条文：`S-studio-sandbox-contained`（等本人看过再写进去）
+#### ② 要改的条文：`S-studio-sandbox-contained`（12-31 本人同意，已写进去）
 
 放宽的只有一处：副本沙箱里能放本人的数据。
 

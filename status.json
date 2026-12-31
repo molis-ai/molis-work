@@ -1,6 +1,6 @@
 {
   "revision": "f522dde13df08e7302d3f281b3da1a271e5b62d5",
-  "generatedAt": "2026-12-30T22:35:21Z",
+  "generatedAt": "2026-12-31T00:07:58Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6721,8 +6721,8 @@
       "batch": "115",
       "title": "桌面操控与右侧浏览器验证",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

@@ -27,7 +27,7 @@ export { followFolders } from "./dispatch/folders.js";
 export { isOutside, OutsideParts, type OutsidePorts } from "./dispatch/outside.js";
 export { partsOfTurnedOff, type TurnedOffPorts } from "./dispatch/turned-off.js";
 export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow, OutsideEnd, OutsideMessage, OutsideTool, OutsideTools } from "./dispatch/port.js";
-export { callerTells, helpersAtWork } from "./dispatch/news.js";
+export { callerTells, helpersAtWork, roundDoneKey } from "./dispatch/news.js";
 export { cameAlone, cameOf, followUps, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
 export { conversationOfJob, followedJobKey, jobToFollow, type JobToFollow, withReportedJobs } from "./followed-jobs.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";

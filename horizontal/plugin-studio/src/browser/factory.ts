@@ -12,14 +12,14 @@ import type { StudioPlan, StudioPlanState } from "../plan.js";
 import type { StudioQaState } from "../qa.js";
 import type { StudioUses } from "../uses.js";
 import { drawingPad } from "./canvas.js";
-import { asked, type AskedQuestion, doingNow, latestRound, missing, stageOf, standingPicks, stepNow, type StudioFacts, type StudioStep, type StudioStage, unread, working } from "./facts.js";
+import { asked, type AskedQuestion, doingNow, foundWrong, latestRound, missing, stageOf, standingPicks, stepNow, type StudioFacts, type StudioStep, type StudioStage, unread, working } from "./facts.js";
 import { press, studioCalls, type StudioHost, t } from "./page.js";
 import { settingsPage } from "./settings-page.js";
 import { drawSketches } from "./sketches.js";
 import { followConversation, type Following, paintThread, questionCards, receiptsOf, saidView, threadTurns } from "./talk.js";
 import { sideSash } from "./sash.js";
 import { toolPane } from "./tool.js";
-import { codeView, EXAMPLE_INDEXES, exampleWords, headView, openingView, panelView, type Picking, startView, turnsView, wayInView } from "./views.js";
+import { codeView, EXAMPLE_INDEXES, exampleWords, headView, openingView, panelView, type Picking, startView, stoppedWhy, turnsView, wayInView } from "./views.js";
 
 /** How often a draft is read again while its team works: what its members build and check is on record, and nothing tells the page of it. */
 const WHILE_WORKING = 3000;
@@ -140,18 +140,6 @@ function studioPage(host: StudioHost): void {
     if (doing) return doing;
     return t(stage === "talk" ? "plugin-builder.page.now.reading" : stage === "pick" ? "plugin-builder.page.now.planning" : facts.installed ? "plugin-builder.page.now.improving" : "plugin-builder.page.now.making");
   }
-  /** Why the last round is not going on, where that is not simply its end. */
-  function stoppedWhy(one: Open): string | null {
-    const latest = latestRound(one.facts!, one.following.live);
-    if (asked(one.facts!, one.following.live).length) return null;
-    if (one.facts!.session?.recovery || one.facts!.resting) return t("plugin-builder.page.stopped.cut-off");
-    if (one.facts!.stopped && !working(one.facts!, one.following.live)) return t("plugin-builder.page.stopped.by-you");
-    if (!latest || !agentRoundOver(latest) || latest.phase === "completed") return null;
-    // Why it ended is told by its kind: `stop_reason` is written for developers.
-    if (latest.phase !== "failed") return t("plugin-builder.page.stopped.by-you");
-    if (!latest.model_failure) return t("plugin-builder.page.stopped.failed");
-    return t(latest.model_failure === "rate_limited" || latest.model_failure === "quota_exhausted" ? "plugin-builder.page.stopped.model-limit" : "plugin-builder.page.stopped.model");
-  }
   function paint(one: Open): void {
     const facts = one.facts;
     if (!facts || !isOpen(one)) return;
@@ -167,7 +155,7 @@ function studioPage(host: StudioHost): void {
     parts.turns.hidden = turns.length < 2;
     parts.panel.hidden = parts.head.hidden = back;
     offer("code", facts.builds.length > 0); offer("delete", true);
-    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(one) };
+    const state = { stage, onTrial: one.tool.onTrial(), working: busy && !waits, now: wordsNow(one, stage), picking: one.picking, drawing: one.drawing, busy: one.busy, stopped: stoppedWhy(facts, live) };
     paintReading(parts.head, headView(facts, state));
     paintReading(parts.panel, panelView(facts, state));
     drawSketches(parts.head, facts.plan.plan);
@@ -427,6 +415,7 @@ function studioPage(host: StudioHost): void {
     }),
     try: (_value, one) => install(one, "try", true),
     mend: (_value, one) => doing(one, "mend", async () => { const { renewal } = one.facts!.installed!; await say(one.id, t("plugin-builder.page.update.mend.said", { reason: renewal?.state === "kept" ? renewal.reason : "" }), [], crypto.randomUUID()); }),
+    fix: (_value, one) => doing(one, "fix", async () => { await say(one.id, t("plugin-builder.page.look.mend.said", { names: listArg(foundWrong(one.facts!.qa).map(({ statement }) => statement)) }), [], crypto.randomUUID()); }),
     swap: (_value, one) => install(one, "swap", one.facts!.installed!.trial),
     keep: (_value, one) => doing(one, "keep", async () => { await sheet(one, { keep: one.facts!.draft.plugin_uuid }); }),
     seen: (value, one) => {

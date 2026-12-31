@@ -46,6 +46,13 @@ test("another plugin's action that is not in the person's space goes by its name
   assert.deepEqual(of(true, true), ["Title of todo.items.list", "Todos", false, undefined], "installed without it, it is missing");
 });
 
+test("what the plugin does not start without is told from what it can do without", () => {
+  const built = manifest({ requires: [{ capability_id: "todo.create", reason: "Remind" }, { capability_id: "mail.search", optional: true, reason: "Find" }] } as Partial<PluginManifest>);
+  for (const installed of [undefined, { manifest: built, trial: true, content: "", off: [] }]) {
+    assert.deepEqual(studioUses(null, built, installed, catalog).uses.filter(({ kind }) => kind === "action").map(({ id, needed }) => [id, needed]), [["todo.create", true], ["mail.search", undefined]]);
+  }
+});
+
 test("once installed it is the installed copy's, with what the person turned off", () => {
   const installed = { manifest: manifest({ permissions: [{ permission: "model:invoke", reason: "Read" }, { permission: "storage:private", reason: "Keep" }] }), trial: false, content: "", off: ["model:invoke"] };
   const { from, uses } = studioUses(plan, manifest({ permissions: [] }), installed, catalog);

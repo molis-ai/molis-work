@@ -1,9 +1,9 @@
 {
-  "revision": "f9fae05f7f512975e8f601d435e40dc9bda57a66",
-  "generatedAt": "2026-12-31T18:42:52Z",
+  "revision": "21aa292e76c378d05eb01fa228ba165f55bfba25",
+  "generatedAt": "2026-12-31T18:48:13Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 6,
+    "active": 5,
     "next": 5,
     "ready": 2,
     "design": 0,
@@ -12,7 +12,6 @@
   },
   "groups": {
     "active": [
-      "114-3",
       "114-4",
       "115-5",
       "116-5",
@@ -6573,20 +6572,18 @@
       "batch": "114",
       "title": "安装预演与评测集",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4093",
         "4771"
       ],
-      "openPrs": [
-        "4771"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4771 lane/114-3b-studio-evaluation。此前114-3a 实现选空间和安装确认，114-3b 评测集另做，等 114-2 和 63-2",
+      "who": "",
+      "note": "创作台评测集八题、分开判定、评测页「制作插件」一组；顺带修沙箱报错位置与 QA 换语言。剩本人试用与桌面版。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9140,7 +9137,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-3b、114-5 等 4 项",
+      "condition": "等 114-5、114-7 等 3 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9148,7 +9145,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "114-3",
         "114-5",
         "114-7"
       ],
@@ -9158,7 +9154,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f9fae05f7f512975e8f601d435e40dc9bda57a66/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/21aa292e76c378d05eb01fa228ba165f55bfba25/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9528,7 +9524,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 36 项",
+      "condition": "等 57、73-B 等 35 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9540,7 +9536,6 @@
         "73-B",
         "76",
         "89-C",
-        "114-3",
         "114-4",
         "114-5",
         "114-6",
@@ -10161,10 +10156,6 @@
     {
       "number": 4847,
       "title": "任务看板改步骤：名字在行里改，顺序与执行方是安静的字加菜单"
-    },
-    {
-      "number": 4855,
-      "title": "安装外来插件时说明：插件之间没有完全隔开"
     },
     {
       "number": 4857,

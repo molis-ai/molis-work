@@ -1,6 +1,6 @@
 {
   "revision": "76bf1d9ef8ad442ed01336ea905747349d86f003",
-  "generatedAt": "2026-12-31T13:34:20Z",
+  "generatedAt": "2026-12-31T13:40:29Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 7,
@@ -6573,8 +6573,8 @@
       "batch": "114",
       "title": "安装预演与评测集",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [

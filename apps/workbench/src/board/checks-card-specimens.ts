@@ -1,4 +1,5 @@
 import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { platformCardFigure } from "./send-card-specimens.js";
 import type { AgentCheckRow, AgentHeldCheck } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CHECKS_STYLES, renderCatchingUp, renderHeldStep, renderRepositoryAsk } from "@molis-ai/molis-work-app-workbench/board-parts";
 
@@ -28,7 +29,7 @@ export function renderChecksCardSection(): string {
   ];
   return `<section class="mw-catalog__section" id="checks-card" data-primitive="checks-card"><h2>${escapeHtml(uiText.text("workbench.checks-card-specimens.section"))}</h2>
     <div class="mw-catalog__specimens">
-      ${states.map(([name, caption, html]) => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-send-board__stage">${card(name, apart(html, `${name}-wide`), 560)}${name === "new" ? card(name, apart(html, `${name}-narrow`), 375) : ""}</div></figure>`).join("\n      ")}
+      ${states.map(([name, caption, html]) => platformCardFigure(caption, card(name, apart(html, `${name}-wide`), 560) + (name === "new" ? card(name, apart(html, `${name}-narrow`), 375) : ""))).join("\n      ")}
     </div>
   </section>`;
 }

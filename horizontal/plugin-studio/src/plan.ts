@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
+import { withStudioDatabase } from "./drafts.js";
 
 // What the creation assistant proposes before anything is built (batch 114-2): what the person does by hand now, two or three ways to have it
 // done, the pages, the rules worth a word and what it would use. The assistant writes it whole; only the person writes what they chose, in a
@@ -71,12 +70,8 @@ type Row = { plan: string; ids: string; chosen: string };
 export class StudioPlans {
   constructor(private readonly home: string, private readonly now: () => Date = () => new Date()) {}
 
-  private db<T>(fn: Parameters<typeof withHomeDatabase<T>>[2]): T {
-    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, fn);
-  }
-
   state(buildUuid: string): StudioPlanState {
-    const row = this.db(({ reader }) => reader.prepare("SELECT plan, ids, chosen FROM plugin_studio_plans WHERE build_uuid = ?").get(buildUuid)) as Row | undefined;
+    const row = withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT plan, ids, chosen FROM plugin_studio_plans WHERE build_uuid = ?").get(buildUuid)) as Row | undefined;
     if (!row) return NOTHING;
     const plan = JSON.parse(row.plan) as StudioPlan, picked = JSON.parse(row.chosen) as StudioPlanChoice, chosen = standing(plan, picked);
     return { plan, chosen, choose_again: picked.option !== undefined && chosen.option === undefined };
@@ -84,7 +79,7 @@ export class StudioPlans {
 
   /** The assistant's plan, whole. What the person chose is left as they wrote it. */
   save(buildUuid: string, given: StudioPlanContent, assertCurrent: () => void = () => {}): StudioPlanState {
-    this.db(({ writer }) => {
+    withStudioDatabase(this.home, ({ writer }) => {
       assertCurrent();
       const row = writer.prepare("SELECT plan, ids, chosen FROM plugin_studio_plans WHERE build_uuid = ?").get(buildUuid) as Row | undefined;
       const last = row ? JSON.parse(row.ids) as Record<string, number> : {}, plan = numbered(given, row ? JSON.parse(row.plan) as StudioPlan : null, last);
@@ -98,7 +93,7 @@ export class StudioPlans {
 
   /** What the person picked, whole. An id or a word the plan does not offer picks nothing: `null`, and what they had stays. */
   choose(buildUuid: string, chosen: StudioPlanChoice, assertCurrent: () => void = () => {}): StudioPlanState | null {
-    const written = this.db(({ writer }) => {
+    const written = withStudioDatabase(this.home, ({ writer }) => {
       assertCurrent();
       const row = writer.prepare("SELECT plan, ids, chosen FROM plugin_studio_plans WHERE build_uuid = ?").get(buildUuid) as Row | undefined;
       if (!row || !isDeepStrictEqual(standing(JSON.parse(row.plan) as StudioPlan, chosen), tidy(chosen))) return false;

@@ -167,12 +167,12 @@ export function createInboxPlugin(): PluginDefinition {
     if (!services || !attention || !database?.journal || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox needs attention, a journaled database, judgments and the action directory", { text_key: "common.error.unavailable" });
     const ask: Ask = (reference, input) => directory.invoke(reference, input);
     const recordOf = <Entry extends AttentionEntryRecord>(entry: Entry): InboxActionEntry & Entry => ({ ...entry, project_id: projectId, entry_key: attentionEntryKey(entry) });
-    const listEntries = ({ cursor, page_size = INBOX_PAGE_SIZE }: PageRequest) => {
-      const page = attention.listWaiting({ cursor, page_size });
+    const listEntries = ({ cursor, page_size = INBOX_PAGE_SIZE }: PageRequest, active = false) => {
+      const page = attention.listWaiting({ cursor, page_size, ...(active && { active }) });
       return { items: page.items.map(recordOf), next_cursor: page.next_cursor, ...(page.unavailable?.length && { partial: true }) };
     };
-    const waitingEntries = () => {
-      const { entries, partial } = readInboxEntries(listEntries, 200);
+    const waitingEntries = (active = false) => {
+      const { entries, partial } = readInboxEntries(request => listEntries(request, active), 200);
       return { entries: sortWaitingEntries(entries), partial };
     };
     /** A notice after a commit: once the caller's access has ended the Host refuses it, and the committed write and its result stand. */
@@ -220,7 +220,7 @@ export function createInboxPlugin(): PluginDefinition {
     const briefs = createBriefsReader(ask);
     const pagesForRequest = createPagesPortFactory(ask, () => directory.discover(), entryOf, invalidate);
     const content: InboxContentPorts = {
-      entries: () => waitingEntries().entries, entry: entryOf, briefs,
+      entries: only => waitingEntries(only?.active).entries, entry: entryOf, briefs,
       readSubject: async (subject, caller, owner) => (await resolveActionSubject(subjects, caller, subject, undefined, owner ? { plugin_id: owner } : undefined)).context,
       readFeed: id => ask<WorkflowPayload>(FEED.read, { item_id: id }),
       receiveFeed: input => ask<WorkflowItemRef>(FEED.receive, input),
@@ -259,7 +259,7 @@ export function createInboxPlugin(): PluginDefinition {
     const directoryList = bindDirectoryListHandler(inboxDirectoryListAction, async (caller, input) => {
       const selected = input.filters?.find(filter => filter.id === "status")?.value;
       const view = INBOX_VIEWS.find(value => value === selected) ?? "open";
-      const { entries: waiting, partial } = waitingEntries();
+      const { entries: waiting, partial } = waitingEntries(view === "open");
       const entries = waiting.filter(entry => inInboxView(entry.status, view));
       const names = await stageSubjects(entries, caller);
       const search = input.search?.trim().toLocaleLowerCase();

@@ -14,6 +14,7 @@ import { CODER, coder, coderPlugin } from "./coder-plugin.js";
 import { fakeGithub } from "./github-pulls.js";
 import { oauthNetwork } from "./oauth-network.js";
 import { setProjectDefaultFolder } from "./project-directories-http.js";
+import { closeInOrder, type CleanupStep } from "./ordered-cleanup.js";
 import { openTestHome } from "./test-home.js";
 
 /**
@@ -21,9 +22,13 @@ import { openTestHome } from "./test-home.js";
  * plugin that changes files; everything else is the product's. `asked`: the person let Git hand work to that plugin before, unless the test is about their being asked. A push goes to a bare repository beside it; the address the pull requests are read from is never pushed to.
  */
 export async function pullShop(t: TestContext, more: readonly string[] = [], { asked = true, plugins = [coderPlugin()] } = {}) {
-  const s = await openTestHome(t, { host: { completeText: undefined, pluginFixtures: { project: plugins } } }), git = builtinPluginUuid("git");
+  // node:test skips later after hooks on the first failure. A Host close error must not leave the model listening.
+  const steps: CleanupStep[] = [];
+  t.after(() => closeInOrder("Git pull request", steps));
+  const scope = (name: string) => ({ mock: t.mock, after(release: () => unknown) { steps.push([name, release]); } });
+  const s = await openTestHome(scope("Home"), { host: { completeText: undefined, pluginFixtures: { project: plugins } } }), git = builtinPluginUuid("git");
   await homeIntegrationRegistry(s.home);
-  const coding = await coder(t, s);
+  const coding = await coder(scope("coder"), s);
   const project = await s.createProject("Shop", [git, ...plugins.map(plugin => plugin.manifest.plugin_uuid), ...more]), root = join(s.home, "shop"), { world, respond } = fakeGithub();
   await mkdir(root);
   const run = (...args: string[]) => execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.test", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).trim();
@@ -34,7 +39,7 @@ export async function pullShop(t: TestContext, more: readonly string[] = [], { a
   execFileSync("git", ["init", "-q", "--bare", bare]);
   for (const [key, value] of [["user.name", "F"], ["user.email", "f@example.test"], ["commit.gpgsign", "false"], ["remote.origin.pushurl", bare]] as const) run("config", key, value);
   run("push", "-q", "-u", "origin", "feature/pickup");
-  oauthNetwork(t, respond);
+  oauthNetwork(scope("GitHub"), respond);
   const { workspace_id: folder } = await setProjectDefaultFolder(s.web, project.project_id, root);
   const caller = { ...await s.host.localPersonContext(project.reference), locale: "zh" }, actions = bindActionClient(s.host.actionClient(project.reference), () => caller);
   const install = (await actions.discoverOne(gitActions.pullsAsk))!.provider.plugin_install_id!;

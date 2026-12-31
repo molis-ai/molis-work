@@ -620,6 +620,38 @@ test("CUI-18: a refresh restores the check for A and never posts or clears B", {
   } finally { await barrier.close(); }
 });
 
+for (const optional of [false, true]) test(`CUI-18: a receipt respects the next selection (${optional ? "added" : "removed"} again)`, { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const id = await seedWork(browser, "核对周报"), picked = "[data-strip-key=selection]";
+  await openWork(browser, id);
+  const choose = async () => {
+    await browser.evaluate(`(() => {
+      const passage = document.body.appendChild(document.createElement('p'));
+      passage.textContent = "周五交稿";
+      if (${optional}) passage.dataset.workSurface = "sessions";
+      getSelection().selectAllChildren(passage);
+    })()`);
+    await browser.waitFor(`document.querySelector('${picked}${optional ? ".is-optional" : ":not(.is-optional)"}')`);
+    await browser.click(picked + " .assistant-strip-act");
+    await browser.waitFor(optional ? `document.querySelector('${picked}:not(.is-optional)')` : `!document.querySelector('${picked}')`);
+  };
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  try {
+    await putInput(browser, "先看第一版"); await choose();
+    await browser.click(send);
+    const first = await barrier.next();
+    await choose();
+    await barrier.release(first);
+    await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
+    await browser.waitFor(idle);
+    await putInput(browser, "再看第二版"); await browser.click(send);
+    const second = await barrier.next();
+    const included = [first, second].map(post => (JSON.parse(post.request.postData!) as AssistantSendInput).context?.selection?.text);
+    assert.deepEqual(included, optional ? ["周五交稿", "周五交稿"] : [undefined, undefined]);
+    await barrier.release(second);
+  } finally { await barrier.close(); }
+});
+
 test("CUI-18: a page selection is retained only by its originating draft", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const first = await seedWork(browser, "同项目甲"), second = await seedWork(browser, "同项目乙");

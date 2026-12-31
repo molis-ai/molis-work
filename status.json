@@ -1,6 +1,6 @@
 {
-  "revision": "00bc7ba66a221a7d0c888deba4fa5c9ec672b060",
-  "generatedAt": "2026-12-31T19:19:14Z",
+  "revision": "57ae9b9a1b1d84a65cb85345f964f25cefaa2702",
+  "generatedAt": "2026-12-31T19:26:26Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -7180,12 +7180,13 @@
         "3883",
         "3863",
         "3915",
-        "3923"
+        "3923",
+        "4867"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "118-3 个人空间默认文件夹的做法用户已同意，记录同步。",
+      "note": "118-3 个人空间默认文件夹的做法用户已同意，记录同步。；#4867 行业观察跳过选择时不再代填任务，保留本人填写与其他场景原有默认值",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9169,7 +9170,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/00bc7ba66a221a7d0c888deba4fa5c9ec672b060/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/57ae9b9a1b1d84a65cb85345f964f25cefaa2702/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10150,20 +10151,12 @@
       "title": "任务看板改步骤：名字在行里改，顺序与执行方是安静的字加菜单"
     },
     {
-      "number": 4861,
-      "title": "修正项目技能目录的返回提示，消除预装插件和工作台资源超额"
-    },
-    {
       "number": 4865,
       "title": "「自动」任务一次授权：设任务时问清能不能推送和开 PR，到点不等人"
     },
     {
       "number": 4866,
       "title": "测试修复 · main 上 8 份固定失败查清：修好 7 份，窄窗新建事项的关闭按钮改回 28px"
-    },
-    {
-      "number": 4867,
-      "title": "首次使用行业观察时，跳过选题就留空，选了才准备首条消息"
     },
     {
       "number": 4868,
@@ -10180,6 +10173,14 @@
     {
       "number": 4874,
       "title": "停止并放弃等待后，成员没人回答的提问交给本人"
+    },
+    {
+      "number": 4876,
+      "title": "账号授权断线后继续等，不再让人从头来"
+    },
+    {
+      "number": 4877,
+      "title": "差异对比 · 统一文件版本、Coding 与 Git 的阅读布局，按文件核对执行结果"
     }
   ]
 }

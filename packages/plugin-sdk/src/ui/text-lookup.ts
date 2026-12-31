@@ -394,6 +394,25 @@ function unavailableText(provider: UiTextProvider, locale: string | null): strin
   return typeof found?.message === "string" ? found.message : UI_TEXT_UNAVAILABLE;
 }
 
+/** Carries a version: an external plugin bundles the SDK of the day it was published, so a change of the provider's shape installs under a new key. */
+export const CONTEXT_KEY = "molis.work.ui-text.v1";
+
+export function installedProvider(): UiTextProvider | null {
+  const provider: unknown = Reflect.get(globalThis, Symbol.for(CONTEXT_KEY));
+  return (provider as UiTextProvider | undefined) ?? null;
+}
+
+/** The slot the platform fills by itself, in any owner's sentence: what the person calls the Assistant. */
+export const ASSISTANT_SLOT = "assistant";
+const hasAssistantSlot = (message: UiMessage) => (typeof message === "string" ? [message] : Object.values(message.forms)).some(text => text.includes(`{${ASSISTANT_SLOT}}`));
+
+/** A sentence's arguments, with the Assistant's name among them when the sentence has a place for it. A reader over packs in hand asks the installed context. */
+export function withAssistantName(provider: UiTextProvider, message: UiMessage, args: readonly TextArg[] | undefined, locale: string): readonly TextArg[] | undefined {
+  if (!hasAssistantSlot(message)) return args;
+  const text = (provider.assistantName ? provider : installedProvider())?.assistantName?.(locale) ?? "Assistant";
+  return [...(args ?? []).filter(arg => arg.name !== ASSISTANT_SLOT), { name: ASSISTANT_SLOT, kind: "text", text }];
+}
+
 export interface Word {
   readonly owner: string | null;
   readonly key: string;
@@ -406,7 +425,7 @@ export function wordText(provider: UiTextProvider, word: Word, locale: string | 
   const about = { ...(word.owner === null ? {} : { owner: word.owner }), key: word.key, ...(locale === null ? {} : { locale }) };
   const problem = (code: string) => report(provider, { code, ...about });
   const found = word.owner === null || locale === null ? null : findMessage(provider, word.owner, word.key, locale);
-  if (found !== null) return formatMessage(found.message, word.args, provider.intlLocale?.(found.locale) ?? found.locale, { problem });
+  if (found !== null) return formatMessage(found.message, withAssistantName(provider, found.message, word.args, found.locale), provider.intlLocale?.(found.locale) ?? found.locale, { problem });
   problem("ui.text_missing");
   return word.fallback === undefined ? unavailableText(provider, locale) : formatMessage(word.fallback, word.args, locale === null ? undefined : provider.intlLocale?.(locale) ?? locale, { problem });
 }
@@ -438,6 +457,7 @@ export interface PacksProviderInput {
   /** For `t`: the first segment of a key to its owner (`TextOwnerIndex.prefixes`). Left out, `t` finds only `common.*`. */
   readonly prefixes?: ReadonlyMap<string, string>;
   readonly problem?: UiTextProvider["problem"];
+  readonly assistantName?: UiTextProvider["assistantName"];
 }
 
 /** A provider over language packs in hand. The first pack of an owner is its default language. */
@@ -455,6 +475,7 @@ export function packsProvider(input: PacksProviderInput): UiTextProvider {
     },
     defaultLocale: (owner) => byOwner.get(owner)?.keys().next().value ?? null,
     ...(input.problem === undefined ? {} : { problem: input.problem }),
+    ...(input.assistantName === undefined ? {} : { assistantName: input.assistantName }),
   };
 }
 

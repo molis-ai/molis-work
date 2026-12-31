@@ -1,0 +1,271 @@
+import { ASSISTANT_MANNERS, ASSISTANT_NAME_CHARS, faceOfName, type AssistantColor, type AssistantIdentity, type AssistantManner, type AssistantPicture, type AssistantShape } from "@molis-ai/molis-work-contracts/services/assistant-identity";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { escapeHtml as esc, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderAssistantFace } from "../../assistant-face.js";
+import { MANNER_WORD, renderLookPicker } from "../../settings-names.js";
+import { MEET_STYLES } from "../../styles/meet.js";
+import { keepAbout } from "../about-you.js";
+import { openAssistantIdentity, squarePicture } from "../assistant-identity.js";
+import { createFigure } from "./figure.js";
+import { mirrorGiant, sayLine } from "./line.js";
+import { EASE, still } from "./still.js";
+
+const ACTS = ["name", "form", "voice", "you", "about", "keep", "end"] as const;
+type Act = (typeof ACTS)[number];
+/** What of the introduction is kept: a sentence of its own each, resting on the person's words. None: nothing took it apart, and it stands as they wrote it. */
+interface Noted { readonly text: string; readonly said: string }
+
+export interface MeetingOptions {
+  /** The layer covers this element, which is positioned. */
+  readonly over: HTMLElement;
+  /** What the account calls the person, to press Enter on. */
+  readonly accountName?: string;
+  /** Names that already mean somebody else when the person writes `@`. */
+  readonly taken?: readonly string[];
+  /** Come back to from what follows it: where it ended, not its beginning. */
+  readonly atEnd?: boolean;
+  /** Out by the way they came in; the first act has nowhere else to go back to. */
+  back(): void;
+  /** Over, or passed over. `figure` stands where the Assistant last did, for the page to take up. */
+  done(identity: AssistantIdentity, figure: HTMLElement | null): void;
+}
+
+const say = (key: string, values?: Record<string, string>) => t.text(key, values);
+const BY_MANNER = {
+  you: { direct: "workbench.meet.you-direct", gentle: "workbench.meet.you-gentle", lively: "workbench.meet.you-lively" },
+  about: { direct: "workbench.meet.about-direct", gentle: "workbench.meet.about-gentle", lively: "workbench.meet.about-lively" },
+  keep: { direct: "workbench.meet.keep-direct", gentle: "workbench.meet.keep-gentle", lively: "workbench.meet.keep-lively" },
+} as const satisfies Record<"you" | "about" | "keep", Record<AssistantManner, string>>;
+const SUGGESTED = ["workbench.meet.suggested-1", "workbench.meet.suggested-2", "workbench.meet.suggested-3", "workbench.meet.suggested-4"] as const;
+const today = () => { const now = new Date(); return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-"); };
+
+/**
+ * The first meeting (117-6, decision 153): seven acts on one plain ground. The caret at the end of the opening is the Assistant. It is given a
+ * name, stands up, learns how to talk, then asks who the person is. Nothing here waits for an animation, every act can be passed over, and what
+ * each act settled is kept as it is left, so a closed window goes on from the first act without an answer.
+ */
+export async function open(options: MeetingOptions): Promise<{ close(): void }> {
+  const client = openAssistantIdentity(), kept = await client.read(), ime = createImeGuard();
+  let me: AssistantIdentity = kept, intro = "", noted: readonly Noted[] | null = null, dropped = new Set<number>(), asked: AbortController | undefined;
+  // Met before, it begins again; closed on the way, it goes on from the first act without an answer.
+  let act: Act = options.atEnd && (kept.name || kept.call) ? "end" : !kept.face || kept.met_on ? "name" : kept.call ? "about" : "voice", waiting: Promise<unknown> = Promise.resolve(), refused: unknown, closed = false, typing = 0;
+  const timers = new Set<number>();
+  const later = (run: () => void, after: number) => { const id = window.setTimeout(() => { timers.delete(id); if (!closed) run(); }, still() ? 0 : after); timers.add(id); };
+  const hush = () => { timers.forEach(clearTimeout); timers.clear(); clearInterval(typing); };
+
+  const stage = document.createElement("div"); stage.className = "meet"; stage.setAttribute("role", "dialog"); stage.setAttribute("aria-modal", "true"); stage.setAttribute("aria-label", say("workbench.meet.title"));
+  const style = document.createElement("style"); style.textContent = MEET_STYLES;
+  const inner = document.createElement("div"); inner.className = "meet-inner";
+  const figure = createFigure(stage);
+  inner.innerHTML = `<button type="button" class="meet-skip" data-meet="skip">${t("workbench.meet.skip")}</button><div class="meet-picker"></div>
+    <div class="meet-lower"><p class="meet-says" role="status"></p><div class="meet-slot"></div><p class="meet-refused" role="alert" hidden></p></div>${
+    renderButton({ variant: "primary", size: "lg", label: " ", className: "meet-go", attrs: { "data-meet": "next", "aria-keyshortcuts": "Enter" } })}`;
+  inner.prepend(figure.element); stage.append(style, inner); options.over.append(stage);
+  const part = <E extends HTMLElement = HTMLElement>(name: string) => inner.querySelector<E>(".meet-" + name)!;
+  const says = part("says"), slot = part("slot"), picker = part("picker"), go = part<HTMLButtonElement>("go");
+  const beneath = [...options.over.children].filter((node): node is HTMLElement => node instanceof HTMLElement && node !== stage && !node.inert);
+  beneath.forEach(node => { node.inert = true; });
+
+  /** Kept without holding the person up. A refusal is said here, and Enter tries it again before going on. */
+  const keep = (part: Partial<AssistantIdentity>) => {
+    me = { ...me, ...part };
+    waiting = waiting.then(() => client.save({ ...part })).then(now => { me = { ...now, ...me }; refused = undefined; }, failure => { refused = failure; }).then(sayRefused);
+  };
+  function sayRefused() {
+    const place = part("refused"); place.hidden = !refused;
+    if (refused) place.textContent = molisWorkRequest.text(refused);
+  }
+
+  /* ── What stands in each act ── */
+  const giant = (id: string, value: string, label: string) => `<div class="meet-giant" data-giant><span class="meet-letters" aria-hidden="true"></span><input id="${id}" data-mw-plain-input autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="${ASSISTANT_NAME_CHARS}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
+  const under = (inside: string) => `<div class="meet-under">${inside}</div>`;
+  const rows = (): readonly Noted[] => noted ?? [{ text: intro, said: intro }];
+  const SLOT: Record<Act, () => string> = {
+    name: () => giant("meet-name", me.name, say("workbench.names.name")) + under(`<button type="button" data-meet="suggest">${t("workbench.meet.suggest")}</button><span class="meet-taken" role="status" hidden>${t("workbench.meet.taken")}</span>`),
+    form: () => `<div class="meet-giant is-small"><span class="meet-letters">${esc(me.name || say("common.assistant.name"))}</span></div>`,
+    voice: () => `<div class="meet-voices" role="radiogroup" aria-label="${t("workbench.names.manner")}">${ASSISTANT_MANNERS.map(one => `<button type="button" role="radio" data-meet="manner:${one}" aria-checked="${me.manner === one}"><small>${t(MANNER_WORD[one][0])}</small><span>${t(MANNER_WORD[one][1])}</span></button>`).join("")}</div>`,
+    you: () => giant("meet-call", me.call || (options.accountName ?? ""), say("workbench.names.call-label")) + (options.accountName ? under(`<span>${t("workbench.meet.account-name", { name: options.accountName })}</span>`) : ""),
+    about: () => `<textarea class="meet-about" id="meet-about" data-mw-plain-input rows="1" aria-label="${t("workbench.meet.about-label")}" placeholder="${t("workbench.meet.about-hint")}">${esc(intro)}</textarea>`,
+    keep: () => `<div class="meet-noted">${rows().map((one, index) => `<button type="button" data-meet="drop:${index}" aria-pressed="${!dropped.has(index)}" style="--at:${index}">${esc(one.text)}</button>`).join("")}</div>${
+      under(`<span>${asked ? t("workbench.meet.taking-apart") : noted ? t("workbench.meet.drop-hint") : t("workbench.meet.as-written")}</span>`)}`,
+    end: () => `<div class="meet-credits">${([me.name && [say("workbench.meet.i-am"), me.name], me.call && [say("workbench.meet.you-are"), me.call],
+      [say("workbench.meet.met-on"), new Intl.DateTimeFormat(document.documentElement.lang || undefined, { month: "long", day: "numeric" }).format(new Date())]].filter(Boolean) as [string, string][])
+      .map(([small, large], index) => `<div style="--at:${index}"><small>${esc(small)}</small><span>${esc(large)}</span></div>`).join("")}</div>`,
+  };
+  const field = (selector: string) => slot.querySelector<HTMLInputElement & HTMLTextAreaElement>(selector)?.value.trim() ?? "";
+  const GO: Record<Act, () => string> = {
+    name: () => field("#meet-name") ? say("workbench.meet.go-name", { name: field("#meet-name") }) : say("workbench.meet.go-no-name"), form: () => say("workbench.meet.go-form"), voice: () => say("workbench.meet.go-voice"),
+    you: () => field("#meet-call") ? say("workbench.meet.go-call") : say("workbench.meet.go-no-call"), about: () => field("#meet-about") ? say("workbench.meet.go-about") : say("workbench.meet.go-no-about"),
+    keep: () => asked ? say("workbench.meet.go-as-written") : say("workbench.meet.go-keep"), end: () => say("workbench.meet.go-end"),
+  };
+  const label = () => { go.querySelector("[data-slot=button-label]")!.textContent = GO[act](); };
+  const LINES: Record<Act, () => string[]> = {
+    name: () => [say("workbench.meet.hello"), say("workbench.meet.just-here"), say("workbench.meet.ask-name")], form: () => [me.name ? say("workbench.meet.has-shape") : say("workbench.meet.shape-first")],
+    voice: () => [say("workbench.meet.ask-voice")], you: () => [say(BY_MANNER.you[me.manner])], about: () => [say(BY_MANNER.about[me.manner], { name: me.call })], keep: () => [say(BY_MANNER.keep[me.manner])], end: () => [],
+  };
+  const speak = (lines: readonly string[]) => {
+    if (still()) { if (lines.length) sayLine(says, lines.at(-1)!); return; }
+    let after = 0;
+    for (const one of lines) { later(() => sayLine(says, one), after); after += 620 + [...one].length * 62; }
+  };
+
+  /* ── From one act to the next ── */
+  const put = () => {
+    slot.innerHTML = SLOT[act](); slot.classList.remove("is-leaving"); label();
+    const input = slot.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea"), wide = slot.querySelector<HTMLElement>("[data-giant]");
+    if (input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
+    else if (act === "voice") slot.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+    else go.focus({ preventScroll: true });
+    if (wide) mirrorGiant(wide, true);
+    if (act === "name") noticeTaken();
+  };
+  function play(next: Act, { again = false } = {}) {
+    const from = act; hush(); act = next; stage.dataset.act = next; stage.classList.remove("is-quiet", "is-crossing");
+    picker.inert = next !== "form"; picker.classList.toggle("is-open", next === "form"); picker.innerHTML = next === "form" ? renderLookPicker(me) : "";
+    if (next === "name") {
+      figure.gone(); put(); says.replaceChildren();
+      // At first there is only the caret, blinking; then it speaks.
+      if (!again) { stage.classList.add("is-quiet"); later(() => stage.classList.remove("is-quiet"), 1700); }
+      later(() => speak(again ? LINES.name().slice(-1) : LINES.name()), again ? 0 : 900);
+      return;
+    }
+    if (next === "form" && from === "name" && !again) {
+      const wide = slot.querySelector<HTMLElement>("[data-giant]"), caret = wide?.querySelector<HTMLElement>(".meet-caret") ?? null;
+      slot.querySelector("input")!.disabled = true; slot.querySelector(".meet-under")?.classList.add("is-gone"); wide?.classList.add("is-set");
+      says.querySelectorAll(".meet-line").forEach(line => line.classList.add("is-going")); stage.classList.add("is-crossing"); label(); go.focus({ preventScroll: true });
+      later(() => figure.born(caret, me.face!, later), 520);
+      later(() => wide?.classList.add("is-small"), 600);
+      later(() => { stage.classList.remove("is-crossing"); speak(LINES.form()); }, 2300);
+      return;
+    }
+    if (me.face) { figure.dress(me.face, me.picture); figure.turnInto(me.face.shape); figure.settle(); }
+    figure.element.dataset.manner = me.manner;
+    if (still()) put(); else { slot.classList.add("is-leaving"); later(put, 230); }
+    speak(LINES[next]()); later(glance, 420);
+    if (next === "end") { says.replaceChildren(); figure.bow(); }
+  }
+  const glance = () => { const box = slot.getBoundingClientRect(); figure.lookAt(box.left + box.width / 2, box.top + box.height / 2); };
+
+  /** The introduction taken apart by the model. The person need not wait: pressing on keeps it as they wrote it. */
+  function takeApart() {
+    noted = null; dropped = new Set(); asked?.abort();
+    const mine = asked = new AbortController(), of = intro;
+    void molisWorkRequest<{ items: Noted[] | null }>("/api/assistant/introduction", { body: { text: of }, signal: mine.signal }).then(({ items }) => { if (asked === mine) noted = items?.length ? items : null; }, () => { /* It stands as written. */ })
+      .finally(() => { if (asked !== mine) return; asked = undefined; if (act === "keep" && !closed) put(); });
+  }
+  const keepIntroduction = () => {
+    const chosen = rows().filter((_, index) => !dropped.has(index)), whole = noted === null; asked?.abort(); asked = undefined;
+    if (!chosen.length) return;
+    waiting = waiting.then(() => whole ? keepAbout(intro, intro, true)
+      : Promise.all(chosen.map(one => keepAbout(one.text, one.said)))).then(() => { intro = ""; }, failure => { refused = failure; }).then(sayRefused);
+  };
+  async function next() {
+    if (refused) { await retry(); if (refused) return; }
+    if (act === "name") {
+      const name = field("#meet-name");
+      keep({ name, face: me.face && me.name === name ? me.face : faceOfName(name), ...(me.name === name ? {} : { picture: null }) });
+      return play("form");
+    }
+    if (act === "form") { keep({ face: me.face, picture: me.picture }); return play("voice"); }
+    if (act === "voice") { keep({ manner: me.manner }); return play("you"); }
+    if (act === "you") { keep({ call: field("#meet-call") }); return play("about"); }
+    if (act === "about") { const said = field("#meet-about"); if (!said) { intro = ""; return ending(); } if (said !== intro || !noted) { intro = said; takeApart(); } return play("keep"); }
+    if (act === "keep") { keepIntroduction(); return ending(); }
+    await leave();
+  }
+  const ending = () => { if (me.name || me.call) return play("end"); void leave(); };
+  const retry = async () => { const { name, face, picture, manner, call } = me; keep({ name, face, picture, manner, call }); await waiting; };
+  const previous = () => {
+    if (act === "name") { close(); return options.back(); }
+    if (act === "about" || act === "end") intro = field("#meet-about") || intro;
+    asked?.abort(); asked = undefined;
+    play(act === "end" ? "about" : ACTS[ACTS.indexOf(act) - 1]!, { again: true });
+  };
+  async function leave() {
+    keep({ met_on: me.met_on ?? today() }); go.disabled = true; await waiting; go.disabled = false;
+    if (refused) return;
+    close(); options.done(me, me.face ? standIn() : null);
+  }
+  /** Its face where the figure stood, for the page beneath to move to its own place. */
+  function standIn() {
+    const box = lastBox, face = document.createElement("div");
+    face.className = "meet-stand-in"; face.innerHTML = renderAssistantFace(me); Object.assign(face.style, { position: "fixed", left: box.left + "px", top: box.top + "px", width: box.width + "px", height: box.height + "px" });
+    return face;
+  }
+  let lastBox = figure.element.getBoundingClientRect();
+  /** Passed over: what was settled so far stays, and the day is kept, so it is not begun again by itself. */
+  const skip = () => { hush(); void leave(); };
+
+  function noticeTaken() { const note = slot.querySelector<HTMLElement>(".meet-taken"), name = field("#meet-name").toLocaleLowerCase(); if (note) note.hidden = !name || !options.taken?.some(one => one.toLocaleLowerCase() === name); }
+  /** It types one itself; pressed again, another. */
+  function suggest() {
+    const input = slot.querySelector<HTMLInputElement>("#meet-name")!, names = SUGGESTED.map(key => say(key)), name = names[(names.indexOf(input.value) + 1) % names.length]!;
+    const set = (value: string) => { input.value = value; input.setSelectionRange(value.length, value.length); typed(input); };
+    clearInterval(typing); input.focus({ preventScroll: true });
+    if (still()) return set(name);
+    let shown = 0; set("");
+    typing = window.setInterval(() => { shown++; set([...name].slice(0, shown).join("")); if (shown >= [...name].length) clearInterval(typing); }, 130);
+  }
+  /** Typing ends whatever it was still saying. */
+  function typed(input: HTMLInputElement | HTMLTextAreaElement) {
+    if (timers.size) { hush(); stage.classList.remove("is-quiet"); if (act === "name" && !says.textContent) sayLine(says, LINES.name().at(-1)!); }
+    const wide = input.closest<HTMLElement>("[data-giant]"); if (wide) mirrorGiant(wide, false);
+    if (act === "name") noticeTaken();
+    if (act === "about" && /[。.!?！？，,]$/u.test(input.value)) figure.nod();
+    label(); glance();
+  }
+  function choose(what: string, value: string) {
+    if (what === "manner") {
+      me = { ...me, manner: value as AssistantManner }; figure.element.dataset.manner = value;
+      slot.querySelectorAll("[role=radio]").forEach(one => one.setAttribute("aria-checked", String(one.getAttribute("data-meet") === "manner:" + value))); figure.nod();
+    } else {
+      const face = me.face!, now = what === "shape" ? { ...face, shape: value as AssistantShape } : { ...face, color: value as AssistantColor };
+      me = { ...me, face: now, picture: null }; figure.dress(now, null); figure.turnInto(now.shape);
+      const at = picker.querySelector<HTMLElement>(`[data-look="${what}:${value}"]`) && `[data-look="${what}:${value}"]`; picker.innerHTML = renderLookPicker(me); if (at) picker.querySelector<HTMLElement>(at)!.focus({ preventScroll: true });
+    }
+  }
+  async function takePicture(file: File) {
+    let picture: AssistantPicture;
+    try { picture = await squarePicture(file); await client.keepPicture(picture); } catch (failure) { const place = part("refused"); place.hidden = false; place.textContent = molisWorkRequest.text(failure); return; }
+    me = { ...me, picture: picture.sha256 }; sayRefused(); figure.dress(me.face!, me.picture); picker.innerHTML = renderLookPicker(me);
+  }
+
+  /* ── The person's hands ── */
+  stage.addEventListener("click", event => {
+    const button = (event.target as Element).closest<HTMLElement>("[data-meet], [data-look]"); if (!button) return;
+    const [what, value = ""] = (button.dataset.meet ?? button.dataset.look!).split(":") as [string, string?];
+    if (what === "next") void next(); else if (what === "skip") skip(); else if (what === "suggest") suggest();
+    else if (what === "drop") { const index = Number(value); if (dropped.has(index)) dropped.delete(index); else dropped.add(index); button.setAttribute("aria-pressed", String(!dropped.has(index))); }
+    else choose(what, value);
+  });
+  stage.addEventListener("input", event => { if (event.target instanceof HTMLInputElement && event.target.type !== "file" || event.target instanceof HTMLTextAreaElement) typed(event.target); });
+  stage.addEventListener("change", event => { const file = event.target instanceof HTMLInputElement && event.target.type === "file" ? event.target.files?.[0] : undefined; if (file) void takePicture(file); });
+  stage.addEventListener("compositionend", event => ime.ended(event.timeStamp));
+  stage.addEventListener("pointermove", event => { if (!still() && ["form", "voice", "keep", "end"].includes(act)) figure.lookAt(event.clientX, event.clientY); });
+  const caretMoved = () => { const wide = document.activeElement?.closest<HTMLElement>(".meet [data-giant]"); if (wide) mirrorGiant(wide, true); };
+  document.addEventListener("selectionchange", caretMoved);
+  stage.addEventListener("keydown", event => {
+    if (ime.isActive(event) || event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target as Element, turn = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key], radio = target.closest<HTMLElement>("[role=radio]");
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); return previous(); }
+    // Enter goes on from anywhere but a control that does something of its own.
+    if (event.key === "Enter" && !event.shiftKey && !target.closest(".meet-skip, .meet-under button, .meet-noted button")) { event.preventDefault(); event.stopPropagation(); return void next(); }
+    if (radio && turn) {
+      event.preventDefault();
+      const row = [...radio.closest("[role=radiogroup]")!.querySelectorAll<HTMLElement>("[role=radio]")], to = row[(row.indexOf(radio) + turn + row.length) % row.length]!;
+      const [what, value] = (to.dataset.meet ?? to.dataset.look!).split(":") as [string, string]; choose(what, value); (to.isConnected ? to : null)?.focus({ preventScroll: true });
+    }
+  });
+
+  function close() {
+    if (closed) return;
+    lastBox = figure.element.getBoundingClientRect(); hush(); closed = true; asked?.abort();
+    document.removeEventListener("selectionchange", caretMoved); beneath.forEach(node => { node.inert = false; });
+    if (still()) return stage.remove();
+    stage.style.pointerEvents = "none"; stage.inert = true;
+    stage.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 520, easing: EASE, fill: "forwards" }).onfinish = () => stage.remove();
+  }
+
+  if (act === "name") play("name"); else { figure.element.hidden = false; play(act, { again: true }); }
+  return { close };
+}

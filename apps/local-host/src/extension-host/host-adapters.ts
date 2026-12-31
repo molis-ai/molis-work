@@ -193,6 +193,7 @@ interface HostUiText {
   ownerOfPrefix(prefix: string): string | null;
   message(owner: string, key: string, locale: string): string | null;
   defaultLocale(owner: string): string | null;
+  assistantName?(locale: string): string;
   problem?(problem: unknown): void;
 }
 const hostUiText = (): HostUiText | undefined => Reflect.get(globalThis, UI_TEXT_SYMBOL) as HostUiText | undefined;
@@ -215,12 +216,14 @@ export const hostUiTextBridge = {
       locale,
       intl: locale !== null ? provider.intlLocale?.(locale) : undefined,
       noContext: provider.noContext(),
+      assistant: locale !== null ? provider.assistantName?.(locale) : undefined,
     };
   },
   intlLocale: (tag: string) => hostUiText()?.intlLocale?.(tag),
   ownerOfPrefix: (prefix: string) => hostUiText()?.ownerOfPrefix(prefix) ?? null,
   message: (owner: string, key: string, locale: string) => hostUiText()?.message(owner, key, locale) ?? null,
   defaultLocale: (owner: string) => hostUiText()?.defaultLocale(owner) ?? null,
+  assistantName: (locale: string) => hostUiText()?.assistantName?.(locale),
   problem: (problem: unknown) => { hostUiText()?.problem?.(problem); },
 };
 

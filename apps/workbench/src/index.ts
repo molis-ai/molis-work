@@ -53,6 +53,7 @@ export {
   type WebLocalePreference,
 } from "./i18n.js";
 export { WORKBENCH_LANGUAGES, workbenchPlatformText, workbenchLanguageResource } from "./language-resource.js";
+export { assistantShown, provideAssistantShown } from "./assistant-shown.js";
 export { installCatalogTextScope } from "./plugin-text.js";
 export { artifactWorkbench, createWorkbenchUiHost } from "./ui-composition.js";
 export type { ProjectSettingsFoldId } from "./project-settings-folds.js";

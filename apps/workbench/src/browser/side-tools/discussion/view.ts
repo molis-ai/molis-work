@@ -80,7 +80,7 @@ function moreChoices(msg: ImMessage, mine: boolean, from: HTMLElement, { topic, 
       ...(note && canCite(msg) ? [choice("flag", t.text("workbench.discussion.record-conclusion"), () => note(msg))] : []),
     ] : [],
     [
-      choice("sparkles", t.text("workbench.discussion.ask-assistant"), () => ask(msg)),
+      choice("assistant", t.text("workbench.discussion.ask-assistant"), () => ask(msg)),
       msg.thread_id
         ? choice("send", t.text("workbench.discussion.share-main"), () => share(msg))
         : choice("message", t.text("workbench.discussion.start-topic"), () => topic(msg)),

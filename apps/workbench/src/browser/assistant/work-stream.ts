@@ -242,7 +242,7 @@ const worker = (holder: AgentBoardHolder): TaskWorker => {
   if (holder.kind === "role") return { icon: "user", tone: "purple" };
   if (holder.kind === "external") return { icon: "terminal" };
   if (holder.kind === "job") return { icon: "workflow" };
-  if (holder.relation === "self") return { icon: "sparkles" };
+  if (holder.relation === "self") return { icon: "assistant" };
   return holder.relation === "subtask" ? { icon: "user", tone: "purple" } : { icon: "workflow" };
 };
 

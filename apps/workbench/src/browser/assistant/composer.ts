@@ -50,16 +50,16 @@ function buildReceiverAndControls(opts: Options, startNew: () => void, openConve
       ? session.project.title || readText("workbench.assistant-island.project") : "";
     const place = session.project && targeting.nextScope !== "project" ? readText("workbench.assistant-island.personal") + " · " : "";
     const about = heading.eventOf();
-    if (about && !work?.reply_target) return { open, icon: "sparkles" as const, label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
+    if (about && !work?.reply_target) return { open, icon: "assistant" as const, label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
     const space = work ? null : project ? { label: project } : spaceNow();
     if (!work && !place && !globalThis.molisBarReceivers?.front()) return space && { open: openSendTo, icon: "folder" as const, label: space.label };
-    if (!work) return { open, icon: "sparkles" as const, label: (space ? space.label + " · " : "") + place + readText("workbench.common.assistant") };
+    if (!work) return { open, icon: "assistant" as const, label: (space ? space.label + " · " : "") + place + readText("workbench.common.assistant") };
     const where = expanded || work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
     // A part is somebody's; what is said there is said to them.
     const to = work.executor.kind === "plugin" ? work.executor.title : work.delegated_by && work.character?.title || (globalThis.molisBarReceivers?.front() ? readText("workbench.common.assistant") : "");
     const destination = work.reply_target ? readText("workbench.assistant-composer.original-comment-title", { title: work.reply_target.title }) : where;
     const label = [to, destination].filter(Boolean).join(" · ");
-    return label ? { open, icon: "sparkles" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;
+    return label ? { open, icon: "assistant" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;
   };
   const controlsNow = (): ComposerControl[] => {
     const work = getWork(), list: ComposerControl[] = [], needsTo = (Boolean(session.project) || Boolean(opts.host.spaces)) && !receiverNow();

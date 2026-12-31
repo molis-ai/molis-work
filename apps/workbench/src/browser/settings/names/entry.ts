@@ -1,0 +1,93 @@
+import type { AssistantColor, AssistantIdentity, AssistantManner, AssistantShape } from "@molis-ai/molis-work-contracts/services/assistant-identity";
+import type { MemoryBoard, MemoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory";
+import { faceOfName } from "@molis-ai/molis-work-contracts/services/assistant-identity";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderNamesBody } from "../../../settings-names.js";
+import { NAMES_SETTINGS_STYLES } from "../../../styles/names.js";
+import { openAssistantIdentity, squarePicture } from "../../assistant-identity.js";
+import { showAssistant } from "../../assistant-shown.js";
+import type * as Meet from "../../meet/entry.js";
+import { meetingContext } from "../../onboarding/meeting.js";
+import { settingsPath } from "../assets.js";
+import { ABOUT_YOU_CARD, keepAbout } from "../../about-you.js";
+
+/** 设置 › 名字和称呼: what is typed is kept on Enter or on leaving the field, what is pressed at once, and each with the way back. */
+export function mount(root: HTMLElement): void {
+  if (root.hasAttribute("data-bound")) return;
+  root.dataset.bound = "";
+  const style = document.createElement("style");
+  style.textContent = NAMES_SETTINGS_STYLES; root.prepend(style);
+  const body = root.querySelector<HTMLElement>("[data-names-body]")!, client = openAssistantIdentity(), memory = root.dataset.memoryHref!;
+  let identity: AssistantIdentity | undefined, about: readonly MemoryBoardRow[] | null = null;
+
+  const draw = () => {
+    if (!identity) return;
+    const held = body.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+    const at = held && ["data-names", "data-look", "data-manner", "data-look-file", "name"].map(name => held.hasAttribute(name) ? `[${name}="${CSS.escape(held.getAttribute(name)!)}"]` : "").find(Boolean);
+    const typed = held instanceof HTMLInputElement && held.type === "text" ? held.value : undefined;
+    body.innerHTML = renderNamesBody(identity, about, memory);
+    const again = at ? body.querySelector<HTMLElement>(at) : null;
+    if (again instanceof HTMLInputElement && typed !== undefined) again.value = typed;
+    again?.focus({ preventScroll: true });
+  };
+  const readAbout = async () => {
+    const board = await molisWorkRequest<MemoryBoard>("/api/memory/board").catch(() => null);
+    about = board && board.rows.filter(row => row.state === "active" && row.cards.includes(ABOUT_YOU_CARD));
+  };
+  const read = async () => { [identity] = await Promise.all([client.read(), readAbout()]); draw(); };
+  const failed = (failure: unknown) => {
+    if (identity) { draw(); window.molisToast?.(molisWorkRequest.text(failure), true); return; }
+    const said = document.createElement("p"); said.className = "settings-form-error"; said.setAttribute("role", "alert");
+    body.replaceChildren(said); molisWorkRequest.show(said, failure, undefined, { retry: () => void read().catch(failed) });
+  };
+  /** `said`: what it is told as, with the way back to what stood before. */
+  const save = (part: Partial<AssistantIdentity>, said?: string) => {
+    const before = identity!, back = Object.fromEntries(Object.keys(part).map(key => [key, before[key as keyof AssistantIdentity]])) as Partial<AssistantIdentity>;
+    void client.save(part).then(now => {
+      identity = now; draw();
+      showAssistant(now);
+      if (said) window.molisToast?.(said, { undo: () => save(back) });
+    }, failed);
+  };
+  const face = () => identity!.face ?? faceOfName(identity!.name);
+
+  const settle = (field: HTMLInputElement) => {
+    const which = field.dataset.names as "name" | "call", value = field.value.trim();
+    if (!identity || value === identity[which]) { field.value = identity?.[which] ?? ""; return; }
+    if (which === "call") return save({ call: value }, t.text("workbench.names.kept"));
+    // Its look comes from its first name; a later one leaves it as it is.
+    save({ name: value, ...(value && !identity.face ? { face: faceOfName(value) } : {}) }, value ? t.text("workbench.names.named", { name: value }) : t.text("workbench.names.unnamed"));
+  };
+  root.addEventListener("focusout", event => { if (event.target instanceof HTMLInputElement && event.target.dataset.names) settle(event.target); });
+  root.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing && event.target instanceof HTMLInputElement && event.target.dataset.names) { event.preventDefault(); event.target.blur(); }
+  });
+  const meet = async () => {
+    const [{ open }, context] = await Promise.all([import(settingsPath("meet")) as Promise<typeof Meet>, meetingContext()]);
+    await open({ over: document.body, ...(context.account_name ? { accountName: context.account_name } : {}), taken: context.taken, back() { body.querySelector<HTMLElement>("[data-names-meet]")?.focus(); },
+      done(now) { showAssistant(now); void read().catch(failed); } });
+  };
+  root.addEventListener("click", event => {
+    if ((event.target as Element).closest("[data-names-meet]")) return void meet().catch(failed);
+    const button = (event.target as Element).closest<HTMLElement>("button[data-look], button[data-manner]");
+    if (!button || !identity) return;
+    if (button.dataset.manner) return save({ manner: button.dataset.manner as AssistantManner });
+    const [part, value] = button.dataset.look!.split(":") as ["shape" | "color", string];
+    save(part === "shape" ? { face: { ...face(), shape: value as AssistantShape }, picture: null } : { face: { ...face(), color: value as AssistantColor }, picture: null });
+  });
+  root.addEventListener("change", event => {
+    const file = event.target instanceof HTMLInputElement && event.target.hasAttribute("data-look-file") ? event.target.files?.[0] : undefined;
+    if (file) void squarePicture(file).then(async picture => { await client.keepPicture(picture); save({ picture: picture.sha256, face: face() }); }).catch(failed);
+  });
+  root.addEventListener("submit", event => {
+    const form = event.target as HTMLFormElement;
+    if (!form.matches("[data-names-add]")) return;
+    event.preventDefault();
+    const said = String(new FormData(form).get("said") ?? "").trim();
+    if (said) void keepAbout(said).then(async undo => {
+      form.reset(); await readAbout(); draw();
+      window.molisToast?.(t.text("workbench.names.kept"), { undo: () => void undo().then(readAbout).then(draw, failed) });
+    }).catch(failed);
+  });
+  void read().catch(failed);
+}

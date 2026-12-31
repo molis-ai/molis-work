@@ -416,7 +416,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const left = workspace.querySelector<HTMLElement>("[data-directory-toggle]") ?? fallback;
   const chooserHistory = left === fallback ? (["back", "forward"] as const).map(dir => { const prev = dir === "back", b = control(prev ? "back" : "arrow", say(prev ? "workbench.immersive-shell.previous" : "workbench.immersive-shell.next")); b.dataset.workspaceHistory = dir; b.onclick = () => directory.step(prev ? -1 : 1); return b; }) : [];
   const right = control("panel", say("workbench.assistant-dock.information")); right.dataset.assistantInfoToggle = ""; right.setAttribute("aria-controls", "assistant-side");
-  const tab = control("sparkles", say("workbench.assistant-dock.restore")); tab.className = "assistant-workspace-tab"; tab.append(el("span", "", say("workbench.assistant-dock.assistant")), glyph("x"));
+  const tab = control("assistant", say("workbench.assistant-dock.restore")); tab.className = "assistant-workspace-tab"; tab.append(el("span", "", say("workbench.assistant-dock.assistant")), glyph("x"));
   const shade = el("button", "assistant-directory-dismiss"); shade.type = "button"; shade.tabIndex = -1; shade.setAttribute("aria-label", say("workbench.shell-page-renderer.collapse-directory"));
   const dismiss = workspace.querySelector<HTMLElement>("[data-directory-dismiss]") ?? shade;
   const fold = (selector: string, label: string, iconName: string) => {

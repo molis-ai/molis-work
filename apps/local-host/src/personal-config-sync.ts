@@ -37,6 +37,8 @@ import { homeLayoutChanged } from "./plugin-page-authority.js";
 import { PERSON_SETTINGS_HOME_TABLES, personSettingsConfigReplica, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { PERSONAL_SPACE_PROJECT_ID, personalDocumentOptions } from "./personal-space.js";
 import type { SyncCatalogReader } from "./personal-sync.js";
+import { assistantIdentityChanged } from "./assistant/assistant-identity.js";
+import { ASSISTANT_HOME_TABLES, assistantIdentityReplica } from "@molis-ai/molis-work-service-assistant";
 import { PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection, type PlatformSyncCollection } from "./platform-sync-catalog.js";
 import { LocalProjectDatabase } from "./project-database-schema.js";
 import { openProjectVersionStores } from "./project-version-stores.js";
@@ -218,7 +220,7 @@ export function personalConfigRegistrations(context: {
     const { db, release } = borrow(key, open);
     try { return run(db); } finally { release(); }
   };
-  function homeConfig(owner: "appearance" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings",
+  function homeConfig(owner: "appearance" | "prompt-overrides" | "blueprints" | "judgment-rules" | "person-settings" | "assistant-identity",
     open: <T>(authorize: () => void, run: (replica: SyncReplicaAdapter) => T) => T): SyncRegistration {
     const { selection, title } = PLATFORM_SYNC_COLLECTIONS.find(row => row.owner === owner)!;
     const namespace = syncNamespace(selection);
@@ -265,6 +267,9 @@ export function personalConfigRegistrations(context: {
     homeConfig("person-settings", (authorize, run) => own("person-settings",
       () => openHomeBlockDatabase(home, PERSON_SETTINGS_HOME_TABLES),
       db => run(personSettingsObserved(home, personSettingsConfigReplica(db, spaceId, authorize, context.personSettings ?? (() => null), undefined, install => personSettingsChanged(home, install)))))),
+    homeConfig("assistant-identity", (authorize, run) => own("assistant-identity",
+      () => openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES),
+      db => run(assistantIdentityReplica(db, spaceId, authorize, () => assistantIdentityChanged(home))))),
     projectPlatformSyncRegistration({
       owner: "surfaces", journal: SURFACE_CONFIG_JOURNAL, locate: projectLink,
       replica: (db, id, scope, authorize) => personalConfigReplica(db, SURFACE_CONFIG_JOURNAL, { spaceId: scope, authorize }, surfaceConfigOwner(db, id, actor)),

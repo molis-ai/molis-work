@@ -195,6 +195,9 @@ export class AssistantRoundMaterials {
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
+    // A part of other work answers to that work, and a reply in comments is read by others: neither speaks as the person's own.
+    const acquaintance = work.delegated_by || work.reply_target ? null : this.ports.acquaintance?.();
+    if (acquaintance) semiStatic.push(planTextMaterial({ material_id: "you-two", title: "You and the person", text: JSON.stringify(acquaintance) }, budgets.untrustedChars));
     // Listed by title, to be read again once the conversation was compacted: an old attachment is not given a second time.
     const earlier = earlierAttachments(this.store, this.ports.attachments, this.actorId, work.work_id, zone);
     if (earlier) dynamic.push(planTextMaterial(earlier.material, budgets.untrustedChars));

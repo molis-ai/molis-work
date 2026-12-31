@@ -18,6 +18,7 @@ import { lastKnownOf, LOOKED_BY_PERSON, memoryActor, memoryUses, sessionWork, me
 import { createMemoryForgetting, createMemoryPromotion, createSpaceClear, type MemoryForgettingApi, type MemoryForgettingPhase, type MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryLearning, type LocatedMemory } from "./formation.js";
 import { accountsOf, type MatterRound } from "./matters.js";
+import { createIntroduction, type IntroductionNote, type MemoryIntroduction } from "./introduction.js";
 import { createNightlyCalls, type MemoryNightlyApi, tellOfNight } from "./nightly.js";
 import { createPatternBasis, patternsOn, type PatternBasisApi } from "./pattern-basis.js";
 import { createMemoryPatterns, keepGuess } from "./patterns.js";
@@ -51,6 +52,7 @@ export class MemoryService {
   private readonly learning: ReturnType<typeof createMemoryLearning>;
   private readonly patternBasis: PatternBasisApi;
   private readonly nightly: MemoryNightlyApi;
+  private readonly introduction: MemoryIntroduction;
   private readonly renames: MemoryRenamesApi;
   private readonly promotions: MemoryPromotionApi;
   private readonly forgetting: MemoryForgettingApi;
@@ -151,6 +153,9 @@ export class MemoryService {
       nightly: this.nightly, renames: this.renames, patterns: createMemoryPatterns({ ledger: ports.ledger, backend: ports.backend, operations: this.operations, cards, basis: this.patternBasis, recordChange, isForgotten: id => isForgotten("memory", id), beforeEffect: ports.beforeEffect, now, newId }),
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
+    this.introduction = createIntroduction({ ledger: ports.ledger, backend: ports.backend, cards, recordChange, beforeEffect: ports.beforeEffect, now, newId,
+      find: async (caller, memoryId) => (await this.scopeCommands.located(caller, { deciding: true })).find(one => one.entry.memory_id === memoryId),
+      switchOff: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }) });
     this.sessionClear = createMemorySessionClear({
       ...ports, scopes: this.scopeCommands, forgetting: this.forgetting, newId, now, recordRemoval: recordRemoved, conversations: this.conversations,
     });
@@ -448,6 +453,10 @@ export class MemoryService {
     for (const error of (await this.resumeUnfinished(caller)).failures) options.onUnfinished?.(error);
     return this.maintenance.upkeep(caller, options);
   }
+  /** What the person said of themselves, kept whole until a model can sort it (117-6). */
+  introductionWaits(caller: MemoryCaller, memoryId: string): Promise<void> { return this.introduction.waits(caller, memoryId); }
+  /** Sorted the first night there is a model, onto `cardId`, and told like whatever else the night added. */
+  sortIntroduction(caller: MemoryCaller, cardId: string, sort: (introduction: string) => Promise<readonly IntroductionNote[] | null>): Promise<void> { return this.introduction.takeApart(caller, cardId, sort); }
   lastUpkeep(actorId: string): MemoryUpkeepReport | null { return this.maintenance.lastUpkeep(actorId); }
   /** The one question most worth the person's word now: what was seen in what they did, which nobody else tells them of, then two memories at odds. */
   async firstWaiting(caller: MemoryCaller): Promise<{ question: MemoryWaitingQuestion | null }> {

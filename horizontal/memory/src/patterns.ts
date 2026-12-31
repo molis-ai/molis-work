@@ -232,11 +232,11 @@ export function createMemoryPatterns(ports: {
 export type MemoryPatternsApi = ReturnType<typeof createMemoryPatterns>;
 
 /** Something the night found by itself that rests on no memory. */
-export interface NightlyGuess { text: string; kind: MemoryFormalKind; space: string; card_id: string | undefined; why: string; evidence: MemoryEvidence[] }
+export interface NightlyGuess { text: string; kind: MemoryFormalKind; space: string; card_id: string | undefined; why: string; evidence: MemoryEvidence[]; /** The person said it themselves: only the sorting is the night's. */ said?: true }
 type NightlyWrites = { ledger: MemoryLedgerPort; backend: MemoryBackendPort; cards: Pick<MemoryCardsApi, "has" | "file">; recordChange: Parameters<typeof recordOf>[0]["recordChange"]; beforeEffect?: MemoryServicePorts["beforeEffect"]; now(): Date; newId(): string };
 /** Kept as the person's own maintenance, with its card and its line in the tidying record, by which it is taken back. */
-export async function keepGuess(ports: NightlyWrites, caller: MemoryCaller, { text, kind, space, card_id, why, evidence }: NightlyGuess): Promise<void> {
-  const operation_id = `guess:${ports.newId()}`, at = ports.now().toISOString(), meta = toEntryMeta({ kind, source: "auto", basis: "inferred", evidence, applies: {}, expires_at: null,
+export async function keepGuess(ports: NightlyWrites, caller: MemoryCaller, { text, kind, space, card_id, why, evidence, said }: NightlyGuess): Promise<void> {
+  const operation_id = `guess:${ports.newId()}`, at = ports.now().toISOString(), meta = toEntryMeta({ kind, source: "auto", basis: said ? "explicit" : "inferred", evidence, applies: {}, expires_at: null,
     approved_by: { by: "policy", policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION }, plugin_id: null, spaces: [space], character_id: null }, { classification: { scenes: ["common"], lifecycle: "long-term" } });
   await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
   const entry = await ports.backend.withCaller(caller).write({ text, origin: why, tags: ["auto", kind], meta, operation_id, ...optSignal(caller.signal) });

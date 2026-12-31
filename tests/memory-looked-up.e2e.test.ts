@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { openWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
@@ -64,9 +64,30 @@ test("the Assistant's line says how many memories were looked at, and opened it 
   const pressed = (act: string) => click(`${row}[open] [data-memory-looked-act="${act}"]`), board = async () => (await evaluate<{ rows: { text: string }[] }>(`fetch("/api/memory/board").then(answer => answer.json())`)).rows.map(one => one.text).sort();
   const opened = await evaluate<string>(`document.querySelector(${JSON.stringify(row + "[open] .memory-looked__words")}).textContent`), other = WORDS.find(text => text !== opened)!, reworded = "对外的通知先给赵敏看";
   await pressed("edit"); await waitFor(`document.activeElement?.matches(${JSON.stringify(row + "[open] textarea")})`);
-  await evaluate(`(() => { document.activeElement.value = ${JSON.stringify(reworded)}; })()`); await pressed("save");
+  const write = (text: string) => evaluate(`(() => {
+    const field = document.activeElement;
+    field.value = ${JSON.stringify(text)};
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  const drafts = `[...document.querySelectorAll(${JSON.stringify(row + " textarea")})].map(field => field.value)`;
+  const later = "对外的通知先给赵敏看\n\n周五前定稿", secondEdit = "地点写全称";
+  await write(reworded);
+  const saving = await sendBarrier(page, [{ urlPattern: "*/api/memory/change", requestStage: "Response" }]);
+  try {
+    await pressed("save");
+    const saved = await saving.next();
+    await click(row + "[open] textarea"); await write(later);
+    await click(row + ":not([open]) summary");
+    await click(row + ':last-of-type [data-memory-looked-act="edit"]'); await write(secondEdit);
+    assert.deepEqual(await evaluate(drafts), [later, secondEdit]);
+    await saving.release(saved);
+  } finally { await saving.close(); }
   await waitFor(`${flat(row + "[open] .memory-looked__words")} === ${JSON.stringify(reworded)}`);
   assert.deepEqual(await board(), [reworded, other].sort());
+  assert.deepEqual(await evaluate(drafts), [later, secondEdit]);
+  await pressed("cancel");
+  assert.deepEqual(await evaluate(drafts), [secondEdit]);
+  await pressed("cancel");
   await pressed("forget"); await waitFor(`!!document.querySelector(${JSON.stringify(row + '[open] [data-memory-looked-act="back"]')})`);
   assert.deepEqual(await board(), [other]);
   await pressed("back"); await waitFor(`!!document.querySelector(${JSON.stringify(row + '[open] [data-memory-looked-act="skip"]')})`);

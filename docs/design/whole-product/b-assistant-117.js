@@ -1,5 +1,5 @@
 /* 117-1 个人助理：从 12-14 的初版接着细化（改了什么、为什么写在 README「117-1 怎么做」）。
-   助理团、每步先问我、一直办到完、在别处继续、认识你。主动帮手在 b-helper-117-5.js。终端在 b-terminal-117.js。全部是模拟数据。 */
+   助理团、每步先问我、一直办到完、在别处继续。认识你在 b-know-117-6.js，主动帮手在 b-helper-117-5.js。终端在 b-terminal-117.js。全部是模拟数据。 */
 
 /* ---- 每步先问我：和别处的待确认是同一种卡；框里的状态圆也算它，任务板上那一件是橙点 ---- */
 DEC.push({
@@ -62,27 +62,7 @@ const CONT = () => GOALEND() + (({
 })[F().cont || ""]?.() || "");
 A.contdir = () => { F().cont = "go"; draw(); toast(L("给了 ~/riverside/web，再交一次", "Gave it ~/riverside/web, handing over again", "~/riverside/web を渡して、もう一度引き継ぎます")); setTimeout(() => { if (F().cont === "go") { F().cont = "ok"; draw(); } }, still() ? 0 : 900); };
 
-/* ---- 认识你：三问，随时跳过，答完是三条记忆；每周问一句近况是另开的 ---- */
-const KQ = () => [
-  [L("平时主要忙什么？", "What keeps you busy?", "ふだん主に何をしていますか？"), [L("办活动", "Events", "イベント運営"), L("写东西", "Writing", "執筆"), L("写代码", "Code", "開発"), L("带团队", "Leading a team", "チームのまとめ役")]],
-  [L("帮你写东西时，什么口气？", "What tone when writing for you?", "代わりに書くときの口調は？"), [L("短、直接", "Short and direct", "短く率直に"), L("客气一点", "A little warmer", "少していねいに"), L("看场合", "Depends", "場面に合わせて")]],
-  [L("什么时候别打扰？", "When should we stay quiet?", "邪魔しないでほしいのは？"), [L("晚上十点以后", "After 10 pm", "夜 10 時以降"), L("上午", "Mornings", "午前中"), L("都行", "Any time is fine", "いつでもいい")]]
-];
-SET.know = () => {
-  const n = +(F().kn || 0), Q = KQ();
-  if (n >= 3) {
-    const got = Q.map((q, i) => F()["ka" + i]).filter(Boolean);
-    return `<div class="box"><div class="b">${got.length ? L(`记成了 ${got.length} 条`, `Saved as ${got.length} ${got.length > 1 ? "memories" : "memory"}`, `${got.length} 件の記憶にしました`) : L("什么也没记", "Nothing saved", "何も記録していません")}</div><div style="margin:6px 0 12px">${got.map(x => `<div class="rw">${st("ok")}<span class="nm">${x}</span></div>`).join("") || `<p class="low">${L("想好了随时再来。", "Come back any time.", "いつでもどうぞ。")}</p>`}</div>${got.length ? bt(L("去看看", "See them", "見る"), "open", "memory", "s") : ""} ${bt(L("重新回答", "Start over", "答え直す"), "set", "kn=0", "s q")}</div><div class="set" style="margin-top:18px">${line(`${L("每周一问一句近况", "Ask about my week every Monday", "毎週月曜に近況をひとこと聞く")}<br><span class="low sm">${L("答了就更新这几条，不答就不变。", "An answer updates these. No answer, no change.", "答えればこの内容を更新し、答えなければそのままです。")}</span>`, SW("kw", L("每周一问一句近况", "Ask about my week every Monday", "毎週月曜に近況をひとこと聞く")))}</div>`;
-  }
-  const [q, o] = Q[n];
-  return `<div class="card" style="padding:26px 28px"><div class="low sm num">${n + 1} / 3</div><div class="b" style="font-size:20px;margin:6px 0 16px">${q}</div><div class="fx wrap">${o.map((x, i) => bt(`${x}<kbd>${i + 1}</kbd>`, "know", x, F()["ka" + n] === x ? "p" : "")).join("")}</div><div class="fx" style="margin-top:22px">${n ? bt(L("上一问", "Back", "前へ"), "set", "kn=" + (n - 1), "s q") : ""}<span class="sp"></span>${bt(L("跳过这问", "Skip this one", "この質問は飛ばす"), "know", "", "s q")}${bt(L("以后再说", "Later", "あとで"), "set", "kn=3", "s q")}</div></div><p class="low sm" style="margin-top:12px">${L("答的会记进「记忆」，随时能改、能忘。不答也照样能用。", "Answers go to Memory, where you can change or forget them. Everything works without them.", "答えは「記憶」に入り、いつでも直したり消したりできます。答えなくても使えます。")}</p>`;
-};
-A.know = v => { F()["ka" + (F().kn || 0)] = v || ""; F().kn = +(F().kn || 0) + 1; draw(); };
-/* 在「认识你」那一页，按 1～4 直接选 */
-document.addEventListener("keydown", e => { if (e.target.closest?.("input,textarea,[contenteditable=true]") || e.metaKey || e.ctrlKey || e.altKey) return; const p = S.p[S.fp]?.cur, n = +(F().kn || 0); if (p !== "set:know" || n >= 3) return; const o = KQ()[n][1][+e.key - 1]; if (o) { e.preventDefault(); A.know(o); } });
-
-/* 定时简报改在简报页里设，画在 b-brief-117-4.js */
-
+/* 认识你改在 b-know-117-6.js */
 /* 主动帮手和首页那一行改在 b-helper-117-5.js */
 
 /* ---- 日文：初版和共用部件里，这几屏会出现的英文 ---- */
@@ -123,6 +103,4 @@ batch("117-1", () => ({ n: L("个人助理", "The assistant", "アシスタン�
   ["cont-ok", L("交过去了", "Handed over", "引き継ぎ完了"), L("接下了才换人，原对话留着", "It changes hands only once accepted. The conversation stays", "受け取られてから担当が変わる。会話は残る"), () => as7({ cont: "ok" })],
   ["cont-fail", L("没接成", "Not taken", "受け取れなかった"), L("说清为什么，原来的照常办", "Says why. The work carries on here", "理由を示し、作業はここで続く"), () => as7({ cont: "fail" })],
   ["dock", L("放进分屏", "In a split", "分割画面に置く"), L("要长聊就放旁边", "Beside the page for longer talks", "長く話すときは横に置く"), () => { as7(); S.conv = false; at([[["home", "doc:guide", "data:signup"], "doc:guide"], [["chat"], "chat"]], { ratio: .58, f: wide() ? 0 : 1 }); }],
-  ["intro", L("认识你", "About you", "あなたについて"), L("三问，按数字就选，随时跳过", "Three questions. Press a number, skip any time", "3 つの質問。数字キーで選べ、いつでも飛ばせる"), () => { F().kn = 0; [0, 1, 2].forEach(i => { F()["ka" + i] = ""; }); one("set:know"); }],
-  ["intro-done", L("答完了", "Answered", "回答済み"), L("变成三条记忆；每周问一句近况另开", "Three memories. A weekly check-in is a separate switch", "3 件の記憶に。毎週の近況確認は別スイッチ"), () => { F().kn = 3; ["ka0", "ka1", "ka2"].forEach((k, i) => { F()[k] = KQ()[i][1][0]; }); one("set:know"); }]
 ] }));

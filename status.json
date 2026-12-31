@@ -1,6 +1,6 @@
 {
-  "revision": "4b00d9d547cebe019b0dfea8b46193b5a6667ab5",
-  "generatedAt": "2026-12-31T23:11:27Z",
+  "revision": "fc8c3b1ded2a3f1ead18285cdc45bc1362da7f81",
+  "generatedAt": "2026-12-31T23:33:47Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9195,7 +9195,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/4b00d9d547cebe019b0dfea8b46193b5a6667ab5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fc8c3b1ded2a3f1ead18285cdc45bc1362da7f81/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10192,14 +10192,6 @@
       "title": "点定时简报的下一步时带上所选建议和理由，由本人决定怎么发"
     },
     {
-      "number": 4887,
-      "title": "带材料开新对话时保留本人选好的无痕和角色，按目标草稿接收"
-    },
-    {
-      "number": 4888,
-      "title": "项目列表恢复后继续在个人空间写，手动切换时才带走草稿"
-    },
-    {
       "number": 4904,
       "title": "助理 · 从「＋」选择页面建议时保留已写的要求"
     },
@@ -10246,6 +10238,22 @@
     {
       "number": 4918,
       "title": "选中文字保存时保留原来的空行和缩进"
+    },
+    {
+      "number": 4919,
+      "title": "助理测试 · 11 处复用现有流式回复，保留角色先答后派的顺序"
+    },
+    {
+      "number": 4920,
+      "title": "导入在线文档 · 重试保留本人选择的来源和账号"
+    },
+    {
+      "number": 4921,
+      "title": "项目名单 · 点哪件事项就展开哪一件，保留正在做的事"
+    },
+    {
+      "number": 4922,
+      "title": "图片 · 另存到项目的原图无需补写说明也能同步"
     }
   ]
 }

@@ -37,20 +37,23 @@ function createDraftCard(): { draft: HTMLElement; draftBody: HTMLParagraphElemen
  * Handing this spark to the Assistant: the spark itself and recent brainstorm messages.
  * The person confirms what the dialog describes. Attaching alone leaves Send to them.
  */
-type Attachment = Pick<Spark, "title" | "body"> & { discussion: SparkDetail["discussion"]; last?: string };
+type Attachment = Pick<Spark, "title" | "body"> & { discussion: SparkDetail["discussion"] };
+const discussionOf = ({ conversation, messages }: ConversationPayload) =>
+  ({ id: conversation.id, updated_at: conversation.updated_at, count: messages?.length ?? 0 });
 const sameDiscussion = (a: Attachment["discussion"], b: Attachment["discussion"]) =>
-  (a?.count ?? 0) === (b?.count ?? 0) && (!a?.count || a.id === b?.id);
+  (a?.count ?? 0) === (b?.count ?? 0) && (!a?.count || a.id === b?.id && a.updated_at === b.updated_at);
 
-// Messages are appended in pairs. With their text already here, the note's detail gives the full count even when only six go along.
+// Sync can replace a turn without changing the count. The version lets us check a cached discussion without reading its history again.
 async function readAttachment({ request, api, s }: LingguangPage, id: string) {
   const { discussion, recent } = s;
   if (!discussion?.count || recent) {
     const detail = await request<SparkDetail>("GET", api + "/" + encodeURIComponent(id));
     return { ...detail, recent: sameDiscussion(discussion, detail.discussion) ? recent : undefined };
   }
-  const { conversation, sparks, messages } = await request<ConversationPayload>("GET", api + "/conversations/" + encodeURIComponent(discussion.id));
+  const payload = await request<ConversationPayload>("GET", api + "/conversations/" + encodeURIComponent(discussion.id));
+  const { conversation, sparks, messages } = payload;
   if (conversation.id !== discussion.id || conversation.spark_ids.length !== 1 || conversation.spark_ids[0] !== id || !messages) return;
-  return { spark: sparks?.[0], discussion: { id: conversation.id, count: messages.length }, recent: messages.slice(-HANDOVER_MESSAGE_LIMIT) };
+  return { spark: sparks?.[0], discussion: discussionOf(payload), recent: messages.slice(-HANDOVER_MESSAGE_LIMIT) };
 }
 
 function handOverSpark(page: LingguangPage, purpose: string, text: string, open: Spark): void {
@@ -108,10 +111,10 @@ export function installChat(page: LingguangPage): void {
     window.molisFit?.(el.chatInput);
   };
   el.chatInput.addEventListener("input", () => { if (s.conversation) unsent.set(s.conversation.id, el.chatInput.value); sendState(); });
-  const renderMessages = (messages: readonly Message[] | undefined) => {
-    const sparkIds = s.conversation?.spark_ids;
-    if (s.selected && s.conversation && sparkIds?.length === 1 && sparkIds[0] === s.selected.id) {
-      page.showDiscussion({ id: s.conversation.id, count: messages?.length ?? 0 });
+  const renderMessages = (payload: ConversationPayload) => {
+    const { conversation: { spark_ids }, messages } = payload;
+    if (s.selected && spark_ids.length === 1 && spark_ids[0] === s.selected.id) {
+      page.showDiscussion(discussionOf(payload));
       s.recent = messages?.slice(-HANDOVER_MESSAGE_LIMIT);
     }
     el.messagesEl.replaceChildren(...(messages ?? []).map(messageCard), ...(waiting && waiting.id === s.conversation?.id ? waiting.cards : []));
@@ -132,7 +135,7 @@ export function installChat(page: LingguangPage): void {
   const showAttachment = (changed: boolean, spark?: Spark) => {
     const count = Math.min(s.discussion?.count ?? 0, HANDOVER_MESSAGE_LIMIT);
     const title = spark?.title ?? el.titleInput.value.trim(), body = spark?.body ?? el.bodyInput.value;
-    shown = { title, body, discussion: s.discussion, last: s.recent?.at(-1)?.id };
+    shown = { title, body, discussion: s.discussion };
     required(el.askForm, "[data-lingguang-ask-title]").textContent = title || uiText.text("lingguang.untitled");
     const scope = count ? uiText.text("lingguang.assistant.recent", { count }) : uiText.text("lingguang.assistant.note");
     required(el.askForm, "[data-lingguang-ask-note]").textContent = changed ? uiText.text("lingguang.assistant.changed", { scope }) : scope;
@@ -161,7 +164,7 @@ export function installChat(page: LingguangPage): void {
       const { discussion, editorBase } = s;
       const read = await readAttachment(page, id);
       if (!current()) return;
-      if (s.editorBase !== editorBase || s.discussion !== discussion) {
+      if (s.editorBase !== editorBase || !sameDiscussion(s.discussion, discussion)) {
         showAttachment(true, s.editorBase?.record);
         return;
       }
@@ -170,7 +173,7 @@ export function installChat(page: LingguangPage): void {
       if (!sameDiscussion(discussion, read.discussion)) page.showDiscussion(read.discussion);
       s.recent = read.recent;
       if (shown.title !== spark.title || shown.body !== spark.body || !sameDiscussion(shown.discussion, read.discussion)
-        || (shown.last && shown.last !== read.recent?.at(-1)?.id) || (read.discussion?.count && !read.recent)) {
+        || (read.discussion?.count && !read.recent)) {
         showAttachment(true, spark);
         return;
       }
@@ -201,7 +204,7 @@ export function installChat(page: LingguangPage): void {
     const payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(id)}`, undefined, signal);
     if (signal.aborted || s.conversation?.id !== id || s.sending) return;
     renderContext(el.views.hidden ? payload.sparks : []);
-    renderMessages(payload.messages);
+    renderMessages(payload);
   };
   page.openBrainstorm = async ids => {
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));
@@ -239,7 +242,7 @@ export function installChat(page: LingguangPage): void {
     el.titleEl.textContent = own ? own.title || uiText.text("lingguang.untitled") : uiText.text("lingguang.action.brainstorm");
     renderContext(own ? [] : payload.sparks);
     talk()?.resume();
-    renderMessages(payload.messages);
+    renderMessages(payload);
     showWords();
     el.chatInput.focus({ preventScroll: true });
   };
@@ -298,12 +301,12 @@ export function installChat(page: LingguangPage): void {
       attempt = null;
       waiting = null;
       if (s.conversation?.id !== conversationId) {
-        if (s.discussion?.id === conversationId) page.showDiscussion({ id: conversationId, count: payload.messages?.length ?? 0 });
+        if (s.discussion?.id === conversationId) page.showDiscussion(discussionOf(payload));
         return;
       }
       s.conversation = payload.conversation;
       renderContext(el.views.hidden ? payload.sparks : []);
-      renderMessages(payload.messages);
+      renderMessages(payload);
     } catch (error) {
       settleDraft();
       waiting = null;

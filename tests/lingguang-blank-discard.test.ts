@@ -54,7 +54,7 @@ interface Spark { id: string; project_id: string; title: string; body: string; s
 const spark = (id: string, title: string, body = ""): Spark => ({ id, project_id: "p", title, body, source_kind: "manual", status: "inbox", created_at: "2026-10-09T00:00:00.000Z", updated_at: "2026-10-09T00:00:00.000Z" });
 
 async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Spark; /** Runs after the Host has answered a read: someone else writes to the spark before the page's next call. */ afterGet?: (store: Map<string, Spark>) => void;
-  priorDiscussion?: string;
+  priorDiscussion?: string; discussionUpdatedAt?: string;
   waitForDiscussion?: () => Promise<void>;
   history?: readonly { role: string; body: string }[];
   discard?: () => Response | null; /** What the Host answers to a save; null saves it. */ update?: () => Response | null; /** What the Host answers when a file or a link is read. */ reading?: { text: string; title?: string }; describe?: () => Response | null } = {}) {
@@ -103,13 +103,14 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       store.set(made.id, made);
       return json({ spark: made });
     }
+    const updated_at = options.discussionUpdatedAt ?? "2026-10-09T00:00:00.000Z";
     if (options.priorDiscussion && parsed.pathname.endsWith("/sparks/conversations/previous")) {
       await options.waitForDiscussion?.();
-      return json({ conversation: { id: "previous", spark_ids: [options.priorDiscussion] }, sparks: [store.get(options.priorDiscussion)], messages: options.history ?? [] });
+      return json({ conversation: { id: "previous", updated_at, spark_ids: [options.priorDiscussion] }, sparks: [store.get(options.priorDiscussion)], messages: options.history ?? [] });
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/conversations") {
       const ids = body.spark_ids as string[];
-      return json({ conversation: { id: ids.length > 1 ? "C-multi" : ids[0] === options.priorDiscussion ? "previous" : "C1", spark_ids: ids }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
+      return json({ conversation: { id: ids.length > 1 ? "C-multi" : ids[0] === options.priorDiscussion ? "previous" : "C1", updated_at, spark_ids: ids }, sparks: ids.map(id => store.get(id)), messages: options.history ?? [] });
     }
     if (parsed.pathname === "/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/discard") {
       const refused = options.discard?.(); if (refused) return refused;
@@ -136,7 +137,7 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
       store.set(id, next);
       return json({ spark: next, previous: current });
     }
-    const discussion = options.priorDiscussion === id ? { id: "previous", count: options.history?.length ?? 0 } : undefined;
+    const discussion = options.priorDiscussion === id ? { id: "previous", updated_at, count: options.history?.length ?? 0 } : undefined;
     const answer = json({ spark: options.onGet ? options.onGet(current) : current, discussion });
     options.afterGet?.(store);
     return answer;
@@ -770,24 +771,33 @@ test("stepping between ideas keeps the ask and the saved discussion with their o
   } finally { page.restore(); }
 });
 
-for (const send of ["sendAsk", "bring"] as const) test("the handover waits for the updated discussion to be confirmed: " + send, async () => {
-  const history = [{ role: "user", body: "Sunset" }, { role: "assistant", body: "Blue hour" }];
-  const page = await mounted([spark("S1", "Window", "Light")], { priorDiscussion: "S1", history });
+for (const change of ["reply", "sync"] as const) for (const send of ["sendAsk", "bring"] as const) test(`handing over after a ${change} waits for confirmation: ${send}`, async () => {
+  const history = [{ id: "u1", role: "user", body: "Sunset" }, { id: "a1", role: "assistant", body: "Blue hour" }];
+  const options = { priorDiscussion: "S1", history, discussionUpdatedAt: "2026-10-09T00:00:00.000Z" };
+  const page = await mounted([spark("S1", "Window", "Light")], options);
   try {
     await page.workbenchSelects("S1");
+    if (change === "sync" && send === "sendAsk") {
+      await page.fire(click(BRAINSTORM));
+      await page.fire(click("[data-lingguang-text]"));
+    }
     await page.openAsk();
-    const note = page.part("[data-lingguang-ask-note]"), request = "Compare  both\n  時間を残す。";
+    const note = page.part("[data-lingguang-ask-note]"), before = note.textContent, request = "Compare  both\n  時間を残す。";
     page.askInput.value = request;
-    assert.match(note.textContent, /2/);
-    history.push({ role: "user", body: "Morning" }, { role: "assistant", body: "Dawn" });
+    assert.match(before, /2/);
+    if (change === "sync") history.length = 0; // Both devices added a turn offline. The person kept the other device’s copy.
+    history.push({ id: "u2", role: "user", body: "Morning" }, { id: "a2", role: "assistant", body: "Dawn" });
+    options.discussionUpdatedAt = "2026-10-09T00:00:00.001Z";
+    if (change === "sync") await page.refresh();
     await page[send]();
     assert.deepEqual([page.offers.length, page.ask.hidden, page.askInput.value], [0, false, request]);
-    assert.match(note.textContent, /4/);
+    assert.notEqual(note.textContent, before);
+    assert.match(note.textContent, change === "reply" ? /4/ : /2/);
     await page[send]();
     const delegate = send === "sendAsk";
     assert.deepEqual(page.offers.map(({ purpose, text }) => [purpose, text]), [delegate ? ["delegate", request] : ["suggest", ""]]);
     assert.equal(page.askInput.value, delegate ? "" : request);
-    assert.equal(page.offers[0]!.materials![1]!.text, "我：Sunset\n灵光：Blue hour\n我：Morning\n灵光：Dawn");
+    assert.equal(page.offers[0]!.materials![1]!.text, change === "sync" ? "我：Morning\n灵光：Dawn" : "我：Sunset\n灵光：Blue hour\n我：Morning\n灵光：Dawn");
   } finally { page.restore(); }
 });
 

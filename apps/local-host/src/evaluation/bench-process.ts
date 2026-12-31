@@ -43,7 +43,8 @@ let answering = false;
 const leave = () => leaving.abort();
 // Gone before it gave the question: there is nothing to finish, only the folders to delete.
 process.once("disconnect", () => { if (answering) leave(); else { leaveNothing(); process.exit(0); } });
-process.once("SIGTERM", leave);
+// More than one may come, from whoever started this and from the system: only the first says anything new, and none may end it before its folders are gone.
+process.on("SIGTERM", leave);
 
 process.once("message", (order: BenchOrder) => {
   answering = true;

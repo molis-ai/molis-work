@@ -122,11 +122,11 @@ export class AssistantNotices {
   #tell(work: StoredWork, what: WorkExecutorNews["what"], once: string): boolean {
     // What the plugin that had this done tells of it itself, until the person goes on here.
     if (work.caller_tells && callerTells({ what }, work.caller_tells) && stillHosted(this.store, work.work_id)) return false;
-    // The plugin whose time opened this conversation is who tells how that one round ended.
+    // The plugin whose time opened this conversation is who tells how that ended, also where the Host went on from what was handed on.
     // Nothing is kept of what a plugin had written meanwhile when it was turned off or what it reads by was taken back.
     const { notices } = this.store, [kind, words] = NEWS[what === "done" && work.hands_in && this.link.scheduled.lost(work) ? "unfinished" : what], partition = workPartition(work), notice = { work_id: work.work_id, text: assistantWords(words, { title: work.title }) };
     if (kind === "confirm") return notices.raise(kind, partition, notice, once);
-    const asked = this.store.rounds(work.work_id).length === 1 ? work.told_as : undefined;
+    const asked = work.told_as && stillHosted(this.store, work.work_id) ? work.told_as : undefined;
     if (!asked) return !notices.told(partition, once) && notices.raise(kind, partition, notice, once);
     return !notices.all.told(asked.plugin_id, partition, `work:${once}`) && notices.say({ ...asked, partition_id: partition }, asked[kind], asked.open ? { text: notice.text, open: { surface: asked.plugin_id, ...asked.open, project_id: partition } } : notice, `work:${once}`).outcome !== "same";
   }

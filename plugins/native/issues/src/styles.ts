@@ -48,8 +48,8 @@ export const ISSUES_STYLES = `
 [data-issue-side] .issues-composer{background:var(--control-fill);border-color:var(--line);border-radius:16px}
 [data-issue-side] .issues-composer:focus-within{border-color:var(--control-ring)}
 [data-issue-side] .issues-composer textarea{min-height:3.2em;font-size:14px;line-height:1.6}
-[data-issue-side] .issues :is(.issues-bar,.issues-detail-bar)>.mw-btn{height:auto;min-height:var(--compact-h);padding-block:0}
-[data-issue-side] .issues :is(.issues-bar,.issues-detail-bar)>.mw-btn--icon-only{width:var(--compact-h);height:var(--compact-h)}
+[data-issue-side] .issues :is(.issues-bar,.issues-detail-bar)>.mw-btn{height:auto;min-height:var(--compact-h);padding-block:4px}
+[data-issue-side] .issues :is(.issues-bar,.issues-detail-bar)>.mw-btn--icon-only{width:var(--compact-h);height:var(--compact-h);padding-block:0}
 .issues-recent:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:12px 4px 0;color:var(--muted);font-size:12px}
 .issues-recent strong{flex:1;font-weight:var(--weight-control)}
 .issues-recent input{width:100%;min-height:var(--compact-h);font:inherit}

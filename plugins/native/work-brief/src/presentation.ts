@@ -6,7 +6,7 @@ import { bindPresentationValuesHandler, definePresentationOverviewAction, define
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { briefReader, type BriefPorts } from "./briefs.js";
 import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
-import { KIND_NAME } from "./issues.js";
+import { KIND_NAME } from "./rhythm.js";
 import { WORK_BRIEF_READ, workBriefActions, workBriefErrors } from "./store.js";
 
 const values = definePresentationValuesAction("work-brief.presentation.values", [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);

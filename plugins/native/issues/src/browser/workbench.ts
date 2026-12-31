@@ -32,7 +32,7 @@ export function renderIssuesWorkbench(root: HTMLElement, side: boolean): void {
       ${side ? `<div class="issues-recent" hidden>
         <strong>${t("issues.list.recent")}</strong>
         <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-issue-find aria-label="${t("issues.list.find")}" aria-expanded="false">${icon("search")}</button>
-        <input type="search" data-issue-filter aria-label="${t("issues.list.find")}" placeholder="${t("issues.list.find")}" hidden>
+        <input class="mw-input" type="search" data-issue-filter aria-label="${t("issues.list.find")}" placeholder="${t("issues.list.find")}" hidden>
         <span role="status" hidden>${t("issues.list.unmatched")}</span>
       </div>` : ""}
       <ol class="issues-list" data-issue-list aria-label="${t("issues.list.title")}" aria-busy="true"></ol>

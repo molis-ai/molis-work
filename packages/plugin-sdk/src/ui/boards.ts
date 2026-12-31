@@ -154,6 +154,8 @@ export type ConversationBoardWords = {
   readonly states: Readonly<Record<AgentBoardTaskState, string>>;
   /** How long a task has run, short: “2 分”. */
   readonly elapsed: (ms: number) => string;
+  /** How many messages came to a session of another tool that the person has not seen: “新增 2 条”. */
+  readonly fresh: (count: number) => string;
 };
 
 const SPOKEN: ReadonlySet<AgentBoardTaskState> = /* @__PURE__ */ new Set(["waiting", "failed", "held", "checking", "skipped", "unknown"]);
@@ -214,7 +216,8 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
       const { counts, total } = conversationTaskProgress(descendants(task.id));
       if (total && children.some(taskIsLive)) note = `${counts.done}/${total}`;
       else if (task.state === "held") note = options.words.states.held;
-    } else if (task.state === "running" && task.started_at_ms !== undefined) note = options.words.elapsed(Math.max(0, options.now - task.started_at_ms));
+    } else if (task.holder?.kind === "external" && task.holder.new_count) note = options.words.fresh(task.holder.new_count);
+    else if (task.state === "running" && task.started_at_ms !== undefined) note = options.words.elapsed(Math.max(0, options.now - task.started_at_ms));
     else if (SPOKEN.has(task.state)) note = options.words.states[task.state];
     const source = options.source?.(task), current = task.id === options.current;
     const beneath = (depth: number) => (source && (open || current) ? `<button type="button" class="mw-task-source" data-task="${escapeHtml(task.id)}/source" data-task-source="${escapeHtml(task.id)}"${depth ? ` style="--depth:${depth}"` : ""} title="${escapeHtml(source)}"><span>${escapeHtml(source)}</span></button>` : "")
@@ -222,7 +225,7 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
     const attrs = { ...(changes ? { "data-step-change": task.attempt || task.returned_by ? "also" : "", "aria-expanded": String(open) } : {}), ...(source ? { title: `${task.title}\n${source}` } : {}) };
     return {
       id: task.id, name: task.title, state: task.state, stateLabel: options.words.states[task.state],
-      ...(worker ? { worker } : {}), ...(note ? { note } : {}), ...(stage ? { phase: true } : {}),
+      ...(worker ? { worker } : {}), ...(task.holder?.kind === "external" && task.holder.tool ? { by: task.holder.tool } : {}), ...(note ? { note } : {}), ...(stage ? { phase: true } : {}),
       ...(current ? { current: true } : {}),
       ...(Object.keys(attrs).length ? { attrs } : {}), ...(open || said || current && source ? { below: beneath } : {}),
       opens: changes || !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting" || task.holder?.kind === "external" || task.holder?.kind === "job" && task.holder.open !== undefined),

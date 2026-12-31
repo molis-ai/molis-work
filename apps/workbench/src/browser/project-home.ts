@@ -4,6 +4,7 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import type { FormKind, PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
+import type { EXTERNAL_SESSION_LIST_MAX, EXTERNAL_SESSION_SURFACE, ExternalSessionListOutput } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { HomeBlock, HomeLayoutSave, HomePictureKept, SurfaceBlockOffer, SurfaceBlockResult, SURFACES_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -20,11 +21,13 @@ import { blockSubject, firstLooks, type AddView } from "./home/cells.js";
 import { troubleHtml } from "./home/pieces.js";
 import { attentionStore } from "./attention-store.js";
 import { goingTasks } from "./home/going.js";
+import { sessionNews, type SessionNews } from "./home/sessions.js";
+import { sessionName } from "./sessions/mark.js";
 import { createAsking } from "./home/asking.js";
 import { COVER_WORDS, watchCover } from "./plugin-frame/card-cover.js";
 import { createAskingBox, ideasFor, type AskingTarget } from "./home/asking-box.js";
 import type { CircleRecorder } from "./work-circle-log.js";
-import { createKeptCards } from "./home/kept-card.js";
+import { createKeptCards, readFigureBlocks } from "./home/kept-card.js";
 import type { createPositionViews } from "./project-position.js";
 import { placesOf, type Offered } from "./home/proposal.js";
 import { createOwnContent } from "./home/own-content.js";
@@ -38,6 +41,9 @@ import { subscribeShellEvents } from "./shell-event-stream.js";
   escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t,
 });
 
+const SESSIONS_SURFACE: typeof EXTERNAL_SESSION_SURFACE = "sessions", SESSIONS_READ: typeof EXTERNAL_SESSION_LIST_MAX = 100;
+/** The Host looks at the sessions once a minute. */
+const SESSIONS_EVERY_MS = 60_000;
 /** Its type is the contract's constant, so the two cannot part; importing the value would bring the whole contract module into the page. */
 const SURFACES: typeof SURFACES_PROVIDER_ID = "system.surfaces";
 
@@ -359,18 +365,31 @@ type LayoutChange = ({ change: "save" } & HomeLayoutSave) | { change: "read" | "
  */
 async function arrangeHomeLayout(
   host: HomeHost, groups: HTMLElement, status: HTMLElement, shared: HomeShared, change: LayoutChange, focus: string | undefined,
-  page: { sync(): Promise<void>; repaint(next: SurfaceHomeDisplay): void; drop(): void; unsaved(change: HomeLayoutSave | null): void; drawn?(): void; undone(back: boolean): boolean },
+  page: {
+    sync(): Promise<void>;
+    repaint(next: SurfaceHomeDisplay): void;
+    drop(): void;
+    unsaved(change: HomeLayoutSave | null): void;
+    drawn?(): void;
+    undone(back: boolean): boolean;
+    optimistic?: boolean;
+    beforeRows?: string;
+    superseded?: () => boolean;
+    markRowSync?: () => void;
+    takeRowSync?: () => boolean;
+  },
 ): Promise<void> {
   const before = shared[0];
   if (!before || shared[3]) return;
   const request = shared[3] = new AbortController(), rows = (display: SurfaceHomeDisplay) => JSON.stringify(rowOverridesOf(display.layout?.layout));
+  const priorRows = page.beforeRows ?? rows(before);
   const put = ({ pieces, stays_here, ...layout }: HomeLayoutAnswer) => {
     const next = { ...shared[0]!, layout, ...(pieces ? { pieces } : {}), ...(stays_here ? { stays_here } : {}) };
     shared[0] = next; page.repaint(next);
     if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   };
   try {
-    if (change.change === "save") {
+    if (change.change === "save" && !page.optimistic) {
       const at = new Date().toISOString(), added = Object.fromEntries((change.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }]));
       put({ layout: change.layout, can_undo: true, pieces: { ...before.pieces, ...added } });
       page.drawn?.();
@@ -383,10 +402,16 @@ async function arrangeHomeLayout(
     // Stepping back twice is stepping forward again: the two sides change places in the Host.
     const back = change.change === "undo" ? page.undone(true) : change.change === "read" && !moved || page.undone(false);
     if (!shared[0]) return;
+    // A newer optimistic drag/edit has already moved the page forward: do not overwrite it with this earlier response.
+    if (page.superseded?.()) {
+      if (priorRows !== JSON.stringify(rowOverridesOf(state.layout))) page.markRowSync?.();
+      return;
+    }
     // This page's own change comes back as a notice too: nothing differs, and what is on the page stays as it is.
     if (JSON.stringify(shared[0].layout) !== JSON.stringify(state) || pieces && Object.keys(pieces).some(id => !shared[0]!.pieces?.[id])
       || stays_here.join() !== (shared[0].stays_here ?? []).join()) put({ ...state, ...(pieces ? { pieces } : {}), stays_here });
-    if (rows(before) !== rows(shared[0])) await page.sync();
+    const rowSyncNeeded = Boolean(page.takeRowSync?.()) || priorRows !== rows(shared[0]);
+    if (rowSyncNeeded) await page.sync();
     if (change.change !== "undo" && change.change !== "reset" || request.signal.aborted) return;
     status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "reset" ? "workbench.home.layout.reset-done" : back ? "workbench.home.layout.undone" : "workbench.home.layout.redone")) + "</p>"
       + (state.can_undo ? homeButton("layout:undo", layoutWord(change.change === "undo" && back ? "workbench.home.layout.redo" : "workbench.home.layout.undo")) : "");
@@ -475,7 +500,7 @@ export function mountHome(host: HomeHost) {
   // What the person wrote for the assistant and has not sent, for the page and for each drawn block.
   const requests = new Map<string, string>();
   let standings: ReturnType<typeof renderHome>["standings"] = () => [];
-  let going = goingTasks(attentionStore().read().tasks?.tasks);
+  let going = goingTasks(attentionStore().read().tasks?.tasks), sessions: SessionNews | undefined;
   // Let the first account check reach the Host before the overview starts reading every source.
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root);
@@ -494,12 +519,13 @@ export function mountHome(host: HomeHost) {
   const cards = createKeptCards({
     mount: (at, port) => host.positions()?.workCard(at, port),
     objects: (at, piece, changed) => host.positions()?.objects(at, (body, signal) => host.read("/card?piece=" + encodeURIComponent(piece()), body, signal), { source: () => ({}), onChange: changed }),
-    read: (body, signal, changes) => host.read("", body, signal, !changes), address: path => (host.routePrefix ?? "") + path,
+    read: (body, signal, changes) => host.read("", body, signal, !changes), keepWords: host.keepWords, address: path => (host.routePrefix ?? "") + path,
     put(id, content) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id }, undefined, [{ piece_id, content }]); },
     reason: error => why(error, "workbench.home.refresh-failed"), failed: error => host.receipt(why(error, "workbench.home.refresh-failed")),
   });
   function drop() {
     disposeBlocks(); releaseHomeText(host, shared[0]); shared[0] = null;
+    layoutTurn++; pendingRowSync = false;
     arranging.cancel(); shape = null; late = false;
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren(); drawBar("");
   }
@@ -522,7 +548,7 @@ export function mountHome(host: HomeHost) {
     // An answer that came while the page was away is read against the page as it is now.
     if (asking.take()) queueMicrotask(() => { void readFigures(); showProposal(); });
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
-    const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
+    const page = renderHome(result, controls, { since: visit.begin(), going, ...(sessions ? { sessions } : {}), readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.said() }, unsaved: Boolean(unsaved), undone, sourcesOpen,
       cells: { editing, open: openCell, figures, media: (plugin, path) => mediaAddress(host, plugin, path),
         picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing, staysHere: id => result.stays_here?.includes(id) ?? false },
@@ -583,7 +609,7 @@ export function mountHome(host: HomeHost) {
       if (!before) { placement.close(false); paint(result); }
       else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); }
       for (const step of later.splice(0)) step();
-      refreshBlocks({ trigger: "manual" }); void readFigures(() => true); if (before) cards.refresh();
+      refreshBlocks({ trigger: "manual" }); void readFigures(() => true); void readSessions(); if (before) cards.refresh();
       primary.apply(); corrections.afterPaint(); refreshPeekOffers(true);
       caption(receipt ? "workbench.home.open-failed" : undefined, receipt ? "open-result" : undefined);
     } catch (error) {
@@ -592,24 +618,40 @@ export function mountHome(host: HomeHost) {
       caption("workbench.home.refresh-failed", "refresh", error);
     } finally { if (shared[1] === request) { shared[1] = null; void applySlices(); if (layoutMoved) void rereadLayout(); } }
   }
-  let layoutMoved = false;
+  let layoutMoved = false, layoutTurn = 0, pendingRowSync = false;
   /** A change that did not reach the Host stands over what is read until it does: the page says it is still here, so it is. */
   function withUnsaved(read: SurfaceHomeDisplay): SurfaceHomeDisplay {
     if (!unsaved) return read;
     const at = new Date().toISOString();
     return { ...read, layout: { layout: unsaved.layout, can_undo: true }, pieces: { ...read.pieces, ...Object.fromEntries((unsaved.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }])) } };
   }
-  const arrange = async (change: LayoutChange, focus?: string, drawn?: () => void) => {
+  const arrange = async (
+    change: LayoutChange, focus?: string, drawn?: () => void,
+    options?: { optimistic?: boolean; beforeRows?: string; superseded?: () => boolean },
+  ) => {
     if (change.change === "save") undone = false;
-    await arrangeHomeLayout(host, groups, status, shared, change, focus, { sync: () => sync(), repaint, drop, undone(back) { return undone = back && !undone; }, ...(drawn ? { drawn } : {}), unsaved: held => {
-      if (unsaved === held) return;
-      const first = !unsaved && held;
-      unsaved = held; redraw();
-      // What was changed may be far from the top of the page, where it is said.
-      if (first && !editing) host.receipt(homeWord("workbench.home.edit.unsaved"));
-    } });
+    const startTurn = layoutTurn;
+    const superseded = options?.superseded ?? (() => layoutTurn !== startTurn);
+    await arrangeHomeLayout(host, groups, status, shared, change, focus, {
+      sync: () => sync(), repaint, drop, undone(back) { return undone = back && !undone; },
+      ...(drawn ? { drawn } : {}),
+      ...(options?.optimistic ? { optimistic: true } : {}),
+      ...(options?.beforeRows !== undefined ? { beforeRows: options.beforeRows } : {}),
+      superseded,
+      markRowSync: () => { pendingRowSync = true; },
+      takeRowSync: () => { const had = pendingRowSync; pendingRowSync = false; return had; },
+      unsaved: held => {
+        if (unsaved === held) return;
+        const first = !unsaved && held;
+        unsaved = held;
+        if (held && superseded()) return;
+        redraw();
+        // What was changed may be far from the top of the page, where it is said.
+        if (first && !editing) host.receipt(homeWord("workbench.home.edit.unsaved"));
+      },
+    });
     void readFigures();
-    if (layoutMoved && !shared[3]) await rereadLayout();
+    if (layoutMoved && !shared[3] && !waiting.length) await rereadLayout();
   };
   // The person's changes are made one after another, each on what the one before it left, so a quick second one is never dropped.
   const waiting: (() => Promise<void> | void)[] = [];
@@ -645,19 +687,38 @@ export function mountHome(host: HomeHost) {
     const width = change.kind === "set" ? HOME_WIDTHS.find(width => width === change.change.width) : undefined;
     return change.kind === "set" && width && cells.some(cell => cell.id === change.id) ? { kind: "widths", ...widths(resized(cells, change.id, width)) } : change;
   };
-  const edit = (change: LayoutEdit, focus?: string, added: NonNullable<HomeLayoutSave["pieces"]> = [], stands?: (taken: boolean) => void) => void inTurn(() => {
+  const edit = (change: LayoutEdit, focus?: string, added: NonNullable<HomeLayoutSave["pieces"]> = [], stands?: (taken: boolean) => void) => {
     // The page is not in front: what came of a wait (a drawing the assistant finished, a picture) is put there when it is again.
     if (!shared[0]) { if (stands) stands(false); else later.push(() => edit(change, focus, added)); return; }
-    const layout = editLayout(blocks(), change, rowOverridesOf(shared[0]?.layout?.layout));
+    const before = shared[0];
+    const layout = editLayout(blocks(), change, rowOverridesOf(before.layout?.layout));
     if (!layout) { stands?.(true); return; }
-    // What an earlier change brought and could not save goes with this one, where the page still shows it.
-    const named = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
-    const pieces = [...unsaved?.pieces ?? [], ...added].filter(piece => named.has(piece.piece_id));
-    let drawn = false;
-    const saved = arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, focus, () => { drawn = true; });
-    stands?.(drawn);
-    return saved;
-  });
+    undone = false;
+    const myTurn = ++layoutTurn;
+    const at = new Date().toISOString();
+    const addedMap = Object.fromEntries(added.map(piece => [piece.piece_id, { ...piece, created_at: at }]));
+    const nextDisplay: SurfaceHomeDisplay = {
+      ...before,
+      layout: { layout, can_undo: true },
+      ...(added.length ? { pieces: { ...before.pieces, ...addedMap } } : {}),
+    };
+    shared[0] = nextDisplay;
+    repaint(nextDisplay);
+    if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    stands?.(true);
+    const beforeRows = JSON.stringify(rowOverridesOf(before.layout?.layout));
+    void inTurn(() => {
+      if (!shared[0]) return;
+      // What an earlier change brought and could not save goes with this one, where the page still shows it.
+      const named = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
+      const pieces = [...unsaved?.pieces ?? [], ...added].filter(piece => named.has(piece.piece_id));
+      return arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, focus, undefined, {
+        optimistic: true,
+        beforeRows,
+        superseded: () => layoutTurn !== myTurn,
+      });
+    });
+  };
   const redraw = () => { if (shared[0]) repaint(shared[0]); };
   // What is under way is read by the page once, for everyone who shows some of it.
   const heard = () => {
@@ -665,6 +726,15 @@ export function mountHome(host: HomeHost) {
     if (JSON.stringify(now) === JSON.stringify(going)) return;
     going = now; if (visible()) redraw();
   };
+
+  /** Sessions of other tools with something new in them. What a failed read leaves is what was read before; their own page says why. */
+  async function readSessions(): Promise<void> {
+    if (!visible() || host.projectKey === PERSONAL_SPACE_PROJECT_ID) return;
+    const next = await molisWorkRequest<ExternalSessionListOutput>((host.routePrefix ?? "") + "/api/sessions/list", { method: "POST", body: { view: "project", limit: SESSIONS_READ }, readOnly: true, signal: life.signal })
+      .then(sessionNews).catch(() => sessions);
+    if (JSON.stringify(next) === JSON.stringify(sessions)) return;
+    sessions = next; if (visible()) redraw();
+  }
 
   // Figures are read after the page itself, so a slow one never holds the page up, and again when their plugin says something changed.
   async function readFigures(of?: (plugin: string, id: string) => boolean): Promise<void> {
@@ -676,7 +746,7 @@ export function mountHome(host: HomeHost) {
     const until = life.signal, turn = ++turns, fresh = new Set(asked.filter(({ id, want }) => figureReads.get(id)?.want !== want).map(({ id }) => id)), mine = (id: string) => figureReads.get(id)?.turn === turn;
     for (const { id, want } of asked) figureReads.set(id, { want, turn });
     try {
-      const answer = await withAnswerWords(await host.read<HomeFiguresAnswer>("", { figures: asked.map(({ id, block }) => ({ id, block })) }, until, true), host.keepWords, until);
+      const answer = await readFigureBlocks((body, signal) => host.read<HomeFiguresAnswer>("", body, signal, true), host.keepWords, asked.map(({ id, block }) => ({ id, block })), until);
       if (until.aborted || !shared[0]) return;
       for (const { id } of asked) if (answer.figures[id] && mine(id)) figures.set(id, answer.figures[id]);
     } catch {
@@ -692,6 +762,8 @@ export function mountHome(host: HomeHost) {
     if (editing) redraw();
   }
   const life = new AbortController();
+  const sessionsTimer = window.setInterval(() => { if (document.visibilityState === "visible") void readSessions(); }, SESSIONS_EVERY_MS);
+  life.signal.addEventListener("abort", () => window.clearInterval(sessionsTimer));
   let lastTrustedAt = 0;
   if (typeof navigator === "undefined" || !navigator.userActivation) {
     const noteTrusted = (event: Event) => { if (event.isTrusted) lastTrustedAt = Date.now(); };
@@ -915,6 +987,10 @@ export function mountHome(host: HomeHost) {
     const changed = layoutEditOf(key);
     if (changed) return edit(settled(changed), `[data-home-control="${CSS.escape(key)}"]`);
     if (key.startsWith("more:") || key.startsWith("less:")) { const block = key.slice(5); if (key.startsWith("more:")) opened.add(block); else opened.delete(block); if (!shared[0]) return; repaint(shared[0]); groups.querySelector<HTMLElement>(`[data-home-control="${CSS.escape((key.startsWith("more:") ? "less:" : "more:") + block)}"]`)?.focus({ preventScroll: true }); return; }
+    if (key === "sessions" || key.startsWith("session:")) {
+      const row = sessions?.rows.find(({ session_key }) => session_key === decoded(key)[1]), label = globalThis.t.text("workbench.sessions.navigation-name");
+      host.openTask({ kind: row ? "item" : "surface", surface: SESSIONS_SURFACE, id: row?.session_key ?? null, title: row ? sessionName(row) : label, label }); return;
+    }
     if (key.startsWith("going:")) { const open = going.find(task => task.id === decoded(key)[1])?.open; if (open) host.openTask(open); return; }
     if (key === "refresh") { if (shared[0]) caption("workbench.home.refreshing"); await sync(); return; }
     if (key === "market") { host.market(); return; }
@@ -933,6 +1009,7 @@ export function mountHome(host: HomeHost) {
     const navigate = host.navigationFrom(root);
     const current = () => !request.signal.aborted && clicking === request && visible() && (!retry || (peek.open && peek.contains(focus)));
     focus.setAttribute("aria-busy", "true");
+    if (peek.open) peekContent.querySelector("[data-home-peek-error]")?.remove();
     try {
       const result = await withAnswerWords(await host.read<ClickResult>("/click", control, request.signal), host.keepWords, request.signal);
       if (!current()) return;
@@ -950,7 +1027,21 @@ export function mountHome(host: HomeHost) {
     } catch (error) {
       if (current()) {
         if (unsafeError(error)) { drop(); closePeek(); }
-        caption(key === "open-result" ? "workbench.home.open-failed" : "workbench.home.navigation-failed", key === "open-result" ? key : "refresh", error);
+        if (peek.open) {
+          let line = peekContent.querySelector<HTMLElement>("[data-home-peek-error]");
+          if (!line) {
+            line = peek.ownerDocument.createElement("p");
+            line.className = "home-read-state";
+            line.dataset.homePeekError = "";
+            line.setAttribute("role", "alert");
+            const retryButton = peekContent.querySelector('[data-home-control="retry-peek"]');
+            if (retryButton) retryButton.before(line);
+            else peekContent.append(line);
+          }
+          molisWorkRequest.show(line, error, homeWord(retry ? "workbench.position.could-not-read" : "workbench.home.navigation-failed"));
+        } else {
+          caption(key === "open-result" ? "workbench.home.open-failed" : "workbench.home.navigation-failed", key === "open-result" ? key : "refresh", error);
+        }
       }
     } finally { focus.removeAttribute("aria-busy"); if (clicking === request) clicking = null; }
   }

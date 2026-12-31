@@ -188,7 +188,7 @@ export const codingManifest: PluginManifest = {
     // Coding drives Git's actions that run git or gh, so it holds vcs:run itself; with no `vcs` it has no git service of its own (batch 113
     // #2627, coordinator ruling 12-05, not the user's words).
     { permission: PLUGIN_VCS_PERMISSION, reason: "通过 Git 查看项目仓库、创建独立工作树并整合改动；git 命令由 Git 插件在本机执行", reason_text: { key: "coding.permission.vcs-run.reason" } },
-    { permission: AGENT_SIDE_PANEL_PERMISSION, reason: "执行任务时查看侧栏浏览器中的网页；操作前会先征求你的同意（已长期允许的网站和应用除外）。开启「允许 AI 使用电脑」后，也可查看和操作本机应用", reason_text: { key: "coding.permission.side-panel.reason" } },
+    { permission: AGENT_SIDE_PANEL_PERMISSION, reason: "执行任务时查看侧栏浏览器中的网页；操作前会先征求你的同意（已长期允许的网站和应用，以及项目未设为「谨慎」时的本机网页除外）。开启「允许 AI 使用电脑」后，也可查看和操作本机应用", reason_text: { key: "coding.permission.side-panel.reason" } },
     {
       permission: "artifact:write",
       reason: "将变更快照、执行报告与图表保存为带来源和版本的项目成果",

@@ -37,6 +37,9 @@ export const COMPUTER_RECORD_FILE: VersionedFile<ComputerRecord> = { version: CO
   return value as ComputerRecord;
 } };
 
+/** `yielded`: the round went on without the computer, which another one waited for. */
+export type ComputerRecordOutcome = "completed" | "failed" | "stopped" | "yielded";
+
 export interface ComputerRecord {
   readonly version: typeof COMPUTER_RECORD_VERSION;
   readonly id: string;
@@ -46,7 +49,7 @@ export interface ComputerRecord {
   readonly goal: string;
   readonly started_at: string;
   readonly ended_at: string | null;
-  readonly outcome: "completed" | "failed" | "stopped" | null;
+  readonly outcome: ComputerRecordOutcome | null;
   readonly unfinished: readonly number[];
   readonly steps: readonly ComputerStep[];
   readonly shots_removed_at: string | null;
@@ -125,7 +128,7 @@ export class ComputerRecords {
     return this.save({ ...record, steps: [...record.steps, next] });
   }
 
-  finish(id: string, input: { readonly outcome: "completed" | "failed" | "stopped"; readonly unfinished: readonly number[]; readonly ended_at?: string }): ComputerRecord | null {
+  finish(id: string, input: { readonly outcome: ComputerRecordOutcome; readonly unfinished: readonly number[]; readonly ended_at?: string }): ComputerRecord | null {
     const record = this.get(id);
     if (!record || record.ended_at) return record;
     return this.save({ ...record, ended_at: input.ended_at ?? new Date().toISOString(), outcome: input.outcome,
@@ -133,7 +136,7 @@ export class ComputerRecords {
   }
 
   /** Ends the record of a round that is over; the steps that were refused, failed or declined are what it left undone. */
-  settle(id: string, outcome: "completed" | "failed" | "stopped"): void {
+  settle(id: string, outcome: ComputerRecordOutcome): void {
     const record = this.get(id);
     if (record) this.finish(id, { outcome, unfinished: unfinishedSteps(record) });
   }

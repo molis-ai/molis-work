@@ -53,6 +53,7 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-row.is-away .memory-row__words{color:var(--muted)}
 .memory-group{margin:20px 0 6px;font-size:12px;font-weight:var(--weight-control);color:var(--muted)}
 .memory-list+.memory-group{margin-top:14px}
+.memory-always-group+.memory-list{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .memory-none,.memory-hint{margin:4px 0 0;font-size:13px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
 .memory-hint{font-size:12px}
 .memory-fold{margin-top:8px;color:var(--muted)}

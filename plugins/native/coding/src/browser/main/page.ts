@@ -150,7 +150,7 @@ export interface State {
   /** Tells when a round of the conversation has been laid out (round-heights.ts). */
   roundSizes: ResizeObserver;
   /** The session last read here and its name, for its tab while the list does not have it. */
-  read: { readonly id: string; readonly title: string; readonly version: string } | null;
+  read: { readonly id: string; readonly title: string; readonly version: string; /** Its Agent Host session; none before its first round. */ readonly conversation?: string } | null;
   /** What the approvals on show were last asked for (run-block.ts). */
   reviewsOf: string;
   /** The round whose card about the folder's checks has been answered, or had nothing to ask. */

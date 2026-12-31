@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { directoryReadOnly } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_CHECK_MOMENTS, type AgentCheckFolder, type AgentCheckInput, type AgentCheckRun, type AgentChecksAt, type AgentChecksCapability, type AgentChecksChange, type AgentChecksView, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { localizeActionErrorResponse, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
@@ -55,6 +56,7 @@ const agentChecksActions = {
     description: "本人当场跑一次这条检查，看它通不通。", input_schema: { type: "object", required: ["check"], properties: { check } },
   }, async (entry, input, caller): Promise<AgentCheckRun> => {
     await caller.beforeEffect(); await entry.page?.beforeEffect();
+    if (entry.chosen.read_only || entry.chosen.at.read_only) throw directoryReadOnly(entry.chosen.workspace_id);
     await entry.chosen.prepare?.();
     // Stopped with the request: the person pressed stop, or left the page they tried it from.
     return entry.desk.tryOnce(entry.chosen.at, input.check as AgentCheckInput, caller.signal);

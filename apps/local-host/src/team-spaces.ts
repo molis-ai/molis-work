@@ -99,11 +99,25 @@ export function teamPolicyDenied(): ActionError {
 }
 
 type TeamCatalogAbility = keyof TeamCatalogAbilities;
+type ProjectPluginAbilityOptions = { projectId: string } | { newProject: true };
+type CatalogAbilityOptions = { plugins?: boolean; projectId?: string; newProject?: boolean };
+
+/**
+ * Default policy for toggling local plugins in a team member's reserved `"personal"` workbench
+ * (User Decision 1). Long-term governed by an admin-configurable team policy; until then, any
+ * active, non-readOnly team member may toggle local plugins on `"personal"` without a project
+ * grant or `work.plugin.manage`.
+ */
+function allowsPersonalWorkbenchPlugins(status: TeamSpaceStatus, teamId: string): boolean {
+  return status.teamId === teamId && status.active && !status.readOnly;
+}
 
 export interface CatalogAccess {
   readonly status?: TeamSpaceStatus;
-  allows(ability: TeamCatalogAbility, options?: { plugins?: boolean; projectId?: string }): boolean;
-  require(ability: TeamCatalogAbility, options?: { plugins?: boolean; projectId?: string }): void;
+  allows(ability: "manageProjectPlugins", options: ProjectPluginAbilityOptions): boolean;
+  allows(ability: Exclude<TeamCatalogAbility, "manageProjectPlugins">, options?: { plugins?: boolean; projectId?: string }): boolean;
+  require(ability: "manageProjectPlugins", options: ProjectPluginAbilityOptions): void;
+  require(ability: Exclude<TeamCatalogAbility, "manageProjectPlugins">, options?: { plugins?: boolean; projectId?: string }): void;
   requireWritable(projectId?: string): void;
 }
 
@@ -125,19 +139,30 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
     status = undefined;
   }
 
-  const allows: CatalogAccess["allows"] = (ability, options) =>
-    status !== undefined && status.teamId === space.teamId && status.abilities[ability]
-      && (!options?.projectId || status.projectAccess.some(p => p.projectId === options.projectId && p.role === "manager"))
+  const allows = (ability: TeamCatalogAbility, options?: CatalogAbilityOptions): boolean => {
+    if (status === undefined || status.teamId !== space.teamId) return false;
+    if (ability === "manageProjectPlugins") {
+      if (options?.projectId === PERSONAL_SPACE_PROJECT_ID) {
+        return allowsPersonalWorkbenchPlugins(status, space.teamId);
+      }
+      if (!options?.projectId && !options?.newProject) return false;
+      if (options?.newProject && !status.abilities.createProject) return false;
+    }
+    return status.abilities[ability]
+      && (!options?.projectId || status.projectAccess.some(p => p.projectId === options.projectId && p.role === "manager" && (ability !== "manageProjectPlugins" || !p.deleted)))
       && (ability === "purgeProject" || !status.readOnly)
       && (!options?.plugins || status.abilities.manageProjectPlugins);
+  };
+
+  function requireAbility(ability: TeamCatalogAbility, options?: CatalogAbilityOptions): void {
+    if (!allows(ability, options)) throw teamPolicyDenied();
+    try { current(); } catch { throw teamPolicyDenied(); }
+  }
 
   return {
     ...(status && { status }),
     allows,
-    require(ability, options) {
-      if (!allows(ability, options)) throw teamPolicyDenied();
-      try { current(); } catch { throw teamPolicyDenied(); }
-    },
+    require: requireAbility,
     requireWritable(projectId) {
       if (!status || status.teamId !== space.teamId) throw teamPolicyDenied();
       try { current(); } catch { throw teamPolicyDenied(); }

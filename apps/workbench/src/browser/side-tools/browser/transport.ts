@@ -1,6 +1,7 @@
 import {
   BROWSER_MESSAGE_MAX_BYTES,
   type BrowserClientMessage,
+  type BrowserPageEntry,
   type BrowserPageState,
   type BrowserServerMessage,
 } from "@molis-ai/molis-work-contracts/services/browser";
@@ -23,34 +24,48 @@ export interface BrowserSession {
   decide(decision: "approve" | "reject", site?: string): Promise<void>;
   renderSites(): Promise<void>;
   toggleSites(button: HTMLElement): Promise<void>;
+  /** Back from another page to the one this place is on by itself. */
+  pageBack(): void;
 }
 
-export function createFrameDrawer(canvas: HTMLCanvasElement) {
+export function createFrameDrawer(canvas: HTMLCanvasElement, painted: () => void) {
   const ctx = canvas.getContext("2d")!;
   let pending: ArrayBuffer | null = null,
-    drawing = false;
+    drawing = false,
+    page = 0;
   const draw = async () => {
     drawing = true;
     while (pending) {
-      const bytes = pending;
+      const bytes = pending, of = page;
       pending = null;
       try {
         const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+        // The panel has turned to another page while this one's frame was read.
+        if (of !== page) { bitmap.close?.(); continue; }
         if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
           canvas.width = bitmap.width;
           canvas.height = bitmap.height;
         }
         ctx.drawImage(bitmap, 0, 0);
         bitmap.close?.();
+        painted();
       } catch {
         /* Skip undecodable browser stream frame and await next frame. */
       }
     }
     drawing = false;
   };
-  return (bytes: ArrayBuffer) => {
-    pending = bytes;
-    if (!drawing) void draw();
+  return {
+    draw(bytes: ArrayBuffer) {
+      pending = bytes;
+      if (!drawing) void draw();
+    },
+    /** What was drawn is of another page than the one that comes now. */
+    clear() {
+      page++;
+      pending = null;
+      ctx.clearRect?.(0, 0, canvas.width, canvas.height);
+    },
   };
 }
 
@@ -60,6 +75,11 @@ export interface BrowserSocketOptions {
   root: HTMLElement;
   projectId: string;
   session: BrowserSession;
+  /** The page the panel is on, as `BrowserPageEntry` names it. */
+  page: () => string | null;
+  pages: (pages: readonly BrowserPageEntry[]) => void;
+  /** Another page comes: nothing on show is of it yet. */
+  turning: () => void;
   drawFrame: (bytes: ArrayBuffer) => void;
   viewport: () => { width: number; height: number; dpr: number };
   visible: () => boolean;
@@ -77,6 +97,9 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     root,
     projectId,
     session,
+    page,
+    pages,
+    turning,
     drawFrame,
     viewport,
     visible,
@@ -88,7 +111,9 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     invalidateCopy,
     fail,
   } = opts;
-  let attached = false;
+  let attached = false,
+    view = 0,
+    shown = 0;
   let queuedAddress: { input: string; engine?: string } | null = null;
 
   const sendRaw = (message: BrowserClientMessage) => {
@@ -107,11 +132,20 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     if (transport.isReady()) sendRaw({ type: "navigate", input, search_engine: engine });
     else queuedAddress = { input, engine };
   };
+  /** Asks for the page the panel is on. Until the server says that one is on, what still comes is of the last. */
+  const turn = () => {
+    if (!transport.isReady()) return;
+    const conversation = page(), of = { project_id: projectId, ...(conversation === null ? {} : { conversation_id: conversation }), view: ++view };
+    session.state = null;
+    turning();
+    attached = isShown();
+    if (!attached) { sendRaw({ type: "watch", ...of }); return; }
+    sendRaw({ type: "attach", ...of, viewport: viewport() });
+    sendRaw({ type: "visible", visible: visible() });
+  };
   const attach = () => {
     if (attached || !transport.isReady()) return;
-    attached = true;
-    sendRaw({ type: "attach", project_id: projectId, viewport: viewport() });
-    sendRaw({ type: "visible", visible: visible() });
+    turn();
     if (queuedAddress) {
       navigate(queuedAddress.input, queuedAddress.engine);
       queuedAddress = null;
@@ -120,14 +154,17 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
   const transport = createSideToolSocket<BrowserClientMessage, BrowserServerMessage>({
     path: "/browser",
     token: () => molisWorkRequest.token(),
-    onBinary: drawFrame,
+    onBinary: (bytes) => { if (shown === view) drawFrame(bytes); },
     onReady: () => {
       attached = false;
       if (isShown()) attach();
-      else sendRaw({ type: "watch", project_id: projectId });
+      else turn();
     },
     onMessage: (message) => {
-      if (message.type === "state") {
+      if (message.type === "shown") shown = message.view;
+      else if (message.type === "pages") pages(message.pages);
+      else if (message.type === "state") {
+        if (shown !== view) return;
         session.state = message.state;
         session.chrome.render(message.state);
         follow(message.state);
@@ -160,6 +197,7 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     sendRaw,
     navigate,
     attach,
+    turn,
     connect: transport.connect,
     syncVisible,
     isReady: transport.isReady,

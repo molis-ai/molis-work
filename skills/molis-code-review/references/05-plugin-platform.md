@@ -25,8 +25,7 @@
 ## 2. 分档 `ExtensionHost`、宿主联网转发口、独立分库、懒加载 `srcdoc` 与跨空间资产引用
 
 - **扩展进程分档隔离与联网转发口（`C-04` / `C-10` / 决定 88 `A9` / 决定 94）**：
-  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**，零内置同进程豁免；沙箱默认拒整个安装数据根目录（含他账号空间与根凭据）并在挂载/规则层遮蔽 `C-03` 敏感凭据路径，Linux `bwrap` 不可用（`sandbox=null`）必须严格 **fail-closed**。
-  - 获授 `local:network` 的插件在 macOS（Seatbelt 仅放行转发口端口）与 Linux（`bwrap --unshare-net` + Unix 套接字只读挂载且对 `local:files` 档遮蔽总目录）均不得直连网络，必须经每 worker 独立凭证的宿主转发口联网守 `C-04`，撤权等待转发口确认吊销后返回。
+  - 核查宿主是否按插件声明的 `local_access` 等级分档运行**至多 4 个 `ExtensionHost` 进程**、零内置同进程豁免；安装根目录护栏、Linux `bwrap` fail-closed 与宿主联网转发口细则见[第三分册 §5](03-data-concurrency-and-security.md#5-c-01c-12-硬安全底线专项核对)（`C-03`/`C-04`/`C-10`）。
 - **独立分区 WAL 库**：
   - 核实全部有状态插件均将业务表建在 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池），确认分区主库 `molis-work.db` 无插件业务表残留。
   - 插件严禁直接 `import` 另一插件代码或跨库 SQL 查询他人的 `.db`；跨插件协同必须经 `services.actions.directory` 以 `ActionReference`（`{ capability_id }`）委托调用，并在可选兄弟插件未启用时优雅降级。
@@ -38,7 +37,7 @@
   - **右栏只有一条声明与打开路径**：插件只经 `ui.views[slot="side"]` 声明；平台页签与插件页签共用工作台的一份描述、同一条排序与打开路径（`molis:side-open` → `state.side`）。新增右栏能力时追到这条路径，查有无第二份登记表、第二份右栏状态或按插件名与出身的分支。不该拦：平台自己的页面由宿主直接绘制、插件视图进隔离框，挂载方式不同属正常。
 - **跨空间资产「发布 + `AssetRef` 引用」（决定 72）**：
   - 个人空间将资产固定为带唯一 `version_uuid` 的不可变版本（记录落插件自库平台表 `molis_fixed_versions`，固定不改原对象修订号，不可变二进制落 Home `blobs/`），成果库以外一律以 `ArtifactReference = { version_uuid }` 引用；项目空间只存 `AssetRef` 按 UUID 只读取用，要改须「另存一份」，原件发新版支持原地换版，撤回后仅留当时元信息。**跨空间读取权唯一以源空间发布记录为真值，随同步到达的 `AssetRef` 绝不自生读取权。**
-  - **五道防回流门禁**：G1～G5 各由哪条检查守着见 [tooling/gates/README.md](../../../tooling/gates/README.md#g1-g5)。改动让其中一条测试少验了东西，按放宽门禁报；平台遍历分区误用 `listProjects()` 没有自动检查，靠评审看。
+  - **五道防回流门禁**：G1～G5 各由哪条检查守着见 [tooling/gates/README.md](../../../tooling/gates/README.md#g1-g5)。改动让其中一条测试少验了东西，按放宽门禁报。
 
 - **插件读“本人正在做什么”只走能力目录的上下文一栏（决定 109）**：默认对所有插件开放、开发者不用声明，这本身不是缺陷。要查的是：有没有别的路把这些内容塞给插件（随调用附带、事件、视图数据），本人关掉后是否当场拒绝，工作记录有没有存下内容，以及多开放一项有没有用户的决定。边界以 [S-plugin-context](../../../docs/system/security-invariants/S-plugin-context.md) 为准。
 

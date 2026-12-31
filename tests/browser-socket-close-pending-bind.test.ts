@@ -45,7 +45,6 @@ interface Harness {
 async function harness(
   t: TestContext,
   immediate: Record<string, boolean> = {},
-  extra: { onHandback?: (sessionId: string) => void } = {},
 ): Promise<Harness> {
   // A real host and real pages that never start Chrome: binding is recorded instead of reaching a browser.
   const home = await mkdtemp(join(tmpdir(), "browser-socket-close-"));
@@ -85,7 +84,7 @@ async function harness(
     return emit.call(this, event, ...rest);
   });
   const server: Server = createServer((_request, response) => { response.writeHead(404); response.end(); });
-  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists, ...extra });
+  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   // Upgraded sockets are no longer the HTTP server's connections: end the clients first, or `close` waits on them.
   const clients = new Set<WebSocket>();
@@ -207,8 +206,8 @@ test("P1-F1: closing while a queued attach(late) and navigate/takeover are pendi
   assert.equal(h.host.existingPage("late"), undefined);
 });
 
-test("the person taking the page over makes the AI yield at once; handing it back names the session it was taken from, once", async t => {
-  const returned: string[] = [], h = await harness(t, { held: true }, { onHandback: session => { returned.push(session); } });
+test("the person taking the page over makes the AI yield at once, and handing it back leaves it free for the AI that waits for it", async t => {
+  const h = await harness(t, { held: true });
   const { ws } = await h.connect();
   sendTo(ws, { type: "attach", project_id: "held", viewport: { width: 800, height: 600 } } as BrowserClientMessage);
   await until(() => h.pages.get("held")?.listeners.size === 1, "the page to attach");
@@ -218,14 +217,44 @@ test("the person taking the page over makes the AI yield at once; handing it bac
   sendTo(ws, { type: "handback" });
   sendTo(ws, { type: "navigate", input: "https://example.com" });
   await until(() => modes.length === 1, "the person's own navigation");
-  assert.deepEqual(modes, ["taken-over"], "the AI yielded before the person's step ran");
-  assert.deepEqual(returned, [], "nothing is handed back while the AI still has the page");
-  sendTo(ws, { type: "handback" });
+  assert.deepEqual(modes, ["taken-over"], "the AI yielded before the person's step ran, and there was nothing to hand back before");
   sendTo(ws, { type: "handback" });
   await until(() => page.controlMode === "person", "the page to be handed back");
-  sendTo(ws, { type: "navigate", input: "https://example.com" });
-  await until(() => modes.length === 2, "what followed the hand-back");
-  assert.deepEqual(returned, ["session-1"]);
+  assert.equal(page.personAt, 0, "what the person did before handing it back is no reason to wait any longer");
+});
+
+test("Decision 138: the click or key that takes the page from the AI is not the page's to hear; the one after it is, and scrolling takes nothing", async t => {
+  const h = await harness(t, { held: true });
+  const { ws } = await h.connect();
+  sendTo(ws, { type: "attach", project_id: "held", viewport: { width: 800, height: 600 } } as BrowserClientMessage);
+  await until(() => h.pages.get("held")?.listeners.size === 1, "the page to attach");
+  const page = h.host.existingPage("held")!, heard: string[] = [];
+  t.mock.method(page, "input", async (message: BrowserClientMessage) => { heard.push("event" in message ? `${message.type}:${message.event}` : message.type); });
+  const mouse = (event: "down" | "up" | "move" | "wheel") => sendTo(ws, { type: "mouse", event, x: 5, y: 5, button: "left", buttons: 0, click_count: 1, modifiers: 0 });
+  const key = (event: "down" | "up") => sendTo(ws, { type: "key", event, key: "a", code: "KeyA", key_code: 65, text: "a", modifiers: 0 });
+  const using = () => page.setControl({ mode: "assistant", work_id: "session-1", activity: null });
+  using();
+  mouse("move"); mouse("wheel");
+  await until(() => heard.length === 1, "the scrolling");
+  assert.deepEqual([heard.splice(0), page.controlMode], [["mouse:wheel"], "assistant"]);
+  mouse("down"); mouse("up"); mouse("down"); mouse("up");
+  await until(() => heard.length === 2, "the second click");
+  assert.deepEqual([heard.splice(0), page.controlMode], [["mouse:down", "mouse:up"], "taken-over"]);
+  using();
+  key("down"); key("up"); key("down"); key("up");
+  await until(() => heard.length === 2, "the second key");
+  assert.deepEqual(heard.splice(0), ["key:down", "key:up"]);
+  // An input method sends no key: its first word of what it holds takes the page, and all that follows is written.
+  using();
+  for (const message of [{ type: "compose", text: "n" }, { type: "compose", text: "ni" }, { type: "compose", text: "" }, { type: "text", text: "你" }] as const) sendTo(ws, message);
+  await until(() => heard.length === 3, "what was written");
+  assert.deepEqual([heard.splice(0), page.controlMode], [["compose", "compose", "text"], "taken-over"]);
+  // What a key pastes is still that key's.
+  using();
+  key("down"); sendTo(ws, { type: "text", text: "pasted" }); key("up"); sendTo(ws, { type: "text", text: "after" });
+  await until(() => heard.length === 1, "what came after the key");
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(heard, ["text"]);
 });
 
 // BL-side-browser-socket-drops-last-frame: frames that come while two are still being written are not lost wholesale.
@@ -242,4 +271,60 @@ test("BL-side-browser-socket-drops-last-frame: the last frame still arrives when
   for (const name of ["first", "second", "dropped", "last"]) listener!.frame(Buffer.from(name));
   await until(() => frames.at(-1) === "last", "the last frame to reach the panel");
   assert.deepEqual(frames, ["first", "second", "last"], "only the newest held frame is sent; older held frames are replaced");
+});
+
+test("Decision 138: the panel binds the page of the conversation it names, or the person's own, and a name that is no conversation's binds nothing", async t => {
+  const h = await harness(t, { p1: true });
+  // The harness records by project; which page of the project was asked for is seen on the host.
+  const asked: Array<string | null> = [], page = h.host.page.bind(h.host);
+  t.mock.method(h.host, "page", (projectId: string, conversation: string | null = null) => { asked.push(conversation); return page(projectId, conversation); });
+  const viewport = { width: 800, height: 600, dpr: 1 };
+  const { ws, messages } = await h.connect();
+  sendTo(ws, { type: "watch", project_id: "p1" });
+  sendTo(ws, { type: "attach", project_id: "p1", conversation_id: "session_1", viewport });
+  await until(() => asked.length === 2, "both bindings");
+  sendTo(ws, { type: "attach", project_id: "p1", conversation_id: "../other project", viewport });
+  await until(() => messages.some(message => message.type === "error"), "the refusal");
+  assert.deepEqual(asked, [null, "session_1"]);
+});
+
+test("turning to another page says from where on it is that page's, and the project's pages are told by the names of their conversations", async t => {
+  const home = await mkdtemp(join(tmpdir(), "browser-socket-pages-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const host = new BrowserHost({ homeDirectory: home, locate: () => null });
+  const server: Server = createServer((_request, response) => { response.writeHead(404); response.end(); });
+  const names = new Map([["first", { session_id: "later", title: "报名页", plugin_id: "coding" }]]);
+  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists: () => true, conversations: async (project, conversation) => {
+    assert.equal(project, "p1");
+    if (conversation === "broken") throw new Error("the record cannot be read");
+    return names.get(conversation) ?? null;
+  } });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const origin = `http://127.0.0.1:${address.port}`, ws = new WebSocket(origin.replace(/^http/u, "ws") + BROWSER_SOCKET_PATH, { headers: { Origin: origin } });
+  t.after(() => new Promise<void>(resolve => { ws.terminate(); server.closeAllConnections(); server.close(() => resolve()); }));
+  const messages: BrowserServerMessage[] = [];
+  ws.on("message", raw => { messages.push(JSON.parse(String(raw)) as BrowserServerMessage); });
+  await new Promise<void>((resolve, reject) => { ws.once("open", () => resolve()); ws.once("error", reject); });
+  sendTo(ws, { type: "auth", token: TOKEN });
+  sendTo(ws, { type: "watch", project_id: "p1", view: 1 });
+  sendTo(ws, { type: "watch", project_id: "p1", conversation_id: "first", view: 2 });
+  const listed = () => messages.findLast(message => message.type === "pages")?.pages;
+  await until(() => messages.filter(message => message.type === "state").length === 2 && listed() !== undefined, "both pages and the list");
+  assert.deepEqual(messages.flatMap((message): Array<number | string | null> => message.type === "shown" ? [message.view] : message.type === "state" ? [message.state.conversation_id] : []), [1, null, 2, "first"],
+    "nothing of a page comes before the word that it is on");
+  assert.deepEqual(listed(), [], "a page nobody has been anywhere on is not one to choose");
+  const held = ["first", "broken", "unknown"].map(conversation => host.page("p1", conversation).hold());
+  host.page("p2", "elsewhere").hold();
+  host.pagesChanged("p1");
+  await until(() => listed()?.length === 3, "the pages in use");
+  const told = Object.fromEntries(listed()!.map(({ conversation_id, session_id, conversation_title, plugin_id, control }) => [conversation_id, { session_id, conversation_title, plugin_id, control }]));
+  assert.deepEqual(told, {
+    first: { session_id: "later", conversation_title: "报名页", plugin_id: "coding", control: "person" },
+    broken: { session_id: undefined, conversation_title: "", plugin_id: undefined, control: "person" },
+    unknown: { session_id: undefined, conversation_title: "", plugin_id: undefined, control: "person" },
+  });
+  for (const leave of held) leave();
+  host.pagesChanged("p1");
+  await until(() => listed()?.length === 0, "the list without them");
 });

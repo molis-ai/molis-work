@@ -19,7 +19,7 @@ import { afterItsRound, isExternalSessionMaterial, type ReadMaterial } from "./a
 import { answersPlugin, asHanded, roundsBehind, upTo } from "./assistant-hosted.js";
 import { PART_ENDED } from "./handed-conversation.js";
 import { identity } from "./assistant-relations.js";
-import { conversationOf, roleKey, RUNTIME, sessionRef, workReference } from "./assistant-service-shared.js";
+import { conversationOf, ownerOf, roleKey, RUNTIME, sessionRef, workReference } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { takeBackAssistantWork, type BoundExecutor } from "./assistant-work-control.js";
 import { assistantEndControl, assistantWorkPermission, holdAssistantWorkLifetime, stopOriginalRun } from "./assistant-work-permissions.js";
@@ -131,7 +131,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
         ...(there ? { executor: { kind: "plugin" as const, plugin_id: there.plugin_id, title: there.title, session_id: null } } : {}),
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
         ...(input.for_event ? { serves: [{ kind: input.for_event.kind, id: input.for_event.id }] } : input.track ? {} : { serves: eventBehind(parent) }),
-        ...(input.track ? { line_event: true as const } : {}), handed_by: answersPlugin(store, parent), opened_by: parent.opened_by, handed_for: asHanded(store, parent, { host: true }).handed_for });
+        ...(input.track ? { line_event: true as const } : {}), handed_by: answersPlugin(store, parent), opened_by: parent.opened_by, opened_with: parent.opened_with, handed_for: asHanded(store, parent, { host: true }).handed_for });
       try {
         // Decision 107 (3C #22, resolving work-line/spec.md:639): subtasks dispatched from a Character conversation belong to
         // the project/partition work line with only a Character origin label; only an explicit `role` assigns one.
@@ -406,8 +406,12 @@ export class AssistantDelegations {
     return waits && "approval" in waits ? { approval_in: part!.session_id! } : waits;
   }
 
-  /** Whether a part of `work` asks something that is the person's to answer. */
-  async partsAsk(work: StoredWork): Promise<boolean> { return (await this.dispatches.returns.forPerson(conversationOf(work))).length > 0; }
+  /** Whether a part of `work` stands still for the person: for an answer that is theirs to give, or for their yes, also to something a sub-task of the part is about to do. */
+  async partsAsk(work: StoredWork): Promise<boolean> {
+    if (!work.session_id) return false;
+    const [view] = await (await this.ports.host()).adapter(RUNTIME).collaboration?.read(ownerOf(work), work.session_id) ?? [];
+    return view?.asks_approval === true || (await this.dispatches.returns.waiting(conversationOf(work))).length > 0;
+  }
 
   /** Whether a part that one of these rounds of `work` handed out, or last called back, has not ended yet. */
   async underWay(work: StoredWork, rounds: readonly string[]): Promise<boolean> {

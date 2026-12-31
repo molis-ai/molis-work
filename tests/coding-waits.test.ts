@@ -31,6 +31,10 @@ test("a wait that did not succeed, or needs checking after a restart, is held fo
     assert.equal(openWait(view({ state: "cancelled" }, { state: "cancelled" })), undefined);
     assert.ok(openWait(view({ state: "waiting" }, { state: "armed" })));
     assert.deepEqual(waitViewOf(view({ state: "waiting" })), { wait_id: "w1", after_title: "后台命令 构建结束", waiting_for: "command", reason: "等构建结束", at: "2026-09-28T02:00:00.000Z" });
+    // A session of another tool (115-12): the page says which, when it was last looked at, and has where it opens.
+    const session = { surface: "sessions", id: "xs_1" }, outside = { ...command, ref: "xs_1", label: "Claude Code「复现导出乱码」", session, last: { ...command.last, at: "2026-12-30T06:32:00.000Z" } };
+    const waited = waitViewOf(view({ state: "waiting", conditions: [outside] }));
+    assert.deepEqual([waited.waiting_for, waited.after_title, waited.session, waited.looked_at], ["tool", "Claude Code「复现导出乱码」", session, "2026-12-30T06:32:00.000Z"]);
     const multiAny = waitViewOf(view({ state: "waiting", mode: "any", conditions: [command, { ...command, ref: "task-2", label: "会话「B」" }] }));
     assert.equal(multiAny.after_title, "后台命令 构建结束、会话「B」 中的任一项");
   });

@@ -276,7 +276,7 @@ export function streamChanges(source: AssistantRunSource, objects: AssistantWork
         }
       }
     }
-    if (phase || changed("retry_wait")) changes.push({ type: "phase", phase: current.phase, retry_wait: current.retry_wait });
+    if (phase || changed("retry_wait") || changed("surface_wait")) changes.push({ type: "phase", phase: current.phase, retry_wait: current.retry_wait, surface_wait: current.surface_wait });
     if (changed("usage")) changes.push({ type: "usage", usage: current.usage });
     return { changes };
   };

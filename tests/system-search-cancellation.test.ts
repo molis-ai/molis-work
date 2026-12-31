@@ -66,7 +66,7 @@ async function fixture(t: TestContext, scope: "project" | "home") {
   });
   t.after(() => { released.resolve(); dispose(); });
   const request = (route: string, body?: object, signal?: AbortSignal) => fetch(`${home.origin}${prefix}/api/search/${route}`, {
-    method: route === "status" ? "GET" : "POST", signal,
+    method: "POST", signal,
     headers: { origin: home.origin, "x-molis-work-control-token": home.controlToken, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID() },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
@@ -87,7 +87,7 @@ for (const scope of ["home", "project"] as const) {
   test(`QEA-11/12 · ${scope} HTTP search keeps route contracts and does not cancel normal completion`, { timeout: 60_000 }, async t => {
     const home = await fixture(t, scope);
     const signals: (AbortSignal | undefined)[] = [];
-    for (const method of ["query", "open", "status"] as const) {
+    for (const method of ["query", "open"] as const) {
       const original = SearchService.prototype[method];
       t.mock.method(SearchService.prototype, method, function (this: SearchService, access: { caller: ActionCallContext }, input: never) {
         signals.push(access.caller.signal);
@@ -96,14 +96,14 @@ for (const scope of ["home", "project"] as const) {
     }
     for (const [route, body] of [
       ["query", { query: "quartz" }], ["references", { query: "quartz", kinds: ["cancel_note"] }],
-      ["open", { hit_id: home.hit.hit_id }], ["status", undefined],
+      ["open", { hit_id: home.hit.hit_id }],
     ] as const) {
       const response = await home.request(route, body);
       assert.equal(response.status, scope === "home" && route === "references" ? 400 : 200, await response.clone().text());
       const result = await response.json() as { code?: string };
       if (scope === "home" && route === "references") assert.equal(result.code, "actions.project_required");
     }
-    assert.equal(signals.length, 4);
+    assert.equal(signals.length, 3);
     assert.ok(signals.every(signal => signal instanceof AbortSignal), "every real search invocation inherits its HTTP request's signal");
     assert.ok(signals.every(signal => !signal!.aborted), "normal response completion must not cancel a completed operation");
     assert.ok(signals.every(signal => getEventListeners(signal!, "abort").length === 0), "completed action signals retain no abort listeners");

@@ -541,6 +541,55 @@ test("B13 The Studio opens in the person's own space from any project; what cann
   await frame.waitFor(opened, WAIT_MS);
 });
 
+test("114-2 the person can stop the members while the assistant's own turn is over, and swaps a corrected table in only after they read what goes with the earlier one", { timeout: 180_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { localHost, sessionId } = browser;
+  assert.ok(localHost);
+  await browser.setViewport(1440, 960);
+  const { draft } = await localHost.homeActionClient().invoke(homePersonCaller(), { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.create" }, { title: "Pocket Ledger" }) as { draft: StudioDraft };
+  // The records of a draft whose assistant handed a part out and ended its turn; what the members are at is told by the conversation's wait alone.
+  const run = { session_id: "s", run_id: "r" };
+  const over = { ref: run, frozen: { text_materials: [], image_materials: [] }, phase: "completed", ended_at: "2026-12-30T00:00:00Z", awaiting_input: [], turns: [], activity: [] };
+  let atWork = true, again = ["november.csv"];
+  const asked: { action: string; input: Record<string, unknown> }[] = [];
+  const answers: Record<string, (input: Record<string, unknown>) => unknown> = {
+    "plugin_builder.session.get": () => ({ session: { session: { runtime_id: "prologue", session_id: "s" }, title: "", runs: [run], latest_run: over },
+      waits: atWork ? { session_id: "s", wait: { wait_id: "w", session_id: "s", run_id: "r", for_rounds: ["r"], state: "waiting" }, continuation: { session_id: "s", state: "armed", auto: true } } : null, resting: false, stopped: !atWork }),
+    "plugin_builder.session.round": () => ({ round: over }),
+    "plugin_builder.session.control": () => { atWork = false; return { ok: true }; },
+    "plugin_builder.drafts.get": () => ({ draft, installed: { trial: true, content: "one", current: true, renewal: null, tables_waiting: 0, tables_replacing: again, tables_untaken: [] } }),
+    "plugin_builder.tables.move": () => { again = []; return { sheets: [], left_in: ["October"] }; },
+  };
+  const off = browser.on("Fetch.requestPaused", (params, session) => {
+    const { requestId, request } = params as { requestId: string; request: { postData?: string } };
+    const body = JSON.parse(request.postData ?? "{}") as { reference?: { capability_id?: string }; input?: Record<string, unknown> }, action = body.reference?.capability_id ?? "", answer = Object.hasOwn(answers, action) ? answers[action] : undefined;
+    if (answer) asked.push({ action, input: body.input ?? {} });
+    void browser.command(answer ? "Fetch.fulfillRequest" : "Fetch.continueRequest", answer
+      ? { requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify(answer(body.input ?? {}))).toString("base64") } : { requestId }, session).catch(() => undefined);
+  });
+  t.after(off);
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/host/plugin-page-action*" }] }, sessionId);
+  const frame = await pluginFrameBrowser(t, browser, BUILDER_PLUGIN_ID), of = (action: string) => asked.filter(one => one.action === action).map(({ input }) => input);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${PERSONAL_SPACE_PROJECT_ID}/?openPlugin=${BUILDER_PLUGIN_ID}` }, sessionId));
+  await frame.waitFor("document.querySelectorAll('.as-drafts [data-act=open]').length === 1", WAIT_MS);
+  await frame.click("[data-act=open]");
+  const STOP = "[data-composer-stop]", SWAP = "[data-act=swap-tables]";
+  // The box is the workbench's own bar, outside the page's frame.
+  await browser.waitFor(`document.querySelector(${JSON.stringify(STOP)})?.checkVisibility()`, WAIT_MS);
+  assert.equal(await frame.evaluate(`!!document.querySelector(${JSON.stringify(SWAP)})`), false, "nothing is swapped under a team at work");
+  await browser.click(STOP);
+  await browser.waitFor(`!document.querySelector(${JSON.stringify(STOP)})`, WAIT_MS);
+  await frame.waitFor(`document.querySelector(${JSON.stringify(SWAP)})?.checkVisibility()`, WAIT_MS);
+  assert.deepEqual(of("plugin_builder.session.control"), [{ build_uuid: draft.build_uuid, run_id: "r", control: { kind: "stop-waiting" } }]);
+  assert.match(String(await frame.evaluate(`document.querySelector(${JSON.stringify(SWAP)}).closest(".as-look").innerText`)), /november\.csv/u);
+  assert.deepEqual(of("plugin_builder.tables.move"), []);
+  await frame.click(SWAP);
+  await frame.waitFor(`!document.querySelector(${JSON.stringify(SWAP)})`, WAIT_MS);
+  assert.deepEqual(of("plugin_builder.tables.move"), [{ build_uuid: draft.build_uuid, replace: ["november.csv"] }]);
+  await frame.waitFor("document.body.innerText.includes('October')", WAIT_MS);
+});
+
 test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-10) and starts its trial through the real install sheet", { timeout: 240_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;

@@ -4,6 +4,7 @@ import { readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import type { Readable } from "node:stream";
 import { ActionError, assertCallerCurrent, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -528,7 +529,7 @@ export function chosenTaker<K extends OnboardingMaterialKind>(ports: Pick<Contex
 /** The refusals of Projects that say a folder cannot be a space's default one. */
 const NOT_DEFAULT: ReadonlySet<string> = new Set(["projects.directory_missing", "projects.directory_read_only", "projects.directory_duplicate"]);
 
-export async function adoptContextJourney(home: string, id: string, input: Record<string, unknown>, ports: ContextOnboardingPorts, caller?: OnboardingCallerGuard): Promise<ContextJourney> {
+export async function adoptContextJourney(home: string, id: string, input: Record<string, unknown>, ports: ContextOnboardingPorts, caller?: OnboardingCallerGuard & { readonly author?: PermissionCaller }): Promise<ContextJourney> {
   let authorityLost: unknown;
   const assertCaller = () => {
     try { caller?.assertCurrent(); }
@@ -633,10 +634,13 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
         await beforeWrite();
         persistAdoption();
         // Asked before the project is made, as wherever else plugins are switched on: who may make a project may not be who chooses its plugins.
-        const known = catalog.listPartitions().some(row => row.project_id === journey.project_id) ? catalog.projectPluginMembership(journey.project_id).plugins : [];
-        if ([...plugins, ...(made && adoption.take ? [adoption.take.plugin_id] : [])].some(id => !known.includes(id))) access.require("manageProjectPlugins");
+        const existing = catalog.listPartitions().some(row => row.project_id === journey.project_id);
+        const known = existing ? catalog.projectPluginMembership(journey.project_id).plugins : [];
+        if ([...plugins, ...(made && adoption.take ? [adoption.take.plugin_id] : [])].some(id => !known.includes(id))) {
+          access.require("manageProjectPlugins", existing || !made || adoption.scene ? { projectId: journey.project_id } : { newProject: true });
+        }
         // A scene made its own project; only an empty start makes one here.
-        if (made && !adoption.scene) await catalog.createProject({ display_name: adoption.title, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: journey.project_id });
+        if (made && !adoption.scene) await catalog.createProject({ display_name: adoption.title, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: journey.project_id }, assertCaller, caller?.author);
         assertCaller();
         for (const plugin_id of plugins) catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
         if (!made) return;
@@ -766,10 +770,11 @@ const checkCallerEffect = async (caller: ActionExecutionContext) => {
   await caller.beforeEffect();
   assertOnboardingCallerCurrent(caller);
 };
-const callerGuard = (caller: ActionExecutionContext): OnboardingCallerGuard => ({
+const callerGuard = (caller: ActionExecutionContext): OnboardingCallerGuard & { readonly author: PermissionCaller } => ({
   ...(caller.signal ? { signal: caller.signal } : {}),
   beforeEffect: () => checkCallerEffect(caller),
   assertCurrent: () => assertOnboardingCallerCurrent(caller),
+  author: caller,
 });
 
 export const contextOnboardingActions = {

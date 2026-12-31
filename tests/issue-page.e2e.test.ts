@@ -52,6 +52,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await capture.chord();
   await capture.composerFocused();
   await capture.press("[data-issue-find]");
+  assert.equal(await capture.ask("$('[data-issue-filter]').classList.contains('mw-input')"), true, "side issue filter input carries .mw-input");
   await capture.type("no-such-recent-record");
   await capture.until("$('.issues-recent [role=status]').checkVisibility() && !$('[data-issue-id]').checkVisibility()");
   await capture.escape();
@@ -285,4 +286,115 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   await browser.click("[data-toast-action]");
   await main.waitFor(`!document.querySelector('[data-issue-list] [data-issue-saved]') && document.querySelector('[data-issue-composer] textarea').value === ${JSON.stringify(words)}`, 15_000);
   assert.equal((await browser.web.get<{ items: unknown[] }>(ISSUES_API + "/list")).items.length, 0);
+});
+
+test("P2-9 Issues filter guards IME Escape, clears stale filter text on empty/reload, uses .mw-input, and pads wrapped buttons", async () => {
+  const savedT = (globalThis as { t?: unknown }).t;
+  const savedDoc = (globalThis as { document?: unknown }).document;
+  const savedWin = (globalThis as { window?: unknown }).window;
+  const savedFormat = (globalThis as { format?: unknown }).format;
+  const tFn = Object.assign((k: string) => k, { text: (k: string) => k });
+  (globalThis as { t?: unknown }).t = tFn;
+  (globalThis as { format?: unknown }).format = { date: (s: string) => s };
+  (globalThis as { window?: unknown }).window = new EventTarget();
+  try {
+    const { ISSUES_STYLES } = await import("../plugins/native/issues/src/styles.js");
+    assert.match(ISSUES_STYLES, /\[data-issue-side\] \.issues :is\(\.issues-bar,\.issues-detail-bar\)>\.mw-btn\{[^}]*padding-block:4px/u);
+    const { renderIssuesWorkbench } = await import("../plugins/native/issues/src/browser/workbench.js");
+    const { installList } = await import("../plugins/native/issues/src/browser/list.js");
+    let renderedHtml = "";
+    const fakeWorkbench = { dataset: {} as Record<string, string>, toggleAttribute() {}, set innerHTML(v: string) { renderedHtml = v; }, get innerHTML() { return renderedHtml; } };
+    renderIssuesWorkbench(fakeWorkbench as unknown as HTMLElement, true);
+    assert.match(renderedHtml, /<input class="mw-input" type="search" data-issue-filter\b/u, "side filter input includes .mw-input");
+
+    // Mount installList with lightweight DOM controls to test IME Escape guard and stale filter reset on empty & reload.
+    const makeControl = () => {
+      const target = new EventTarget();
+      const attrs = new Map<string, string>();
+      return Object.assign(target, {
+        hidden: true, value: "", textContent: "", innerHTML: "",
+        dataset: {} as Record<string, string>,
+        focused: 0,
+        focus() { this.focused += 1; },
+        setAttribute(k: string, v: string) { attrs.set(k, v); },
+        getAttribute(k: string) { return attrs.get(k) ?? null; },
+        removeAttribute(k: string) { attrs.delete(k); },
+        contains: () => false,
+        closest: () => null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        replaceChildren() {},
+      });
+    };
+    const filter = makeControl(), find = makeControl(), status = makeControl(), recent = makeControl(), list = makeControl(), more = makeControl(), listError = makeControl();
+    recent.hidden = false;
+    recent.querySelector = ((sel: string) => sel === "[data-issue-filter]" ? filter : sel === "[data-issue-find]" ? find : sel === "[role=status]" ? status : null) as never;
+    const root = Object.assign(makeControl(), {
+      querySelector: (sel: string) => sel === ".issues-recent" ? recent : null,
+    });
+    const doc = Object.assign(new EventTarget(), { activeElement: filter as unknown });
+    (globalThis as { document?: unknown }).document = doc;
+    const ac = new AbortController();
+    const state = {
+      rows: [{ id: "i1", title: "Alpha", type: "bug", created_at: new Date().toISOString(), image_count: 0 }],
+      next: null, pending: [] as unknown[], fresh: null as string | null, reported: "",
+    };
+    let nextItems = state.rows;
+    const page: Record<string, unknown> = {
+      el: { root, list, desc: makeControl() },
+      state,
+      host: { status() {} },
+      mac: true,
+      scope: { signal: ac.signal, alive: true, assertCurrent() {} },
+      $: (k: string) => k === "more" ? more : listError,
+      remember() {},
+      api: async () => ({ items: nextItems, next_cursor: null }),
+    };
+    installList(page as never);
+
+    // Open filter and type a query.
+    find.dispatchEvent(new Event("click"));
+    assert.equal(filter.hidden, false);
+    assert.equal(find.getAttribute("aria-expanded"), "true");
+    filter.value = "alpha";
+    filter.dispatchEvent(new Event("input"));
+
+    // WebKit IME compositionend tail must suppress Escape so IME cancel does not close the filter.
+    const stamped = (type: string, timeStamp: number, extra: Record<string, unknown> = {}) => {
+      const event = Object.assign(new Event(type), extra);
+      Object.defineProperty(event, "timeStamp", { value: timeStamp });
+      return event;
+    };
+    const now = performance.now();
+    filter.dispatchEvent(stamped("compositionstart", now));
+    filter.dispatchEvent(stamped("compositionend", now + 5));
+    filter.dispatchEvent(stamped("keydown", now + 20, { key: "Escape", isComposing: false }));
+    assert.equal(filter.hidden, false, "IME compositionend tail Escape must not close filter");
+    assert.equal(filter.value, "alpha");
+
+    // Emptying the list must clear stale filter text and reset hidden/aria-expanded.
+    state.rows = [];
+    (page.render as () => void)();
+    assert.equal(recent.hidden, true);
+    assert.equal(filter.hidden, true, "empty list hides filter");
+    assert.equal(filter.value, "", "empty list clears stale filter text");
+    assert.equal(find.getAttribute("aria-expanded"), "false");
+
+    // Reloading list while filter is not focused clears stale filter text too.
+    state.rows = [{ id: "i1", title: "Alpha", type: "bug", created_at: new Date().toISOString(), image_count: 0 }];
+    (page.render as () => void)();
+    find.dispatchEvent(new Event("click"));
+    filter.value = "stale";
+    doc.activeElement = root;
+    nextItems = [{ id: "i2", title: "Beta", type: "bug", created_at: new Date().toISOString(), image_count: 0 }];
+    await (page.refreshList as (signal: AbortSignal) => Promise<void>)(ac.signal);
+    assert.equal(filter.hidden, true, "full reload while blurred resets filter");
+    assert.equal(filter.value, "", "full reload clears stale filter text");
+    ac.abort();
+  } finally {
+    (globalThis as { t?: unknown }).t = savedT;
+    (globalThis as { document?: unknown }).document = savedDoc;
+    (globalThis as { window?: unknown }).window = savedWin;
+    (globalThis as { format?: unknown }).format = savedFormat;
+  }
 });

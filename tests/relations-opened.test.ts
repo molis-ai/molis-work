@@ -150,3 +150,27 @@ test("122-3 what presses more comes before a habit, a habit before merely sharin
   f.notes.state.opens = false;
   assert.deepEqual(await f.told(), ["related open"], "its owner does not say that it opens where it was looked at");
 });
+
+test("122-3 a plugin-done matter sharing an object does not suppress opened_together or goes_along habit alerts for the sole remaining open matter", { timeout: 120_000 }, async t => {
+  const f = await opened(t), extra = await f.bound("旧放映计划");
+  await f.put(f.plan, extra.item_id);
+  // While extra is open, `plan` is in two open matters so opened_together is suppressed.
+  assert.deepEqual((await f.find()).relations.filter(({ reason }) => reason.code === "opened_together"), []);
+  // Once extra's plugin marks it done, `show` is the sole active holder of `plan` and opened_together fires.
+  extra.says("done");
+  assert.deepEqual((await f.find()).relations.map(({ kind, reason }) => [kind, reason.code]), [["together", "opened_together"]]);
+
+  // Same for goes_along: open M1 + plugin-done M3 sharing `guide` still triggers goes_along with open M2 (`page`).
+  const g = await relationsRig(t), m1 = await g.matter("更新入场指引"), m2 = await g.matter("报名页加场次"), m3 = await g.bound("旧入场指引");
+  const guideNote = g.note("guide", "入场指引"), pageNote = g.note("page", "报名页"); g.note("other", "别的");
+  await g.put(guideNote, m1); await g.put(guideNote, m3.item_id); await g.put(pageNote, m2);
+  for (const week of [5, 4, 3, 2, 1]) {
+    for (const day of [5, 3, 1]) { await g.edit(g.person, "other", `别的 ${week}`); g.ago((week * 7 + day) * 24); }
+    await g.edit(g.person, "guide", "入场指引"); if (week !== 3) await g.edit(g.person, "page", "报名页"); g.ago(week * 7 * 24);
+  }
+  await g.edit(g.person, "guide", "入场指引"); g.ago(1);
+  assert.deepEqual((await g.find()).relations.filter(({ reason }) => reason.code === "goes_along"), [], "suppressed while M3 is open");
+  m3.says("done");
+  const [habit] = (await g.find()).relations.filter(({ reason }) => reason.code === "goes_along");
+  assert.deepEqual([habit?.kind, habit?.a.item_id, habit?.b.item_id], ["affected", m1, m2]);
+});

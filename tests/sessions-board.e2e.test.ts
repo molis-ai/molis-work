@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ExternalSessionFollowView, ExternalSessionListOutput } from "@molis-ai/molis-work-contracts/services/sessions";
+import type { ExternalSessionBoardView, ExternalSessionListOutput } from "@molis-ai/molis-work-contracts/services/sessions";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_OPEN } from "./fixtures/coding-composer.js";
 import { openConversation, TASK_COLUMN_SHOWN } from "./fixtures/coding-conversation.js";
@@ -32,7 +32,7 @@ test("a session followed from its menu runs on Coding's task board, and its line
   const session_key = (await home.call<ExternalSessionListOutput>(project, "/api/sessions/list?view=all")).body.sessions[0]!.session_key;
   await service.attributionSet({ session_key, decision: { kind: "project", project_id: project } }, PERSON);
 
-  const item = "document.querySelector('[data-session-follow]')", ready = `${item}?.getAttribute('aria-busy') === 'false'`;
+  const item = "document.querySelector('[data-session-board]')", ready = `${item}?.getAttribute('aria-busy') === 'false'`;
   const menu = async () => {
     await page.command("Page.navigate", { url: `${home.origin}/projects/${project}/?openPlugin=sessions` });
     // The workbench comes back to the session that was open.
@@ -43,12 +43,12 @@ test("a session followed from its menu runs on Coding's task board, and its line
     await page.wait(ready, { timeoutMs: 30_000 });
   };
   await menu();
-  assert.deepEqual(await page.evaluate(`[${item}.disabled, ${item}.querySelector('small').textContent]`), [true, "本项目还没有可跟进此会话的对话。"], "why it cannot be followed yet is said in place");
+  assert.deepEqual(await page.evaluate(`[${item}.disabled, ${item}.querySelector('small').textContent]`), [true, "本项目还没有能放它的对话。"], "why it cannot be followed yet is said in place");
   await home.ended(await start("Review the release."));
   await menu();
-  await page.click("[data-session-follow]");
+  await page.click("[data-session-board]");
   await page.wait("document.querySelector('[data-toast]')?.textContent.includes('只显示标题和进度')", { timeoutMs: 30_000 });
-  assert.equal((await home.call<ExternalSessionFollowView>(project, "/api/sessions/follow", { session_key })).body.on?.title, "Release review");
+  assert.equal((await home.call<ExternalSessionBoardView>(project, "/api/sessions/board", { session_key })).body.on?.title, "Release review");
 
   await page.command("Page.navigate", { url: `${home.origin}/projects/${project}/?openPlugin=${CODING_PLUGIN_ID}` });
   const frame = await at(`[data-work-surface="${CODING_PLUGIN_ID}"]`);
@@ -67,6 +67,14 @@ test("a session followed from its menu runs on Coding's task board, and its line
   const paused = pageText("zh", "coding")("coding.tasks.held");
   await side.waitFor(`document.querySelector(${JSON.stringify(held)})?.textContent.includes(${JSON.stringify(paused)})`, 30_000);
   assert.ok(await side.evaluate<boolean>(`document.querySelector(${JSON.stringify(held)}).textContent.includes('Check the mobile layout')`));
+  // Once the project's sessions are followed, the same line names the tool and counts what came that the person has not seen.
+  const person = { ...PERSON, project_id: project };
+  await service.follows.set({ following: true }, person);
+  await service.follows.check();
+  await appendFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "assistant", uuid: randomUUID(), sessionId: id, cwd: web, timestamp: new Date().toISOString(), message: { role: "assistant", content: "It fits at 390 px." } })}\n`);
+  await service.follows.check();
+  const fresh = pageText("zh", "coding")("coding.tasks.fresh", { count: 1 });
+  await side.waitFor(`(text => text.includes(${JSON.stringify(fresh)}) && text.includes('Claude Code'))(document.querySelector(${JSON.stringify(held)})?.textContent ?? '')`, 30_000);
   await side.click(held, 1, "center", 30_000);
   await page.wait(`document.querySelector('[data-sessions-detail] .sessions-detail-title')?.checkVisibility() && document.querySelector('.sessions-detail-title').textContent === 'Check the mobile layout'`, { timeoutMs: 30_000 });
 });

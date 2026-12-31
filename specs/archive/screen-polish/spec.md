@@ -1,8 +1,10 @@
 # 逐屏打磨第一轮：顶部栏、事项线、首页、助理、Coding 与设置页
 
-状态：第 36A 批全部 7 项工程交付已合入 main——设置页第一段 [#2127](https://github.com/molis-ai/molis-work/pull/2127)（`e5e565411b`）、第一轮统一合入 [#2142](https://github.com/molis-ai/molis-work/pull/2142)（`0402a6cf96`，顶部方案 C 与左上角一格、底栏第十三版、Coding 前半、设置页第二段与网页搜索）与合后复查修复 [#2190](https://github.com/molis-ai/molis-work/pull/2190)（`af56e57e52`）、壳层对话批 36A-3 [#2218](https://github.com/molis-ai/molis-work/pull/2218)（`4e71dafa93`）、首页「项目的第一页」36A-6 [#2232](https://github.com/molis-ai/molis-work/pull/2232)（`2caa6fe38b`）、Coding 后半 36A-4b [#2233](https://github.com/molis-ai/molis-work/pull/2233)（`21ebb86065`）、动效与曲线收口 36A-7 [#2235](https://github.com/molis-ai/molis-work/pull/2235)（`45e233176c`）（2026-11-22 同步）；实物验收进度（POLISH-36、37、75 待验，见 [BL-dialog-36a3-acceptance](../backlog/BL-dialog-36a3-acceptance.md)；POLISH-76～83 已通过委托验收，见 [BL-home-36a6-acceptance](../../docs/qa/2026-12-28/ninth-pass.md)）与各拆出的 Backlog。此前：方案第一版，评审中（2026-11-16）。顶部（方案 C）和首页（项目的第一页）的方向已定；底部第四版、第五版用户 2026-11-16 看后都没有通过；随后的三个方向（`dirs.html`）用户说仍是误解；「输入框是切换专注的把手」（`focus.html`）用户说一般，只认可其中三条；底栏第七版（`bar.html`）用户 2026-11-17 说还是不太对，要结合所有诉求重新设计；底栏第八版（`dock.html`）用户说还是不太满意，除了输入框不挤、在中间，其余都可以改；底栏第九版（`lip.html`）用户说还是不对；第十版（`desk.html`）没等看完用户就说输入框不能和主内容区连在一起，随后暂停出稿、先对齐了要求；底栏第十一版（`docs/design/screen-polish/archive/rail.html`）思路用户认可，随后要求改布局；底栏第十二版（`docs/design/screen-polish/archive/pane.html`）的布局用户认可，要求结合现状和后续需求把动线、状态、交互、引导、信息、界面一并细化；细化稿见第四节「第十二版的综合设计」；用户看后又提了标签、侧边栏、最大化三处，二稿见同一小节第 10 条（其中「标签组里只放打开过的对话」用户已定），窄屏两档见第 11 条；用户 2026-11-17 看后要求再改五处（左上角换项目和事项、标签只写当前的、三站收成三个图标、卡叠去右边、头像和设置去左下），随后定了信息栏也跟去右边、对话框顶部的标签去掉、左下做成账户条、三个图标点开的清单放进信息栏，见第四节「底栏第十三版」（`docs/design/screen-polish/helm.html`），用户 2026-11-17 定稿（五稿）；受影响的批次、开发顺序和接线见第九节「底栏第十三版定稿以后」；其余见第十节。顶部方案 C 的第一片（P1）2026-11-18 在做，单独一个 PR，改了产品代码和 `DESIGN.md`（用户 2026-11-16 批准），见第三节「方案 C 的第一片」；其余还只有方案，没有排进批次。
+> 归档（2026-12-30）：判定为**已实现**。第 36A 批全部 7 项工程交付已合入 `main`（`#2127`/`#2142`/`#2190`/`#2218`/`#2232`/`#2233`/`#2235`），方向已由后续 `91A`/`91B` 与 `128` 批吸收（按 2026-12-30 用户决定 8 归档）。剩余事项已移到统一待办清单：BL-dialog-36a3-acceptance。
 
-这份方案接着[体验升级方案](../workbench-experience-upgrade/spec.md)往下做。那一份走查的是 `1a3a3ae1f`，Coding 留待实测，事项线和全局布局还没合入。这一份用 `efdaa3376`（第 32 批事项线第一片合入之后）重新逐屏看了一遍，范围是你点名的三块：Coding、个人助理的核心交互、各设置页，再加上你补充的顶部栏重做和底栏事件流。
+状态：第 36A 批全部 7 项工程交付已合入 main——设置页第一段 [#2127](https://github.com/molis-ai/molis-work/pull/2127)（`e5e565411b`）、第一轮统一合入 [#2142](https://github.com/molis-ai/molis-work/pull/2142)（`0402a6cf96`，顶部方案 C 与左上角一格、底栏第十三版、Coding 前半、设置页第二段与网页搜索）与合后复查修复 [#2190](https://github.com/molis-ai/molis-work/pull/2190)（`af56e57e52`）、壳层对话批 36A-3 [#2218](https://github.com/molis-ai/molis-work/pull/2218)（`4e71dafa93`）、首页「项目的第一页」36A-6 [#2232](https://github.com/molis-ai/molis-work/pull/2232)（`2caa6fe38b`）、Coding 后半 36A-4b [#2233](https://github.com/molis-ai/molis-work/pull/2233)（`21ebb86065`）、动效与曲线收口 36A-7 [#2235](https://github.com/molis-ai/molis-work/pull/2235)（`45e233176c`）（2026-11-22 同步）；实物验收进度（POLISH-36、37、75 待验，见 [BL-dialog-36a3-acceptance](../../backlog/BL-dialog-36a3-acceptance.md)；POLISH-76～83 已通过委托验收，见 [BL-home-36a6-acceptance](../../../docs/qa/2026-12-28/ninth-pass.md)）与各拆出的 Backlog。此前：方案第一版，评审中（2026-11-16）。顶部（方案 C）和首页（项目的第一页）的方向已定；底部第四版、第五版用户 2026-11-16 看后都没有通过；随后的三个方向（`dirs.html`）用户说仍是误解；「输入框是切换专注的把手」（`focus.html`）用户说一般，只认可其中三条；底栏第七版（`bar.html`）用户 2026-11-17 说还是不太对，要结合所有诉求重新设计；底栏第八版（`dock.html`）用户说还是不太满意，除了输入框不挤、在中间，其余都可以改；底栏第九版（`lip.html`）用户说还是不对；第十版（`desk.html`）没等看完用户就说输入框不能和主内容区连在一起，随后暂停出稿、先对齐了要求；底栏第十一版（`docs/design/screen-polish/archive/rail.html`）思路用户认可，随后要求改布局；底栏第十二版（`docs/design/screen-polish/archive/pane.html`）的布局用户认可，要求结合现状和后续需求把动线、状态、交互、引导、信息、界面一并细化；细化稿见第四节「第十二版的综合设计」；用户看后又提了标签、侧边栏、最大化三处，二稿见同一小节第 10 条（其中「标签组里只放打开过的对话」用户已定），窄屏两档见第 11 条；用户 2026-11-17 看后要求再改五处（左上角换项目和事项、标签只写当前的、三站收成三个图标、卡叠去右边、头像和设置去左下），随后定了信息栏也跟去右边、对话框顶部的标签去掉、左下做成账户条、三个图标点开的清单放进信息栏，见第四节「底栏第十三版」（`docs/design/screen-polish/helm.html`），用户 2026-11-17 定稿（五稿）；受影响的批次、开发顺序和接线见第九节「底栏第十三版定稿以后」；其余见第十节。顶部方案 C 的第一片（P1）2026-11-18 在做，单独一个 PR，改了产品代码和 `DESIGN.md`（用户 2026-11-16 批准），见第三节「方案 C 的第一片」；其余还只有方案，没有排进批次。
+
+这份方案接着[体验升级方案](../../workbench-experience-upgrade/spec.md)往下做。那一份走查的是 `1a3a3ae1f`，Coding 留待实测，事项线和全局布局还没合入。这一份用 `efdaa3376`（第 32 批事项线第一片合入之后）重新逐屏看了一遍，范围是你点名的三块：Coding、个人助理的核心交互、各设置页，再加上你补充的顶部栏重做和底栏事件流。
 
 ## 怎么看的
 
@@ -13,7 +15,7 @@
 - 截图：21 张放在 `.impeccable/qa/review/flow-polish-v1/`（已忽略目录，只在本机）。下文用文件名引用。
 - 没做到的：示例宿主在自动化浏览器里，动效是冻结的，所以动效部分的结论来自读代码，不是看实际播放；设置页里角色、能力包、能力库、调用记录、工作记录、同步、本机目录、更新、诊断、Shelf 只截了图没有逐张细读；项目设置的八页没有看。这些在开工前补。
 
-对照的规范：`DESIGN.md`（三问、色彩搭配、动效语法、顶部栏与事项线）、`docs/design/taste.md`、[事项线 spec](../work-line/spec.md)、`docs/design/archive/work-line-32/`（你 11-14 选定的方案 E 原型）、[craft-finish](../archive/craft-finish/spec.md)。
+对照的规范：`DESIGN.md`（三问、色彩搭配、动效语法、顶部栏与事项线）、`docs/design/taste.md`、[事项线 spec](../../work-line/spec.md)、`docs/design/archive/work-line-32/`（你 11-14 选定的方案 E 原型）、[craft-finish](../craft-finish/spec.md)。
 
 ## 一、总的判断
 
@@ -359,7 +361,7 @@
 
 样稿第 23 屏（事件的长相和各状态）、第 24 屏（点线头换事项）；第 1–6、8、21 屏的底部已换成这一版。它以「方案 C 的底部再改一版」（第 16、17 屏）为底：没有底部那张纸，输入框是这一条上唯一的盒子，两段淡出的线、一句回应、对话框压在输入框上都照旧。下面只写改了的。
 
-先把三个词说清（按 `docs/system/GLOSSARY.md` 和[事项线](../work-line/spec.md) §2，用户 2026-11-14 定）：
+先把三个词说清（按 `docs/system/GLOSSARY.md` 和[事项线](../../work-line/spec.md) §2，用户 2026-11-14 定）：
 
 | 词 | 是什么 | 在底栏的哪里 |
 | --- | --- | --- |
@@ -398,7 +400,7 @@
 
 用户看过第四版以后的三条意见：视觉和动效交互上东西太杂，容易看糊涂；流的状态和编排不对；整体性不够，事项和事件各是什么、是什么关系，没表达好。
 
-可点原型：[`docs/design/screen-polish/archive/line.html`](../../docs/design/screen-polish/archive/line.html)（样稿第 25 屏）。用户看后的意见：这一版也乱。下面的写法留作记录，不是决定。
+可点原型：[`docs/design/screen-polish/archive/line.html`](../../../docs/design/screen-polish/archive/line.html)（样稿第 25 屏）。用户看后的意见：这一版也乱。下面的写法留作记录，不是决定。
 
 第四版的毛病出在哪：
 
@@ -479,7 +481,7 @@
 
 用户看过第五版以后的意见：说的不只是点了事件以后的样子，还有平常打字。原来输入框里的东西（当前事项、插件对象、谁处理那些选项）会挤掉打字的地方，还有别的问题（没有列出，要问）。线和输入框要当成一个整体来设计，第五版也乱。
 
-前五版都是在同一副骨架上加东西。这一轮先不做细节，把结构不同的方向并排画出来给用户挑：[`docs/design/screen-polish/archive/dirs.html`](../../docs/design/screen-polish/archive/dirs.html)（样稿第 26 屏）。全是静态画面，都还没经用户看过，下面是提给用户挑的写法，不是决定。
+前五版都是在同一副骨架上加东西。这一轮先不做细节，把结构不同的方向并排画出来给用户挑：[`docs/design/screen-polish/archive/dirs.html`](../../../docs/design/screen-polish/archive/dirs.html)（样稿第 26 屏）。全是静态画面，都还没经用户看过，下面是提给用户挑的写法，不是决定。
 
 三个方向共同的四条：
 
@@ -529,9 +531,9 @@
 - 平常态的输入框可以和底部的事件流一起重新设计，也不一定是事件流。
 - 想要的是：用户在底部居中的输入框上能快速切换事件、事项，专注地处理和工作。
 
-读过的原始方案：[主线](../work-mainline/spec.md) §4.1、§4.3（切换器、切换时主区、标签、右侧、助理范围一起换，输入框上显示「在：发布 v2」）；[统一输入](../unified-input-voice/spec.md) §3–§5、§10.2（一个输入框、发给、场景控件、下一轮带上、语音；占位提示不承担说明发送目标）；[情境动线](../context-program/spec.md) §21.2（情境条、下一步、从这一页开始与「继续最近的工作」）；[输入回执](../ai-input-receipts/spec.md) §4.1（送达方式、目标芯片）；[草稿与返回](../draft-and-return/spec.md)（回来以后「接着做」）；[事项线](../work-line/spec.md)（「每步先问我」的「接着做下一步？」）。上一稿漏了语音、场景控件、下一步、接着做，还把发给谁写进了占位的话，和统一输入 §3 不合。
+读过的原始方案：[主线](../../work-mainline/spec.md) §4.1、§4.3（切换器、切换时主区、标签、右侧、助理范围一起换，输入框上显示「在：发布 v2」）；[统一输入](../../unified-input-voice/spec.md) §3–§5、§10.2（一个输入框、发给、场景控件、下一轮带上、语音；占位提示不承担说明发送目标）；[情境动线](../../context-program/spec.md) §21.2（情境条、下一步、从这一页开始与「继续最近的工作」）；[输入回执](../../ai-input-receipts/spec.md) §4.1（送达方式、目标芯片）；[草稿与返回](../../draft-and-return/spec.md)（回来以后「接着做」）；[事项线](../../work-line/spec.md)（「每步先问我」的「接着做下一步？」）。上一稿漏了语音、场景控件、下一步、接着做，还把发给谁写进了占位的话，和统一输入 §3 不合。
 
-样稿：[`docs/design/screen-polish/archive/focus.html`](../../docs/design/screen-polish/archive/focus.html)（第 27 屏）。全是静态画面，还没经用户看过，下面是提给用户看的写法，不是决定。
+样稿：[`docs/design/screen-polish/archive/focus.html`](../../../docs/design/screen-polish/archive/focus.html)（第 27 屏）。全是静态画面，还没经用户看过，下面是提给用户看的写法，不是决定。
 
 1. **焦点签：我在哪。** 输入框上沿左边的一枚签，写着「事项 › 事件」。它就是发给谁、这句话属于哪件事；没选事件时只有事项名，没选事项时是项目名。框里不再有「发给」的片。
 2. **输入框就是切换器。** 点焦点签或按快捷键，清单从输入框向上展开，和输入框一样宽，输入框这时是筛选框：先列这件事项里的事件（等你的在最前，然后在办的、接下来的，办完的折起），再列别的事项，底下是新建事项、不选事项、整理主线（照主线 §4.1）。上下选，回车切换，Esc 回到刚才打了一半的字。
@@ -558,7 +560,7 @@
 - 发给谁、正在看、任务反馈的智能卡片、选择项、接续，都要有固定的区域；输入框上方除了标签，不要再有横向的层。
 - 和助理对话的界面也可以重新设计。
 
-可点原型：[`docs/design/screen-polish/archive/bar.html`](../../docs/design/screen-polish/archive/bar.html)（样稿第 28 屏）。还没经用户看过，下面是提给用户看的写法，不是决定。
+可点原型：[`docs/design/screen-polish/archive/bar.html`](../../../docs/design/screen-polish/archive/bar.html)（样稿第 28 屏）。还没经用户看过，下面是提给用户看的写法，不是决定。
 
 骨架一句话：**上面一排是事项，左右两边是这件事项里的事件，中间是对话。**
 
@@ -1140,7 +1142,7 @@
 - 账户条里是头像、名字、插件、设置；没有实底的键。
 - 上面第 7 条第 2 处：顶上的页签按事项分。
 
-上面第 7 条第 3 处（和子任务说话）不按原型走，改回第 58 批已合入的做法（用户 2026-11-17：子任务对话和事件不是一个概念；事件是插件注册的，不是会话粒度的任务）：子任务不是事件，点它不换对话栏、不开页；和它说话在右侧浮窗里，自带输入框，底部输入框的对象不变（[决定 49](../post-anticorruption-roadmap/reference/decisions.md#decision-49)）。浮窗放在信息栏的位置（卡叠正上方）。四层的分法见第九节「底栏第十三版定稿以后」。
+上面第 7 条第 3 处（和子任务说话）不按原型走，改回第 58 批已合入的做法（用户 2026-11-17：子任务对话和事件不是一个概念；事件是插件注册的，不是会话粒度的任务）：子任务不是事件，点它不换对话栏、不开页；和它说话在右侧浮窗里，自带输入框，底部输入框的对象不变（[决定 49](../../post-anticorruption-roadmap/reference/decisions.md#decision-49)）。浮窗放在信息栏的位置（卡叠正上方）。四层的分法见第九节「底栏第十三版定稿以后」。
 
 **9. 接到分批**
 
@@ -1359,7 +1361,7 @@ P6 的动效随各批一起落，单列是为了曲线清理和可能的门禁�
 
 第十三版（第四节「底栏第十三版」，`helm.html`）用户 2026-11-17 定稿。它换的是平台画东西的位置，不换东西是谁的：事件登记、线读取、任务总表、安放、主线服务的合同都不动。
 
-这一稿对照过的：`origin/main`（`eaa6b47492`）上的主线合同（`packages/contracts/src/services/mainline.ts`）、工作台外壳和底栏的页面程序（`immersive-shell.ts`、`browser/work-bar.ts`、`work-task-panel.ts`、`assistant-tabs.ts`、`assistant-subtasks.ts`、`tab-workspace.ts`、`assistant-composer.ts`、`assistant-dock.ts`、`assistant-notices.ts`、`work-event-card.ts`、`work-acceptance.ts`）、宿主的 `attention-http.ts` 和 `assistant-line-actions.ts`；认领板 #1743；第 35～90 批、服务端批、发行批的批次文件；[事项线](../work-line/spec.md)、[主线](../work-mainline/spec.md)、[统一输入](../unified-input-voice/spec.md)、[子代理交互](../archive/subagent-interaction/spec.md)四份需求书。只读了代码，没有跑。
+这一稿对照过的：`origin/main`（`eaa6b47492`）上的主线合同（`packages/contracts/src/services/mainline.ts`）、工作台外壳和底栏的页面程序（`immersive-shell.ts`、`browser/work-bar.ts`、`work-task-panel.ts`、`assistant-tabs.ts`、`assistant-subtasks.ts`、`tab-workspace.ts`、`assistant-composer.ts`、`assistant-dock.ts`、`assistant-notices.ts`、`work-event-card.ts`、`work-acceptance.ts`）、宿主的 `attention-http.ts` 和 `assistant-line-actions.ts`；认领板 #1743；第 35～90 批、服务端批、发行批的批次文件；[事项线](../../work-line/spec.md)、[主线](../../work-mainline/spec.md)、[统一输入](../../unified-input-voice/spec.md)、[子代理交互](../subagent-interaction/spec.md)四份需求书。只读了代码，没有跑。
 
 #### 复查改正的地方
 
@@ -1375,7 +1377,7 @@ P6 的动效随各批一起落，单列是为了曲线清理和可能的门禁�
 
 | 已定的 | 出处 | 第十三版 |
 | --- | --- | --- |
-| 切换器在事项线的线头，向上展开 | [决定 38](../post-anticorruption-roadmap/reference/decisions.md#decision-38) 第 ① 项；主线 §4.1、§9 第 4 条、MLN-02、MLN-19 | 回到顶部左上角，向下展开 |
+| 切换器在事项线的线头，向上展开 | [决定 38](../../post-anticorruption-roadmap/reference/decisions.md#decision-38) 第 ① 项；主线 §4.1、§9 第 4 条、MLN-02、MLN-19 | 回到顶部左上角，向下展开 |
 | 列表菜单是「最近切过的 3 件加折叠分组」，顶上搜索，底下「新建事项」「整理主线」「不选事项」；默认三组是现在、接下来、等别人；当时否掉了两栏的方案 | 主线 §9 第 3 条（用户 11-03）、MLN-23 | 原型右列只画了现在、接下来两组，没画最近、搜索、等别人、新建和整理；左列多了项目 |
 | 第一次切到一件事项，主区打开它主人插件里的对象页，右侧打开「这件事的东西」 | 主线 §4.3、MLN-05 | 原型的主区是平台画的「事项第一页」 |
 | 当前事项在输入框上看得见，一点就能去掉 | 主线 §4.3、MLN-16 | 输入框上面没有东西；提示语写着事项名，去不掉 |
@@ -1397,7 +1399,7 @@ P6 的动效随各批一起落，单列是为了曲线清理和可能的门禁�
 | 事项 | 容器，只记这件事包括哪些东西、按什么顺序 | 主线服务（`WorkItem`） | 左上角一格和它的清单 |
 | 事件 | 插件和助理按同一份登记放上来的对象：到期的待办、会、Coding 会话、交回的结果、值得跟的交办、建议。随口问一句、当场答的不是事件；一次对话、一项后台任务本身也不是事件 | 登记它的插件；主线服务每次现读，不存 | 顶上的页签、卡叠的卡、三张清单的行、三个数、对话栏的小标题、主区第一页的行 |
 | 任务 | 事件背后的后台执行。一个事件可以有几项任务；也有不属于任何事件的任务 | 任务的主人；任务总表 | 清单里缩在事件行下面的行；信息栏「这件事现在怎样」。不开页签，不计入三个数。不属于事件又在等你的任务照 `WaitingItem` 进卡叠 |
-| 子任务 | 任务分给子代理的一步 | 第 58 批的公共部件 | 任务行下面再缩一级。和它说话用已合入的右侧浮窗（[决定 49](../post-anticorruption-roadmap/reference/decisions.md#decision-49)、[决定 50](../post-anticorruption-roadmap/reference/decisions.md#decision-50)），自带输入框；底部输入框的对象不变 |
+| 子任务 | 任务分给子代理的一步 | 第 58 批的公共部件 | 任务行下面再缩一级。和它说话用已合入的右侧浮窗（[决定 49](../../post-anticorruption-roadmap/reference/decisions.md#decision-49)、[决定 50](../../post-anticorruption-roadmap/reference/decisions.md#decision-50)），自带输入框；底部输入框的对象不变 |
 
 #### 对话有哪几种，各在哪
 
@@ -1490,10 +1492,10 @@ P6 的动效随各批一起落，单列是为了曲线清理和可能的门禁�
 - **P5 分两段**：#2127 是公共设置行和已铺的页；项目说明、能力包、能力库、模型设置、服务连接、工作记录、授权管理七页，以及界面与语言、更新／运行／同步、角色页没做完的部分，另开一个 PR。
 - **首页和事项的第一页分开**：36A 第 6 项交项目主页，不等 37-2；事项的第一页（由插件对象变成的开主人的对象页，轻量事项由平台画一页）要先能切到事项，随 37-2 交。下面「二、怎么安排」第 3 步的「首页批（项目主页、轻量事项的第一页）」因此只剩项目主页，前置不再是第 2 步。
 - **P4 拆成前后半**：6.1～6.6 里不依赖壳层的六处（不含 6.3 的正文列宽度）单独一个 PR，已开工（主会话 2026-11-18 在对话里提成一张任务卡，用户当天在对话里启动）；对话栏对齐输入框和 6.7 输入框底排等壳层的底栏。「二、怎么安排」第 4 步只剩后半和 P6。
-- **路线书里这些归第 36A 批**（[批次文件](../post-anticorruption-roadmap/reference/batches/36a.md)，[决定 52](../post-anticorruption-roadmap/reference/decisions.md#decision-52) ① 建，当时按底栏第四版、一批一个 PR 写）。本节说的「壳层批」就是 36A 里的壳层一个 PR；36A 的偏离记录和[决定 53](../post-anticorruption-roadmap/reference/decisions.md#decision-53) 记了改成第十三版和拆成几个 PR 的原因。
+- **路线书里这些归第 36A 批**（[批次文件](../../post-anticorruption-roadmap/reference/batches/36a.md)，[决定 52](../../post-anticorruption-roadmap/reference/decisions.md#decision-52) ① 建，当时按底栏第四版、一批一个 PR 写）。本节说的「壳层批」就是 36A 里的壳层一个 PR；36A 的偏离记录和[决定 53](../../post-anticorruption-roadmap/reference/decisions.md#decision-53) 记了改成第十三版和拆成几个 PR 的原因。
 - 第 0b 步已做：决定 53；主线 §4.1、§9 与 MLN-01／02／05／16／17／19；事项线 §16；统一输入 §4、UIV-19、§10.5；子代理交互 §11.4；第 36A、37、53、56、64 批的衔接段。认领板的一行和通知第 37 批的认领人还没做。
 
-文档：`DESIGN.md` 那一节整节重写（改法先给你看）；[用词表](../../docs/system/GLOSSARY.md)加「对话栏、信息栏、账户条、卡叠」；「事项线」这个名字不再描述界面，建议规范的名字留着、界面文字里不出现。
+文档：`DESIGN.md` 那一节整节重写（改法先给你看）；[用词表](../../../docs/system/GLOSSARY.md)加「对话栏、信息栏、账户条、卡叠」；「事项线」这个名字不再描述界面，建议规范的名字留着、界面文字里不出现。
 
 #### 二、怎么安排
 
@@ -1538,7 +1540,7 @@ P6 的动效随各批一起落，单列是为了曲线清理和可能的门禁�
 
 #### 四、定了的
 
-用户 2026-11-17 对下面 20 条答「按建议走」：每条都按后面写的建议定。第 1 条的改法在下面第五小节，等你看；第 2 条的决定条目、四份需求书和批次文件的改写已做（[决定 53](../post-anticorruption-roadmap/reference/decisions.md#decision-53)，见上面「2026-11-18 更新」）；第 3 条的拆法 2026-11-18 改了（同上）；第 15 条动助理的工作合同，开工时走合同流程。
+用户 2026-11-17 对下面 20 条答「按建议走」：每条都按后面写的建议定。第 1 条的改法在下面第五小节，等你看；第 2 条的决定条目、四份需求书和批次文件的改写已做（[决定 53](../../post-anticorruption-roadmap/reference/decisions.md#decision-53)，见上面「2026-11-18 更新」）；第 3 条的拆法 2026-11-18 改了（同上）；第 15 条动助理的工作合同，开工时走合同流程。
 
 1. `DESIGN.md` 的改法。我写出来给你看。
 2. 路线书记一条新决定，改掉决定 38 第 ① 项（切换器放线头）和决定 48 里底部是一条线的样子。建议：记。
@@ -1631,7 +1633,7 @@ takes the information column's place, with its own input.
 
 #### 六、壳层对话这一段的开工前检查（第 36A 批第 1 项余下与第 3 项，2026-11-21）
 
-照[需求开发流程](../post-anticorruption-roadmap/reference/development-workflow.md)第 4 节、第 4.1 节，在 main `b428472f46` 上核对。
+照[需求开发流程](../../post-anticorruption-roadmap/reference/development-workflow.md)第 4 节、第 4.1 节，在 main `b428472f46` 上核对。
 
 | # | 回答 |
 | --- | --- |
@@ -1670,7 +1672,7 @@ takes the information column's place, with its own input.
 3. **对话框默认不开详情栏**，宽度跟输入框（640–720px），高度随内容。
 4. **设置页统一成三种行**，标题按 24/600；先做三种行的组件和四页样板（助理、AI 与执行工具、记忆、对外接入），看过再铺其余十四页。
 
-高保真样稿在 [`docs/design/screen-polish/`](../../docs/design/screen-polish/README.md)，二十屏，浅深色可切。
+高保真样稿在 [`docs/design/screen-polish/`](../../../docs/design/screen-polish/README.md)，二十屏，浅深色可切。
 
 另外定下的：
 
@@ -1678,7 +1680,7 @@ takes the information column's place, with its own input.
 - **输入框回车发送、Shift 加回车换行**（用户 2026-11-16，第四节「输入框只问一句话」末尾）。改掉现行的「回车换行、⌘↵ 发送」。
 - **底部用第十三版**（用户 2026-11-17「可以，定了」；第 34 屏 `helm.html`，第四节「底栏第十三版」；后面怎么排见第九节）。走到这一版之前：第四版（第 23、24 屏）和第五版（第 25 屏）用户 2026-11-16 看后都没有通过；随后的三个方向（第 26 屏）用户说仍是误解；「输入框是切换专注的把手」（第 27 屏）用户说一般；底栏第七版（第 28 屏）用户 2026-11-17 说还是不太对；底栏第八版（第 29 屏）用户说还是不太满意；底栏第九版（第 30 屏）用户说还是不对，第十版（第 31 屏）作废；底栏第十一版（第 32 屏）思路用户认可，随后要求改布局；底栏第十二版（第 33 屏）布局用户认可，细化稿见第四节「第十二版的综合设计」，随后改成第十三版。同日先定过的「一张纸 · 景深」（第 18–20 屏）已撤回，留作记录。
 - 首页用「项目的第一页」（2026-11-16，第八之二节，样稿第 21、22 屏）：不陈列插件；Work Brief 把同一页的开头写成话，不再有「看基础首页」的切换。这改掉 2026-11-04「B 加插件卡片表」和 2026-11-14「简报占满首页、右上角切回」两个决定。不是小修，单独排批次。
-  - 和 Work Brief 原定先甲后乙（用户 2026-11-16），2026-11-22 改为直接做乙（[决定 61](../post-anticorruption-roadmap/reference/decisions.md#decision-61) ④，随 #2232 落地）：Work Brief 在概况里交 `lede` 数据，首页一处画完，不再先做甲。
+  - 和 Work Brief 原定先甲后乙（用户 2026-11-16），2026-11-22 改为直接做乙（[决定 61](../../post-anticorruption-roadmap/reference/decisions.md#decision-61) ④，随 #2232 落地）：Work Brief 在概况里交 `lede` 数据，首页一处画完，不再先做甲。
 
 - **原型没画的两处和 `DESIGN.md` 余下的改法**（用户 2026-11-21，第 36A 批壳层开工时出样，各三个方案，能点的在 `helm.html` 顶上「主对话等你确认」「没页面的事件」）：
   - 主对话等你确认时卡叠里那张卡用 **A**：琥珀点、标题「助理在等你确认」、它问的那句话、只有「打开 ›」，确认只在对话里答。否掉 B（标题写「助理 · 主对话」，容易被当成清单里的事件）和 C（卡上直接答：对话里的确认常要看上下文，还要给卡叠另开一条回答的路）。
@@ -1687,9 +1689,9 @@ takes the information column's place, with its own input.
 
 此前待定、现已全部拍板（2026-11-18～11-22）：
 
-5. **事件卡上直接出主人声明的动作**：已定随 53-2（[决定 53](../post-anticorruption-roadmap/reference/decisions.md#decision-53) ⑧）。
-6. **动效门禁**：已定只管曲线——设计系统基线以外 `cubic-bezier` 字面量绝对零，毫秒数不设门禁（[决定 61](../post-anticorruption-roadmap/reference/decisions.md#decision-61) ③，已随 36A-7 #2235 落地）。
-7. **这份 spec 的归属**：已定单立成第 36A 批（[决定 52](../post-anticorruption-roadmap/reference/decisions.md#decision-52) ①）。
+5. **事件卡上直接出主人声明的动作**：已定随 53-2（[决定 53](../../post-anticorruption-roadmap/reference/decisions.md#decision-53) ⑧）。
+6. **动效门禁**：已定只管曲线——设计系统基线以外 `cubic-bezier` 字面量绝对零，毫秒数不设门禁（[决定 61](../../post-anticorruption-roadmap/reference/decisions.md#decision-61) ③，已随 36A-7 #2235 落地）。
+7. **这份 spec 的归属**：已定单立成第 36A 批（[决定 52](../../post-anticorruption-roadmap/reference/decisions.md#decision-52) ①）。
 
 ## 验收标准
 

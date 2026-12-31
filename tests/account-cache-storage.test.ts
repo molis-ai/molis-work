@@ -366,3 +366,35 @@ test("P1-3 C-11 installAccountCache owns, partitions, fences, and clears molis.m
     "revoked account page must fence out late pagehide writes to molis.matters.*",
   );
 });
+
+test("P1-10 C-11 installAccountCache owns, partitions, fences, and clears molis-memory-side across account leave", async t => {
+  const { session } = installFakeBrowserStorage(t), openPage = pageOpener();
+  const key = "molis-memory-side";
+  const value = JSON.stringify({ view: "one", id: "mem-secret-1" });
+
+  assert.equal(isAccountStorageOwned(key), true, `${key} must be registered in exactStateKeys`);
+
+  const ownerA = installAccountCache("acct-a");
+  session.setItem(key, value);
+  assert.equal(await ownerA.hasDrafts(), false, "memory-side UI state must not trigger unsaved-draft prompts");
+  assert.ok(Object.keys(session).includes(`molis-account-cache:acct-a:${key}`));
+  assert.equal(Object.hasOwn(session, key), false, "molis-memory-side must never be written unprefixed");
+
+  openPage();
+  const ownerB = installAccountCache("acct-b");
+  assert.equal(session.getItem(key), null, "account B must not read account A's last opened memory target");
+  await ownerB.clear();
+
+  openPage();
+  const ownerA2 = installAccountCache("acct-a");
+  assert.equal(session.getItem(key), value);
+  await ownerA2.clear();
+  assert.equal(session.getItem(key), null, "account A's memory-side target must be cleared on leave");
+  assert.equal(Object.keys(session).some(k => k.includes(key)), false);
+  session.setItem(key, value);
+  assert.equal(
+    Object.keys(session).some(k => k.includes(key)),
+    false,
+    "revoked account page must fence out late writes to molis-memory-side",
+  );
+});

@@ -21,7 +21,7 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 import { doubtfulStep } from "./assistant-present.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
-import { assertSendCurrent, conversationOf, ownerOf, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
+import { assertSendCurrent, conversationOf, givenWith, ownerOf, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantHostParts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 
@@ -56,8 +56,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("No executor action client", { key: "common.error.invalid" });
     const id = work.executor.kind === "plugin" && work.executor.plugin_id;
     if (!id) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.pageInstruction || dispatch?.roles || dispatch?.tells || dispatch?.pieces_of_work?.length || dispatch?.answers_plugins?.length || dispatch?.own_words !== undefined
-      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, pageInstruction: dispatch.pageInstruction, roles: dispatch.roles, tells: dispatch.tells, pieces_of_work: dispatch.pieces_of_work, answers_plugins: dispatch.answers_plugins } : undefined;
+    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.pageInstruction || dispatch?.roles || dispatch?.tells || dispatch?.pieces_of_work?.length || dispatch?.given || dispatch?.own_words !== undefined
+      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, pageInstruction: dispatch.pageInstruction, roles: dispatch.roles, tells: dispatch.tells, pieces_of_work: dispatch.pieces_of_work, given: dispatch.given } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control, needs);
   }
 
@@ -73,25 +73,44 @@ export class AssistantDispatch {
     return { ...(asks === undefined ? {} : { ask_each_step: asks }), ...(done_when === undefined || work.delegated_by || work.archived ? {} : { done_when }) };
   }
 
+  // Per-work serialization for session creation and session-backed flags (`done_when`, `ask_each_step`) so concurrent updates never overwrite live session state with stale pre-session values.
+  private readonly flagQueue = new Map<string, Promise<unknown>>();
+
+  private serializedFlags<T>(workId: string, run: () => Promise<T>): Promise<T> {
+    const prev = this.flagQueue.get(workId) ?? Promise.resolve();
+    const next = prev.then(run);
+    const tracked = next.then(() => undefined, () => undefined);
+    void tracked.then(() => { if (this.flagQueue.get(workId) === tracked) this.flagQueue.delete(workId); });
+    this.flagQueue.set(workId, tracked);
+    return next;
+  }
+
   /** What the person wrote as done, kept as they typed it; nothing left of it takes it away. */
   async setDoneWhen(workId: string, doneWhen: unknown): Promise<void> {
     if (typeof doneWhen !== "string") throw assistantErrors.invalid("What counts as done requires text", { key: "common.error.invalid" });
-    const work = this.store.get(this.actorId, workId), description = doneWhen.trim();
-    if (work.executor.kind === "plugin" || work.reply_target || work.delegated_by || work.archived) throw assistantErrors.invalid("This work keeps no completion criteria", { key: "common.error.invalid" });
-    if (work.session_id) {
-      const conversation = (await this.ports.host()).adapter(RUNTIME).conversation!, ref = sessionRef(work);
-      if (description) await conversation.setGoal(ref, { description, with_open_steps: true });
-      else if ((await conversation.read(ref)).goal?.with_open_steps) await conversation.closeGoal(ref);
-    }
-    this.store.update(this.actorId, workId, null, { done_when: description && !work.session_id ? description : undefined }, false);
+    const description = doneWhen.trim();
+    return this.serializedFlags(workId, async () => {
+      const work = this.store.get(this.actorId, workId);
+      if (work.executor.kind === "plugin" || work.reply_target || work.delegated_by || work.archived) throw assistantErrors.invalid("This work keeps no completion criteria", { key: "common.error.invalid" });
+      if (work.session_id) {
+        const conversation = (await this.ports.host()).adapter(RUNTIME).conversation!, ref = sessionRef(work);
+        if (description) await conversation.setGoal(ref, { description, with_open_steps: true });
+        else if ((await conversation.read(ref)).goal?.with_open_steps) await conversation.closeGoal(ref);
+      }
+      const current = this.store.get(this.actorId, workId);
+      this.store.update(this.actorId, workId, null, { done_when: description && !current.session_id ? description : undefined }, false);
+    });
   }
 
   async setAskEachStep(workId: string, on: unknown): Promise<void> {
     if (typeof on !== "boolean") throw assistantErrors.invalid("The step switch requires a boolean", { key: "common.error.invalid" });
-    const work = this.store.get(this.actorId, workId);
-    if (work.executor.kind === "plugin" || work.reply_target) throw assistantErrors.invalid("Plugin controls its own steps", { key: "workbench.assistant.error.plugin-steps" });
-    if (work.session_id) await (await this.ports.host()).adapter(RUNTIME).conversation!.setStepPause(sessionRef(work), on ? "ask_before_next_step" : "auto");
-    this.store.update(this.actorId, workId, null, { ask_each_step: on && !work.session_id ? true : undefined }, false);
+    return this.serializedFlags(workId, async () => {
+      const work = this.store.get(this.actorId, workId);
+      if (work.executor.kind === "plugin" || work.reply_target) throw assistantErrors.invalid("Plugin controls its own steps", { key: "workbench.assistant.error.plugin-steps" });
+      if (work.session_id) await (await this.ports.host()).adapter(RUNTIME).conversation!.setStepPause(sessionRef(work), on ? "ask_before_next_step" : "auto");
+      const current = this.store.get(this.actorId, workId);
+      this.store.update(this.actorId, workId, null, { ask_each_step: on && !current.session_id ? true : undefined }, false);
+    });
   }
 
   /** A part another plugin took: its round starts or continues in that plugin's own session. */
@@ -122,10 +141,23 @@ export class AssistantDispatch {
     // work is still where and whose it was: a work moved to another project or taken back meanwhile is not
     // given a session made for the old one (the next send would carry it there, and the later checks compare the work with itself).
     // That rare case is refused below and leaves the empty session behind.
-    const current = this.store.get(this.actorId, work.work_id);
-    if (stillHeld(current) && !current.session_id) return this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
-    if (!stillHeld(current)) throw assistantErrors.stale("Session owner changed", { key: "workbench.assistant.error.work-changed" });
-    return current;
+    return this.serializedFlags(work.work_id, async () => {
+      const current = this.store.get(this.actorId, work.work_id);
+      if (!stillHeld(current)) throw assistantErrors.stale("Session owner changed", { key: "workbench.assistant.error.work-changed" });
+      if (current.session_id) return current;
+      let opened = this.store.update(this.actorId, work.work_id, null, { session_id: session.session_id });
+      // Flush any pre-session flags onto the newly created session inside the same serialized turn so a concurrent toggle never races with stale store slots.
+      if (opened.ask_each_step) {
+        await host.adapter(RUNTIME).conversation!.setStepPause(sessionRef(opened), "ask_before_next_step");
+        opened = this.store.update(this.actorId, work.work_id, null, { ask_each_step: undefined }, false);
+      }
+      const latest = this.store.get(this.actorId, work.work_id);
+      if (latest.done_when && !latest.delegated_by && !latest.archived) {
+        await host.adapter(RUNTIME).conversation!.setGoal(sessionRef(latest), { description: latest.done_when, with_open_steps: true });
+        opened = this.store.update(this.actorId, work.work_id, null, { done_when: undefined }, false);
+      }
+      return opened;
+    });
   }
 
   async dispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, intent?: SendIntent, sourceHandoff?: MethodHandoff): Promise<AssistantSendResult> {
@@ -172,7 +204,7 @@ export class AssistantDispatch {
     if (intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID || !this.ports.defaultFolder) return intent;
     // What goes on by itself from a time that came is checked in the folder that time looked in, and only read there.
     if (chosenAt(this.store, work, { host: intent?.byHost === true, goes_on_from: intent?.goes_on_from })) {
-      const held = this.ports.defaultFolder(ownerOf(work), work.opened_by);
+      const held = this.ports.defaultFolder(ownerOf(work), givenWith(work));
       return { ...intent, ...(held ? { folder: onlyRead(held) } : { no_folder: { default: true } }) };
     }
     const rounds = this.store.rounds(work.work_id), at = intent?.goes_on_run ? rounds.findIndex(round => round.run_id === intent.goes_on_run) : writtenBy === "host" ? rounds.length - 1 : -1;
@@ -182,7 +214,7 @@ export class AssistantDispatch {
       const had = intent?.default_folder || from?.report_only ? undefined : from?.folder ?? from?.no_folder;
       if (!intent?.default_folder && !had) return intent;
       const chosen = had && !had.default && !rounds.slice(at + 1).some(round => !round.written_by) ? had : undefined;
-      held = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work), work.opened_by);
+      held = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work), givenWith(work));
       if (!held) return { ...intent, no_folder: chosen ? { workspace_id: chosen.workspace_id, name: chosen.name } : { default: true } };
     }
     // Paths said so far may be in another folder: that of the round done again, or of the last round that had one.

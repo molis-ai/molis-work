@@ -1,6 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { CONVERSATION_QUERY_MAX, wordsAt, type ConversationFound, type ConversationPassage, type ConversationReadResult, type ConversationSearchResult, type ConversationSource } from "@molis-ai/molis-work-contracts/services/conversations";
-import { afterPress, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, composing, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { openSaid, type OpenItem } from "./open-said.js";
 import { say } from "./store.js";
@@ -10,7 +10,7 @@ import { act, e, segments, shortDay } from "./words.js";
 type Part = "molis" | "outside";
 const PARTS: readonly Part[] = ["molis", "outside"];
 /** `asked`: the button that had it read, which keeps its place and the keyboard while it is. */
-interface Looked { found: ConversationFound[]; cursor: string | null; sources: ConversationSource[]; reading: boolean; asked?: string; failure?: unknown }
+interface Looked { found: ConversationFound[]; cursor: string | null; paged?: boolean; sources: ConversationSource[]; reading: boolean; asked?: string; failure?: unknown }
 interface Opened { key: string; at: number; read?: ConversationReadResult; failure?: unknown }
 const SETTLE_MS = 260, PAGE = 20, BEFORE_CHARS = 14;
 
@@ -133,8 +133,10 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
     try {
       const answer = await molisWorkRequest<ConversationSearchResult>(path("", { from: which, query, limit: String(PAGE), cursor: more ? at.cursor ?? undefined : undefined }), { signal: AbortSignal.any([signal, mine.signal]) });
       if (asking !== mine) return;
-      const known = new Set(more ? at.found.map(keyOf) : []);
-      looked[which] = { found: [...(more ? at.found : []), ...answer.conversations.filter(one => !known.has(keyOf(one)))], cursor: answer.next_cursor, sources: more ? stillLeft(which === "molis" ? at.sources : at.sources.filter(one => one.outside), answer.sources) : answer.sources, reading: false };
+      const known = new Set((more ? at.found : answer.conversations).map(keyOf));
+      const found = more ? [...at.found, ...answer.conversations.filter(one => !known.has(keyOf(one)))]
+        : asked === "past-again" ? [...answer.conversations, ...at.found.filter(one => !known.has(keyOf(one)))] : answer.conversations;
+      looked[which] = { found, cursor: asked === "past-again" && at.paged ? at.cursor : answer.next_cursor, paged: at.paged || more, sources: more ? stillLeft(which === "molis" ? at.sources : at.sources.filter(one => one.outside), answer.sources) : answer.sources, reading: false };
     } catch (failure) {
       if (asking !== mine || signal.aborted) return;
       const { asked: _asked, ...was } = at;
@@ -205,9 +207,11 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
   };
   root.addEventListener("click", event => { const button = (event.target as Element).closest<HTMLElement>("[data-memory-act]"); if (button) actions[button.dataset.memoryAct!]?.(button.dataset.memoryArg ?? ""); }, { signal });
   // Letters still being put together into a word are not looked for.
+  const ime = createImeGuard();
+  ime.bind(root, signal);
   for (const type of ["input", "compositionend"]) root.addEventListener(type, event => {
     const box = (event.target as Element).closest<HTMLInputElement>("[data-past-find]");
-    if (!box || composing(event as InputEvent)) return;
+    if (!box || (type === "input" && (ime.active() || composing(event as InputEvent)))) return;
     clearTimeout(settling);
     if (box.value.trim() !== query) settling = window.setTimeout(() => search(box.value.trim()), SETTLE_MS);
   }, { signal });
@@ -215,7 +219,7 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
   document.addEventListener("molis-work:sessions-scope-saved", () => search(query), { signal });
   const lines = () => [...root.querySelectorAll<HTMLElement>("[data-past-row] > .memory-row__open")];
   root.addEventListener("keydown", event => {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || ime.isActive(event)) return;
     const target = event.target as HTMLElement, finding = target.matches("[data-past-find]"), all = lines(), at = all.indexOf(target);
     if (event.key === "Escape" && finding) { event.preventDefault(); event.stopPropagation(); given.back(); }
     else if (event.key === "Enter" && finding) { event.preventDefault(); search((target as HTMLInputElement).value.trim()); }

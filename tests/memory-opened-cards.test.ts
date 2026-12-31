@@ -435,3 +435,21 @@ test("one kept for a plugin's work alone is brought by the runtime while the per
   assert.deepEqual(await look({ source: { surface: CODING, plugin_id: CODING, title: "Coding" }, captured_at: new Date().toISOString() }), [true, false], "the answer that stays in the conversation has not its words");
   assert.deepEqual(await look(), [false, true]);
 });
+
+test("P1-14 always-referenced memories do not write memory_uses or advance looked_at/last_used after a turn", { timeout: 120_000 }, async t => {
+  const { f, sent, manager, keep, round } = await scripted(t), text = "动线上数据前先问我";
+  const alwaysId = await keep(text);
+  await manager().invoke(memoryActions.change, { memory_id: alwaysId, action: "always", always: true });
+  const readItem = async () => (await manager().invoke(memoryActions.list, {})).items.find(one => one.memory_id === alwaysId)!;
+  const before = await readItem();
+  assert.equal(before.last_used, null, "never actively opened before the turn");
+
+  const view = await round(assistantTalk(f), []);
+  assert.equal(view.phase, "completed", view.stop_reason ?? undefined);
+  assert.ok(words(sent[0]!).includes(text), "always memory is injected at round start");
+  assert.deepEqual([view.memory_recalled?.injected.map(one => one.memory_id), view.memory_carried], [[alwaysId], undefined], "UI still treats it as this round's own");
+
+  const after = await readItem();
+  assert.equal(after.last_used, null, "always memory must not write a memory_uses receipt");
+  assert.equal(after.looked_at, before.looked_at, "always memory must not advance looked_at on turn completion");
+});

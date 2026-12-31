@@ -297,6 +297,22 @@ test("完成条件 what had ended when it was written does not count, a step tha
   assert.equal(await check([back, own(2_500)]), "met");
   assert.equal(await check([back, own(2_500, "failed")]), "continue", "it was looked at and falls short");
   assert.equal(await check([back, node("user-1", "succeeded", { endedAtMs: 3_000, reports: [{ human: { id: "person" } }] })]), "met", "the person's own word");
+
+  // Checking `takenUp >= brought` and `settled` must hold on the same own node, never stitched across a cut-off node and an earlier-started settled node.
+  const cutOffAfterPart = node("look-cut", "succeeded", {
+    endedAtMs: 3_000,
+    attempts: [{ run: { id: "r-cut" }, session: { id: "talk" }, generation: 1, startedAtMs: 2_500, state: "settled", reason: { code: "RUN_CANCELLED" } }],
+  });
+  const settledBeforePart = node("earlier-settled", "succeeded", {
+    endedAtMs: 4_000,
+    attempts: [{ run: { id: "r-ok" }, session: { id: "talk" }, generation: 1, startedAtMs: 1_500, state: "settled" }],
+  });
+  assert.equal(wholeGoal({ ref: { id: "board" }, nodes: [root, back, cutOffAfterPart, settledBeforePart] } as never, GOAL, "talk").checked(), false);
+  const settledAfterPart = node("look-ok", "succeeded", {
+    endedAtMs: 3_500,
+    attempts: [{ run: { id: "r-ok2" }, session: { id: "talk" }, generation: 1, startedAtMs: 2_500, state: "settled" }],
+  });
+  assert.equal(wholeGoal({ ref: { id: "board" }, nodes: [root, back, settledAfterPart, settledBeforePart] } as never, GOAL, "talk").checked(), true);
 });
 
 /** What the sessions keep: how a round of a part was ended, and which steps the conversation stopped itself. */

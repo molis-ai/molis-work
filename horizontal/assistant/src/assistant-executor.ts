@@ -2,6 +2,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import type { RelayedWords, TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
 import type { OwnedPrompt, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ActionCallContext, ActionReference, ActionUserAction, ActionView, ExactActionReference, WorkExecutorSessionOpened, HostOfferedOriginalInput, WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { GivenWith } from "./assistant-service-shared.js";
 import type { WorkExecutor } from "./work-executor.js";
 import { assistantErrors, originalDecisionRequired } from "./assistant-errors.js";
 import { identity } from "./assistant-relations.js";
@@ -51,8 +52,8 @@ export interface ExecutorHanded {
   pageInstruction?: OwnedPrompt;
   /** The pieces of work it is for (`StoredWork.handed_for`): what the executor changes meanwhile was changed for them. */
   pieces_of_work?: ActionCallContext["pieces_of_work"];
-  /** The plugin given what comes of it (`StoredWork.opened_by`): what it may not read is kept from the executor's rounds. */
-  answers_plugins?: ActionCallContext["answers_plugins"];
+  /** The plugins given what comes of it, and what nothing is read by for it (`givenWith`): the executor's rounds are kept as narrow. */
+  given?: GivenWith;
   roles?: { start(): TaskPromptDelivery | undefined; uses: readonly PromptUse[] };
   original?: Omit<HostOfferedOriginalInput, "action">;
   /** What the Assistant itself has a part do that another plugin took: its round there opens with these words, and they are not the person's (S-agent-handover). */

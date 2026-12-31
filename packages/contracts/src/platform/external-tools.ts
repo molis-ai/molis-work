@@ -131,7 +131,7 @@ const REGISTER = [
     sessions: { ...ALL_PENDING,
       discover: { via: "protocol", protocol: "codex app-server", method: "thread/list", trust: "official" },
       list: { via: "protocol", protocol: "codex app-server", method: "thread/list", trust: "official" },
-      read: { via: "protocol", protocol: "codex app-server", method: "thread/read", trust: "official" },
+      read: { via: "protocol", protocol: "codex app-server", method: "thread/turns/list", trust: "official" },
       running: gap("not_offered", "只有开着它的进程知道；别的 `codex app-server` 一律回 `notLoaded`", "help"),
       resume: { via: "command", argv: ["resume", "{session_id}"], output: "interactive", trust: "help" },
       send: { via: "protocol", protocol: "codex app-server", method: "turn/start", trust: "official" },

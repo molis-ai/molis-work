@@ -21,11 +21,13 @@ export type HostSurfaceAction =
   | { readonly what: "wait"; readonly ms: number }
   | { readonly what: "upload"; readonly from: readonly string[] }
   | { readonly what: "download"; readonly to: readonly string[] }
-  /** Desktop: scroll at a point of the observed frame; positive dy shows what is further down. */
+  /** Scroll at a point of the observed frame; positive dy shows what is further down. */
   | { readonly what: "scroll"; readonly x: number; readonly y: number; readonly dx: number; readonly dy: number }
-  /** Desktop: press at one point and release at another, both on the same app. */
+  /** Press at one point and release at another, both on the same page or app. */
   | { readonly what: "drag"; readonly x: number; readonly y: number; readonly to_x: number; readonly to_y: number }
   | { readonly what: "hover"; readonly x: number; readonly y: number }
+  /** Browser: lay the page out this many points wide, as a phone would when `mobile`, until the round ends or the person takes the page. */
+  | { readonly what: "viewport"; readonly width: number; readonly mobile: boolean }
   /** Desktop: make this app (bundle id) the one the desktop surface looks at and acts on, opening it when needed. */
   | { readonly what: "app"; readonly app: string }
   /** Desktop: choose a menu item of the current app by its titles from the menu bar down. */
@@ -64,6 +66,12 @@ export function isHostSurfaceRefusal(error: unknown): error is HostSurfaceRefusa
 /** How the round that used a surface ended, as its run settled: a person or the Host stopping it is `stopped`. */
 export type HostSurfaceRoundEnd = "completed" | "failed" | "stopped";
 
+/**
+ * What a round has to wait for before it may look, with nothing wrong: `person`, who took the interface from it and has not handed it back;
+ * `pause`, the person is using it and it is theirs until they have left it alone for a moment; `turn`, another round has it.
+ */
+export type HostSurfaceWait = "person" | "pause" | "turn";
+
 /** Trusted, in-process control fixed to one original round. Object identity also identifies its exact driver lease. */
 export interface HostSurfaceContext {
   readonly session_id: string | null;
@@ -95,10 +103,15 @@ export interface HostSurfaceExpectedTarget {
   assertCurrent(): void;
 }
 
+/** A screenshot at a width the AI chose. `page` is the same for the same address (its site and path) and says nothing else of it. */
+export interface HostSurfaceShot { readonly width: number; readonly phone?: true; readonly page: string }
+
 export interface HostSurfaceDriver {
   readonly kind: HostSurfaceKind;
   /** The project whose page this is: a surface serves only works in that project. The desktop serves every project: null. */
   readonly project_id: string | null;
+  /** Rounds only look here, and `perform` always refuses: the page the person has open themselves (Decision 138). */
+  readonly looks_only?: true;
   /** Opaque, exact: the current page (full address and page identity). Never shown or stored by the caller. */
   identity(context: HostSurfaceContext): Promise<string>;
   /** scheme://host[:port] of the current page, what site rules match; `about:blank` while it has not opened a site. */
@@ -130,6 +143,21 @@ export interface HostSurfaceDriver {
    * fields. The Agent Host's redactor refuses any other screenshot (spec D10).
    */
   masked(bytes: Uint8Array): boolean;
+  /** Browser: whether the page shows another site inside it (a frame that is no page of this computer), closed shadow roots included. */
+  framesOtherSites?(context: HostSurfaceContext): Promise<boolean>;
+  /** How the page was laid out in a screenshot of this driver's; nothing when it had the person's own width, or the bytes are not its. */
+  shotOf?(bytes: Uint8Array): HostSurfaceShot | undefined;
+  /** What this round waits for before its next look; null when it may look now, or when waiting would not help and the look says why. */
+  waitsFor?(context: HostSurfaceContext): HostSurfaceWait | null;
+  /** The person said that this round does without the interface: a look says so instead of waiting (`ComputerDesk.skip`). */
+  declined?(context: HostSurfaceContext): boolean;
+  /** Which way this round's steps go now: to something else, or back here. Between two steps it stands as at the last. */
+  turned?(context: HostSurfaceContext, elsewhere: boolean): void;
+  /**
+   * This round waits, from now until the returned function is called, and hears when the answer to `waitsFor` may be another. A pause that runs
+   * out is not told: it is asked again by the clock.
+   */
+  onWaitChanged?(listener: () => void, context: HostSurfaceContext): () => void;
   /** Desktop: whether looking and acting may happen at all right now; null when nothing stands in the way. */
   readiness?(context: HostSurfaceContext): Promise<{ readonly refusal: HostSurfaceRefusal; readonly detail: string } | null>;
   /**

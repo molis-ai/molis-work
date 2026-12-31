@@ -40,9 +40,9 @@ const SESSIONS_BODY_STYLES = `
 .sessions-menu>div{position:absolute;right:0;top:100%;display:grid;padding:5px;min-width:160px;max-width:min(252px,78vw);border-radius:var(--r-card);background:var(--paper);box-shadow:var(--lift-3);border:1px solid var(--line)}
 .sessions-menu>div button{justify-content:flex-start;box-shadow:none;border-color:transparent;text-align:left}
 .sessions-detail-top .sessions-menu>div{width:min(252px,78vw)}
-.sessions-menu [data-session-follow]>span{display:grid;min-width:0}
-.sessions-menu [data-session-follow] small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;line-height:1.5;color:var(--muted)}
-.sessions-menu [data-session-follow] small:empty{display:none}
+.sessions-menu [data-session-board]>span{display:grid;min-width:0}
+.sessions-menu [data-session-board] small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:12px;line-height:1.5;color:var(--muted)}
+.sessions-menu [data-session-board] small:empty{display:none}
 .sessions-views{gap:24px;flex-wrap:wrap;margin:25px 0 12px}
 .sessions-views button[role="tab"]{font-size:13px;min-height:34px}
 .sessions-views span{font-size:12px;margin-left:2px}
@@ -57,19 +57,47 @@ const SESSIONS_BODY_STYLES = `
 .sessions-filter-row [data-mw-select-label]{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .sessions-droid-bar{flex-wrap:wrap;padding-block:8px;justify-content:space-between}
 .sessions-day{color:var(--muted);font-size:12px;font-weight:var(--weight-control);margin:24px 0 7px}
-.sessions-axis .sessions-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) 24% minmax(64px,max-content);text-align:left;gap:16px;width:calc(100% + 20px);margin-inline:-10px;padding:9px 10px;min-height:51px;border-radius:var(--r-row)}
-.sessions-row-head{display:grid;min-width:0;gap:2px}
-.sessions-row-head strong,.sessions-row-head small,.sessions-tool>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sessions-axis .sessions-row{display:flex;align-items:center;text-align:left;gap:12px;width:calc(100% + 20px);margin-inline:-10px;padding:8px 10px;min-height:44px;border-radius:var(--r-row)}
+.sessions-row-head{display:grid;flex:1;min-width:0;gap:2px}
+.sessions-row-head strong,.sessions-row-head small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sessions-row-head strong{font-size:15px;font-weight:var(--weight-title)}
-.sessions-tool,.sessions-row-head small,.sessions-row time,.sessions-unfiled-note{font-size:12px;color:var(--muted)}
-.sessions-tool{display:inline-flex;align-items:center;gap:7px;min-width:0;color:var(--ink-soft);font-size:13px}
+.sessions-row-head small,.sessions-row time,.sessions-stand,.sessions-unfiled-note{font-size:12px;color:var(--muted)}
+.sessions-tool{display:grid;place-items:center;flex:none;width:20px;height:20px;color:var(--ink-soft)}
+/* Followed: only what is new is in ink. */
+.sessions-row[data-news="none"]:not(.is-selected) strong{color:var(--ink-soft);font-weight:var(--weight-body)}
+.sessions-new{flex:none;font-size:12px;font-weight:var(--weight-title);color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sessions-stand{flex:none;display:inline-flex;align-items:center;justify-content:flex-end;gap:7px;white-space:nowrap}
 .sessions-mark{display:inline-block;width:16px;height:16px;flex:none;color:var(--ink)}
 .sessions-mark[data-mark="burst"]{color:var(--hue-orange)}
 .sessions-mark[data-mark="sparkle"]{color:var(--hue-blue)}
 .sessions-mark[data-mark="magnifier"]{color:var(--hue-purple)}
-.sessions-row time{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sessions-row :is(time,.sessions-stand){flex:none;min-width:64px;text-align:right}
+.sessions-row time{font-variant-numeric:tabular-nums;white-space:nowrap}
 .sessions-empty-card{display:grid;justify-items:start;margin-block:32px;gap:8px;font-size:13px;color:var(--muted)}
 .sessions-empty-card strong{color:var(--ink);font-size:15px}
+.sessions-follow-line{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:32px;margin-top:4px;font-size:13px;color:var(--muted)}
+.sessions-axis .sessions-follow-line>button:not(.mw-btn){display:inline-flex;align-items:center;gap:8px;min-width:0;min-height:32px;margin-inline-start:-6px;padding:4px 6px;border-radius:var(--r-control);font-size:13px}
+.sessions-follow-line strong{font-weight:var(--weight-control);color:var(--ink)}
+.sessions-follow-line>button svg{transition:transform var(--dur-move) var(--ease-quint)}
+.sessions-follow-line>[aria-expanded="true"] svg{transform:rotate(180deg)}
+.sessions-follow-line time{flex:none;font-size:12px;font-variant-numeric:tabular-nums}
+.sessions-follow-settings,.sessions-offer{border-radius:var(--r-card);background:var(--wash)}
+.sessions-follow-settings{margin:6px 0 4px;padding:6px 20px 14px}
+.sessions-follow-settings>p{margin:10px 0 0;font-size:12px;line-height:1.7;color:var(--muted)}
+.sessions-axis .sessions-follow-settings>p button{font-size:12px;color:var(--ink-soft);text-decoration:underline;text-underline-offset:3px}
+.sessions-offer{margin-top:18px;padding:22px 24px 20px}
+.sessions-offer h2{margin:0 0 4px;font-size:17px;font-weight:var(--weight-title);line-height:1.5;text-wrap:balance}
+.sessions-offer>p{margin:0;font-size:13px;line-height:1.7;color:var(--muted)}
+.sessions-offer .sessions-knob{margin-top:14px;border-top:1px solid var(--line)}
+.sessions-offer>div:last-child{margin-top:12px}
+.sessions-knob{display:flex;align-items:center;gap:18px;padding:12px 0}
+.sessions-knob+.sessions-knob{border-top:1px solid var(--line)}
+.sessions-knob>div{display:grid;flex:1;min-width:0;gap:2px}
+.sessions-knob strong{font-size:13px;font-weight:var(--weight-control)}
+.sessions-knob small{font-size:12px;line-height:1.6;color:var(--muted);text-wrap:pretty}
+.sessions-detail .mw-transcript__log>[data-left-off]{flex-wrap:wrap}
+.sessions-left-off{display:flex;align-items:center;gap:12px;flex:0 0 100%;margin:0 0 20px;font-size:12px;color:var(--accent)}
+.sessions-left-off::after{content:"";flex:1;height:1px;background:currentColor;opacity:.28}
 .sessions-first p{margin:12px 0 0;color:var(--muted);line-height:1.65}
 .sessions-first fieldset{border:none;margin:30px 0 0;padding:0;min-inline-size:0}
 .sessions-first legend{padding:0;margin-bottom:6px;font-weight:var(--weight-title)}
@@ -105,7 +133,7 @@ const SESSIONS_BODY_STYLES = `
 .sessions-detail-title{margin:22px 0 8px}
 .sessions-detail-meta{font-size:12px;gap:6px;color:var(--muted);flex-wrap:wrap;margin-inline:-4px}
 .sessions-axis .sessions-detail-meta button:not(.mw-btn){font-size:12px;color:var(--muted);padding-inline:4px;overflow-wrap:anywhere}
-.sessions-detail-meta span{display:inline-flex;align-items:center;gap:5px}
+.sessions-detail-meta span{display:inline-flex;align-items:center;gap:5px;padding-inline-start:4px}
 .sessions-detail-meta span svg{width:13px;height:13px}
 .sessions-origin{display:grid;gap:8px;justify-items:start;margin-top:10px;font-size:13px;padding:12px;overflow-wrap:anywhere;background:var(--wash);border-radius:var(--r-control)}
 .sessions-detail-head{display:contents}
@@ -238,9 +266,9 @@ const SESSIONS_BODY_STYLES = `
   .sessions-detail-top [data-detail-find]::before{display:none}
   .sessions-axis{padding-block-start:24px}
   .sessions-head h1,.sessions-detail-title{font-size:20px}
-  .sessions-axis .sessions-row{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;min-height:58px;padding-block:10px}
-  .sessions-row-head{grid-column:1/-1}
-  .sessions-tool{font-size:12px}
+  .sessions-axis .sessions-row{gap:10px;min-height:48px}
+  .sessions-row :is(time,.sessions-stand){min-width:0}
+  .sessions-offer{padding:18px 18px 16px}
   .sessions-views{gap:18px;margin-top:18px}
   .sessions-filter-row{padding-inline:8px;gap:6px}
   .sessions-head-actions{gap:2px}
@@ -284,6 +312,7 @@ export function renderSessionsStage(projectId?: string): string {
     `<button type="button" data-sources-toggle aria-haspopup="dialog" hidden>${uiText("workbench.sessions.sources-status")}</button>`,
     renderHelpButton({ topic: "workbench-sessions", label: uiText.text("common.help.title"), size: "sm" }),
     `</div></details></div></header>`,
+    projectId ? `<div data-sessions-follow hidden></div>` : "",
     `<div data-sessions-index hidden><div class="sessions-views" data-view-switch role="tablist" aria-label="${uiText("workbench.sessions.view-group")}">`,
     projectId ? `<button id="sessions-tab-project" type="button" role="tab" aria-controls="sessions-list-panel" data-sessions-view="project">${uiText("workbench.sessions.view-project")}</button>` : "",
     `<button id="sessions-tab-all" type="button" role="tab" aria-controls="sessions-list-panel" data-sessions-view="all">${uiText("workbench.sessions.view-all")}</button>`,

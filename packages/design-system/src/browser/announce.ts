@@ -30,25 +30,37 @@ function region(kind: Kind): HTMLElement {
 }
 
 const QUEUED = "data-mw-queued";
-const ALERT_TARGET = '[role="alert"], [data-browser-live], [data-molis-host-toast]';
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
+/** Bounded ceiling so an urgent alert can never permanently mute polite announcements without user input. */
+const ALERT_HOLD_MS = 4_000;
 let alertHeld = false;
+let alertTimer: ReturnType<typeof setTimeout> | undefined;
 let releaseWatched = false;
 
-const insideAlert = (target: EventTarget | null): boolean =>
-  Boolean(target && typeof (target as Element).closest === "function" && (target as Element).closest(ALERT_TARGET));
+function releaseAlert(): void {
+  alertHeld = false;
+  if (alertTimer !== undefined) {
+    if (typeof clearTimeout === "function") clearTimeout(alertTimer);
+    alertTimer = undefined;
+  }
+}
 
-/** Once an urgent alert has been spoken, polite lines are dropped until another alert or the person's next pointer/key action. */
+/** Once an urgent alert has been spoken, polite lines wait briefly until another alert, the person's next pointer/key action (including inside an alert or toast), or the hold timer expires. */
 function watchAlertRelease(): void {
   if (releaseWatched || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
   releaseWatched = true;
-  document.addEventListener("pointerdown", (event) => {
-    if (!insideAlert(event.target)) alertHeld = false;
-  }, true);
+  document.addEventListener("pointerdown", releaseAlert, true);
   document.addEventListener("keydown", (event) => {
-    if (MODIFIER_KEYS.has((event as KeyboardEvent).key) || insideAlert(event.target)) return;
-    alertHeld = false;
+    if (MODIFIER_KEYS.has((event as KeyboardEvent).key)) return;
+    releaseAlert();
   }, true);
+}
+
+function holdAlert(): void {
+  watchAlertRelease();
+  alertHeld = true;
+  if (alertTimer !== undefined && typeof clearTimeout === "function") clearTimeout(alertTimer);
+  alertTimer = typeof setTimeout === "function" ? setTimeout(releaseAlert, ALERT_HOLD_MS) : undefined;
 }
 
 /** The lines waiting on a region; anything else written there is no line. */
@@ -63,14 +75,13 @@ function queued(node: HTMLElement): string[] | null {
   }
 }
 
-function speak(text: string, options?: AnnounceOptions): void {
+type SpeakOptions = AnnounceOptions & { hold?: boolean };
+
+function speak(text: string, options?: SpeakOptions): void {
   if (!text) return;
   const urgent = options?.urgent === true;
   if (!urgent && alertHeld) return;
-  if (urgent) {
-    watchAlertRelease();
-    alertHeld = true;
-  }
+  if (urgent && options?.hold !== false) holdAlert();
   const kind: Kind = urgent ? "assertive" : "polite";
   const node = region(kind);
   // Lines said before the next frame are held on the region itself and read together, so a later one does not cut off the one
@@ -99,7 +110,7 @@ function speak(text: string, options?: AnnounceOptions): void {
 }
 
 /** Says `text` through whichever announcer the page has now: the host's regions, or a plugin frame's message to its host. */
-export function announce(text: string, options?: AnnounceOptions): void {
+export function announce(text: string, options?: SpeakOptions): void {
   (window.molisAnnounce ?? speak)(text, options);
 }
 

@@ -128,6 +128,20 @@ export function watchCover(page: Document, parts: () => Iterable<Element>, { sig
   let looked = performance.now(), coveredAt = fresh ? looked : -Infinity, begun = -Infinity;
   /** Where each stood at the last look. One that was not there to be seen then has only just come, also when it comes back to where it stood before. */
   let places = new Map<Element, Rect>();
+  const marked = new Set<Element>();
+  const mark = (all: readonly Element[], steady: boolean) => {
+    for (const part of marked) if (!all.includes(part)) { part.removeAttribute("data-cover-settled"); marked.delete(part); }
+    for (const part of all) {
+      if (steady) {
+        const box = places.get(part) ?? rect(part.getBoundingClientRect());
+        part.setAttribute("data-cover-settled", `${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.right - box.left)},${Math.round(box.bottom - box.top)}`);
+        marked.add(part);
+      } else {
+        part.removeAttribute("data-cover-settled");
+        marked.delete(part);
+      }
+    }
+  };
   const haveMoved = (all: readonly Element[]): boolean => {
     const before = places;
     places = new Map(all.map(part => [part, rect(part.getBoundingClientRect())]));
@@ -138,10 +152,11 @@ export function watchCover(page: Document, parts: () => Iterable<Element>, { sig
     const unseen = performance.now() - looked > UNSEEN_MS, over = all.some(part => covered(part, part, rect(part.getBoundingClientRect()), closely));
     looked = performance.now();
     if (over || unseen || moved) coveredAt = looked;
+    mark(all, !over && !unseen && !moved && all.length > 0 && looked - coveredAt > FRAMED_AREA_STEADY_MS);
     return over;
   };
   const timer = view.setInterval(() => look(false), LOOK_MS), options = { capture: true, signal };
-  signal?.addEventListener("abort", () => view.clearInterval(timer), { once: true });
+  signal?.addEventListener("abort", () => { view.clearInterval(timer); mark([], false); }, { once: true });
   for (const name of ["pointerdown", "keydown"]) page.addEventListener(name, event => { begun = event.timeStamp; look(true); }, options);
   return () => look(true) ? "covered" : begun - coveredAt < FRAMED_AREA_STEADY_MS ? "moved" : null;
 }

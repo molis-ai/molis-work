@@ -19,6 +19,10 @@ export function formatActivityTime(iso: string | null | undefined): string {
   return globalThis.format.date(iso, "datetime");
 }
 
+/** The time alone for today, with its day for any other. */
+export const lookedAt = (iso: string): string => new Date(iso).toDateString() === new Date().toDateString() 
+  ? globalThis.format.date(iso, "time") : formatActivityTime(iso);
+
 export function watchSessionChanges(signal: AbortSignal | undefined, projectId: string, recheck: () => void, clear: (scope: boolean) => void) {
   channel?.addEventListener("message", event => {
     const change: SessionChange = event.data;

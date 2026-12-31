@@ -631,7 +631,7 @@
 
 ### 原底栏布局
 
-用户 2026-11-17 看过可点原型（[`docs/design/screen-polish/helm.html`](../../docs/design/screen-polish/README.md)，第 34 屏）后定稿，[路线书决定 53](../post-anticorruption-roadmap/reference/decisions.md#decision-53)。样子和每一处的由来在[逐屏打磨方案](../screen-polish/spec.md)第四节「底栏第十三版」，接线、七种对话、八种等你在它的第九节「底栏第十三版定稿以后」。
+用户 2026-11-17 看过可点原型（[`docs/design/screen-polish/helm.html`](../../docs/design/screen-polish/README.md)，第 34 屏）后定稿，[路线书决定 53](../post-anticorruption-roadmap/reference/decisions.md#decision-53)。样子和每一处的由来在[逐屏打磨方案](../archive/screen-polish/spec.md)第四节「底栏第十三版」，接线、七种对话、八种等你在它的第九节「底栏第十三版定稿以后」。
 
 **不变的。** 这本书的事实部分一条不动：三个词（事项、事件、任务）；事件由插件和助理在 Manifest 里登记；线读取、安放、任务总表、等你只读一处；任务的结果回到派出它的助理；每样事实归谁（§6.2）；记录（§6.6）；插件要登记的（§5）。合同、系统动作、路由都不改。「事项线」这个名字留作这项平台能力的名字，界面文字里不再出现「线」。
 

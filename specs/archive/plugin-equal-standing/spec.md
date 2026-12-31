@@ -1,15 +1,17 @@
 # 插件同等地位收口：Goals 减负与去特权（Plugin Equal Standing）
 
-状态：合后整改另有 [#2187](https://github.com/molis-ai/molis-work/pull/2187)、[#2192](https://github.com/molis-ai/molis-work/pull/2192)；原转入 Backlog 的五项已全部结清并删除（`BL-b44-coding-scene-enum`、`BL-b44-feed-home-dir-and-styles`、`BL-b44-information-plan-to-feed` 由 [#2209](https://github.com/molis-ai/molis-work/pull/2209) 结清；`BL-b44-shell-goals-state` 由 [#2219](https://github.com/molis-ai/molis-work/pull/2219) 结清；`BL-b44-shared-styles-plugin-names` 于 2026-11-22 结清并加永久门禁）；外壳剩余四处记 `BL-shell-goals-leftovers`；PEQ-11 仍待一骏本人实物验收（2026-11-22 独立复核更新）。此前：第 44 批实现已随 PR [#2155](https://github.com/molis-ai/molis-work/pull/2155)（`b819fbbf61`）合入 main，并于 2026-11-20 独立复核后完成全部 P0/P1/P2 整改（见[第 44 批合后独立复核记录](../post-anticorruption-roadmap/reference/batches/44.md#收尾检查)）；**PEQ-11 仍待一骏本人实物验收**。用户 2026-11-13 已就第 6 节 D1～D10 与 D6b 全部拍板（D9 取代 D4）；排期定为独立一批（D10）：即路线书[第 44 批](../post-anticorruption-roadmap/reference/batches/44.md)，原 44～89 已顺延为 45～90；片 3 并进第 39 批（#2105 已完成），片 4 并进第 41 批（#2078 已完成）；2026-11-19 随 #2163 按用户批准的选项 A 拍平进干净 v1 基线，2026-11-20 按用户批准的 A1～A4 完成合后复核整改。本文盘点取自 main `6f6ac8d060`，行号以该提交为准；9a.5 节的补充取自 main `dbcf562a67`。
+> 归档（2026-12-30）：判定为**已实现**。第 44 批（`#2155`）及合后整改（`#2187`/`#2192`/`#2209`/`#2219`/`#2258`）已合入 `main`，并经后续 `44B`、`106`～`111`、`113` 批完成全员插件平等化收口（按 2026-12-30 用户决定 8 归档）。剩余事项已移到统一待办清单：BL-shell-goals-leftovers。
+
+状态：合后整改另有 [#2187](https://github.com/molis-ai/molis-work/pull/2187)、[#2192](https://github.com/molis-ai/molis-work/pull/2192)；原转入 Backlog 的五项已全部结清并删除（`BL-b44-coding-scene-enum`、`BL-b44-feed-home-dir-and-styles`、`BL-b44-information-plan-to-feed` 由 [#2209](https://github.com/molis-ai/molis-work/pull/2209) 结清；`BL-b44-shell-goals-state` 由 [#2219](https://github.com/molis-ai/molis-work/pull/2219) 结清；`BL-b44-shared-styles-plugin-names` 于 2026-11-22 结清并加永久门禁）；外壳剩余四处记 `BL-shell-goals-leftovers`；PEQ-11 仍待一骏本人实物验收（2026-11-22 独立复核更新）。此前：第 44 批实现已随 PR [#2155](https://github.com/molis-ai/molis-work/pull/2155)（`b819fbbf61`）合入 main，并于 2026-11-20 独立复核后完成全部 P0/P1/P2 整改（见[第 44 批合后独立复核记录](../../post-anticorruption-roadmap/reference/batches/44.md#收尾检查)）；**PEQ-11 仍待一骏本人实物验收**。用户 2026-11-13 已就第 6 节 D1～D10 与 D6b 全部拍板（D9 取代 D4）；排期定为独立一批（D10）：即路线书[第 44 批](../../post-anticorruption-roadmap/reference/batches/44.md)，原 44～89 已顺延为 45～90；片 3 并进第 39 批（#2105 已完成），片 4 并进第 41 批（#2078 已完成）；2026-11-19 随 #2163 按用户批准的选项 A 拍平进干净 v1 基线，2026-11-20 按用户批准的 A1～A4 完成合后复核整改。本文盘点取自 main `6f6ac8d060`，行号以该提交为准；9a.5 节的补充取自 main `dbcf562a67`。
 
 需求维护：Claude（本会话）；实现：待分配。类型：底层与架构（主）、横向能力、产品线（Goals、Feed、Coding、Inbox、Todo、Pages、灵光、Images）。决策标记：**直接做**（D1～D10、D6b 已定，见第 6 节）。
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：本规范是第 44 批（及在途复核清扫 `#2258`）的收口基线；全仓剩余特殊插件与平台特例已由后续[特殊逻辑平民化](../plugin-specials-demotion/spec.md)（[`44B`](../post-anticorruption-roadmap/reference/batches/44b.md)）与[统一工作分区](../unified-partition-plugins/spec.md)（[`106`～`111`](../post-anticorruption-roadmap/reference/batches/106.md)）按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)进一步彻底清零：Shelf 剥离插件外衣收归纯平台 `modules/shelf`（`always_on = 0`、`dual_instance = 0`）、旧 Alchemist 彻底删除、`text-stats` 已于 `#2243` 退役、`planning-methods` 迁入 `packages/system-skills/`，全仓收敛为 20 个完全平等的统一分区插件。
+> **2026-11-22 架构校准（[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../../plugin-specials-demotion/spec.md) + [统一工作分区](../../unified-partition-plugins/spec.md)）**：本规范是第 44 批（及在途复核清扫 `#2258`）的收口基线；全仓剩余特殊插件与平台特例已由后续[特殊逻辑平民化](../../plugin-specials-demotion/spec.md)（[`44B`](../../post-anticorruption-roadmap/reference/batches/44b.md)）与[统一工作分区](../../unified-partition-plugins/spec.md)（[`106`～`111`](../../post-anticorruption-roadmap/reference/batches/106.md)）按[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66)进一步彻底清零：Shelf 剥离插件外衣收归纯平台 `modules/shelf`（`always_on = 0`、`dual_instance = 0`）、旧 Alchemist 彻底删除、`text-stats` 已于 `#2243` 退役、`planning-methods` 迁入 `packages/system-skills/`，全仓收敛为 20 个完全平等的统一分区插件。
 
 > [!NOTE]
-> **2026-11-28 终极平权收口（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)与[总规范](../slimming-and-unified-permissions/spec.md) `SLIM-20`）**：[第 113 批](../post-anticorruption-roadmap/reference/batches/113.md)进一步清除最后 11 处 1-of-20 私有注册钩子与平台硬编码插件名（`C1..C11`，含将 `goals` 迁入统一 `srcdoc` iframe 删 `pageClient`、清零 `databases.project`/签名分级/语言包点名插件与静态 Tab/图标表），全员插件 100% 统一为唯一 `plugin_uuid`、独立分区库、单扩展进程 `ExtensionHost`、按需懒加载 `srcdoc` iframe 与 `S01..S22` Opt-In Manifest 平等协议。
+> **2026-11-28 终极平权收口（[决定 70](../../post-anticorruption-roadmap/reference/decisions.md#decision-70)与[总规范](../../slimming-and-unified-permissions/spec.md) `SLIM-20`）**：[第 113 批](../../post-anticorruption-roadmap/reference/batches/113.md)进一步清除最后 11 处 1-of-20 私有注册钩子与平台硬编码插件名（`C1..C11`，含将 `goals` 迁入统一 `srcdoc` iframe 删 `pageClient`、清零 `databases.project`/签名分级/语言包点名插件与静态 Tab/图标表），全员插件 100% 统一为唯一 `plugin_uuid`、独立分区库、单扩展进程 `ExtensionHost`、按需懒加载 `srcdoc` iframe 与 `S01..S22` Opt-In Manifest 平等协议。
 
 ## 白话说明
 
@@ -19,7 +21,7 @@
 
 **做完能看到什么。** 用户：新项目不再默认带 Goals，要用时和别的插件一样添加、也能移除；没有 Goals 的项目里，项目指导、决定记录、Agent 运行、MCP 连接照常工作。桌面胶囊整个删掉，以后重做；CLI 里的 Goals 命令也删掉。开发者：平台代码与合同里不再出现某个插件的名字或业务词；任何插件（含第三方）都能用同一套声明拿到今天只有 Goals、Feed 等才有的位置。
 
-**为什么排在这里。** 第三方插件安装、统一状态词表（[状态机平台能力](../state-machine-platform/spec.md)）、智能呈现与主线这些在排的批次，都会把今天的「Goals 特例」固化进新合同；合同还没对外开放（[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)：首个外部安装之前不留兼容期），现在改代价最小。
+**为什么排在这里。** 第三方插件安装、统一状态词表（[状态机平台能力](../../state-machine-platform/spec.md)）、智能呈现与主线这些在排的批次，都会把今天的「Goals 特例」固化进新合同；合同还没对外开放（[合同变更流程](../../../docs/system/CONTRACT-CHANGES.md)：首个外部安装之前不留兼容期），现在改代价最小。
 
 **需要你做什么。** D1～D10 与 D6b 已在 2026-11-13 定下。
 
@@ -37,7 +39,7 @@
 
 ### 1.2 已经做掉的（不再列）
 
-10-18 起防腐线已改掉：Goals 迁到 Runtime 装配（`registration.ts` 的 `project_runtime` + `runtime`）；Goals 不再只信内置调用者（PG-006）；项目库身份不再是 Goals 的看板（PG-021，`managed-project-database.ts:8`）；页面请求前不再对账 Goals 决定（PG-033）；工作台手写舞台已由声明替代（PG-060）。防腐线已归档（[repository-anti-corruption](../archive/repository-anti-corruption/spec.md)），剩下的项没有人接，本需求接手。
+10-18 起防腐线已改掉：Goals 迁到 Runtime 装配（`registration.ts` 的 `project_runtime` + `runtime`）；Goals 不再只信内置调用者（PG-006）；项目库身份不再是 Goals 的看板（PG-021，`managed-project-database.ts:8`）；页面请求前不再对账 Goals 决定（PG-033）；工作台手写舞台已由声明替代（PG-060）。防腐线已归档（[repository-anti-corruption](../repository-anti-corruption/spec.md)），剩下的项没有人接，本需求接手。
 
 ## 2. 目标与判断标准
 
@@ -52,7 +54,7 @@
 
 - 不重写 Goals 的产品功能（Goal 树、画布、看板、事件文档照旧），只搬走不属于它的东西、去掉平台对它的点名。
 - 不动第 3 节保留的平台部件。
-- 不改真实 Home 的数据；涉及存量的按[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)与升级链走，动真实 Home 先弹窗问。
+- 不改真实 Home 的数据；涉及存量的按[合同变更流程](../../../docs/system/CONTRACT-CHANGES.md)与升级链走，动真实 Home 先弹窗问。
 - 不一次删光所有测试里的 goal 字样；测试随实现改。
 
 ## 3. 保留特殊地位的平台部件（白名单）
@@ -79,7 +81,7 @@
 | G1 | **项目指导**：每次 Agent Run、助理回合的项目层提示词 | Goals 的 guidance 动作；宿主 `goal-callers.ts` 的 `readProjectGuidance` 经 `goals.guidance.read` 读 | `agent-host-composition.ts:388`、`assistant/assistant-authority.ts:167`、`mcp-context-tools.ts:15`；项目没有 Goals 就没有项目指导 |
 | G2 | **可信用户决定、项目审批规则、策略绑定**（原 Governance Module，S9-3 并入） | `plugins/native/goals/src/governance/`、`contract/governance-collaboration.ts` | MCP 的管理入口只有平台通用的 `review_request`，只读请求（`initialize` 在第 44B 批删除；`review_decide` 在 2026-12-24 删除，决定只在工作台作出）；旧的 Goals 专用 `event_decide`／`goal_tree_decide` 已在第 39 批删除。设置页 rules 节；页面视图的 `policy_bindings` 读取平台规则投影（第 39 批后不再有 Goals 私有表） |
 | G3 | **规划方法库**：37 个方法、个人副本、项目>个人>内置的取用顺序 | `plugins/native/goals/methods/`；Goals 的 Home 半实例 `home-plugin.ts`（`dual_instance`） | 设置页 planning 节、规划页（`web-planning.ts`）。**第 41 批已删**（2026-11-14）：方法是随系统自带的技能包，Goals 不读、不存、不采用，Home 半实例与规划页都没有了 |
-| G4 | **逐项依据与验收**：要求的认可、完成批准、证据档位 | Goals（第 24-3 批、[决定 25、35](../post-anticorruption-roadmap/reference/decisions.md)） | 第 66-3 批「Goals 依据三档与同一验收卡」、第 27-4 批 Goals 余项还要继续加；第 32-2 批助理后台任务的逐项认可原本也要用它 |
+| G4 | **逐项依据与验收**：要求的认可、完成批准、证据档位 | Goals（第 24-3 批、[决定 25、35](../../post-anticorruption-roadmap/reference/decisions.md)） | 第 66-3 批「Goals 依据三档与同一验收卡」、第 27-4 批 Goals 余项还要继续加；第 32-2 批助理后台任务的逐项认可原本也要用它 |
 | G5 | **工作终端与推进提示**：按 Goal 开、列、关工作终端，生成「推进这个 Goal」的提示 | Goals 的 `terminal-actions.ts`、路由 `/goals/:goalId/terminals`（`plugins/native/goals/src/manifest.ts:54-56`、`http/terminals.ts`）；工作台 `apps/workbench/src/terminal/client-prompt.ts` | 平台的启动终端服务（S-103）已在，但「对一个对象开工作终端」只有 Goals 能做 |
 
 ### 4.2 平台合同把 Goal 当一等概念
@@ -165,7 +167,7 @@
 - Goal 页、片段、设置、规划、胶囊：走 Runtime 的页面与路由声明（同其他插件），宿主删 `web-goals-read.ts`、`web-planning.ts` 和 `GoalsWebView` 里的 Goals 字段。
 - 宿主替 Goals 取数写数（H2）：项目简介、上手、演示数据各自改走公开动作目录（不钉死提供方）或声明式贡献。
 - 设置节（H3）：插件声明自己的设置节，外壳按声明排；Goals 只留属于 Goal 的设置。
-- 外壳启动（H4）：默认面取用户上次所在或首个已装插件，不写 `"goals"`；Goals 客户端只经登记的 `pageClient` 装载（[页面客户端生命周期](../archive/page-client-lifecycle/spec.md)）。
+- 外壳启动（H4）：默认面取用户上次所在或首个已装插件，不写 `"goals"`；Goals 客户端只经登记的 `pageClient` 装载（[页面客户端生命周期](../page-client-lifecycle/spec.md)）。
 - 样式（H5）：随 Goals 包下发（按 PG-070 的按需 css）。
 - CLI（H6，D6b 已定）：写死的 7 个 Goals 动作及对应命令一并删掉（`apps/cli/src/command-dispatch.ts` 的 `GOALS` 与各分支、`protocol.ts` 的相应条目、宿主交给 CLI 的 Goals 动作端口、CLI README 与文档里的这些命令），不改成通用命令、不留旧名。删前核清谁在调（脚本、测试、文档）。
 - 胶囊（H7，D6 已定）：整个删掉——桌面壳的胶囊窗口（`apps/desktop/src/capsule-shell.ts` 及 Tauri 一侧的接线）、宿主的胶囊路由与 `capsule.ts`、Goals 的 `createGoalsCapsuleProjection` 与 `capsule-menu.ts`；删的同一个改动里登记一条重做待办，不留兼容。
@@ -211,7 +213,7 @@
 | D9 | 用户另给（取代 D4）：原来的 Goal 比较重，借此轻量化——要求、证据、认可、返工抽成平台能力，连同之前的终端执行一起解耦 |
 | D10 | A：独立一批，插在原第 44 批之前（现为第 44 批，原 44～89 顺延一号）；可信决定那片并进第 39 批，规划方法那片并进第 41 批；第 47 批之前合完 |
 
-影响排期的已同步到路线书[决策记录](../post-anticorruption-roadmap/reference/decisions.md#decision-42)。
+影响排期的已同步到路线书[决策记录](../../post-anticorruption-roadmap/reference/decisions.md#decision-42)。
 
 ## 7. 产品检查
 
@@ -230,7 +232,7 @@
 | 3 能力注册 | 决定入口、接续摘要、设置节、上手承接都做成声明 + 动作目录，一份供页面、Agent、MCP（桌面胶囊已按 D6 删除） |
 | 4 合同 | 改：placement、action-subjects、memory、contextual、dom-events、context-ledger、skills、Goals 公开 contract、MCP 受保护决定入口（D3）、Manifest 新声明；删：胶囊的宿主路由与原生桥（D6）、CLI 的 Goals 命令（D6b）、`goal-advance` Skill（D7）。首个外部安装之前，按阶段一不留兼容期，一个 PR 改完消费者；先单独开合同片（片 1） |
 | 5 放在哪个包 | 新平台服务放 `horizontal/` 新包或 `modules/projects`，不进宿主 |
-| 6 表与存储 | 项目指导、决定记录搬家涉及表的主人变更：升版本、写升级段、补金样（[升级链设计](../archive/upgrade-continuity/upgrade-chain-design.md)）；真实 Home 不动，开工前弹窗问 |
+| 6 表与存储 | 项目指导、决定记录搬家涉及表的主人变更：升版本、写升级段、补金样（[升级链设计](../upgrade-continuity/upgrade-chain-design.md)）；真实 Home 不动，开工前弹窗问 |
 | 7 兼容与迁移 | 存量数据要搬（决定记录、项目指导；个人规划方法不搬，用户 2026-11-14 定直接删）：这是迁移逻辑，开工前按 `AGENTS.md` 写进 `docs/system/CONTRACT-CHANGES.md`「当前保留机制」并经用户确认 |
 | 8 安全边界 | 碰：MCP 受保护决定入口（可信来源）、动作网关的可信身份；改动同步 `docs/system/SECURITY-INVARIANTS.md` 与拒绝测试 |
 | 9 调用次数 | 每页请求不再额外读 Goals；接续摘要按已装插件汇总，限定一次批量读 |
@@ -254,7 +256,7 @@
 9. **要求与认可回平台**（D9）：平台的要求—证据—认可—返工能力（与第 39 批的同一审查合同对齐）由第 32-2 批建（排在 44 之前）；本片把 Goals 现有的要求、认可、依据档位搬过去并改为消费；第 66-3 批在它之上做。
 10. **终端执行解耦**（D9）：平台终端服务支持「按对象开工作终端」的声明；Goals 删终端动作、路由，工作台终端不写 Goal。
 
-片 2、9、10 互不依赖，都依赖片 1；片 3 并进第 39 批（合同随 39 的审查合同先落，片 1 消费它）；片 4 并进第 41 批，不依赖片 1；片 9 依赖第 32-2 批的平台能力；片 5 依赖 2、3、9、10；片 6 独立；片 7 只依赖片 1。编排见[路线书第 44 批](../post-anticorruption-roadmap/reference/batches/44.md)。
+片 2、9、10 互不依赖，都依赖片 1；片 3 并进第 39 批（合同随 39 的审查合同先落，片 1 消费它）；片 4 并进第 41 批，不依赖片 1；片 9 依赖第 32-2 批的平台能力；片 5 依赖 2、3、9、10；片 6 独立；片 7 只依赖片 1。编排见[路线书第 44 批](../../post-anticorruption-roadmap/reference/batches/44.md)。
 
 ## 9a. 对照路线书的复查（2026-11-13）
 
@@ -304,11 +306,11 @@
 | 73 导入导出 | 整份 Home 与资产包 | 资产包不带固定的 `goals` 段（9a.1） |
 | 84 Coding C／D 期的 CLI／MCP | Coding 自己的 CLI | 与 D6b 删平台 CLI 的 Goals 命令不冲突 |
 
-已写进批次文件（2026-11-13）：32-2、35、45、47 的前置，66-3 改名并加前置 44，70-10 前置改为 41-2。同日按用户要求把其余几行也逐批复查、提前改好（不再等开工时核）：12、17、19、26、28、31-2、32-2、33、36-2、37-2、39、44、45、46、47-2、48-4、52、53、56、57、63、64、66、68、69、70、71、73、75、76、83、84、85、89、90、SRV-1、SRV-2、SRV-5 的批次文件，以及它们的来源需求书；改法与依据见路线书[依赖一节的 11-13 Goals 复查](../post-anticorruption-roadmap/reference/dependencies.md#section-4-1113-goals)。
+已写进批次文件（2026-11-13）：32-2、35、45、47 的前置，66-3 改名并加前置 44，70-10 前置改为 41-2。同日按用户要求把其余几行也逐批复查、提前改好（不再等开工时核）：12、17、19、26、28、31-2、32-2、33、36-2、37-2、39、44、45、46、47-2、48-4、52、53、56、57、63、64、66、68、69、70、71、73、75、76、83、84、85、89、90、SRV-1、SRV-2、SRV-5 的批次文件，以及它们的来源需求书；改法与依据见路线书[依赖一节的 11-13 Goals 复查](../../post-anticorruption-roadmap/reference/dependencies.md#section-4-1113-goals)。
 
 ### 9a.4 依赖关系与位置（D10 已定）
 
-- 位置：[第 44 批](../post-anticorruption-roadmap/reference/batches/44.md)「插件同等地位收口」（片 1、2、5～10）；片 3 在 [39-2](../post-anticorruption-roadmap/reference/batches/39.md#batch-39-item-2)、片 4 在 [41-2](../post-anticorruption-roadmap/reference/batches/41.md#batch-41-item-2)。第 47 批之前合完；最晚第 57 批（M1）之前。
+- 位置：[第 44 批](../../post-anticorruption-roadmap/reference/batches/44.md)「插件同等地位收口」（片 1、2、5～10）；片 3 在 [39-2](../../post-anticorruption-roadmap/reference/batches/39.md#batch-39-item-2)、片 4 在 [41-2](../../post-anticorruption-roadmap/reference/batches/41.md#batch-41-item-2)。第 47 批之前合完；最晚第 57 批（M1）之前。
 - 片 1（合同）→ 片 2、7、9、10 → 片 5 → 片 8；片 6 独立。片 3 的合同部分（受保护的决定入口、可信决定记录）随 39 的审查合同先落，第 44 批的片 1 只消费它；片 4 不依赖片 1，随 41 做。
 - 必须早于：66-3（片 9）；45（片 5）；47（片 7 与合同）。排在 44 之前、原本要用这些片的：32-2 直接建平台的要求—认可能力（片 9 的平台一半前移到 32-2）；35 不新增对 Goals 项目指引的读取，平台项目指导等片 2；39、41 分别带上片 3、片 4。
 - 并进：片 3 并进第 39 批；片 4 并进第 41 批。
@@ -346,7 +348,7 @@
 14. **PEQ-14** 仓库里没有 `skills/goal-advance/`，安装流程不再向外部 Runtime 分发它，文档里没有指向它的说明。
 15. **PEQ-15** CLI 没有任何写死的插件动作或命令；文档里没有指向已删 Goals 命令的说明。
 16. **PEQ-16** 在没有 Goals 的项目里，助理后台任务能逐项看产物、逐项认可或退回、返工后只复核受影响项；同一能力用在 Goal 上时结果一致，事实只存一份。
-17. **PEQ-17**（2026-12-01 按[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77) 改写：不再有「插件申报对象终端」）一个示例插件申报 `terminal:run` 并在安装时获得同意后，能用平台的终端服务开、列、关自己的终端；没获得同意的同一个插件被拒；Goals 与置物架包里没有终端动作与路由；助理终端不带入插件对象的上下文（[决定 111](../post-anticorruption-roadmap/reference/decisions.md#decision-111)）。
+17. **PEQ-17**（2026-12-01 按[决定 77](../../post-anticorruption-roadmap/reference/decisions.md#decision-77) 改写：不再有「插件申报对象终端」）一个示例插件申报 `terminal:run` 并在安装时获得同意后，能用平台的终端服务开、列、关自己的终端；没获得同意的同一个插件被拒；Goals 与置物架包里没有终端动作与路由；助理终端不带入插件对象的上下文（[决定 111](../../post-anticorruption-roadmap/reference/decisions.md#decision-111)）。
 
 ## 11. 预警
 
@@ -372,13 +374,13 @@
 | 2026-11-13 | 复查：12-2「采用后接 Coding」怎么接（弹窗） | 声明提前到 12-2（推荐）；先写死登记例外；推迟到 44 之后 | 声明提前到 12-2 | 「可承接上手材料」声明最小形式随 12-2 先落，片 1／片 7 只迁 Todo、Pages |
 | 2026-11-13 | 复查：Coding 的命令行入口放哪（弹窗） | 插件声明命令（推荐）；只给通用调用动作入口；平台 CLI 留 coding run 作例外 | 插件声明命令 | 84-1 先落「插件在 Manifest 声明命令、CLI 按已装插件生成子命令」，CLI 不写 Coding |
 | 2026-11-13 | 复查：审查合同稿谁先写（弹窗） | 32-2 先写共用合同稿（推荐）；拆一个设计小片提前 | 32-2 先写 | 32-2 开工前把审查合同写进授权需求书，39-1 沿用并补全 |
-| 2026-11-17 | 第 44 批定样：新项目首屏（弹窗，[定样](../../docs/design/archive/project-without-goals/README.md)） | A 一个入口（推荐）；B 加起步组合；C 落到首个插件 | A 一个入口 | PEQ-07 改为无历史时进「项目首页」；片 5 |
+| 2026-11-17 | 第 44 批定样：新项目首屏（弹窗，[定样](../../../docs/design/archive/project-without-goals/README.md)） | A 一个入口（推荐）；B 加起步组合；C 落到首个插件 | A 一个入口 | PEQ-07 改为无历史时进「项目首页」；片 5 |
 | 2026-11-22 | 36A 第 6 项：新项目首页几个入口（弹窗） | 照样稿三个入口；维持一个入口 | 照样稿三个入口 | PEQ-07 改为三个入口（带入资料、开始一件工作、添加插件）；POLISH-81 |
 | 2026-11-22 | 36A 第 6 项：首页「目标」段（弹窗） | 进展段通用化（推荐）；只在装了 Goals 时由平台画目标 | 进展段通用化 | 任何插件可在概况里申报一棵带完成数的树，平台首页不认识 Goals；POLISH-78 |
 | 2026-11-17 | 第 44 批定样：移除与加回（弹窗） | A 就地再点一次（推荐）；B 确认气泡 | A 就地再点一次 | 沿用通用的再点一次，文案按插件通用写；移除后格子标「数据已保留」、提示可撤销；片 5、PEQ-02、PEQ-11 |
-| 2026-11-17 | 存量搬迁（弹窗，[CONTRACT-CHANGES「第 44 批存量搬迁」](../../docs/system/CONTRACT-CHANGES.md)） | 指导 A；要求认可 B1 全搬（推荐）／B2 只搬定义／B3 不搬；goal-advance 收据 C | 指导 A；要求认可 B1；收据 C | 片 2、片 9、第 7 项按草案实现；B1 的同步前提开工时定 |
+| 2026-11-17 | 存量搬迁（弹窗，[CONTRACT-CHANGES「第 44 批存量搬迁」](../../../docs/system/CONTRACT-CHANGES.md)） | 指导 A；要求认可 B1 全搬（推荐）／B2 只搬定义／B3 不搬；goal-advance 收据 C | 指导 A；要求认可 B1；收据 C | 片 2、片 9、第 7 项按草案实现；B1 的同步前提开工时定 |
 | 2026-11-17 | 门禁（弹窗） | PEQ-03「平台目录不 import 插件包」新门禁；已改的 CLI 边界与管理接线两处门禁脚本 | 都同意 | 片 5 加门禁；两处脚本改动随本批 PR |
-| 2026-11-14 | 审查合同交付顺序（弹窗） | 39 先起草，或继续等 32-2 | 39 先起草并由同一只读代理合审 | 32-2 仍拥有要求与认可，44 消费对应平台能力，见[决定 43 补充](../post-anticorruption-roadmap/reference/decisions.md#decision-43-review-order) |
+| 2026-11-14 | 审查合同交付顺序（弹窗） | 39 先起草，或继续等 32-2 | 39 先起草并由同一只读代理合审 | 32-2 仍拥有要求与认可，44 消费对应平台能力，见[决定 43 补充](../../post-anticorruption-roadmap/reference/decisions.md#decision-43-review-order) |
 | 2026-11-14 | 第 41 批：方法与 Goals 的关系、个人存量方法（对话与弹窗） | 搬成技能；留只读；直接删 | 方法是独立技能、和 Goals 没有关系；旧的个人方法库直接删、相关代码清掉 | 片 4 按此做完：Goals 无方法库、无 Home 半实例；项目库 Goals 的表 3→4 |
 | 2026-11-18 | 第 44 批第 3 项要求与认可（弹窗，[合同设计稿 §10.9](contract-design.md)） | 十一问，各有推荐 | 全选推荐 | 认可记录进项目库；平台加复查档；改结果说明不联动；平台采用之后的反驳让认可失效；执行方直接调平台；完成后只提示不重开；不看交付物；不一致拒绝升级；Goals 升级专用入口作「迁移例外」（D8 白名单本身不变，另开一栏）；只在要求或交付分叉时冲突；同步来的认可要凭据 |
 | 2026-11-19 | 合并 main #2163 发布前 v1 清理后的迁移口径 | 选项 A：随 #2163 一并拍平进干净 v1 基线；选项 B：保留 6→7 迁移段与 dev.8 | 选项 A | 指导、要求认可、Inbox 开放约束、Goals 私有表与同步集合、放置边、上手旅程、接入收据均拍平为干净 v1，零迁移段；PEQ-03 迁移例外清零；登记 `same-version-exceptions.json` 并重生成 `0.1.0` 金样 |

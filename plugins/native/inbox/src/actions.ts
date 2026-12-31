@@ -395,7 +395,7 @@ export const inboxActions = {
   ]),
   list: withResultItems(define<Page<InboxActionEntry> & { partial?: boolean }>()("inbox.list", "待处理事项", "List a page of Inbox items and their current versions in this project. A partial result does not cover all sources.", "query",
     { type: "object", properties: pageFields }, { ...pageSchema(entrySchema), properties: { ...pageSchema(entrySchema).properties, partial: { type: "boolean" } } }, ["inbox:read"]), { list: "items", id: "entry_key" }),
-  setStatus: undoable(entryRefresh(define<{ entry: InboxActionEntry } & InboxStatusChange>()("inbox.entry.status", "更新事项状态", "Record the status for seen_revision or, if omitted, the current revision. The latest local action wins. Later source revisions can resurface the item.", "local_write", statusInput, { type: "object", properties: { entry: entrySchema, before: statusInput.properties.status, after: handledState }, required: ["entry"] }, ["inbox:write", "attention:write"])),
+  setStatus: undoable(entryRefresh(define<InboxStatusChange>()("inbox.entry.status", "更新事项状态", "Record the status for seen_revision or, if omitted, the current revision. The latest local action wins. Later source revisions can resurface the item.", "local_write", statusInput, { type: "object", properties: { entry: entrySchema, before: statusInput.properties.status, after: handledState }, required: ["entry"] }, ["inbox:write", "attention:write"])),
     { undo: { capability_id: "inbox.entry.status.undo", input: { entry_key: "entry.entry_key", status: "before", after: "after" } } }),
   undoStatus: entryRefresh(define<{ entry: InboxActionEntry }>()("inbox.entry.status.undo", "撤销状态更新", "Undo one status change with the before and after it returned. Refused if the item was handled again or its source raised it again since.", "local_write",
     undoStatusInput, { type: "object", properties: { entry: entrySchema }, required: ["entry"] }, ["inbox:write", "attention:write"])),
@@ -432,13 +432,13 @@ export const INBOX_ACTIONS: readonly ActionDefinition[] = Object.values(inboxAct
 export const INBOX_ACTION_PERMISSIONS = ["inbox:read", "inbox:write", "pages:read", "pages:write", "model:invoke", "functions:invoke", "feed:read", "attention:write", "judgments:write", "evidence:read"] as const;
 
 /** What a status change replaced and made; none when the entry already had the status. */
-export interface InboxStatusChange { before?: AttentionStatus; after?: InboxHandled }
+export interface InboxStatusChange { entry: InboxActionEntry; before?: AttentionStatus; after?: InboxHandled }
 export interface InboxJudgmentWritten { function_key: string | null; change?: InboxSlotChange }
 export interface InboxActionPorts {
   listEntries(request: PageRequest): Page<InboxActionEntry> & { partial?: boolean };
   entry(key: string): InboxActionEntry | undefined;
   stageSubjects?(entries: readonly InboxActionEntry[], caller: ActionExecutionContext): Promise<readonly InboxStageSubject[]>;
-  setStatus(entryKey: string, status: AttentionStatus, seenRevision?: number): Promise<{ entry: InboxActionEntry } & InboxStatusChange>;
+  setStatus(entryKey: string, status: AttentionStatus, seenRevision?: number): Promise<InboxStatusChange>;
   undoStatus?(input: InboxUndoStatusInput): Promise<InboxActionEntry>;
   pagesResults?(caller: ActionCallContext): readonly InboxPagesResult[] | Promise<readonly InboxPagesResult[]>;
   preparePages?(input: SubjectOffersInput, caller: ActionCallContext): Promise<InboxPagesInput | null>;

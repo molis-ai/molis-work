@@ -301,6 +301,11 @@ export function mcpToolPermission(owner: { project_id: string; plugin_id: string
 
 /** The key of an answer for a send to one repository from one account. */
 export const repositoryFrom = (account: string, repository: string): string => JSON.stringify([account, repository]);
+/** The repository an answer's key stands for, and whether it is for a push there, which goes out from no account; none for one that is for an account as a whole. */
+export function repositoryOfAnswer(object: string): { readonly repository: string; readonly pushes: boolean } | undefined {
+  if (object.startsWith("[")) { const [, repository] = JSON.parse(object) as [string, string]; return { repository, pushes: false }; }
+  return object.includes("/") ? { repository: object, pushes: true } : undefined;
+}
 
 /** What an answer for a send stands for: the account and, where the action says which repository its input names (`to_repository`), that one alone. None where the input does not say it. */
 function sentTo({ action: { to_repository: to } }: ActionView, account: string | undefined, input: unknown): { object?: string; place?: string } | undefined {

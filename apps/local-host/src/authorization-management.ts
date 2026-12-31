@@ -33,7 +33,7 @@ import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/ass
 import { PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentsFromGrant } from "@molis-ai/molis-work-plugin-runtime";
 import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { repositoryOfAnswer, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
@@ -157,9 +157,9 @@ const KINDS: readonly Kind[] = [
     // For every space it can only be refused or asked: an allow is given where the work is.
     answers: grant => grant.scope.kind === "home" && !isClient(grant) && grant.effect !== "allow" ? ["ask", "deny"] : ANSWERS,
     tell: (grant, ports) => {
-      const target = actionReferenceOfGrant(grant.capability)!;
-      return { title: actionTitle(ports, target, grantProjectId(grant)), scope: [target.provider_id],
-        ...(target.object === undefined ? {} : { reason: typeof grant.coverage?.place === "string" ? t.text("workbench.authorization.one-place", { place: grant.coverage.place }) : t.text("workbench.authorization.one-account") }) };
+      const target = actionReferenceOfGrant(grant.capability)!, sends = target.object === undefined ? undefined : repositoryOfAnswer(target.object);
+      return { title: sends?.pushes ? t.text("workbench.agent-review.send-push") : actionTitle(ports, target, grantProjectId(grant)), scope: [target.provider_id],
+        ...(sends ? { reason: t.text("workbench.authorization.one-place", { place: sends.repository }) } : target.object === undefined ? {} : { reason: t.text("workbench.authorization.one-account") }) };
     } },
   { owner: "mcp-tool", holds: grant => grant.capability.startsWith("mcp-tool:") && said(grant.coverage?.tool) !== undefined, answers: () => ANSWERS,
     tell: ({ coverage }) => ({ title: String(coverage!.tool), scope: [String(coverage!.server)] }) },

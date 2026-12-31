@@ -316,7 +316,11 @@ test("discarding an untouched document requires confirmation and uses the creato
   let approved = false;
   const page = await mounted(t, [], () => approved);
   try {
+    const send = globalThis.fetch;
+    globalThis.fetch = async (url, init) => new URL(String(url)).pathname.endsWith("/pages/folders")
+      ? new Response(null, { status: 503 }) : send(url, init);
     await page.fire(click("[data-pages-new]"));
+    assert.equal(page.context()?.object?.id, "N1", "the document opens even if the directory is unavailable");
     await page.fire(click("[data-stage-discard-new]"));
     assert.ok(page.store.has("N1") && page.justCreated());
     assert.equal(page.discards().length, 0);

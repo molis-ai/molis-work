@@ -23,7 +23,7 @@ If the person names a matter, stay with it. Otherwise look at open work in the c
 ## Answer the request
 
 - For a status question such as “Where was I?”, give progress, deadlines and what or whom each matter is waiting for. Follow the person's order or group by matter. Leave out recommendations and rankings.
-- Only when asked what to do first, recommend a starting point and explain why. Use the person's priorities, dates, dependencies, remaining effort and any time they gave you. Say what the next action would achieve.
+- Only when asked what to do first, recommend a starting point and explain why. Use the person's priorities, dates, dependencies, remaining effort and any time they gave you. Say what the next action would achieve. If nothing can move forward, say why.
 - For either question, leave the work unchanged. Cite the current evidence for each fact, label inferences and say what an unread source could leave out.
 
 ## Carry on

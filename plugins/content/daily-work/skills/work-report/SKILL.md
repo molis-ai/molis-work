@@ -31,7 +31,7 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 - Give a daily report to the day's changes and what carries on, a weekly one to results and trade-offs across days, and a monthly or stage one to trends and progress toward goals. The person's own emphasis replaces these. Where the request puts the report before this one beside it, its reader knows what still stands: what only carries on is no news then.
 - Compare with a plan or an earlier period only when that baseline exists. If the periods differ in length or this one is still running, say so beside the comparison.
 - For open matters, say what is blocked or awaited, from whom and since when. Keep what the person promised apart from what you suggest.
-- Draw lessons and offer practical suggestions when the evidence supports them. In longer reviews, look for repeated results or causes of rework. Explain the evidence for any proposed change to a Skill.
+- Draw lessons and offer practical suggestions when the evidence supports them. In longer reviews, look for repeated results or causes of rework. Suggest changing a Skill only when repeated results support it.
 - Keep what the sources show apart from why you think it happened.
 - What a person or another tool says it did is what they say: name them ("Claude Code says it reproduced the error"). Report it as done only when another source shows the result.
 

@@ -17,6 +17,7 @@ import { childMemory } from "./memory-kept.js";
 import { childConnectionNeed, childConnectionSlot } from "./connection-need.js";
 import { childLetter } from "./letter.js";
 import { childChecksCard } from "./checks-card.js";
+import { childSurfaceCard } from "./surface-card.js";
 import { childSendCard } from "./send-card.js";
 import { pageConfirmBox, pageDialogs } from "./dialogs.js";
 import { childFrameAssets, childFrameAssetsConsumer } from "./frame-assets.js";
@@ -31,7 +32,7 @@ import { childPackageInstall } from "./package-install.js";
 import { childToolbarActions, surfaceOf } from "./parent-shell.js";
 import { childIntake, childNew, childMaterialsPicker, childSkillPicks, childWorkspaces } from "./pickers.js";
 import { createSvgIcon, safeBridgeKey } from "./port-rpc.js";
-import { childProjectReview } from "./review-permission.js";
+import { childProjectReview } from "./framed-reviews.js";
 import { childReviews } from "./review-slots.js";
 import { frameBoardFollower, frameRealtime, frameRunFollower, pageEventSource } from "./streams.js";
 import { childPlacement } from "./surface-slot-parent.js";
@@ -306,7 +307,7 @@ function createChildHost(ctx: {
     runs: frameRunFollower(route("/api/host/plugin-run-stream"), fetchThroughPort, scope.signal),
     boards: frameBoardFollower(route("/api/host/plugin-board-stream"), fetchThroughPort, scope.signal),
     get placeKey() { return ctx.getPlaceKey(); },
-    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), ...childSendCard(port, scope), checksCard: childChecksCard(port, scope), packageInstall: childPackageInstall(port, scope),
+    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), ...childSendCard(port, scope), checksCard: childChecksCard(port, scope), surfaceCard: childSurfaceCard(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope),
     drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),

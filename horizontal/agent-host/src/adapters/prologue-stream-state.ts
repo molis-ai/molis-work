@@ -80,6 +80,8 @@ export interface PrologueStreamState {
   command_preview?: AgentRunView["command_preview"];
   /** What the round waits for before its next look; the Host says so, no event of the runtime's. */
   surface_wait?: AgentRunView["surface_wait"];
+  /** Why the round had no browser, where that is the person's to change; known as it starts. */
+  no_browser?: AgentRunView["no_browser"];
   /** What the round took of a page for the person, oldest first. */
   pictures?: AgentRunView["pictures"];
   checks?: AgentRunView["checks"];
@@ -263,6 +265,7 @@ export interface RoundDesk {
   readonly step_subjects?: StepSubjects;
   readonly step_looks?: StepLooks;
   readonly memories_answered?: NonNullable<AgentRunView["memory_recalled"]>["answered"];
+  readonly no_browser?: AgentRunView["no_browser"];
   readonly pictures?: AgentRunView["pictures"];
   readonly checks?: AgentRunView["checks"];
   /** The model the person last switched the round to, with its provider: asked for until the round's own events say it was taken. */
@@ -282,6 +285,7 @@ export function runStreamState(desk: RoundDesk, frozen?: Pick<AgentFrozenStart, 
   if (desk.step_subjects) state.step_subjects = desk.step_subjects;
   if (desk.step_looks) state.step_looks = desk.step_looks;
   if (desk.memories_answered) state.memories_answered = desk.memories_answered;
+  if (desk.no_browser) state.no_browser = desk.no_browser;
   if (desk.pictures?.length) state.pictures = desk.pictures;
   if (desk.checks) state.checks = desk.checks;
   if (desk.switched_to) { state.model_requested = desk.switched_to.model_id; state.model_requested_provider = desk.switched_to.provider_id; }

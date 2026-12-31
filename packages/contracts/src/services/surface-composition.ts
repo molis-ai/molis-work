@@ -426,7 +426,9 @@ export interface HomeRowOverride {
 }
 export interface HomeLayout { blocks: HomeBlock[]; row_overrides?: HomeRowOverride[] }
 /** The person's home as it is arranged now: `layout` null is the default arrangement. `can_undo` while there is a step to go back. */
-export interface HomeLayoutState { layout: HomeLayout | null; can_undo: boolean }
+export interface HomeLayoutState { layout: HomeLayout | null; can_undo: boolean;
+  /** On a write that changed it: names that change, for `surfaces.home-layout.undo` to take back that one and no other. */
+  change_id?: string }
 
 const blockCount = { type: "integer", minimum: 1 } as const;
 const homeBlock = <const Required extends readonly string[], const Properties extends Record<string, unknown>>(required: Required, properties: Properties) => ({ type: "object", required: ["id", "kind", ...required], properties: {
@@ -485,7 +487,8 @@ export const HOME_PIECE_CONTENT_SCHEMA = { oneOf: [
 ] } as const;
 
 const HOME_LAYOUT_STATE_SCHEMA = { type: "object", required: ["layout", "can_undo"],
-  properties: { layout: { oneOf: [{ type: "null" }, HOME_LAYOUT_SCHEMA] }, can_undo: { type: "boolean" } } };
+  properties: { layout: { oneOf: [{ type: "null" }, HOME_LAYOUT_SCHEMA] }, can_undo: { type: "boolean" }, change_id: text } };
+const UNDO_LAYOUT = { undo: { capability_id: "surfaces.home-layout.undo", input: { change_id: "change_id" } } } as const;
 const homeLayoutAction = (title: string, description: string) => ({ title, description, kind: "operation" as const, scope: "project" as const,
   effect: "local_write" as const, audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [], output_schema: HOME_LAYOUT_STATE_SCHEMA });
 
@@ -508,20 +511,20 @@ export const homeLayoutActions = {
   save: {
     capability_id: "surfaces.home-layout.save",
     operation: "command",
-    action: { ...homeLayoutAction("Customize home", "Save this person's home layout for the project and apply it immediately. Keep the prior layout for undo. Other people are unaffected. This only arranges that page; it shows nothing in the conversation."),
+    action: { ...homeLayoutAction("Customize home", "Save this person's home layout for the project and apply it immediately. Keep the prior layout for undo. Other people are unaffected. This only arranges that page; it shows nothing in the conversation."), ...UNDO_LAYOUT,
       input_schema: inputSchemaFor<HomeLayoutSave>()({ type: "object", required: ["layout"], properties: { layout: HOME_LAYOUT_SCHEMA,
         pieces: { type: "array", items: { type: "object", required: ["piece_id", "content"], properties: { piece_id: text, content: HOME_PIECE_CONTENT_SCHEMA } } } } }) },
   } as ActionDefinition<HomeLayoutSave, HomeLayoutState>,
   undo: {
     capability_id: "surfaces.home-layout.undo",
     operation: "command",
-    action: { ...homeLayoutAction("Undo a layout change", "Restore the previous project home layout. Undoing again returns to the layout just replaced."),
-      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
-  } as ActionDefinition<Record<string, never>, HomeLayoutState>,
+    action: { ...homeLayoutAction("Undo a layout change", "Restore the previous project home layout. Undoing again returns to the layout just replaced. Give change_id to take back only that change: refused once the layout changed again."),
+      input_schema: inputSchemaFor<{ change_id?: string }>()({ type: "object", properties: { change_id: text } }) },
+  } as ActionDefinition<{ change_id?: string }, HomeLayoutState>,
   reset: {
     capability_id: "surfaces.home-layout.reset",
     operation: "command",
-    action: { ...homeLayoutAction("Reset home layout", "Reset the project home layout to its default and keep the previous one for undo."),
+    action: { ...homeLayoutAction("Reset home layout", "Reset the project home layout to its default and keep the previous one for undo."), ...UNDO_LAYOUT,
       input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }) },
   } as ActionDefinition<Record<string, never>, HomeLayoutState>,
 };

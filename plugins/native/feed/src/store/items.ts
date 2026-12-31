@@ -3,7 +3,9 @@ import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import {
   feedErrors,
   type FeedApi,
+  type FeedClosedAttention,
   type FeedItemDisposition,
+  type FeedItemPlace,
   type FeedItemRecord,
   type FeedMaterialRecord,
   type IngestFeedItemInput,
@@ -13,7 +15,6 @@ import { ingestFeedItem, upsertFeedMaterial } from "./items-ingest.js";
 import {
   createGoalLinks,
   type FeedAttentionPort,
-  type FeedIgnoredAttention,
   type FeedModuleOptions,
 } from "./items-model.js";
 import { createFeedRecords, type FeedRecords } from "./items-records.js";
@@ -37,7 +38,7 @@ function createFeedDispositions(records: FeedRecords, attention: FeedAttentionPo
       attention.commands.setStatus(projectId, stored.entry.entry_id, "open");
     }
   };
-  const reopenAttention = (projectId: string, itemId: string, kept: FeedIgnoredAttention): void => {
+  const reopenAttention = (projectId: string, itemId: string, kept: FeedClosedAttention): void => {
     const { entry } = attention.commands.create({
       project_id: projectId, subject_type: "feed_item", subject_id: itemId,
       reason: kept.reason, detail: kept.detail, entry_id: kept.entry_id,
@@ -45,7 +46,36 @@ function createFeedDispositions(records: FeedRecords, attention: FeedAttentionPo
     if (entry.status === "done" || entry.status === "dismissed") attention.commands.setStatus(projectId, entry.entry_id, "open");
     if (kept.status === "in_progress" && entry.status !== "in_progress") attention.commands.setStatus(projectId, entry.entry_id, "in_progress");
   };
+  /** The entries still waiting as the person sees them, with their own handling. */
+  const seenWaiting = (projectId: string, itemId: string): FeedClosedAttention[] => attention.query.seenForSubject(projectId, "feed_item", itemId)
+    .filter(entry => entry.status === "open" || entry.status === "in_progress")
+    .map(entry => ({ entry_id: entry.entry_id, reason: entry.reason, status: entry.status as FeedClosedAttention["status"], detail: entry.detail }));
+  /** Exactly these entries wait again; any other that does is closed. */
+  const waitOnly = (projectId: string, itemId: string, entries: readonly FeedClosedAttention[]): void => {
+    const returning = new Set(entries.map(entry => entry.entry_id));
+    for (const entry of activeAttention(attention, projectId, itemId)) {
+      if (!returning.has(entry.entry_id)) attention.commands.setStatus(projectId, entry.entry_id, "dismissed");
+    }
+    for (const entry of entries) reopenAttention(projectId, itemId, entry);
+  };
+  const place = (projectId: string, itemId: string): FeedItemPlace => {
+    const { disposition } = records.get(projectId, itemId);
+    const kept = records.db.get<{ ignored_from: FeedItemPlace["ignored_from"]; ignored_attention_json: string }>(
+      "SELECT ignored_from, ignored_attention_json FROM feed_items WHERE item_id = ?", itemId)!;
+    return { disposition, ignored_from: kept.ignored_from, ignored: parseJson<FeedClosedAttention[]>(kept.ignored_attention_json, []), waiting: seenWaiting(projectId, itemId) };
+  };
   return {
+    place,
+    putBack: (projectId: string, itemId: string, revision: number, before: FeedItemPlace): FeedItemRecord =>
+      records.db.transaction(() => {
+        if (records.get(projectId, itemId).revision !== revision) throw feedErrors.revision_conflict("Feed item changed after the change being undone", { key: "feed.error.undo-changed" });
+        const at = records.now().toISOString(), ignored = before.disposition === "archived";
+        records.db.run("UPDATE feed_items SET disposition = ?, ignored_from = ?, ignored_attention_json = ?, revision = revision + 1, updated_at = ? WHERE item_id = ?",
+          before.disposition, ignored ? before.ignored_from : null, ignored ? JSON.stringify(before.ignored) : "[]", at, itemId);
+        waitOnly(projectId, itemId, before.waiting);
+        records.appendEvent(projectId, itemId, "feed_item.restored", "feed_item.restored", journalReason("feed.journal.item-change-undone"), { disposition: before.disposition }, at);
+        return records.get(projectId, itemId);
+      }),
     setDisposition: (projectId: string, itemId: string, disposition: FeedItemDisposition): FeedItemRecord =>
       records.db.transaction(() => {
         const current = records.get(projectId, itemId);
@@ -62,9 +92,7 @@ function createFeedDispositions(records: FeedRecords, attention: FeedAttentionPo
         }
         const at = records.now().toISOString();
         if (disposition === "archived") {
-          const closed: FeedIgnoredAttention[] = attention.query.seenForSubject(projectId, "feed_item", itemId)
-            .filter(entry => entry.status === "open" || entry.status === "in_progress")
-            .map(entry => ({ entry_id: entry.entry_id, reason: entry.reason, status: entry.status as FeedIgnoredAttention["status"], detail: entry.detail }));
+          const closed = seenWaiting(projectId, itemId);
           records.db.run("UPDATE feed_items SET disposition = 'archived', ignored_from = ?, ignored_attention_json = ?, revision = revision + 1, updated_at = ? WHERE item_id = ?",
             current.disposition, JSON.stringify(closed), at, itemId);
         } else {
@@ -90,17 +118,10 @@ function createFeedDispositions(records: FeedRecords, attention: FeedAttentionPo
       records.db.transaction(() => {
         const current = records.get(projectId, itemId);
         if (current.disposition !== "archived") return current;
-        const kept = records.db.get<{ ignored_from: Exclude<FeedItemDisposition, "archived"> | null; ignored_attention_json: string }>(
-          "SELECT ignored_from, ignored_attention_json FROM feed_items WHERE item_id = ?", itemId)!;
-        const back = kept.ignored_from ?? "inbox";
-        const entries = parseJson<FeedIgnoredAttention[]>(kept.ignored_attention_json, []);
+        const { ignored_from, ignored } = place(projectId, itemId), back = ignored_from ?? "inbox";
         const at = records.now().toISOString();
         records.db.run("UPDATE feed_items SET disposition = ?, ignored_from = NULL, ignored_attention_json = '[]', revision = revision + 1, updated_at = ? WHERE item_id = ?", back, at, itemId);
-        const returning = new Set(entries.map(entry => entry.entry_id));
-        for (const entry of activeAttention(attention, projectId, itemId)) {
-          if (!returning.has(entry.entry_id)) attention.commands.setStatus(projectId, entry.entry_id, "dismissed");
-        }
-        for (const entry of entries) reopenAttention(projectId, itemId, entry);
+        waitOnly(projectId, itemId, ignored);
         records.appendEvent(projectId, itemId, "feed_item.restored", "feed_item.restored", journalReason("feed.journal.item-ignore-undone"), { disposition: back }, at);
         return records.get(projectId, itemId);
       }),
@@ -176,6 +197,7 @@ export class FeedModule implements FeedApi {
       publishedDates: records.publishedDates,
       get: records.get,
       exists: records.exists,
+      place: dispositions.place,
       countBySource: records.countBySource,
       findByLinkedGoal: records.findByLinkedGoal,
     };
@@ -185,6 +207,7 @@ export class FeedModule implements FeedApi {
       setDisposition: dispositions.setDisposition,
       restore: dispositions.restore,
       undoIgnore: dispositions.undoIgnore,
+      putBack: dispositions.putBack,
       markRead: dispositions.markRead,
       linkGoal: dispositions.linkGoal,
       attachGoal: dispositions.attachGoal,

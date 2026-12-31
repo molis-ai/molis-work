@@ -5,15 +5,15 @@ import { isDeepStrictEqual } from "node:util";
 import { ActionError, actionSubjectKey as subjectKey, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext,
   type ActionProvider, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection,
   type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskPhrase, type OpenTarget, type RetainedActionAuthority,
-  type TaskServesRole, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
+  type TaskServesRole, type WorkEvent, type WorkEventCollection, type WorkEventWindow, withinWorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type ReviewOwner, type ReviewReference, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommandRequest, type BackgroundTaskCommandResult, type BackgroundTaskDecideRequest,
-  type BackgroundTaskDecideResult, type BackgroundTaskHeldReview, type BackgroundTaskRow, type BackgroundTasksReadResult, type MainlineIssue, type ObjectOpenRequest,
+  type BackgroundTaskDecideResult, type BackgroundTaskHeldReview, type BackgroundTaskRow, type BackgroundTasksReadResult, type MainlineIssue, type MainlineRevertRequest, type ObjectOpenRequest,
   type ObjectOpenResult, type TaskPlaceRequest, type TaskPlaceResult, type WaitingItem, type WaitingReadResult, type WorkLineContainsRequest, type WorkLineEvent,
   type WorkLineReadRequest, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { codeOf, untilCancelled } from "./sources.js";
-import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
+import { belongingTo, checkItemPlacement, itemLineScope, placeInItem, revertChanges, taskBelongsToItem, withMainlineStore, type ItemLineScope, type MainlineItemPorts } from "./items.js";
 import { compareCodeUnits, isNonEmptyString as text, isRecord as record } from "@molis-ai/molis-work-contracts/platform/json";
 import { actionReferenceOf, isProjectReadQuery, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -265,7 +265,7 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
         if (ids.has(event.event_id) || !view.action.subject_kinds.includes(event.subject.kind)) throw new ActionError("actions.event_invalid", "Duplicate or undeclared event subject", { text_key: "common.error.conflict" });
         ids.add(event.event_id);
       }
-      return { view, source, ...(result.revision === undefined ? {} : { revision: result.revision }), events: result.events.map(event => ({ ...event, content: event.content.length > EVENT_CONTENT_CHARS ? event.summary : event.content, id: JSON.stringify([source.provider_id, source.capability_id, event.event_id]), source, origin: result.source })) };
+      return { view, source, ...(result.revision === undefined ? {} : { revision: result.revision }), events: result.events.map(({ left_open, ...event }) => ({ ...event, ...(left_open === undefined || view.provider.plugin_id ? {} : { left_open }), content: event.content.length > EVENT_CONTENT_CHARS ? event.summary : event.content, id: JSON.stringify([source.provider_id, source.capability_id, event.event_id]), source, origin: result.source })) };
     } catch (error) {
       caller.signal?.throwIfAborted();
       return { view, source, failure: { kind: "failed", code: codeOf(error), error } };
@@ -284,6 +284,17 @@ export async function workLineContains(caller: ActionCallContext, client: Action
   return { on_line: answers.some(answer => answer.events?.some(event => !event.along_the_way && sameSubject(event.subject, subject))) };
 }
 
+/** What was left open and is in a work item, in an open one, in several or in one that is complete, is not open by itself: the item is, or is not. Before the window it then has no place on the line. */
+async function notPlaced(caller: ActionCallContext, client: ActionClient, items: MainlineItemPorts | undefined, window: WorkEventWindow, directory: readonly ActionView[], events: GatheredWorkEvent[]): Promise<GatheredWorkEvent[]> {
+  const asked = events.filter(event => event.left_open !== undefined);
+  if (!items || !asked.length) return events;
+  // Put in one by hand, or opened in one from the start: that, its owner keeps, and an item taken off the line holds nothing any more.
+  const { there, placed } = withMainlineStore(items, caller, store => ({ there: store.read().items.map(item => item.item_id), placed: new Set(asked.filter(event => store.holding(event.subject).length).map(event => subjectKey(event.subject))) }));
+  for (const { subjects } of (await belongingTo(caller, client, there, directory)).groups) for (const subject of subjects) placed.add(subjectKey(subject));
+  return events.flatMap(({ left_open, ...event }) => left_open === undefined ? [event]
+    : !placed.has(subjectKey(event.subject)) ? [{ ...event, left_open }] : withinWorkEventWindow(event.occurred_at, window) ? [event] : []);
+}
+
 export async function readWorkLine(caller: ActionCallContext, client: ActionClient, request: WorkLineReadRequest, items?: MainlineItemPorts, reviews?: TaskReviewPorts, slice?: WorkEventSliceReader): Promise<WorkLineReadResult> {
   const { item: itemId, source_plugin_uuid, source_partition_id, ...window } = request;
   assertWorkEventWindow(window);
@@ -295,7 +306,7 @@ export async function readWorkLine(caller: ActionCallContext, client: ActionClie
   const [answers, wholeTable] = await Promise.all([gatherWorkEvents(reader, client, window, selected.filter(isWorkEventSource), slice), readBackgroundTasks(caller, client, selected, reviews)]);
   const table = scope ? { ...wholeTable, tasks: wholeTable.tasks.filter(task => taskBelongsToItem(task, scope.item.item_id, scope.subjects)) } : wholeTable;
   const issues: MainlineIssue[] = answers.flatMap(answer => !answer.failure || answer.failure.code === "actions.plugin_disabled" ? [] : [{ source: answer.source, title: answer.view.action.title, code: answer.failure.code }]);
-  const gathered = answers.flatMap(answer => answer.events ?? []).filter(event => !scope || inScope(scope, event.subject));
+  const gathered = (await notPlaced(reader, client, items, window, directory, answers.flatMap(answer => answer.events ?? []))).filter(event => !scope || inScope(scope, event.subject));
   if (scope) gathered.push(...await heldEvents(reader, client, scope, window, selected, gathered));
   const bySubject = workLineTasksBySubject(table);
   const events = gathered.map(event => placedWorkLineEvent({
@@ -402,8 +413,18 @@ export async function placeTask(caller: ActionExecutionContext, client: ActionCl
   if (request.to && request.item) await checkItemPlacement(caller, items!, request.task, request.item, visible);
   const placed = request.to ? await placeServes(caller, client, { ...request, to: request.to }, directory) : { task: request.task, serves: await currentServes(caller, client, request.task, directory) };
   if (!request.item) return placed;
-  return { ...placed, items: await placeInItem(caller, items!, request.task, request.item, visible) };
+  const { items: held, undo } = await placeInItem(caller, items!, request.task, request.item, visible), changes = [...placed.undo ?? [], ...(undo ? [undo] : [])];
+  return { ...placed, items: held, ...(changes.length ? { undo: changes } : {}) };
 }
+
+export const revertMainline = (caller: ActionExecutionContext, client: ActionClient, items: MainlineItemPorts, request: MainlineRevertRequest) =>
+  revertChanges(caller, client, items, request, async ({ task, before, after }) => {
+    const part = servesParts(task, await client.discover(caller)), list = part("list"), event = before[0];
+    const change = part(!event ? "release" : sameSubject(event, task) ? "create" : "bind");
+    if (!list || !change || before.length > 1) throw mainlineErrors.task_not_placeable("Task owner does not offer this placement", { key: "workbench.mainline.error.task-not-placeable" });
+    if (!isDeepStrictEqual(servesOf(await client.invoke({ ...caller, query_only: true }, list, { task })), after)) throw mainlineErrors.conflict("The task was reassigned since", { key: "common.error.conflict" });
+    await client.invoke(caller, change, event && !sameSubject(event, task) ? { task, event } : { task });
+  });
 
 async function currentServes(caller: ActionCallContext, client: ActionClient, task: ActionSubject, directory: readonly ActionView[]): Promise<ActionSubject[]> {
   const reader: ActionCallContext = { ...caller, query_only: true };
@@ -412,13 +433,17 @@ async function currentServes(caller: ActionCallContext, client: ActionClient, ta
   return list ? servesOf(await client.invoke(reader, referenceOf(list), { task })) : [];
 }
 
-async function placeServes(caller: ActionExecutionContext, client: ActionClient, request: TaskPlaceRequest & { to: NonNullable<TaskPlaceRequest["to"]> }, directory: readonly ActionView[]): Promise<TaskPlaceResult> {
-  const { task, to } = request, reader: ActionCallContext = { ...caller, query_only: true };
+/** The parts the task's one owner offers of the relation it keeps for this kind of task. */
+function servesParts(task: ActionSubject, directory: readonly ActionView[]): (role: TaskServesRole) => Required<ActionReference> | null {
   const parts = directory.filter(view => view.availability.available && view.action.placement_relation?.relation === TASK_SERVES_RELATION && view.action.subject_kinds.includes(task.kind));
   const owners = [...new Set(parts.map(view => view.provider.provider_id))];
   if (owners.length > 1) throw mainlineErrors.relation_ambiguous("Multiple owners declare this task relation", { key: "common.error.conflict" }, { owners });
-  const part = (role: TaskServesRole) => { const view = parts.find(candidate => candidate.action.placement_relation?.role === role); return view ? referenceOf(view) : null; };
-  const list = part("list"), change = part(to.kind === "event" ? "bind" : to.kind === "new_event" ? "create" : "release");
+  return role => { const view = parts.find(candidate => candidate.action.placement_relation?.role === role); return view ? referenceOf(view) : null; };
+}
+
+async function placeServes(caller: ActionExecutionContext, client: ActionClient, request: TaskPlaceRequest & { to: NonNullable<TaskPlaceRequest["to"]> }, directory: readonly ActionView[]): Promise<TaskPlaceResult> {
+  const { task, to } = request, reader: ActionCallContext = { ...caller, query_only: true };
+  const part = servesParts(task, directory), list = part("list"), change = part(to.kind === "event" ? "bind" : to.kind === "new_event" ? "create" : "release");
   if (!list || !change) throw mainlineErrors.task_not_placeable("Task owner does not offer this placement", { key: "workbench.mainline.error.task-not-placeable" });
   if (to.kind === "event" ? !to.subject || !request.window : to.subject !== undefined) throw new ActionError("actions.input_invalid", "Event placement requires an event and a time window", { text_key: "common.error.invalid" });
   const before = servesOf(await client.invoke(reader, list, { task }));
@@ -433,7 +458,7 @@ async function placeServes(caller: ActionExecutionContext, client: ActionClient,
   const serves = servesOf(await client.invoke(writer, change, to.kind === "event" ? { task, event: to.subject } : { task }));
   const done = to.kind === "event" ? serves.length === 1 && sameSubject(serves[0]!, to.subject!) : to.kind === "none" ? serves.length === 0 : serves.length === 1;
   if (!done) throw mainlineErrors.owner_answer_invalid("Task owner did not confirm placement", { key: "workbench.mainline.error.placement-unconfirmed" });
-  return { task, serves };
+  return { task, serves, ...(isDeepStrictEqual(before, serves) ? {} : { undo: [{ of: "serves", task, before, after: serves }] }) };
 }
 
 function withArrangePermission(caller: ActionCallContext): ActionCallContext {

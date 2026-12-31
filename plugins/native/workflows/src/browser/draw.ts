@@ -98,8 +98,8 @@ const sendPlace = (run: WorkflowRun, step: RunStep): string => `${step.problem ?
 
 function reviewCard(run: WorkflowRun, step: RunStep, definition: ReviewStep): string {
   const { text } = written(step.output);
-  return `<div class="wf-card" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""} aria-label="${t("workflows.value.text")}">${esc(asText(text))}</textarea>
-    <div class="wf-go">${button(t("workflows.review.go-on"), "read", at(run, step), "primary")}${run.outer ? skip(run) : button(t("workflows.review.end"), "stop", {}, "ghost")}</div></div>`;
+  return `<div class="wf-review" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""} aria-label="${t("workflows.value.text")}">${esc(asText(text))}</textarea>
+    <div class="wf-go">${button(t("workflows.review.go-on"), "read", at(run, step), "primary")}${run.outer ? skip(run) : button(t("workflows.review.end"), "stop", {}, "link")}</div></div>`;
 }
 
 /** An answer with no way on, shown to the person before the run ends there. */

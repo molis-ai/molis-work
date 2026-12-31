@@ -7,7 +7,7 @@ import { ActionError, bindActionHandler, definePlacementRelationAction, type Act
 import { ARTIFACTS_READ_PERMISSION, CONTEXT_LEDGER_WRITE_PERMISSION, usingServices, goalActor, isDirectGoalHuman, isSourcePromotion, personAsked } from "./action-schema.js";
 import { OBJECT_INTENT, type GoalObjectIntent } from "./goal-event-application.js";
 import type { CreateGoalIntentResult } from "./contract/goals.js";
-import { goalsInputActions, type GoalBoundObject } from "./input-actions.js";
+import { goalsInputActions, undoChanged, type GoalBoundObject } from "./input-actions.js";
 import { goalPage, type GoalPageRequest } from "./action-schema.js";
 import { pageByKey, pageSchema } from "./pagination.js";
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -20,6 +20,12 @@ const GOAL = "goal";
 /** Every Goals write is authored by a Session when a Runtime makes it, as `goalAction` says for Goals' own commands. */
 const authored = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> =>
   ({ ...definition, action: { ...definition.action, authorship: "session" } });
+/** Beside the relation's own answer it says which goal it newly made, and with which input, so exactly that can be taken back. */
+const newGoalUndo = <Input>(definition: ActionDefinition<Input, PlacementRelationResult>): ActionDefinition<Input, PlacementRelationResult & { made?: { goal_id: string; binding_ids: string[] } }> => {
+  const { output_schema, ...action } = definition.action, { properties } = output_schema as { properties: object };
+  return { ...definition, action: { ...action, output_schema: { ...output_schema as object, properties: { ...properties, made: object({ goal_id: identifier, binding_ids: { type: "array", items: identifier } }) } },
+    undo: { capability_id: "goals.discard", input: { goal_id: "made.goal_id", binding_ids: "made.binding_ids" } } } };
+};
 /** The person attaches; agents use Goals' own actions. Any object the person can read may be attached (no kinds). */
 const part = (title: string, description: string, permission: "goals:read" | "goals:write") =>
   ({ kinds: [], title, description, permissions: [permission], audiences: ["user"] as readonly ("user" | "agent" | "workflow" | "mcp")[] });
@@ -39,9 +45,9 @@ export const goalsAttachActions = {
   candidates: definePlacementRelationAction(GOALS_ATTACH_RELATION, "candidates", "goals.attach.candidates", 
     part("可以挂接的目标", "Lists goals you can attach this item to, with already attached ones first. Read-only.", "goals:read")),
   /** The one way an object becomes a Goal: the platform's conversion calls it for the person, and an object's own plugin for anyone else. */
-  create: affectsGoalSlices(authored(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create", 
+  create: affectsGoalSlices(authored(newGoalUndo(definePlacementRelationAction(GOALS_ATTACH_RELATION, "create", "goals.attach.create",
     { ...part("用这份资料新建目标", "Create a goal from an item and attach the item as its input. Text passed in read.excerpt becomes the initial outcome, so leave out text written by others. Only the person's own request confirms the input. Others propose it for them to accept. Repeat request_id on retry. A goal it made that was since archived or trashed is not reused.", "goals:write"),
-      audiences: ["user", "agent", "workflow", "mcp"] })), "home", "search", "mainline"),
+      audiences: ["user", "agent", "workflow", "mcp"] }))), "home", "search", "mainline"),
 } as const;
 
 const asGoal = (goalId: string): ActionSubject => ({ kind: GOAL, id: goalId });
@@ -136,9 +142,9 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
       }
       // The first call may have stopped before binding its input. Keep the label that named the original Goal.
       const goalId = made.goal.goal_id;
-      await bind(caller, { goal_id: goalId, subject: input.subject, title: untitled ? made.goal.title : source || input.subject.id,
-        ...(input.read?.revision ? { read_revision: input.read.revision } : {}) });
-      return targets(caller, input.subject, goalId);
+      const { binding } = await bind(caller, { goal_id: goalId, subject: input.subject, title: untitled ? made.goal.title : source || input.subject.id,
+        ...(input.read?.revision ? { read_revision: input.read.revision } : {}) }) as { binding: GoalBoundObject };
+      return { ...await targets(caller, input.subject, goalId), ...(made.replayed ? {} : { made: { goal_id: goalId, binding_ids: [binding.binding_id] } }) };
     }),
   ];
 }
@@ -167,12 +173,11 @@ interface LinkRole { readonly type: string; readonly proposal: string; readonly 
 const OUTPUT_ROLE: LinkRole = { type: "goal.output", proposal: "goal.output.proposal", code: "goals.deliverable" };
 const INPUT_ROLE: LinkRole = { type: "goal.input", proposal: "goal.input.proposal", code: "goals.artifact_input" };
 const subject = object({ kind: identifier, id: identifier });
+const takenBack = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
+  ({ ...definition, action: { ...definition.action, audiences: ["user", "agent"], plugin: false, result_subject: false } });
 /** A link is written to the ledger and the version is read from its owner as the caller: both are asked of the caller's grants (see `usingServices`). */
 const linking = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
   usingServices({ ...definition, action: { ...definition.action, invalidates: [] } }, [CONTEXT_LEDGER_WRITE_PERMISSION, ARTIFACTS_READ_PERMISSION]);
-// Pinning delegates to a live object owner whose current association is not fixed by this input.
-const pinning = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
-  linking({ ...definition, action: { ...definition.action, delegation: "confirmation-only" } });
 const reading = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
   usingServices(definition, [ARTIFACTS_READ_PERMISSION]);
 const deliverable = object({ goal_id: text, reference, version: nullable({ type: "integer", minimum: 1 }), title: nullable(text), artifact_type_id: text, recorded_at: text, proposed: boolean, reason: nullable(text) });
@@ -181,7 +186,16 @@ const handedOver = { list: "items", id: ["goal_id", "reference.version_uuid"], t
 type PinCandidate = { subject: { kind: string; id: string }; title: string };
 const reason = { type: "string", minLength: 1, maxLength: 300 } as const;
 const addInput = object({ goal_id: identifier, reference, reason }, ["goal_id", "reference"]);
-const removeInput = object({ goal_id: identifier, reference });
+const linkMade = object({ goal_id: identifier, reference, recorded_at: identifier });
+type LinkMade = InferActionInput<typeof linkMade>;
+const removeInput = object(linkMade.properties, ["goal_id", "reference"]);
+/** Links taken off a goal, as the ledger held them: `cause` is its own word for why each was there. */
+const linksEnded = object({ goal_id: identifier, links: { type: "array", minItems: 1, items: object({ role: { enum: ["output", "input"] }, proposed: boolean, reference, cause: identifier, recorded_at: identifier }) } });
+type LinksEnded = InferActionInput<typeof linksEnded>;
+const madeUndo = <Input, Output>(definition: ActionDefinition<Input, Output>, capability_id: string): ActionDefinition<Input, Output> =>
+  ({ ...definition, action: { ...definition.action, undo: { capability_id, input: { goal_id: "made.goal_id", reference: "made.reference", recorded_at: "made.recorded_at" } } } });
+const endedUndo = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
+  ({ ...definition, action: { ...definition.action, undo: { capability_id: "goals.links.restore", input: { goal_id: "ended.goal_id", links: "ended.links" } } } });
 const pinInput = object({ goal_id: identifier, subject, reason }, ["goal_id", "subject"]);
 
 /**
@@ -190,12 +204,15 @@ const pinInput = object({ goal_id: identifier, subject, reason }, ["goal_id", "s
  * Only the person records deliverables; anyone else's call records a `goal.output.proposal` they confirm or turn down.
  */
 export const goalsDeliverableActions = {
-  add: linking(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.add", "记下目标的交付物", "Link an artifact version as a deliverable without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
-    addInput, object({ deliverable, replayed: boolean }))),
-  remove: linking(goalAction<{ removed: boolean }>()("goals.deliverables.remove", "移除目标的交付物", "Only the person can unlink a confirmed deliverable or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
-    removeInput, object({ removed: boolean }))),
+  add: madeUndo(linking(goalAction<{ deliverable: GoalDeliverable; replayed: boolean; made?: LinkMade }>()("goals.deliverables.add", "记下目标的交付物", "Link an artifact version as a deliverable without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
+    addInput, object({ deliverable, replayed: boolean, made: linkMade }, ["deliverable", "replayed"]))), "goals.deliverables.remove"),
+  remove: endedUndo(linking(goalAction<{ removed: boolean; ended?: LinksEnded }>()("goals.deliverables.remove", "移除目标的交付物", "Only the person can unlink a confirmed deliverable or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
+    removeInput, object({ removed: boolean, ended: linksEnded }, ["removed"])))),
+  /** Takes back a removal of either kind of link. */
+  restore: takenBack(linking(goalAction<{ restored: number }>()("goals.links.restore", "撤销移除目标的成果关联", "Put back artifact links that goals.deliverables.remove or goals.artifact_inputs.remove took off, using the ended value it returned. Refused when any was linked again since.", "local_write",
+    linksEnded, object({ restored: { type: "integer", minimum: 0 } })))),
   list: reading(withResultItems(goalAction<Page<GoalDeliverable>>()("goals.deliverables.list", "目标的交付物", "Lists confirmed artifact deliverables and pending proposals for a goal.", "query", goalPage, pageSchema(deliverable)), handedOver)),
-  pin: pinning(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.pin", "固定并交付", "Ask the owner to pin the current material and link the returned version as a goal deliverable. The owner may reuse a matching version. The source stays editable. Other callers propose the link for the person's confirmation.", "local_write",
+  pin: linking(goalAction<{ deliverable: GoalDeliverable; replayed: boolean }>()("goals.deliverables.pin", "固定并交付", "Ask the owner to pin the current material and link the returned version as a goal deliverable. The owner may reuse a matching version. The source stays editable. Other callers propose the link for the person's confirmation.", "local_write",
     pinInput, object({ deliverable, replayed: boolean }))),
   candidates: goalAction<Page<PinCandidate>>()("goals.deliverables.candidates", "可以当场固定的资料", "Lists bound goal materials that can be pinned directly into the artifact library.", "query", goalPage, pageSchema(object({ subject, title: text }))),
 } as const;
@@ -210,13 +227,13 @@ export function confirmedGoalDeliverables(ledger: ContextLedgerApi, projectId: s
 
 /** A version in the 成果库 a Goal takes as an input (A4b, 「作为 Goal 的输入」); same rules as deliverables. */
 export const goalsArtifactInputActions = {
-  add: linking(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.add", "把成果作为目标的输入", "Link an artifact version as input without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
-    addInput, object({ input: deliverable, replayed: boolean }))),
-  remove: linking(goalAction<{ removed: boolean }>()("goals.artifact_inputs.remove", "移除目标的成果输入", "Only the person can unlink a confirmed artifact input or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
-    removeInput, object({ removed: boolean }))),
+  add: madeUndo(linking(goalAction<{ input: GoalDeliverable; replayed: boolean; made?: LinkMade }>()("goals.artifact_inputs.add", "把成果作为目标的输入", "Link an artifact version as input without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
+    addInput, object({ input: deliverable, replayed: boolean, made: linkMade }, ["input", "replayed"]))), "goals.artifact_inputs.remove"),
+  remove: endedUndo(linking(goalAction<{ removed: boolean; ended?: LinksEnded }>()("goals.artifact_inputs.remove", "移除目标的成果输入", "Only the person can unlink a confirmed artifact input or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
+    removeInput, object({ removed: boolean, ended: linksEnded }, ["removed"])))),
   list: reading(withResultItems(goalAction<Page<GoalDeliverable>>()("goals.artifact_inputs.list", "目标的成果输入", "Lists confirmed artifact inputs and pending proposals for a goal.", "query", goalPage, pageSchema(deliverable)), handedOver)),
   /** 「固定这一版」 when a Goal takes an object as input (one entry for both kinds, artifact-positioning 五.1). */
-  pin: pinning(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.pin", "固定这一版作为输入", "Ask the owner to pin the current material and link the returned version as a goal input. The owner may reuse a matching version. The source stays editable. Other callers propose the link for the person's confirmation.", "local_write",
+  pin: linking(goalAction<{ input: GoalDeliverable; replayed: boolean }>()("goals.artifact_inputs.pin", "固定这一版作为输入", "Ask the owner to pin the current material and link the returned version as a goal input. The owner may reuse a matching version. The source stays editable. Other callers propose the link for the person's confirmation.", "local_write",
     pinInput, object({ input: deliverable, replayed: boolean }))),
 } as const;
 
@@ -260,9 +277,10 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     caller.assert_authority_current?.();
     ports.invalidate({ topics: ["view:stage"], subjects: [{ kind: "goal", id: goalId }] });
   };
-  const links = <R>(role: LinkRole, result: (item: GoalDeliverable, replayed: boolean) => R) => {
-    const keyOf = (goalId: string, ref: ArtifactReference, type = role.type) => `${type}:${goalId}:${artifactSubjectId(ref)}`;
-    const refOf = (edge: ContextEdge): ArtifactReference => ({ version_uuid: edge.target.id });
+  const refOf = (edge: ContextEdge): ArtifactReference => ({ version_uuid: edge.target.id });
+  const edgeKey = (type: string, goalId: string, ref: ArtifactReference) => `${type}:${goalId}:${artifactSubjectId(ref)}`;
+  const links = <R>(role: LinkRole, result: (item: GoalDeliverable, replayed: boolean, made?: LinkMade) => R) => {
+    const keyOf = (goalId: string, ref: ArtifactReference, type = role.type) => edgeKey(type, goalId, ref);
     const shown = (edge: ContextEdge) => (edge.type === role.type || edge.type === role.proposal) && isGoalRef(edge.source) && edge.target.module === "artifacts" && edge.target.version === null;
     const view = (edge: ContextEdge, headers: Headers): GoalDeliverable | null => {
       if (!shown(edge)) return null;
@@ -284,16 +302,20 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
         source: goalRef(goalId, at.scope),
         target: { module: "artifacts", id: ref.version_uuid, version: null, scope: at.scope } });
       if (type === role.type && proposal) ports.ledger.commands.remove(at, proposal.key, `${role.code}_confirmed`);
-      return result(view(edge, headers)!, false);
+      // Confirming a proposal settles what someone asked, and is not offered back.
+      return result(view(edge, headers)!, false, type === role.type && proposal ? undefined : { goal_id: goalId, reference: ref, recorded_at: edge.recorded_at });
     };
-    const remove = (caller: ActionCallContext, goalId: string, ref: ArtifactReference) => {
+    /** `recordedAt` takes back one link: what stands there now under another time was made or confirmed since, and stays. */
+    const remove = (caller: ActionCallContext, goalId: string, ref: ArtifactReference, recordedAt?: string) => {
       const at = access(caller), linked = active(at, keyOf(goalId, ref)), proposal = active(at, keyOf(goalId, ref, role.proposal));
+      if (recordedAt !== undefined && [linked, proposal].some(edge => edge && edge.recorded_at !== recordedAt)) throw undoChanged();
       // Others withdraw their proposals; only the person takes back a confirmed link or turns a proposal down.
       if (!isDirectGoalHuman(caller) && linked && !proposal) throw new ActionError(`${role.code}_confirmed`, "Only a direct user action may remove a confirmed artifact link",
         { text_key: role === OUTPUT_ROLE ? "goals.error.deliverable-confirmed" : "goals.error.input-confirmed" });
-      const removed = [isDirectGoalHuman(caller) ? linked : null, proposal].filter((edge): edge is ContextEdge => edge !== null)
-        .map(edge => ports.ledger.commands.remove(at, edge.key, edge.type === role.type ? `${role.code}_removed` : `${role.code}_declined`));
-      return { removed: removed.some(Boolean) };
+      const ended = [isDirectGoalHuman(caller) ? linked : null, proposal].filter((edge): edge is ContextEdge => edge !== null)
+        .filter(edge => ports.ledger.commands.remove(at, edge.key, edge.type === role.type ? `${role.code}_removed` : `${role.code}_declined`));
+      return ended.length ? { removed: true, ended: { goal_id: goalId, links: ended.map(edge => ({ role: role === OUTPUT_ROLE ? "output" as const : "input" as const,
+        proposed: edge.type === role.proposal, reference: refOf(edge), cause: edge.cause, recorded_at: edge.recorded_at })) } } : { removed: false };
     };
     const list = async (caller: ActionExecutionContext, request: GoalPageRequest): Promise<Page<GoalDeliverable>> => {
       const page = ports.read(() => {
@@ -307,8 +329,8 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     };
     return { record, remove, list };
   };
-  const outputs = links(OUTPUT_ROLE, (deliverable, replayed) => ({ deliverable, replayed }));
-  const inputs = links(INPUT_ROLE, (input, replayed) => ({ input, replayed }));
+  const outputs = links(OUTPUT_ROLE, (deliverable, replayed, made) => ({ deliverable, replayed, ...(made ? { made } : {}) }));
+  const inputs = links(INPUT_ROLE, (input, replayed, made) => ({ input, replayed, ...(made ? { made } : {}) }));
   const bindLinks = <R extends { replayed: boolean }>(
     actions: Pick<typeof goalsDeliverableActions, "remove" | "list"> & { add: ActionDefinition<InferActionInput<typeof addInput>, R> },
     role: ReturnType<typeof links<R>>,
@@ -321,7 +343,7 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
       return result;
     }),
     bindActionHandler(actions.remove, async (value, caller) => {
-      const result = await ports.write(caller, () => { requireGoal(value.goal_id); return role.remove(caller, value.goal_id, value.reference); });
+      const result = await ports.write(caller, () => { requireGoal(value.goal_id); return role.remove(caller, value.goal_id, value.reference, value.recorded_at); });
       if (result.removed) changed(caller, value.goal_id);
       return result;
     }),
@@ -341,6 +363,22 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
   return [
     ...bindLinks(goalsDeliverableActions, outputs),
     ...bindLinks(goalsArtifactInputActions, inputs),
+    bindActionHandler(goalsDeliverableActions.restore, async ({ goal_id, links: ended }, caller) => {
+      await ports.write(caller, () => {
+        requireGoal(goal_id);
+        const at = access(caller), roles = ended.map(link => ({ link, role: link.role === "output" ? OUTPUT_ROLE : INPUT_ROLE }));
+        // A confirmed link is the person's word; an AI putting one back by itself cannot give it.
+        if (!isDirectGoalHuman(caller) && ended.some(link => !link.proposed)) throw new ActionError("actions.forbidden", "Only a direct user action may put back a confirmed artifact link", { text_key: "goals.error.input-person-only" });
+        if (roles.some(({ link, role }) => [role.type, role.proposal].some(type => active(at, edgeKey(type, goal_id, link.reference))))) throw undoChanged();
+        for (const { link, role } of roles) {
+          const type = link.proposed ? role.proposal : role.type;
+          ports.ledger.commands.put(at, { key: edgeKey(type, goal_id, link.reference), type, cause: link.cause, source: goalRef(goal_id, at.scope),
+            target: { module: "artifacts", id: link.reference.version_uuid, version: null, scope: at.scope }, recorded_at: link.recorded_at });
+        }
+      });
+      changed(caller, goal_id);
+      return { restored: ended.length };
+    }),
     bindPin(goalsDeliverableActions.pin, outputs),
     bindPin(goalsArtifactInputActions.pin, inputs),
     bindActionHandler(goalsDeliverableActions.candidates, async (value, caller) => {

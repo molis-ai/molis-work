@@ -15,6 +15,7 @@ import { answeredSince } from "./work-objects.js";
 import { createRoundRelations } from "./round-relations.js";
 import type { createReceipts } from "./receipts.js";
 import type { createReview } from "./review.js";
+import { asksForMore, mountReviewGroup } from "./review-group.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
 import { surfaceWaitWords } from "./process.js";
 import type { createSideKit } from "./side-kit.js";
@@ -248,11 +249,11 @@ function collectRoundEntries(node: HTMLElement, round: Round, view: View | null)
 /** What the line above the answer cannot say: the wait for a slow reply or a retry, and why a round that ended by itself did. */
 function updateRoundStatus(
   node: HTMLElement, round: Round, run: AssistantActivity[], entries: RoundEntry[],
-  kit: ReturnType<typeof createSideKit>, put: Put, unsettled: boolean,
+  kit: ReturnType<typeof createSideKit>, put: Put, unsettled: boolean, handBack: () => Promise<void>,
 ) {
-  const status = keyed(node, "data-entry", "status", () => { const row = el("p", "assistant-round-status"); row.append(el("span")); return row; });
+  const status = keyed(node, "data-entry", "status", () => { const row = el("p", "assistant-round-status"), said = el("span"); said.dataset.said = ""; row.append(said); return row; });
   // It ended at a write nobody knew the outcome of, and the person has said: nothing is amiss any more.
-  const phase = round.phase === "failed" && round.activity.some(item => item.said_at) ? "stopped" : round.phase, statusText = status.lastElementChild as HTMLElement;
+  const phase = round.phase === "failed" && round.activity.some(item => item.said_at) ? "stopped" : round.phase, statusText = status.querySelector<HTMLElement>(":scope > [data-said]")!;
   status.dataset.phase = phase; status.dataset.mwState = PHASE_RING[phase] || "idle";
   const ownStop = round.stop_reason && round.stop_reason_code !== "person" ? round.stop_reason : "";
   const active = phase === "running" || phase === "starting" || phase === "compacting";
@@ -269,6 +270,16 @@ function updateRoundStatus(
     : phase === "reconcile-required" && round.stop_reason_code !== "person" && !unsettled ? globalThis.t.text("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first")
     : phase === "unknown" ? globalThis.t.text("workbench.assistant-conversation.turn-s-record-cannot-be-read-its-outcome") : "");
   status.hidden = !statusText.textContent;
+  // They have what it waits for, and give it back right here.
+  let back = status.querySelector<HTMLButtonElement>("[data-assistant-hand-back]");
+  if (!(held && round.surface_wait?.for === "person")) back?.remove();
+  else if (!back) {
+    back = el("button", "mw-btn mw-btn--secondary mw-btn--sm");
+    back.type = "button"; back.dataset.assistantHandBack = ""; back.textContent = globalThis.t.text("workbench.side-panel-browser.hand-back-assistant");
+    const button = back;
+    back.onclick = event => { if (!event.isTrusted || button.disabled) return; button.disabled = true; void handBack().finally(() => { button.disabled = false; }); };
+    status.append(back);
+  }
   put(status);
 }
 
@@ -534,6 +545,8 @@ export function createConversation(options: Options) {
     if (card.contains(document.activeElement) && input.getClientRects().length && !input.closest<HTMLElement>("[inert]")) input.focus({ preventScroll: true });
     card.remove();
   };
+  const reviewText = (work: AssistantWork, asks: string | undefined) => async (review_id: string, at: string) =>
+    (await api<{ text: string }>("/works/" + encodeURIComponent(asks ?? work.work_id) + "/reviews/" + encodeURIComponent(review_id) + "/text?at=" + encodeURIComponent(at))).text;
   const mountedReviews = new WeakMap<HTMLElement, ReturnType<typeof reviews.mountWorkReview>>();
   const renderReview = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedReviews.get(card);
@@ -547,17 +560,29 @@ export function createConversation(options: Options) {
           try { const back = await api<View>(works + "/ask-each-step", "POST", { on: true }); if (!asks) adoptView(work.work_id, back); } catch (error) { showWorkError(work.work_id, error); }
         } });
         return next;
-      }, text: async (review_id, at) => (await api<{ text: string }>("/works/" + encodeURIComponent(asks ?? work.work_id) + "/reviews/" + encodeURIComponent(review_id) + "/text?at=" + encodeURIComponent(at))).text,
+      }, text: reviewText(work, asks),
       refresh: next => { if (asks) void refresh().then(poll); else if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
       mountedReviews.set(card, mounted);
     } else mounted.update(review);
   };
+  const mountedGroups = new WeakMap<HTMLElement, ReturnType<typeof mountReviewGroup>>();
+  const renderReviewGroup = (card: HTMLElement, work: AssistantWork, review: Review) => {
+    let mounted = mountedGroups.get(card);
+    if (!mounted) mountedGroups.set(card, mounted = mountReviewGroup(card, { readText, bind: root => reviews.bindDrawn(root, () => review.review_id, reviewText(work, review.delegated_from?.work_id)),
+      answer: async (review, decision, more) => { await api<View>("/works/" + encodeURIComponent(review.delegated_from?.work_id ?? work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version: review.version, ...more }); },
+      settled: failure => { if (failure) showWorkError(work.work_id, failure); if (session.curId === work.work_id) void refresh().then(poll); } }));
+    mounted.update(review);
+  };
   /** What the person has to decide stands under the line of the round that needs it, with nothing it did not ask for in between. Without a round it stands at the end. */
   const putReviews = (parent: HTMLElement, work: AssistantWork, round: Round | null, put: Put) => {
-    const here = [...(session.view?.reviews ?? []).filter(review => round ? review.run_id === round.run_id : !session.view!.rounds.some(one => one.run_id === review.run_id)),
+    const asked = [...(session.view?.reviews ?? []).filter(review => round ? review.run_id === round.run_id : !session.view!.rounds.some(one => one.run_id === review.run_id)),
       ...(round ? [] : session.view?.delegated_reviews ?? [])];
-    for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.review && !here.some(review => review.review_id === card.dataset.review)) removeReview(card);
-    for (const review of here) { const card = keyed(parent, "data-review", review.review_id, () => el("div", "assistant-card assistant-card--review")); renderReview(card, work, review); put(card); }
+    for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.review && !asked.some(({ review_id }) => review_id === card.dataset.review)) removeReview(card);
+    for (const review of asked) {
+      const card = keyed(parent, "data-review", review.review_id, () => el("div", "assistant-card assistant-card--review"));
+      if (asksForMore(review)) renderReviewGroup(card, work, review); else renderReview(card, work, review);
+      put(card);
+    }
   };
   const putQuestions = (parent: HTMLElement, work: AssistantWork, asked: Question[], runOf: (question: Question) => string, put: Put) => {
     for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.question && !asked.some(({ pending_id }) => pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); }
@@ -672,7 +697,11 @@ export function createConversation(options: Options) {
       }
       if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
     }
-    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled);
+    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled, async () => {
+      const project = work.scope.project_id, wait = round.surface_wait?.surface;
+      try { await api("", "POST", { hand_back: wait }, "/projects/" + encodeURIComponent(project) + "/api/agent/surface?" + new URLSearchParams({ session: work.session_id!, run: round.run_id })); }
+      catch (error) { showWorkError(work.work_id, error); }
+    });
     // What it took of a page for the person, under its reply. Each is read once, when it first shows.
     const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
     for (const one of taken) put(one);

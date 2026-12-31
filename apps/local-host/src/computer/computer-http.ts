@@ -606,6 +606,8 @@ export function attachMolisWorkComputerSocket(core: WebCoreAttachments, controlT
 
 interface ComputerSurfaceProvider {
   desktop(): HostSurfaceDriver | null;
+  /** The person gives back what they took or paused (`ComputerDesk.handBack`). */
+  handBack?(): void;
 }
 
 const providers = new WeakMap<object, ComputerSurfaceProvider>();
@@ -642,7 +644,7 @@ export function installComputerDesk(localHost: object, homeDirectory: string, pe
     onRevoked: listener => onHomePermissionRevoked(homeDirectory, listener),
     assessActionRisk: createDesktopActionRiskAssessor(homeDirectory),
   });
-  const provider: ComputerSurfaceProvider = { desktop: () => (settings.enabled ? desk.driver() : null) };
+  const provider: ComputerSurfaceProvider = { desktop: () => (settings.enabled ? desk.driver() : null), handBack: () => desk.handBack() };
   const readHolder = () => desk.holding();
   providers.set(localHost, provider);
   holders.set(localHost, readHolder);

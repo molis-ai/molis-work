@@ -16,6 +16,7 @@ interface Node {
   listeners: Record<string, (event: unknown) => void>;
   classList: { toggle(): void; add(): void; remove(): void; contains(): boolean };
   setAttribute(name?: string, value?: string): void; getAttribute(name?: string): string | null; hasAttribute(name?: string): boolean; removeAttribute(name?: string): void;
+  toggleAttribute(name: string, force?: boolean): boolean;
   append(...nodes: Node[]): void; replaceChildren(...nodes: Node[]): void;
   querySelector(selector?: string): Node | null; querySelectorAll(selector?: string): Node[];
   closest(selector?: string): Node | null; matches(selector?: string): boolean; contains(): boolean; focus(): void; click(): void; scrollIntoView(): void;
@@ -25,12 +26,20 @@ interface Node {
   readonly lastElementChild: Node;
 }
 function element(): Node {
+  const attrs = new Map<string, string>();
   const node = {
     hidden: false, textContent: "", value: "", className: "", innerHTML: "", disabled: false, inert: false,
     type: "button", checked: false, placeholder: "", title: "", id: "", htmlFor: "", maxLength: 0,
     dataset: {}, style: {}, children: [] as Node[], listeners: {} as Record<string, (event: unknown) => void>,
     classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
-    setAttribute() {}, getAttribute: () => null, hasAttribute: () => false, removeAttribute() {},
+    setAttribute(name = "", value = "") { attrs.set(name, String(value)); },
+    getAttribute(name = "") { return attrs.get(name) ?? null; },
+    hasAttribute(name = "") { return attrs.has(name); },
+    removeAttribute(name = "") { attrs.delete(name); },
+    toggleAttribute(name: string, force = !attrs.has(name)) {
+      if (force) attrs.set(name, ""); else attrs.delete(name);
+      return force;
+    },
     append(...nodes: Node[]) { node.children.push(...nodes); },
     replaceChildren(...nodes: Node[]) { node.children = nodes.flat(); },
     querySelector(): Node | null { return element(); },
@@ -47,6 +56,24 @@ function element(): Node {
   return node;
 }
 
+function formBench() {
+  const bench = element();
+  const parts = new Map<string, Node>();
+  bench.querySelector = (selector = "") => {
+    let found = parts.get(selector);
+    if (!found) {
+      found = element();
+      if (selector === "[data-form-table-automatic]") {
+        const label = element();
+        found.closest = () => label;
+      }
+      parts.set(selector, found);
+    }
+    return found;
+  };
+  return { bench, parts };
+}
+
 test("LOGIC-08 moving the open form stores its unsaved editor edits first", async t => {
   const packs = chinesePagePacks("form");
   t.after(installPageClientText("zh", packs));
@@ -58,14 +85,7 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
   let abortWhileReading: AbortController | undefined;
   const second = { ...form, id: "f0", title: "另一份" };
   const boundary = JSON.stringify([form.updated_at, form.id]);
-  const bench = element();
-  const parts = new Map<string, Node>();
-  bench.querySelector = (selector?: string) => {
-    const key = selector ?? "";
-    let found = parts.get(key);
-    if (!found) { found = element(); parts.set(key, found); }
-    return found;
-  };
+  const { bench, parts } = formBench();
   const saved = { document: globalThis.document, window: (globalThis as { window?: unknown }).window, molisWorkRequest: (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest };
   const windowListeners = new Map<string, Array<(event: { type: string; detail?: unknown }) => void>>();
   try {
@@ -158,25 +178,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
   const formA = { id: "f1", project_id: "p", title: "表单 A", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const formB = { id: "f2", project_id: "p", title: "表单 B", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const lifetime = new AbortController();
-  const bench = element();
-  const parts = new Map<string, Node>();
-  const attrsByPart = new Map<Node, Map<string, string>>();
-  const trackedElement = () => {
-    const node = element();
-    const map = new Map<string, string>();
-    attrsByPart.set(node, map);
-    node.setAttribute = (name?: string, value?: string) => { map.set(String(name), String(value ?? "")); };
-    node.getAttribute = (name?: string) => map.get(String(name)) ?? null;
-    node.hasAttribute = (name?: string) => map.has(String(name));
-    node.removeAttribute = (name?: string) => { map.delete(String(name)); };
-    return node;
-  };
-  bench.querySelector = (selector?: string) => {
-    const key = selector ?? "";
-    let found = parts.get(key);
-    if (!found) { found = trackedElement(); parts.set(key, found); }
-    return found;
-  };
+  const { bench, parts } = formBench();
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
   const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
@@ -213,7 +215,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
             const first = new FakeHTMLElement();
             return { innerHTML: "", content: { firstElementChild: first } };
           }
-          return trackedElement();
+          return element();
         },
         createTextNode: (text: string) => ({ textContent: text }),
         addEventListener(type: string, fn: (event: { type: string; detail?: unknown }) => void) {
@@ -245,7 +247,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
       }, pageRequest({
         origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
         readText: pageTextForPacks("zh", packs),
-      }, trackedElement)),
+      }, element)),
     });
     const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
@@ -270,7 +272,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     await settleMicro();
 
     const openRow = async (id: string) => {
-      const row = trackedElement();
+      const row = element();
       row.dataset.formId = id;
       row.closest = (selector?: string) => selector === "button" || selector === "[data-form-id]" ? row : null;
       await bench.listeners.click?.({ target: row, preventDefault() {}, stopPropagation() {} });
@@ -287,17 +289,17 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     bench.listeners.input?.({ target: title });
     flushTimers();
     await settleMicro();
-    assert.equal(attrsByPart.get(kept)?.has("data-draft-kept"), false, "saveError clears data-draft-kept");
+    assert.equal(kept.hasAttribute("data-draft-kept"), false, "saveError clears data-draft-kept");
     const note = parts.get("[data-form-note]")!;
     assert.equal(note.textContent.trim(), pageTextForPacks("zh", packs)("common.error.too-large"));
-    assert.ok(note.children.some(child => attrsByPart.get(child)?.get("data-molis-call-id") === "form-save-refusal"), "the save refusal carries its diagnostic ID");
+    assert.ok(note.children.some(child => child.getAttribute("data-molis-call-id") === "form-save-refusal"), "the save refusal carries its diagnostic ID");
 
     failSave = false;
     title.value = "缩短后的草稿";
     bench.listeners.input?.({ target: title });
     flushTimers();
     await settleMicro();
-    assert.equal(attrsByPart.get(kept)?.has("data-draft-kept"), true, "fresh edit clears saveError and restores data-draft-kept");
+    assert.equal(kept.hasAttribute("data-draft-kept"), true, "fresh edit clears saveError and restores data-draft-kept");
     assert.ok(calls.some(c => c.method === "POST" && c.body?.title === "缩短后的草稿"));
 
     // 2. saveOnDraftFlush wires molis-work:draft-flush to save().
@@ -314,7 +316,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     bench.listeners.input?.({ target: title });
     flushTimers();
     await settleMicro();
-    const backBtn = trackedElement();
+    const backBtn = element();
     backBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-back]" ? backBtn : null;
     await bench.listeners.click?.({ target: backBtn, preventDefault() {}, stopPropagation() {} });
     await settleMicro();
@@ -329,7 +331,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     flushTimers();
     await settleMicro();
     calls.length = 0;
-    const delBtn = trackedElement();
+    const delBtn = element();
     delBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-delete]" ? delBtn : null;
     await bench.listeners.click?.({ target: delBtn, preventDefault() {}, stopPropagation() {} });
     await settleMicro();
@@ -339,7 +341,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     // 5. What is typed while the model drafts stays: the drafted questions come in beside it, after the save already out is answered.
     failSave = false;
     await openRow("f1");
-    const aiBtn = trackedElement();
+    const aiBtn = element();
     aiBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-generate-ai]" ? aiBtn : null;
     await bench.listeners.click?.({ target: aiBtn, preventDefault() {}, stopPropagation() {} });
     await settleMicro();
@@ -379,24 +381,7 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
   const formB = { id: "f2", project_id: "p", title: "表单 B", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const formC = { id: "f3", project_id: "p", title: "表单 C", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const lifetime = new AbortController();
-  const bench = element();
-  const parts = new Map<string, Node>();
-  const attrsByPart = new Map<Node, Map<string, string>>();
-  const trackedElement = () => {
-    const node = element();
-    const map = new Map<string, string>();
-    attrsByPart.set(node, map);
-    node.setAttribute = (name?: string, value?: string) => { map.set(String(name), String(value ?? "")); };
-    node.getAttribute = (name?: string) => map.get(String(name)) ?? null;
-    node.removeAttribute = (name?: string) => { map.delete(String(name)); };
-    return node;
-  };
-  bench.querySelector = (selector?: string) => {
-    const key = selector ?? "";
-    let found = parts.get(key);
-    if (!found) { found = trackedElement(); parts.set(key, found); }
-    return found;
-  };
+  const { bench, parts } = formBench();
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
   const settleMicro = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
@@ -425,7 +410,7 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
       clearTimeout: ((id: number) => { timers.delete(id); }) as unknown as typeof clearTimeout,
       document: {
         querySelector: (selector: string) => selector === "[data-form=workbench]" ? bench : null,
-        createElement: () => trackedElement(),
+        createElement: () => element(),
         createTextNode: (text: string) => ({ textContent: text }),
         addEventListener() {},
         removeEventListener() {},
@@ -459,7 +444,7 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
       }, pageRequest({
         origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
         readText: pageTextForPacks("zh", packs),
-      }, trackedElement)),
+      }, element)),
     });
     const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
@@ -483,7 +468,7 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
     await settleMicro();
 
     const clickRow = (id: string) => {
-      const row = trackedElement();
+      const row = element();
       row.dataset.formId = id;
       row.closest = (selector?: string) => selector === "button" || selector === "[data-form-id]" ? row : null;
       return bench.listeners.click?.({ target: row, preventDefault() {}, stopPropagation() {} });
@@ -515,7 +500,7 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
     const note = parts.get("[data-form-note]")!;
     note.hidden = true;
     note.textContent = "";
-    const backBtn = trackedElement();
+    const backBtn = element();
     backBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-back]" ? backBtn : null;
     await bench.listeners.click?.({ target: backBtn, preventDefault() {}, stopPropagation() {} });
     await settleMicro();
@@ -523,7 +508,7 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
     assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, false, "cancelling discard keeps editor open");
     assert.equal(note.hidden, false, "save failure note stays visible after cancelling discard");
     assert.equal(note.textContent.trim(), pageTextForPacks("zh", packs)("common.error.too-large"));
-    assert.ok(note.children.some(child => attrsByPart.get(child)?.get("data-molis-call-id") === "leave-save-err"));
+    assert.ok(note.children.some(child => child.getAttribute("data-molis-call-id") === "leave-save-err"));
 
     // 3. Clicking back/create while a slow row click is in flight cancels the pending choose via unchoose().
     failSave = false;
@@ -535,7 +520,7 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
     assert.equal(readsC.length, 1);
     const holdReadC = readsC[0]!;
     assert.equal(holdReadC.signal?.aborted, false);
-    const newBtn = trackedElement();
+    const newBtn = element();
     newBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-new]" ? newBtn : null;
     await bench.listeners.click?.({ target: newBtn, preventDefault() {}, stopPropagation() {} });
     await settleMicro();
@@ -574,48 +559,10 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
   let createdNext = baseForm("f-new", "", 1);
   let freshAfterCreate = baseForm("f-new", "", 1);
   let deleteMode: "ok" | "409" | "clear-in-flight" = "ok";
-  let holdSubmit: PromiseWithResolvers<unknown> | null = null;
-  let holdImport: PromiseWithResolvers<unknown> | null = null;
+  const holdSubmit = Promise.withResolvers<unknown>(), holdImport = Promise.withResolvers<unknown>();
+  const writes: Array<[string, unknown]> = [];
   const lifetime = new AbortController();
-  const benchAttrs = new Map<string, string>();
-  const bench = element();
-  bench.setAttribute = (name?: string, value?: string) => { benchAttrs.set(String(name), String(value ?? "")); };
-  bench.getAttribute = (name?: string) => benchAttrs.get(String(name)) ?? null;
-  bench.hasAttribute = (name?: string) => benchAttrs.has(String(name));
-  bench.removeAttribute = (name?: string) => { benchAttrs.delete(String(name)); };
-  (bench as unknown as { toggleAttribute(name: string, force?: boolean): boolean }).toggleAttribute = (name: string, force?: boolean) => {
-    const next = force ?? !benchAttrs.has(name);
-    if (next) benchAttrs.set(name, ""); else benchAttrs.delete(name);
-    return next;
-  };
-  const parts = new Map<string, Node>();
-  const trackedElement = () => {
-    const node = element();
-    const attrs = new Map<string, string>();
-    node.setAttribute = (name?: string, value?: string) => { attrs.set(String(name), String(value ?? "")); };
-    node.getAttribute = (name?: string) => attrs.get(String(name)) ?? null;
-    node.hasAttribute = (name?: string) => attrs.has(String(name));
-    node.removeAttribute = (name?: string) => { attrs.delete(String(name)); };
-    (node as unknown as { toggleAttribute(name: string, force?: boolean): boolean }).toggleAttribute = (name: string, force?: boolean) => {
-      const next = force ?? !attrs.has(name);
-      if (next) attrs.set(name, ""); else attrs.delete(name);
-      return next;
-    };
-    return node;
-  };
-  bench.querySelector = (selector?: string) => {
-    const key = selector ?? "";
-    let found = parts.get(key);
-    if (!found) {
-      found = trackedElement();
-      if (key === "[data-form-table-automatic]") {
-        const label = trackedElement();
-        found.closest = () => label;
-      }
-      parts.set(key, found);
-    }
-    return found;
-  };
+  const { bench, parts } = formBench();
   const settleMicro = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
   const saved = {
     document: globalThis.document,
@@ -629,9 +576,9 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
       Option: class FakeOption { constructor(public text = "", public value = "") {} },
       document: {
         querySelector: (selector: string) => selector === "[data-form=workbench]" ? bench : null,
-        createElement: () => trackedElement(),
+        createElement: () => element(),
         createTextNode: (text: string) => ({ textContent: text }),
-        createDocumentFragment: () => trackedElement(),
+        createDocumentFragment: () => element(),
         addEventListener() {},
         removeEventListener() {},
       },
@@ -658,11 +605,10 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
         if (pathname.endsWith("/results")) {
           return { items: [], next_cursor: null, analysis: { submission_count: 0, statistics: { sources: [], answers: [] } } };
         }
-        if (pathname.endsWith("/submit")) {
-          return holdSubmit ? await holdSubmit.promise : { ok: true };
-        }
-        if (pathname.endsWith("/answers")) {
-          return holdImport ? await holdImport.promise : { imported: 1, skipped: 0, rejected: [] };
+        if (pathname.endsWith("/submit") || pathname.endsWith("/answers")) {
+          assert.equal(method, "POST");
+          writes.push([pathname, (init?.body?.answers as Record<string, string>)?.q1]);
+          return pathname.endsWith("/submit") ? holdSubmit.promise : holdImport.promise;
         }
         const id = pathname.split("/").pop()!;
         const found = listForms.find(row => row.id === id) ?? baseForm(id, id);
@@ -670,7 +616,7 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
       }, pageRequest({
         origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
         readText: pageTextForPacks("zh", packs),
-      }, trackedElement)),
+      }, element)),
     });
     const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
@@ -693,20 +639,18 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
     });
     await settleMicro();
 
-    const clickNew = async () => {
-      const btn = trackedElement();
-      btn.closest = (sel?: string) => sel === "button" || sel === "[data-form-new]" ? btn : null;
-      await bench.listeners.click?.({ target: btn, preventDefault() {}, stopPropagation() {} });
+    const click = async (selector: string, data?: Record<string, string>) => {
+      const btn = element();
+      Object.assign(btn.dataset, data);
+      if (selector === "[data-form-delete]") btn.setAttribute("data-stage-discard-new", "");
+      btn.closest = sel => sel === "button" || sel === selector ? btn : null;
+      bench.listeners.click?.({ target: btn });
       await settleMicro();
     };
-    const clickDiscard = async () => {
-      const btn = trackedElement();
-      btn.setAttribute("data-stage-discard-new", "");
-      btn.closest = (sel?: string) => sel === "button" || sel === "[data-form-delete]" ? btn : null;
-      await bench.listeners.click?.({ target: btn, preventDefault() {}, stopPropagation() {} });
-      await settleMicro();
-    };
-
+    const clickNew = () => click("[data-form-new]");
+    const clickDiscard = () => click("[data-form-delete]");
+    const tab = (formTab: string) => click("[data-form-tab]", { formTab });
+    const openRow = (formId: string) => click("[data-form-id]", { formId });
     // 1. Create whose version already advanced during loadList must NOT set data-stage-new.
     createdNext = baseForm("f-stale", "", 1);
     freshAfterCreate = baseForm("f-stale", "他人已改", 2);
@@ -737,50 +681,50 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
     freshAfterCreate = baseForm("f-tbl", "", 1);
     await clickNew();
     assert.equal(bench.hasAttribute("data-stage-new"), true);
-    const resultsTab = trackedElement();
-    resultsTab.dataset.formTab = "results";
-    resultsTab.closest = (sel?: string) => sel === "button" || sel === "[data-form-tab]" ? resultsTab : null;
-    await bench.listeners.click?.({ target: resultsTab, preventDefault() {}, stopPropagation() {} });
-    await settleMicro();
+    await tab("results");
     const targetSelect = parts.get("[data-form-table-target]")!;
     targetSelect.value = JSON.stringify(["ds", "t1"]);
     targetSelect.listeners.change?.({});
     await settleMicro();
     assert.equal(bench.hasAttribute("data-stage-new"), false, "POST /table link clears data-stage-new");
 
-    // 5. submitPreview and importAnswers ignore late responses after switching to another form (P2-9②).
-    const openRow = async (id: string) => {
-      const row = trackedElement();
-      row.dataset.formId = id;
-      row.closest = (sel?: string) => sel === "button" || sel === "[data-form-id]" ? row : null;
-      await bench.listeners.click?.({ target: row, preventDefault() {}, stopPropagation() {} });
-      await settleMicro();
-    };
-    await openRow("f1");
-    holdSubmit = Promise.withResolvers();
-    const previewForm = parts.get("[data-form-pane=preview]")!;
-    previewForm.listeners.submit?.({ preventDefault() {} });
-    await settleMicro();
-    // Switch away to f-tbl while /submit is still pending (via select-item so it doesn't queue behind work.inTurn).
-    await openRow("f-tbl");
+    // A row click queues behind the write. Its receipt cannot become the next form's note.
+    const current = () => JSON.parse(bench.getAttribute("data-assistant-context")!).object.id;
     const noteEl = parts.get("[data-form-note]")!;
-    noteEl.textContent = "";
+    const submit = () => parts.get("[data-form-pane=preview]")!.listeners.submit?.({ preventDefault() {} });
+    await openRow("f1");
+    await tab("preview");
+    const preview = parts.get("[data-form-preview]")!;
+    preview.querySelectorAll = selector => selector === "[data-answer-id]"
+      ? preview.children.flatMap(field => field.children).filter(input => input.dataset.answerId) : [];
+    preview.querySelectorAll("[data-answer-id]")[0]!.value = "上午";
+    submit();
+    await openRow("f-tbl");
+    assert.deepEqual(writes, [["/forms/f1/submit", "上午"]]);
+    assert.equal(current(), "f1");
     holdSubmit.resolve({ ok: true });
-    holdSubmit = null;
     await settleMicro();
-    assert.equal(noteEl.textContent, "", "late submitPreview completion from f1 does not overwrite f-tbl note");
+    assert.equal(current(), "f-tbl");
+    assert.equal(noteEl.textContent, "", "a completed trial stays on its original questionnaire");
 
-    holdImport = Promise.withResolvers();
+    await tab("results");
     const importInput = parts.get("[data-form-import-files]")! as Node & { files?: Array<{ name: string; text(): Promise<string> }> };
     importInput.files = [{ name: "a.json", text: async () => "{}" }];
     importInput.listeners.change?.({});
-    await settleMicro();
     await openRow("f1");
-    noteEl.textContent = "";
+    assert.deepEqual(writes, [["/forms/f1/submit", "上午"], ["/forms/f-tbl/answers", undefined]]);
+    assert.equal(current(), "f-tbl");
     holdImport.resolve({ imported: 1, skipped: 0, rejected: [] });
-    holdImport = null;
     await settleMicro();
+    assert.equal(current(), "f1");
     assert.equal(noteEl.textContent, "", "late importAnswers completion from f-tbl does not overwrite f1 note");
+
+    await tab("preview");
+    const switching = openRow("f-tbl");
+    submit();
+    await switching;
+    assert.equal(current(), "f-tbl");
+    assert.equal(writes.length, 2, "the old trial cannot submit to the newly opened form");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);

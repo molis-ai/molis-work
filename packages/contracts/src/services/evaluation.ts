@@ -34,6 +34,7 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
     enum: [
       "record_count",
       "board_tasks",
+      "conversation_left_open",
       "stage_sequence",
       "distinct_owner_versions",
       "evidence_text",
@@ -63,6 +64,7 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
   min_count: { type: "integer", minimum: 0 },
   max_count: { type: "integer", minimum: 0 },
   min_after: { type: "integer", minimum: 1 },
+  left_open: { type: "boolean" },
   min_distinct_versions: { type: "integer", minimum: 1 },
   require_exposure_for_feedback: { type: "boolean" },
   primary_work_ref: token,

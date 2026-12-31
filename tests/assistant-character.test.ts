@@ -101,7 +101,7 @@ async function fixture(t: import("node:test").TestContext, respond?: (body: { me
   let editor: MemberState = "active", editorTools: string[] | null = null;
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, respond ? service.delegation(work) : undefined), ...roleAuthority(() => editor, () => editorTools) }),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, respond ? service.delegation(work) : undefined), ...roleAuthority(() => editor, () => editorTools) }),
     characters: async scope => roleCatalog(scope, editor), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
   return { service, store, db, requests, project, set: (state: MemberState) => { editor = state; }, tools: (tools: string[] | null) => { editorTools = tools; }, async close() { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
@@ -419,7 +419,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
     characters: async scope => roleCatalog(scope, "active"),
     projectTitle: async () => "项目" }, "web-user");
   try {
@@ -459,7 +459,7 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
+    authority: async work => ({ ...assistantRoundActions(local, work, undefined, undefined, service.delegation(work)), ...roleAuthority(() => "active") }),
     characters: async scope => roleCatalog(scope, "active"),
     projectTitle: async () => "项目" }, "web-user");
   const editor = editorRef;
@@ -543,16 +543,18 @@ test("a Character narrows what the round's helper holds, as it narrows the round
   } finally { await f.close(); }
 });
 
-test("handoff retains the chosen Character and its tool restrictions on the successor's first run", { timeout: 60_000 }, async t => {
+test("handoff retains the chosen Character, its tool restrictions on the successor's first run and that the person goes on with it", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   try {
     f.tools(["ask-user"]);
     const { work } = await f.service.send({ text: "Check this", request_id: "editor-handoff", character: editorRef }, { project_ref: f.project });
     await until(async () => (await f.service.read(work.work_id)).work.state === "completed");
     const project = f.project.project_id;
+    f.store.update("web-user", work.work_id, null, { goes_on: true }, false);
     const { revision } = await f.service.handoff.preview(work.work_id, project);
     const next = await f.service.handoff.start(work.work_id, project, { revision, omit: [] }, { beforeEffect() {}, assertCurrent() {} });
     assert.deepEqual((await f.service.read(next.work_id)).work.character, editorChoice);
+    assert.equal(f.store.get("web-user", next.work_id).goes_on, true);
     await f.service.send({ work_id: next.work_id, request_id: "editor-next", text: "Continue" }, { project_ref: f.project });
     const done = await until(async () => { const view = await f.service.read(next.work_id); return view.work.state === "completed" ? view : undefined; });
     assert.deepEqual(done.rounds[0]?.character, editorChoice);

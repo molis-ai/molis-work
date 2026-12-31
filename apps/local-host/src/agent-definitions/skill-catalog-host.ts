@@ -516,7 +516,8 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
       const locale = caller.locale ?? activeLocale();
       for (const method of owner.methods) {
         const { body, ...declaration } = method;
-        result.push({ declaration, display: owner.display(method, locale), body, availability: { available: true }, default_state: "manual",
+        result.push({ declaration, display: owner.display(method, locale), body, availability: { available: true },
+          default_state: owner.skill_default_states?.[method.skill_id] ?? "manual",
           ref: { source: { kind: "plugin", plugin_id: owner.owner_id }, skill_id: method.skill_id, install_id: hostMethodInstallId(owner.owner_id) },
           pack: { plugin_id: owner.owner_id, title: owner.title(locale), publisher_label: "Molis Work", scope: "home" },
           assertCurrent: () => {} });

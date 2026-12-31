@@ -20,6 +20,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { withoutUndo } from "./fixtures/without-undo.js";
 
 type Runtime = Awaited<ReturnType<typeof serveHomeRuntime>>;
 type Project = Awaited<ReturnType<Runtime["project"]>>;
@@ -197,7 +198,7 @@ function watchReceiver(t: Parameters<typeof serveHomeRuntime>[0], receive = "pag
     remove();
     pages = { registry, original, remove: register.call(registry, { ...original,
       definitions: original.definitions.map(definition => change === "consequence" && definition.capability_id === receive
-        ? { ...definition, action: { ...definition.action, effect: "destructive" as const } } : definition),
+        ? { ...definition, action: { ...withoutUndo(definition).action, effect: "destructive" as const } } : definition),
       handlers: original.handlers.map(handler => !late || handler.capability_id !== receive ? handler : { ...handler, async handle(caller: Parameters<typeof handler.handle>[0], input: Parameters<typeof handler.handle>[1]) {
         const result = await handler.handle(caller, input);
         late(input);

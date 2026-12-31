@@ -11,7 +11,11 @@ export const scheduleErrors = defineErrorCodes("schedule", {
   /** The title, the words, the time or the repeat rule cannot be used, or the request does not suit what it is about. */
   invalid: "invalid",
   not_found: "not_found",
+  /** The task changed since the change that is to be taken back. */
+  conflict: "conflict",
 });
+
+export const reviewFirst = () => scheduleErrors.invalid("The person must review the unfinished task first", { key: "schedule.setup.review" });
 
 export type ScheduleReader = Pick<PluginDatabaseReader, "get" | "all">;
 export type ScheduleWriter = Pick<PluginDatabaseTransaction, "get" | "all" | "run">;
@@ -71,9 +75,16 @@ export const taskFields = {
   ...timing, subject,
   hand_to: { ...nullable(handTo), title: "Who makes the changes", title_text: { key: "schedule.form.hand-to" }, description: "The plugin that makes the changes, when the person wants something changed at that time and not only looked up. Without it, or with null, the time only reads. The first time, the person is asked whether the Assistant's work may go there for good; until they let it, the time only reads." },
 } as const;
-export const createTaskInput = object(taskFields, ["title", "instructions"]);
+export const createTaskInput = object({
+  ...taskFields, request_id: { ...id, description: "Reuse this ID only to retry the same task creation. Use a new ID for a separate task." },
+}, ["title", "instructions"]);
 export type CreateTaskInput = InferActionInput<typeof createTaskInput>;
-export const updateTaskInput = object({ task_id: id, ...taskFields }, ["task_id"]);
+/** The choice lives with the Assistant and can change without the task revision moving. */
+export const reviewedTask = {
+  reviewed_at: { ...id, description: "The updated_at the person reviewed." },
+  reviewed_hand: { ...nullable(handTo), description: "The plugin and folder they reviewed, or null for read only." },
+} as const;
+export const updateTaskInput = object({ task_id: id, ...taskFields, ...reviewedTask }, ["task_id"]);
 
 export const wakeInput = object({ entry_key: text, due_at: text });
 

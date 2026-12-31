@@ -1,6 +1,6 @@
 # Todo
 
-A publish keeps the to-do content, status and plan. Personal reminders, the link to the original partition, the source and the batch history do not travel into the project with the version.
+Fixed versions and saved project copies keep the original text, status, plan and details of the wait, including the next follow-up date. Email addresses written in the text stay as written. The contact email field, last nudge time, personal reminders, links to the original partition, sources and batch history stay with the original.
 
 The formal place to manage things a person needs to move forward: the personal space and each project have their own to-dos, and managing them by hand does not depend on AI. The data is in each partition's own database `<partition>/libraries/<plugin_uuid>.db` (batch 108).
 
@@ -57,6 +57,7 @@ Every to-do that still needs handling, and the time it rings next (above), is wr
   - `request_id` deduplication keys by `[caller, request_id]` per partition (both `todo_requests` and `todo_batches.request_id`); legacy raw-id rows are intentionally unmigrated (pre-1.0 zero-migration rule) and cleared when their item is deleted/undone.
   - Organizing produces candidates only (evidence must exist in source; unstated dates stay suggestions; human-edited fields flag conflicts; adoption re-validates live state).
   - Dates follow "model understands, code computes": the model returns a structured date expression (never word lists or model arithmetic) and [date-reading.ts](src/date-reading.ts) computes concrete dates from written time (no time invented if omitted; ambiguous/dateless inputs stay suggestions; invalid month-days like April 31 do not roll over). Quick input calls `todo.dates.read` ~1 s after typing pauses, discards stale replies, and never blocks submit.
+  - A failed read of the Assistant's work on a to-do is not "no work": what was read stays, the reason and a retry stand beside it, and "Hand off to the Assistant" reads that work first, so work already going is gone on with and nothing is handed over while it is unknown.
   - Failed saves or empty titles retain editor fields and block navigation until explicitly discarded/re-read; delete waits for any in-flight save and blocks subsequent saves.
   - Project deletion deletes the partition database (`databases.partition.deletion`) without touching other partitions or running plugin code.
 - Run after a change: `node scripts/run-tests.mjs tests/todo-actions.test.ts tests/todo-prompts.test.ts tests/todo-organize.test.ts tests/todo-plugin.test.ts tests/translation-check.test.ts tests/todo.e2e.test.ts tests/todo-waiting-repeat.test.ts tests/todo-waiting.e2e.test.ts tests/todo-organize-samples.test.ts tests/contextual-create.test.ts tests/context-onboarding-todo.test.ts tests/project-deletion-owners.test.ts tests/action-error-model.test.ts tests/action-error-edges.test.ts tests/todo-replication.test.ts tests/todo-agent-declaration.test.ts tests/assistant-reminders.test.ts tests/web-route-table.test.ts tests/security-invariants-plugin-installations.test.ts`

@@ -18,7 +18,7 @@ import type { AssistantService } from "./assistant-service.js";
 import { assertSendCurrent, assertStoredCharacter, catalogChoice, checkText, roleKey, RUNTIME, sentOriginal, storedCharacter, workPartition, workReference, type AssistantRoundControl, type AssistantSendCaller, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { assertSubtaskWork } from "./assistant-work-control.js";
-import { assistantEndControl, assistantWorkEnding, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
+import { assistantEndControl, assistantWorkEnding, holdAssistantWorkLifetime } from "./assistant-work-lifetimes.js";
 import type { AssistantWorkSubtasks } from "./assistant-work-subtasks.js";
 
 export type CreateWorkFn = (
@@ -38,7 +38,7 @@ export interface SendDeps {
   background: AbortController;
   materials: AssistantRoundMaterials;
   createWork: CreateWorkFn;
-  stoppedByPerson: (existing: StoredWork) => Promise<boolean>;
+  goesOnByAct: (existing: StoredWork) => Promise<boolean>;
 }
 
 function checkContext(value: unknown): AssistantContextSnapshot | null {
@@ -148,7 +148,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     if (existing) originalInput = store.permissionTransitions.holdWorkInput(existing.work_id);
     if (input.subtask) assignment = await service.workSubtasks.observe(input.subtask.binding);
     const lives = existing?.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run";
-    const goesOn = lives && caller.own_act === true && await deps.stoppedByPerson(existing);
+    const goesOn = lives && caller.own_act === true && await deps.goesOnByAct(existing);
     let assertLifetime = lives && !goesOn ? await holdExistingWorkLifetime(ports, existing) : undefined;
     const partition = existing ? workReference(existing) : await service.partitionOf(caller.project_ref, input.scope);
     const own = caller.holdFolder && original_input && !author && !caller.thread_context && !input.subtask
@@ -185,8 +185,8 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     describe(!work.title_is_words && !work.title_kept ? work.title : undefined);
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
-    if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },
-      error => hostLog.warn("assistant", "work_title_failed", error), describe);
+    if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal,
+      asked: !caller.schedule_label && !work.delegated_by && !work.reply_target && !work.serves?.length }, error => hostLog.warn("assistant", "work_title_failed", error), describe);
     store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
     const workId = work.work_id, original = work;
@@ -211,8 +211,13 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
       && store.get(actorId, draftWorkId).draft_revision === savedDraft;
     if (!created) assertRoundToAddress(Boolean(work.executor.kind === "plugin" ? work.executor.session_id : work.session_id), input);
     if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
-    if ((!author || input.reask !== undefined || input.board_go_on) && work.executor.kind === "assistant") {
+    if (input.only_if_last && (work.executor.kind !== "assistant" || !work.session_id))
+      throw assistantErrors.stale("The original conversation is unavailable", { key: "workbench.assistant-send.run-changed" });
+    if ((!author || input.reask !== undefined || input.board_go_on || input.only_if_last) && work.executor.kind === "assistant") {
       inputHold = service.continuations.begin(work, author ? undefined : text, { writeDraft: draftCurrent() });
+      // A setup finishing later must not release a pause left by the person's Send.
+      if (input.only_if_last && work.continuation_hold)
+        throw assistantErrors.stale("The conversation is on hold", { key: "workbench.assistant-send.run-changed" });
       work = inputHold.work; savedDraft = work.draft_revision;
       const previous = stillCurrent;
       stillCurrent = () => (accepted || inputHold!.current()) && (!previous || previous());
@@ -230,7 +235,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     if (goesOn) {
       // Only now, with all this Send needs at hand: open again as it was before the stop, and held from here on like any other.
       const ending = assistantWorkEnding(await ports.host(), work), last = () => store.rounds(workId, 1).at(-1)?.run_id, before = last();
-      await ending?.resumeStopped({ beforeEffect: async () => { await caller.beforeStart?.(); assertInput!(); }, assertCurrent: assertInput });
+      await ending?.resume({ beforeEffect: async () => { await caller.beforeStart?.(); assertInput!(); }, assertCurrent: assertInput });
       // It is open for the round that starts now. When none does it is stopped as before, so nothing else goes on in it, unless they said something newer meanwhile.
       stopAgain = async () => { if (inputHold?.current() && last() === before) await (await ending?.begin("stopped", assistantEndControl(store, store.get(actorId, workId))))?.finish(); };
       assertLifetime = await holdExistingWorkLifetime(ports, work);
@@ -246,7 +251,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
         if (methods.chosen.length || validated.hand_to) store.addToRound(draftWorkId, run_id, { key: `send.${input.request_id}`, materials: stripExternalSessionPersistence(methods.chosen, context).materials, ...(validated.hand_to ? { hand_to: validated.hand_to } : {}) });
         const reading = caller.terminal_reading;
         if (reading) { reading.taken(); store.joinRound(draftWorkId, run_id, { ...reading.material, terminal: { ...reading.material.terminal!, input: `send.${input.request_id}` } }); }
-      }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
+      }, only_after: input.only_if_last ? input.goes_on_run : undefined, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
     delivered = undefined;
     if (input.submission_id !== undefined) result.submission_id = input.submission_id;
     try {
@@ -306,7 +311,7 @@ export async function chooseCharacter(store: AssistantStore, actorId: string, ch
  * A title the text model wrote. `kept` marks an answer that is not all it was asked to be (decision 70: the prompt's `title` field did not
  * come back as asked, or the reply was cut off): it is still the work's title, as the model wrote it, and the mark is stored beside it.
  */
-export interface DraftedWorkTitle { readonly title: string; readonly kept?: StoredWork["title_kept"] }
+export interface DraftedWorkTitle { readonly title: string; readonly kept?: StoredWork["title_kept"]; /** The person will go on with it once it is answered. */ readonly goes_on?: boolean }
 
 /** Asks the text model for a work's title; null when there is no model or the model wrote nothing. */
 export type AssistantWorkTitler = (request: string, control: { locale?: UiLanguageTag; signal: AbortSignal; actorId?: string; projectId?: string | null; /** The work the title is for. */ workId?: string }) => Promise<DraftedWorkTitle | null>;
@@ -314,19 +319,22 @@ export type AssistantWorkTitler = (request: string, control: { locale?: UiLangua
 /**
  * Writes an automatic title on a work in the background once it is created, never holding up the Send. It writes only while the work
  * still has the title it started with, the person has not renamed it and it is not put away; a cancel (`signal`) or a failure writes nothing.
+ * Whether they will go on with it is kept by the same rule, whatever it is called by then, unless somebody said so before.
  */
 export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
-  control: { locale?: UiLanguageTag; signal: AbortSignal }, failed: (error: unknown) => void, onTitle?: (title: string) => void): void {
-  const untouched = () => {
+  control: { locale?: UiLanguageTag; signal: AbortSignal; /** The person asked for it themselves, not a time they set or a part of other work. */ asked?: boolean }, failed: (error: unknown) => void, onTitle?: (title: string) => void): void {
+  const kept = () => {
     let now: StoredWork;
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
-    return now.title === work.title && !now.renamed && !now.archived ? now : null;
+    return now.archived ? null : now;
   };
   void titler(request, { ...control, actorId, projectId: workPartition(work), workId: work.work_id }).then(drafted => {
     control.signal.throwIfAborted();
-    const now = drafted ? untouched() : null;
+    const now = drafted ? kept() : null;
     if (!drafted || !now) return;
-    store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
-    if (!drafted.kept) onTitle?.(drafted.title);
+    const untouched = now.title === work.title && !now.renamed, goesOn = control.asked && drafted.goes_on && now.goes_on === undefined;
+    if (!untouched && !goesOn) return;
+    store.update(actorId, work.work_id, now.revision, { ...(untouched ? { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined } : {}), ...(goesOn ? { goes_on: true } : {}) }, false);
+    if (untouched && !drafted.kept) onTitle?.(drafted.title);
   }).catch(error => { if (!control.signal.aborted) failed(error); });
 }

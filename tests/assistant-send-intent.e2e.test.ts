@@ -19,7 +19,7 @@ import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 
 for (const retry of [false, true]) test(`CUI-18: first message keeps its original materials and setup method (${retry ? "retry" : "new attachment"})`, { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
-  const barrier = await sendBarrier(browser, [
+  let barrier = await sendBarrier(browser, [
     { urlPattern: "*/api/assistant/methods", requestStage: "Response" },
     { urlPattern: "*/api/assistant/send", requestStage: "Request" },
   ]);
@@ -39,7 +39,8 @@ for (const retry of [false, true]) test(`CUI-18: first message keeps its origina
     assert.equal(body.text, "准备  周报");
     assert.deepEqual(body.materials?.map(item => item.method?.kind === "skill" && item.method.ref.skill_id), ["space-setup"]);
     if (retry) {
-      await barrier.drop(first);
+      await barrier.drop(first); await barrier.close();
+      barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
       const check = "[data-assistant-composer] [data-composer-status-action=check]";
       await browser.waitFor(`document.querySelector('${check}')`); await browser.click(check);
       await browser.waitFor(`!document.querySelector('${check}') && document.querySelector('[data-assistant-composer] textarea').value === '准备  周报'`);

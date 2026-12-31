@@ -139,6 +139,6 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     }
     assert.deepEqual((await request()).body.configuration, back);
     // CODING-WORKTREE-04: a read-only folder stays read-only; the Host refuses the round there (tests/security-invariants-directory-read-only.test.ts).
-    assert.deepEqual(sessions, [{ title: "独立工作树" }]);
+    assert.deepEqual(sessions, [{ title: "独立工作树", session_item: "app" }]);
   } finally { await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID); }
 });

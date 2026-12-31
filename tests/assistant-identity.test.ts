@@ -99,6 +99,9 @@ test("117-6 the pages of a Home say the name it has now, and serve only the pict
   assert.deepEqual(assistantIdentity(home), met);
   const page = async () => (await fetch(origin + "/settings/names", { headers: { accept: "text/html" } })).text();
   assert.ok((await page()).includes("阿笺"), "what the Host draws says it too");
+  // The record came from another device before the picture it names did.
+  preferences.saveIdentity(ACTOR, { ...met, picture: picture.sha256 }); await heard();
+  assert.deepEqual(assistantIdentity(home), met, "its shape stands until the picture is here");
   preferences.transaction({ actor_id: ACTOR, project_id: null } as never, tx => tx.writeChange({ key: ASSISTANT_PICTURE_SETTING, layer: "personal", change: { set: picture as never } }));
   preferences.saveIdentity(ACTOR, { ...met, name: "小舟", picture: picture.sha256 }); await heard();
   assert.equal(assistantIdentity(home).name, "小舟");

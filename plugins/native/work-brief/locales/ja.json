@@ -206,7 +206,7 @@
     "work-brief.turn.idle": "対応待ちの通知なし",
     "work-brief.turn.moving": "変化あり",
     "work-brief.turn.waiting": "対応待ち",
-    "work-brief.version.by.assistant": "{assistant}作成",
+    "work-brief.version.by.assistant": "{assistant}が作成",
     "work-brief.version.by.person": "手動編集",
     "work-brief.version.by.task": "タスクで生成",
     "work-brief.version.current": "現在",

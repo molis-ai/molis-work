@@ -8,9 +8,9 @@ const PREFERENCES = "/api/assistant/preferences";
 const digestOf = async (bytes: Uint8Array<ArrayBuffer>) =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(byte => byte.toString(16).padStart(2, "0")).join("");
 
-/** The person's Assistant as a page changes it. One change after another, each on what the one before left; a refused one leaves the last that was kept. */
+/** The person's Assistant as a page changes it. One change after another, each on what is kept at that moment: it may have been changed in a conversation or on another device meanwhile. */
 export function openAssistantIdentity() {
-  let kept: { value: AssistantIdentity; revision: string } | undefined, queue: Promise<unknown> = Promise.resolve();
+  let queue: Promise<unknown> = Promise.resolve();
   const snapshots = async () => (await molisWorkRequest<{ values: EffectiveSetting[] }>(PREFERENCES)).values;
   const settled = (values: readonly EffectiveSetting[], key: string) => {
     const found = values.find(one => one.key === key);
@@ -19,18 +19,17 @@ export function openAssistantIdentity() {
   };
   const read = async () => {
     const found = settled(await snapshots(), ASSISTANT_IDENTITY_SETTING);
-    kept = { value: found.value as unknown as AssistantIdentity, revision: found.revision };
-    return kept.value;
+    return { value: found.value as unknown as AssistantIdentity, revision: found.revision };
   };
   const put = (key: string, revision: string, value: unknown) => molisWorkRequest(PREFERENCES, { body: {
     key, layer: "personal", expected_revision: revision, change: { set: value }, request_id: crypto.randomUUID() } });
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => { const next = queue.then(run, run); queue = next.catch(() => {}); return next; };
   return {
-    read: () => inTurn(read),
+    read: () => inTurn(async () => (await read()).value),
     save: (part: Partial<AssistantIdentity>) => inTurn(async () => {
-      if (!kept) await read();
-      await put(ASSISTANT_IDENTITY_SETTING, kept!.revision, { ...kept!.value, ...part });
-      return await read();
+      const { value, revision } = await read(), next = { ...value, ...part };
+      await put(ASSISTANT_IDENTITY_SETTING, revision, next);
+      return next;
     }),
     /** Kept before the record names it, so no page is ever told of a picture that is not there. */
     keepPicture: (picture: AssistantPicture) => inTurn(async () => {

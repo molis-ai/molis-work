@@ -5,7 +5,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderNamesBody } from "../../../settings-names.js";
 import { NAMES_SETTINGS_STYLES } from "../../../styles/names.js";
 import { openAssistantIdentity, squarePicture } from "../../assistant-identity.js";
-import { showAssistant } from "../../assistant-shown.js";
+import { ASSISTANT_SHOWN_EVENT, showAssistant } from "../../assistant-shown.js";
 import type * as Meet from "../../meet/entry.js";
 import { meetingContext } from "../../onboarding/meeting.js";
 import { settingsPath } from "../assets.js";
@@ -18,14 +18,15 @@ export function mount(root: HTMLElement): void {
   const style = document.createElement("style");
   style.textContent = NAMES_SETTINGS_STYLES; root.prepend(style);
   const body = root.querySelector<HTMLElement>("[data-names-body]")!, client = openAssistantIdentity(), memory = root.dataset.memoryHref!;
-  let identity: AssistantIdentity | undefined, about: readonly MemoryBoardRow[] | null = null;
+  let identity: AssistantIdentity | undefined, about: readonly MemoryBoardRow[] | null = null, drawing = false, telling = false;
 
   const draw = () => {
     if (!identity) return;
     const held = body.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const at = held && ["data-names", "data-look", "data-manner", "data-look-file", "name"].map(name => held.hasAttribute(name) ? `[${name}="${CSS.escape(held.getAttribute(name)!)}"]` : "").find(Boolean);
     const typed = held instanceof HTMLInputElement && held.type === "text" ? held.value : undefined;
-    body.innerHTML = renderNamesBody(identity, about, memory);
+    // The field the person is in goes with the rest; that is not them leaving it.
+    drawing = true; body.innerHTML = renderNamesBody(identity, about, memory); drawing = false;
     const again = at ? body.querySelector<HTMLElement>(at) : null;
     if (again instanceof HTMLInputElement && typed !== undefined) again.value = typed;
     again?.focus({ preventScroll: true });
@@ -34,6 +35,7 @@ export function mount(root: HTMLElement): void {
     const board = await molisWorkRequest<MemoryBoard>("/api/memory/board").catch(() => null);
     about = board && board.rows.filter(row => row.state === "active" && row.cards.includes(ABOUT_YOU_CARD));
   };
+  const tell = (now: AssistantIdentity) => { telling = true; showAssistant(now); telling = false; };
   const read = async () => { [identity] = await Promise.all([client.read(), readAbout()]); draw(); };
   const failed = (failure: unknown) => {
     if (identity) { draw(); window.molisToast?.(molisWorkRequest.text(failure), true); return; }
@@ -44,8 +46,7 @@ export function mount(root: HTMLElement): void {
   const save = (part: Partial<AssistantIdentity>, said?: string) => {
     const before = identity!, back = Object.fromEntries(Object.keys(part).map(key => [key, before[key as keyof AssistantIdentity]])) as Partial<AssistantIdentity>;
     void client.save(part).then(now => {
-      identity = now; draw();
-      showAssistant(now);
+      identity = now; draw(); tell(now);
       if (said) window.molisToast?.(said, { undo: () => save(back) });
     }, failed);
   };
@@ -58,14 +59,14 @@ export function mount(root: HTMLElement): void {
     // Its look comes from its first name; a later one leaves it as it is.
     save({ name: value, ...(value && !identity.face ? { face: faceOfName(value) } : {}) }, value ? t.text("workbench.names.named", { name: value }) : t.text("workbench.names.unnamed"));
   };
-  root.addEventListener("focusout", event => { if (event.target instanceof HTMLInputElement && event.target.dataset.names) settle(event.target); });
+  root.addEventListener("focusout", event => { if (!drawing && event.target instanceof HTMLInputElement && event.target.dataset.names) settle(event.target); });
   root.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.isComposing && event.target instanceof HTMLInputElement && event.target.dataset.names) { event.preventDefault(); event.target.blur(); }
   });
   const meet = async () => {
     const [{ open }, context] = await Promise.all([import(settingsPath("meet")) as Promise<typeof Meet>, meetingContext()]);
     await open({ over: document.body, ...(context.account_name ? { accountName: context.account_name } : {}), taken: context.taken, back() { body.querySelector<HTMLElement>("[data-names-meet]")?.focus(); },
-      done(now) { showAssistant(now); void read().catch(failed); } });
+      done(now) { tell(now); void read().catch(failed); } });
   };
   root.addEventListener("click", event => {
     if ((event.target as Element).closest("[data-names-meet]")) return void meet().catch(failed);
@@ -89,5 +90,8 @@ export function mount(root: HTMLElement): void {
       window.molisToast?.(t.text("workbench.names.kept"), { undo: () => void undo().then(readAbout).then(draw, failed) });
     }).catch(failed);
   });
+  // Changed in a conversation while this page is open.
+  const changed = () => { if (!root.isConnected) return document.removeEventListener(ASSISTANT_SHOWN_EVENT, changed); if (!telling) void read().catch(failed); };
+  document.addEventListener(ASSISTANT_SHOWN_EVENT, changed);
   void read().catch(failed);
 }

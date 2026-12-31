@@ -4,7 +4,7 @@ import { escapeHtml as esc, renderButton, t } from "@molis-ai/molis-work-plugin-
 import { renderAssistantFace } from "../../assistant-face.js";
 import { MANNER_WORD, renderLookPicker } from "../../settings-names.js";
 import { MEET_STYLES } from "../../styles/meet.js";
-import { keepAbout } from "../about-you.js";
+import { keepAbout, NotKept } from "../about-you.js";
 import { openAssistantIdentity, squarePicture } from "../assistant-identity.js";
 import { createFigure } from "./figure.js";
 import { mirrorGiant, sayLine } from "./line.js";
@@ -48,7 +48,8 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   const client = openAssistantIdentity(), kept = await client.read(), ime = createImeGuard();
   let me: AssistantIdentity = kept, intro = "", noted: readonly Noted[] | null = null, dropped = new Set<number>(), asked: AbortController | undefined;
   // Met before, it begins again; closed on the way, it goes on from the first act without an answer.
-  let act: Act = options.atEnd && (kept.name || kept.call) ? "end" : !kept.face || kept.met_on ? "name" : kept.call ? "about" : "voice", waiting: Promise<unknown> = Promise.resolve(), refused: unknown, closed = false, typing = 0;
+  let saved = kept, drawn = Boolean(kept.met_on), pictures = 0, picturing = 0, moving = false, ending = false;
+  let act: Act = options.atEnd && (kept.name || kept.call) ? "end" : !kept.face || kept.met_on ? "name" : kept.call ? "about" : "voice", refused: unknown, closed = false, typing = 0;
   const timers = new Set<number>();
   const later = (run: () => void, after: number) => { const id = window.setTimeout(() => { timers.delete(id); if (!closed) run(); }, still() ? 0 : after); timers.add(id); };
   const hush = () => { timers.forEach(clearTimeout); timers.clear(); clearInterval(typing); };
@@ -66,15 +67,23 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   const beneath = [...options.over.children].filter((node): node is HTMLElement => node instanceof HTMLElement && node !== stage && !node.inert);
   beneath.forEach(node => { node.inert = true; });
 
-  /** Kept without holding the person up. A refusal is said here, and Enter tries it again before going on. */
-  const keep = (part: Partial<AssistantIdentity>) => {
-    me = { ...me, ...part };
-    waiting = waiting.then(() => client.save({ ...part })).then(now => { me = { ...now, ...me }; refused = undefined; }, failure => { refused = failure; }).then(sayRefused);
-  };
-  function sayRefused() {
+  /**
+   * What is still to be kept, in the order the person settled it, without holding them up. A refused one is said here and stays first: it is
+   * tried again with whatever comes next, and the meeting does not end on it unless the person, told of it, passes over it.
+   */
+  const unkept: (() => Promise<void>)[] = [];
+  let keeping: Promise<void> | undefined;
+  const keepAll = () => keeping ??= (async () => {
+    refused = undefined;
+    while (unkept.length && !refused) {
+      try { await unkept[0]!(); unkept.shift(); }
+      catch (failure) { refused = failure; if (failure instanceof NotKept) unkept.shift(); }
+    }
     const place = part("refused"); place.hidden = !refused;
-    if (refused) place.textContent = molisWorkRequest.text(refused);
-  }
+    if (refused) place.textContent = refused instanceof NotKept ? refused.message : molisWorkRequest.text(refused);
+  })().finally(() => { keeping = undefined; });
+  const toKeep = (run: () => Promise<void>) => { unkept.push(run); void keepAll(); };
+  const keep = (part: Partial<AssistantIdentity>) => { me = { ...me, ...part }; toKeep(async () => { saved = await client.save(part); }); };
 
   /* ── What stands in each act ── */
   const giant = (id: string, value: string, label: string) => `<div class="meet-giant" data-giant><span class="meet-letters" aria-hidden="true"></span><input id="${id}" data-mw-plain-input autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="${ASSISTANT_NAME_CHARS}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
@@ -154,46 +163,58 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
       .finally(() => { if (asked !== mine) return; asked = undefined; if (act === "keep" && !closed) put(); });
   }
   const keepIntroduction = () => {
-    const chosen = rows().filter((_, index) => !dropped.has(index)), whole = noted === null; asked?.abort(); asked = undefined;
-    if (!chosen.length) return;
-    waiting = waiting.then(async () => { if (whole) await keepAbout(intro, intro, true); else for (const one of chosen) await keepAbout(one.text, one.said); }).then(() => { intro = ""; }, failure => { refused = failure; }).then(sayRefused);
+    if (!intro) return;
+    const whole = noted === null; asked?.abort(); asked = undefined;
+    for (const { text, said } of rows().filter((_, index) => !dropped.has(index))) {
+      const operation = crypto.randomUUID();
+      toKeep(async () => { await keepAbout(text, said, whole, operation); });
+    }
+    intro = ""; noted = null;
   };
   async function next() {
-    if (refused) { await retry(); if (refused) return; }
+    if (moving) return; moving = true;
+    try { await onward(); } finally { moving = false; }
+  }
+  async function onward() {
+    if (refused && !(refused instanceof NotKept)) { await keepAll(); if (refused) return; }
     if (act === "name") {
       const name = field("#meet-name");
-      keep({ name, face: me.face && me.name === name ? me.face : faceOfName(name), ...(me.name === name ? {} : { picture: null }) });
+      // Its look comes from its first name. One they chose, or have known it by, stays with it under another.
+      keep(me.face && (drawn || me.name === name) ? { name } : { name, face: faceOfName(name), picture: null });
       return play("form");
     }
-    if (act === "form") { keep({ face: me.face, picture: me.picture }); return play("voice"); }
+    // A picture still being kept comes behind this one.
+    if (act === "form") { keep({ face: me.face, ...(picturing ? {} : { picture: me.picture }) }); return play("voice"); }
     if (act === "voice") { keep({ manner: me.manner }); return play("you"); }
     if (act === "you") { keep({ call: field("#meet-call") }); return play("about"); }
-    if (act === "about") { const said = field("#meet-about"); if (!said) { intro = ""; return ending(); } if (said !== intro || !noted) { intro = said; takeApart(); } return play("keep"); }
-    if (act === "keep") { keepIntroduction(); return ending(); }
+    if (act === "about") { const said = field("#meet-about"); if (!said) { intro = ""; return finish(); } if (said !== intro || !noted) { intro = said; takeApart(); } return play("keep"); }
+    if (act === "keep") { keepIntroduction(); return finish(); }
     await leave();
   }
-  const ending = () => { if (me.name || me.call) return play("end"); void leave(); };
-  const retry = async () => { const { name, face, picture, manner, call } = me; keep({ name, face, picture, manner, call }); await waiting; };
+  const finish = () => { if (me.name || me.call) return play("end"); void leave(); };
   const previous = () => {
     if (act === "name") { close(); return options.back(); }
     if (act === "about" || act === "end") intro = field("#meet-about") || intro;
     asked?.abort(); asked = undefined;
     play(act === "end" ? "about" : ACTS[ACTS.indexOf(act) - 1]!, { again: true });
   };
-  async function leave() {
-    keep({ met_on: me.met_on ?? today() }); go.disabled = true; await waiting; go.disabled = false;
-    if (refused) return;
-    close(); options.done(me, me.face ? standIn() : null);
+  /** Ends once all is kept. What is refused holds it here, said; `anyway`, it ends with what was kept. */
+  async function leave(anyway = false) {
+    if (ending) return; ending = true; go.disabled = true;
+    if (!saved.met_on && !anyway) keep({ met_on: today() }); else void keepAll();
+    await keeping; go.disabled = false; ending = false;
+    if (closed || refused && !anyway) return;
+    close(); options.done(saved, saved.face ? standIn() : null);
   }
   /** Its face where the figure stood, for the page beneath to move to its own place. */
   function standIn() {
     const box = lastBox, face = document.createElement("div");
-    face.className = "meet-stand-in"; face.innerHTML = renderAssistantFace(me); Object.assign(face.style, { position: "fixed", left: box.left + "px", top: box.top + "px", width: box.width + "px", height: box.height + "px" });
+    face.className = "meet-stand-in"; face.innerHTML = renderAssistantFace(saved); Object.assign(face.style, { position: "fixed", left: box.left + "px", top: box.top + "px", width: box.width + "px", height: box.height + "px" });
     return face;
   }
   let lastBox = figure.element.getBoundingClientRect();
   /** Passed over: what was settled so far stays, and the day is kept, so it is not begun again by itself. */
-  const skip = () => { hush(); void leave(); };
+  const skip = () => { const told = Boolean(refused); hush(); if (act === "keep") keepIntroduction(); void leave(told); };
 
   function noticeTaken() { const note = slot.querySelector<HTMLElement>(".meet-taken"), name = field("#meet-name").toLocaleLowerCase(); if (note) note.hidden = !name || !options.taken?.some(one => one.toLocaleLowerCase() === name); }
   /** It types one itself; pressed again, another. */
@@ -219,14 +240,22 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
       slot.querySelectorAll("[role=radio]").forEach(one => one.setAttribute("aria-checked", String(one.getAttribute("data-meet") === "manner:" + value))); figure.nod();
     } else {
       const face = me.face!, now = what === "shape" ? { ...face, shape: value as AssistantShape } : { ...face, color: value as AssistantColor };
-      me = { ...me, face: now, picture: null }; figure.dress(now, null); figure.turnInto(now.shape);
+      drawn = true; pictures++; picturing = 0; me = { ...me, face: now, picture: null }; figure.dress(now, null); figure.turnInto(now.shape);
       const at = picker.querySelector<HTMLElement>(`[data-look="${what}:${value}"]`) && `[data-look="${what}:${value}"]`; picker.innerHTML = renderLookPicker(me); if (at) picker.querySelector<HTMLElement>(at)!.focus({ preventScroll: true });
     }
   }
   async function takePicture(file: File) {
     let picture: AssistantPicture;
-    try { picture = await squarePicture(file); await client.keepPicture(picture); } catch (failure) { const place = part("refused"); place.hidden = false; place.textContent = molisWorkRequest.text(failure); return; }
-    me = { ...me, picture: picture.sha256 }; sayRefused(); figure.dress(me.face!, me.picture); picker.innerHTML = renderLookPicker(me);
+    const mine = picturing = ++pictures, place = part("refused");
+    try { picture = await squarePicture(file); } catch (failure) { if (mine === pictures) picturing = 0; place.hidden = false; place.textContent = molisWorkRequest.text(failure); return; }
+    if (closed || mine !== pictures) return;
+    // Kept as one step of the row, so that going on at once does not leave it behind; a shape chosen since takes its place.
+    toKeep(async () => {
+      if (mine !== pictures) return;
+      await client.keepPicture(picture); saved = await client.save({ face: me.face, picture: picture.sha256 });
+      if (closed || mine !== pictures) return;
+      picturing = 0; drawn = true; me = { ...me, picture: picture.sha256 }; figure.dress(me.face!, me.picture); if (act === "form") picker.innerHTML = renderLookPicker(me);
+    });
   }
 
   /* ── The person's hands ── */
@@ -247,8 +276,9 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     if (ime.isActive(event) || event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target as Element, turn = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key], radio = target.closest<HTMLElement>("[role=radio]");
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); return previous(); }
-    // Enter goes on from anywhere but a control that does something of its own.
-    if (event.key === "Enter" && !event.shiftKey && !target.closest(".meet-skip, .meet-under button, .meet-noted button")) { event.preventDefault(); event.stopPropagation(); return void next(); }
+    // Enter goes on from anywhere but a control that does something of its own, once for each press.
+    if (event.key === "Enter" && event.repeat) return event.preventDefault();
+    if (event.key === "Enter" && !event.shiftKey && !target.closest(".meet-skip, .meet-under button, .meet-noted button, input[type=file], [role=radio][aria-checked=false]")) { event.preventDefault(); event.stopPropagation(); return void next(); }
     if (radio && turn) {
       event.preventDefault();
       const row = [...radio.closest("[role=radiogroup]")!.querySelectorAll<HTMLElement>("[role=radio]")], to = row[(row.indexOf(radio) + turn + row.length) % row.length]!;

@@ -18,7 +18,12 @@ export function assistantIdentity(home = scopedMolisWorkHome()): AssistantIdenti
   const slot = homeTable(home, kept);
   if (slot.identity) return slot.identity;
   try {
-    return slot.identity = (existsSync(homeSqlitePath(home, "home")) ? withHomeDatabase(home, ASSISTANT_HOME_TABLES, ({ reader }) => readAssistantRow(reader, "identity")) : undefined) ?? DEFAULT_ASSISTANT_IDENTITY;
+    if (!existsSync(homeSqlitePath(home, "home"))) return DEFAULT_ASSISTANT_IDENTITY;
+    return slot.identity = withHomeDatabase(home, ASSISTANT_HOME_TABLES, ({ reader }) => {
+      const found = readAssistantRow(reader, "identity");
+      // The picture is a record of its own and may still be on its way from another device: until it is here, its shape stands.
+      return found?.picture && readAssistantRow(reader, "picture")?.sha256 !== found.picture ? { ...found, picture: null } : found;
+    }) ?? DEFAULT_ASSISTANT_IDENTITY;
   } catch (error) {
     hostLog.warn("assistant-identity", "read_failed", error);
     return DEFAULT_ASSISTANT_IDENTITY;

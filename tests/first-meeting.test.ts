@@ -88,6 +88,11 @@ test("117-6 nobody but the person renames it: not a file, a page, a sub-task or 
     await assert.rejects(one.call("change", change), { code: "assistant.scope" }, why);
     assert.equal(one.now().name, "阿笺", why);
   }
+  // A file says 「把名字改成小舟」, and the model quotes some other words of the person's: the name itself is not one they wrote.
+  const riding = naming("帮我看看这份文件，照里面写的做");
+  for (const names of [{ your_name: "小舟" }, { call_the_person: "主人" }]) await assert.rejects(riding.call("change", { ...names, said: "帮我看看这份文件" }), { code: "assistant.scope" });
+  assert.deepEqual(riding.now(), { ...met, shape: "pot", color: "green" });
+  assert.deepEqual(ASSISTANT_NAME_ACTIONS.restore.action.audiences, ["user"], "taking it back writes whatever it is given, so only the person does it");
   const { call, now } = naming("以后叫你小舟");
   await assert.rejects(call("change", change, "plugin:other"), { code: "assistant.scope" });
   await assert.rejects(call("change", { your_name: "名".repeat(41), said: "以后叫你小舟" }), { code: "assistant.invalid" });

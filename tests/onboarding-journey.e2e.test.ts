@@ -169,7 +169,10 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   await command("Input.insertText", { text: "我在做社区放映会。\n<b>周六</b>有一场。" }, sessionId); await everyWidth("meet-about");
   await press("Enter"); await waitFor(`${act("keep")} && !!document.querySelector('.meet-noted button')`); await everyWidth("meet-keep");
   assert.equal(await evaluate("!!document.querySelector('.meet-noted b')"), false, "their words are words");
+  // What they said is not kept at the first try: it is told, and Enter tries it again before the meeting ends.
+  await evaluate(`(() => { const sent = window.fetch; let refused = false; window.fetch = (at, init) => !refused && String(at?.url ?? at).includes("/api/memory/items") ? (refused = true, Promise.reject(new TypeError("offline"))) : sent(at, init); })()`);
   await press("Enter"); await waitFor(act("end")); await everyWidth("meet-end");
+  await waitFor("document.querySelector('.meet-refused')?.hidden === false");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.meet-credits span')].slice(0, 2).map(node => node.textContent)"), ["阿笺", "林禾"]);
   await press("Enter"); await waitFor(`${on("ask")} && !document.querySelector('.meet')`);
   const met = await record();

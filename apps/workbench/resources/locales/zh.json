@@ -2437,7 +2437,7 @@
     "workbench.language-server.error.download-source": "已允许下载语言工具，请在语言服务设置中填写下载地址。",
     "workbench.language-server.error.settings-invalid": "无法读取语言服务设置，请检查设置文件的格式和读取权限。",
     "workbench.management.error.recheck": "暂时无法连接工作台，未能读取这条审批请求。请重新连接后重试。",
-    "workbench.overview.error.private": "只有你和你授权的{assistant}能查看跨项目总览。",
+    "workbench.overview.error.private": "只有你能查看跨项目总览；你允许后，{assistant}也能看。",
     "workbench.overview.error.cross-space": "我的工作台已关闭跨空间访问。需要查看其他项目时，请先在设置中开启。",
     "workbench.publishing.error.reference-missing": "这个项目里找不到这条引用。",
     "workbench.publishing.error.version-conflict": "两台设备上的同一发布版本内容不同，原件已保留。",

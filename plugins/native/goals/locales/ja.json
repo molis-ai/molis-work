@@ -301,7 +301,7 @@
     "goals.error.relation.self-reference": "目標を自分自身に関連付けることはできません。",
     "goals.error.request.idempotency-key-reused": "前回と送信内容が異なります。前回の結果を確認し、変更分を別に送信してください。",
     "goals.event-acknowledgement-body.assistant": "{assistant}",
-    "goals.event-acknowledgement-body.assistant-session-session": "{assistant}セッション {session}",
+    "goals.event-acknowledgement-body.assistant-session-session": "{assistant}のセッション {session}",
     "goals.event-acknowledgement-body.decision": "あなたの決定",
     "goals.event-acknowledgement-body.decision-2": "この決定",
     "goals.event-acknowledgement-body.external-ai": "外部 AI",

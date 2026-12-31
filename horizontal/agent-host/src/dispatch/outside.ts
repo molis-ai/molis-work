@@ -29,8 +29,6 @@ export interface OutsidePorts {
   readonly slots: () => DispatchSlots;
   /** Whether that plugin's AI may work in the project now. */
   mayWork(plugin: { readonly plugin_id: string; readonly project_id: string }): boolean;
-  /** What of one conversation's parts there is to see changed. */
-  changed(giver: { readonly session_id: string; readonly plugin_id: string; readonly project_id: string }): void;
   readonly failures: { failed(key: string, error: unknown): void; worked(key: string): void };
 }
 
@@ -59,7 +57,7 @@ const STOPS_WITHIN_MS = 10_000;
 export class OutsideParts {
   readonly #live = new Map<string, Live>();
   readonly #watched = new Map<string, () => void>();
-  readonly #scenes = new Map<string, DispatchScene>();
+  readonly #scenes = new Set<DispatchScene>();
   readonly #off: () => void;
   #closed = false;
 
@@ -77,10 +75,10 @@ export class OutsideParts {
 
   /** The conversations of a plugin that is up, or of the Assistant: what they gave along is asked about once more before a part begins. */
   joins(scene: DispatchScene): () => void {
-    const key = scene.plugin_id;
-    this.#scenes.set(key, scene);
-    return () => { if (this.#scenes.get(key) === scene) this.#scenes.delete(key); };
+    this.#scenes.add(scene);
+    return () => { this.#scenes.delete(scene); };
   }
+  #changed({ session_id, plugin_id }: Giver): void { for (const scene of this.#scenes) if (scene.plugin_id === plugin_id) scene.outsideMoved?.(session_id); }
 
   list(space: string): Promise<readonly OutsideTool[]> { return this.ports.tools.list(space); }
 
@@ -121,7 +119,7 @@ export class OutsideParts {
     if (permit.tool !== to.tool || !to.folders.some(folder => folder.workspace_id === permit.workspace_id)) throw refusal.folder();
     const may = await this.#may(giver, { tool: to.tool, title: to.title, workspace_id: permit.workspace_id }, permit.once), check = () => { assertCurrent(); issuer.assertCurrent(); issuer.assertSettled?.(); may(); };
     const node_id = newPartStep(), part_id = `x-${randomUUID().slice(0, 12)}`, run_id = scene.latestRun(from), { original } = permit;
-    const handout: OutsideHandout = { node_id, part_id, title: input.title, acceptance: input.acceptance, role: permit.role, outside: { tool: to.tool, title: to.title, workspace_id: permit.workspace_id }, alone_in: permit.workspace_id,
+    const handout: OutsideHandout = { node_id, part_id, title: input.title, acceptance: input.acceptance, role: permit.role, outside: { tool: to.tool, title: to.title, workspace_id: permit.workspace_id, since: new Date().toISOString() }, alone_in: permit.workspace_id,
       parent_version: issuer.version, child_version: "", ...(run_id ? { instruction_run: run_id, instruction_session: giver.session_id } : {}), ...(original ? { told_inputs: original.said.map(({ input_id }) => input_id) } : {}), ...(permit.once ? { let_once: true as const } : {}),
       ...(call_id ? { calls: [{ ...(run_id ? { run_id } : {}), call_id, node_id }] } : {}) };
     await this.#place(giver, handout, { node_id, under, title: input.title }, { ...(original ? { original } : {}), brief: input.brief, acceptance: doneWhen(input), materials: input.materials ?? [], scene: { giver: from.id } }, check, { adapter, boards });
@@ -182,7 +180,7 @@ export class OutsideParts {
     const look = (nodes: readonly AgentBoardCell[]) => { if (this.#watched.has(part_id) && !openSteps(partSteps(nodes, node_id)).length) over(); };
     const off = boards.watch(giver.board, nodes => {
       if (nodes) look(nodes); else boards.read(giver.board).then(look, over);
-      this.ports.changed(giver);
+      this.#changed(giver);
     });
     this.#watched.set(part_id, off);
   }
@@ -199,7 +197,7 @@ export class OutsideParts {
     this.#live.set(part_id, live);
     let end: OutsideEnd, began = false;
     try {
-      const scene = this.#scenes.get(giver.plugin_id), parent = scene?.conversation(String(pending.scene?.giver ?? "")), issuer = parent && await scene!.permission(parent);
+      const from = String(pending.scene?.giver ?? ""), scene = [...this.#scenes].find(one => one.plugin_id === giver.plugin_id && one.conversation(from)?.session_id === giver.session_id), parent = scene?.conversation(from), issuer = parent && await scene!.permission(parent);
       const original = pending.original && (parent && await scene!.stands?.(parent, pending.original) || pending.original), may = await this.#may(giver, outside, handout.let_once === true);
       const check = () => {
         may(); issuer?.assertCurrent(); issuer?.assertSettled?.();
@@ -216,7 +214,7 @@ export class OutsideParts {
         await write(held => ({ ...held, outside: { ...held.outside, session_key } }));
         await boards.outside({ taskboard_id: giver.board, node_id, to: "running", by: { entry_id: tool, session_key }, note: `${outside.title} began` });
       }, check);
-      this.ports.changed(giver);
+      this.#changed(giver);
       end = await run.over;
     } catch (error) { end = { as: "failed", why: error }; }
     try { await this.#ended(giver, boards, part_id, live, end, began); } finally { slots.forget(part_id); resolve(); }
@@ -231,7 +229,7 @@ export class OutsideParts {
     // One that nobody here stopped was stopped by the person, in its own page or by taking back what lets it be read.
     const person = stopped ? stopped.person : giver.actor_id;
     await boards.outside({ taskboard_id: giver.board, node_id, to: end.as === "done" ? "succeeded" : called_off ? "cancelled" : "failed", note: "The tool's turn is over", ...(called_off && person ? { person } : {}) });
-    this.ports.changed(giver);
+    this.#changed(giver);
   }
 
   async #failed({ session_id }: Giver, boards: Boards, part_id: string, node_id: string, why: unknown, began: boolean): Promise<void> {
@@ -280,7 +278,7 @@ export class OutsideParts {
   /** All that is open of what one conversation handed to tools (`rounds`: what is for these alone). Answers whether anything was. */
   async stopAll(session_id: string, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string, rounds?: readonly AgentRunRef[]): Promise<boolean> {
     const open = (await this.open(session_id)).filter(handout => !rounds || rounds.some(({ run_id }) => run_id === calledBy(handout)?.run_id));
-    for (const { part_id } of open) await this.stop({ session_id }, part_id, control, person);
+    await Promise.all(open.map(({ part_id }) => this.stop({ session_id }, part_id, control, person)));
     return open.length > 0;
   }
 
@@ -301,22 +299,43 @@ export class OutsideParts {
     }
   }
 
+  /** The conversations of a scene are there again after a restart: what one of them handed out and had not begun waits for its turn as before. */
+  async takeUp(session_id: string): Promise<void> {
+    const { boards } = await this.#boards(), giver = await this.#giver(boards, session_id), waiting = boards.handouts.of(session_id).filter(isOutside).filter(({ pending }) => pending);
+    if (!giver || !waiting.length || this.#closed) return;
+    const nodes = await boards.read(giver.board);
+    for (const handout of waiting) if (nodes.some(({ node_id, state }) => node_id === handout.pending!.node_id && state === "ready")) this.#inLine(giver, boards, handout, handout.pending!);
+  }
+
   /**
-   * The Host started: what waited for its turn waits for it again. A tool ends with the Host that runs it, so nothing that was under way is any more: by the
-   * tool's own record it was through, or it was cut off, and what it changed until then is there.
+   * The Host started. A tool ends with the Host that runs it, so nothing that was under way is any more: by the tool's own record it was through, or it
+   * was cut off, and what it changed until then is there.
    */
   async attach(): Promise<void> {
     const { boards } = await this.#boards();
     for (const { giver: session_id, handout } of await boards.handouts.outside()) try {
       const giver = await this.#giver(boards, session_id), [open] = giver ? openSteps(partSteps(await boards.read(giver.board), handout.node_id)) : [];
       if (this.#closed) return;
-      if (!giver || !open || this.#live.has(handout.part_id)) continue;
-      if (handout.pending?.node_id === open.node_id) { this.#inLine(giver, boards, handout, handout.pending); continue; }
+      if (!giver || !open || this.#live.has(handout.part_id) || handout.pending) continue;
       const message = handout.outside.sent?.[open.node_id], { session_key } = handout.outside;
-      const through = session_key !== undefined && message !== undefined && await this.ports.tools.read(giver.project_id, session_key, message).then(({ over }) => over, () => false);
+      const through = session_key !== undefined && message !== undefined && await this.ports.tools.read(giver.project_id, session_key, message, othersOf(handout, open.node_id)).then(({ over }) => over, () => false);
       if (!through) await this.#failed(giver, boards, handout.part_id, open.node_id, agentErrors.handout_state("The app closed while the tool was at work", { key: "workbench.agent-host.error.handout-cut-off", args: { title: handout.outside.title } }), session_key !== undefined);
       await boards.outside({ taskboard_id: giver.board, node_id: open.node_id, to: through ? "succeeded" : "failed", note: "Recorded after a restart" });
     } catch (error) { if (!this.#closed) this.ports.failures.failed(handout.part_id, error); }
+  }
+
+  /** All of them one conversation handed out, each as it stands, for a page of its own. */
+  async parts(session_id: string): Promise<ReadonlyArray<{ readonly handout: OutsideHandout; readonly steps: readonly AgentBoardCell[]; readonly state: string }>> {
+    const { boards } = await this.#boards(), giver = await this.#giver(boards, session_id), held = boards.handouts.of(session_id).filter(isOutside);
+    if (!giver || !held.length) return [];
+    const nodes = await boards.read(giver.board);
+    return held.map(handout => { const steps = partSteps(nodes, handout.node_id); return { handout, steps, state: this.state(handout, steps) }; });
+  }
+
+  async viewIn(session_id: string, part_id: string): Promise<AgentDelegatedWork> {
+    const { boards } = await this.#boards(), giver = await this.#giver(boards, session_id);
+    if (!giver) throw handoutChanged();
+    return this.view(giver, part_id);
   }
 
   /** How a part stands for whoever handed it out. */
@@ -355,9 +374,9 @@ export class OutsideParts {
       ...(failed?.node_id === step.node_id && !["completed", "stopped"].includes(state) ? { reason: failed.reason.code } : {}) } };
   }
 
-  async #said(space: string, { outside: { session_key, sent } }: OutsideHandout, node_id: string): Promise<{ readonly text?: string } | undefined> {
-    const message = sent?.[node_id];
-    return session_key && message ? this.ports.tools.read(space, session_key, message).catch(() => undefined) : undefined;
+  async #said(space: string, handout: OutsideHandout, node_id: string): Promise<{ readonly text?: string } | undefined> {
+    const { session_key, sent } = handout.outside, message = sent?.[node_id];
+    return session_key && message ? this.ports.tools.read(space, session_key, message, othersOf(handout, node_id)).catch(() => undefined) : undefined;
   }
 
   /** The tool asks the person something, or goes on: the step says so, and whoever shows the part looks again. */
@@ -367,7 +386,7 @@ export class OutsideParts {
     const [, live] = found, { boards } = await this.#boards(), giver = await this.#giver(boards, live.giver);
     if (!giver) return;
     await boards.outside({ taskboard_id: giver.board, node_id: live.node_id, to: this.ports.tools.asks(session_key) ? "blocked" : "running", note: "Told by the tool" });
-    this.ports.changed(giver);
+    this.#changed(giver);
   }
 
   async #giver(boards: Boards, session_id: string): Promise<Giver | undefined> {
@@ -403,6 +422,9 @@ export class OutsideParts {
     };
   }
 }
+
+/** The messages that began its other turns. */
+const othersOf = ({ outside: { sent = {} } }: OutsideHandout, node_id: string): string[] => Object.entries(sent).flatMap(([node, message]) => node === node_id ? [] : [message]);
 
 /** Who has its step: the session the tool made for it, or, as long as there is none, the part itself. */
 const holderOf = ({ part_id, outside: { tool, session_key } }: OutsideHandout): AgentOutsideHolder => session_key ? { entry_id: tool, session_key } : { entry_id: tool, session_key: part_id, waiting: true };

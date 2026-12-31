@@ -290,6 +290,8 @@ export interface AgentOutsidePart {
   readonly tool: string;
   readonly title: string;
   readonly workspace_id: string;
+  /** When it was handed out. */
+  readonly since: string;
   /** The session it works in, once the tool has made it: that one alone may be told more or stopped from here. */
   readonly session_key?: string;
   /** Per step, the message it was started with, written down before the tool is started or told: a step that has one is never sent a second time. */

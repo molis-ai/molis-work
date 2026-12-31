@@ -1,4 +1,4 @@
-import { catalogueRoles, HOST_MATERIALS, isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, namesRole, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { catalogueRoles, outsideRole, toolOfRole, HOST_MATERIALS, isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, namesRole, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { type AssistantServicePorts, conversationOf, givenWith, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
@@ -295,12 +295,15 @@ export class AssistantRoundMaterials {
       if (delegates) semiStatic.push(delegates);
       if (named?.length) {
         const rows = listed?.catalog && catalogueRoles(listed.catalog, listed.places), parts = await this.link.delegations.dispatches.parts(conversationOf(work));
+        // Another tool is named as itself. One that is not on the list now can take nothing here, and nothing says more of it.
+        const tools = listed?.places?.tools ?? [], inTools = work.session_id && named.some(({ id }) => toolOfRole(id)) ? await this.ports.outside?.parts(work.session_id) ?? [] : [];
         // Why one can take nothing now is asked for only where there is such a one.
         const idle = rows && named.some(({ id }) => !rows.some(({ role, available }) => available && namesRole(id, characterRefKey(role.ref)))) ? await this.ports.takers?.list(workPartition(work), true).catch(() => undefined) : undefined;
         dynamic.push(planTextMaterial({ told_once: true, material_id: "named", title: "Whom the person named", text: JSON.stringify({ source: "named", named: named.map(({ id, title }) => {
           const roles = rows && rows.flatMap(({ role, available, changes_files, read_only }) => available && namesRole(id, characterRefKey(role.ref)) ? [{ id: characterRefKey(role.ref), title: role.title, ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}) }] : []);
           const problem = roles?.length === 0 && idle?.find(({ plugin_id }) => id === `plugin:${plugin_id}`)?.idle?.problem;
           const takes_over = (materials as readonly ReadMaterial[]).some(({ handed_over }) => handed_over?.plugin_id && id === `plugin:${handed_over.plugin_id}`);
+          if (toolOfRole(id)) return { title, roles: tools.filter(({ tool }) => outsideRole(tool) === id).map(({ title: name }) => ({ id, title: name, changes_files: true })), parts: inTools.flatMap(({ handout, state }) => handout.role === id ? [{ work_id: handout.part_id, title: handout.title, role: id, state }] : []) };
           return { title, ...(takes_over ? { takes_over } : {}), ...(roles ? { roles } : {}), ...(problem ? { problem } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.archived ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
         }) }) }));
       }

@@ -375,6 +375,7 @@ export class DispatchReturns {
     const mine = new Set(parents.map(parent => parent.session_id));
     const pending = boards.handouts.pending().filter(one => mine.has(one.session_id) && !one.handout.outside).map(({ session_id, handout }) => ({ accepted: Date.parse(handout.pending.accepted_at),
       recover: () => this.starts.recover(session_id, handout.part_id, handout.pending) }));
+    for (const session_id of mine) if (session_id) await scene.outside?.takeUp(session_id).catch(error => { scene.failures.failed("recovery", error); });
     const helpers = await scene.helpers?.queued().catch(error => { scene.failures.failed("recovery", error); return []; }) ?? [];
     for (const item of [...pending, ...helpers].sort((a, b) => a.accepted - b.accepted)) {
       if (over()) return;

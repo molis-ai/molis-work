@@ -33,7 +33,12 @@ export const refusal = {
 };
 
 /** Who takes work where these conversations are. */
-const placesOf = async (scene: DispatchScene, of: DispatchConversation): Promise<RolePlaces> => ({ plugin_id: scene.plugin_id, takers: await scene.takers?.list(of.space) ?? [], tools: await scene.outside?.list(of.space) ?? [] });
+const placesOf = async (scene: DispatchScene, of: DispatchConversation): Promise<RolePlaces> => ({ plugin_id: scene.plugin_id, takers: await scene.takers?.list(of.space) ?? [], tools: await toolsOf(scene, of) });
+/** The tools of this computer that take work there. While that cannot be told none is offered, and everything else still is. */
+const toolsOf = async ({ outside, failures }: DispatchScene, { space }: DispatchConversation): Promise<readonly OutsideTool[]> => {
+  const key = `tools:${space}`;
+  return await outside?.list(space).then(tools => { failures.worked(key); return tools; }, (error: unknown) => { failures.failed(key, error); return []; }) ?? [];
+};
 
 /**
  * Read together for what a round may choose from, who takes work first: asking wakes a plugin, and its roles are there from then on. While it

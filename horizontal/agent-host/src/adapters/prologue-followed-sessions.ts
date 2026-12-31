@@ -60,6 +60,13 @@ export function followedSessionsPort(runtime: Runtime, boards: ConversationBoard
       }
       return undefined;
     },
+    async handedBy(session) {
+      for (const { ref, nodes } of runtime.boards.assignedTo(followedRef(session))) {
+        const owner = nodes.some(node => isPartStep(node.id)) ? boards.owner(ref.id) : undefined;
+        if (owner?.kind === "conversation") return described(owner.session);
+      }
+      return undefined;
+    },
     async latest(project_id, plugin_ids) {
       const found = await boards.project.latest(project_id, plugin_ids);
       return found === undefined ? undefined : described(found);

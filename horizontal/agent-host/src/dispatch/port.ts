@@ -98,8 +98,8 @@ export interface OutsideTools {
   asks(session_key: string): boolean;
   /** Hear each time where one of its sessions stands changed. */
   watch(changed: (session_key: string) => void): () => void;
-  /** By the tool's own record: what it said last after that message, and whether it was through with it. */
-  read(space: string, session_key: string, message_id: string): Promise<{ readonly text?: string; readonly over: boolean }>;
+  /** By the tool's own record: what it said last after that message, and whether it was through with it. `others`: those that began its other turns. */
+  read(space: string, session_key: string, message_id: string, others: readonly string[]): Promise<{ readonly text?: string; readonly over: boolean }>;
 }
 
 /** Where a part is to be done in another plugin. */
@@ -164,6 +164,8 @@ export interface DispatchScene {
   readonly takers?: DispatchTakers;
   /** The parts the other AI tools on this computer do, for the whole Home; absent, none can be handed to one from here. */
   readonly outside?: OutsideParts;
+  /** Where one of those stands that this conversation handed out changed: whoever shows it reads it again. */
+  outsideMoved?(session_id: string): void;
   readonly slots: DispatchSlots;
   readonly host: () => Promise<AgentHost>;
   readonly failures: { failed(key: string, error: unknown): void; worked(key: string): void };

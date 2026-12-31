@@ -149,6 +149,8 @@ export interface AgentFollowingConversation { readonly project_id: string; reado
 export interface AgentFollowedSessionsCapability {
   list(): Promise<AgentFollowedSession[]>;
   find(session: AgentFollowedSession): Promise<AgentFollowingConversation | undefined>;
+  /** The conversation that handed a part to a tool which is done in this session. */
+  handedBy(session: AgentFollowedSession): Promise<AgentFollowingConversation | undefined>;
   /** Among these plugins' open conversations in the project, the one a round last started in. */
   latest(project_id: string, plugin_ids: readonly string[]): Promise<AgentFollowingConversation | undefined>;
   follow(session: AgentFollowedSession, on: { readonly session_id: string; readonly title: string; readonly state: AgentFollowedState }): Promise<void>;

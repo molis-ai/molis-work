@@ -768,7 +768,7 @@ test("a folder is free again once the part that had it is over, also when the pl
     await w.ended(ref);
     await until(async () => w.seen.part.length);
     const { slots } = w;
-    slots.alone("next", `${TAKER}/main`);
+    slots.alone("next", "main");
     slots.wait("next", { grant: () => { begun.push("next"); } });
     assert.deepEqual(begun, []);
     w.stopPlugin(how === "asleep");

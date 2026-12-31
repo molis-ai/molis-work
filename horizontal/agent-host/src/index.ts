@@ -28,7 +28,7 @@ export { isOutside, OutsideParts, type OutsidePorts } from "./dispatch/outside.j
 export { partsOfTurnedOff, type TurnedOffPorts } from "./dispatch/turned-off.js";
 export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow, OutsideEnd, OutsideMessage, OutsideTool, OutsideTools } from "./dispatch/port.js";
 export { callerTells, helpersAtWork } from "./dispatch/news.js";
-export { cameAlone, cameOf, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
+export { cameAlone, cameOf, followUps, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
 export { conversationOfJob, followedJobKey, jobToFollow, type JobToFollow, withReportedJobs } from "./followed-jobs.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
 export { catalogueRoles, nameableRoles, namesRole, outsideRole, toolOfRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
@@ -43,6 +43,7 @@ import { conversationAbove, conversationsAbove, loadAbove, type ConversationTree
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 import { takenFor } from "./dispatch/hand-over.js";
 import { nextOf } from "./dispatch/parts.js";
+import type { OutsideParts } from "./dispatch/outside.js";
 import type { PluginDispatches } from "./dispatch/plugin-scene.js";
 import { agentErrors } from "./errors.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -451,6 +452,11 @@ export class AgentHost implements AgentHostApi {
     const told = await newsHere(adapter, owner.project_id, session.session_id), tells = told && (await adapter.read(told.run)).frozen.caller_tells;
     return tells && callerTells(told.news, tells) ? told.news : null;
   }
+
+  #outside: OutsideParts | undefined;
+  /** Host composition only: what the other AI tools on this computer do for any conversation of this Home. */
+  bindOutside(parts: OutsideParts): void { this.#outside = parts; }
+  get outside(): OutsideParts | undefined { return this.#outside; }
 
   readonly #hearing = new Set<(run: AgentRunRef) => void>();
   /** Told of each round a runtime took, whoever's conversation it is in. */

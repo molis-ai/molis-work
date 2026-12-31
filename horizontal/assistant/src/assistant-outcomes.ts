@@ -47,7 +47,7 @@ async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRu
   } finally { off?.(); if (stop) signal.removeEventListener("abort", stop); }
 }
 
-export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; parentOf(work: StoredWork): StoredWork | undefined; given(work: StoredWork, at: string): Promise<{ readonly text: string } | undefined>; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow"> };
+export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; parentOf(work: StoredWork): StoredWork | undefined; given(work: StoredWork, at: string): Promise<{ readonly text: string } | undefined>; inTool(work: StoredWork, session_key: string): Promise<boolean>; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow"> };
 
 export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
@@ -210,10 +210,11 @@ export class AssistantOutcomes {
   }
 
   /** The card of this work with that id. A plugin-carried work's confirmations are the plugin's own, in the same queue its page decides from. */
-  private async asked(host: AgentHost, work: StoredWork, review_id: unknown) {
+  private async asked(host: AgentHost, work: StoredWork, review_id: unknown, tools = false) {
     const review = host.reviews.get(String(review_id)), session = work.executor.kind === "plugin" && work.executor.session_id
       ? (await (await this.link.executorOf(work)).read(work.executor.session_id, 1)).runtime_session_id ?? null : work.session_id;
-    if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
+    const asksInTool = tools && review?.operation?.kind === "external-session" && review.operation.session_id !== undefined && await this.link.inTool(work, review.operation.session_id);
+    if (!review || !asksInTool && review.run?.session_id !== session || review.project_id !== ownerOf(work)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     return review;
   }
 
@@ -235,10 +236,10 @@ export class AssistantOutcomes {
     return { text: given.text };
   }
 
-  async decide(workId: string, input: ReviewDecision & { remember?: AgentReviewRemember; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
+  async decide(workId: string, input: ReviewDecision & { remember?: AgentReviewRemember; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, /** The person decides on the workbench's own page: there alone what another tool asks for a part of this work is theirs to answer as well. */ onPage = false): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     await boundary?.beforeEffect?.();
-    const host = await this.ports.host(), review = await this.asked(host, work, input.review_id);
+    const host = await this.ports.host(), review = await this.asked(host, work, input.review_id, onPage);
     if (subtaskRun && (review.run?.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
     if (input.remember && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });

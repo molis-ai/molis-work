@@ -66,6 +66,9 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     assert.ok(await frame.evaluate(rows + ".includes('Ship on Friday')"));
     assert.ok(await frame.evaluate(rows + ".includes(" + JSON.stringify(after) + ")"));
     assert.equal(await frame.evaluate("!!(window.ran || document.querySelector('.mw-diff-rows :is(em,script)'))"), false);
+    const read = diffPageText("en");
+    assert.deepEqual(await frame.evaluate(`[...document.querySelectorAll(".diff-versions > span")].map(el => el.innerText)`),
+      [read("diff.column.before"), "→", read("diff.column.after")], "two independent captures can have the same version number");
     const line = (fee: string) => `[...document.querySelectorAll('.mw-diff-rows code')].find(el => el.textContent.includes('${fee}'))`;
     const inView = (element: string) => `(el => {
       const r = el.getBoundingClientRect();
@@ -130,14 +133,23 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     }));
     platform.wiring.publish({ plugin_id: CODING_PLUGIN_ID, port: "changeset", reference: { version_uuid: artifact.version_uuid } });
     await frame.click("[data-companion-refresh]");
-    const read = diffPageText("en");
-    const selected = (index: number, status: string) => `document.querySelector('[data-change-index][aria-current=true]')?.dataset.changeIndex === '${index}' && document.body.innerText.includes(${JSON.stringify(read(status))})`;
+    const selected = (index: number, status: string) => `document.querySelector('[data-change-index][aria-current=true]')?.dataset.changeIndex === '${index}' && document.querySelector('.diff-meta .diff-receipt')?.innerText.includes(${JSON.stringify(read(status))})`;
     await frame.waitFor(selected(0, "diff.review.rejected"));
+    await frame.click("#diff-choose");
+    assert.deepEqual(await frame.evaluate(`[...document.querySelectorAll('.diff-files:popover-open [data-change-index] .diff-receipt')].map(el=>el.innerText)`),
+      [read("diff.review.rejected"), read("diff.review.rejected"), read("diff.review.applied")]);
     await frame.click('[data-change-index="1"]');
     await frame.waitFor(selected(1, "diff.review.rejected"));
-    await frame.click('[data-change-index="2"]');
+    await frame.click('[data-diff-step="1"]');
     await frame.waitFor(selected(2, "diff.review.applied"));
     assert.equal(await frame.evaluate(`document.body.innerText.includes(${JSON.stringify(read("diff.review.rejected"))})`), false);
+    assert.ok(await frame.evaluate(`document.querySelector('[data-diff-step="1"]').disabled`));
+    await frame.click('[data-diff-source="snapshots"]');
+    await frame.waitFor("document.querySelector('.mw-diff')?.dataset.group === 'snapshots'");
+    await frame.click('[data-diff-source="change-set"]');
+    await frame.waitFor(selected(2, "diff.review.applied"));
+    await frame.click('[data-diff-step="-1"]');
+    await frame.waitFor(selected(1, "diff.review.rejected"));
   } finally { await browser.close(); }
 });
 
@@ -173,6 +185,8 @@ test("91B-3 Diff: the change pinned last is shown, the others are one press away
     await waitFor(group("git-change-set"), 30_000);
     assert.deepEqual(await words("[data-diff-source]"), ["File versions", "Git change"]);
     assert.deepEqual(await words(".mw-diff-sides .mw-diff-path, .mw-diff-sides .mw-diff-counts"), ["till.txt", "+1 −1"]);
+    const alignedCounts = `new Set([...document.querySelectorAll('.mw-diff-sides [data-sign]')].map(el => el.getBoundingClientRect().top)).size === 1`;
+    assert.ok(await evaluate(alignedCounts), "additions and removals share one baseline alongside the filename");
     await page.click("[data-directory-toggle]");
     const fromDirectory = (source: string) => `[data-directory-plugin="${DIFF_PLUGIN_ID}"][data-directory-row="${source}"]`;
     await page.wait(`document.querySelector('${fromDirectory("snapshots")}')?.checkVisibility()`);
@@ -198,9 +212,14 @@ test("91B-3 Diff: the change pinned last is shown, the others are one press away
     assert.deepEqual([await shownRows(), await words("[data-diff-unfold]")], [9, ["Show 16 unchanged lines", "Show 17 unchanged lines"]]);
     await click("[data-diff-unfold]");
     assert.deepEqual([await shownRows(), (await words("[data-diff-unfold]")).length], [25, 1]);
+    await click("[data-diff-collapse]");
+    assert.equal(await shownRows(), 9);
+    assert.equal(await evaluate("document.activeElement === document.querySelector('[data-diff-unfold]')"), true);
+    await click("[data-diff-unfold]");
     await click("[data-diff-layout=split]");
     await waitFor("!!document.querySelector('.mw-diff-split')");
     assert.deepEqual(await words("[data-diff-unfold]"), ["Show 17 unchanged lines"]);
+    assert.deepEqual(await words("[data-diff-collapse]"), ["Hide 16 unchanged lines"]);
     assert.equal(await evaluate("(row => row.querySelector('.mw-diff-left').textContent + '|' + row.querySelector('.mw-diff-right').textContent)([...document.querySelectorAll('.mw-diff-split > li[data-kind=change]')][0])"), "−line 20|+open until ten");
 
     await page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.copied = value; } } })");
@@ -221,5 +240,13 @@ test("91B-3 Diff: the change pinned last is shown, the others are one press away
     await page.viewport(390, 844);
     await waitFor("!document.querySelector('[data-diff-layouts]').checkVisibility()");
     assert.deepEqual(await words("[data-diff-layout]"), []);
+    assert.ok(await evaluate(alignedCounts));
+    assert.ok(await evaluate(`[document.querySelector('[data-companion-list]'),document.querySelector('[data-companion-content]')].every(el => el.scrollWidth <= el.clientWidth)`));
+    await click("#diff-page-more-button");
+    await waitFor("document.activeElement.matches('#diff-page-more [data-diff-materials]')");
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await page.command("Input.dispatchKeyEvent", { type, key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 });
+    }
+    await waitFor("document.activeElement.matches('[data-diff-refresh]')");
   } finally { await browser.close(); }
 });

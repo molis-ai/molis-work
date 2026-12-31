@@ -1,10 +1,12 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { bindDiffFolds, isAbort, pluginRequest, readStoredText, requiredQuery, revealDiffFold, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { alignSplitRows, renderDiff, unifiedPatch, type DiffMode } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { isAbort, pluginRequest, readStoredText, requiredQuery, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { alignSplitRows, unifiedPatch, type DiffMode } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { escapeHtml, icon, mountPluginStage, renderButton, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountPluginStage, renderButton, renderMenuItem, renderPageHead } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { DIFF_LABELS, SOURCE_KEY, type DiffInputGroup, type DiffSource, type DiffView } from "../comparison.js";
+import { drawComparison } from "./reader.js";
+import { colourRows, readerFolds } from "./rows.js";
+import { SOURCE_KEY, type DiffInputGroup, type DiffSource, type DiffView } from "../comparison.js";
 
 /** The mounted root's lifetime (packages/ui-host client-lifecycle): what the page uses of it. */
 interface Lifetime extends Pick<UiClientScope, "alive" | "visible" | "signal" | "own" | "whenVisible" | "assertCurrent"> {
@@ -44,67 +46,31 @@ function matchingRow(body: HTMLElement, rows: DiffView["rows"], mode: DiffMode, 
   const pair = pairs[at];
   return pair ? rows.findIndex(line => line === (fromLeft ? pair.left : pair.right ?? pair.left)) : -1;
 }
-/** Where the content came from, in the words of its group. */
-const HELD = { snapshots: "diff.sides.held-snapshots", "change-set": "diff.sides.held-change-set", "git-change-set": "diff.sides.held-git" } as const;
-const waitingForSnapshots = (view: DiffView): boolean => view.phase === "waiting" && (view.group === null || view.group === "snapshots");
 const readySources = (state: StateAnswer): readonly DiffSource[] => (state.sources ?? []).filter(source => source.ready);
 const comparisonKey = (answer: StateAnswer | undefined): string => JSON.stringify([answer?.view.group, answer?.view.before, answer?.view.after]);
 /** The shown change as a patch to paste elsewhere; empty when the two sides are the same. */
 const patchOf = (view: DiffView): string => view.after ? unifiedPatch(view.rows, { path: view.after.path, created: view.created, removed: view.removed }) : "";
 
-/** Nothing to compare yet: what is missing and the next step. With one file version of the two pinned, only the other is asked for. */
-function waitingView(view: DiffView, sources: readonly DiffSource[]): DiffView {
-  const pinned = sources.find(source => source.group === "snapshots")?.pinned ?? [];
-  return { ...view, message: uiText.text("diff.empty.title"), recovery: pinned.length === 1
-    ? uiText.text(pinned[0] === "before" ? "diff.empty.need-after" : "diff.empty.need-before") : uiText.text("diff.empty.body") };
-}
-
-/** Approval alone does not establish that a proposed write took effect. */
-function reviewStatus(review: NonNullable<DiffView["review"]>): string {
-  switch (review.execution) {
-    case "applied": return uiText.text("diff.review.applied");
-    case "failed": return uiText.text("diff.review.failed");
-    case "unknown": return uiText.text("diff.review.unknown");
-    case "not-applied": return uiText.text({
-      pending: "diff.review.pending", rejected: "diff.review.rejected", cancelled: "diff.review.cancelled", approved: "diff.review.not-applied",
-    }[review.decision]);
-  }
-}
-
-/** The producer's original facts remain unchanged when this page uses another language. */
-function drawComparison(view: DiffView, mode: DiffMode = "unified", sources: readonly DiffSource[] = []): string {
-  const { display } = view;
-  const said = waitingForSnapshots(view) ? waitingView(view, sources) : { ...view,
-    ...(display?.message ? { message: globalThis.say.text(display.message) } : {}),
-    ...(display?.recovery ? { recovery: globalThis.say.text(display.recovery) } : {}),
-    ...(display?.metadata ? { metadata_changes: display.metadata.map(ref => globalThis.say.text(ref)) } : {}),
-  };
-  const proposed = view.review && view.review.execution !== "applied";
-  return renderDiff({ labels: { ...DIFF_LABELS, pinned: HELD[view.group ?? "snapshots"],
-    ...(proposed ? { created: "diff.notice.proposed-create", removed: "diff.notice.proposed-delete" } : {}) },
-    fold_context: 3, view: { ...said, mode, identical: said.identical && !said.created && !said.removed,
-      ...(view.review ? { metadata_changes: [reviewStatus(view.review), ...(said.metadata_changes ?? [])] } : {}) },
-    primitives: { escape: escapeHtml, text: uiText.text, icon: name => icon(name as Parameters<typeof icon>[0]) },
-  });
-}
-
-/** One column, with the same way back to the workspace's materials while the comparison loads. */
+/** Only the empty state leads with materials. A comparison keeps its own copy action in the same place. */
 function renderDiffStage(root: HTMLElement, pluginId: string): void {
   root.dataset.companion = pluginId;
-  mountPluginStage(root, { dataset: "coding-companion", label: uiText.text("diff.directory.name"),
-    body: `<div class="plugin-stage-list" data-companion-list data-stage-measure="wide">${renderPageHead({ directory: true, title: uiText.text("diff.directory.name"), more: { id: "diff-page-more", help: true }, actions: `<div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${uiText("diff.source.label")}" data-diff-sources hidden></div>
-      ${renderButton({ label: uiText.text("diff.stage.open-materials"), icon: "file", variant: "primary", size: "md", attrs: { "data-companion-open": "materials" } })}
-      ${renderButton({ label: uiText.text("diff.stage.refresh"), icon: "refresh", iconOnly: true, variant: "ghost", size: "md", attrs: { "data-companion-refresh": true, title: uiText.text("diff.stage.refresh") } })}` })}<p data-companion-status role="status"></p><div data-companion-content></div></div>` });
+  const refresh = uiText.text("diff.stage.refresh"), materials = uiText.text("diff.stage.open-materials");
+  const actions = `<div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${uiText("diff.source.label")}" data-diff-sources hidden></div>
+    ${renderButton({ label: refresh, icon: "refresh", iconOnly: true, variant: "ghost", attrs: { "data-companion-refresh": true, title: refresh } })}
+    ${renderButton({ label: materials, icon: "file", size: "md", attrs: { "data-companion-open": "materials" } })}
+    ${renderButton({ label: uiText.text("diff.copy.action"), icon: "copy", variant: "secondary", size: "md", attrs: { "data-diff-copy": true, title: uiText.text("diff.copy.hint") } })}`;
+  const items = renderMenuItem({ label: materials, iconName: "folder", attrs: { "data-diff-materials": true } })
+    + renderMenuItem({ label: refresh, iconName: "refresh", attrs: { "data-diff-refresh": true } });
+  const title = uiText.text("diff.directory.name");
+  mountPluginStage(root, { dataset: "coding-companion", label: title,
+    body: `<div class="plugin-stage-list diff-reader" data-companion-list data-stage-measure="wide">
+      ${renderPageHead({ directory: true, title, actions, className: "diff-head", more: { id: "diff-page-more", help: true, items } })}
+      <p data-companion-status role="status"></p><div data-companion-content></div></div>` });
 }
 
 /** The kinds of input that have something to compare, to go between; with one there is nothing to choose. */
 const renderSources = (ready: readonly DiffInputGroup[], current: DiffInputGroup | null): string => ready.length < 2 ? "" : ready.map(group =>
   `<button class="mw-toggle" type="button" aria-pressed="${group === current}" data-diff-source="${group}">${uiText(SOURCE_KEY[group])}</button>`).join("");
-
-/** The page's own controls at the end of the comparison's bar: how it is laid out, and taking it along. */
-const renderTools = (): string => `<div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${uiText("diff.layout.label")}" data-diff-layouts>
-  <button class="mw-toggle" type="button" data-diff-layout="unified">${uiText("diff.layout.unified")}</button><button class="mw-toggle" type="button" data-diff-layout="split">${uiText("diff.layout.split")}</button></div>
-  ${renderButton({ label: uiText.text("diff.copy.action"), icon: "copy", variant: "ghost", size: "md", attrs: { "data-diff-copy": true, title: uiText.text("diff.copy.hint") } })}`;
 
 /**
  * Diff's page: the comparison of the change being looked at, drawn from its saved data. It is read when the page is shown, when
@@ -124,9 +90,15 @@ export function diffPage(host: Host): void {
   const request = pluginRequest(host, { fallback: () => uiText.text("diff.error.unreadable") });
   const reload = required<HTMLButtonElement>(root, "[data-companion-refresh]"), body = required(root, "[data-companion-content]"), note = required(root, "[data-companion-status]");
   const sources = required(root, "[data-diff-sources]");
+  const menu = root.querySelector<HTMLElement>("#diff-page-more");
+  // The shared menu moves focus among enabled commands. A command already in the header must not take a hidden stop.
+  if (menu) lifetime.listen(menu, "beforetoggle", () => {
+    required<HTMLButtonElement>(menu, "[data-diff-refresh]").disabled = reload.checkVisibility();
+    required<HTMLButtonElement>(menu, "[data-diff-materials]").disabled = required(root, "[data-companion-open]").checkVisibility();
+  });
   let read = 0, view: AbortSignal | undefined, index = 0, chosen: DiffInputGroup | undefined;
-  let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: (StateAnswer & { index: number }) | undefined, drawn = "", tools: HTMLElement | undefined;
-  const opened = new Set<string>();
+  let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: (StateAnswer & { index: number }) | undefined, drawn = "", lastFile = 0;
+  const folds = readerFolds(body, lifetime.signal);
   const scroller = required<HTMLElement>(root, "[data-companion-list]");
   // A split pair has one screen position but may represent two distant unified lines.
   let reading: ReturnType<typeof readingPlace>, leftRow: Element | undefined, width = window.innerWidth;
@@ -141,25 +113,21 @@ export function diffPage(host: Host): void {
   };
 
   const narrow = () => window.innerWidth < SPLIT_FROM;
-  const paintTools = () => {
-    if (!tools || !shown) return;
-    tools.querySelectorAll<HTMLElement>("[data-diff-layout]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.diffLayout === layout)));
-    const layouts = tools.querySelector<HTMLElement>("[data-diff-layouts]"), copy = tools.querySelector<HTMLElement>("[data-diff-copy]");
-    if (layouts) layouts.hidden = narrow() || !shown.view.rows.length;
-    if (copy) copy.hidden = !patchOf(shown.view);
-  };
   /** Draws what was read. The same comparison in the same layout is left as it is, with the reader's place and the folds they opened. */
   const draw = () => {
     if (!shown) return;
     const switcher = renderSources(readySources(shown).map(source => source.group), shown.view.group);
-    if (sources.innerHTML !== switcher) sources.innerHTML = switcher;
+    if (sources.innerHTML !== switcher) {
+      const active = sources.querySelector?.<HTMLElement>("[data-diff-source]:focus")?.dataset.diffSource;
+      sources.innerHTML = switcher;
+      if (active) sources.querySelector<HTMLElement>(`[data-diff-source="${active}"]`)?.focus({ preventScroll: true });
+    }
     sources.hidden = !switcher;
     const mode = narrow() ? "unified" : layout;
-    const html = drawComparison(shown.view, mode, shown.sources);
+    const html = drawComparison(shown.view, shown.index, mode, shown.sources);
     const resized = width !== window.innerWidth;
     width = window.innerWidth;
     if (html === drawn) {
-      paintTools();
       if (resized && reading) restore(reading.row, reading.top);
       return;
     }
@@ -170,19 +138,8 @@ export function diffPage(host: Host): void {
     reading = undefined;
     drawn = html;
     body.innerHTML = html;
-    body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => {
-      if (Number(button.dataset.changeIndex) === shown?.index) button.setAttribute("aria-current", "true");
-    });
-    opened.forEach(fold => revealDiffFold(body.querySelector(".mw-diff-rows"), fold));
-    const bar = body.querySelector(".mw-diff-sides");
-    if (!bar || shown.view.phase !== "ready") return;
-    if (!tools) {
-      tools = document.createElement("div");
-      tools.className = "mw-diff-tools";
-      tools.innerHTML = renderTools();
-    }
-    paintTools();
-    bar.append(tools);
+    colourRows(body, shown.view, mode);
+    folds.restore();
     if (place && target >= 0) {
       const row = body.querySelectorAll(ROW)[target];
       if (mode === "split" && fromLeft) leftRow = row;
@@ -221,7 +178,14 @@ export function diffPage(host: Host): void {
         state = await ask(group, at);
         if (!state) return;
       }
-      if (at !== shown?.index || comparisonKey(shown) !== comparisonKey(state)) { opened.clear(); drawn = ""; tools = undefined; }
+      if (at !== shown?.index || comparisonKey(shown) !== comparisonKey(state)) {
+        folds.clear();
+        drawn = "";
+        reading = undefined;
+        scroller.scrollTop = 0;
+      }
+      if (state.view.group === "change-set") lastFile = at;
+      root.dataset.diffContent = !state.view.after ? "empty" : patchOf(state.view) ? "patch" : "read";
       index = at;
       shown = { ...state, index: at };
       draw();
@@ -229,7 +193,7 @@ export function diffPage(host: Host): void {
     } catch (error) {
       if (!signal.aborted && !isAbort(error) && lifetime.visible && id === read) {
         body.replaceChildren();
-        shown = undefined; drawn = ""; reading = undefined;
+        shown = undefined; drawn = ""; reading = undefined; root.dataset.diffContent = "empty";
         molisWorkRequest.show(note, error, uiText.text("diff.error.unreadable"), { retry: () => void load() });
       }
     } finally { clearTimeout(slow); }
@@ -240,14 +204,12 @@ export function diffPage(host: Host): void {
     layout = next;
     writeStoredText(LAYOUT_KEY, layout);
     draw();
-    tools?.querySelector<HTMLElement>(`[data-diff-layout="${layout}"]`)?.focus({ preventScroll: true });
+    body.querySelector<HTMLElement>(`[data-diff-layout="${layout}"]`)?.focus({ preventScroll: true });
   };
-  bindDiffFolds(body, { signal: lifetime.signal, onReveal: fold => opened.add(fold) });
   let first = true, stale = false;
   const selectSource = (group: DiffInputGroup) => {
     chosen = group;
-    index = 0;
-    opened.clear();
+    index = group === "change-set" ? lastFile : 0;
     // Selection can arrive while the directory is handing this page back to its visible lifetime.
     if (!view || view.aborted || !lifetime.visible) { stale = true; return; }
     void load();
@@ -262,12 +224,25 @@ export function diffPage(host: Host): void {
   lifetime.listen(root, "click", event => {
     const at = (selector: string) => (event.target as Element).closest<HTMLElement>(selector);
     const file = at('[data-action="code.show-file"]'), source = at("[data-diff-source]"), mode = at("[data-diff-layout]"), copy = at("[data-diff-copy]");
-    if (at("[data-companion-open]")) host.messages.send({ type: "molis:side-open", tab: "files", focus: true });
-    else if (file) { index = Number(file.dataset.changeIndex); opened.clear(); void load(); }
+    const step = at("[data-diff-step]");
+    if (at("[data-companion-open]") || at("[data-diff-materials]")) host.messages.send({ type: "molis:side-open", tab: "files", focus: true });
+    else if ((file || step) && shown) {
+      const next = file ? Number(file.dataset.changeIndex) : shown.index + Number(step?.dataset.diffStep);
+      if (!shown.view.files[next]) return;
+      if (chosen && chosen !== shown.view.group) chosen = shown.view.group ?? undefined;
+      index = next;
+      const control = step ?? body.querySelector<HTMLElement>("#diff-choose");
+      const loading = load(), ticket = read;
+      void loading.then(() => {
+        if (ticket !== read || !lifetime.visible || !control || control.isConnected || document.activeElement !== document.body) return;
+        const repeat = step && body.querySelector<HTMLElement>(`[data-diff-step="${step.dataset.diffStep}"]:not(:disabled)`);
+        (repeat ?? body.querySelector<HTMLElement>("#diff-choose"))?.focus({ preventScroll: true });
+      });
+    }
     else if (source) selectSource(source.dataset.diffSource as DiffInputGroup);
     else if (mode) setLayout(mode.dataset.diffLayout === "split" ? "split" : "unified");
     else if (copy && shown) void window.molisCopy?.(copy, patchOf(shown.view), { done: uiText.text("diff.copy.done"), failed: uiText.text("diff.copy.failed") });
-    else if (at("[data-companion-refresh]")) void work.press(reload, () => load());
+    else if (at("[data-companion-refresh]") || at("[data-diff-refresh]")) void work.press(reload, () => load());
   });
   // A pane made narrower or wider takes the layout that fits it.
   lifetime.listen(window, "resize", draw);

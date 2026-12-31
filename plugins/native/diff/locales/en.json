@@ -10,6 +10,7 @@
     "diff.error.choose-change": "Couldn’t load this diff. Select the change again.",
     "diff.error.keep-conversation": "Changes from this turn are temporarily unavailable. Keep the original conversation and try again later.",
     "diff.fold.reveal": "Show {count} unchanged lines",
+    "diff.fold.collapse": "Hide {count} unchanged lines",
     "diff.help.advanced": "Select “Open project materials” and open a file. Choose Save fixed version › Use as the “before” version. Open the other version and choose Save fixed version › Use as the “after” version.",
     "diff.help.advanced-summary": "How to select two file versions",
     "diff.help.example-1": "Select a change in Git to review added and removed lines",
@@ -78,12 +79,20 @@
     "diff.source.git": "Git change",
     "diff.notice.proposed-create": "Proposed new file",
     "diff.notice.proposed-delete": "Proposed file deletion",
-    "diff.review.applied": "Applied during this turn",
+    "diff.review.applied": "Applied this turn",
     "diff.review.failed": "An error occurred while applying this change",
     "diff.review.unknown": "It’s unclear whether this change was applied. Check the file.",
     "diff.review.pending": "Awaiting approval",
     "diff.review.rejected": "Rejected and not applied",
     "diff.review.cancelled": "Canceled and not applied",
-    "diff.review.not-applied": "Approved but not applied"
+    "diff.review.not-applied": "Approved but not applied",
+    "diff.files.label": "Changed files",
+    "diff.files.previous": "Previous file",
+    "diff.files.next": "Next file",
+    "diff.version.before": "Before v{version}",
+    "diff.version.after": "After v{version}",
+    "diff.version.materials": "Project materials",
+    "diff.column.before": "Before",
+    "diff.column.after": "After"
   }
 }

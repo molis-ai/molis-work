@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_PROTOCOL, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type ConversationReadRequest, type ConversationSearchRequest, wordsAt } from "@molis-ai/molis-work-contracts/services/conversations";
 import type { DiscussionSearchResult } from "@molis-ai/molis-work-contracts/services/im";
@@ -323,16 +323,45 @@ test("122-4 the names of what the person goes on with are told by the rules of a
   // As another project's line has them, by the work: a part goes with the conversation it is done for, and one that rests needs a name of its own.
   const rig = ports(3, { remembering: new Map([[1, { incognito: true, no_earlier: false }]]) }, assistant), talk = (n: number, more: object = {}) => ({ work_id: "w" + n, session_id: id(n), taskboard_id: "board" + n, title: "对话 " + n, executor: { kind: "assistant" }, ...more });
   const part = (n: number) => ({ work_id: "part" + n, session_id: "p" + n, title: "分出去的 " + n, executor: { kind: "assistant" }, delegated_by: { taskboard_id: "board" + n } });
-  const all = [talk(0), talk(1), talk(2, { title_is_words: true }), part(0), part(1)] as { work_id: string; remembering?: object }[], state = { incognito: false, no_earlier: false };
-  const named = conversationNames({ works: () => ({ list: () => all, get: (_actor: string, one: string) => all.find(({ work_id }) => work_id === one) }) as never, memory: () => ({ conversationState: () => state }) as never, clientFor: () => client(rig) });
-  const ask = async (resting: boolean) => await named(assistant, ["w0", "w1", "w2", "part0", "part1", "gone"].map(one => ({ id: one, resting }))), names = async (resting: boolean) => Object.fromEntries((await ask(resting)).names);
-  assert.deepEqual(await names(false), { w0: "对话 0", w2: "对话 2", part0: "分出去的 0" });
-  assert.deepEqual(await names(true), { w0: "对话 0", part0: "分出去的 0" });
+  const all = [talk(0), talk(1), talk(2, { title_is_words: true }), part(0), part(1)] as { work_id: string; remembering?: object }[], turnedOn = new Set<string>();
+  // Coding knows its conversations by an id of its own; the runtime keeps each in a session.
+  const CODING = "coding", items: Record<string, string | undefined> = { "s-login": "login", "s-quiet": "quiet", "s-new": "new", "s-part": undefined }; let runs = true, sent = 0;
+  const agents = async () => runs ? { runs: () => true, conversation: (session: string) => ({ item_id: items[session] }), adapter: () => ({ sessionsOf: async (...owners: { project_id: string; plugin_id: string }[]) => ({ damaged: 0, sessions: owners.flatMap(owner => Object.keys(items).map(session_id => ({ owner, session_id }))) }) }) } : undefined;
+  // Told as a search tells it: one is incognito, another has no name yet.
+  const search = { invoke: async (caller: ActionCallContext, _action: never, request: ConversationSearchRequest) => { sent++; const mine = request.of!.filter(one => /^s\d/u.test(one)), found = mine.length ? await searchConversations(rig.given, caller, { ...request, of: mine }) : { conversations: [], sources: [], next_cursor: null };
+    return { ...found, conversations: [...found.conversations, ...request.of!.flatMap(one => one === "s-login" ? [{ conversation: one, title: "旧名" }] : one === "s-new" ? [{ conversation: one, title: "", unnamed: true }] : [])] }; } };
+  const named = conversationNames({ works: () => ({ list: () => all, get: (_actor: string, one: string) => all.find(({ work_id }) => work_id === one) }) as never, clientFor: () => search as never, agents: agents as never,
+    memory: () => ({ conversationState: (_actor: string, session: string) => ({ incognito: turnedOn.has(session), no_earlier: false }) }) as never,
+    manifests: () => [{ plugin_uuid: CODING, agent: {}, actions: [{ capability_id: "coding.open", action: { ...WORK_EXECUTOR_PROTOCOL["session.open"], subject_kinds: ["coding_session"] } }] }] as never });
+  const at = (kind: string, one: string, resting = false) => ({ project_id: "p1", kind, id: one, title: `${one} 原名`, resting }), opens = (surface: string, one: string) => ({ project_id: "p1", surface, id: one, title: `${one} 原名`, resting: false });
+  const ours = ["w0", "w1", "w2", "part0", "part1", "gone"], ask = async (resting: boolean) => { const { name } = await named(assistant, ours.map(one => at("assistant_work", one, resting))); return ours.map(one => name(at("assistant_work", one, resting))); };
+  assert.deepEqual(await ask(false), ["对话 0", null, "对话 2", "分出去的 0", null, null]);
+  assert.deepEqual(await ask(true), ["对话 0", null, null, "分出去的 0", null, null]);
+
+  // One with a plugin's AI goes by what its plugin calls it now, once a search would tell of it; what else the plugin opens is no conversation.
+  const theirs = [at("coding_session", "login"), at("coding_session", "quiet"), at("coding_session", "new"), at("coding_session", "never"), opens(CODING, "login"), opens(CODING, "quiet"), opens("assistant", "w1"), at("todo_item", "t1"), opens("todo", "t1")];
+  const of = async () => { const { name, unread } = await named(assistant, theirs); return [theirs.map(name), theirs.map(unread)]; };
+  assert.deepEqual((await of())[0], ["login 原名", null, "new 原名", null, "login 原名", null, null, undefined, undefined]);
+  assert.deepEqual((await of())[1], [false, false, false, true, false, false, false, false, false], "one that was seen is kept back and not said to be missing; one that none of them says it is may be");
+  delete items["s-part"];
+  const report = opens(CODING, "a-report"), whole = await named(assistant, [report]);
+  assert.deepEqual([whole.name(report), whole.unread(report)], [undefined, false]);
+  // Kept from when a plugin was here that nobody knows any more: it may have been a conversation, and nobody can say.
+  const strange = { ...at("their_talk", "x1"), surface: "0f8fad5b-d9cb-469f-a165-70867728950e" }, lost = await named(assistant, [strange]);
+  assert.deepEqual([lost.name(strange), lost.name(opens(strange.surface, "x1")), lost.name(at("todo_item", "t1"))], [null, null, undefined]);
+  sent = 0;
+  await named(assistant, [at("todo_item", "t1"), opens("todo", "t1")]);
+  assert.equal(sent, 0, "with no conversation there, none is looked for");
+  runs = false;
+  assert.deepEqual((await of())[0]!.slice(0, 2), [null, null]);
+  assert.equal((await of())[1]![0], true, "with no runtime to say so, what is not told may be there");
+  runs = true;
+
   // Made incognito after the search answered: neither it nor what it handed out may be told any more.
-  const { still } = await ask(false);
-  assert.deepEqual([still("w0"), still("part0"), still("w2")], [true, true, true]);
-  all[0]!.remembering = { incognito: true, no_earlier: false };
-  assert.deepEqual([still("w0"), still("part0"), still("w2")], [false, false, true]);
+  const both = [at("assistant_work", "w0"), at("assistant_work", "part0"), at("assistant_work", "w2"), at("coding_session", "login")], { name } = await named(assistant, both);
+  assert.ok(both.every(one => name(one)));
+  all[0]!.remembering = { incognito: true, no_earlier: false }; turnedOn.add("s-login");
+  assert.deepEqual(both.map(name), [null, null, "对话 2", null]);
 });
 
 test("asked about some conversations alone, one that is gone and one that cannot be read are told apart", async () => {

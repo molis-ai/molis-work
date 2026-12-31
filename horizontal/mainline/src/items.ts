@@ -496,6 +496,9 @@ export function taskBelongsToItem(task: { subject: ActionSubject; serves: readon
   return subjects.has(subjectKey(task.subject)) || task.serves.some(served => subjects.has(subjectKey(served)));
 }
 
+/** In as many reads of an owner's values as it takes, since one may refuse more at once than the platform asks for. */
+export const inReads = <T>(all: readonly T[]): T[][] => Array.from({ length: Math.ceil(all.length / PRESENTATION_SUBJECTS_AT_ONCE) }, (_, at) => all.slice(at * PRESENTATION_SUBJECTS_AT_ONCE, (at + 1) * PRESENTATION_SUBJECTS_AT_ONCE));
+
 /** A plugin that takes longer holds nothing else up: the page draws its cards with the same patience. */
 const SAYS_WITHIN_MS = 3_000;
 /**
@@ -509,8 +512,7 @@ export async function calledDone(caller: ActionCallContext, client: ActionClient
   const reads = [...new Set(bound.map(({ source }) => source.kind))].flatMap(kind => {
     const declared = declarations.find(object => object.kind === kind), status = declared?.status;
     const view = status && views.find(one => one.availability.available && one.provider.provider_id === declared.provider_id && isPresentationValuesAction(one.action) && one.action.subject_kinds.includes(kind));
-    const those = status && view ? bound.filter(({ source }) => source.kind === kind) : [];
-    return Array.from({ length: Math.ceil(those.length / PRESENTATION_SUBJECTS_AT_ONCE) }, (_, at) => ({ view: view!, status: status!, those: those.slice(at * PRESENTATION_SUBJECTS_AT_ONCE, (at + 1) * PRESENTATION_SUBJECTS_AT_ONCE) }));
+    return status && view ? inReads(bound.filter(({ source }) => source.kind === kind)).map(those => ({ view, status, those })) : [];
   });
   await Promise.all(reads.map(async ({ view, status, those }) => {
     try {

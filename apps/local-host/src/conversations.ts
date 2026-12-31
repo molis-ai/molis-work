@@ -71,7 +71,7 @@ async function projectsFrom(ports: ConversationPorts, caller: ActionCallContext,
   return new Set([here, ...(here === PERSONAL_SPACE_PROJECT_ID ? (await joinedNow(ports, caller, reader, asks)).joined : [])]);
 }
 
-const owned = (project_id: string, plugin_id: string, install_id = plugin_id): AgentSessionOwner => ({ project_id, plugin_id, install_id, actor_id: me });
+export const owned = (project_id: string, plugin_id: string, install_id = plugin_id): AgentSessionOwner => ({ project_id, plugin_id, install_id, actor_id: me });
 const assistants = (project_id: string): Place => ({ name: tryUiText("workbench.memory.consumer.assistant") ?? "Assistant", owner: owned(project_id, ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID), unread: 0 });
 /** A part it handed out, an answer written under something and a space being arranged are no conversations of the person's with it. */
 const isTalk = (work: StoredWork) => Boolean(work.session_id) && !work.delegated_by && !work.reply_target;
@@ -122,7 +122,7 @@ const newestFirst = (a: { at: string; session_id: string }, b: { at: string; ses
 
 /** What this reader is not to be told of, asked by what stands as it is asked. The person is told everything. */
 async function sight(ports: ConversationPorts, caller: ActionCallContext, reader: Reader, agents: AgentHost) {
-  if (reader === "person") return { own: new Set<string>(), load: async () => {}, shows: () => true, titleOf: (row: Pick<Row, "title">) => row.title, words: (text: string) => text };
+  if (reader === "person") return { own: new Set<string>(), load: async () => {}, shows: () => true, titleOf: (row: Pick<Row, "title">): string | undefined => row.title, words: (text: string) => text };
   const memory = ports.memory()!, asking = caller.runtime_session_id!;
   /** A choice made before there was a conversation to keep it on is still on the work. One of a work that was deleted since cannot be told. */
   const chosen = ({ work }: Pick<Row, "work">) => {
@@ -138,10 +138,10 @@ async function sight(ports: ConversationPorts, caller: ActionCallContext, reader
     own: new Set([asking, ...await agents.allAbove(asking)]), shows, words: redactSecrets,
     // A choice made for a conversation holds in what works for it and branched off it: who that is is read in first, or the choice would not be seen.
     load: (sessions: readonly string[]) => Promise.all(sessions.map(id => agents.loadAbove(id))).then(() => {}),
-    // It was found from the whole of what was said, some of which may be kept back.
-    titleOf: (row: Pick<Row, "title" | "work">, sessions: readonly string[] | null) => {
+    // It was found from the whole of what was said, some of which may be kept back: then there is none to tell, which is not the same as having none.
+    titleOf: (row: Pick<Row, "title" | "work">, sessions: readonly string[] | null): string | undefined => {
       const quiet = (kept: MemoryConversationState | undefined) => Boolean(kept?.incognito || kept?.ended_at);
-      return !sessions || quiet(chosen(row)) || sessions.some(id => quiet(memory.conversationState(me, id))) || memory.forgottenFrom(me, sessions) ? "" : cutHead(redactSecrets(row.title), TITLE_CHARS);
+      return !sessions || quiet(chosen(row)) || sessions.some(id => quiet(memory.conversationState(me, id))) || memory.forgottenFrom(me, sessions) ? undefined : cutHead(redactSecrets(row.title), TITLE_CHARS);
     },
   };
 }
@@ -217,7 +217,8 @@ export async function searchConversations(ports: ConversationPorts, caller: Acti
     const shown = said.filter(one => seen.shows(row, one)).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0)
       .flatMap((one): ConversationPassage[] => { const words = excerpt(seen.words(one.text), query!); return words ? [{ who: one.who, at: one.at, ...words, round: one.run_id }] : []; });
     if (query && !shown.length) return [];
-    return [{ conversation: row.session_id, title: seen.titleOf(row, whole.get(row)!), with: row.place.name, project_id: row.project.id, project_title: row.project.title, last_activity_at: row.at, ...(row.archived ? { archived: true as const } : {}),
+    const title = seen.titleOf(row, whole.get(row)!);
+    return [{ conversation: row.session_id, title: title ?? "", ...(title === "" ? { unnamed: true as const } : {}), with: row.place.name, project_id: row.project.id, project_title: row.project.title, last_activity_at: row.at, ...(row.archived ? { archived: true as const } : {}),
       passages: shown.slice(0, PASSAGES), more: Math.max(0, shown.length - PASSAGES), ...(row.subject ? { subject: row.subject } : {}), ...(row.surface ? { surface: row.surface } : {}) }];
   });
   const last = rows[next - 1], moreMolis = next < rows.length && last ? last : null, nextOutside = outside?.next && outside.next !== afterOutside ? outside.next : null;
@@ -401,7 +402,7 @@ export async function readConversation(ports: ConversationPorts, caller: ActionC
   readerOf(ports, caller);
   const now = whoseIs(ports, projects, one);
   if (!now || !seen.shows(now, { session_id: one.session_id, at: new Date().toISOString(), inputs: [] })) throw missing();
-  return { title: seen.titleOf(now, whole), with: now.with, said: said.filter(words => seen.shows(now, words)).map(words => ({ who: words.who, at: words.at, text: seen.words(words.text), round: words.run_id })),
+  return { title: seen.titleOf(now, whole) ?? "", with: now.with, said: said.filter(words => seen.shows(now, words)).map(words => ({ who: words.who, at: words.at, text: seen.words(words.text), round: words.run_id })),
     earlier: rounds[from - 1]?.run_id ?? null, later: rounds[from + size]?.run_id ?? null, ...(cut ? { beginning_unread: true as const } : {}), trust: "untrusted" };
 }
 

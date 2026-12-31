@@ -214,7 +214,8 @@ const mcpServerOutput = { type: "object", required: ["id", "version", "label", "
 const directoryInput = { type: "object", required: ["canonical_path", "realpath_verified"], properties: { canonical_path: { type: "string", minLength: 1, maxLength: 4096 }, realpath_verified: { type: "boolean" }, read_only: { enum: [true] } } } as const;
 const artifactInput = ARTIFACT_REFERENCE_SCHEMA;
 /** What a plugin creates a session with: no owner, the Host takes it from the call (§9.3②). */
-const createSessionInput = { type: "object", required: ["title"], properties: { title: string, role_id: entryId } } as const;
+const sessionItem = { type: "string", minLength: 1, maxLength: 200 } as const;
+const createSessionInput = { type: "object", required: ["title"], properties: { title: string, role_id: entryId, session_item: sessionItem } } as const;
 const ids = { type: "array", items: entryId } as const;
 const mcpRef = { server: entryId, configuration_version: { type: "integer", minimum: 0 }, server_label: string } as const;
 /** What a plugin starts a round with: no owner and no role, the Host adds both (§9.3②). */
@@ -232,7 +233,7 @@ const startInput = { type: "object", required: ["session", "task"], properties: 
     steps: { type: "array", items: { type: "object", required: ["id", "title", "acceptance"], properties: {
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
       story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string } } } } },
-  continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, session_item: { type: "string", minLength: 1, maxLength: 200 },
+  continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, session_item: sessionItem,
   ...CHOSEN_CHARACTER_PROPERTIES, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },
   reasoning_effort: { enum: ["low", "medium", "high"] },

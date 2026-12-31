@@ -8,6 +8,7 @@ import { MAINLINE_READ_PERMISSION, mainlineItemActions } from "@molis-ai/molis-w
 import { elsewhereActions, type ElsewhereReadResult, projectLineAt, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import { reasonOrder, wayOrder } from "@molis-ai/molis-work-contracts/services/work-line";
 import { KNOWLEDGE_MANAGE_PERMISSION, knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import type { LinePlace } from "../apps/local-host/dist/conversation-names.js";
 import { readElsewhere } from "../apps/local-host/dist/elsewhere.js";
 import { keepProjectLine } from "../apps/local-host/dist/project-arrival.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -129,15 +130,19 @@ test("122-4 a conversation on the line kept of a project is told to the Assistan
   keepProjectLine(home, "p3", { ...line("rest"), now: null, rows: [
     talk("ask", waiting, { matter: "开放日", item_id: "item-1", open: { surface: "assistant", id: "ask-part", title: "ask 分出去的" } }),
     { title: "买投影仪", subjects: [{ kind: "todo_item", id: "t1" }], way: waiting, open: { surface: "assistant", id: "secret", title: "secret 原名" } },
-    { title: "借音箱", subjects: [{ kind: "todo_item", id: "t2" }], way: waiting, open: { surface: "assistant", id: "inside", title: "inside 原名" } }] });
-  const asked: unknown[] = [], names = new Map(["ask", "ask-part", "inside", "rest"].map(id => [id, `${id} 可说的名`])); let project = "p1", late = "";
+    { title: "借音箱", subjects: [{ kind: "todo_item", id: "t2" }], way: waiting, open: { surface: "assistant", id: "inside", title: "inside 原名" } },
+    talk("ask", running, { subjects: [{ kind: "coding_session", id: "rest" }], title: "rest 原名", open: { surface: "coding", id: "rest", title: "rest 原名" } }),
+    talk("secret", running, { subjects: [{ kind: "coding_session", id: "secret" }], open: { surface: "coding", id: "secret", title: "secret 原名" } })] });
+  const asked: LinePlace[] = [], names = new Map(["ask", "ask-part", "inside", "rest"].map(id => [id, `${id} 可说的名`])); let project = "p1", late = "";
   const read = async (unread: boolean, conversationNames = true) => (await readElsewhere({ home, lines: () => ({ live: () => new Set<string>(), readOpen: async () => new Set<string>() }), partitions: async () => ["p1", "p2", "p3"].map(project_id => ({ project_id, display_name: project_id })),
     permissions: () => ({ listGrants: async (_caller: unknown, { effect }: { effect: string }) => ({ items: effect === "allow" ? [{ capability: "space:cross" }, { capability: `space:use:${project}` }, ...(unread ? [{ capability: "space:use:p2" }] : [])] : [] }), check: () => ({ verdict: "allow" }) }) as never,
-    ...(conversationNames ? { conversationNames: async (_caller: ActionCallContext, these: unknown) => { asked.push(these); return { names, unread, still: (id: string) => id !== late }; } } : {}) },
+    ...(conversationNames ? { conversationNames: async (_caller: ActionCallContext, these: readonly LinePlace[]) => { asked.push(...these); return { unread: () => unread,
+      name: (place: LinePlace) => (place.kind === undefined ? ["assistant", "coding"] : ["assistant_work", "coding_session"]).includes((place.kind ?? place.surface)!) ? place.id !== late && names.get(place.id) || null : undefined }; } } : {}) },
   { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "personal", audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1", permissions: [MAINLINE_READ_PERMISSION] } as never, {})).projects.map(one => one.line!);
   const [one] = await read(false);
   assert.deepEqual([one!.now, one!.rows.map(row => [row.title, row.open?.title]), one!.partial], [null, [["ask 可说的名", "ask 可说的名"], ["开放日", "inside 可说的名"], ["rest 可说的名", "rest 可说的名"], ["报名页", undefined]], undefined]);
-  assert.deepEqual(asked, [["secret", "ask", "inside", "secret-run", "rest"].map(id => ({ id, resting: id === "rest" }))], "asked once, and never for a project that is not joined");
+  assert.deepEqual(asked.map(place => [place.project_id, place.id, place.resting]), ["secret", "ask", "inside", "secret-run", "rest", "item-2"].map(id => ["p1", id, id === "rest" || id === "item-2"]), "asked once, and never for a project that is not joined");
+  assert.deepEqual(asked.filter(place => place.id === "inside").map(place => [place.title, place.surface]), [["inside 原名", "assistant"]], "in a matter it is asked about by its own name, not the matter's");
   const gaps = await read(true);
   assert.deepEqual(gaps.map(({ partial, rows }) => [partial, rows.length]), [[true, 4], [true, 3]]);
   assert.doesNotMatch(JSON.stringify([one, gaps]), /secret/u);
@@ -147,6 +152,6 @@ test("122-4 a conversation on the line kept of a project is told to the Assistan
   // Something else that a conversation asks about opens where it asks: it stays, and the way there goes with the name of that conversation.
   project = "p3"; late = "";
   const [other] = await read(false);
-  assert.deepEqual([other!.now, ...other!.rows].map(step => [step!.title, step!.open?.id, step!.open?.title]), [["ask 可说的名", "ask-part", "ask-part 可说的名"], ["买投影仪", undefined, undefined], ["借音箱", "inside", "inside 可说的名"]]);
+  assert.deepEqual([other!.now, ...other!.rows].map(step => [step!.title, step!.open?.id, step!.open?.title]), [["ask 可说的名", "ask-part", "ask-part 可说的名"], ["买投影仪", undefined, undefined], ["借音箱", "inside", "inside 可说的名"], ["rest 可说的名", "rest", "rest 可说的名"]], "with a plugin's AI as with the Assistant");
   assert.doesNotMatch(JSON.stringify(other), /secret|原名/u);
 });

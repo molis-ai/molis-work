@@ -18,7 +18,8 @@ export {
   assistantRelatedRegistration, assistantThreadActions, assistantThreadRegistration, personTaskTable, registerAssistantRuleActions,
   type AssistantLineAcceptance, type AssistantLineSource, type RelatedWorksSource, type ToldNames,
 } from "./assistant-line-actions.js";
-export { assistantCandidate, assistantMemorySourcePort, incognitoOnce, rememberingOf } from "./assistant-memory-bridge.js";
+export { assistantCandidate, assistantMemorySourcePort } from "./assistant-memory-bridge.js";
+export { incognitoOnce, rememberingOf } from "./assistant-remembering.js";
 export { newsWaits } from "./assistant-notices.js";
 export type { HostCardInput } from "./assistant-offers.js";
 export { assistantReviewDisplay, shownInQueue, stateOf, stopWords, titleIn } from "./assistant-present.js";

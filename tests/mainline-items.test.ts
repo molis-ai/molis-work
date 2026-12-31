@@ -569,6 +569,17 @@ test("MLN-09 what plugins call done is known of every open item, however many th
   assert.deepEqual(notes.state.valuesAsked.slice(before).map(asked => asked.length).toSorted((a, b) => a - b), [count - away - 50, 50]);
 });
 
+test("MLC-10 the line of one item has every dated thing put in it, also where there are more than its plugin answers for at once", { timeout: 90_000 }, async t => {
+  const { me, notes } = await rigged(t), { item } = await me.invoke(mainlineItemActions.create, { name: "开放日" }), count = 60;
+  for (let n = 0; n < count; n++) {
+    notes.state.notes.set(`held-${n}`, { id: `held-${n}`, title: `第 ${n} 样`, status: "open", happened_at: WINDOW.now });
+    await me.invoke(mainlineItemActions.holdsBind, { subject: { kind: "note", id: `held-${n}` }, target: { kind: WORK_ITEM_KIND, id: item.item_id } });
+  }
+  const before = notes.state.valuesAsked.length, { events } = await me.invoke(mainlineActions.line, { ...WINDOW, item: item.item_id });
+  assert.equal(events.filter(event => event.subject.kind === "note").length, count);
+  assert.deepEqual(notes.state.valuesAsked.slice(before).map(asked => asked.length).toSorted((a, b) => a - b), [count - 50, 50]);
+});
+
 test("MLC-13 after a refusal or a lost answer, restart without the note provider and rename or choose another kind", { timeout: 60_000 }, async t => {
   const { me, as, projectId, notes, host, home, project } = await rigged(t);
   const refused = (await me.invoke(mainlineItemActions.create, { name: "被拒绝" })).item.item_id;

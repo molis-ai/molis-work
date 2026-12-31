@@ -13,6 +13,7 @@ import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { answersPlugin } from "./assistant-hosted.js";
+import { carriedIn, rememberingOf } from "./assistant-remembering.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -22,16 +23,6 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import { sessionGone, PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
 import { typedMemorySources, memorySourceIdentity } from "./assistant-inputs.js";
-
-/** The Runtime conversation the work is carried in now: its own, or its plugin's once a round of it began there. */
-const carriedIn = ({ executor, session_id }: StoredWork): string | undefined => executor.kind === "plugin" ? executor.runtime_session_id : session_id ?? undefined;
-/** What the person chose for the conversation, as it stands now; nothing where that cannot be told. */
-export function rememberingOf(work: StoredWork, memory: { conversationState(actorId: string, sessionId: string): MemoryConversationState } | undefined, actorId: string): MemoryConversationState | undefined {
-  const id = carriedIn(work);
-  return work.reply_target ? undefined : memory && (work.remembering ?? (id ? memory.conversationState(actorId, id) : { incognito: false, no_earlier: false }));
-}
-/** It is incognito, or was: its name may come from what was said then. So it is where that cannot be told. */
-export const incognitoOnce = (state: Pick<MemoryConversationState, "incognito" | "ended_at"> | undefined): boolean => !state || state.incognito || state.ended_at !== undefined;
 
 export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput">; delegations: Pick<AssistantDelegations, "parentOf"> };
 

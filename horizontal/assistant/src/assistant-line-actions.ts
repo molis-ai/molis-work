@@ -10,7 +10,7 @@ import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, type Backgr
 import { assistantErrors } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
 import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-store.js";
-import { incognitoOnce } from "./assistant-memory-bridge.js";
+import { incognitoOnce } from "./assistant-remembering.js";
 import { identity } from "./assistant-relations.js";
 import { type AssistantLineOrder, type AssistantLineRow, lineOrder, pathEvents } from "./assistant-work-line.js";
 import type { WorkPath, WorkPathStep } from "@molis-ai/molis-work-contracts/services/work-line";
@@ -84,7 +84,7 @@ const taskTableInput = { type: "object", properties: {} } as const;
 const LINE_ROW = { subject: SUBJECT, title: { type: "string" }, work_item_id: { type: "string" }, day: { type: "string" }, planned: { const: true } } as const;
 
 export const ASSISTANT_TASK_TABLE_ACTION = own<InferActionInput<typeof taskTableInput>, AssistantTaskTable>({ capability_id: "assistant.background.read", operation: "query", action: { title: "Background task status",
-  description: "Read this project’s running and waiting tasks, their progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on, and which conversations of theirs they will go on with (line.resting, names only). In line.now, why turn means the work item in after, which the person put before this one, is done; waited means the work item in by waits for this one and nobody is on it. In line.ahead, how after means it waits for the work item in after. planned means day is when the person means to do it, not a deadline. unreadable names what could not be read: there may be more than is listed. Use for status questions and for what to do next. You cannot stop tasks or answer for the person with this tool.",
+  description: "Read this project’s running and waiting tasks, with progress, executors, linked events and pending decisions, and the person’s work line: what is theirs to do now in order and why, what comes later, which work items nobody is on, and which of their conversations they will go on with (line.resting, names only). In line.now, why turn means the work item in after, which the person put before this one, is done; waited means the work item in by waits for this one and nobody is on it. In line.ahead, how after means it waits for the work item in after. planned: they mean to do it that day, no deadline. unreadable: could not be read, there may be more. Use for status questions and what to do next, not to stop tasks or answer for the person.",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
   input_schema: taskTableInput,
   output_schema: { type: "object", properties: { tasks: { type: "array", items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },

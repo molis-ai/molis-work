@@ -3978,8 +3978,9 @@
     "workbench.proactive.promise-only-reads": "It only reads, and never searches the web. It acts only after you press Start.",
     "workbench.proactive.promise-quiet": "A new one says its line above the input and goes back in, with no system notification or sound. With nothing to say, nothing appears.",
     "workbench.proactive.turn-on": "Turn on",
-    "workbench.proactive.turned-off": "Off. Its suggestions are gone too",
+    "workbench.proactive.turned-off": "Off. Its suggestions are put away for now",
     "workbench.proactive.not-yet": "It hasn’t looked today. It starts the next time you open a project",
+    "workbench.proactive.not-yet-today": "It hasn’t looked today",
     "workbench.proactive.today-said": {
       "plural_arg": "projects",
       "forms": {
@@ -4019,7 +4020,7 @@
     "workbench.proactive.left-out": "Not looked at",
     "workbench.proactive.take-in": "Resume",
     "workbench.proactive.leave-out": "Leave a project out",
-    "workbench.proactive.leave-out-about": "Its open suggestions are withdrawn too.",
+    "workbench.proactive.leave-out-about": "Its open suggestions are put away too.",
     "workbench.proactive.choose-project": "Choose a project",
     "workbench.proactive.no-model": "There is no model to use, so it isn’t looking",
     "workbench.proactive.no-model-about": "Once you choose one, it starts the next time you open a project.",

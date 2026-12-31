@@ -60,7 +60,7 @@ export type DelegationEvent =
  */
 export interface LookEvent { source: "look"; readonly looked_before: string | null; readonly room: number; readonly kinds: readonly { readonly kind: string; readonly name: string; readonly what: string; readonly habit?: true }[];
   readonly changed: readonly { readonly kind: string; readonly id: string; readonly at: string }[]; readonly by_hand: readonly ObservationHandiwork[];
-  readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "withdrawn" | "none" }[] }
+  readonly said_before: readonly { readonly words: string; readonly said_at: string; readonly answer: "started" | "declined" | "withdrawn" | "lapsed" | "none" }[] }
 /** What the person said while a part is at work, for that round: their words as they wrote them, and nobody else's. */
 export interface CorrectionEvent { source: "correction"; person_said: readonly string[] }
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */

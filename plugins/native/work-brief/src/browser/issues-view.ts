@@ -1,6 +1,6 @@
 import type { RecurrenceRule, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { escapeHtml as esc, icon, renderAlert, renderButton, renderInput, renderMenu, renderMenuItem, renderStateRing, renderSwitch, recurrenceText, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PROJECT_KIND } from "@molis-ai/molis-work-contracts/services/project-line";
+import { PROJECT_KIND } from "@molis-ai/molis-work-contracts/services/work-line";
 import { nextRecurrenceTimes } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import type { IssueLine, IssuesView, RhythmView, RunLine } from "../issue-actions.js";
 import { READ_NAME } from "../model.js";
@@ -48,7 +48,8 @@ export const kindName = (kind: IssueKind) => uiText.text(KIND[kind]);
 const isWeekdays = (rule: RecurrenceRule) => rule.unit === "week" && rule.every === 1 && [...rule.weekdays ?? []].sort().join() === "1,2,3,4,5";
 const ruleText = (rule: RecurrenceRule) => isWeekdays(rule) ? uiText.text("work-brief.issues.weekdays") : recurrenceText(rule);
 export const whenText = ({ rule, time }: RecurrenceTiming) => uiText.text("work-brief.issues.when", { rule: ruleText(rule), time });
-export const namesOf = (names: readonly string[]) => globalThis.format.list(names);
+/** Plain, like every word here: it is escaped where it is drawn. */
+export const namesOf = (names: readonly string[]) => globalThis.format.list.text(names);
 
 /** The patterns the sentence offers at once; any other comes from the shared editor. */
 export const PATTERNS: readonly RecurrenceRule[] = [{ unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5] }, { unit: "day", every: 1 }, { unit: "week", every: 1, weekdays: [5] }, { unit: "week", every: 1, weekdays: [1] }, { unit: "month", every: 1, day: { on: "date", date: 1 } }];
@@ -85,7 +86,11 @@ const focusField = (id: string, focus: string) => `<label class="wi-focus"><span
 /** The shared repeat editor's place, under the sentence whose pattern it sets. */
 const patternBox = (id: string, open: boolean) => open ? `<div class="wi-pattern"><div data-wi-pattern="${esc(id)}"></div><div class="wi-row">${act(uiText.text("work-brief.issues.use-pattern"), "pattern-use", { value: id, variant: "primary" })}${act(uiText.text("work-brief.issues.cancel"), "pattern-off", { value: id })}</div></div>` : "";
 const firstTime = (timing: RecurrenceTiming) => nextRecurrenceTimes(timing, Date.now())[0]?.at;
-const comes = (iso: string | null | undefined) => iso ? day(iso, "month-day-time") : "";
+const comes = (iso: string) => day(iso, "month-day-time");
+/** On, and its rule has no time left: nothing comes of it any more, though nobody turned it off. */
+const ended = (one: RhythmView) => one.enabled && !one.next_at;
+/** When the first one of what is being set up comes, or that its rule never comes up. */
+const firstAt = (key: "work-brief.issues.once-on" | "work-brief.issues.first-at", at: string | undefined) => `<span class="wi-note">${esc(at ? uiText.text(key, { at: comes(at) }) : uiText.text("work-brief.error.rhythm-over"))}</span>`;
 
 /** In the personal space: whose overviews are read besides what is in it, and where that is chosen. */
 function joinedNote({ joined }: IssuesView, short: boolean): string {
@@ -111,24 +116,25 @@ function readsShort(view: IssuesView, { reads: open, busy }: IssuesState, plugin
 
 /** Before anything is written: one sentence, what will be read, and both ways to begin, on one screen. */
 function firstTimeHere(view: IssuesView, draft: RhythmDraft, { menu, pattern, busy }: IssuesState): string {
+  const at = firstTime(draft.repeat);
   return `<section class="wi-first"><div class="wi-headline">${sentence("+", draft, menu)}</div>${patternBox("+", pattern === "+")}${focusField("+", draft.focus)}
     <div class="wi-reads"><h2>${esc(uiText.text("work-brief.issues.reads"))}</h2>${readsList(view, busy)}
     <p class="wi-note">${esc(uiText.text("work-brief.issues.reads-only"))}</p>${joinedNote(view, false)}</div>
-    <div class="wi-row wi-begin">${act(uiText.text("work-brief.issues.turn-on"), "turn-on", { variant: "primary", size: "md", disabled: busy })}${act(uiText.text("work-brief.issues.try"), "try", { size: "md", disabled: busy })}
-    <span class="wi-note">${esc(uiText.text("work-brief.issues.once-on", { at: comes(firstTime(draft.repeat)) }))}</span></div></section>`;
+    <div class="wi-row wi-begin">${act(uiText.text("work-brief.issues.turn-on"), "turn-on", { variant: "primary", size: "md", disabled: busy || !at })}${act(uiText.text("work-brief.issues.try"), "try", { size: "md", disabled: busy || !at })}
+    ${firstAt("work-brief.issues.once-on", at)}</div></section>`;
 }
 
 /** Every rhythm on one line above the issue; each opens in place, and what is changed there is kept at once. */
 function rhythms(view: IssuesView, state: IssuesState): string {
-  const { fold, menu, pattern, draft, busy } = state, soonest = view.rhythms.flatMap(one => one.next_at ?? []).sort()[0];
-  const chip = (one: RhythmView) => `<button type="button" class="wi-chip" data-wb-act="fold" data-wb-value="${esc(one.rhythm_id)}" data-wb-focus="${esc(`fold:${one.rhythm_id}`)}" aria-expanded="${fold === one.rhythm_id}"${one.enabled ? "" : " data-off"}>${esc(whenText(one.timing))}<span>${esc(one.enabled ? kindName(one.kind) : uiText.text("work-brief.issues.off"))}</span>${icon("chevron-down")}</button>`;
-  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "", plugins: RhythmView["for"] = []) => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view, state, plugins)}${joinedNote(view, true)}<div class="wi-row">${foot}</div></div>`;
+  const { fold, menu, pattern, draft, busy } = state, soonest = view.rhythms.flatMap(one => one.next_at ?? []).sort()[0], first = draft && firstTime(draft.repeat);
+  const chip = (one: RhythmView) => `<button type="button" class="wi-chip" data-wb-act="fold" data-wb-value="${esc(one.rhythm_id)}" data-wb-focus="${esc(`fold:${one.rhythm_id}`)}" aria-expanded="${fold === one.rhythm_id}"${one.enabled ? "" : " data-off"}>${esc(whenText(one.timing))}<span>${esc(!one.enabled ? uiText.text("work-brief.issues.off") : ended(one) ? uiText.text("work-brief.issues.ended") : kindName(one.kind))}</span>${icon("chevron-down")}</button>`;
+  const panel = (id: string, asked: RhythmDraft, foot: string, toggle = "", plugins: RhythmView["for"] = []) => `<div class="wi-panel"><div class="wi-row wi-top"><div class="wi-say">${sentence(id, asked, menu)}</div>${toggle}</div>${patternBox(id, pattern === id)}${focusField(id, asked.focus)}${readsShort(view, state, plugins)}${plugins.length ? "" : joinedNote(view, true)}<div class="wi-row">${foot}</div></div>`;
   const under = (id: string, body: string) => `<div class="wi-fold" data-wb-key="fold-${esc(id)}"${fold === id ? " data-open" : " inert"}><div class="wi-fold__in">${body}</div></div>`;
   return `<div class="wi-line">${view.rhythms.map(chip).join("")}<button type="button" class="wi-chip wi-chip--add" data-wb-act="add" data-wb-focus="add:" aria-expanded="${fold === "+"}">${icon("plus")}<span>${esc(uiText.text("work-brief.issues.add"))}</span></button>${spacer}
-    <span class="wi-note wi-wide">${esc(soonest ? uiText.text("work-brief.issues.next", { at: comes(soonest) }) : uiText.text(view.rhythms.length ? "work-brief.issues.all-off" : "work-brief.issues.no-times"))}</span></div>
-    ${view.rhythms.map(one => under(one.rhythm_id, panel(one.rhythm_id, { repeat: one.timing, length: one.length, focus: one.focus }, act(uiText.text("work-brief.issues.delete"), "delete", { value: one.rhythm_id, variant: "ghost", disabled: busy }),
+    <span class="wi-note wi-wide">${esc(soonest ? uiText.text("work-brief.issues.next", { at: comes(soonest) }) : uiText.text(!view.rhythms.length ? "work-brief.issues.no-times" : view.rhythms.some(ended) ? "work-brief.issues.no-next" : "work-brief.issues.all-off"))}</span></div>
+    ${view.rhythms.map(one => under(one.rhythm_id, panel(one.rhythm_id, { repeat: one.timing, length: one.length, focus: one.focus }, `${act(uiText.text("work-brief.issues.delete"), "delete", { value: one.rhythm_id, variant: "ghost", disabled: busy })}${ended(one) ? `<span class="wi-note">${esc(uiText.text("work-brief.error.rhythm-over"))}</span>` : ""}`,
       renderSwitch({ checked: one.enabled, disabled: busy, attrs: { "data-wi-switch": one.rhythm_id, "data-wb-focus": `switch:${one.rhythm_id}`, "aria-label": uiText.text("work-brief.issues.switch", { name: kindName(one.kind) }) } }), one.for))).join("")}
-    ${draft ? under("+", panel("+", draft, `${act(uiText.text("work-brief.issues.on"), "add-on", { variant: "primary", disabled: busy })}${act(uiText.text("work-brief.issues.cancel"), "add-off")}<span class="wi-note">${esc(uiText.text("work-brief.issues.first-at", { at: comes(firstTime(draft.repeat)) }))}</span>`)) : ""}`;
+    ${draft ? under("+", panel("+", draft, `${act(uiText.text("work-brief.issues.on"), "add-on", { variant: "primary", disabled: busy || !first })}${act(uiText.text("work-brief.issues.cancel"), "add-off")}${firstAt("work-brief.issues.first-at", first ?? undefined)}`)) : ""}`;
 }
 
 // ---- One issue -------------------------------------------------------------------------------------------------------------------
@@ -136,18 +142,19 @@ function rhythms(view: IssuesView, state: IssuesState): string {
 /** Where it is at, by the platform's record of its steps and never by its own word. */
 function doing(run: RunLine): string {
   const now = [...run.looked ?? []].reverse().find(one => one.state === "reading") ?? run.looked?.at(-1);
-  return !run.looked?.length ? uiText.text("work-brief.issues.starting") : now?.state === "reading" ? uiText.text("work-brief.issues.reading", { source: said.text(now.name) }) : uiText.text("work-brief.issues.composing");
+  return run.waits ? uiText.text("work-brief.issues.paused") : !run.looked?.length ? uiText.text("work-brief.issues.starting") : now?.state === "reading" ? uiText.text("work-brief.issues.reading", { source: said.text(now.name) }) : uiText.text("work-brief.issues.composing");
 }
-const ring = (state: "running" | "done") => renderStateRing({ state });
+const ring = (state: "running" | "done" | "failed") => renderStateRing({ state });
 const runButtons = (run: RunLine) => !run.run_id ? "" : `${run.work_id ? act(uiText.text("work-brief.issues.follow"), "conversation", { value: run.work_id, variant: "ghost" }) : ""}${act(uiText.text("work-brief.issues.stop"), "stop", { value: run.run_id })}`;
-function strip(state: IssuesState, writing: readonly RunLine[]): string {
-  const ready = state.ready ? `<div class="wi-strip" role="status" data-wb-key="ready">${ring("done")}<strong>${esc(uiText.text("work-brief.issues.ready"))}</strong>${spacer}${act(uiText.text("work-brief.issues.read-it"), "read", { value: state.ready })}</div>` : "";
+function strip(state: IssuesState, writing: readonly RunLine[], entries: readonly Entry[]): string {
+  const came = entries.find(one => one.id !== null && one.id === state.ready), failed = came?.is === "failed";
+  const ready = came ? `<div class="wi-strip" role="status" data-wb-key="ready">${ring(failed ? "failed" : "done")}<strong>${esc(failed ? uiText.text("work-brief.issues.not-written-kind", { name: kindName(came.kind) }) : uiText.text("work-brief.issues.ready"))}</strong>${spacer}${act(uiText.text(failed ? "work-brief.issues.see-why" : "work-brief.issues.read-it"), "read", { value: came.id! })}</div>` : "";
   // Two may be written at once, of a daily and a weekly rhythm: each is named and has a stop of its own.
   const words = (run: RunLine) => writing.length > 1 ? uiText.text("work-brief.issues.writing-kind", { name: kindName(run.kind) }) : uiText.text(run.asked === "due" ? "work-brief.issues.writing-due" : "work-brief.issues.writing-now");
-  return ready + writing.map(run => `<div class="wi-strip" data-wb-key="writing-${esc(run.rhythm_id)}">${ring("running")}<span role="status"><strong>${esc(words(run))}</strong> <span class="wi-note">${esc(doing(run))}</span></span>${spacer}${runButtons(run)}</div>`).join("");
+  return ready + writing.map(run => `<div class="wi-strip" data-wb-key="writing-${esc(run.rhythm_id)}">${run.waits ? renderStateRing({ state: "paused" }) : ring("running")}<span role="status"><strong>${esc(words(run))}</strong> <span class="wi-note">${esc(doing(run))}</span></span>${spacer}${runButtons(run)}</div>`).join("");
 }
 /** The first one: there is nothing else to read yet, so what it looks at takes the place. */
-const firstWriting = (run: RunLine) => `<article class="wi-issue" data-wb-key="first">${heading(day(run.due_at, "weekday-month-day"), run.kind, "")}<div class="wi-doing">${ring("running")}<span role="status">${esc(doing(run))}</span>${spacer}${runButtons(run)}</div>
+const firstWriting = (run: RunLine) => `<article class="wi-issue" data-wb-key="first">${heading(day(run.due_at, "weekday-month-day"), run.kind, "")}<div class="wi-doing">${run.waits ? renderStateRing({ state: "paused" }) : ring("running")}<span role="status">${esc(doing(run))}</span>${spacer}${runButtons(run)}</div>
   <ul class="wi-looked">${(run.looked ?? []).filter(one => one.state !== "refused").map(one => `<li data-state="${one.state}">${one.state === "read" ? icon("check") : ""}${esc(said.text(one.name))}</li>`).join("")}</ul></article>`;
 
 const heading = (when: string, kind: IssueKind, back: string, tag = "") => `<header class="wi-head"><h2 tabindex="-1" data-wb-focus="heading">${esc(when)}</h2><span>${esc(kindName(kind))}</span>${tag ? `<span class="wi-tag">${esc(tag)}</span>` : ""}${back ? `${spacer}${link(uiText.text("work-brief.issues.latest"), "latest")}` : ""}</header>`;
@@ -163,7 +170,7 @@ function claimRow(claim: Claim, numbers: Map<string, number>, briefId: string, t
     if (cite.subject.kind === PROJECT_KIND && cite.title) return `<a class="wi-source" href="/projects/${encodeURIComponent(cite.subject.id)}/" target="_top" ${named}>${number}</a>`;
     return `<button type="button" class="wi-source" data-wb-act="source" data-wb-value="${esc(key)}" ${named}${cite.title ? "" : " disabled"}>${number}</button>`;
   }).join("");
-  return `${claim.section ? `<h3>${esc(claim.section)}</h3>` : ""}<p class="wi-claim" data-wb-key="${esc(claim.claim_id)}">${claim.catch_up ? `<span class="wi-tag">${esc(uiText.text("work-brief.issues.catch-up"))}</span>` : ""}<span class="wi-words" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="false" aria-label="${esc(uiText.text("work-brief.issues.sentence"))}" data-wi-claim="${esc(claim.claim_id)}" data-wi-brief="${esc(briefId)}">${esc(typed ?? claim.text)}</span>${sources}${typed !== undefined ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.unsaved"))}</span>` : claim.edited ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.edited"))}</span>` : ""}</p>`;
+  return `${claim.section ? `<h3>${esc(claim.section)}</h3>` : ""}<p class="wi-claim" data-wb-key="${esc(claim.claim_id)}">${claim.catch_up ? `<span class="wi-tag">${esc(uiText.text("work-brief.issues.catch-up"))}</span>` : ""}<span class="wi-words" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-multiline="false" aria-label="${esc(uiText.text("work-brief.issues.sentence"))}" data-wi-claim="${esc(claim.claim_id)}" data-wi-brief="${esc(briefId)}">${esc(typed ?? claim.text)}</span>${sources}${claim.no_basis ? `<span class="wi-unsourced">${esc(uiText.text("work-brief.issues.no-sources"))}</span>` : ""}${typed !== undefined ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.unsaved"))}</span>` : claim.edited ? `<span class="wi-edited">${esc(uiText.text("work-brief.issues.edited"))}</span>` : ""}</p>`;
 }
 function gapRows(gaps: readonly IssueGap[]): string {
   const sources = gaps.flatMap(gap => "source" in gap && !gap.left ? [said.text(gap.name)] : []), taken = gaps.flatMap(gap => "permission" in gap ? [readName(gap.permission)] : []);
@@ -231,16 +238,16 @@ export function renderIssues(state: IssuesState, loading: string): string {
   if (!view) return frame(loading);
   const entries = entriesOf(view, state.more, state.cursor), newest = newestOf(entries), mine = view.runs.filter(run => run.state === "writing"), asked = mine.some(run => run.rhythm_id === state.asked) ? undefined : askedFor(view, state), writing = asked ? [...mine, asked] : mine, front = entries.find(one => one.id !== null && one.id === state.shown) ?? newest;
   if (!view.rhythms.length && !entries.length && !writing.length) return frame(`${firstTimeHere(view, state.draft!, state)}${mainBrief()}`);
-  const on = view.rhythms.filter(one => one.enabled), any = on.length ? on : view.rhythms.slice(0, 1), menu = state.menu === "write";
+  const on = view.rhythms.filter(one => one.enabled), next = on.flatMap(one => one.next_at ?? []).sort()[0], any = on.length ? on : view.rhythms.slice(0, 1), menu = state.menu === "write";
   // One of a rhythm at a time. Two of a kind are told apart by when they come.
   const taken = (one: RhythmView) => writing.some(run => run.rhythm_id === one.rhythm_id), full = busy || any.every(taken);
   const writeName = (one: RhythmView) => any.filter(other => other.kind === one.kind).length > 1 ? uiText.text("work-brief.issues.write-kind-at", { name: kindName(one.kind), when: whenText(one.timing) }) : uiText.text("work-brief.issues.write-kind", { name: kindName(one.kind) });
   const head = !front || !any.length ? "" : any.length > 1 ? `<span class="wi-at">${act(uiText.text("work-brief.issues.write-now"), "menu", { value: "write", icon: "edit", disabled: full, attrs: { "aria-haspopup": "menu", "aria-expanded": String(menu) } })}${menu ? `<div class="wi-menu wi-menu--end">${renderMenu({ items: any.map(one => renderMenuItem({ label: writeName(one), disabled: taken(one), attrs: { "data-wb-act": "write", "data-wb-value": one.rhythm_id } })).join("") })}</div>` : ""}</span>`
     : act(uiText.text("work-brief.issues.write-now"), "write", { value: any[0]!.rhythm_id, icon: "edit", disabled: full });
   const back = front && front !== newest ? newest!.id! : "", shown = state.brief?.brief?.brief_id === front?.id ? state.brief?.version : undefined;
-  const lead = !front ? writing.length ? firstWriting(writing[0]!) : `<article class="wi-issue" data-wb-key="wait"><p class="wi-big">${esc(on.length ? uiText.text("work-brief.issues.first-comes", { at: comes(on.flatMap(one => one.next_at ?? []).sort()[0]) }) : uiText.text(view.rhythms.length ? "work-brief.issues.all-off" : "work-brief.issues.no-times"))}</p>${any.length ? `<div class="wi-row">${act(uiText.text("work-brief.issues.write-first"), "write", { value: any[0]!.rhythm_id, disabled: busy })}</div>` : ""}</article>`
+  const lead = !front ? writing.length ? firstWriting(writing[0]!) : `<article class="wi-issue" data-wb-key="wait"><p class="wi-big">${esc(next ? uiText.text("work-brief.issues.first-comes", { at: comes(next) }) : uiText.text(on.length ? "work-brief.issues.no-next" : view.rhythms.length ? "work-brief.issues.all-off" : "work-brief.issues.no-times"))}</p>${any.length ? `<div class="wi-row">${act(uiText.text("work-brief.issues.write-first"), "write", { value: any[0]!.rhythm_id, disabled: busy })}</div>` : ""}</article>`
     : front.is === "failed" ? notWritten(front.run, back, busy) : front.is === "issue" ? shown ? issue(front.line, shown, back, entries.filter(one => localDay(one.at) === localDay(front.at)).length > 1, state.brief!.work_id ?? null, state.typed) : loading : "";
   // One was written to see what it is like, and nothing is on: asked once, below it.
   const [only] = view.rhythms, ask = only && !on.length && view.rhythms.length === 1 && view.issues.items.length === 1 && !writing.length ? `<div class="wi-ask"><span>${esc(uiText.text("work-brief.issues.keep-going", { when: whenText(only.timing) }))}</span>${act(uiText.text("work-brief.issues.on"), "switch-on", { value: only.rhythm_id, variant: "primary", disabled: busy })}</div>` : "";
-  return frame(`${rhythms(view, state)}${strip(state, front ? writing : writing.slice(1))}${lead}${ask}${earlier(entries, state.turning || (front?.id ?? undefined), state)}${mainBrief()}`, head);
+  return frame(`${rhythms(view, state)}${strip(state, front ? writing : writing.slice(1), entries)}${lead}${ask}${earlier(entries, state.turning || (front?.id ?? undefined), state)}${mainBrief()}`, head);
 }

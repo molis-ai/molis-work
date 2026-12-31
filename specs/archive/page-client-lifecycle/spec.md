@@ -8,7 +8,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：`#2219` 交付的 `workbench.pageClient` 与在途 `#2258`（泛化 `frame-assets.ts` 与 `frame-blocks.ts`）由 [`44B`](../post-anticorruption-roadmap/reference/batches/44b.md) 直接消费，并辅以 `RuntimePluginDirectory` 彻底消除工作台对 `BUILTIN_PLUGIN_CATALOG` 的硬编码依赖。
+> **2026-11-22 架构校准（[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../../unified-partition-plugins/spec.md)）**：按[决定 66](../../post-anticorruption-roadmap/reference/decisions.md#decision-66)：`#2219` 交付的 `workbench.pageClient` 与在途 `#2258`（泛化 `frame-assets.ts` 与 `frame-blocks.ts`）由 [`44B`](../../post-anticorruption-roadmap/reference/batches/44b.md) 直接消费，并辅以 `RuntimePluginDirectory` 彻底消除工作台对 `BUILTIN_PLUGIN_CATALOG` 的硬编码依赖。
 
 ## 白话说明
 
@@ -61,7 +61,7 @@
 
 ## 3. 不在本次
 
-外壳里还点名 Goals 的几处另记 [BL-shell-goals-leftovers](../backlog/BL-shell-goals-leftovers.md)：
+外壳里还点名 Goals 的几处另记 [BL-shell-goals-leftovers](../../../docs/backlog-removed.md)（已清理并关闭）：
 
 - `placement.ts` 里「挂到 Goal、加为 Goal 输入」的放置流程，是放置服务替 Goals 开的专门入口，要改成插件声明的挂载目标。
 - 成果交给 Goal 作输入的 `artifacts/goal-input-client.ts`，助理材料与侧栏按插件名写的 Goal 类型和图标。

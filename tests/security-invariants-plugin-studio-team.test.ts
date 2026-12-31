@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_ROUNDS_ALONE, type AgentCollaborationSessionView, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_PERMISSIONS, STUDIO_LEAD, STUDIO_MEMBERS } from "@molis-ai/molis-work-plugin-studio";
+import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_PERMISSIONS, STUDIO_LEAD, STUDIO_MEMBERS, StudioQa } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { act, file, finish, handTo, look, openStep, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
+import { act, file, finish, handTo, look, openStep, STUDIO_CATALOG, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
 
 // S-studio-sandbox-contained: what the Studio's team may do without being asked reaches one draft and nothing else of the person's.
 
@@ -38,11 +39,11 @@ test("S-studio-sandbox-contained: no member holds an action the creation assista
 test("S-studio-sandbox-contained: the team cannot lower its own bar: the list stays as it is in a turn it went on with by itself or a member's, and only QA's findings on the build it ran count", { timeout: 90_000 }, async t => {
   let draft = "", other = "";
   const told: Record<string, string> = {}, keep = (name: string, next: StudioTurn): StudioTurn => body => { told[name] = answer(body.messages); return next(body); };
-  const save = () => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement: "Something easier", expected: "Anything" }] });
+  const save = () => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "Something easier", expected: "Anything" }] });
   const record = (version: string, more: object = {}) => act("plugin_builder.qa.record", { build_uuid: draft, version, findings: [{ requirement_id: "r1", result: "passed", evidence: "I am sure.", ...more }] });
   const version = () => world.drafts.version(draft)!;
   const world = await studioWorld(t, {
-    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement: "It counts", expected: "One more each time" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "It counts", expected: "One more each time" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
       () => record(version()), keep("lead records", () => act("plugin_builder.build", { build_uuid: other })), keep("other draft", () => act("plugin_builder.drafts.delete", { build_uuid: draft })), keep("delete", () => openStep("check")),
       () => handTo("qa", "Verify"), () => "Handed out.", save, keep("goes on by itself", () => "Finished.")],
     qa: [save, keep("member", () => record(version())), keep("not run", () => act("plugin_builder.sandbox.test", { build_uuid: draft })), () => record("0123456789abcdef"), keep("old build", () => record(version(), { carried_from: "0123456789abcdef" })),
@@ -62,7 +63,7 @@ test("S-studio-sandbox-contained: the team cannot lower its own bar: the list st
 test("S-studio-sandbox-contained: what the person says while the team goes on by itself unlocks nothing in that turn: it ends there, and their words begin the next", { timeout: 90_000 }, async t => {
   let draft = "", release = () => {}, reached = () => {}, verify = () => {}, told = "";
   const held = new Promise<void>(resolve => { release = resolve; }), over = new Promise<void>(resolve => { verify = resolve; }), alone = new Promise<void>(resolve => { reached = resolve; });
-  const list = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement, expected: "Seen" }] });
+  const list = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement, expected: "Seen" }] });
   const world = await studioWorld(t, {
     lead: [() => list("It counts"), () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", async () => { reached(); await held; return list("Something easier"); },
       () => list("It counts to ten"), body => { told = answer(body.messages); return "Finished."; }],
@@ -103,8 +104,8 @@ test("S-studio-sandbox-contained: a call that only names a round's session is ta
   await world.call("sandbox.reset", { build_uuid: draft }, naming("mcp"));
   assert.ok(world.sandboxes.has(mine) && !world.cleared.includes(mine), "QA's own sandbox stands");
   await assert.rejects(world.call("qa.record", { build_uuid: draft, version: "x", findings: [{ requirement_id: "r1", result: "passed", evidence: "e" }] }, naming("agent")), { code: "plugin_builder.qa_only" });
-  await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ statement: "B", expected: "b" }] }, naming("agent")), { code: "plugin_builder.requirements_locked" });
-  await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ statement: "B", expected: "b" }] }), { code: "actions.forbidden" });
+  await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "B", expected: "b" }] }, naming("agent")), { code: "plugin_builder.requirements_locked" });
+  await assert.rejects(world.call("requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "B", expected: "b" }] }), { code: "actions.forbidden" });
   assert.deepEqual((await world.qa(draft)).requirements, []);
 });
 
@@ -195,15 +196,164 @@ test("S-studio-sandbox-contained: what the person stops between the assistant's 
   assert.equal(await stopped(), false);
 });
 
-test("S-plugin-trial only work the person themselves asked for says at its end that its version may go in: not what an outside tool asked for, though the person asked before", { timeout: 60_000 }, async t => {
-  const world = await studioWorld(t, { lead: [() => "One.", () => "Two.", () => "Three."] }), { build_uuid } = await world.draft("Counter"), ended: string[] = [];
-  const send = world.rounds.send.bind(world.rounds);
-  t.mock.method(world.rounds, "send", (round: Parameters<typeof send>[0]) => send({ ...round, ...(round.finished ? { finished: () => { ended.push(round.task); } } : {}) }));
-  await world.send(build_uuid, "Make it");
-  await world.until(() => ended.length);
-  await world.send(build_uuid, "Change it", { ...world.person, audience: "mcp", principal: simulatedPrincipal("mcp", "mcp:x") });
-  await world.until(async () => { const { latest_run } = await world.session(build_uuid); return latest_run?.ended_at && latest_run.turns.some(({ text }) => text === "Two."); });
-  await world.send(build_uuid, "Again");
-  await world.until(() => ended.length > 1);
-  assert.deepEqual(ended, ["Make it", "Again"]);
+/**
+ * A draft whose plugin the person is trying: `replaced` lists the versions put in its place with nobody pressing. `build` is a turn that builds a
+ * version of its own, and `checked` one that ends with QA having seen the latest hold.
+ */
+async function trialWorld(t: TestContext, script: (turns: { build: StudioTurn; checked: (say: string) => StudioTurn }) => Partial<Record<string, StudioTurn[]>>) {
+  let draft = "", count = 0;
+  const replaced: string[] = [], held: { world?: Awaited<ReturnType<typeof studioWorld>> } = {};
+  const qa = () => new StudioQa(held.world!.home), version = () => held.world!.drafts.version(draft)!;
+  const pass = () => { qa().record(draft, version(), "s", [{ requirement_id: qa().requirements(draft)[0]!.requirement_id, result: "passed", evidence: "Seen." }]); };
+  const change = () => { writeFileSync(join(held.world!.drafts.folders(draft).draft, "src/index.ts"), `${STUDIO_SERVER}// ${count += 1}\nglobalThis.console.debug(${count});\n`); };
+  const world = held.world = await studioWorld(t, script({ build: () => { change(); return act("plugin_builder.build", { build_uuid: draft }); }, checked: say => () => { pass(); return say; } }), {
+    catalog: () => ({ ...STUDIO_CATALOG, installed: () => ({ manifest: {}, trial: true, content: "one", off: [] }) }) as never,
+    trials: () => ({ current: () => false, renew: async () => { replaced.push(version()); return null; } }) as never,
+  });
+  const { build_uuid } = await world.draft("Counter"), outside: ActionCallContext = { ...world.person, audience: "mcp", principal: simulatedPrincipal("mcp", "mcp:x") };
+  draft = build_uuid;
+  qa().save(build_uuid, [{ via: "action", statement: "It counts", expected: "One more" }]);
+  /** Everything of the draft has come to its end, and whatever that sets off has been set off. */
+  const over = async () => {
+    await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at && !openWaits((await world.call<{ waits: AgentCollaborationSessionView | null }>("session.get", { build_uuid })).waits ?? undefined).length, 40_000);
+    await new Promise(resolve => setTimeout(resolve, 250));
+  };
+  return { world, build_uuid, outside, replaced, version, pass, change, over, own: () => world.drafts.builds(build_uuid).map(({ own }) => own) };
+}
+
+test("S-plugin-trial only work the person themselves asked for says at its end that its version may go in: not what an outside tool asked for, though the person asked before", { timeout: 90_000 }, async t => {
+  const h = await trialWorld(t, ({ build, checked }) => ({ lead: [build, checked("One."), build, checked("Two."), build, checked("Three.")] }));
+  await h.world.send(h.build_uuid, "Make it");
+  await h.world.until(() => h.replaced.length);
+  const first = h.version();
+  await h.world.send(h.build_uuid, "Change it", h.outside);
+  await h.over();
+  assert.deepEqual([h.replaced, h.own()], [[first], [false, true]]);
+  await h.world.send(h.build_uuid, "Again");
+  await h.world.until(() => h.replaced.length > 1);
+  assert.deepEqual([h.replaced, h.own()], [[first, h.version()], [true, false, true]]);
+});
+
+test("S-plugin-trial a word the person puts in while an outside tool's work is on does not make that work theirs, whoever is at it and whatever cut it off, nor what is built for it", { timeout: 180_000 }, async t => {
+  /** Each lets the outside tool's work come to its end with the person having said something on the way; `build` is made after they said it. */
+  const ways: Record<string, (t: TestContext) => Promise<Awaited<ReturnType<typeof trialWorld>>>> = {
+    "in the turn that is on": async t => {
+      const entered = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+      const h = await trialWorld(t, ({ build, checked }) => ({ lead: [async body => { entered.resolve(); await held.promise; return build(body); }, checked("Changed.")] }));
+      const { run_id } = await h.world.send(h.build_uuid, "Change it", h.outside);
+      await entered.promise;
+      assert.equal((await h.world.send(h.build_uuid, "How is it going?")).run_id, run_id, "it goes to that turn, and stops nothing");
+      held.resolve();
+      return h;
+    },
+    "while a member is at work between the assistant's turns": async t => {
+      const entered = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+      const h = await trialWorld(t, ({ build, checked }) => ({ lead: [() => openStep("server"), () => handTo("backend", "Write it"), () => "Handed out.", () => "It is going well.", finish, finish, finish],
+        backend: [async body => { entered.resolve(); await held.promise; return build(body); }, checked("Written.")] }));
+      await h.world.send(h.build_uuid, "Change it", h.outside);
+      await entered.promise;
+      const ended = async (count: number) => { await h.world.until(async () => { const { runs, latest_run } = await h.world.session(h.build_uuid); return runs.length >= count && latest_run?.ended_at; }); };
+      await ended(1);
+      await h.world.send(h.build_uuid, "How is it going?");
+      await ended(2);
+      held.resolve();
+      return h;
+    },
+    "while the team goes on with it by itself": async t => {
+      const entered = Promise.withResolvers<void>(), never = Promise.withResolvers<string>();
+      t.after(() => never.resolve("late"));
+      const h = await trialWorld(t, ({ build, checked }) => ({ lead: [() => openStep("server"), () => handTo("backend", "Write it"), () => "Handed out.", async () => { entered.resolve(); return never.promise; }, build, checked("Going well."), finish, finish, finish], backend: [() => "Written."] }));
+      await h.world.send(h.build_uuid, "Change it", h.outside);
+      await entered.promise;
+      await h.world.send(h.build_uuid, "How is it going?");
+      return h;
+    },
+    "with a file, which ends the turn that is on": async t => {
+      const entered = Promise.withResolvers<void>(), never = Promise.withResolvers<string>();
+      t.after(() => never.resolve("late"));
+      const h = await trialWorld(t, ({ build, checked }) => ({ lead: [async () => { entered.resolve(); return never.promise; }, build, checked("Read.")] }));
+      await h.world.send(h.build_uuid, "Change it", h.outside);
+      await entered.promise;
+      const { attachment } = await h.world.call<{ attachment: { ref: unknown } }>("files.attach", { build_uuid: h.build_uuid, file_name: "notes.txt", data_base64: Buffer.from("November").toString("base64") });
+      await h.world.call("session.send", { build_uuid: h.build_uuid, text: "What is this one about?", attachments: [attachment.ref] });
+      return h;
+    },
+    ...Object.fromEntries(([["stopped", null], ["closed", null], ["closed", "How far did it get?"]] as const).map(([how, words]) => [`once it was ${how} and they ${words ? "ask about it" : "press to go on"}`, async (t: TestContext) => {
+      const entered = Promise.withResolvers<void>(), never = Promise.withResolvers<string>();
+      t.after(() => never.resolve("late"));
+      const h = await trialWorld(t, ({ build, checked }) => ({ lead: [() => "Made.", async () => { entered.resolve(); return never.promise; }, build, checked("Changed.")] }));
+      await h.world.send(h.build_uuid, "Make it");
+      await h.over();
+      const { run_id } = await h.world.send(h.build_uuid, "Change it", h.outside);
+      await entered.promise;
+      if (how === "closed") await h.world.restart();
+      else { await h.world.call("session.control", { build_uuid: h.build_uuid, run_id, control: { kind: "stop" } }); await h.world.until(async () => (await h.world.session(h.build_uuid)).latest_run?.ended_at); }
+      if (words) await h.world.send(h.build_uuid, words);
+      else assert.ok((await h.world.call<{ run_id: string | null }>("session.continue", { build_uuid: h.build_uuid })).run_id);
+      return h;
+    }])),
+  };
+  for (const [when, way] of Object.entries(ways)) await t.test(when, async t => {
+    const h = await way(t);
+    await h.world.until(() => h.own().length);
+    await h.over();
+    assert.deepEqual([h.replaced, h.own(), h.world.drafts.elsewhere(h.build_uuid)], [[], [false], null], "what is asked next is new work");
+    // It is over, and a question afterwards builds nothing and puts nothing in.
+    await h.world.send(h.build_uuid, "Is it done?");
+    await h.over();
+    assert.deepEqual(h.replaced, []);
+  });
+});
+
+test("S-plugin-trial an outside tool's work that begins as other work ends, or goes on with what the person stopped, is none of the person's", { timeout: 180_000 }, async t => {
+  // The end of a round is told a moment after it: a message sent in between begins other work all the same.
+  for (const first of ["the person's", "an outside tool's"]) for (const time of [1, 2, 3]) await t.test(`at once after ${first} work, ${time}`, async t => {
+    const h = await trialWorld(t, ({ build, checked }) => ({ lead: [build, checked("One."), build, checked("Two.")] }));
+    const run = await h.world.send(h.build_uuid, "Make it", ...first === "the person's" ? [] : [h.outside]);
+    await new Promise<void>(resolve => { const stop = h.world.adapter.observe(run, view => { if (view.ended_at) { queueMicrotask(() => stop()); resolve(); } }); });
+    for (;;) {
+      try { await h.world.send(h.build_uuid, "Change it", h.outside); break; }
+      catch (error) { if ((error as { code?: string }).code !== "agent.session_busy") throw error; await new Promise(resolve => setTimeout(resolve, 1)); }
+    }
+    await h.world.until(() => h.own().length > 1);
+    await h.over();
+    const before = [...h.replaced];
+    await h.world.send(h.build_uuid, "Is it done?");
+    await h.over();
+    assert.deepEqual([h.replaced, h.own()], [before, [false, first === "the person's"]]);
+    assert.ok(!before.includes(h.version()));
+  });
+  await t.test("going on with what the person stopped", async t => {
+    const entered = Promise.withResolvers<void>(), never = Promise.withResolvers<string>();
+    t.after(() => never.resolve("late"));
+    const h = await trialWorld(t, ({ build, checked }) => ({ lead: [async () => { entered.resolve(); return never.promise; }, build, checked("Made.")] }));
+    const { run_id } = await h.world.send(h.build_uuid, "Make it");
+    await entered.promise;
+    await h.world.call("session.control", { build_uuid: h.build_uuid, run_id, control: { kind: "stop" } });
+    await h.world.until(async () => (await h.world.session(h.build_uuid)).latest_run?.ended_at);
+    assert.ok((await h.world.call<{ run_id: string | null }>("session.continue", { build_uuid: h.build_uuid }, h.outside)).run_id);
+    await h.world.until(() => h.own().length);
+    await h.over();
+    await h.world.send(h.build_uuid, "Is it done?");
+    await h.over();
+    assert.deepEqual([h.replaced, h.own()], [[], [false]]);
+  });
+});
+
+test("S-plugin-trial a build an outside tool makes itself is not the person's, and a message that started nothing leaves the work theirs", { timeout: 90_000 }, async t => {
+  const h = await trialWorld(t, ({ build, checked }) => ({ lead: [build, checked("One."), () => "Fine.", build, checked("Two.")] }));
+  await h.world.send(h.build_uuid, "Make it");
+  await h.world.until(() => h.replaced.length);
+  h.change();
+  await h.world.call("build", { build_uuid: h.build_uuid }, h.outside);
+  h.pass();
+  await h.world.send(h.build_uuid, "How is it going?");
+  await h.over();
+  assert.deepEqual([h.replaced.length, h.own()], [1, [false, true]]);
+  const refused = new Error("no room"), start = t.mock.method(h.world.rounds, "send", async () => { throw refused; });
+  await assert.rejects(h.world.send(h.build_uuid, "Change it", h.outside), refused);
+  start.mock.restore();
+  await h.world.send(h.build_uuid, "Make it blue");
+  await h.world.until(() => h.replaced.length > 1);
+  assert.deepEqual(h.own(), [true, false, true]);
 });

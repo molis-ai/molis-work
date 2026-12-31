@@ -36,20 +36,24 @@ export function codingRefusalText(error: unknown, fallback: string): string {
 }
 
 // Merged from session-title.ts
-/** What a session's title is shown from: the stored title, and whether it is untitled. */
-export interface SessionTitleSource { readonly title?: string | null; readonly untitled?: boolean }
+/** The conversation a branch is of and the round it branched after, as far as the project still has them. */
+export interface CodingForkOrigin { readonly session_id?: string; readonly run_id?: string }
+/** What a session's title is shown from: the stored title, whether it is untitled, and whether it is a branch of another one. */
+export interface SessionTitleSource { readonly title?: string | null; readonly untitled?: boolean; readonly forked_from?: CodingForkOrigin | null }
+/** Until its first round names it, a branch is told apart from the conversation it is of and from a new one. */
+const unnamed = (session: SessionTitleSource) => uiText.text(session.forked_from ? "coding.session.new-fork" : "coding.session.new-title");
 
 /**
  * A session title for a reader, the one rule the server and the page share: an untitled session renders its localized
- * placeholder (`coding.session.new-title`). Storage keeps `untitled: true` with an empty `title` rather than a localized string;
+ * placeholder (`coding.session.new-title`, for a branch `coding.session.new-fork`). Storage keeps `untitled: true` with an empty `title` rather than a localized string;
  * the label is drawn here at display time.
  */
 export const sessionTitleText = (session: SessionTitleSource | null | undefined, untitled: string): string =>
-  session?.untitled ? uiText.text("coding.session.new-title") : session?.title || untitled;
+  session?.untitled ? unnamed(session) : session?.title || untitled;
 
 /** A session title for a reader on the server: a session with no title at all reads as untitled. */
 export const sessionTitleFor = (session: SessionTitleSource): string =>
-  session.untitled ? uiText.text("coding.session.new-title") : session.title || uiText.text("coding.session.untitled");
+  session.untitled ? unnamed(session) : session.title || uiText.text("coding.session.untitled");
 
 // Merged from session-marks.ts
 export const sessionLabel = (state: CodingSessionState) => runStateText(state);

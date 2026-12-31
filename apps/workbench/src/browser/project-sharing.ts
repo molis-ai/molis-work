@@ -1,5 +1,6 @@
 import type { ProjectRole } from "@molis-ai/molis-work-contracts/platform/storage";
 import { openPageDialog } from "./page-dialog.js";
+import { askTeam } from "./team-workbench.js";
 
 interface Person { userId: string; membershipId: string; name: string; role: string }
 interface Invitation { id: string; role: ProjectRole; kind: "invite" | "transfer" | "designate" | "reinstate" }
@@ -97,22 +98,26 @@ function privateAnswer(root: HTMLDetailsElement, discussion: boolean, signal: Ab
   source.add(new Option(globalThis.t.text("workbench.sharing.guidance"), "guidance"));
   if (discussion) source.add(new Option(globalThis.t.text("workbench.sharing.discussion"), "discussion"));
   const run = button(globalThis.t.text("workbench.team-ai.invoke"), () => void ask());
+  // Asking the same again keeps its number: with no answer the first may have gone through, and it costs credits.
+  let attempt: { requestId: string; prompt: string; source: string } | undefined;
   const ask = async () => {
     if (!question.value.trim() || run.disabled || signal.aborted) return;
-    const requestId = crypto.randomUUID();
+    if (attempt?.prompt !== question.value || attempt.source !== source.value) {
+      attempt = { requestId: crypto.randomUUID(), prompt: question.value, source: source.value };
+    }
     run.disabled = true;
     source.disabled = true;
     question.disabled = true;
     output.textContent = globalThis.t.text("workbench.team-ai.running");
     try {
-      const result = await molisWorkRequest<{ text: string; label: string; truncated?: boolean }>("/api/team-ai", {
-        method: "POST", key: requestId, signal, body: { teamId: root.dataset.team, projectId: root.dataset.projectSharing,
-          source: source.value, track: "managed", prompt: question.value, requestId },
-      });
+      const result = await askTeam({
+        teamId: root.dataset.team, projectId: root.dataset.projectSharing, track: "managed", ...attempt,
+      }, signal);
+      attempt = undefined;
       if (!signal.aborted && root.open && root.isConnected) output.textContent = [result.label, result.text,
         ...(result.truncated ? [globalThis.t.text("common.model.answer-truncated")] : [])].join("\n");
-    } catch {
-      if (!signal.aborted) output.textContent = globalThis.t.text("workbench.sharing.summary-failed");
+    } catch (error) {
+      if (!signal.aborted) molisWorkRequest.show(output, error, globalThis.t.text("workbench.sharing.summary-failed"), { retry: () => void ask() });
     } finally { run.disabled = false; source.disabled = false; question.disabled = false; }
   };
   box.append(node("summary", globalThis.t.text("workbench.sharing.private")), node("p", globalThis.t.text("workbench.sharing.cost")), source, question, run, output);

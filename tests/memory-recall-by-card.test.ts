@@ -21,8 +21,8 @@ async function home(t: Parameters<typeof memoryServiceHome>[0]) {
   let clock = Date.parse("2026-12-01T00:00:00.000Z");
   const shut = new Set<string>(), cards: MemoryCardsPort = {
     brought: () => [brings(GARDEN, "garden", [{ card_id: "beds", ...guide("beds") }]), brings(TABLES, "tables", [{ card_id: "sheet", ...guide("sheet") }]),
-      brings(TALK, "talk", [{ card_id: "working", ...guide("working"), any_work: true }, { card_id: "notices", ...guide("notices") }])],
-    opens: (card): MemoryCardAccess => shut.has(card.card_id) ? "none" : "usual",
+      brings(TALK, "talk", [{ card_id: "working", ...guide("working"), always: true }, { card_id: "notices", ...guide("notices") }])],
+    opens: (card): MemoryCardAccess => shut.has(card.card_id) ? "none" : "usual", closed: card => shut.has(card.card_id),
   };
   const f = await memoryServiceHome(t, { projects: ["here", "there", PERSONAL_SPACE_PROJECT_ID], cards, now: () => new Date(clock) }), service = await f.open();
   const keep = async (text: string, request: Omit<MemoryWriteRequest, "text"> = {}): Promise<MemoryItem> => { clock += 60_000; return (await service.write(person("here"), { text, spaces: ["*"], kind: "convention", ...request })).memory!; };
@@ -147,4 +147,44 @@ test("a plugin's own AI is in that plugin wherever it asks from: what is kept fo
   await f.keep("只给它的", { card_id: BEDS, applies: { plugin_ids: [GARDEN] } }); await f.keep("只给另一个的", { card_id: SHEET, applies: { plugin_ids: [TABLES] } });
   assert.deepEqual([(await f.service.recall(own, {})).directory!.cards.map(card => card.card_id), await f.texts({ card_id: BEDS }, own), await f.texts({ situation: { plugin_id: TABLES } }, own)], [[BEDS], ["只给它的"], ["只给它的"]]);
   assert.deepEqual(await f.texts({ card_id: SHEET, situation: { plugin_id: TABLES } }, own), []);
+});
+
+test("116-4: what is on a card that is always given goes with every round from its start: the person's switch, on any card, and gone with the card", { timeout: 60_000 }, async t => {
+  const f = await home(t), talking = (session_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "assistant", session_id });
+  const first = await f.keep("改之前先留底", { card_id: WORKING }), second = await f.keep("先给结论", { card_id: WORKING }), notice = await f.keep("通知写短", { card_id: NOTICES });
+  const round = async (session = "new", situation?: MemorySituation) => { const { pinned, directory } = (await f.service.forRun(talking(session), { ...(situation ? { situation } : {}) }))!, names = new Map((await f.service.list(person())).items.map(one => [one.memory_id, one.text]));
+    return [pinned.map(one => [names.get(one.memory_id), !!one.always]), directory!.cards.filter(card => card.given).map(card => card.card_id)]; };
+  const change = (request: Parameters<typeof f.service.changeCards>[1]) => f.service.changeCards(person(), request);
+  assert.deepEqual(await round(), [[["先给结论", false], ["改之前先留底", false]], [WORKING]], "the latest first; not told as looked at, only what the person marked by itself is");
+  f.service.noteOpened(LOCAL_PERSON_ACTOR_ID, "talk", [first.memory_id, notice.memory_id]);
+  assert.deepEqual((await round("talk"))[0], [["通知写短", false], ["改之前先留底", false], ["先给结论", false]], "after what the conversation opened, each once");
+  await f.service.change(person(), { memory_id: first.memory_id, action: "always", always: true });
+  assert.deepEqual((await round())[0], [["改之前先留底", true], ["先给结论", false]], "what the person marked by itself comes before all");
+  const limited = await f.keep("只在苗床上", { card_id: WORKING, applies: { object_kinds: ["plot"] } });
+  assert.deepEqual(await round(), [[["改之前先留底", true], ["先给结论", false]], [WORKING]], "one kept for something else is nothing to this round");
+  assert.deepEqual(await round("new", at("1")), [[["改之前先留底", true], ["只在苗床上", false], ["先给结论", false]], [WORKING]], "and where it does");
+  await f.service.change(person(), { memory_id: limited.memory_id, action: "disable" });
+  // Whatever the AI has to open the card for stays there, and the card is not said to be given.
+  const other = await f.keep("先给过程", { card_id: NOTICES });
+  contradict(f, second, other);
+  assert.deepEqual(await round(), [[["改之前先留底", true]], []], "one of two at odds: the look-up says of both that they are");
+  await f.service.change(person(), { memory_id: other.memory_id, action: "disable" });
+  assert.deepEqual((await round())[1], [WORKING]);
+  await f.service.change(person(), { memory_id: first.memory_id, action: "always", always: false });
+  // Nothing of it goes by which card it is.
+  await change({ action: "edit", id: WORKING, always: false });
+  assert.deepEqual(await round(), [[], []]);
+  await change({ action: "edit", id: NOTICES, always: true });
+  assert.deepEqual((await round())[1], [NOTICES]); assert.ok(((await round())[0] as [string, boolean][]).some(([text]) => text === "通知写短"));
+  f.shut.add(NOTICES);
+  assert.deepEqual(await round(), [[], []], "closed to this reader, it is given nothing of it");
+  f.shut.clear();
+  await change({ action: "remove", id: NOTICES }); await change({ action: "remove", id: WORKING });
+  assert.deepEqual(await round(), [[], []], "with the cards gone, what was on them is found like any other");
+  await change({ action: "restore", id: WORKING });
+  assert.deepEqual(await round(), [[], []], "brought back as the person had it");
+  const own = (await change({ action: "add-card", category_id: `${TALK}/talk`, name: "我的规矩", keeps: "怎么做事", open_when: "做事前" })).id!;
+  await change({ action: "file", id: own, memory_ids: [first.memory_id] }); assert.deepEqual((await round())[1], [], "one the person adds starts without");
+  await change({ action: "edit", id: own, always: true });
+  assert.deepEqual(await round(), [[["改之前先留底", false]], [own]]);
 });

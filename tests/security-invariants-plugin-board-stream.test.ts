@@ -9,6 +9,7 @@ import type { AgentConversationBoardFrame, AgentConversationBoardView, AgentRunt
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_INSTALL_ID, studioDraftInstallId } from "@molis-ai/molis-work-plugin-studio";
 import { followPluginBoard } from "../apps/local-host/dist/plugin-page-http.js";
+import { SharedPageStreams } from "../apps/local-host/dist/plugin-shared-streams.js";
 
 const owner = { project_id: "project-one", plugin_id: "plugin-one", install_id: "install-one", actor_id: "person-one" };
 const session = { runtime_id: "prologue", session_id: "s1" };
@@ -65,6 +66,17 @@ test("a page follows its own conversation's board: the whole board each time it 
   assert.deepEqual(frames.at(-1), { type: "view", view: board(5, "done") });
   assert.ok(grant.checks() >= 4, "the page's grant is checked before it opens and before each frame");
   assert.equal(boards.listening(), 0, "the board is no longer followed once the page is gone");
+});
+
+test("S-plugin-shared-streams a stream let go of, or whose window is gone, while it is being admitted is never followed", async () => {
+  for (const leave of ["dropped", "closed"]) {
+    const streams = new SharedPageStreams(), boards = fakeAdapter(board(1)), grant = page(), window = response(), told = window.frames as unknown as { id: string }[];
+    streams.open(window.output);
+    const { id } = told[0]!, following = followPluginBoard(grant.page, boards.adapter, session, streams.attach(`${id}:1`));
+    if (leave === "dropped") streams.drop(id, 1); else window.output.emit("close");
+    await following;
+    assert.deepEqual([boards.listening(), told.length], [0, 1], leave);
+  }
 });
 
 test("a board of another plugin, installation, person or project is refused before anything is sent", async () => {

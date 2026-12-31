@@ -1,6 +1,6 @@
 # 插件创作工作台整体升级：端到端交付、体验打磨与场景组装
 
-状态：需求已整理（2026-10-27），尚未实现。2026-11-29 起实现排进[第 114 批创作台专项](../post-anticorruption-roadmap/reference/batches/114.md)（[决定 71](../post-anticorruption-roadmap/reference/decisions.md#decision-71)）：入口（单纯对话框）、阶段条（只报位置）、小队子代理、改自己做的插件一直是同一个、草稿归个人等做法以 114「已定的做法」为准，本文与它冲突处以 114 为准。需求维护：Codex；实现负责人：待分配。目标完成程度为**内部完整**：用户能从一个真实想法出发，在工作台完成需求澄清、设计、构建、试用、修正、安装和持续使用，产出真正可用的插件。整体体验与端到端交付是主目标；创建新能力和组合已有能力是两条完整创作路径，Alchemist 是组合路径的完整落地场景。本次记录需求与排期，不代表已授权启动实现或删除现有代码。
+状态：需求已整理（2026-10-27）。写新插件的主链已由 `114-2` 做完（2026-12-30 合入，见 [design-114-2.md](design-114-2.md)），其余各项的进度以 [114 批](../post-anticorruption-roadmap/reference/batches/114.md)为准。2026-11-29 起实现排进[第 114 批创作台专项](../post-anticorruption-roadmap/reference/batches/114.md)（[决定 71](../post-anticorruption-roadmap/reference/decisions.md#decision-71)）：入口（单纯对话框）、阶段条（只报位置）、小队子代理、改自己做的插件一直是同一个、草稿归个人等做法以 114「已定的做法」为准，本文与它冲突处以 114 为准。目标完成程度为**内部完整**：用户能从一个真实想法出发，在工作台完成需求澄清、设计、构建、试用、修正、安装和持续使用，产出真正可用的插件。整体体验与端到端交付是主目标；创建新能力和组合已有能力是两条完整创作路径，Alchemist 是组合路径的完整落地场景。
 
 114-2 的技术实现（数据、动作、流程、验收）见 [design-114-2.md](design-114-2.md)。114-4（改已装的、抄旧数据、换上和换回）的方案见 [design-114-4.md](design-114-4.md)。
 
@@ -8,7 +8,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① 创作台归纯平台 `horizontal/plugin-studio`（`#2239` 主体 + `44B` 收口 `agent-host/adapters/plugin-builder.ts` 与宿主目录拆分），不再作为插件或带插件呈现声明；② 旧 `plugins/native/alchemist` 及其 `studio.sqlite`/`search.sqlite`（`better-sqlite3`）已于 `44B` 按 Clean v1 彻底删除，第 `82` 批在创作台上按纯 UPP 场景插件（`databases.partition` + `node:sqlite` + 声明 `push`/`overview_projection`）从零重写，不做旧库迁移；③ 第 `48`、`68` 批新生成插件与 14 个角色样例一律产出统一分区 UPP 形态，禁止生成 `runtime.scope: "home"` 或 `dual_instance`，且场景组装统一调用 `partitions.plugins.set@1`（覆盖个人空间与项目）。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① 创作台归纯平台 `horizontal/plugin-studio`（`#2239` 主体 + `44B` 收口 `agent-host/adapters/plugin-builder.ts` 与宿主目录拆分），不再作为插件或带插件呈现声明；② 旧 `plugins/native/alchemist` 及其 `studio.sqlite`/`search.sqlite`（`better-sqlite3`）已于 `44B` 按 Clean v1 彻底删除，第 `82` 批在创作台上按纯 UPP 场景插件（`databases.partition` + `node:sqlite` + 声明 `push`/`overview_projection`）从零重写，不做旧库迁移；③ 第 `48`、`68` 批新生成插件与 14 个角色样例一律产出统一分区 UPP 形态，禁止生成 `runtime.scope: "home"` 或 `dual_instance`，且场景组装统一调用 `partitions.plugins.set@1`（覆盖个人空间与项目）。
 >
 > **2026-12-08 架构校准（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70) / [决定 88](../post-anticorruption-roadmap/reference/decisions.md#decision-88)）**：第 `113-5` 批已彻底取消运行期插件签名、信任分级与插件版本号；下文关于「创作台只交出本机签名的安装包」与「版本号发版清单」的旧要求均已退役，统一改以唯一 `plugin_uuid` 身份、特化 Coding Agent + 软性 `PluginStudioAdvancedSettings` + `Isolated Test Sandbox` 落地（具体交付以 [`114.md`](../post-anticorruption-roadmap/reference/batches/114.md) 为准）。
 

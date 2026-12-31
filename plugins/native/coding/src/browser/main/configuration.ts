@@ -6,6 +6,7 @@ import { showWorkspace } from "./workspace.js";
 import { drawWelcome, placeResume, renderHome, settleHome } from "./home.js";
 import { controls, defaultWay, api, status, sessionSending, openMaterials, sessionPath } from "./helpers.js";
 import type { Page } from "./page.js";
+import { drawForkLines } from "./forks.js";
 import { drawWelcomePrep, refreshRunPrep } from "./prep-fold.js";
 import type { SessionRecord, StateRead, ContinuationRead, RecoveryReport, RoundSelection, StartedRound } from "./shapes.js";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -159,6 +160,7 @@ async function readState(page: Page) {
   readWrites(page, result);
   applyConfiguration(page);
   drawEnvironmentReadiness(page, result.environment_readiness);
+  drawForkLines(page);
   renderHome(page);
   controls(page);
   void settleHome(page);
@@ -325,6 +327,15 @@ export function currentSelection(page: Page, id: string): RoundSelection {
   };
 }
 
+/** The round was accepted. Hold the send lock for the session read, whose retry only reads that session. */
+export function followStarted(page: Page) {
+  page.s.follow.resume();
+  void refreshState(page).catch(() => {
+    // The directory is read again on refresh. Its failure must not mask the session or its retry.
+  });
+  return readCurrent(page);
+}
+
 /** Continues an unfinished round (the Host states what already happened), or starts one for what the page `asks`: a closed question again, or the rest of the board. The composer draft stays untouched. */
 export async function continueRound(page: Page, runId: string | null, asks?: { readonly reask: { readonly run_id: string; readonly pending_id: string } } | { readonly board_go_on: true | "answered" }) {
   const { readText, refs, s } = page;
@@ -339,10 +350,9 @@ export async function continueRound(page: Page, runId: string | null, asks?: { r
     // A plan round continues on its own graph; everything else starts a fresh round that the Host gives its own record of where the
     // earlier one stopped (`resume: "from-stop"`); its task stays that round's own, read by the server.
     await startRound(page, id, undefined, next.intent, modelValue, currentSelection(page, id), { ...(next.continue_plan_of ? { plan_revision: next.plan_revision, plan_version_uuid: next.plan_version_uuid, continue_plan_of: next.continue_plan_of } : {}), ...(next.continued_from ? { continued_from: next.continued_from, resume: "from-stop", ...(next.line ? { continuation_line: next.line } : {}) } : {}), ...asks });
+    if (s.current !== id || !page.lifetime.alive) return;
     if (!asks || "board_go_on" in asks) status(page, uiText.text("coding.run.continued"));
-    s.follow.resume();
-    await refreshState(page);
-    await readCurrent(page);
+    await followStarted(page);
   } catch (error) {
     if (s.current === id) status(page, { error });
   } finally {

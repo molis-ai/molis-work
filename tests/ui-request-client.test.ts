@@ -1,4 +1,5 @@
 import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
@@ -54,6 +55,55 @@ function harness(answer: (seen: Seen) => Response | Promise<Response> = () => js
   };
   return { seen, ports, request: createUiRequest(ports, UI_HOST_CLIENT_CODES) };
 }
+
+test("quitting waits for the pending write, keeps a refused save visible and does not repeat it", async () => {
+  const answer = Promise.withResolvers<Response>();
+  const read = Promise.withResolvers<Response>();
+  const { request, seen } = harness(({ init }) => init.method === "GET" ? read.promise : answer.promise);
+  const reading = request("/status");
+  const saving = request("/schedule", { body: { title: "Weekly report" } });
+  const closed = request.waitForWrites();
+  let ended = false;
+  void closed.then(() => { ended = true; }, () => { ended = true; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(ended, false);
+  answer.resolve(json(503, { error: "Not stored" }));
+  await Promise.all([assert.rejects(saving, { status: 503 }), assert.rejects(closed, /Write did not complete/)]);
+  await request.waitForWrites();
+  assert.deepEqual(seen.map(row => row.init.method), ["GET", "POST"]);
+  read.resolve(json(200, {}));
+  await reading;
+});
+
+test("quitting waits through a queued edit and ignores a query carried by POST", async () => {
+  const first = Promise.withResolvers<Response>(), second = Promise.withResolvers<Response>();
+  const { request, seen } = harness(({ input }) => input.endsWith("read") ? new Promise(() => {}) :
+    input.endsWith("one") ? first.promise : second.promise);
+  void request("/read", { body: {}, readOnly: true });
+  void request.stream("/stream/read");
+  void request("/frame/read", { body: {}, as: "response", waitOnQuit: false });
+  await request.waitForWrites();
+  const change = async (key: string) => { await request("/" + key, { body: {} }); };
+  const edits = change("one").then(() => change("two"));
+  const leaving = request.waitForWrites();
+  first.resolve(json(200, {}));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  second.resolve(json(409, {}));
+  await Promise.all([assert.rejects(edits, { status: 409 }), assert.rejects(leaving, /Write did not complete/)]);
+  assert.deepEqual(seen.map(row => new URL(row.input).pathname), ["/read", "/stream/read", "/frame/read", "/one", "/two"]);
+});
+
+test("quitting waits for an event form that reads its own conflict response", async () => {
+  const answer = Promise.withResolvers<Response>();
+  const { request } = harness(() => answer.promise);
+  const saving = request<Response>("/events", { body: {}, as: "response" });
+  const leaving = request.waitForWrites();
+  answer.resolve(json(409, { field: "date" }));
+  await assert.rejects(leaving, /Write did not complete/);
+  const response = await saving;
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { field: "date" });
+});
 
 async function failureOf(run: Promise<unknown>): Promise<UiRequestFailure> {
   try { await run; } catch (error) { return error as UiRequestFailure; }
@@ -315,21 +365,29 @@ test("a successful answer is read as JSON (empty is null), as text, or refused w
 });
 
 test("no answer: a read says the service cannot be reached, a write says the outcome is unknown; neither is retried", async () => {
-  let calls = 0;
-  const { request } = harness(() => { calls++; throw new TypeError("Failed to fetch"); });
+  const { request, seen } = harness(() => { throw new TypeError("Failed to fetch"); });
   const read = await failureOf(request("/api/things"));
   assert.equal(read.code, "ui_host.unreachable");
   assert.equal(read.message, "无法连接 Molis Work 服务，请稍后重试。");
   assert.deepEqual([read.status, read.callId, read.body], [0, null, null]);
-  const write = await failureOf(request("/api/things", { body: { a: 1 } }));
+  const { createContextApi } = browserModule("contextual/api", { molisWorkRequest: request, t: { text: fill } });
+  const api = createContextApi((path: string) => "/projects/p1" + path);
+  const signal = new AbortController().signal;
+  const query = await failureOf(api.references(["goal"], "开会", signal));
+  assert.equal(query.code, "ui_host.unreachable");
+  assert.equal(seen[1]!.input, ORIGIN + "/projects/p1/api/search/references");
+  assert.equal(seen[1]!.init.method, "POST");
+  assert.equal(seen[1]!.init.signal, signal);
+  assert.deepEqual(JSON.parse(String(seen[1]!.init.body)), { kinds: ["goal"], query: "开会" });
+  const write = await failureOf(api.undo("undo-token"));
   assert.equal(write.code, "ui_host.outcome_unknown");
   assert.equal(write.message, "无法确认操作是否完成，请刷新页面后核对。");
   assert.deepEqual([write.status, write.callId, write.body], [0, null, null]);
   const removal = await failureOf(request("/api/things/1", { method: "DELETE" }));
   assert.equal(removal.code, "ui_host.outcome_unknown", "a delete is a write");
-  assert.equal(calls, 3, "one try each, whatever went wrong");
+  assert.equal(seen.length, 4, "one try each, whatever went wrong");
   // The step each names for the person: asking again is safe for a read, a write is checked before anything else.
-  assert.deepEqual([read.recovery, write.recovery, removal.recovery], ["retry", "check_result", "check_result"]);
+  assert.deepEqual([read.recovery, query.recovery, write.recovery, removal.recovery], ["retry", "retry", "check_result", "check_result"]);
   for (const message of [read.message, write.message]) assert.doesNotMatch(message, /Failed to fetch/, "no browser English");
 });
 

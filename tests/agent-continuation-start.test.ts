@@ -33,6 +33,19 @@ function runtimeOf(starts: ReturnType<typeof createContinuationStarts>, ready: (
 }
 const settled = async () => { for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve)); };
 
+test("S-continuation-start what the person gave up as they stopped the round that was to take it up starts nothing, whoever asks for it; what the runtime merged into it is asked about by itself", async () => {
+  const starts = createContinuationStarts(async () => OWNER, async () => ({ alone: 0, stopped: true, let_go: ["w1"] }), async () => true), { host } = runtimeOf(starts, () => []), heard: string[] = [];
+  starts.reads(() => [], known({ subtasks: () => true }));
+  starts.serve(async request => { heard.push(request.wait_id); return { run: { run_id: "r1", session_id: "s1" } }; });
+  const other = asked("s1", "k2") as { continuation: { wait: { ref: { id: string } } } };
+  other.continuation.wait.ref.id = "w2";
+  assert.deepEqual(await host.startContinuation!(asked()), { later: { code: "agent.queue_given_up" } });
+  assert.deepEqual(await host.startContinuation!({ ...asked() as object, coalesced: [other] } as never), { later: { code: "agent.queue_given_up", again: true } });
+  assert.deepEqual(heard, []);
+  assert.deepEqual(await host.startContinuation!(other as never), { run: { kind: "run", id: "r1", revision: 1 } });
+  assert.deepEqual(heard, ["w2"], "what sub-tasks bring otherwise still goes on after a stop");
+});
+
 test("S-continuation-start the start ask names the owner the session index holds, no owner is asked for a session the index does not know, and a refusal leaves the continuation to the person (PWA-155)", async () => {
   const owners = new Map([["s1", OWNER]]);
   let unavailable = true;

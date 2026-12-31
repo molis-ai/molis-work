@@ -26,7 +26,9 @@ test("formation and tidy use submitted answers and keep invalid replies with the
   const generate = hostTextGeneration({ homeDirectory: env.home, resolveInference: async () => env.adapter().inference,
     env: { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: endpoint, MOLIS_WORK_TEXT_MODEL: "fixture" } })!;
   let result!: Awaited<ReturnType<HostTextGeneration>>;
-  const track: HostTextGeneration = async (prompt, options) => result = await generate(prompt, options);
+  // One night asks more than one question: the answers of the one looked at are followed.
+  let followed = "memory_formation";
+  const track: HostTextGeneration = async (prompt, options) => { const one = await generate(prompt, options); if (options?.structured?.name === followed) result = one; return one; };
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "ui", person: true, purpose: "management" } as const;
   const quote = "以后周报都先列风险。";
   const request: AgentMemoryExtractionRequest = { operation_id: "formation", trigger: "run-end", sources: [sources.add("weekly", quote)],
@@ -67,6 +69,9 @@ test("formation and tidy use submitted answers and keep invalid replies with the
   response = () => cogniaScriptedResponse({ name: "submit_answer", input: formation });
   assert.deepEqual((await extractor.extract(person, request)).drafts.map(draft => [draft.slot_id, draft.text]), [["project-rule", quote]]);
 
+  followed = "memory_patterns";
+  await invalidAnswers("memory.patterns", { patterns: [], file: [], new_cards: [] }, async () => { assert.equal((await tidy()).filed, 0); await memory.write(person, { text: `周报用词 ${Math.random()}` }); });
+  followed = "memory_pairs";
   await invalidAnswers("memory.tidy", pairs, async () => {
     assert.equal((await tidy()).tidied, false);
     assert.deepEqual(await memory.pairs(person), []);

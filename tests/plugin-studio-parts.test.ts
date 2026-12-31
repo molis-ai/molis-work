@@ -85,7 +85,7 @@ test("a page that draws its own controls is not done until the person asked for 
   const written = (body: string) => writeFileSync(join(drafts.folders(build_uuid).draft, "src", "client.ts"), `import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";\nexport default (host: { root: { innerHTML: string } }) => { host.root.innerHTML = ${body}; };\n`);
   const state = () => qa.state(build_uuid, drafts.version(build_uuid), drafts.drawn(build_uuid));
   const passed = () => { const { version, requirements } = state(); qa.record(build_uuid, version!, "qa", requirements.map(({ requirement_id }) => ({ requirement_id, result: "passed", evidence: "seen" }))); return studioQaVerdict(state()); };
-  qa.save(build_uuid, [{ statement: "Add an entry", expected: "It is listed" }]);
+  qa.save(build_uuid, [{ via: "page", statement: "Add an entry", expected: "It is listed" }]);
 
   written('"<button>Add</button>"');
   assert.equal((await drafts.build(build_uuid)).ok, true, "it can still be built and tried");
@@ -94,6 +94,21 @@ test("a page that draws its own controls is not done until the person asked for 
   written('renderButton({ label: "+" })');
   await drafts.build(build_uuid);
   assert.deepEqual([passed(), state().drawn], ["met", []]);
+
+  // A letter the plugin writes is no page of its own, and neither is what the code says of itself.
+  const letter = join(drafts.folders(build_uuid).draft, "src", "letter.ts"), entry = join(drafts.folders(build_uuid).draft, "src", "index.ts"), server = readFileSync(entry, "utf8");
+  writeFileSync(letter, 'export const letter = (rows: string) => `<table style="color: #333"><tr><td>${rows}</td></tr></table>`;\n');
+  writeFileSync(entry, `import { letter } from "./letter.js";\nexport const sent = letter("one");\n${server}`);
+  written('/* not a <button>, and no <table> */ renderButton({ label: "https://example.test" }) // nor a <select>\n  ');
+  assert.equal((await drafts.build(build_uuid)).ok, true);
+  assert.deepEqual([passed(), state().drawn], ["met", []]);
+  // The same table, drawn on the page, is.
+  writeFileSync(join(drafts.folders(build_uuid).draft, "src", "client.ts"), 'import { letter } from "./letter.js";\nexport default (host: { root: { innerHTML: string } }) => { host.root.innerHTML = letter("one"); };\n');
+  await drafts.build(build_uuid);
+  assert.deepEqual([passed(), state().drawn.map(line => line.split(" ").slice(0, 2).join(" "))], ["continue", ["src/letter.ts:1 <table>:", "src/letter.ts:1 color:"]]);
+  writeFileSync(entry, server);
+  written('renderButton({ label: "+" })');
+  await drafts.build(build_uuid);
 
   // A figure has its look only with its group of styles, which the Manifest asks for.
   const { draft: folder } = drafts.folders(build_uuid), client = join(folder, "src", "client.ts"), manifest = join(folder, "manifest.json"), declared = readFileSync(manifest, "utf8");
@@ -114,4 +129,16 @@ test("a page that draws its own controls is not done until the person asked for 
   assert.equal(studioQaVerdict(state()), "continue");
   await drafts.remove(build_uuid);
   assert.equal(state().look, null);
+});
+
+test("114-3b: how often QA sent a draft back is counted by build, and a check that was cut off found nothing", async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-checks-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const { build_uuid } = await new StudioDrafts(home, () => join(home, "projects", "personal")).create("Expenses"), qa = new StudioQa(home);
+  const [add, list] = qa.save(build_uuid, [{ via: "action", statement: "Add an entry", expected: "It is kept" }, { via: "action", statement: "List them", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
+  const found = (version: string, result: "passed" | "failed") => qa.record(build_uuid, version, "qa", [add, list].map(requirement_id => ({ requirement_id, result, evidence: "seen" })));
+  found("first", "failed");
+  found("second", "passed");
+  qa.begin(build_uuid, "second", "qa", list, "sandbox");
+  assert.deepEqual(qa.checks(build_uuid), [{ version: "first", passed: 0, failed: 2, unverifiable: 0 }, { version: "second", passed: 1, failed: 0, unverifiable: 0 }]);
 });

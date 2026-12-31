@@ -87,6 +87,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   homeDirectory?: string;
   /** The plugins of a space that take work an AI hands out, after the person's yes. */
   takers?: import("@molis-ai/molis-work-service-agent-host").DispatchTakers;
+  /** What the other AI tools on this computer do for a work, likewise after the person's yes. */
+  outside?: import("@molis-ai/molis-work-service-agent-host").OutsideParts;
   /** The person's own client in the work's partition, to drive the plugin that carries it as its page would; a dispatch's (a Send, a follow-up's round) is its own. */
   personActions?(work: Pick<StoredWork, "project_ref">, use?: "dispatch", handed?: ExecutorHanded, executorPluginId?: string): Promise<BoundActionClient>;
   /** A run's capability steps with their titles in the reader's language (`capabilityStepReader`). */
@@ -121,6 +123,9 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
     recordSkillUse(use: SkillUse): void;
   };
   /** Holds the one command a round that a plugin's time opened hands in with to that installation's own data (`assistant.scheduled.run`). */
+  /** What the gate for looks of its own asks of the Host: until when the project holds back what runs by itself, and whether something changed there since then. */
+  proactive?: { heldUntil(projectId: string): string | null; changedSince(project: LocalHostProjectReference, at: string): Promise<boolean | null>;
+    lately(project: LocalHostProjectReference, since: string | null): Promise<Pick<import("./assistant-inputs.js").LookEvent, "changed" | "by_hand">> };
   scheduledReport?: Pick<import("./assistant-scheduled.js").ScheduledPorts, "reportTo" | "stillReads">;
   /** The platform memory of this Home (specs/archive/memory-system). Absent: the Assistant keeps and recalls nothing. */
   /** `editor`: the Assistant's own call context, whose edits the memory owner asks the permission service about (see memory-host `withExecution`). */
@@ -167,6 +172,7 @@ export interface AssistantCaller {
 /** Direct sends may omit the page. An existing work supplies its binding, and new Home work resolves the personal space. */
 /** Captions are rendered in the reader's language. Only the event itself goes to a model. */
 export function pageEventText(event: import("./assistant-inputs.js").PageEvent): string {
+  if (event.source === "suggestion") return uiText.text("workbench.assistant-proactive.started", { words: event.words });
   return uiText.text("workbench.assistant-http.suggestion-title-did-not-run-why-read-latest", { title: event.title, why: say.text(event.outcome) });
 }
 

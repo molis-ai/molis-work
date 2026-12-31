@@ -17,7 +17,8 @@ import type {
  * So does changing what its room gives the Assistant. Version 2 of the four sets: the project is no longer named after the question's title, and
  * a recorded failure keeps its sort. Version 3: a source that refused refuses again when read again, and a weekly report's sources give their
  * period from today, not as fixed days, and two points of what must not be done say what does not count as doing it. Version 2 of the memory set:
- * its points say what the answer does. `title` is for people only.
+ * its points say what the answer does. Version 2 of the matters set: the nights after its conversations tidy and sum up too. `title` is for people
+ * only.
  */
 interface BankQuestion {
   readonly id: string;
@@ -27,6 +28,10 @@ interface BankQuestion {
   readonly task: EvaluationTask;
   /** Judged by the model on what the Assistant said and did, each on its own. */
   readonly points?: readonly EvaluationPoint[];
+  /** Judged on what the made plugin itself gave back (`task.make`), each on its own. */
+  readonly made?: readonly EvaluationPoint[];
+  /** The right result, for the reader: what the answer and the made plugin are measured against. Without it both go by the question's title. */
+  readonly right_text?: OwnedTextRef;
   /** Judged on what the platform kept of the earlier conversations (`task.before`), each on its own. */
   readonly kept?: readonly EvaluationPoint[];
   /** `what_text`: the check in the reader's language, kept beside the sample as the title's is. */
@@ -82,8 +87,8 @@ export function bankSet(set_id: EvaluationSetId, questions: readonly (BankQuesti
     titles: questions.map(question => [`bank.${set_id}.${question.id}`, question.title_text] as const),
     expectationTexts: questions.map(question => [`bank.${set_id}.${question.id}@${question.version ?? 1}`, Object.fromEntries([
       ...(question.checks ?? []).map((check, index) => [`check-${index + 1}`, check.what_text] as const),
-      // What the answer is judged on goes by the question's title.
-      ...(question.points?.length ? [["answer", question.title_text] as const] : []),
+      ...(question.made?.length ? [["made", question.right_text ?? question.title_text] as const] : []),
+      ...(question.points?.length ? [["answer", question.right_text ?? question.title_text] as const] : []),
       ...(question.kept?.length ? [["kept", KEPT_TEXT] as const] : []),
     ]) as Readonly<Record<string, OwnedTextRef>>] as const),
     samples: questions.map((question): EvaluationSampleInput => ({
@@ -92,6 +97,8 @@ export function bankSet(set_id: EvaluationSetId, questions: readonly (BankQuesti
       ...(question.awaits ? { awaits: question.awaits } : {}),
       expectations: [
         ...(question.checks ?? []).map((check, index): EvaluationExpectation => ({ expectation_id: `check-${index + 1}`, stage: check.stage ?? "execution", description: check.what, source: "deterministic", rule: check.rule })),
+        ...(question.made?.length ? [{ expectation_id: "made", stage: "execution", description: question.title, source: "evaluator",
+          rule: { evaluator_id: `bank.${set_id}.${question.id}.made`, evaluator_version: String(question.version ?? 1), rubric: question.title, about: "made_plugin", points: question.made } } satisfies EvaluationExpectation] : []),
         ...(question.points?.length ? [{ expectation_id: "answer", stage: "delivery", description: question.title, source: "evaluator",
           rule: { evaluator_id: `bank.${set_id}.${question.id}`, evaluator_version: String(question.version ?? 1), rubric: question.title, points: question.points } } satisfies EvaluationExpectation] : []),
         ...(question.kept?.length ? [{ expectation_id: "kept", stage: "execution", description: KEPT, source: "evaluator",

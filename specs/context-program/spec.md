@@ -8,7 +8,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① Shelf 已从常开双实例插件收归纯平台模块 `modules/shelf`（`system.shelf`，`kind: "system"`，`/api/platform/shelf`，`HostSurfaceRegistration` 右栏常驻），归轨道 C3/D，不再属插件轨 E；② W5 跨分区拖放（个人空间 → 项目）统一调用 UPP 星型版本化 Push（触发确认框与冲突保护），项目之间沿用 `placement.copy`/`move`。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：① Shelf 已从常开双实例插件收归纯平台模块 `modules/shelf`（`system.shelf`，`kind: "system"`，`/api/platform/shelf`，`HostSurfaceRegistration` 右栏常驻），归轨道 C3/D，不再属插件轨 E；② W5 跨分区拖放（个人空间 → 项目）统一调用 UPP 星型版本化 Push（触发确认框与冲突保护），项目之间沿用 `placement.copy`/`move`。
 
 ## 交接（2026-10-20）
 
@@ -272,7 +272,7 @@ interface ItemAttach {
 
 - **Shelf 格里各管一半**（用户已定）：DropAgent 原有的动作栏原样保留，管 Shelf 自己的动作（整合、提取文字、快捷动作、Agent 动作）；贴在选中行旁的浮条只显示「去别处」的动作（放进左边、建到别的插件、交给助理）。实现上用一条通用声明，不按插件名分支：页面在对象声明里写明「本提供方的动作由我自己陈列」，浮条就不重复列出这个提供方在这个表面上的动作。Shelf 的动作仍登记进池，在别的格或左边拿着文件时照样能被推荐。
 - **跨页面收集材料（F8）就用 Shelf**（用户已定）：「加入材料」就是放上 Shelf；在 Shelf 格里多选几项，浮条上就有「一起交给助理」。不另做临时暂存篮，材料跨页面、跨项目都留得住。
-- **F12 带到项目讨论**　[119-5](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5) 让工作台右栏讨论输入框报告落点，接收带出处的外部引文，取代 context-toolbar §10.4 里的待设计入口。沿用统一聊天底座。外部引文与引用已有消息的 `quote_id` 分开。只放进目标草稿，由人发送，和 [132](../project-discussion/spec.md#handoff) 联验。
+- **F12 带到项目讨论**　[119-5](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5) 让工作台右栏讨论输入框报告落点，接收带出处的外部引文，取代 context-toolbar §10.4 里的待设计入口。沿用统一聊天底座。外部引文与引用已有消息的 `quote_id` 分开。只放进目标草稿，由人发送，和 [132](../archive/project-discussion/spec.md#handoff) 联验。
 - **左→右**：「收进 Shelf」「记下灵光」就是这两个插件的创建入口，不另做一套。落进去之后，右栏自动切到那一格，并高亮新建的那一条（side-shelf 3.1「某件事需要右栏时打开相关的那一格」）。
 - **右栏插件格**按本插件的创建声明提供「一句话新建」。左侧目录是否展开、右栏是否支持发布都不决定创建能力。
 - **「文件」格收什么（2026-10-09 按[成果库定位](../archive/artifact-positioning/spec.md)核对）**：它是只读的汇总，收三样：项目的成果（固定版本，预览走类型 owner，与成果库同一份渲染）、各插件声明的文件来源（Pages 文档、工作区文件等）、Shelf 的材料（`shelf.files.entries`，个人范围，列材料与结果，不列文件夹和失败的）。**过程项一律不进**：Shelf 交给项目的文字材料 `shelf.text-material.v1`、Coding 的变更集与计划、Files 的快照等，不进「文件」格、成果库和搜索，所以也不会以「文件」格条目的身份成为手上的东西；它们只在消费它的插件里出现（Coding 的材料、Shelf 收下的副本）。Shelf 材料两边都出现：「文件」格只能看，Shelf 格能加工。
@@ -363,7 +363,7 @@ Coding 有两类东西和这套设计相关：一类是**现在就有的能力**
 
 | 条目 | 在这套设计里 |
 | --- | --- |
-| **C4 旁问（Codex `/btw`）** | 做成平台级形态：选中一段，浮条上出现「问一下」。两个提供方：Coding 的「问问这一轮 / 这个会话」（开一个只读的临时一轮，带会话上下文），助理的「问一下（不记入工作）」，在「更多」里按提供方区分。答案显示在浮条下方的面板槽里。边界：只读、不带工具、不改文件；不进会话历史；不打断正在跑的一轮；不进判断、不进记忆。三个出口：继续问、放进会话（写入类，出卡片）、复制。手上的东西在左边、右栏、助理面板都能问。核心（只读临时一轮）是 Coding 自己的活，浮条上的入口是这里的声明 |
+| **C4 旁问（Codex `/btw`）** | 做成平台级形态：选中一段，浮条上出现「问一下」。两个提供方：Coding 的「问问这一轮 / 这个会话」（开一个只读的临时一轮，带会话上下文），助理的「问一下（不记入工作）」，在「更多」里按提供方区分。答案显示在浮条下方的面板槽里。边界：只读、不改文件（2026-12-30 起能读这段对话的项目文件，见[决定 148](../post-anticorruption-roadmap/reference/decisions.md#decision-148)）；不进会话历史；不打断正在跑的一轮；不进判断、不进记忆。三个出口：继续问、放进会话（写入类，出卡片）、复制。手上的东西在左边、右栏、助理面板都能问。核心（只读临时一轮）是 Coding 自己的活，浮条上的入口是这里的声明 |
 | **C1 会话分叉（fork）** | 对象级动作：Coding 的一轮或一条回复旁边出现「从这里分叉」（用 G3 的 `anchor.element` 贴在那一行旁）。调用 SDK 的 `forkSession`（现在 Coding 和 agent-host 都还没接）；可选同时把文件回到那一轮的检查点。**会话列表要显示分叉关系**（C1 的验收：同一任务分叉出两种做法，做完再比较）。写入类，只许本机本人，出卡片 |
 | C3 长期记忆 | 与 F10「记住」用同一个记忆写入口：模型提出、用户确认后才写；入口一处，不做两套 |
 | C2 整段导出、分享 | 是整段会话的事，不是选区的事，不进浮条；以后可作为会话的对象级动作 |

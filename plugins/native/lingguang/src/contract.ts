@@ -25,7 +25,7 @@ export interface LingguangSpark {
 /** Reading a spark must not create a conversation or include a discussion about other sparks. */
 export interface LingguangSparkDetail {
   readonly spark: LingguangSpark;
-  readonly discussion?: { readonly id: string; readonly count: number };
+  readonly discussion?: Pick<LingguangConversation, "id" | "updated_at"> & { readonly count: number };
 }
 
 /** How much of the body a list row carries: its first line, cut to this many characters. The whole body is read with `get`. */

@@ -1,7 +1,7 @@
 import { ActionError, type ActionChangeText, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentMaterialUse, type AgentMemoryRecallFact, type AgentRunView, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentMaterialUse, type AgentMemoryRecallFact, type AgentReviewRequest, type AgentRunView, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantActivity, AssistantChanges, AssistantMethod, AssistantPendingReview, AssistantRound, AssistantRoundResult, AssistantUnsettledChange, AssistantWork, AssistantWorkObject, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -233,8 +233,8 @@ async function readUnsettledWrites(host: AgentHost, work: StoredWork, session: A
   });
 }
 
-export async function readPendingReviews(store: WorkReadsStore, actorId: string, host: AgentHost, work: StoredWork): Promise<AssistantPendingReview[]> {
-  const pending = host.reviews.list(ownerOf(work), "pending").filter(review => review.run?.session_id === work.session_id);
+export async function readPendingReviews(store: WorkReadsStore, actorId: string, host: AgentHost, work: StoredWork, own: (review: AgentReviewRequest) => boolean = review => review.run?.session_id === work.session_id): Promise<AssistantPendingReview[]> {
+  const pending = host.reviews.list(ownerOf(work), "pending").filter(own);
   if (!pending.length) return [];
   const titles = new Map<string, { kind: string; title?: string } | null>();
   const remember = (object: { id: string; kind: string }, title?: string | null) => {
@@ -426,7 +426,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
     pending_control: pendingAssistantControl(work, state),
     held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, terminal_hidden: work.terminal_hidden,
     character: storedCharacter(work.character),
-    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event,
+    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event, unlisted: work.look && true,
   };
   // An optional field is in the view only when the work has it.
   for (const key of Object.keys(optional) as Array<keyof typeof optional>) if (optional[key] !== undefined) Object.assign(view, { [key]: optional[key] });

@@ -43,6 +43,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * answers it with its unified permission check (prologue-conversation-board.ts `access`).
    */
   boardPermission: import("./prologue-conversation-board.js").BoardPermission;
+  /** Whether another AI tool on this computer has that folder of a project to itself now (`dispatch/outside.ts`). */
+  folderAlone?(workspace_id: string): boolean;
   /** SDK configuration is fixed when the Home starts its runtime. */
   budgets?: AssistantBudgets;
   /**
@@ -623,6 +625,7 @@ export interface PrologueRuntimePort {
       latest?: PrologueRestoredSession["runs"][number];
       planned?: AgentRunRef;
       /** `AgentSessionStatus.goes_on_runs`. */ goes_on_runs: string[];
+      forked_from?: PrologueRestoredSession["forked_from"];
     } | undefined>;
     /** `AgentSessionView.unsettled_write`; answered at once while no write is unknown. */ unsettledWrite?(sessionId: string): false | Promise<boolean>;
     /** `AgentRuntimeAdapter.unsettledBelow`. */ unsettledBelow?(sessionId: string): Promise<readonly string[]>;

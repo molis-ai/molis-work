@@ -7,12 +7,15 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction, type PluginActionClient, PluginDefinition, PluginDueChange, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { stillReadsBy } from "../apps/local-host/dist/agent-host-start-authority.js";
+import { holdPartition } from "../apps/local-host/dist/partition-platform-services.js";
+import { partitionPluginMembershipChanged } from "../apps/local-host/dist/partition-plugin-host.js";
 import { shippedOwnerManifest } from "../apps/local-host/dist/host-surfaces.js";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -154,6 +157,15 @@ test("S-task-grant-subjects C-09 what was handed in before something was taken b
   assert.equal(stillReadsBy(w.host, KEEPER, [], "personal", { permissions: [], ticks: ["space:use:nowhere"] }), false);
 });
 
+test("S-task-grant-subjects C-09 a plugin turned off and on again in a project that is not open is given nothing of what was written for it there", { timeout: 120_000 }, async t => {
+  const w = await world(t, [() => ({ name: REPORT, input: { words: "Handed in before." } }), () => "Handed in."]), work_id = await w.run(), at = w.project.project_id;
+  assert.equal((await w.over(work_id)).state, "succeeded");
+  await w.host.closeProject(w.project.reference);
+  for (const on of [false, true]) partitionPluginMembershipChanged(w.home, KEEPER, at, on);
+  await w.host.inspectActions(w.by, w.project.reference);
+  assert.deepEqual(await w.read(work_id), { work_id, state: "failed", reply: null, taken_back: true, problem: TAKEN_BACK });
+});
+
 test("S-skill-delegation a time's round works by the Skills named for it that the Assistant may open by itself; naming a manual one opens nothing", { timeout: 120_000 }, async t => {
   const w = await world(t), pack = "d2e673f9-2677-4066-8adb-057019be3090", of = (skill_id: string, plugin_id = pack) => ({ source: { kind: "plugin" as const, plugin_id }, skill_id });
   const body = "Give a daily report to the day's changes";
@@ -200,6 +212,22 @@ test("a plugin stops only the round its own time opened, and hears once how it e
   assert.deepEqual([await stop(work_id), await until("the plugin to be woken", () => w.woken.length), w.taken], [{ stopped: false }, 1, []]);
 });
 
+test("while the person holds back what a project does by itself, a plugin hears of the end of what it had begun, and of nothing else it waits for", { timeout: 120_000 }, async t => {
+  const gate = Promise.withResolvers<void>(), w = await world(t, [async () => { await gate.promise; return "Done."; }]);
+  t.after(() => gate.resolve());
+  const work_id = await w.run(), subject = { plugin_uuid: KEEPER, kind: ASSISTANT_SCHEDULED_KIND, id: work_id }, due = w.given.due!;
+  due.watch("ended", { subject, quiet_ms: 200, under_way: true });
+  due.watch("next", { subject, quiet_ms: 200 });
+  await until("the model to be asked", () => w.seen.length);
+  const held = holdPartition(w.home, w.project.project_id, new Date(Date.now() + 3_600_000).toISOString());
+  gate.resolve();
+  assert.equal((await w.over(work_id)).state, "succeeded");
+  await until("the plugin to be woken", () => w.woken.length);
+  assert.deepEqual(due.list().items.map(({ entry_key, held_until }) => [entry_key, held_until]), [["next", held]]);
+  holdPartition(w.home, w.project.project_id, null);
+  await until("the other one, once it may", () => w.woken.length === 2);
+});
+
 test("U-01 C-11 what a plugin had written for another is read from only what that one may read too, and what the person has left alone is not read by it or through anybody else", { timeout: 120_000 }, async t => {
   const seen: string[] = [], look = (one: ActionDefinition, provider: string): Reply => body => { seen.push(lastResult(body)); return reads(one, provider); };
   /** Both ways to it, in one round each. */
@@ -218,6 +246,21 @@ test("U-01 C-11 a plugin that calls through the keeper is one it is written for,
   assert.deepEqual(plugins.map(one => one.plugin_id), [BYSTANDER]);
   const { state, reply, without } = await w.over(work_id);
   assert.deepEqual([state, reply, without, w.taken.map(one => one.words)], ["succeeded", "Done.", ["feed:read"], ["Nothing of the mail."]]);
+});
+
+test("S-memory-spaces U-01 C-11 what a plugin had written for another is given none of the person's memories, also as they go on there; what it had written for itself is", { timeout: 120_000 }, async t => {
+  const w = await world(t), memory = bindActionClient(w.host.actionClient(w.project.reference), () => ({ ...w.by, permissions: LOCAL_OWNER_PERMISSIONS })), KEPT = ["CONCLUSIONS_FIRST", "METRIC_UNITS"];
+  await memory.invoke(memoryActions.write, { spaces: ["*"], kind: "convention", text: KEPT[0]!, card_id: "system.assistant/conversation/working" });
+  const marked = await memory.invoke(memoryActions.write, { spaces: ["*"], kind: "convention", text: KEPT[1]! });
+  await memory.invoke(memoryActions.change, { memory_id: marked.memory!.memory_id, action: "always", always: true });
+  const given = async (at: number) => { const round = JSON.stringify(await until("the round", () => w.seen[at])); return KEPT.filter(word => round.includes(word)); };
+  await w.over(await w.run());
+  assert.deepEqual(await given(0), KEPT);
+  const work_id = await w.run({ request_id: "neighbour", for_plugins: [NEIGHBOUR] });
+  await w.over(work_id);
+  await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { work_id, text: "Shorter, please.", request_id: "the-person-asks" });
+  assert.deepEqual([await given(1), await given(2)], [[], []]);
+  assert.ok(JSON.stringify(w.seen[2]).includes("for_other_plugins"), "told why nothing is kept there either: no switch of the person's is off");
 });
 
 test("S-task-grant-subjects C-09 what it is written for another by, taken back from that one during the round, ends the hand-in as well", { timeout: 120_000 }, async t => {

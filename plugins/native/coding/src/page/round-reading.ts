@@ -26,7 +26,7 @@ export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunVi
   readonly memory_recalled?: { readonly injected: readonly { readonly memory_id: string }[]; readonly answered?: readonly { readonly memory_id: string }[] };
   readonly memory_carried?: readonly string[];
   readonly turns?: readonly { readonly kind: string; readonly at?: string | null }[];
-  readonly frozen?: { readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
+  readonly frozen?: { readonly role_id?: string; readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
   readonly step_board?: { readonly terminal: boolean; readonly nodes: readonly { readonly id?: string; readonly parent_id?: string; readonly state: string; readonly skipped?: boolean; readonly scope_removed?: boolean; readonly unknown_outcome?: boolean }[] };
   /** The commits the repository gained while the round ran, by whoever made them; absent when that cannot be said. */
   readonly commits?: RoundCommits;
@@ -285,9 +285,17 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
         ...(context.passive ? {} : { actions: [...fix, check ? open(check.run.check_id) : setting] }), ...rowKey(run, `own-check:${key}`) };
     });
     const unlooked = uncheckedLines(run.checks).map(({ key, name, meta }): MwMadeRow => ({ name, meta, mark: "idle", ...(context.passive ? {} : { actions: [setting] }), ...rowKey(run, `own-check:${key}`) }));
+    const offer = rerun || none && context.goesOn ? {
+      attention: true,
+      meta: passed ? uiText.text("coding.round.card.read-previous", { result: checkWords(passed) }) : uiText.text("coding.round.card.read-project"),
+      ...(!context.passive ? { actions: [{ variant: "secondary" as const, label: uiText.text("coding.round.card.rerun-check"),
+        attrs: { "data-coding-read-check": run.ref.run_id, ...(rerun ? { "data-coding-check-call": rerun } : {}) } }] } : {}),
+    } : {};
+    const inspected = run.frozen?.role_id === "reader" && run.frozen.text_materials?.some(item => item.material_id === "rerun-check");
     return [...failed.map(check => row(check, { mark: check.stale ? "stale" : "failed", attention: true })), ...mine.filter(row => row.attention),
-      ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true } : {}), ...(rerun && !context.passive ? { actions: [{ variant: "secondary", label: uiText.text("coding.round.card.rerun-check"), attrs: { "data-coding-rerun-checks": run.ref.run_id, "data-coding-check-call": rerun } }] } : {}) })] : []), ...mine.filter(row => !row.attention), ...unlooked,
-      ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...(context.goesOn && !context.passive ? { actions: [{ variant: "secondary" as const, label: uiText.text("coding.round.run-check"), attrs: { "data-coding-run-check": "" } }] } : {}), ...rowKey(run, "check:none") }] : [])];
+      ...(passed ? [row(passed, { mark: passed.stale ? "stale" : "done", ...(passed.stale ? { attention: true } : {}), ...offer })] : []), ...mine.filter(row => !row.attention), ...unlooked,
+      ...(none ? [{ name: uiText.text("coding.round.no-check"), mark: "idle" as const, ...offer, ...rowKey(run, "check:none") }] : []),
+      ...(inspected ? [{ name: uiText.text("coding.round.card.rerun-check"), meta: uiText.text("coding.round.card.read-result"), mark: "idle" as const, attention: true, ...rowKey(run, "read-only-check") }] : [])];
   };
 
   /** Why it did not come to its end, and the way on. Only the newest round can be gone on from; one that was cut off is closed first. */

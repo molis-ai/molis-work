@@ -34,7 +34,7 @@ export const CODING_STYLES = `
 /* A plan's steps: the Goal list's row grammar — 28px rows, indented by depth, with state, prerequisites and who holds each. */
 .coding-board-entry { display:grid; column-gap:12px; align-items:center; }
 .coding-board-tree { margin:0; padding:0; list-style:none; }
-.coding-board-entry { position:relative; height:28px; padding:0 8px; border-radius:6px; }
+.coding-board-entry { position:relative; min-height:var(--compact-h); padding:0 8px; border-radius:6px; }
 .coding-board-entry:hover, .coding-board-entry:focus-within { background:var(--nav-hover, color-mix(in srgb, var(--ink) 5%, transparent)); }
 .coding-board-lead { display:flex; align-items:center; gap:4px; min-width:0; padding-left:calc(var(--board-depth, 0) * 16px); }
 .coding-board-guide { flex:none; display:grid; place-items:center; width:16px; height:28px; padding:0; border:0; background:transparent; color:var(--muted); }
@@ -62,17 +62,87 @@ export const CODING_STYLES = `
 .coding-board-avatar svg { width:12px; height:12px; color:var(--muted); }
 .coding-queued { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 8px; padding:8px 12px; border-radius:var(--radius-item, 8px); background:color-mix(in srgb, var(--amber) 12%, var(--paper)); }
 .coding-queued p { margin:0; font-size:13px; color:var(--ink); }
-.coding-queued-actions, .coding-overlap-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
-.coding-overlap-body { display:grid; gap:12px; max-width:32rem; padding:24px; }
-.coding-overlap-body h2 { margin:0; font-size:15px; }
-.coding-overlap-body ul { margin:0; padding-left:16px; display:grid; gap:8px; font-size:13px; }
-.coding-overlap-body p { margin:0; font-size:12px; color:var(--muted); }
-.coding-board-tools { position:absolute; right:8px; top:2px; display:none; gap:4px; padding:0 4px; border-radius:6px; background:var(--paper); box-shadow:var(--lift-1); }
-.coding-board-tools .mw-btn { width:24px; height:24px; min-height:24px; padding:0; }
+.coding-queued-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+/* 115-5: what is asked, and what a branch says of itself, stand on a soft ground of their own in the reading column. */
+.coding-overlap { display:grid; gap:6px; margin:0 16px 12px; padding:14px 16px; border-radius:14px; background:var(--rail); font-size:13px; line-height:1.6; animation:craft-rise var(--dur-panel,.28s) var(--ease-quint) both; }
+.coding-overlap[hidden] { display:none; }
+/* The platform's card is a sheet of its own: it is not laid on a second one. */
+.coding-overlap[data-approving] { padding:0; background:none; }
+.coding-overlap h3 { margin:0; font-size:14px; font-weight:var(--weight-title,600); line-height:1.5; overflow-wrap:anywhere; }
+.coding-overlap ul { margin:0; padding:0; list-style:none; color:var(--ink-soft); overflow-wrap:anywhere; }
+.coding-overlap p { margin:0; color:var(--muted); }
+.coding-overlap__actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.coding-overlap__actions[hidden] { display:none; }
+/* The end of a round: what branched off it stays, the way to branch off another comes with the pointer or the keyboard. */
+.coding-fork-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px; min-height:var(--compact-h); max-width:var(--coding-reading); margin:-20px auto 12px; }
+/* An answer's list of sources leaves no room of its own under it: the line stands below it, never over it. */
+.mw-cite-sources ~ .coding-reading--after[hidden] + .coding-fork-line { margin-top:4px; }
+.coding-fork-line .mw-btn { max-width:min(100%,28ch); color:var(--muted); font-weight:var(--weight-body,400); }
+.coding-fork-line .mw-btn > [data-slot=button-label] { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-fork-line .mw-btn:is(:hover,:focus-visible) { color:var(--ink); }
+.coding-fork-line [data-coding-fork-round] { opacity:0; transition:opacity .16s; }
+[data-run]:is(:hover,:focus-within) > .coding-fork-line [data-coding-fork-round] { opacity:1; }
+@media not ((hover:hover) and (pointer:fine)) { .coding-fork-line [data-coding-fork-round] { opacity:1; } }
+.coding-fork-origin { max-width:var(--coding-reading); margin:0 auto 24px; }
+.coding-fork-origin__said { display:grid; grid-template-columns:18px minmax(0,1fr) auto; align-items:center; gap:2px 12px; padding:12px 12px 12px 16px; border-radius:14px; background:var(--rail); font-size:13px; line-height:1.6; }
+.coding-fork-origin__mark { grid-row:1 / 3; align-self:start; margin-top:4px; color:var(--muted); }
+.coding-fork-origin__mark svg { display:block; width:16px; height:16px; }
+.coding-fork-origin__said > :is(strong,.coding-fork-origin__of) { grid-column:2; justify-self:start; max-width:100%; padding:0; border:0; border-radius:4px; background:none; color:var(--ink); font:inherit; font-size:14px; font-weight:var(--weight-control,500); text-align:start; overflow-wrap:anywhere; }
+.coding-fork-origin__of { cursor:pointer; }
+.coding-fork-origin__of:hover { text-decoration:underline; text-underline-offset:3px; }
+.coding-fork-origin__of:focus-visible { outline:var(--focus-stroke); outline-offset:2px; }
+.coding-fork-origin__said > p { grid-column:2; margin:0; color:var(--muted); }
+.coding-fork-origin__said > .mw-btn { grid-column:3; grid-row:1 / 3; }
+.coding-fork-origin > [data-coding-fork-review] { margin-top:8px; }
+@container molis-coding (max-width:460px) { .coding-fork-origin__said { grid-template-columns:18px minmax(0,1fr); } .coding-fork-origin__said > .mw-btn { grid-column:2; grid-row:auto; justify-self:start; margin-top:8px; } }
+/* The rounds a branch was given: the same words, a step back, and one line while they stand right beside it. */
+[data-coding-fork-earlier] { max-width:var(--coding-reading); margin:0 auto; }
+[data-coding-fork-earlier] > .coding-saved-round { opacity:.72; transition:opacity .2s; }
+[data-coding-fork-earlier] > .coding-saved-round:is(:hover,:focus-within) { opacity:1; }
+[data-coding-fork-earlier][data-folded] > :not([data-coding-fork-fold]) { display:none; }
+[data-coding-fork-fold] { display:flex; align-items:center; gap:6px; min-height:max(32px,var(--compact-h)); margin:0 0 12px -8px; padding:0 10px 0 6px; border:0; border-radius:9px; background:none; color:var(--muted); font:inherit; font-size:13px; cursor:pointer; }
+[data-coding-fork-fold]:hover { background:var(--nav-hover); color:var(--ink); }
+[data-coding-fork-fold]:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; }
+[data-coding-fork-fold] svg { width:13px; height:13px; transition:transform .2s var(--ease-quint); }
+[data-coding-fork-fold][aria-expanded=true] svg { transform:rotate(90deg); }
+/* What was brought from beside the conversation, over the box it goes with. */
+.coding-brought { display:inline-flex; align-items:center; gap:6px; max-width:min(100%,44ch); height:28px; padding:0 4px 0 10px; border-radius:9px; background:var(--rail); color:var(--ink-soft); font-size:12px; }
+.coding-brought > svg { flex:none; width:14px; height:14px; color:var(--muted); }
+.coding-brought > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-brought > button { flex:none; display:grid; place-items:center; width:22px; height:22px; padding:0; border:0; border-radius:6px; background:none; color:var(--muted); cursor:pointer; }
+.coding-brought > button:hover { background:var(--nav-hover); color:var(--ink); }
+.coding-brought > button:focus-visible { outline:var(--focus-stroke); outline-offset:-2px; }
+.coding-brought > button svg { width:12px; height:12px; }
+/* A question beside a conversation has the page to itself. */
+[data-coding-asking] :is(.coding-home,.coding-stage) { display:none !important; }
+.coding-aside { display:flex; flex-direction:column; box-sizing:border-box; height:100%; min-height:0; padding-inline:var(--mw-page-insets,24px); }
+.coding-aside[hidden] { display:none; }
+.coding-aside > .coding-aside__head, .coding-aside__list > * { box-sizing:border-box; width:min(100%,var(--coding-reading)); margin-inline:auto; }
+.coding-aside__head { display:flex; align-items:center; gap:8px; flex:none; padding-block:10px; }
+.coding-aside__head > div { flex:1; min-width:0; }
+.coding-aside__head h2 { margin:0; font-size:15px; font-weight:var(--weight-title,600); line-height:1.5; }
+.coding-aside__head p { display:flex; min-width:0; margin:0; color:var(--muted); font-size:12px; line-height:20px; }
+.coding-aside__head p > span { flex:none; }
+.coding-aside__head p .mw-btn--link { display:block; min-width:0; height:20px; text-align:start; min-height:20px; padding:0; overflow:hidden; color:inherit; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.coding-aside__list { flex:1; min-height:0; padding-block:12px calc(24px + var(--mw-bar-over,0px)); overflow-y:auto; overscroll-behavior:contain; }
+.coding-aside__empty { display:grid; gap:4px; color:var(--muted); font-size:14px; line-height:1.65; }
+.coding-aside__empty[hidden] { display:none; }
+.coding-aside__empty strong { color:var(--ink); font-size:16px; font-weight:var(--weight-title,600); }
+.coding-aside__pair { margin-bottom:28px; }
+/* Outlined, not filled: what is asked here is not said in the conversation. */
+.coding-aside__asked { width:fit-content; max-width:min(64ch,85%); margin:0 0 14px auto; padding:10px 15px; box-sizing:border-box; border:1px solid var(--line-strong,var(--line)); border-radius:19px 19px 5px 19px; font-size:13px; line-height:1.7; white-space:pre-wrap; overflow-wrap:anywhere; }
+.coding-aside__state { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
+.coding-aside .coding-turn { margin-bottom:0; }
+.coding-aside > [data-coding-input] { flex:none; }
+.coding-export { width:min(300px,calc(100vw - 32px)); padding:10px; }
+.coding-export > strong { display:block; padding:2px 8px 8px; font-size:13px; font-weight:var(--weight-title,600); }
+.coding-export > p { margin:8px 8px 4px; color:var(--muted); font-size:12px; line-height:1.6; }
+@media (prefers-reduced-motion:reduce) { .coding-overlap { animation:none; } .coding-fork-line [data-coding-fork-round],[data-coding-fork-fold] svg,[data-coding-fork-earlier] > .coding-saved-round { transition:none; } }
+.coding-board-tools { position:absolute; right:8px; inset-block:0; display:none; align-items:center; gap:4px; padding:0 4px; border-radius:6px; background:var(--paper); box-shadow:var(--lift-1); }
 .coding-board-tools svg { width:12px; height:12px; }
 .coding-board-entry:hover .coding-board-tools, .coding-board-entry:focus-within .coding-board-tools { display:inline-flex; }
 @container molis-coding (max-width:760px) {
-  .coding-board-entry { grid-template-columns:minmax(0,1fr) auto auto; height:auto; min-height:32px; row-gap:0; }
+  .coding-board-entry { grid-template-columns:minmax(0,1fr) auto auto; min-height:max(32px,var(--compact-h)); row-gap:0; }
   .coding-board-deps, .coding-board-time { display:none; }
 }
 /* A record takes the place of the conversation: a subtask's own conversation, a round alone, the plan a round carries out, or the task
@@ -172,7 +242,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-mail h3 { margin:0; }
 .coding-mail-head { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; }
 .coding-mail-line { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:0; min-width:0; overflow-wrap:anywhere; }
-.coding-mail-line .mw-btn { min-height:24px; height:auto; padding:4px; max-width:100%; white-space:normal; text-align:left; overflow-wrap:anywhere; }
+.coding-mail-line .mw-btn { padding:0 4px; max-width:100%; white-space:normal; text-align:left; overflow-wrap:anywhere; }
 .coding-mail-note { margin:0; font-size:12px; color:var(--muted); }
 .coding-mail-body > summary { cursor:pointer; font-size:12px; color:var(--muted); }
 .coding-mail-body p { margin:8px 0 0; white-space:pre-wrap; }
@@ -205,7 +275,14 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-report h1,.coding-report h2,.coding-report h3 { margin:1.4em 0 .5em; font-weight:600; line-height:1.4; }.coding-report > :first-child { margin-top:0; }
 .coding-report h1 { font-size:20px; }.coding-report h2 { font-size:15px; }.coding-report h3 { font-size:15px; }.coding-report :not(pre) > code { padding:.12em .38em; border-radius:5px; background:color-mix(in srgb,var(--ink) 6%,transparent); font-size:.88em; }
 .coding-report pre { position:relative; overflow:auto; padding:12px 16px; background:var(--rail); border:1px solid var(--line); border-radius:var(--radius-control); }
-.coding-report .coding-code-copy { position:absolute; top:6px; right:6px; height:24px; min-height:24px; padding:0 8px; font-size:12px; opacity:0; transition:opacity var(--dur-stagger) var(--ease-quint); }.coding-report pre:hover .coding-code-copy,.coding-report pre:focus-within .coding-code-copy,.coding-report .coding-code-copy:focus-visible { opacity:1; }.coding-report pre:hover .coding-code-copy:not(:focus-visible) { transition:opacity var(--dur-hover) var(--ease-quint) 100ms; }@media (hover:none) { .coding-report .coding-code-copy { opacity:1; } }
+/* A single line of code must still have room for the copy target inside its scroll area. */
+:is(.coding-report,.coding-turn) pre[data-enriched] {
+  min-height:calc(var(--compact-h) + 2px);
+  .coding-code-copy { position:absolute; right:6px; top:clamp(0px,(100% - var(--compact-h)) / 2,6px); padding:0 8px; font-size:12px; opacity:0; transition:opacity var(--dur-stagger) var(--ease-quint); }
+  &:is(:hover,:focus-within) .coding-code-copy { opacity:1; }
+  &:hover .coding-code-copy:not(:focus-visible) { transition:opacity var(--dur-hover) var(--ease-quint) 100ms; }
+  @media (hover:none) { .coding-code-copy { opacity:1; } }
+}
 .coding-report-source,[data-coding-report-status] { font-size:12px; color:var(--muted); }
 .coding-turn,[data-run] > .mw-tray { max-width:var(--coding-reading); margin:0 auto 24px; font-size:13px; }.coding-turn { line-height:1.7; overflow-wrap:anywhere; }
 /* The person's own words sit as a bubble on the column's right edge; the Agent's reply reads as the page. */
@@ -219,7 +296,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-turn pre { position:relative; max-width:100%; margin:.4em 0 1em; overflow:auto; background:var(--rail); padding:12px 16px; border:1px solid var(--line); border-radius:10px; line-height:1.6; tab-size:var(--code-tab,4); }
 .coding-turn pre code { font-size:12px; }.coding-turn table { display:block; overflow:auto; border-collapse:collapse; }.coding-turn td,.coding-turn th { padding:4px 8px; border:1px solid var(--line); font-weight:400; }
 .coding-turn h1,.coding-turn h2,.coding-turn h3,.coding-turn h4 { margin:1.3em 0 .5em; font-weight:600; line-height:1.4; }.coding-turn > :first-child { margin-top:0; }.coding-turn h1 {font-size:17px}.coding-turn h2,.coding-turn h3,.coding-turn h4 {font-size:15px}
-.coding-turn .coding-code-copy { position:absolute; right:6px; top:6px; height:24px; min-height:24px; padding:0 8px; font-size:12px; opacity:0; transition:opacity var(--dur-stagger) var(--ease-quint); }.coding-turn pre:hover .coding-code-copy,.coding-turn pre:focus-within .coding-code-copy,.coding-turn .coding-code-copy:focus-visible { opacity:1; }.coding-turn pre:hover .coding-code-copy:not(:focus-visible) { transition:opacity var(--dur-hover) var(--ease-quint) 100ms; }@media (hover:none) { .coding-turn .coding-code-copy { opacity:1; } }
 .coding-status { flex:none; min-height:18px; margin:0; padding:4px 16px; font-size:12px; color:var(--muted); }
 .coding-status[data-error=true] { color:var(--tone-blocked,var(--ink)); }
 /* A run's waiting question is the shared question card (A2); in the thread it keeps the reading width. */
@@ -287,7 +363,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-command > div p.coding-command-recorded { margin-top:0; font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace); overflow-wrap:anywhere; }
 .coding-command pre { max-height:320px; margin:0; overflow:auto; white-space:pre-wrap; font-size:12px; background:var(--rail); padding:12px; border-radius:8px; }
 /* Floats over the transcript's last lines, centred above the composer; its box nets to zero height in flow. */
-.coding-dialogue .coding-jump { position:relative; z-index:3; align-self:center; flex:none; gap:8px; height:30px; min-height:30px; margin:-48px auto 12px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--ink); font-size:12px; box-shadow: var(--lift-2); }
+.coding-dialogue .coding-jump { position:relative; z-index:3; align-self:center; flex:none; gap:8px; margin:-48px auto 12px; padding:0 12px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--ink); font-size:12px; box-shadow: var(--lift-2); }
 .coding-dialogue .coding-jump svg { width:14px; height:14px; }
 @media (prefers-reduced-motion:no-preference) { .coding-dialogue .coding-jump:not([hidden]) { animation:craft-rise var(--dur-move) var(--ease-quint) both; } }
 [data-companion-open=true] .coding-stage { grid-template-columns:minmax(0,1fr); }
@@ -594,14 +670,14 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-outcome-given { flex:1 0 100%; min-width:0; overflow:hidden; color:var(--muted); font-size:12px; line-height:18px; text-overflow:ellipsis; white-space:nowrap; }
 .coding-outcome-phase { flex:1 1 auto; display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--muted); }
 .coding-outcome-phase[data-tone=done] { color:var(--green); }.coding-outcome-phase[data-tone=failed] { color:var(--red); }
-.coding-outcome .mw-btn { height:26px; min-height:26px; padding:0 8px; gap:4px; font-size:12px; color:var(--muted); }
+.coding-outcome .mw-btn { padding:0 8px; gap:4px; font-size:12px; color:var(--muted); }
 .coding-outcome .mw-btn:hover { color:var(--ink); }
 .coding-outcome .mw-btn svg { width:14px; height:14px; }
 .coding-checkpoints > summary { cursor:pointer; color:var(--ink); font-size:13px; font-weight:500; }
 .coding-checkpoints > p { margin:8px 0; }
 @container molis-coding (max-width:760px) {
   .coding-tool-tabs .coding-results-close { width:var(--compact-h); height:var(--compact-h); }
-  .coding-outcome .mw-btn,.coding-outcome-name,.coding-command > summary { min-height:var(--compact-h); }
+  .coding-outcome-name,.coding-command > summary { min-height:var(--compact-h); }
 }
 
 /* Streaming caret: sits after the last line the model has written so far. */
@@ -641,7 +717,7 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-plan-form { display:grid; gap:8px; margin:4px 0 8px 32px; padding:8px; border:1px solid var(--line); border-radius:8px; }
 .coding-plan-form .mw-input { height:30px; font-size:13px; }
 .coding-plan-form-actions { display:flex; justify-content:flex-end; gap:8px; }
-.coding-plan-form-actions .mw-btn { height:26px; min-height:26px; font-size:12px; }
+.coding-plan-form-actions .mw-btn { font-size:12px; }
 .coding-plan-foot { margin:8px 0 0; font-size:12px; color:var(--faint); }
 @media (hover:none) { .coding-board-tools { display:inline-flex; } }
 @container molis-coding (max-width:760px) { .coding-board--compact .coding-board-entry { grid-template-columns:minmax(0,1fr) auto; } .coding-board--compact :is(.coding-board-deps,.coding-board-meta) { display:none; } .coding-board-tools { display:inline-flex; position:static; box-shadow:none; } }
@@ -745,7 +821,7 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
   .mw-layout-primitives .coding-dialogue > :is(.coding-dialogue-head,.coding-turns,.coding-composer,[data-coding-report-reader]) { padding-left:var(--coding-start); padding-right:max(12px, 100% - var(--coding-reading) - var(--coding-start)); }
   /* What sits over the bar's box is as wide as the box and starts at its left edge too. */
   .mw-layout-primitives .coding-dialogue > .coding-composer { align-items:flex-start; }
-  .mw-layout-primitives .coding-dialogue > :is(.coding-status,.coding-queued) { box-sizing:border-box; width:min(100% - var(--coding-start) - 12px, var(--coding-reading)); margin-left:var(--coding-start); margin-right:auto; }
+  .mw-layout-primitives .coding-dialogue > :is(.coding-status,.coding-queued,.coding-overlap) { box-sizing:border-box; width:min(100% - var(--coding-start) - 12px, var(--coding-reading)); margin-left:var(--coding-start); margin-right:auto; }
 }
 
 /* CUI-06 / D-41 historical long user message folding (>300px) with until-found tail. */

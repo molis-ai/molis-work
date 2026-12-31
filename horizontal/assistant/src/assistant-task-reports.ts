@@ -1,11 +1,12 @@
 import { ASSISTANT_REPORT_ROLE_ID } from "./assistant-agent.js";
 import { hostLog, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentActionClient, AgentChosenTaker, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { followedJobKey, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { actionReaches, followedJobKey, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { readsInside } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { assistantErrors, reportedTask } from "./assistant-errors.js";
@@ -341,16 +342,19 @@ export const REPORT_SURFACE = "assistant-report";
  * what holds it is this, not the words. `report`: the one command a plugin whose time came takes the result with (S-task-grant-subjects),
  * a tool of its own beside these reads; a call of it through them is refused as any other command is. `chosen`: whom the person chose beforehand for what
  * has to be changed: the round may hand work on to that one, and to nobody else (S-agent-handover). A round has one of the two at most.
+ * `inside`: a look the Assistant takes by itself. It reads what is here and asks nobody outside (decision 141): a search of the web, of a connected mailbox or of an
+ * outside MCP server only reads as well, and what it is asked with goes out all the same.
  */
-export function reportOnlyAuthority(authority: AgentStartAuthority, { report, chosen }: { readonly report?: BindRoundReport | undefined; readonly chosen?: AgentChosenTaker | undefined } = {}): AgentStartAuthority {
+export function reportOnlyAuthority(authority: AgentStartAuthority, { report, chosen, inside }: { readonly report?: BindRoundReport | undefined; readonly chosen?: AgentChosenTaker | undefined; readonly inside?: boolean | undefined } = {}): AgentStartAuthority {
   const actions = authority.actions;
   if (!actions) return authority;
   return { ...authority, actions: async (...args: Parameters<NonNullable<AgentStartAuthority["actions"]>>) => {
     const all = await actions(...args), session = args[1]?.session;
-    const reads = async () => (await all.discover()).filter(view => view.operation === "query");
+    const may = async (view: ActionView) => inside ? readsInside(view) && !await actionReaches(all, view) : view.operation === "query";
+    const reads = async () => { const views = await all.discover(), kept = await Promise.all(views.map(may)); return views.filter((_, at) => kept[at]); };
     const readOne = async (action: ActionReference) => {
       const view = await exactBoundActionView(all, action);
-      return view?.operation === "query" ? view : undefined;
+      return view && await may(view) ? view : undefined;
     };
     const readable = async (action: ExactActionReference) => {
       if (!(await readOne(action))) throw assistantErrors.action_revoked("Report-only turn denied a write or delegation", { key: "workbench.assistant.error.report-only" });

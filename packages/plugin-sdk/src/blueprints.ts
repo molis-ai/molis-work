@@ -291,8 +291,9 @@ function inspectTemplate(value: unknown, path: string, inspection: Inspection): 
 
 function inspectExample(value: unknown, inspection: Inspection): void {
   const path = "$.example_task", { problems } = inspection;
-  const example = objectAt(value, path, ["title", "input", "step_ids", "result"], problems);
+  const example = objectAt(value, path, ["title", "input", "prefill", "step_ids", "result"], problems);
   if (!example) return;
+  if (example.prefill !== undefined && typeof example.prefill !== "boolean") problems.push({ path: `${path}.prefill`, reason: "prefill must be a boolean" });
   inspectText(example.title, `${path}.title`, inspection);
   inspectText(example.input, `${path}.input`, inspection);
   inspectIds(example.step_ids, `${path}.step_ids`, problems);

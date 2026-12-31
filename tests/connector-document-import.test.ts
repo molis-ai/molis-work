@@ -123,3 +123,33 @@ test("an OAuth document retries the entire read once on a structured refusal and
     assert.deepEqual(artifacts.query.listArtifacts("personal"), before);
   });
 });
+
+test("an import that cannot renew its sign-in asks to sign in again only when the service refused it", async t => {
+  const { startApiOAuth, completeApiOAuth } = await import("@molis-ai/molis-work-service-connectors");
+  const home = mkdtempSync(join(tmpdir(), "notion-renew-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  await startService(home, "notion");
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES('personal');");
+  createArtifactsSchema(db as unknown as ArtifactsSqliteDatabase);
+  const artifacts = new ArtifactsModule({ db: db as unknown as ArtifactsSqliteDatabase, appendEvent: () => 1, eventCursor: () => 1 });
+  const ports = { projectId: "personal", actorId: "fixture", ownerActorId: "fixture", routePrefix: "", artifacts };
+  const origin = "http://127.0.0.1:19359";
+  let renewal: () => Response = () => Response.json({ access_token: "access", refresh_token: "refresh", expires_in: 1, workspace_id: "ws", workspace_name: "Acme", bot_id: "bot" });
+  oauthNetwork(t, url => url.endsWith("/oauth/token") ? renewal() : Response.json({ object: "user", id: "bot", type: "bot", bot: { workspace_name: "Acme" } }));
+  await runWithMolisWorkHome(home, async () => {
+    const login = await startApiOAuth(home, { serviceId: "notion", origin, displayName: "Acme", clientId: "app", clientSecret: "app-secret" });
+    await completeApiOAuth(home, { origin, callback: "http://localhost:19359/api/settings/connectors/notion/oauth/callback",
+      state: new URL(login.authorization_url).searchParams.get("state")!, code: "approved" });
+    const refused = async () => importLocalArtifactDocument({ source: "notion", url: "https://notion.so/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, ports).then(() => assert.fail("imported"), error => error);
+    const unreachable = { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", recovery: undefined };
+    const seen = ({ code, text_key, recovery }: { code: string; text_key: string; recovery?: string }) => ({ code, text_key, recovery });
+    renewal = () => { throw new Error("offline"); };
+    assert.deepEqual(seen(await refused()), unreachable);
+    renewal = () => Response.json({}, { status: 503 });
+    assert.deepEqual(seen(await refused()), unreachable);
+    renewal = () => Response.json({ error: "invalid_grant" }, { status: 400 });
+    assert.deepEqual(seen(await refused()), { code: "artifacts.document.credentials_unavailable", text_key: "workbench.artifacts.error.reauthorize", recovery: "reconnect" });
+  });
+});

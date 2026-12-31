@@ -1,5 +1,6 @@
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { handsToKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { askInQueue, type PersonAnswer, type PersonQuestion } from "../person-asks.js";
 import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { handWorkPermission } from "../review-decisions.js";
@@ -17,12 +18,12 @@ export async function askPerson({ state, queue }: { readonly state: Pick<RoundSt
     tell: (review_id, asking) => { for (const hear of state.personAsks) hear(run, review_id, asking, question.document.kind); } }, question);
 }
 
-/** Whether a part of a round's work may go to another plugin, and into which of its folders when nobody said (dispatch/hand-over.ts). */
+/** Whether a part of a round's work may go to another plugin or tool, and into which of its folders when nobody said (dispatch/hand-over.ts). */
 export function askHandout(index: Pick<SessionIndexStore, "read">, state: Pick<RoundState, "activeRuns" | "personAsks">, queue: AgentReviewQueue): NonNullable<AgentCollaborationPort["askHandout"]> {
-  // The plugins a round was told no for, for as long as it runs: it does not ask again.
+  // Those a round was told no for, for as long as it runs: it does not ask again.
   const refused = new WeakMap<object, Set<string>>();
   return async (run, { title, document, hands_to, lasting, later }) => {
-    const saved = await index.read(run.session_id), round = state.activeRuns.get(run.run_id), asked = later ? `${hands_to.plugin_id}:later` : hands_to.plugin_id;
+    const saved = await index.read(run.session_id), round = state.activeRuns.get(run.run_id), asked = `${handsToKey(hands_to)}${later ? ":later" : ""}`;
     if (!saved || !round || refused.get(round)?.has(asked)) return undefined;
     const { yes, decision, kept } = await askPerson({ state, queue }, saved.owner, run, { about: "hand", document, target: title, ...(lasting ? { lasting: handWorkPermission(saved.owner, hands_to), ...(document.folders ? {} : { alone: true as const }) } : {}) });
     if (!yes) { refused.set(round, (refused.get(round) ?? new Set()).add(asked)); return undefined; }

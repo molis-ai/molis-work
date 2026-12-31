@@ -109,7 +109,7 @@ async function runtimeSessionOf(a: CodingActivation, record: CodingSessionRecord
   const chosen = kept(a, record.session_id)?.workspace_id, folders = await projectFolders(api);
   const folder = folders.find(entry => entry.workspace_id === chosen && entry.realpath_verified) ?? folders.find(entry => entry.realpath_verified);
   if (!folder) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
-  const session = await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
+  const session = await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title, session_item: record.session_id }]);
   await execution.sessions.setRuntimeSession(beforeWrite, a.projectId, record.session_id, session.session_id, new Date().toISOString());
   return session.session_id;
 }

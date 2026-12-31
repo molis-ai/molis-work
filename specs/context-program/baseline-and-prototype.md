@@ -57,7 +57,7 @@
 | 待核对 | 结论 | 依据 | 对设计的影响 |
 | --- | --- | --- | --- |
 | 生成插件的绘制处能否代写对象声明和「✦」 | **部分可以** | 所有生成插件都由同一个客户端 `packages/design-system/src/plugin-component-client.ts` 绘制，画在沙箱框（`?frame=workbench`）里；它记着每个集合选中的记录；带 `submit` 的录入部件（`intent: "input"`）就是「新建」 | 「✦」槽和创建入口可以由平台代写：从录入部件的提交动作派生。对象声明还缺两样：生成插件没有 `subject.read` 读取器，记录的对象种类也没有机器可读的声明，要由平台按读取绑定派生种类和读取器；框是 iframe，要像分屏窗格一样把焦点转发上来。排在 context-toolbar §11.6 波次 3 之前做一个平台侧的统一声明（§11.2 已写明） |
-| Goals 事件类动作的能力名 | **已核对** | `plugins/native/goals/src/actions.ts:104`（`goals.note`）、`event-command-actions.ts`（`goals.progress.record`、`goals.concerns.apply`、`goals.decisions.request`）、`configuration-actions.ts:39`（`goals.relations.add`，只许人） | 「记为备注」「提出问题」「请求决定」「记进展」各有现成动作，受众含 agent；「关联到别的 Goal」只能由人在界面里点。「风险」已移出 Goals（另有待做的[风险插件](../risk-plugin/spec.md)），浮条里不再写「记为风险」 |
+| Goals 事件类动作的能力名 | **已核对** | `plugins/native/goals/src/actions.ts:104`（`goals.note`）、`event-command-actions.ts`（`goals.progress.record`、`goals.concerns.apply`、`goals.decisions.request`）、`configuration-actions.ts:39`（`goals.relations.add`，只许人） | 「记为备注」「提出问题」「请求决定」「记进展」各有现成动作，受众含 agent；「关联到别的 Goal」只能由人在界面里点。「风险」已移出 Goals（另有待做的[风险插件](../archive/risk-plugin/spec.md)），浮条里不再写「记为风险」 |
 | 记忆合同有没有显式写入入口 | **有** | `packages/contracts/src/services/memory.ts:449` 的 `memory.write`（受众 user、agent；无 plugin 受众（2026-10-11 校正）），撤销 `memory.changes.undo` | F10 直接用它，不用新合同；人点的写入经写入门直接生效并带撤销 |
 | Shelf 有没有创建文字材料的动作 | **有** | `plugins/native/shelf/src/actions.ts` 的 `shelf.items.admit`（收文字、标题，个人范围，受众 user、workflow、agent、mcp）；撤销 `shelf.items.delete` | 「收进 Shelf」的底层动作就是它，声明了撤销，所以可以直接执行并带「撤销」。它的输入没有出处字段，出处先写进正文开头（与浏览器「交给助理」的做法相同），以后需要再给 admit 加字段 |
 | Coding 转录里的选字算不算会话对象；Jelly 笔记块能否选中 | **Coding 算；Jelly 现在不行** | Coding：转录是普通 DOM，每一轮是 `article.coding-turn[data-turn=<turn_id>]`（`plugins/native/coding/src/client.ts:853`），根元素声明 `coding_session`（:1125），通用选区路径不排除它。Jelly：笔记块是 `contenteditable`（`plugins/native/jelly/src/client-content.ts:30`），通用路径的 `own()` 排除可编辑区 | Coding 转录里选字就是 `coding_session` 的选区；「从这里分叉」用 `data-turn` 那一行作 `anchor.element`，输入里带 `turn_id`。Jelly 笔记的选字并进 G1（文本框与可编辑区的选区），另外 Jelly 也有自己的格式条（`jelly-format-bar`），按 Pages 的做法迁成浮条工具 |
@@ -78,7 +78,7 @@
   - 复用现行 `AssistantPreparedCard` 与卡片入口；这条是历史接口协作记录，不构成保留旧形状或读取兼容的要求。旧卡片 404/405 回退已删除，不恢复；合同变更遵守现行合同规则；
   - `context-actions.ts`、底栏动作条的容器（`assistant-dock.ts:72`）与样式（`craft-finish.ts:1079–1145`）归本设计，那边不改，也不依赖底部动作条。
 - **[repository-anti-corruption](../archive/repository-anti-corruption/spec.md)**：它在拆 `AssistantService` 等巨大单元；本设计改到同一文件前先问。
-- **[risk-plugin](../risk-plugin/spec.md)**：「记为风险」的去处等它落地，由它声明创建入口。
+- **[risk-plugin](../archive/risk-plugin/spec.md)**：「记为风险」的去处等它落地，由它声明创建入口。
 
 ### 15.7 本轮实施基准与已确认纠正（2026-10-11）
 

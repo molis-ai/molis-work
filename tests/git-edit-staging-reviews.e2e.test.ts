@@ -110,6 +110,15 @@ test("91B-3 Git stages the picked changes and then the rest at a press, says wha
   await frame.waitFor("document.querySelectorAll('[data-git-group=changes] [data-git-path]').length === 4", 30_000);
   const staged = () => git("diff", "--cached", "--name-only").split("\n").filter(Boolean);
 
+  // The row action only moves that file. The list stays on screen and the reverse action is available there.
+  const single = (action: string) => `[data-git-path][title="one.txt"] [data-git-single="${action}"]`;
+  for (const [action, next, expected] of [["stage", "unstage", ["one.txt"]], ["unstage", "stage", []]] as const) {
+    await frame.click(single(action));
+    await frame.waitFor(`document.querySelector('${single(next)}')?.checkVisibility() && !document.querySelector('${single(next)}').disabled`, 30_000);
+    assert.deepEqual(staged(), expected);
+    assert.equal(await frame.evaluate("document.querySelector('[data-git-results]').checkVisibility()"), false);
+  }
+
   // Two of them first, picked in the list.
   // A row shows its box once the pointer is on it.
   for (const name of ["one.txt", "two.txt"]) await frame.evaluate(`document.querySelector('[data-git-group=changes] [title="${name}"] .mw-check').click()`);
@@ -165,6 +174,21 @@ test("91B-3 Git reads on from file to file, and goes to the next one once a file
   await frame.click(openFile("a.txt"));
   await at("a.txt", "1 / 4");
   assert.deepEqual(await frame.evaluate("[-1, 1].map(step => document.querySelector(`[data-git-step=\"${step}\"]`).disabled)"), [true, false]);
+  for (const touch of [true, false]) {
+    const input = { enabled: touch, maxTouchPoints: 1 };
+    await browser.command("Emulation.setTouchEmulationEnabled", input, browser.sessionId);
+    await frame.frameCommand("Emulation.setTouchEmulationEnabled", input);
+    await frame.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    const sizes = await frame.evaluate<[number, number, number][]>(`Array.from(document.querySelectorAll('[data-git-pager] button'), button => {
+      const { width, height } = button.getBoundingClientRect();
+      return [width, height, button.clientHeight];
+    })`);
+    assert.equal(sizes.length, 3, "previous, position and next");
+    for (const [width, height, face] of sizes) {
+      assert.equal(touch ? face : height, 28, `wide Git pager, touch=${touch}`);
+      if (touch) assert.ok(Math.min(width, height) >= 44, `pager target ${width} × ${height}`);
+    }
+  }
   await frame.click('[data-git-step="1"]');
   await at("b.txt", "2 / 4");
   // The directory marks the file that is read now; one opened from it has a tab, which goes with the reading.

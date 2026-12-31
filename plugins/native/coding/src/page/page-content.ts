@@ -67,6 +67,23 @@ function renderRecoverySection(p: CodingUiPrimitives): string {
         </section>`;
 }
 
+/** The formats a conversation is saved in, in the place of the menu that led here (browser/main/export-talk.ts). */
+function renderExportMenu(p: CodingUiPrimitives): string {
+  return renderMenu({ labelledBy: "coding-export-title", className: "mw-anchored-menu coding-export", attrs: { id: "coding-export", popover: "auto", "data-menu-end": "" }, items: `<strong id="coding-export-title">${p.escape(uiText.text("coding.export.title"))}</strong>`
+    + renderMenuItem({ label: uiText.text("coding.export.html"), description: uiText.text("coding.export.html-hint"), iconName: "globe", attrs: { "data-coding-export-as": "html" } })
+    + renderMenuItem({ label: "Markdown", description: uiText.text("coding.export.markdown-hint"), iconName: "file", attrs: { "data-coding-export-as": "markdown" } })
+    + `<p>${p.escape(uiText.text("coding.export.note"))}</p>` });
+}
+
+/** What is asked beside a conversation, on a page of its own (browser/main/aside.ts). */
+function renderAside(p: CodingUiPrimitives): string {
+  return `<section class="coding-aside" data-coding-aside aria-label="${p.escape(uiText.text("coding.aside.title"))}" hidden>
+      <header class="coding-aside__head"><div><h2>${p.escape(uiText.text("coding.aside.title"))}</h2><p><button type="button" class="mw-btn mw-btn--link" data-coding-aside-about></button><span>${p.escape(uiText.text("coding.aside.unkept"))}</span></p></div>
+        ${renderButton({ label: uiText.text("coding.aside.bring"), variant: "secondary", size: "sm", attrs: { "data-coding-aside-bring": "", hidden: true } })}${renderButton({ label: uiText.text("coding.aside.drop"), variant: "ghost", icon: "x", iconOnly: true, attrs: { title: uiText.text("coding.aside.drop"), "data-coding-aside-drop": "" } })}</header>
+      <div class="coding-aside__list mw-scroll" data-coding-aside-list tabindex="0"><div class="coding-aside__empty" data-coding-aside-empty><strong>${p.escape(uiText.text("coding.aside.empty"))}</strong><span>${p.escape(uiText.text("coding.aside.empty-hint"))}</span></div><div class="coding-aside__asked-list" data-coding-aside-asked aria-live="polite"></div></div>
+    </section>`;
+}
+
 export function renderCodingContent(model: CodingUiModel): string {
   const { primitives: p } = model;
   const project = encodeURIComponent(model.project_id);
@@ -152,13 +169,14 @@ export function renderCodingContent(model: CodingUiModel): string {
       <section class="mw-form__body"><p data-coding-plan-help>${p.escape(uiText.text("coding.plan.help"))}</p><div data-coding-plan-fields></div><p role="alert" data-coding-plan-error></p></section>
       <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.plan.save"),variant:"primary",type:"submit",attrs:{"data-coding-plan-save":""}})}</footer>
     </form></dialog>
-    <div class="coding-layout">${renderCodingHome(model)}
+    <div class="coding-layout">${renderCodingHome(model)}${renderAside(p)}
     <div class="coding-stage" data-coding-stage>
       <div class="coding-dialogue mw-frame" data-slot="frame" data-coding-dialogue>
         <header class="coding-dialogue-head mw-frame__header" data-coding-dialogue-head>
           <div class="coding-identity"><button class="mw-btn mw-btn--ghost mw-btn--icon-only coding-home-back" type="button" data-coding-home-open aria-label="${p.escape(uiText.text("coding.dialogue.back-to-list"))}" title="${p.escape(uiText.text("coding.dialogue.session-list"))}">${p.icon("chevron-left")}${p.icon("list")}</button><div class="coding-identity-copy mw-frame__heading"><h2 data-coding-title-place><button type="button" class="coding-title" data-coding-rename title="${p.escape(uiText.text("coding.context.rename-title"))}">${p.icon("edit")}<span data-coding-title>${p.escape(uiText.text("coding.dialogue.empty-title"))}</span></button></h2><p class="coding-workspace-chip"><span data-coding-workspace-label>${renderWorkspaceLine(model.workspace_path, p)}</span><button type="button" class="mw-btn mw-btn--link" data-coding-goal-visit hidden></button></p></div></div>
           <div class="coding-records" data-coding-records hidden></div>
-          <div class="coding-head-actions"><span data-coding-network></span><button class="mw-btn mw-btn--ghost coding-results-toggle" type="button" data-coding-results-open title="${p.escape(uiText.text("coding.results.title"))}" aria-label="${p.escape(uiText.text("coding.results.title"))}">${p.icon("panel")}<span class="mw-sr-only" data-coding-results-label>${p.escape(uiText.text("coding.results.title"))}</span><span class="coding-results-count" data-coding-results-count hidden></span></button>${renderButton({ label: uiText.text("coding.head.more"), variant: "ghost", icon: "more", iconOnly: true, attrs: { id: "coding-head-more-button", title: uiText.text("coding.head.more"), "data-anchored-menu": true, popovertarget: "coding-head-more", "aria-controls": "coding-head-more", "aria-haspopup": "menu", "aria-expanded": "false" } })}${renderMenu({ labelledBy: "coding-head-more-button", className: "mw-anchored-menu", attrs: { id: "coding-head-more", popover: "auto" }, items: [
+          <div class="coding-head-actions"><span data-coding-network></span>${renderButton({ label: uiText.text("coding.aside.open"), variant: "ghost", icon: "message", iconOnly: true, disabled: true, attrs: { title: uiText.text("coding.aside.open") + " /btw", "data-coding-aside-open": "" } })}${renderButton({ label: uiText.text("coding.fork.command"), variant: "ghost", icon: "git-branch", iconOnly: true, disabled: true, attrs: { title: uiText.text("coding.fork.command") + " /fork", "data-coding-fork": "" } })}<button class="mw-btn mw-btn--ghost coding-results-toggle" type="button" data-coding-results-open title="${p.escape(uiText.text("coding.results.title"))}" aria-label="${p.escape(uiText.text("coding.results.title"))}">${p.icon("panel")}<span class="mw-sr-only" data-coding-results-label>${p.escape(uiText.text("coding.results.title"))}</span><span class="coding-results-count" data-coding-results-count hidden></span></button>${renderButton({ label: uiText.text("coding.head.more"), variant: "ghost", icon: "more", iconOnly: true, attrs: { id: "coding-head-more-button", title: uiText.text("coding.head.more"), "data-anchored-menu": true, popovertarget: "coding-head-more", "aria-controls": "coding-head-more", "aria-haspopup": "menu", "aria-expanded": "false" } })}${renderMenu({ labelledBy: "coding-head-more-button", className: "mw-anchored-menu", attrs: { id: "coding-head-more", popover: "auto" }, items: [
+            renderMenuItem({ label: uiText.text("coding.export.title"), iconName: "download", attrs: { "data-coding-export": "", disabled: true } }),
             renderMenuItem({ label: uiText.text("coding.context.workspace"), iconName: "folder", attrs: { "data-coding-workspace-open": "" } }),
             renderMenuItem({ label: uiText.text("coding.worktrees.title"), iconName: "git-branch", attrs: { "data-coding-worktrees-open": "" } }),
             renderMenuItem({ label: uiText.text("coding.goal.link"), iconName: "target", attrs: { "data-coding-goal-open": "" } }),
@@ -166,7 +184,7 @@ export function renderCodingContent(model: CodingUiModel): string {
             renderMenuItem({ label: uiText.text("coding.memory.session"), iconName: "sparkles", attrs: { "data-coding-memory-open": "", hidden: true } }),
             renderMenuItem({ label: uiText.text("coding.priority.mark"), checked: false, attrs: { "data-coding-priority": "", title: uiText.text("coding.priority.title") } }),
             renderMenuItem({ label: uiText.text("coding.context.archive"), iconName: "archive", attrs: { "data-coding-archive": "" } }),
-          ].join("") })}</div>
+          ].join("") })}${renderExportMenu(p)}</div>
         </header>
         <div class="coding-record-path" data-coding-record-path hidden></div>
         <div class="coding-record-path" data-coding-record-work hidden></div>
@@ -180,6 +198,7 @@ export function renderCodingContent(model: CodingUiModel): string {
         <section class="coding-record-child" data-coding-record-child hidden></section>
         <button class="mw-btn coding-jump" type="button" data-coding-latest hidden>${p.icon("chevron-down")}<span>${p.escape(uiText.text("coding.dialogue.latest"))}</span></button>
         <p class="coding-status" data-coding-status role="status" aria-live="polite"></p>
+        <section class="coding-overlap" data-coding-overlap role="group" hidden></section>
         <div class="coding-queued" data-coding-queued role="status" hidden></div>
         <div class="coding-composer mw-frame__footer" data-coding-composer><div class="coding-tasks-line" data-coding-tasks-line hidden></div><div data-coding-steps hidden></div>
           <div class="coding-next-round mw-toolbar" role="group" data-coding-next-round hidden aria-label="${uiText("coding.next-round.label")}"></div>

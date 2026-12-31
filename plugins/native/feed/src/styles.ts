@@ -11,7 +11,7 @@ ${F} { container: feed-workbench / size; height: 100%; padding: 0; overflow: hid
 ${F} .feed-source-controls { display: flex; min-width: 0; align-items: center; gap: 4px; }
 ${F} .feed-source-menu { position: static; min-width: 0; max-width: 14em; }
 ${F} .feed-source-actions { display: flex; flex: none; align-items: center; gap: 4px; }
-${F} .feed-source-actions .mw-btn:not([data-mw-help-auto]) { width: 32px; height: 32px; min-height: 32px; color: var(--muted); }
+${F} .feed-source-actions .mw-btn:not([data-mw-help-auto]) { width: var(--compact-h); height: var(--compact-h); color: var(--muted); }
 ${F} .feed-source-actions .mw-btn:hover { color: var(--ink); }
 /* The platform's 「帮助」 button lands here (data-help-slot) and keeps its label: same height as the icon buttons, its own width. */
 ${F} .feed-source-actions [data-mw-help-auto] { height: 32px; min-height: 32px; color: var(--muted); }
@@ -238,7 +238,6 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
   .feed-setup-panel .feed-source-choice small { grid-column: 2; }
   body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule { align-items: stretch; flex-direction: column; gap: 12px; }
   .feed-setup-panel .feed-capture-rule-rechoose { flex: none; width: 100%; }
-  .feed-setup-panel :is(.feed-capture-rule-actions, .feed-capture-rule-rechoose-actions) .mw-btn { min-height: 44px; }
 }
 @container feed-workbench (max-width: 575px) {
   ${F} .plugin-stage-workspace .feed-stage-item-detail { padding: 0 16px 44px; }

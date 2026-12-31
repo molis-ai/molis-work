@@ -1046,7 +1046,7 @@ test("a local settings form keeps typed changes across the directory and reports
         await page.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 27 });
       }
     };
-    const post = Promise.withResolvers<string>();
+    let post = Promise.withResolvers<string>();
     const stop = browser.on("Fetch.requestPaused", event => post.resolve(String(event.requestId)));
     await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/settings/plugin-entries/write" }] });
     try {
@@ -1064,11 +1064,21 @@ test("a local settings form keeps typed changes across the directory and reports
       assert.equal(await frame.evaluate(link + ".getAttribute('href')"), "/settings/connections");
       assert.equal(await frame.evaluate(link + ".innerText"), await page.evaluate("globalThis.t.text('common.recovery.reconnect')"));
       assert.equal(await frame.evaluate(value), draft);
+      post = Promise.withResolvers<string>();
+      await frame.click(apply);
+      const retry = await post.promise;
+      const leaving = page.evaluate(`(async () => {
+        const transition = globalThis.molisWorkAccountTransition;
+        try { return await transition.prepare("quit"); } finally { transition.resume(); }
+      })()`);
+      await frame.waitFor("document.body.inert");
+      await page.command("Fetch.continueRequest", { requestId: retry });
+      assert.equal(await leaving, false, "the saved field no longer needs an unsaved-text prompt");
+      await frame.waitFor("!document.body.inert");
     } finally {
       stop();
       await page.command("Fetch.disable");
     }
-    await frame.click(apply);
     const saved = await page.evaluate<string>("globalThis.t.text('workbench.settings.plugin-value-saved')");
     await frame.waitFor("document.querySelector('[data-plugin-setting-editor] output')?.innerText === " + JSON.stringify(saved));
     assert.equal(writes, 2, "only the failed save and the person's retry reached the write route");

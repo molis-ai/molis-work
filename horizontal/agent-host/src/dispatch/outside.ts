@@ -461,7 +461,7 @@ export class OutsideParts {
   async #may({ session_id, project_id, plugin_id }: Pick<Giver, "session_id" | "project_id" | "plugin_id">, { tool, title, workspace_id }: Pick<AgentOutsidePart, "tool" | "title" | "workspace_id">, once: boolean): Promise<() => void> {
     const online = await this.#online(session_id, title), standing = await this.ports.tools.standing(project_id, { tool, workspace_id }), { permissions } = (await this.ports.host()).reviews;
     return () => {
-      if (!this.ports.mayWork({ plugin_id, project_id })) throw agentErrors.delegation_ended("The plugin this part is for may not work any more", { key: "workbench.agent-host.error.grant-ended" });
+      if (!this.ports.mayWork({ plugin_id, project_id })) throw agentErrors.work_ended("The plugin this part is for may not work any more", { key: "workbench.agent-host.error.work-ended" });
       online(); standing();
       if (!once && !mayHandWork(permissions, { project_id, plugin_id }, { tool, title })) throw refusal.withdrawn();
     };

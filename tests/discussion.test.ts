@@ -551,7 +551,7 @@ async function openAuthorizationRules(save: (body: { requires_person?: boolean }
   const molisWorkRequest = Object.assign(async (path: string, options?: { method?: string; body?: { requires_person?: boolean } }) => {
     if (path.startsWith("/api/settings/authorizations/project-rules")) return options?.method === "POST" ? save(options.body ?? {}) : saved;
     if (path === "/api/host/directory-grants") return { grants: [] };
-    return { entries: [], owners: [], clients: [], plugins: [] };
+    return { entries: [], defaults: [], clients: [], plugins: [] };
   }, { show: (node: FakeNode, failure: unknown) => { node.textContent = failure instanceof Error ? failure.message : String(failure); } });
   const page: Record<string, unknown> = {
     document: { createElement: () => new FakeNode(), createTextNode: () => new FakeNode(), querySelector: () => null },

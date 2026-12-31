@@ -19,6 +19,7 @@ import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-co
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
+import { AssistantActionPolicies } from "../horizontal/assistant/dist/assistant-requests.js";
 import { assistantRoundActions } from "../horizontal/assistant/dist/assistant-round-actions.js";
 import { actionKey } from "../horizontal/assistant/dist/change-undos.js";
 import type { StoredWork } from "../horizontal/assistant/dist/assistant-store.js";
@@ -159,8 +160,7 @@ test("the Assistant finds content through search.query and reads the hit through
     const form = (await host.actionClient(reference).invoke(owner, formActions.create, { title: "新员工入职问卷" }) as { form: { id: string; version: number } }).form;
     await host.actionClient(reference).invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "入职第一周的设备与账号准备" });
     const work = { work_id: "work-search", actor_id: "web-user", scope: { kind: "project", project_id: reference.project_id }, project_ref: reference, session_id: null } as unknown as StoredWork;
-    const off = new Set<string>();
-    const gateway = await assistantRoundActions(host, work, () => off).actions!("prologue");
+    const gateway = await assistantRoundActions(host, work).actions!("prologue");
     const directory = async () => await gateway.discover();
     const find = async (capability: string) => (await directory()).find(view => view.capability_id === capability && view.availability.available);
     const query = await find(searchActions.query.capability_id);
@@ -178,7 +178,9 @@ test("the Assistant finds content through search.query and reads the hit through
     assert.deepEqual(context.open, hit.open);
     // Switching the source off for the Assistant removes its results from the Assistant's searches, and only there.
     const entries = (await directory()).find(view => view.capability_id === formActions.searchEntries.capability_id)!;
-    off.add(actionKey(ref(entries)));
+    const policies = new AssistantActionPolicies(() => host.permissions!.service);
+    policies.setEnabled(actionKey(ref(entries)), false);
+    policies.close();
     assert.deepEqual(((await gateway.invoke(ref(query), { query: "账号准备" })) as SearchQueryResponse).hits, []);
     const forPerson = await host.actionClient(reference).invoke(owner, searchActions.query, { query: "账号准备" }) as SearchQueryResponse;
     assert.deepEqual(forPerson.hits.map(item => item.title), ["新员工入职问卷"]);

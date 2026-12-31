@@ -122,7 +122,15 @@ const batchControls: Command = async (page, button) => {
 const detailControls: Command = async (page, button) => {
   const { state } = page, data = button.dataset;
   if (button.matches("[data-todo-open-linked]")) { await page.openDetail(data.todoOpenLinked ?? ""); return true; }
+  if (button.matches("[data-todo-works-retry]") && state.selected) {
+    if (await page.loadWorks(state.selected)) page.el.workspace.querySelector<HTMLElement>("[data-todo-continue-work], [data-todo-delegate]:not([hidden])")?.focus();
+    return true;
+  }
   if (button.matches("[data-todo-delegate]") && state.selected) {
+    // Read first: work already going on this to-do is gone on with, and nothing is handed over while that is not known.
+    button.disabled = true;
+    const { id } = state.selected, known = await page.loadWorks(state.selected).finally(() => { button.disabled = false; });
+    if (!known || state.selected?.id !== id) return true;
     const going = state.works.find(work => !["completed", "failed", "stopped"].includes(work.state));
     page.tellAssistant("delegate", state.selected, { materials: [page.material(state.selected)], ...(going ? { work_id: going.work_id } : {}) });
     return true;

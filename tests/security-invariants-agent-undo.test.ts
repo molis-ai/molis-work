@@ -98,18 +98,22 @@ test("S-agent-undo what the person wants to be asked each time is asked of every
   assert.equal((await h.takeBack(next, undo!.undo_id)).status, 200);
   assert.deepEqual(await h.titles(), []);
 
-  // What a deletion was can never run so: it has no undo to offer, and the tool for changes without asking refuses it.
-  const gone = await here.start({ name: "change-reversible", input: { capability_id: "todo.items.delete", provider_id: TODO, input: { id: "none" } } });
+  // A deletion its plugin gives back goes the same way: without asking, and taken back at its step.
+  const { items: [item] } = await h.client.invoke(h.person, { capability_id: CREATE.capability_id }, { title: "删了再还" }).then(() => h.client.invoke(h.person, { capability_id: LIST.capability_id }, { view: "all" })) as { items: Array<{ id: string }> };
+  const gone = await here.start({ name: "change-reversible", input: { capability_id: "todo.items.delete", provider_id: TODO, input: { id: item!.id } } });
   await h.ended(gone);
-  assert.equal(h.answers.some(text => text.includes("change-capability")), true);
+  assert.deepEqual([await h.titles(), (await h.pending()).length], [[], 0]);
+  const [back] = await here.undos(gone);
+  assert.equal((await h.takeBack(gone, back!.undo_id)).status, 200);
+  assert.deepEqual(await h.titles(), ["删了再还"]);
 });
 
 test("S-agent-undo what runs a program, sends out or deletes asks the person whatever undo it declares", () => {
   const view = (effect: string): ActionView => ({ capability_id: "sample.run", provider: { provider_id: "sample" }, operation: "command", availability: { available: true }, action: { effect, undo: { capability_id: "sample.undo", input: {} } } }) as unknown as ActionView;
   const undo = { ...view("local_write"), capability_id: "sample.undo" } as ActionView;
-  assert.deepEqual(["local_write", "exec", "external_send", "destructive"].map(effect => directEligible(view(effect), [undo], new Set())), [true, false, false, false]);
+  assert.deepEqual(["local_write", "exec", "external_send", "destructive"].map(effect => directEligible(view(effect), [undo], () => true)), [true, false, false, false]);
   // The undo runs on a press alone, so it is held to the same: such a change is asked for.
-  assert.deepEqual(["local_write", "exec", "external_send", "destructive"].map(effect => directEligible(view("local_write"), [{ ...view(effect), capability_id: "sample.undo" } as ActionView], new Set())), [true, false, false, false]);
+  assert.deepEqual(["local_write", "exec", "external_send", "destructive"].map(effect => directEligible(view("local_write"), [{ ...view(effect), capability_id: "sample.undo" } as ActionView], () => true)), [true, false, false, false]);
 });
 
 test("what a sub-task changed is shown at the step that started it, taken back in the conversation above, which is told once, and a followed round sends only the steps that changed", async t => {
@@ -118,7 +122,7 @@ test("what a sub-task changed is shown at the step that started it, taken back i
   const make = { capability_id: "sample.make", provider: { provider_id: "sample", title: "Sample" }, operation: "command", availability: { available: true },
     action: { title: "Make", effect: "local_write", subject_kinds: ["note"], result_subject: { id: "id" }, undo: { capability_id: "sample.unmake", input: { id: "id" } } } } as unknown as ActionView;
   // Its undo, first as one that sends something out: a change the person approved gets no undo that a press alone would then run.
-  const offered = (effect: string) => { const changes = new RoundChanges(home, "p", "child", () => new Set()); changes.all([make, { ...make, capability_id: "sample.unmake", action: { effect } } as unknown as ActionView]); return changes; };
+  const offered = (effect: string) => { const changes = new RoundChanges(home, "p", "child", () => true); changes.all([make, { ...make, capability_id: "sample.unmake", action: { effect } } as unknown as ActionView]); return changes; };
   offered("external_send").made(make, {}, { id: "n0", title: "Sent already" }, { run_id: "c1", call_id: "x" });
   offered("local_write").made(make, {}, { id: "n1", title: "Buy paper" }, { run_id: "c1", call_id: "x" });
   const step = (call_id: string, more: object = {}) => ({ call_id, name: "find-capabilities", target: "", state: "completed", summary: "", at: null, ...more }), activity = [step("a"), step("b", { name: "subagent", child_run: { session_id: "child", run_id: "c1" } }), step("c", { name: "subagent", child_run: { session_id: "child", run_id: "c2" } })];

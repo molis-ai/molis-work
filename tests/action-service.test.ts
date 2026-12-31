@@ -796,6 +796,30 @@ test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non
   assert.deepEqual(ran, ["test.erase", "test.send"]);
 });
 
+test("S-irreversible-callers a deletion that can be got back is a deletion to a workflow, a plugin and an outside client, and an ordinary change of an AI in the person's conversation", async () => {
+  const ran: string[] = [], id = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
+  const remove: ActionDefinition = { capability_id: "test.remove", operation: "command", action: { title: "Remove", description: "Remove a note", kind: "operation", effect: "local_write", scope: "project",
+    audiences: ["user", "workflow", "mcp", "agent", "plugin"], permissions: [], subject_kinds: [], deletes: true, undo: { capability_id: "test.restore", input: { id: "id" } },
+    input_schema: id, output_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"] } } };
+  const { deletes: _deletes, undo: _undo, ...restoring } = remove.action;
+  const restore: ActionDefinition = { capability_id: "test.restore", operation: "command", action: { ...restoring, title: "Restore", description: "Put the note back", output_schema: { type: "object" } } };
+  const service = new ActionService(undefined, { pluginPermits: () => true });
+  service.registerProvider({ provider: { provider_id: "target-provider", title: "Target", kind: "system" }, definitions: [remove, restore],
+    handlers: [{ ...remove, handle: () => { ran.push("remove"); return { id: "n1", title: "Milk" }; } }, { ...restore, handle: () => { ran.push("restore"); return {}; } }] });
+  const input = { id: "n1" }, refused = { code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" };
+  for (const [label, caller] of [
+    ["a workflow", { ...context, audience: "workflow", principal: { kind: "workflow", workflow_id: "w1" } }],
+    ["a judgment", { ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent", judgment_use: { use_id: "s1" } }],
+    ["a scheduled task", { ...context, audience: "workflow", principal: { kind: "scheduled_task", task_id: "t1" }, delegated_by: "p1", delegated_audience: "user" }],
+  ] as Array<[string, ActionCallContext]>) await assert.rejects(service.invoke(caller, remove, input), refused, label);
+  assert.equal(service.discoverOne({ ...context, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "p1" } }, remove), undefined, "a plugin of its own accord is not offered it");
+  assert.deepEqual(ran, []);
+  // A plugin that carries it out for an AI in the person's conversation, and that AI itself.
+  await service.invoke({ ...context, audience: "workflow", principal: { kind: "assistant" }, delegated_by: "p1", delegated_audience: "agent" }, remove, input);
+  await service.invoke({ ...context, audience: "agent", principal: { kind: "assistant" } }, remove, input);
+  assert.deepEqual(ran, ["remove", "remove"]);
+});
+
 test("P0-05 C-09: ActionService.invoke re-verifies assertCurrentAuthority and pluginPermits immediately after async availabilityAsync resolves", async () => {
   let ran = 0;
   let permitted = true;

@@ -97,11 +97,12 @@ export const SHELF_ADMIT_ACTION: ActionDefinition<InferActionInput<typeof admitI
     title: "Add to Shelf", description: "Place a copy of a file or text on the Shelf. Keep URLs in the text as links without fetching pages. The original stays unchanged.", kind: "operation", effect: "local_write",
     title_text: { key: "shelf.action.items-admit.title" }, description_text: { key: "shelf.action.items-admit.description" },
     scope: "home", scheduling: "concurrent", audiences: ["user", "workflow", "agent", "mcp"], permissions: ["shelf:read", "shelf:write", "materials:read"], subject_kinds: ["shelf_item"], result_subject: { id: "item.item_id" },
+    undo: { capability_id: "shelf.items.discard", input: { item_id: "item.item_id", content_hash: "item.origin_hash" } },
     input_type: FILE_COPY_INTAKE_INPUT_TYPE, output_type: FILE_COPY_INTAKE_OUTPUT_TYPE,
     input_schema: admitInput,
     output_schema: {
       type: "object",
-      properties: { item: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"] } },
+      properties: { item: { type: "object", properties: { item_id: { type: "string" }, origin_hash: { type: "string" } }, required: ["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"] } },
       required: ["item"],
     },
     result_view: { summary: "Material received", title_pointer: "/item/name",

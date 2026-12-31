@@ -69,7 +69,7 @@
    - 全仓搜索 `.principal.kind === "human"` 或自定义 `isPerson` / `assertPerson` / `isHuman` 辅助函数。
    - **UPS `PermissionCaller` 校验统一用 `isDirectHuman(caller)`；动作与入口的 `ActionCallContext` 校验统一用 `isDirectLocalPerson(caller)`（不限定 `LOCAL_PERSON_ACTOR_ID` 时用 `isDirectPerson(caller)`）**，严禁手写 `principal.kind === "human"` 或自定义 `isPerson` / `assertPerson` 绕过插件与场景绑定字段检查（UPS 写接口 `recordGrant` / `patchToggle` / `revoke` / `setDirectoryAccess` / `setProjectTrustTier` 均须在入口首行强制 `isDirectHuman` 守 `C-05`）。
 4. **严查打乱或短路 UPS 唯一裁决顺序（Step 0 -> Step 5）**：
-   - 对照 `permission-evaluate.ts`：任何外围代码不得在调 `UPS.check` 之前凭「同项目插件」「已有 token」或「只读动作」提前短路放行，确保 **Step 0 硬安全底线（`C-02..C-07`、`C-11` 跨账号/未勾选跨空间、`resourcePath` 凭据禁读 `D5`）** 与 **Step 1 本人显式 `deny` / 插件已停用 / 只读目录拒写** 永远不可被绕过。
+   - 对照 `permission-evaluate.ts`（唯一顺序）和 `permission-rules.ts`（每种权限一行）：不同权限的差别只写在表里那一行，不在顺序里或调用方按权限名另加分支；任何外围代码不得在调 `UPS.check` 之前凭「同项目插件」「已有 token」或「只读动作」提前短路放行，确保 **Step 0 硬安全底线（`C-02..C-07`、`C-11` 跨账号/未勾选跨空间、`resourcePath` 凭据禁读 `D5`）** 与 **Step 1 本人显式 `deny` / 插件已停用 / 只读目录拒写** 永远不可被绕过。
 5. **严查非动作入口与旁路数据流漏过 UPS**：
    - 权限绝不只在 `ActionService` 入口核一次！逐一追踪以下 7 条旁路是否同样过 UPS：
      - `/api/events` SSE 及其他页面长连接推流：建连、每帧发出与断线重连 `Last-Event-ID` 回放前都当场复核授权与归属，撤权或切账号即断；慢读者不在服务端无界排队（合并进下一帧，或丢弃后补一帧 `reset` 让页面重读）；正常结束与被切断对页面可区分；

@@ -197,6 +197,8 @@ export abstract class TodoStoreBase {
   }
 }
 
+/** How long a deleted to-do is kept to be put back. */
+const REMOVAL_RETENTION_DAYS = 30;
 const sameJson = (a: unknown, b: unknown) => canonicalJsonText(a) === canonicalJsonText(b);
 
 interface StoreWriter {
@@ -386,15 +388,43 @@ export class TodoStore extends TodoStoreBase {
     return this.atomically(() => applyArchive(this.writer(), id, archived, access, null));
   }
 
-  delete(id: string, access: TodoAccess): void {
-    const current = this.get(id, access);
+  /** Taken out of every list with its history, and kept to be put back by the id answered. */
+  delete(id: string, access: TodoAccess): string {
+    const current = this.get(id, access), removalId = crypto.randomUUID(), now = this.now();
     this.atomically(() => {
+      this.db.run("DELETE FROM todo_removals WHERE at < ?", [new Date(now.getTime() - REMOVAL_RETENTION_DAYS * 86_400_000).toISOString()]);
+      const rows = (sql: string) => JSON.stringify(this.db.all(sql, [id]));
+      this.db.run("INSERT INTO todo_removals (removal_id, item_id, item_json, changes_json, requests_json, at) VALUES (?, ?, ?, ?, ?, ?)", [removalId, id, JSON.stringify(current),
+        rows("SELECT * FROM todo_changes WHERE item_id = ? ORDER BY rowid"), rows("SELECT * FROM todo_requests WHERE item_id = ?"), now.toISOString()]);
       this.db.run("DELETE FROM todo_changes WHERE item_id = ?", [id]);
       this.db.run("DELETE FROM todo_requests WHERE item_id = ?", [id]);
       const removed = this.db.run("DELETE FROM todo_items WHERE id = ? AND revision = ?", [id, current.revision]);
       if (removed.changes !== 1) throw todoErrors.conflict("To-do revision changed before deletion", { key: "todo.error.changed" });
       this.overviewGone(current);
     });
+    return removalId;
+  }
+
+  /** A deleted to-do as it was, with its history, so that a change made before can still be undone. */
+  restoreRemoved(removalId: string): TodoItem {
+    return this.atomically(() => {
+      const row = this.db.get("SELECT * FROM todo_removals WHERE removal_id = ?", [removalId]);
+      if (!row) throw todoErrors.not_found("Deleted to-do is no longer kept", { key: "todo.error.removal-gone" });
+      const item = JSON.parse(String(row.item_json)) as TodoItem;
+      if (this.find(item.id)) throw todoErrors.conflict("To-do is there again", { key: "todo.error.already-undone" });
+      this.insert(item);
+      this.adoptedItemChanged(item.id);
+      for (const change of JSON.parse(String(row.changes_json)) as (ChangeRow & { reverted_by: string | null })[]) this.keepChange(change);
+      for (const request of JSON.parse(String(row.requests_json)) as { request_id: string; item_id: string; created_at: string }[])
+        this.db.run("INSERT INTO todo_requests (request_id, item_id, created_at) VALUES (?, ?, ?)", [request.request_id, request.item_id, request.created_at]);
+      this.db.run("DELETE FROM todo_removals WHERE removal_id = ?", [removalId]);
+      return item;
+    });
+  }
+  private keepChange(change: ChangeRow & { reverted_by: string | null }): void {
+    this.db.run(`INSERT INTO todo_changes (change_id, item_id, batch_id, kind, actor, at, before_json, after_json, revision_after, reverted_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [change.change_id, change.item_id, change.batch_id, change.kind, change.actor, change.at,
+      change.before_json, change.after_json, change.revision_after, change.reverted_by]);
   }
 
   link(id: string, change: TodoLinkChange, access: TodoAccess, batchId: string | null = null): { item: TodoItem; change_id: string } {
@@ -479,15 +509,19 @@ export class TodoStore extends TodoStoreBase {
     return { items, changed_count: changed, batch_id: changed ? batchId : null };
   }
 
-  /** Done was taken back: the finishing is undone, with the next one it made, while nothing has come after it. Otherwise it is open again as it stands. */
-  reopen(id: string, access: TodoAccess): void {
-    if (this.get(id, access).status !== "done") return;
+  /**
+   * Done was taken back by the person: the finishing is undone, with the next one it made, while nothing has come after it. Otherwise it is open again
+   * as it stands, a change of its own that can be undone.
+   */
+  reopen(id: string, access: TodoAccess): string | null {
+    if (this.get(id, access).status !== "done") return null;
+    if (access.actor !== "user") return this.setStatus(id, "open", access).change_id;
     const last = this.history(id, access, { page_size: 1 }).items[0];
     if (last?.kind === "status" && !last.reverted_by) {
-      try { this.revert({ change_id: last.change_id }, access); return; }
+      try { this.revert({ change_id: last.change_id }, access); return null; }
       catch (error) { if (!(error instanceof ActionError) || error.code !== "todo.conflict") throw error; }
     }
-    this.setStatus(id, "open", access);
+    return this.setStatus(id, "open", access).change_id;
   }
 
   revert(target: TodoRevertInput, access: TodoAccess): { items: TodoItem[]; removed_ids: string[] } {
@@ -553,9 +587,7 @@ export class TodoStore extends TodoStoreBase {
       }
       this.insert(carried.item);
       this.adoptedItemChanged(carried.item.id);
-      for (const change of carried.changes) this.db.run(`INSERT INTO todo_changes (change_id, item_id, batch_id, kind, actor, at, before_json, after_json, revision_after, reverted_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [change.change_id, change.item_id, change.batch_id, change.kind, change.actor, change.at,
-        change.before === null ? null : JSON.stringify(change.before), JSON.stringify(change.after), change.revision_after, change.reverted_by]);
+      for (const { before, after, ...change } of carried.changes) this.keepChange({ ...change, before_json: before === null ? null : JSON.stringify(before), after_json: JSON.stringify(after) });
       return carried.item;
     });
   }

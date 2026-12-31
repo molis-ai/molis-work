@@ -4,7 +4,7 @@ import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { EffectClass } from "../platform/permissions.js";
 import type { MemorySpaces } from "./memory.js";
 import type { ReviewReference } from "../platform/placement-review-types.js";
-import type { AgentReviewDocument, AgentReviewDecisions, AgentReviewRemember, AgentCommandReviewDocument, AgentToolOperationReviewDocument } from "./agent-host-reviews.js";
+import type { AgentReviewDocument, AgentReviewDecisions, AgentReviewLaterAnswer, AgentReviewRemember, AgentCommandReviewDocument, AgentToolOperationReviewDocument } from "./agent-host-reviews.js";
 import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentView } from "./agent-host-ports.js";
 import type { AgentPendingQuestion } from "./agent-interaction.js";
 import type { AgentConversationBoardFrame, AgentRunListTail, AgentTurnView, AgentRunRef } from "./agent-host.js";
@@ -262,12 +262,12 @@ export interface AssistantPendingReview {
   reference?: ReviewReference;
   /** The original execution owner determines which decisions this pending can still accept. */
   decisions: AgentReviewDecisions;
-  /** The original live approval can offer a separate permission for future rounds. */
-  permission_available?: true;
   /** It asks whether a part may go to another plugin, and into which folder where more than one could be meant. */
   hand_over?: Pick<AgentToolOperationReviewDocument, "folders" | "lasting_only">;
   /** Another AI tool on this computer asks it, in the session it has for a part of this work. */
   by_tool?: true;
+  /** What it asks beside its own: the same action for other things further on, answered on the same card (`AgentReviewRequest.later`). */
+  later?: (Omit<AssistantPendingReview, "later"> & { step_id: string })[];
   /** Which other files a yes kept for `files` lets the same command take. */
   same_files?: AgentCommandReviewDocument["same_files"];
   /** What is held: a business change, a file edit, a command, an MCP call… The fields read accordingly. */
@@ -351,6 +351,7 @@ export interface AssistantSubtaskReview {
   note?: string;
   remember?: AgentReviewRemember;
   folder?: string;
+  later?: readonly AgentReviewLaterAnswer[];
 }
 
 /** A sub-task as the person opens it. */

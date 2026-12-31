@@ -16,7 +16,7 @@ import {
 } from "../apps/workbench/src/browser/plugin-frame/interaction-credential.js";
 import { frameContext, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
 import { childContext } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
-import { childProjectReview, pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/review-permission.js";
+import { childProjectReview, pageProjectReview } from "../apps/workbench/src/browser/plugin-frame/framed-reviews.js";
 import { childOpenRecords, pageOpenRecords } from "../apps/workbench/src/browser/plugin-frame/view.js";
 import { navigate } from "../apps/workbench/src/browser/plugin-frame/parent.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";

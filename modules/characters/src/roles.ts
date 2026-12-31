@@ -8,7 +8,7 @@ import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platfo
 import { characterErrors, stableRefOf, characterIdOf, characterRefKey, CHARACTER_UNAVAILABLE_KEYS, parseCharacterTools, type CharacterChoiceRef, type CharacterPluginRoleEntry, type CharacterRoleUnavailable, type PluginCharacterRef, type CharacterDefaultSelection, type CharacterDefaults, type CharacterRecord, type CharacterMemberEntry, type CharacterOriginalEntry,
   type CharacterRole, type CharacterRoleAvailability, type CharacterRoleCatalog, type CharacterRoleContent, type CharacterRoleReadQuery, type CharacterRoleReadResult, type CharacterRoleSection,
   type CharacterTemplateAdoptionResult, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type CharacterRoleSnapshot, type CharacterRoleResolution,
-  type CharacterRoleRef, type CharacterSectionStatus, type CharacterTaskSelection, type CharacterTemplateAdoptionInput, type EffectiveCharacterSelection, type PersonalCharacterRef,
+  type CharacterChange, type CharacterMemberBefore, type CharacterMemberSections, type CharacterRoleRef, type CharacterSectionStatus, type CharacterTaskSelection, type CharacterTemplateAdoptionInput, type EffectiveCharacterSelection, type PersonalCharacterRef,
   type ProjectCharacterMemberRef, type ProjectCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { canonicalJsonText, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import type { OwnPromptTextStore } from "@molis-ai/molis-work-contracts/services/prompts";
@@ -22,10 +22,7 @@ type SectionValue = { work_style: { instructions: string }; capabilities: Pick<C
  * A section the member changed, with what the original said at that time (`acknowledged`), to tell when it has moved on since. The member's own way of
  * working is a prompt of the person's: its text is kept by the prompt package (`memberText`), and the original's is only compared, so by hash.
  */
-type StoredSections = {
-  work_style: { mode: "follow" } | { mode: "override"; acknowledged: string };
-  capabilities: { mode: "follow" } | { mode: "override"; acknowledged: SectionValue["capabilities"]; value: SectionValue["capabilities"] };
-};
+type StoredSections = CharacterMemberSections;
 const SECTIONS: readonly CharacterRoleSection[] = ["work_style", "capabilities"];
 const FOLLOW: StoredSections = { work_style: { mode: "follow" }, capabilities: { mode: "follow" } };
 
@@ -73,7 +70,8 @@ const readMemberRow = (db: DatabaseSync, actorId: string, projectId: string, mem
 
 const writeMemberRow = (db: DatabaseSync, actorId: string, row: MemberRow, sections: StoredSections, at: string, state = row.state): void => {
   db.prepare("UPDATE character_members SET sections = ?, state = ?, updated_at = ? WHERE member_id = ? AND owner_actor_id = ? AND project_id = ?")
-    .run(JSON.stringify(sections), state, at, row.member_id, actorId, row.project_id);
+    // Never the time it already had: a change is told from the one before by it.
+    .run(JSON.stringify(sections), state, at > row.updated_at ? at : new Date(Date.parse(row.updated_at) + 1).toISOString(), row.member_id, actorId, row.project_id);
 };
 
 /** One role a Plugin installed in the project declares. `unavailable` says why it cannot be used now. */
@@ -204,6 +202,34 @@ export class CharacterRoles {
       throw characterErrors.conflict("Role changed after removal", { key: "workbench.characters.error.undo-unavailable" });
     if (row.state !== state) writeMemberRow(this.db, this.actorId, row, row.sections, this.now(), state);
     return state === "removed" ? null : this.memberRole(projectId, memberId);
+  }
+
+  /** A member as it is kept, for the write that is about to change it, and when it was last written. */
+  kept(projectId: string, memberId: string): { updated_at: string; before: CharacterMemberBefore } | null {
+    const row = readMemberRow(this.db, this.actorId, projectId, memberId);
+    return row && { updated_at: row.updated_at, before: { state: row.state, sections: row.sections,
+      ...(row.sections.work_style.mode === "override" ? { instructions: this.texts.read(memberText(memberId)) } : {}) } };
+  }
+
+  /** Puts a member back as one write found it, in the caller's transaction, and refuses once it was written again. */
+  putBack(projectId: string, { member_id, updated_at, before }: NonNullable<CharacterChange["member"]>): void {
+    const row = readMemberRow(this.db, this.actorId, projectId, member_id);
+    if (!row || row.updated_at !== updated_at) throw changedSince();
+    if (!before) {
+      const chosen = this.defaults(projectId).project;
+      if (row.state === "removed" || chosen?.kind === "project" && chosen.member_id === member_id) throw changedSince();
+      writeMemberRow(this.db, this.actorId, row, row.sections, this.now(), "removed");
+      return;
+    }
+    if (row.state === "removed" && before.state !== "removed" && (!this.personalRole(row.character_id) || hasLiveMember(this.db, this.actorId, projectId, row.character_id))) throw changedSince();
+    const { work_style, capabilities } = before.sections;
+    if (work_style.mode === "override") this.texts.write(memberText(member_id), before.instructions ?? ""); else this.texts.remove(memberText(member_id));
+    writeMemberRow(this.db, this.actorId, row, { work_style, capabilities: capabilities.mode === "override" ? { ...capabilities, value: normalizeCapabilities(capabilities.value) } : capabilities }, this.now(), before.state);
+  }
+
+  putDefaultBack(projectId: string | null, { layer, before, after }: NonNullable<CharacterChange["default"]>): void {
+    if (!isDeepStrictEqual(this.defaults(projectId)[layer], after)) throw changedSince();
+    this.setDefault(projectId, { layer, selection: before } as CharacterDefaultSelection);
   }
 
   // ---- the roles this project's Plugins bring ---------------------------------------------------------------------------------------
@@ -500,6 +526,7 @@ function requestDigest(value: unknown): string {
   return sha256CanonicalJson(value, "omit");
 }
 
+export const changedSince = () => characterErrors.conflict("The role was changed again since", { key: "common.error.conflict" });
 const pluginRoleMissing = () => characterErrors.not_found("Plugin role is no longer offered", { key: "workbench.plugin-role-offers.error.gone" });
 
 /**

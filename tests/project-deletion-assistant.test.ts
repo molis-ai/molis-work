@@ -19,6 +19,7 @@ import { ASSISTANT_STORE_NAME, AssistantService, AssistantStore, LocalHost, assi
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { assistantLifetime } from "./fixtures/work-lifetimes.js";
 
 const ACTOR = "local-person";
 
@@ -125,7 +126,7 @@ test("a running Assistant lets go of the timed rounds of a deleted project's wor
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   const store = new AssistantStore(db), clock = dueClock();
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, ACTOR);
+  const service = new AssistantService(store, { personalSpace, host: async () => host, authority: async work => assistantRoundActions(local, work), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, ACTOR);
   t.after(async () => { db.close(); service.continuations.close(); await clock.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
   assert.equal(await service.notices.attachSchedule(), true);
   const sent = await service.send({ text: "帮我跟进今天的工作", request_id: "req-purge-1" }, { project_ref: { project_id: "project-gone", storage_key: "memory:project" } });
@@ -206,10 +207,8 @@ test("P1-11: deleting a project skips recovered reconcile-required SDK helpers w
   assert.deepEqual(service.followUps.list(), []);
   assert.deepEqual(clock.entries(), []);
   assert.equal((await service.list()).length, 0);
-  const grant = (await host.workDelegations("prologue")!.list()).find(({ subject }) => subject.kind === "work" && subject.work.id === work.work_id);
-  assert.ok(grant, "work delegation transition recorded");
-  assert.equal(grant.lifecycle, "ended", "work delegation finishes cleanly instead of sticking in ending");
-  assert.equal(grant.ended_reason, "deleted");
+  const ended = await assistantLifetime(host, work);
+  assert.deepEqual([ended?.lifecycle, ended?.ended_reason], ["ended", "deleted"], "it finishes instead of staying ending");
 });
 
 for (const failureMode of ["SUBAGENT_NOT_RUNNING", "not-applied"] as const) {
@@ -272,12 +271,9 @@ for (const failureMode of ["SUBAGENT_NOT_RUNNING", "not-applied"] as const) {
     assert.deepEqual(stoppedHelpers, ["helper-live"], "remaining live helper is still stopped");
     assert.deepEqual(withdrawnChildren, [[delegatedChild.work_id, "The delegating work stopped"]], "parent deletion still closes remaining activeChildren");
     assert.deepEqual(clock.entries(), [], "follow-ups are still cancelled");
-    const grants = await host.workDelegations("prologue")!.list();
-    for (const id of [parent.work_id, delegatedChild.work_id]) {
-      const grant = grants.find(({ subject }) => subject.kind === "work" && subject.work.id === id);
-      assert.ok(grant, `delegation recorded for ${id}`);
-      assert.equal(grant.lifecycle, "ended", `delegation for ${id} finishes cleanly`);
-      assert.equal(grant.ended_reason, "deleted");
+    for (const member of [parent, delegatedChild]) {
+      const ended = await assistantLifetime(host, member);
+      assert.deepEqual([ended?.lifecycle, ended?.ended_reason], ["ended", "deleted"], member.title);
     }
   });
 }

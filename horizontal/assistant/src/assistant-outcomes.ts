@@ -4,7 +4,7 @@ import { afterParkedAnswer, type AssistantCaller, type AssistantRoundControl, ty
 import { assistantWords, assistantErrors } from "./assistant-errors.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewRemember, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewLaterAnswer, type AgentReviewRemember, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
@@ -21,7 +21,7 @@ import { exactRevision } from "./assistant-inputs.js";
 import { settledWords, titleIn } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
-import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 import { answeredNotes, keepMade } from "./assistant-work-line.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { isAccountQuestionId } from "@molis-ai/molis-work-service-connectors";
@@ -236,15 +236,15 @@ export class AssistantOutcomes {
     return { text: given.text };
   }
 
-  async decide(workId: string, input: ReviewDecision & { remember?: AgentReviewRemember; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, /** The person decides on the workbench's own page: there alone what another tool asks for a part of this work is theirs to answer as well. */ onPage = false): Promise<AssistantWorkView> {
+  async decide(workId: string, input: ReviewDecision & { remember?: AgentReviewRemember; folder?: string; later?: readonly AgentReviewLaterAnswer[] }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, /** The person decides on the workbench's own page: there alone what another tool asks for a part of this work is theirs to answer as well. */ onPage = false): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     await boundary?.beforeEffect?.();
     const host = await this.ports.host(), review = await this.asked(host, work, input.review_id, onPage);
     if (subtaskRun && (review.run?.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
-    if (input.remember && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
+    if ((input.remember || input.later?.some(({ remember }) => remember)) && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
-      ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}) }, {
+      ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}), ...(input.later ? { later: input.later } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
       assertCurrent: request => {
         const current = this.store.get(this.actorId, workId);
@@ -260,7 +260,8 @@ export class AssistantOutcomes {
     // What they write on the card goes into the round with their decision, recorded only once the review response succeeded.
     if (input.note?.trim() && review.run && !subtaskRun) this.store.personSaid(workId, review.run.run_id);
     // Going on with the next step is part of how the round runs, not something settled about the work.
-    if (review.kind !== "step-continuation" && review.run) this.settled(work, review.run.run_id, [{ text: settledWords(review.document), decision: input.decision }]);
+    if (review.kind !== "step-continuation" && review.run) this.settled(work, review.run.run_id, [{ text: settledWords(review.document), decision: input.decision },
+      ...(input.later ?? []).flatMap(({ step_id, decision }) => { const step = review.later?.find(one => one.step_id === step_id); return step ? [{ text: settledWords(step.document), decision }] : []; })]);
     this.store.workChanged(workId);
     return this.link.read(workId);
   }

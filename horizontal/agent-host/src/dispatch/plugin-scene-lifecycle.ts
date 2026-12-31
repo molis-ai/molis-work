@@ -152,7 +152,7 @@ export function onwardForRound<T>(state: PluginSceneState, round: AgentRunRef | 
 /** Each round of a part that is told something, here or in another plugin. */
 export async function beginPartRound<T>(state: PluginSceneState, part: DispatchConversation, also: Pick<PartStart, "person" | "request">, start: () => Promise<T>): Promise<T> {
   const begun = await onwardForRound(state, forWhichRound(state, part, also), start);
-  if (!begun) throw agentErrors.delegation_ended("The work this part is for was stopped or taken back", { key: "workbench.agent-host.error.grant-ended" });
+  if (!begun) throw agentErrors.work_ended("The work this part is for was stopped or taken back", { key: "workbench.agent-host.error.work-ended" });
   return begun;
 }
 

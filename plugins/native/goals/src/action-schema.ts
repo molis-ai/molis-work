@@ -6,7 +6,7 @@ import { FRAGMENT_OFFERS_INPUT_SCHEMA, type InferActionInput } from "@molis-ai/m
 import { arraySchema as array, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { goalEventAcknowledgementTreatments, goalEventClosureKinds, goalEventConcernActions, goalEventDecisionPurposes, goalEventWorkStatuses, goalIntentSourceKinds } from "./contract/goals.js";
 import { pageFields } from "./pagination.js";
-import { goalRelationEndpoints } from "./contract/goal-action-schemas.js";
+import { goalRelationEndpoints, goalRestoreSchema } from "./contract/goal-action-schemas.js";
 import { text, identifier, count, boolean, object, enumeration, eventType, binding, scope, option, change, effect, citedSubjects, artifactSource } from "./contract/goal-action-schemas.js";
 
 export const goalIdField = { ...identifier, title: "目标" } as const;
@@ -79,6 +79,12 @@ export const archiveInput = object({ ...write, archived: boolean }, ["goal_id", 
 export type ArchiveGoalInput = Omit<InferActionInput<typeof archiveInput>, "idempotency_key">;
 export const trashInput = object({ ...write, trashed: boolean }, ["goal_id", "idempotency_key", "trashed"]);
 export type TrashGoalInput = Omit<InferActionInput<typeof trashInput>, "idempotency_key">;
+
+export const restoreInput = object({ restore: goalRestoreSchema });
+export type GoalRestore = InferActionInput<typeof goalRestoreSchema>;
+/** The links a goal was made with; any other found on it since means it is no longer only what was made. */
+export const discardInput = object({ goal_id: identifier, relation_ids: array(identifier), binding_ids: array(identifier) }, ["goal_id"]);
+export type DiscardGoalInput = InferActionInput<typeof discardInput>;
 
 export const addRelationInput = object({ ...goalRelationEndpoints, state: enumeration(["proposed", "active"]), reason: text, idempotency_key: identifier },
   ["from_goal_id", "to_goal_id", "type", "idempotency_key"]);

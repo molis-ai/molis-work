@@ -144,12 +144,12 @@ export function createFeedJudgments({ projectId, feed, judgments, hydrate, commi
         const judgment = change.rule ?? rule.judgment;
         if (!judgment) throw new ActionError("actions.binding_invalid", "Capture rule has no judgment", { text_key: "feed.error.judgment-missing" });
         if (change.enabled) { checkAdmission(rule, caller); await check(judgment); }
-        await commit(caller, () => {
-          const next = feed().outRules.prepareUpdate(projectId, change.slot_id, { judgment, enabled: change.enabled });
+        const changed = await commit(caller, () => {
+          const before = feed().outRules.get(projectId, change.slot_id), next = feed().outRules.prepareUpdate(projectId, change.slot_id, { judgment, enabled: change.enabled });
           if (next.enabled) checkAdmission(next, caller);
-          feed().outRules.saveUpdate(next);
+          return { before, revision: feed().outRules.saveUpdate(next).revision };
         });
-        return listSlots(caller);
+        return { ...listSlots(caller), ...changed };
       },
     },
   };

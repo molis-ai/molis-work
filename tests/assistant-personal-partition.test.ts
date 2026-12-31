@@ -65,7 +65,7 @@ async function fixture(t: TestContext) {
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   let asked = 0;
   const service: AssistantService = new AssistantService(store, { host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目",
+    authority: async work => assistantRoundActions(local, work, undefined, undefined, service.delegation(work)), projectTitle: async () => "项目",
     personalSpace: async () => { asked++; return personal; },
     scopeActions: async () => ({ discover: async () => [], invoke: async () => ({ events: [], issues: [] }) }) }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });

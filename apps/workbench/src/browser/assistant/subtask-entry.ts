@@ -1,5 +1,4 @@
 import type { AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { createPermissions } from "./permissions.js";
 import type { AssistantWorkReviewMount } from "../assistant-subtasks.js";
 import type { createReview } from "./review.js";
 import type { ReadText, Host } from "./types.js";
@@ -19,14 +18,13 @@ interface Options {
   readText: ReadText;
   side: HTMLElement;
   reviews: ReturnType<typeof createReview>;
-  permissions: ReturnType<typeof createPermissions>;
   island: HTMLElement;
   host: Host;
   base(): string;
   showError: (error: unknown) => void;
 }
 
-export function createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError, page, base: address }: Options) {
+export function createSubtaskEntry({ readText, side, reviews, island, host, showError, page, base: address }: Options) {
 
   let subtaskLifetime = new AbortController(), subtaskTicket = 0, releaseSubtaskAccount: (() => void) | undefined;
   const subtaskEntryId = (...target: string[]) => 'assistant-child-' + encodeURIComponent(JSON.stringify([address(), ...target]));
@@ -51,7 +49,7 @@ export function createSubtaskEntry({ readText, side, reviews, permissions, islan
     const ticket = ++subtaskTicket, base = address(), signal = subtaskLifetime.signal;
     const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const detail = { base, signal, focus, page, work_id, ...(child_id ? { parent_run_id, child_id } : {}), interaction: host.interaction,
-      reviews: { mount: reviews.mountWorkReview, permission: permissions.openSubtaskPermission } satisfies AssistantWorkReviewMount };
+      reviews: { mount: reviews.mountWorkReview } satisfies AssistantWorkReviewMount };
     try {
       await loadSubtasks();
       if (signal.aborted || ticket !== subtaskTicket || account.preparing || !island.isConnected || base !== address()) return;

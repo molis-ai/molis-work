@@ -2,7 +2,7 @@ import { isExactAction, actionReferenceOf, errorCode } from "@molis-ai/molis-wor
 import { undoReader } from "./plugin-changes.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderMcpAccessRows, type CapabilitiesView, type CapabilitySection, type McpAccessEntry, type McpAccessModel, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
-import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, platformErrorKind, type ActionCallContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, takesAway, LOCAL_PERSON_ACTOR_ID, platformErrorKind, type ActionCallContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability, isHostAgentClient, type PermissionDecision, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -171,7 +171,7 @@ function homeState(view: ActionView, stored: readonly PermissionGrantRecord[]): 
   const row = stored.find(grant => grant.capability === mcpActionGrantKey(view));
   if (row?.effect === "deny") return { status: "disabled", can_enable: true, can_revoke: false };
   if (row?.effect === "allow") return { status: "enabled", can_enable: false, can_revoke: true };
-  return isIrreversible(view.action.effect) ? { status: "ungranted", reason: uiText.text("workbench.mcp-access.needs-allow"), can_enable: true, can_revoke: false }
+  return takesAway(view.action) ? { status: "ungranted", reason: uiText.text("workbench.mcp-access.needs-allow"), can_enable: true, can_revoke: false }
     : { status: "public", can_enable: false, can_revoke: true };
 }
 

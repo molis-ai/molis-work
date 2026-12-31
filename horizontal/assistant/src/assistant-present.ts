@@ -512,6 +512,8 @@ export function projectAssistantReview(request: AgentReviewRequest, titleOf: (va
     requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: { ...(document.folders ? { folders: document.folders } : {}), ...(document.lasting_only ? { lasting_only: true as const } : {}) } } : {}),
     ...(document.kind === "command" && document.same_files ? { same_files: document.same_files } : {}) };
   displays.set(pending, display);
+  if (request.later?.length) pending.later = request.later.map(({ step_id, version, document: other }) => Object.assign(
+    projectAssistantReview({ ...request, reference: { ...request.reference, version }, document: other, later: undefined }, titleOf, decisions), { step_id }));
   return pending;
 }
 

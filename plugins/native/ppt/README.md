@@ -18,6 +18,8 @@ An edit carries the version it read. A save keeps slides that others added in th
 
 A picture is a row of `presentation_pictures` beside its deck, and the slide names it by id (`image`). A save sends the id only. `ppt.images.add` reads the format and the size from the bytes and takes PNG, JPEG and GIF; the page draws WebP, pictures over 4 MB and photos that only their EXIF data turns upright again before it sends them. A picture no slide shows is removed with the save that took it off. When a whole slide is removed, its picture and chart wait ten minutes in `presentation_removed_slides`, so the undo offered on the page brings them back; a save itself never carries them. Pictures come from this computer, or from another plugin whose content station serves the `pictures` role. A picture a document only links to is counted and never fetched.
 
+`presentation_undos` keeps for 30 days, on this device only, what the last write of each deck replaced, or the whole of a deleted deck with its pictures. `ppt.restore` takes exactly that write back and refuses after any later one.
+
 A chart (`chart`) holds its own figures: up to 12 bars, the total, the names of the table and its two columns, and when they were read. `src/charts.ts` finds tables by the `summary` role of a content station, never by a plugin's name, and asks with the caller's own authority. With more than 12 values the largest are drawn and the others are one bar that says how many they are.
 
 - Figures change only through `ppt.charts.set` and `ppt.charts.refresh`. A save can rename a chart or take it off; figures it carries are ignored.

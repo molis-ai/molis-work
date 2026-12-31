@@ -1,6 +1,6 @@
 {
-  "revision": "21aa292e76c378d05eb01fa228ba165f55bfba25",
-  "generatedAt": "2026-12-31T18:48:13Z",
+  "revision": "0829f95bcda48f09d715464e4c287d74161959b6",
+  "generatedAt": "2026-12-31T18:53:15Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9154,7 +9154,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/21aa292e76c378d05eb01fa228ba165f55bfba25/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/0829f95bcda48f09d715464e4c287d74161959b6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10156,10 +10156,6 @@
     {
       "number": 4847,
       "title": "任务看板改步骤：名字在行里改，顺序与执行方是安静的字加菜单"
-    },
-    {
-      "number": 4857,
-      "title": "测试：拆开最长的 assistant-pending，刷新分片预估表，整套测试少撞时限"
     },
     {
       "number": 4859,

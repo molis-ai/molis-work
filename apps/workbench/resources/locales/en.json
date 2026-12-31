@@ -3202,6 +3202,7 @@
     "workbench.settings-evaluation.set-studio-about": "Make a plugin from one message, install it, then have the assistant use it",
     "workbench.evaluation.error.not-ready": "This test requires a feature that isn’t available yet.",
     "workbench.evaluation.error.bench-unavailable": "The temporary environment for testing is unavailable.",
+    "workbench.evaluation.error.browser-required": "The Studio questions check the pages they make in a browser, and this computer has none that works. Install Google Chrome or Microsoft Edge, then try again.",
     "workbench.evaluation.error.model-unavailable": "The model didn’t respond, so this test didn’t complete. Check your model settings and try again.",
     "workbench.evaluation.error.round-running": "An evaluation is already running. Wait for it to finish or stop it first.",
     "workbench.evaluation.error.round-missing": "This evaluation run couldn’t be found.",

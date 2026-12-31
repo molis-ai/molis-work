@@ -3010,6 +3010,7 @@
     "workbench.settings-evaluation.set-studio-about": "说一句话做出插件，装上，再让助理用它办事",
     "workbench.evaluation.error.not-ready": "本题所需的功能暂不可用，无法评测。",
     "workbench.evaluation.error.bench-unavailable": "评测所需的临时环境不可用。",
+    "workbench.evaluation.error.browser-required": "「创作台」这一组要用浏览器检查做出来的页面，这台电脑上没有可用的浏览器。请安装 Google Chrome 或 Microsoft Edge，然后重试。",
     "workbench.evaluation.error.model-unavailable": "模型未返回回答，此题未能完成。请检查模型设置后重试。",
     "workbench.evaluation.error.round-running": "已有评测正在运行。请等待完成或先停止当前评测。",
     "workbench.evaluation.error.round-missing": "找不到此次评测。",

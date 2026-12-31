@@ -13,23 +13,26 @@ import { releaseHeldHomeSqlite, sqliteErrorName } from "@molis-ai/molis-work-sto
 import "../connector-host.js";
 import "../model-host.js";
 import { answerInRoom } from "./room.js";
-import { OWN_PREFIX, ROOM_PREFIX, type BenchError, type BenchOrder, type BenchReply } from "./host.js";
+import { OWN_PREFIX, ROOM_PREFIX, TEMPORARY_PREFIX, type BenchError, type BenchOrder, type BenchReply } from "./host.js";
 
 // Inherited non-credential proxy env vars forwarded by `benchEnvironment()` apply to `fetch()` in this isolated child process.
 followSystemProxy(process.env);
 const home = process.env.MOLIS_WORK_HOME, own = process.env.HOME, leaving = new AbortController();
 
 /**
- * When the process that started this one is gone, nothing else will delete the question's folders. Only the two it was given, and only when they
- * are where and what they were made as: directly in the temporary folder, under their own names.
+ * When the process that started this one is gone, nothing else will delete the question's folders. Only the three it was given, and only when they
+ * are where and what they were made as: side by side, under their own names.
  */
 function leaveNothing(): void {
+  const temporary = tmpdir();
   const made = (path: string | undefined, prefix: string): path is string => {
     if (path === undefined || !basename(path).startsWith(prefix)) return false;
-    try { return realpathSync(dirname(path)) === realpathSync(tmpdir()); } catch { return false; }
+    try { return realpathSync(dirname(path)) === realpathSync(dirname(temporary)); } catch { return false; }
   };
+  if (!made(temporary, TEMPORARY_PREFIX)) return;
   if (made(home, ROOM_PREFIX)) { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
   if (made(own, OWN_PREFIX)) rmSync(own, { recursive: true, force: true });
+  rmSync(temporary, { recursive: true, force: true });
 }
 /** What an error is, without its words. SQLite reports every failure under one code; its own name says whether the file was busy or damaged. */
 const nameOf = (error: unknown): BenchError => {

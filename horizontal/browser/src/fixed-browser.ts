@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -97,5 +97,17 @@ const homeBrowserPrograms = (home: string) => path.join(home, "browser", "progra
 
 /** The browser the side panel and QA drive: the person's own, else the one that was fetched. */
 export const homeBrowser = (home: string): LocatedBrowser | null => locateBrowser() ?? locateFixedBrowser(homeBrowserPrograms(home), FIXED_BROWSER);
+
+/**
+ * Has another Home of this computer drive the browser this one does. The person's own is named by where it is; one this Home fetched is copied,
+ * so the other Home neither learns of this one nor touches what is in it. Gives back what that Home's Host is started with, or null without any.
+ */
+export async function lendHomeBrowser(from: string, to: string): Promise<Readonly<Record<string, string>> | null> {
+  const found = homeBrowser(from), fetched = homeBrowserPrograms(from);
+  if (!found) return null;
+  if (!found.path.startsWith(fetched + path.sep)) return { MOLIS_WORK_BROWSER_PATH: found.path };
+  await fs.cp(fetched, homeBrowserPrograms(to), { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+  return {};
+}
 
 export const fetchHomeBrowser = (home: string, signal?: AbortSignal): Promise<LocatedBrowser> => fetchFixedBrowser(homeBrowserPrograms(home), FIXED_BROWSER, signal ? { signal } : {});

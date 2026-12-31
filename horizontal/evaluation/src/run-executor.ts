@@ -77,6 +77,8 @@ export interface EvaluationBench {
   do(request: EvaluationBenchRequest): Promise<EvaluationBenchResult>;
   /** The model a round will use and its provider's name, so the round can say so before its first answer. Refuses when there is none. */
   resolveModel(choice?: EvaluationModelChoice): Promise<EvaluationModelChoice & { readonly provider_name?: string }>;
+  /** Refuses, before anything is done, questions that this computer lacks something for: they would all come out the same for no fault of what is evaluated. */
+  refuse?(samples: readonly EvaluationSampleView[]): void;
 }
 
 /** The bench could not do the question. `model_unavailable`: no model is set up, or it refused or failed the request. */

@@ -3020,6 +3020,7 @@
     "workbench.settings-evaluation.set-studio-about": "ひとことからプラグインを作って入れ、アシスタントに使わせる",
     "workbench.evaluation.error.not-ready": "この問題に必要な機能がまだ利用できないため、評価を実行できません。",
     "workbench.evaluation.error.bench-unavailable": "評価用の一時環境を利用できません。",
+    "workbench.evaluation.error.browser-required": "「プラグイン作成」の問題では、作ったページをブラウザで確認します。このコンピュータには使えるブラウザがありません。Google Chrome か Microsoft Edge をインストールして、もう一度お試しください。",
     "workbench.evaluation.error.model-unavailable": "モデルが応答しなかったため、この問題を完了できませんでした。モデル設定を確認してからもう一度お試しください。",
     "workbench.evaluation.error.round-running": "別の評価を実行中です。完了を待つか、先に停止してください。",
     "workbench.evaluation.error.round-missing": "この評価が見つかりません。",

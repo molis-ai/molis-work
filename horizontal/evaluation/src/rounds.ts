@@ -132,6 +132,7 @@ export class EvaluationRounds {
     this.refuseSecond();
     const questions = this.questionsOf(input.scope);
     if (!questions.length) throw evaluationErrors.invalid("No question to do", { key: "workbench.evaluation.error.no-questions" });
+    bench.refuse?.(questions);
     const round: StoredRound = {
       round_id: `evalround-${randomUUID()}`, scope: input.scope, state: "running", model, times: input.times ?? 1, ...(input.judge ? { judge: input.judge } : {}),
       platform_version: this.options.platformVersion(), started_at: this.options.nowIso(), ended_at: null,

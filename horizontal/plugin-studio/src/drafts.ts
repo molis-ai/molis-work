@@ -87,9 +87,10 @@ export const PLUGIN_STUDIO_HOME_TABLES: HomeTables = {
   );
   CREATE TABLE IF NOT EXISTS plugin_studio_plans (build_uuid TEXT PRIMARY KEY, plan TEXT NOT NULL, ids TEXT NOT NULL, chosen TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_looks (build_uuid TEXT PRIMARY KEY, asked TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS plugin_studio_elsewhere (build_uuid TEXT PRIMARY KEY, message TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_imports (build_uuid TEXT PRIMARY KEY, imports TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS plugin_studio_builds (
-    kept_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, version TEXT NOT NULL, words TEXT, views TEXT NOT NULL, actions TEXT NOT NULL, created_at TEXT NOT NULL
+    kept_id INTEGER PRIMARY KEY AUTOINCREMENT, build_uuid TEXT NOT NULL, version TEXT NOT NULL, words TEXT, own INTEGER NOT NULL, views TEXT NOT NULL, actions TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS plugin_studio_builds_of ON plugin_studio_builds (build_uuid, kept_id)`,
 };
@@ -113,11 +114,13 @@ export interface StudioKeptBuild {
   readonly created_at: string;
   /** What the person had said when it was built; null when nothing they said is behind it. */
   readonly words: string | null;
+  /** It was made for the person alone: nobody else had asked anything of the work it came from (`StudioDrafts.elsewhere`). */
+  readonly own: boolean;
   readonly views: readonly string[];
   readonly actions: readonly string[];
 }
 
-type KeptRow = { kept_id: number; version: string; words: string | null; views: string; actions: string; created_at: string };
+type KeptRow = { kept_id: number; version: string; words: string | null; own: number; views: string; actions: string; created_at: string };
 
 const COLUMNS = "build_uuid, plugin_uuid, title, created_at, updated_at";
 const row = (value: unknown): StudioDraft => {
@@ -205,7 +208,7 @@ export class StudioDrafts {
    * swap, and a build whose draft is gone is not swapped in. A delete that lands between that check and the swap is caught after it,
    * and the build it left is removed, so no `builds/<build_uuid>/` outlives its draft.
    */
-  async build(buildUuid: string, call: Pick<StudioBuildInput, "signal" | "beforeEffect"> & { readonly words?: string | null } = {}): Promise<StudioBuildResult> {
+  async build(buildUuid: string, call: Pick<StudioBuildInput, "signal" | "beforeEffect"> & { readonly words?: string | null; readonly own?: boolean } = {}): Promise<StudioBuildResult> {
     const { build_uuid } = this.get(buildUuid);
     const folders = this.folders(build_uuid);
     const deleted = () => studioErrors.draft_missing("Draft deleted during build", { key: "workbench.plugin-studio.error.draft-deleted" }, { build_uuid });
@@ -220,7 +223,7 @@ export class StudioDrafts {
       result = await buildDraft({ root: folders.draft, out: folders.build, signal: call.signal, beforeEffect: async () => {
         await call.beforeEffect?.();
         if (!this.exists(build_uuid)) throw deleted();
-      }, keep: made => this.keep(build_uuid, folders.kept, made, call.words ?? null) });
+      }, keep: made => this.keep(build_uuid, folders.kept, made, { words: call.words ?? null, own: call.own === true }) });
     } catch (error) {
       await orphaned();
       throw error;
@@ -275,7 +278,7 @@ export class StudioDrafts {
    * Keeps a build that worked beside the source it came from. The same content is on disk once; coming back to it later is another entry of the
    * list, since that is when it was the latest again.
    */
-  private async keep(buildUuid: string, folder: string, made: { source: string; build: string; version: string }, words: string | null): Promise<void> {
+  private async keep(buildUuid: string, folder: string, made: { source: string; build: string; version: string }, { words, own }: { words: string | null; own: boolean }): Promise<void> {
     const at = join(folder, made.version);
     if (!(await lstat(at).catch(() => null))?.isDirectory()) {
       const staged = join(folder, `.${made.version}.${randomUUID()}`);
@@ -291,18 +294,19 @@ export class StudioDrafts {
     const names = (list: readonly unknown[] | undefined) => JSON.stringify((Array.isArray(list) ? list : []).filter(name => typeof name === "string"));
     withStudioDatabase(this.home, ({ writer }) => {
       const last = writer.prepare("SELECT version FROM plugin_studio_builds WHERE build_uuid = ? ORDER BY kept_id DESC LIMIT 1").get(buildUuid) as { version: string } | undefined;
+      // The same once more is the build that is there, and for whom that was made stays as it is.
       if (last?.version === made.version) return;
-      writer.prepare(`INSERT INTO plugin_studio_builds (build_uuid, version, words, views, actions, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6
+      writer.prepare(`INSERT INTO plugin_studio_builds (build_uuid, version, words, own, views, actions, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
         WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1)`)
-        .run(buildUuid, made.version, words, names(manifest?.ui?.views?.map(view => view.view_id)), names(manifest?.actions?.map(action => action.capability_id)), this.now().toISOString());
+        .run(buildUuid, made.version, words, own ? 1 : 0, names(manifest?.ui?.views?.map(view => view.view_id)), names(manifest?.actions?.map(action => action.capability_id)), this.now().toISOString());
     });
   }
 
   /** The draft's builds that worked, the latest first. */
   builds(buildUuid: string): StudioKeptBuild[] {
     const { build_uuid } = this.get(buildUuid);
-    return (withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT kept_id, version, words, views, actions, created_at FROM plugin_studio_builds WHERE build_uuid = ? ORDER BY kept_id DESC").all(build_uuid)) as KeptRow[])
-      .map(({ views, actions, kept_id, version, words, created_at }) => ({ kept_id, version, words, created_at, views: JSON.parse(views) as string[], actions: JSON.parse(actions) as string[] }));
+    return (withStudioDatabase(this.home, ({ reader }) => reader.prepare("SELECT kept_id, version, words, own, views, actions, created_at FROM plugin_studio_builds WHERE build_uuid = ? ORDER BY kept_id DESC").all(build_uuid)) as KeptRow[])
+      .map(({ views, actions, kept_id, version, words, own, created_at }) => ({ kept_id, version, words, own: own === 1, created_at, views: JSON.parse(views) as string[], actions: JSON.parse(actions) as string[] }));
   }
 
   /** What one of its builds that worked was made from and what came of it. */
@@ -386,6 +390,22 @@ export class StudioDrafts {
     return withStudioDatabase(this.home, db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
   }
 
+  /**
+   * The latest message by which a workflow or an outside tool asked for the work that is on; null while all that is asked of it is the person's. It
+   * stands until that work has come to its end, through whatever the person says meanwhile, a stop and a restart: what is made until then waits for
+   * their press (S-plugin-trial).
+   */
+  elsewhere(buildUuid: string): string | null {
+    return (withStudioDatabase(this.home, db => db.reader.prepare("SELECT message FROM plugin_studio_elsewhere WHERE build_uuid = ?").get(buildUuid)) as { message: string } | undefined)?.message ?? null;
+  }
+
+  askElsewhere(buildUuid: string, message: string | null): void {
+    withStudioDatabase(this.home, ({ writer }) => {
+      if (message === null) writer.prepare("DELETE FROM plugin_studio_elsewhere WHERE build_uuid = ?").run(buildUuid);
+      else writer.prepare("INSERT INTO plugin_studio_elsewhere (build_uuid, message) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1) ON CONFLICT(build_uuid) DO UPDATE SET message = excluded.message").run(buildUuid, message);
+    });
+  }
+
   /** The draft's conversation with the Studio's builder, once its first round started one. */
   session(buildUuid: string): string | null {
     const found = withStudioDatabase(this.home, db => db.reader.prepare("SELECT session_id FROM plugin_studio_sessions WHERE build_uuid = ?").get(buildUuid)) as
@@ -406,7 +426,7 @@ export class StudioDrafts {
     await call?.beforeEffect?.();
     const result = withStudioDatabase(this.home, db => {
       checkCall(call);
-      for (const table of ["plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
+      for (const table of ["plugin_studio_elsewhere", "plugin_studio_imports", "plugin_studio_sessions", "plugin_studio_requirements", "plugin_studio_qa_records", "plugin_studio_person_records", "plugin_studio_plans", "plugin_studio_looks", "plugin_studio_builds"]) db.writer.prepare(`DELETE FROM ${table} WHERE build_uuid = ?`).run(buildUuid);
       return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
     });
     if (isUuid(buildUuid)) {

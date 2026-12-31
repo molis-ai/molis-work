@@ -42,6 +42,7 @@
 | 方案 | `plugin_studio_plans`，一份草稿一行 JSON | 助理写内容，本人写 `chosen` | 随草稿删 |
 | 成功的构建 | 草稿旁的 `kept/<草稿>/<版本>/` 放源码和构建结果；`plugin_studio_builds` 记时间、引起它的那句话、页面和动作清单 | 每次构建成功 | 随草稿删 |
 | 本人给的文件和画 | 平台对话附件，主人是 `plugin-studio:<草稿>` | 本人 | 删草稿时一起清 |
+| 外部工具或工作流要过的活还没做完 | `plugin_studio_elsewhere`，一份草稿一行；每个构建另记是不是只为本人做的（`own`） | 创作台 | 这件活做完就清；随草稿删 |
 | 本人看过的结论 | `plugin_studio_qa_records` 加「谁说的」，不算 QA 验过 | 本人 | 随草稿删 |
 | 试用中 | 安装记录的 `trial` | 安装服务，只在首次安装时 | 转正式或卸载 |
 | 同意自动换上 | 统一授权服务，`plugin:renew-trial` | 本人按「开始试用」 | 本人收回；转正式、卸载时由平台结束 |
@@ -58,7 +59,7 @@
 - **自动换上不登记成动作**：动作目录没有「只有宿主能调」这一类。它是 `PluginInstallService` 的内部方法，和确认安装共用后半段；创作台的宿主部分把包交进来，平台不认识创作台。
 - **查能力目录**是创作台自己的只读动作 `plugin_builder.capabilities.find`。平台的 `find-capabilities` 列出来的，这一轮都能调；要它只列不让调，得给每一条改可用状态，不如单开一个只回名字、用途和入参的查询。
 - **对话**由平台现成的几件拼成：底栏输入框（`molisComposer`）、富文本、提问卡（`createSubtaskQuestions`）和运行流。整块的子任务对话部件带标题栏和返回，是给浮条用的，不合这一页。页面仍只调创作台自己的动作：`session.get`（带两轮之间在等什么）、`session.round`、`session.control`。
-- **进行中说的话**：那一轮是本人的话开头的，就插进去；是团队自己接着做的，先结束它，用这句话开新的一轮，因为那一轮按规则改不了「要做到的」。带文件的话也开新的一轮。
+- **进行中说的话**：那一轮是一句话开头的（本人的，或外部工具的），就插进去；是团队自己接着做的，先结束它，用这句话开新的一轮，因为那一轮按规则改不了「要做到的」。带文件的话也开新的一轮。
 - **自动换上由宿主那句「这件事做完了」触发**（`StudioCall.finished`），不放进只读的 `qa.check`。还会自己接着做的、本人按停的、断掉的，都不算做完。
 - **本人看的预览有自己的沙箱**，创作助理自测时重置的是它那一份，不会把右边正在看的冲掉。
 
@@ -152,7 +153,7 @@
 | B3 | `tests/studio-page-facts.test.ts`「B3 what was built is held against the plan by their records」 |
 | B4、B7 | `tests/studio-page-facts.test.ts`「B4 B7 the conversation is read a turn at a time」 |
 | B6、B13 | `tests/agent-studio.e2e.test.ts`「B13 The Studio opens in the person's own space from any project」 |
-| B12 | `tests/plugin-studio-team.test.ts`「114-1 B12 what the person says after the work was cut off, failed or was stopped」 |
+| B12 | `tests/plugin-studio-team.test.ts`「114-1 B12 what the person says after the work was cut off, failed or was stopped」：验到动作这一层，页面授权失效那一面没有单独的用例 |
 | B14 | `tests/plugin-studio-renewal.test.ts`「114-2 B14 a change that takes away what was confirmed is not done」 |
 
 ## 做的顺序

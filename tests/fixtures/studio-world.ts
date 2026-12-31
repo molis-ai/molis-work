@@ -11,7 +11,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { homePrompts, hostBoardPermission, hostPermissionAnswers, pluginStudioAttachments, PluginStudioRounds } from "@molis-ai/molis-work-app-local-host/testing";
 import {
-  PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type SandboxDraftRef, type StudioCatalogPort, type StudioDraft, type StudioQaState, type StudioSandboxPort, type StudioSandboxRef,
+  PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type SandboxDraftRef, type PluginStudioPorts, type StudioCatalogPort, type StudioDraft, type StudioQaState, type StudioSandboxPort, type StudioSandboxRef,
 } from "@molis-ai/molis-work-plugin-studio";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
@@ -63,8 +63,8 @@ export const STUDIO_CATALOG: StudioCatalogPort = {
   permission: name => name === "model:invoke" ? { asked: true } : undefined, installed: () => undefined,
 };
 
-/** `script` answers each role's model calls in order, over every draft unless a draft's title is named: `"Title/qa"`. One that runs out ends its turn. */
-export async function studioWorld(t: TestContext, script: Partial<Record<string, StudioTurn[]>>) {
+/** `script` answers each role's model calls in order, over every draft unless a draft's title is named: `"Title/qa"`. One that runs out ends its turn. `ports`: what the Host gives in the place of the test's own. */
+export async function studioWorld(t: TestContext, script: Partial<Record<string, StudioTurn[]>>, ports: Partial<PluginStudioPorts> = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-studio-team-"))), partition = () => join(home, "projects", "personal");
   const calls: Array<{ who: StudioWho; draft: string; body: StudioBody }> = [], others: StudioBody[] = [], failures: unknown[] = [], titles = new Map<string, string>();
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -120,7 +120,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
     const made = rounds = new PluginStudioRounds({ homeDirectory: home, agentHost: host, ready: async () => {}, homeActionClient: () => service, lifecycle: () => running ? "running" : "closed",
       continuations: { serve: (owner, starter) => { starters.set(owner.install_id, starter); return agentContinuationStarts(host).serve(owner, starter); } }, hands: { slots: () => slots, limits: () => ({ materials: 3, followUps: 2 }) }, memberOver: ref => sandbox.reset(ref),
       recoverHelpers: (caller, authorize) => recoverPluginSubagents(caller, host, Promise.resolve(), () => ({ dispatchSlots: () => slots }), authorize) });
-    service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => made, sandbox: () => sandbox, catalog: () => STUDIO_CATALOG, attachments: () => attachments }));
+    service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => made, sandbox: () => sandbox, catalog: () => STUDIO_CATALOG, attachments: () => attachments, ...ports }));
     registerEmptySkillCatalog(service);
   };
   const close = async () => { running = false; await adapter.close(); slots.close(); };

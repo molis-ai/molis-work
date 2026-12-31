@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { realpathSync } from "node:fs";
 import { ActionError, requireSynchronous, type ActionAudience, type ActionDefinition, type ActionExecutionContext, type ActionMetadata, type ActionProviderRegistration, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -220,8 +221,8 @@ const planContent = {
     properties: { permission: words, capability_id: words, reason: words, without: words } } },
 } as const;
 const planState = { type: "object", required: ["plan", "chosen", "choose_again"], properties: { plan: { type: ["object", "null"] }, chosen: { type: "object" }, choose_again: { type: "boolean" } } } as const;
-const keptBuild = { type: "object", required: ["kept_id", "version", "created_at", "words", "views", "actions"], properties: { kept_id: { type: "integer" }, version: { type: "string" }, created_at: { type: "string" },
-  words: { type: ["string", "null"] }, views: { type: "array", items: { type: "string" } }, actions: { type: "array", items: { type: "string" } } } } as const;
+const keptBuild = { type: "object", required: ["kept_id", "version", "created_at", "words", "own", "views", "actions"], properties: { kept_id: { type: "integer" }, version: { type: "string" }, created_at: { type: "string" },
+  words: { type: ["string", "null"] }, own: { type: "boolean" }, views: { type: "array", items: { type: "string" } }, actions: { type: "array", items: { type: "string" } } } } as const;
 
 const EVERY_CALLER: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
 /** Deleting and Advanced Settings writes stay person-only until unified destructive confirmation lands (C-05). */
@@ -331,7 +332,7 @@ export const pluginStudioActions = {
       made: { type: "object", required: ["pages", "does"], properties: { pages: { type: "array", items: { type: "string" } }, does: { type: "array", items: { type: "string" } } } },
       offers: { type: "array", items: { type: "object", required: ["at", "names"], properties: { at: { enum: ["assistant", "file", "words", "workflow", "reminder", "search", "plugin"] }, names: { type: "array", items: { type: "string" } } } } } } }),
   buildsList: define<{ builds: StudioKeptBuild[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.builds.list", "query", "List a draft's builds",
-    "List the draft's builds that worked, the latest first: when each was made, what the person had said and which views and actions it has.", buildUuid,
+    "List the draft's builds that worked, the latest first: when each was made, what the person had said, whether it was made for them alone (own) and which views and actions it has.", buildUuid,
     { type: "object", properties: { builds: { type: "array", items: keptBuild } }, required: ["builds"] }),
   buildsRestore: define<StudioBuildResult<StudioBuildMessage>>(PERSON_ONLY, STUDIO_WRITE, { scheduling: "concurrent" })("plugin_builder.builds.restore", "local_write", "Go back to an earlier build",
     "Stop whatever the draft's team is doing, put the source of an earlier build back as the draft's own and build it. What the person has entered in an installed copy stays as it is.",
@@ -652,8 +653,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const renewTrial = async (buildId: string, locale: string | null, back?: true): Promise<void> => {
     const { build_uuid, plugin_uuid } = drafts.get(buildId), port = ports.trials?.(), version = drafts.version(build_uuid);
     if (!port || !ports.catalog?.()?.installed(plugin_uuid)?.trial || studioQaVerdict(stateOf(build_uuid)) === "continue") return;
-    // Made with no words of the person's behind it, it was made for a workflow or an outside tool: whatever they say afterwards, it waits for their press.
-    if (!back && drafts.builds(build_uuid)[0]?.words == null) return;
+    // Made for a workflow or an outside tool, it waits for their press, whatever they say afterwards. Going back to a build is that press.
+    if (!back && !drafts.builds(build_uuid).find(one => one.version === version)?.own) return;
     // A later version may have come to its own end meanwhile: what is said of that one stays.
     const settle = (outcome: StudioRenewal | null) => { if (outcome) renewals.set(build_uuid, { version, outcome }); else if (renewals.get(build_uuid)?.version === version) renewals.delete(build_uuid); };
     // Another build since then is another version, and its own end of the work brings it here.
@@ -668,8 +669,16 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       settle(tried.ok ? await port.renew(next, { locale, assertCurrent }) : { state: "kept", reason: tried.problems[0]?.text ?? "" });
     } catch { settle(null); }
   };
-  /** Only work the person themselves asked for brings its version by itself (S-plugin-trial); what a workflow or an outside tool asked for waits for their press. */
-  const whenDone = (buildId: string, caller: ActionExecutionContext, back?: true): (() => void) | undefined => !isDirectPerson(caller) ? undefined : () => { void renewTrial(buildId, caller.locale ?? null, back).catch(() => { /* The draft is gone: there is nothing to put in place. */ }); };
+  const renews = (buildId: string, caller: ActionExecutionContext, back?: true): void => { void renewTrial(buildId, caller.locale ?? null, back).catch(() => { /* The draft is gone: there is nothing to put in place. */ }); };
+  /** Only work the person alone asked for brings its version by itself (S-plugin-trial). What somebody else asked something of ends here, and what is asked next is new work. */
+  const whenDone = (buildId: string, caller: ActionExecutionContext): (() => void) => {
+    const theirs = drafts.elsewhere(buildId);
+    return () => {
+      // Asked for again meanwhile, that is other work, with an end of its own.
+      if (theirs !== null && drafts.elsewhere(buildId) === theirs) drafts.askElsewhere(buildId, null);
+      else if (isDirectPerson(caller)) renews(buildId, caller);
+    };
+  };
   const bound = [
     defineAction(pluginStudioActions.create, async (caller, input) => {
       const guard = callGuard(caller);
@@ -710,7 +719,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     })),
     defineAction(pluginStudioActions.build, async (caller, input) => {
       caller.signal?.throwIfAborted();
-      const result = await drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect, words: ports.agent?.()?.lastSaid(input.build_uuid) ?? null });
+      const result = await drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect, words: ports.agent?.()?.lastSaid(input.build_uuid) ?? null,
+        own: (speakerIn(input.build_uuid) !== undefined || isDirectPerson(caller)) && drafts.elsewhere(input.build_uuid) === null });
       return localizeBuildResult(result, caller.locale ?? null);
     }),
     defineAction(pluginStudioActions.planSave, async (caller, { build_uuid: id, title, ...content }) => {
@@ -763,12 +773,12 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       await guard.beforeEffect();
       const work = async () => {
         await drafts.restoreSource(build_uuid, input.version, guard);
-        return drafts.build(build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect, words: null });
+        return drafts.build(build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect, words: null, own: true });
       };
       const team = ports.agent?.();
       const built = await (team ? team.whileStill(build_uuid, drafts.session(build_uuid), work) : work());
       // The person's own word: the version they went back to goes into what they try the way a better one does.
-      if (built.ok) whenDone(build_uuid, caller, true)?.();
+      if (built.ok) renews(build_uuid, caller, true);
       return localizeBuildResult(built, caller.locale ?? null);
     })),
     defineAction(pluginStudioActions.filesRead, async (_caller, input) => {
@@ -799,7 +809,11 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       // Read under the draft before anything is sent: one it does not have, or that cannot be read, sends nothing.
       const files = await Promise.all((input.attachments ?? []).map(ref => attachments().read(item.build_uuid, ref as MaterialRef, caller.signal)));
       await caller.beforeEffect();
-      const started = await port.send({ draft: workOn(item), session_id: drafts.session(item.build_uuid), task: input.text, ...(input.request_id === undefined ? {} : { request_id: input.request_id }), files, person: isDirectPerson(caller), ...callOf(caller), finished: whenDone(item.build_uuid, caller) });
+      const person = isDirectPerson(caller), before = drafts.elsewhere(item.build_uuid);
+      if (!person) drafts.askElsewhere(item.build_uuid, randomUUID());
+      const started = await port.send({ draft: workOn(item), session_id: drafts.session(item.build_uuid), task: input.text, ...(input.request_id === undefined ? {} : { request_id: input.request_id }), files, person, ...callOf(caller), finished: whenDone(item.build_uuid, caller) })
+        // A message that starts nothing leaves the work as it was.
+        .catch((error: unknown) => { if (!person) drafts.askElsewhere(item.build_uuid, before); throw error; });
       try { await caller.beforeEffect(); }
       catch (error) {
         await port.control(started, { kind: "cancel" }).catch(() => undefined);

@@ -58,12 +58,12 @@ interface Bound {
   session_id: string | null;
   /** The language of the person's latest message, which the team answers in. */
   locale: string | null;
-  /** The latest message itself, where it is the person's: what the team works on now is for it. Null while the work is for a workflow or an outside tool. */
+  /** The latest message itself: what the team works on now is for it. */
   said: string | null;
   /** What the Studio does once that work is done. */
   finished?: (() => void) | undefined;
-  /** The latest round a message began, and whether that message was the person's. */
-  begun?: { readonly run_id: string; readonly person: boolean };
+  /** The latest round a message of the person's began. */
+  theirs?: string;
   /** While above zero nobody of the team may do anything: the draft's folder is being swapped (`whileStill`). */
   still: number;
   /** Members whose end is being waited for, by their conversation. */
@@ -114,31 +114,29 @@ export class PluginStudioRounds implements StudioAgentPort {
     await this.ports.ready();
     const bound = this.#bind(round.draft, round.session_id);
     bound.locale = round.locale;
-    // Said while a round that a message began is on, it goes to that round, which takes it up after the step it is at. A round the team went on with
-    // by itself may not touch the requirements, and files come only with a start: that round ends, and the message begins the next.
-    const on = round.person && round.session_id ? await this.#roundOn(round.session_id) : undefined, begun = on && on.run_id === bound.begun?.run_id ? bound.begun : undefined;
-    // What is to happen at the end goes by who asked for the work last. A word put in while an outside tool's work is on does not make that work the person's (S-plugin-trial).
-    const asks = () => { bound.said = round.person ? round.task : null; bound.finished = round.finished; };
-    if (on && begun && !round.files.length) {
-      if (await this.#tell(on, round)) { if (begun.person) asks(); return on; }
-    } else if (on) {
+    bound.said = round.task;
+    // What is to happen at the end goes by who asked for the work last. A message that starts nothing leaves the work, and that, as they were.
+    const before = bound.finished;
+    bound.finished = round.finished;
+    try { return await this.#begin(bound, round); }
+    catch (error) { bound.finished = before; throw error; }
+  }
+
+  async #begin(bound: Bound, round: StudioRound) {
+    // Said while a round of theirs is on, it goes to that round, which takes it up after the step it is at. A round the team went on with by
+    // itself may not touch the requirements, and files come only with a start: that round ends, and the message begins the next.
+    const on = round.person && round.session_id ? await this.#roundOn(round.session_id) : undefined;
+    if (on && on.run_id === bound.theirs && !round.files.length) { if (await this.#tell(on, round)) return on; }
+    else if (on) {
       round.signal?.throwIfAborted();
       await round.beforeEffect?.();
       await this.#endRound(on);
     }
-    // A message that starts nothing leaves the work, and what is to happen at its end, as they were.
-    const { said, finished } = bound;
-    asks();
-    try { return await this.#begin(bound, round); }
-    catch (error) { Object.assign(bound, { said, finished }); throw error; }
-  }
-
-  async #begin(bound: Bound, round: StudioRound) {
     const authority = this.#authority(bound, { words: round.task, mayEditRequirements: true, person: round.person, ...(round.request_id ? { request_id: round.request_id } : {}), call: round });
     const session = await this.#session(bound, authority);
     const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...filesOf(round.files), ...(said ? { original_input: said } : {}) }, authority);
-    bound.begun = { run_id: ref.run_id, person: round.person };
+    bound.theirs = ref.run_id;
     return { session_id: session.session_id, run_id: ref.run_id };
   }
 
@@ -161,14 +159,13 @@ export class PluginStudioRounds implements StudioAgentPort {
     const bound = this.#bind(draft, session_id);
     bound.locale = call.locale;
     if (call.finished) bound.finished = call.finished;
-    const { latest_run: last, recovery } = view, given = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given;
-    // What it goes on with is for the message that opened it, and that may have been an outside tool's.
-    bound.said ??= given ? given.person ? given.text : null : last?.original_input?.text ?? null;
+    const { latest_run: last, recovery } = view;
     // One still under way, or one that finished, goes on by itself as far as anything of it is left; an outcome nobody knows is the person's to check.
     if (recovery || !last || !isTerminalAgentPhase(last.phase) || last.phase === "completed") return { session_id, run_id: null };
     // It works on the message that opened it: the round that was cut off may have been one the team went on with, so resuming never unlocks requirements.save.
-    const words = given?.text ?? last.original_input?.text;
+    const words = handouts?.session(session_id)?.rounds.filter(({ given }) => given).at(-1)?.given?.text ?? last.original_input?.text;
     if (!words) return { session_id, run_id: null };
+    bound.said ??= words;
     bound.finished = call.finished;
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, words), continued_from: last.ref, resume: "from-stop" },
       this.#authority(bound, { words, mayEditRequirements: false, call }));

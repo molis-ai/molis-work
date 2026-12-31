@@ -163,7 +163,7 @@ export function createBarTools(tools: HTMLElement) {
     const { paddingLeft, paddingRight, columnGap } = getComputedStyle(tools),
       gap = parseFloat(columnGap),
       room = tools.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) + gap,
-      each = (all[0]?.offsetWidth ?? 34) + gap;
+      each = (all[0]?.offsetWidth ?? 38) + gap;
     const n = phone.matches ? 0 : all.length <= SHOWN && all.length * each <= room ? all.length : Math.min(SHOWN, Math.max(0, Math.floor(room / each) - 1));
     all.forEach((tool, index) => tool.toggleAttribute("data-tucked", index >= n));
     const tucked = all.slice(n);

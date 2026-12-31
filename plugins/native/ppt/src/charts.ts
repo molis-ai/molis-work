@@ -72,7 +72,9 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
     }
     // A row can switch groups between pages without changing the total.
     if (rows !== first.row_count) throw inconsistent();
-    if (value && first.groups?.next_cursor != null) {
+    const paged = first.groups?.next_cursor != null;
+    if (paged && new Set(points.map(point => point.label)).size !== points.length) throw inconsistent();
+    if (value && paged) {
       const sums = numbersOf(points);
       if (total === null ? sums.length > 0 : !sums.length || decimalSum([...sums, { value: total, times: -1 }]) !== "0") throw inconsistent();
     }

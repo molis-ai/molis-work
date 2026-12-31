@@ -451,3 +451,20 @@ test("114-1 a new draft names itself in its own words", async () => {
     assert.deepEqual((await drafts.build(build_uuid)).errors, []);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+test("decision 153: the build says where the person's Assistant is left out, and nothing where an action is open or a decision is the person's", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-open-"));
+  try {
+    const drafts = new StudioDrafts(home, () => join(realpathSync(home), "projects", "personal")), { build_uuid } = await drafts.create("Units"), file = join(drafts.folders(build_uuid).draft, "manifest.json");
+    const manifest = JSON.parse(readFileSync(file, "utf8")) as object;
+    const told = async (audiences?: string[] | null) => {
+      const action = { title: "Convert", description: "Convert a length", kind: "query", effect: "read", scope: "project", ...(audiences ? { audiences } : {}), permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } };
+      writeFileSync(file, JSON.stringify({ ...manifest, actions: audiences === null ? [] : [{ capability_id: "units.convert", operation: "query", action }] }));
+      return (await drafts.build(build_uuid)).warnings.filter(({ code }) => code === "assistant_left_out").map(({ text }) => text);
+    };
+    assert.match((await told(["user"])).join(), /^Only the person can use units\.convert/u);
+    assert.match((await told(null)).join(), /^The page is all there is/u);
+    assert.deepEqual([await told(), await told(["user", "agent"]), await told(["agent"])], [[], [], []]);
+    assert.deepEqual(drafts.description(build_uuid)!.manifest.actions![0]!.action.audiences, ["agent"]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

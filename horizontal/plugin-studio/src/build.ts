@@ -84,7 +84,7 @@ export interface StudioBuildInput {
 
 /** Stable reasons a build message gives; callers and tests branch on these, never on the words. */
 export type StudioBuildCode =
-  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand";
+  | BundleProblemCode | "entry_missing" | "manifest_missing" | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "entry_shadowed" | "answer_unnamed" | "stylesheet_invalid" | "path_escape" | "draft_changed" | "draft_unreadable" | "interface_text" | "drawn_by_hand" | "assistant_left_out";
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef; /** What exactly is wrong, in English, for whoever writes the plugin. */ detail?: string }
@@ -407,6 +407,7 @@ async function checkSources(root: string, out: string, authored: unknown, result
   // The standard page says nothing that has no word of its own (`toolPage`): what it would leave out is named here, where it can still be given one.
   if ([...texts].some(([path, text]) => /^src\/client\.tsx?$/u.test(path) && text.includes("toolPage("))) for (const { capability_id, unnamed } of answersUnnamed(manifest)) result.warnings.push({ code: "answer_unnamed", file: PLUGIN_PACKAGE_FILES.manifest,
     text: `${capability_id}: ${unnamed.join(", ")} of its answer have no title_text, so the standard page leaves them out or shows them as they are. Give one to each that the person should read, write choices as oneOf with const and title_text, and point result_view.title_pointer at the answer itself.` });
+  for (const text of outOfReach(manifest)) result.warnings.push({ code: "assistant_left_out", file: PLUGIN_PACKAGE_FILES.manifest, text });
   // The interface asks for `zh`: a file for `zh-CN` alone answers nobody but the reader who falls back to it, and no error is read in a fallback.
   const languages = manifest.ui?.locales?.available ?? [];
   for (const tag of languages) if (tag.includes("-") && !languages.includes(tag.split("-")[0]!)) result.warnings.push({ code: "interface_text", file: `locales/${tag}.json`,
@@ -417,6 +418,17 @@ async function checkSources(root: string, out: string, authored: unknown, result
     if (blocking) result.errors.push({ ...at, text_key: "workbench.plugin-studio.error.interface-text", detail });
     else result.warnings.push({ ...at, text: detail });
   }
+}
+
+/**
+ * What the person can do with the plugin and their Assistant cannot. An action that is a part the platform asks for (`input_type`) or waits for the
+ * person's own decision is theirs for a reason; any other may be, which its author knows and the build does not.
+ */
+export function outOfReach(manifest: Pick<PluginManifest, "actions" | "ui">): string[] {
+  const actions = manifest.actions ?? [], alone = actions.filter(({ action }) => action.audiences.includes("user") && !action.audiences.includes("agent") && action.input_type === undefined && !action.requires_trusted_decision);
+  if (alone.length) return [`Only the person can use ${alone.map(({ capability_id }) => capability_id).join(", ")}: their Assistant cannot when they ask it to. Leave audiences out to open an action to both. Keep ["user"] only where an AI must not do it, and say why.`];
+  return manifest.ui.contributions.length && !actions.some(({ action }) => action.audiences.includes("agent"))
+    ? ["The page is all there is: the person's Assistant finds nothing here it could use for them. Put what the page does behind actions, also what it works out by itself, and have the page call them."] : [];
 }
 
 /** What the actions a person may call answer with and have no word for: single values, at any depth, and the choices of one that has a word itself. */

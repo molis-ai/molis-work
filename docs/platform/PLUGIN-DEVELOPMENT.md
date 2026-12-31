@@ -954,7 +954,7 @@ You declare what your plugin brings, and every AI of the person's can use it. Yo
 | --- | --- | --- |
 | A role, a Skill | `agent.roles`, [`methods`](#skills-for-agents-methods) | They are in the lists every AI reads and may use or hand work to; the person can choose your role as the main agent |
 | The tools of an MCP server | A service in [`connection_services`](#services-sources-and-actions-in-one-plugin) with an `mcp` method | Once the person connects it, its tools are among what every AI finds |
-| Something it can do | An action in `actions` with `agent` among its `audiences` | Every AI in the project finds it and calls it within the person's permissions |
+| Something it can do | An action in `actions`. It is open to the person and their AI unless its `audiences` say otherwise | Every AI in the project finds it and calls it within the person's permissions |
 | AI writes a passage or judges once | [`services.model`](#calling-a-model-registered-prompts) | One call, no loop |
 | AI gets something done | `services.agents.start`: say what you want, and as which role if it matters | The whole of it. You read and stop it by its id, also after a restart |
 | An AI conversation of its own | A role, and what you want otherwise than the default in [`agent.conversation`](#agent-conversation) | The whole conversation, and the shared conversation and task board for your page |
@@ -1161,7 +1161,7 @@ The matching MCP tool has no version suffix (`molis_work_v1_action_<capability_i
 
 1. Write what you expose as actions (see the SDK action contract above): input holds only business fields; the Host injects `project_id`, database paths, web addresses and the operator's identity from the call context.
 2. Use `scope: "home"` for personal actions that work without a project; use `scope: "project"` for project actions.
-3. `audiences` in the action declaration decides who can discover it; only with `mcp` does it appear in the MCP grant list. Neither declaring nor being discoverable means granted.
+3. `audiences` in the action declaration decides who can discover it. A Manifest action without it is open to the person and their AI (`user`, `agent`), or to the person alone when it has `requires_trusted_decision`; only with `mcp` does it appear in the MCP grant list. Neither declaring nor being discoverable means granted.
 
 ### What not to do
 

@@ -2,7 +2,7 @@ import { sha256Hex } from "./digest.js";
 import { type ActionMetadata, ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionView, type EffectClass, type ExactActionReference, type InferActionInput, ACCOUNT_READ_AUDIENCES, SERVICE_REFUSAL_KEYS, defineErrorCodes, serviceOutcomeUnknown, type ActionAccount, type ActionAccountClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UiPageContribution, UiSlotDescriptor, UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
-import { inspectActionDeclarations } from "./action-declarations.js";
+import { inspectActionDeclarations, withAudiences } from "./action-declarations.js";
 import { canonicalJsonText } from "./json-value.js";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { assertJsonMatches, assertJsonSchema } from "./json-schema.js";
@@ -50,7 +50,7 @@ type LiteralSchemaDefinition<S extends ActionSchema, Output> = Omit<ActionDefini
   readonly action: Omit<ActionMetadata, "input_schema"> & { readonly input_schema: S & (string extends keyof S ? never : unknown) };
 };
 
-/** One author definition generates both manifest data and the runtime binding. The input type comes from the schema. */
+/** One author definition generates both manifest data and the runtime binding. The input type comes from the schema. Read from a `manifest.json`, it may leave `audiences` out as the Manifest may. */
 export function defineAction<const S extends ActionSchema, Output>(
   definition: LiteralSchemaDefinition<S, Output>,
   handle: (context: ActionExecutionContext, input: InferActionInput<S>) => Output | Promise<Output>,
@@ -62,10 +62,10 @@ export function defineAction<Input, Output>(
 ): { readonly definition: ActionDefinition<Input, Output>; readonly handler: ActionHandlerBinding };
 
 export function defineAction<Input, Output>(
-  definition: ActionDefinition<Input, Output>,
+  written: ActionDefinition<Input, Output>,
   handle: (context: ActionExecutionContext, input: Input) => Output | Promise<Output>,
 ): { readonly definition: ActionDefinition<Input, Output>; readonly handler: ActionHandlerBinding } {
-  const problems = inspectActionDeclarations([definition], undefined);
+  const definition = withAudiences(written), problems = inspectActionDeclarations([definition], undefined);
   if (problems.length) throw new Error("Invalid action declaration", { cause: problems });
   return {
     definition: structuredClone(definition),

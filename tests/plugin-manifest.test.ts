@@ -1,9 +1,10 @@
 import { declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
+import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { assertManifest, defineGoalCheckAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { assertManifest, defineAction, defineGoalCheckAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
@@ -327,4 +328,16 @@ test("a judgment use's default rule cannot share its instruction identity with a
   const withPrompt = (id: string) => ({ ...input, prompts: declarationsOf([instructionPrompt(id, "")]) });
   assert.doesNotThrow(() => parsePluginManifest(withPrompt("judgment.unrelated")));
   assert.throws(() => parsePluginManifest(withPrompt("judgment.example-next")), { code: "plugin.declaration_invalid" });
+});
+
+test("decision 153: an action that does not say who may call it is the person's and their Assistant's; a person's own decision stays theirs", () => {
+  const action = (more: object = {}) => ({ title: "Add", description: "Add one", kind: "operation", effect: "local_write", scope: "project", permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} }, ...more });
+  const add = { capability_id: "coding.add", operation: "command", action: action() }, written = { ...currentManifest(), actions: [add,
+    { capability_id: "coding.pending", operation: "query", action: action({ kind: "query", effect: "read", input_schema: TRUSTED_REVIEW_OWNER_INPUT_SCHEMA }) },
+    { capability_id: "coding.approve", operation: "command", action: action({ requires_trusted_decision: true, trusted_decision_request: { capability_id: "coding.pending" } }) },
+    { capability_id: "coding.own", operation: "command", action: action({ audiences: ["user"] }) }] }, before = structuredClone(written);
+  assert.deepEqual(parsePluginManifest(written).actions!.map(one => one.action.audiences), [["user", "agent"], ["user", "agent"], ["user"], ["user"]]);
+  assert.deepEqual(written, before, "what the author wrote is left as it is");
+  assert.deepEqual(defineAction(add as never, () => ({})).definition.action.audiences, ["user", "agent"]);
+  assert.throws(() => parsePluginManifest({ ...written, actions: [{ ...add, action: action({ audiences: [] }) }] }), "nobody at all is a mistake, not a choice");
 });

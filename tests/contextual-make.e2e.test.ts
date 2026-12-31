@@ -187,7 +187,9 @@ test("selected words open what will be made, with what it needs; made on one pre
   await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '移动到…').click()`);
   await waitFor(lead);
   await act("split");
-  await waitFor(`${dates}.length === 2`);
+  const titles = `[...${PANEL}.querySelectorAll('.mw-make__item [data-field=title]')]`;
+  await waitFor(`${titles}.length === 2`);
+  assert.deepEqual(await evaluate(`${titles}.map(field => field.value)`), LINES);
   await evaluate(`{ const send = window.fetch;
     window.__attempts = [];
     window.fetch = async (input, init) => {

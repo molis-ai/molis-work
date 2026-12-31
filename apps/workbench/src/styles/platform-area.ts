@@ -282,6 +282,20 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-read-state p { margin: 0; }
   .home-read-state[data-waiting] > p { animation: home-read-wait 1ms var(--ease-quint) var(--dur-arrive, 420ms) both; }
   @keyframes home-read-wait { from { visibility: hidden; } to { visibility: visible; } }
+  /* A home that had things on it shows where they will stand; that it is being read is then only read out. */
+  .home-waiting { display: none; margin-block-start: 44px; }
+  .opening .home-waiting, .home-read-state[data-waiting] + .home-waiting { display: block; }
+  .home-read-state[data-waiting]:has(+ .home-waiting) { position: absolute; inline-size: 1px; block-size: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+  .home-waiting__lead { block-size: 58px; border-radius: 12px; }
+  .home-waiting__title { inline-size: 72px; block-size: 14px; margin-block: 43px 26px; }
+  .home-waiting__row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; block-size: 65px; }
+  .home-waiting__name { inline-size: min(210px, 80%); }
+  .home-waiting__note { inline-size: min(150px, 60%); block-size: 10px; margin-block-start: 13px; }
+  .home-waiting__row:nth-child(even) .home-waiting__name { inline-size: min(180px, 70%); }
+  /* The frame of a project that is opening (opening-page.ts): over the page until its scripts take over. */
+  .opening { position: fixed; inset: 0; z-index: 1; background: var(--paper); pointer-events: none; }
+  .opening .opening-home { position: absolute; inset: 52px 0 0; }
+  .opening[data-opening="behind"] .mw-skeleton { animation: none; }
   .home-groups { min-inline-size: 0; }
   /* What was published to the project is something in it, though none of its own. */
   [data-has-references] .home-groups [data-home-group="start"] > .mw-first-page__facts { display: none; }

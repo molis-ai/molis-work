@@ -665,6 +665,8 @@ function createShellPage(refs: ShellRefs) {
 }
 
 export function mountShell(ui: ShellUi) {
+  // The frame a project opened behind (opening-page.ts) was only to look at; the page takes its place in this same turn.
+  for (const part of document.querySelectorAll("[data-opening],[data-opening-said]")) part.remove();
   const refs: ShellRefs = {
     workRecords: null,
     navigation: null,

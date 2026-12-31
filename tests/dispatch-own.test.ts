@@ -8,9 +8,9 @@ import { agentHostCapabilities, type AgentRunRef, type AgentRunView, type AgentS
 import { HELPER_ROLE_ID } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createAgentConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { runStateText, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { registerAgentHostCapabilities, standing } from "@molis-ai/molis-work-service-agent-host";
+import { registerAgentHostCapabilities, standing, stopThere } from "@molis-ai/molis-work-service-agent-host";
 import { handOut, OWNER, step, world, type Body, type Reply } from "./fixtures/dispatch-world.js";
-import { finishSteps } from "./fixtures/board-report.js";
+import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { MAKER } from "./fixtures/work-taker.js";
 import { workOfRounds } from "../horizontal/agent-host/dist/dispatch/parts.js";
@@ -76,6 +76,109 @@ test("a stop ends the reply alone: the helper it has in the background goes on, 
   assert.equal(await helper(), "running");
   held.resolve();
   await until(async () => await helper() === "completed");
+});
+
+/** The round has handed the figures to a role and is at a model call that has not answered; the role asks, so the wait for it is over and is that round's to take up at its next call. */
+async function takesUpQuestion(t: TestContext, next: Array<(body: Body) => Reply> = []) {
+  const words = Promise.withResolvers<Awaited<Reply>>();
+  t.after(() => words.resolve("Too late."));
+  const w = await world(t, { parent: [() => step, () => handOut(), () => words.promise, ...next], part: [() => ({ name: "ask-user", input: { purpose: "information", why: "Which month?" } }), () => "March is right."] });
+  const { ref: run } = await w.start("WRITE_THE_REPORT"), of = await w.dispatches.own(run.session_id), collaboration = w.adapter.collaboration!, control = { beforeEffect: async () => {}, assertCurrent: () => {} };
+  const stands = async () => (await collaboration.read(OWNER.project_id, run.session_id))[0], givenUp = () => collaboration.boards!.handouts.session(run.session_id)?.rounds.at(-1)?.given_up;
+  await until(async () => w.seen.parent.length === 3 && (await stands())?.continuation?.state === "claimed");
+  /** Nothing of it was given up, and the round still has it to take up. */
+  const asBefore = async () => assert.deepEqual([givenUp(), (await stands())?.continuation?.state, (await w.adapter.read(run)).ended_at], [undefined, "claimed", null]);
+  /** It is stopped, and waits anew for what the part brings, not for its question: the person answers that, and the one round that ever follows is told what the part found. */
+  const stoppedForGood = async () => {
+    assert.equal((await w.ended(run)).phase, "stopped");
+    await until(async () => { const now = await stands(); return now?.wait?.state === "waiting" && now.continuation?.state === "armed"; });
+    const subtasks = w.subtasks(), [part] = await subtasks.list(run), [question] = (await subtasks.conversation!(run, part!.subagent_id)).questions!;
+    await subtasks.command!(run, part!.subagent_id, { kind: "answer", child_run: part!.child_run!, request_id: "says", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "March" }, { actor_id: OWNER.actor_id, original_text: "March", execution: {} });
+    await until(async () => (await w.rounds())[1]?.ended_at);
+    assert.match(said(w.seen.parent[3]!), /March is right/u);
+    assert.deepEqual([(await w.rounds()).length, w.answers.length, w.failures], [2, 1, []]);
+  };
+  return { w, run, of, words, control, stands, givenUp, asBefore, stoppedForGood };
+}
+
+for (const late of [false, true])
+  test(`a stop pressed while the round has yet to take up what its part asks ends that round, and none begins by itself for the question${late ? ", also where that round is over before the stop is answered" : ""}`, { timeout: 60_000 }, async t => {
+    const { w, run, of, control, stands, givenUp, stoppedForGood } = await takesUpQuestion(t), stop = w.adapter.control.bind(w.adapter);
+    // The round has let go of it by then, and the step waits anew.
+    if (late) w.adapter.control = async (...given) => { await stop(...given); await w.ended(run); await until(async () => (await stands())?.continuation?.state === "armed"); };
+    assert.equal(await w.dispatches.stopOwn(of, run.run_id, control), true);
+    assert.ok(givenUp());
+    await stoppedForGood();
+  });
+
+for (const asks of ["the role", "the helper"] as const)
+  test(`a round handed its work to a role and a helper, and is stopped while it has yet to take up what ${asks} asks: the other goes on, and the one round that follows is told what that brings`, { timeout: 60_000 }, async t => {
+    const words = Promise.withResolvers<string>(), out = Promise.withResolvers<void>(), other = Promise.withResolvers<void>(), of_role = (body: Body) => said(body).includes("of March");
+    t.after(() => { words.resolve("Too late."); out.resolve(); other.resolve(); });
+    const w = await world(t, { parent: [() => step, () => handOut("personal:checker", "CHECK_THE_FIGURES of March."), () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES of May.", idempotencyKey: "May", background: true } } }), () => { out.resolve(); return words.promise; }],
+      part: Array.from({ length: 4 }, () => async (body: Body) => {
+        if (of_role(body) === (asks === "the role")) { await out.promise; return { name: "ask-user", input: { purpose: "information", why: "Which year?" } }; }
+        await other.promise;
+        return "It is right.";
+      }) });
+    const { ref: run } = await w.start("WRITE_THE_REPORT"), stands = async () => (await w.adapter.collaboration!.read(OWNER.project_id, run.session_id))[0];
+    await until(async () => w.seen.parent.length === 4 && w.seen.part.length === 2 && (await stands())?.continuation?.state === "claimed");
+    assert.equal(await w.dispatches.stopOwn(await w.dispatches.own(run.session_id), run.run_id, { beforeEffect: async () => {}, assertCurrent: () => {} }), true);
+    assert.equal((await w.ended(run)).phase, "stopped");
+    await until(async () => (await stands())?.continuation?.state === "armed");
+    assert.deepEqual([(await w.rounds()).length, w.answers], [1, []]);
+    other.resolve();
+    await until(async () => (await w.rounds())[1]?.ended_at);
+    assert.match(said(w.seen.parent[4]!), /It is right/u);
+    assert.deepEqual([(await w.rounds()).length, w.answers.length, w.failures], [2, 1, []]);
+  });
+
+test("the app is killed right after a stop was taken, before the round has let go of what its part asks: open again, none begins by itself for the question", { timeout: 60_000 }, async t => {
+  const { w, run, of, control, stands } = await takesUpQuestion(t);
+  assert.equal(await w.dispatches.stopOwn(of, run.run_id, control), true);
+  w.killedNow();
+  assert.ok(await w.kill());
+  await until(async () => !["claimed", "eligible"].includes((await stands())?.continuation?.state ?? ""));
+  assert.deepEqual([(await w.rounds()).map(round => round.ref.run_id), w.answers, w.failures], [[run.run_id], [], []]);
+});
+
+test("what another plugin does is stopped by its own stop while its round has yet to take up what a part there asks: it is told once, and none begins by itself for the question", { timeout: 60_000 }, async t => {
+  const { w, run, of, control, stands } = await takesUpQuestion(t), asked: string[] = [];
+  const takers = { control: async (_space: string, _taken: unknown, run_id: string) => { asked.push(run_id); assert.equal(await w.dispatches.stopOwn(of, run_id, control), true); } };
+  assert.equal(await stopThere(w.adapter, { takers, actor_id: OWNER.actor_id }, { space: OWNER.project_id, session_id: run.session_id, taken: { plugin_id: OWNER.plugin_id, session_id: run.session_id } }, control, "all"), "round");
+  assert.deepEqual([asked, (await w.adapter.read(run)).phase], [[run.run_id], "stopped"]);
+  await until(async () => !["claimed", "eligible"].includes((await stands())?.continuation?.state ?? ""));
+  // The next round is the person's: none was asked for before it.
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  assert.deepEqual([(await w.rounds()).map(round => round.ref.run_id), w.answers, w.failures], [[run.run_id, ref.run_id], [], []]);
+});
+
+test("a stop that fails while the round has yet to take up what its part asks gives nothing up: the round keeps its step, is told the question and can be stopped later", { timeout: 60_000 }, async t => {
+  const later = Promise.withResolvers<string>();
+  t.after(() => later.resolve("Too late."));
+  const { w, run, of, words, control, asBefore } = await takesUpQuestion(t, [body => ({ name: "board-read", input: { board: boardReport(said(body), "", "", "").input.board } }), body => boardReport(said(body), "figures", "blocked", "The month is missing."), () => later.promise]);
+  const stop = w.adapter.control.bind(w.adapter);
+  w.adapter.control = async () => { throw new Error("not written"); };
+  await assert.rejects(w.dispatches.stopOwn(of, run.run_id, control), /not written/u);
+  w.adapter.control = stop;
+  await asBefore();
+  words.resolve({ name: "read-file", input: { path: "none.txt" } });
+  await until(() => w.seen.parent.length === 6);
+  assert.match(said(w.seen.parent[3]!), /the wait on your step is over/u);
+  assert.match(JSON.stringify(w.seen.parent[5]!.messages.at(-1)), /figures is blocked/u, "what it writes on its step is taken");
+  assert.equal(await w.dispatches.stopOwn(of, run.run_id, control), true);
+  assert.equal((await w.ended(run)).phase, "stopped");
+  assert.deepEqual([(await w.rounds()).length, w.answers, w.failures], [1, [], []]);
+});
+
+test("the person cannot give up what the round at work is about to take up, nor can another round's stop: that is refused, and nothing says they gave anything up", { timeout: 60_000 }, async t => {
+  const { w, stands, asBefore } = await takesUpQuestion(t), { wait_id } = (await stands())!.wait!;
+  let stopped = 0;
+  for (const stopping of [undefined, { run_id: "another", stop: async () => { stopped++; } }]) {
+    await assert.rejects(w.adapter.collaboration!.control(OWNER.project_id, { kind: "cancel-wait", wait_id }, OWNER.actor_id, undefined, stopping), { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.wait-ended" });
+    await asBefore();
+  }
+  assert.equal(stopped, 0);
 });
 
 test("whoever may start no round has one do no more, and can still stop it", { timeout: 60_000 }, async t => {

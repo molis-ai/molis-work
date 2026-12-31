@@ -62,7 +62,8 @@ const continuationUsed = (runtime: Runtime, { state, requestKey }: NonNullable<N
 
 /**
  * What was handed to this conversation and is not done ends, as the person `actor_id` did (or, without one, the conversation that handed it out): the
- * one there waits for it no more. Its input, where it waited for its turn, is nobody's to send. `on`: that step alone. Answers how many ended.
+ * one there waits for it no more. Its input, where it waited for its turn, is nobody's to send. `on`: that step alone. `before`: told right before the first
+ * ends, if any does. Answers how many ended.
  */
 async function endConversationParts(
   ctx: BoardRegistryContext,
@@ -70,6 +71,7 @@ async function endConversationParts(
   actor_id: string | undefined,
   note: string,
   on?: { readonly board: string; readonly node: string },
+  before?: () => Promise<void>,
 ): Promise<number> {
   const saved = await ctx.indexOf(session), own = await ctx.conversation(session);
   // One the app was killed over is held by whoever handed it out since: whose it is its last round says, and its board this conversation's record.
@@ -79,6 +81,7 @@ async function endConversationParts(
   const open = [...boards].flatMap(board => ctx.runtime.boards.get({ kind: "task-board", id: board, revision: 1 }).nodes
     .filter(node => mine(node) && !ENDED_CELL.includes(node.state) && (!on || on.board === board && on.node === node.id))
     .map(({ id: node }) => ({ board, node })));
+  if (open.length) await before?.();
   for (const { board, node } of open) {
     await endStep(ctx.runtime, { taskboard_id: board, node_id: node, note, ...(actor_id ? { actor_id } : {}) });
     const giver = ctx.conversationOf(board);
@@ -187,8 +190,8 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   const project = createProjectBoardProjection(ctx, live, closing, taken);
 
   return {
-    endParts: (session: string, actor_id: string | undefined, note: string, on?: { readonly board: string; readonly node: string }) =>
-      endConversationParts(ctx, session, actor_id, note, on),
+    endParts: (session: string, actor_id: string | undefined, note: string, on?: { readonly board: string; readonly node: string }, before?: () => Promise<void>) =>
+      endConversationParts(ctx, session, actor_id, note, on, before),
     owner: (board: string): BoardOwner | undefined => ctx.owners.get(board),
     /** The conversation a board is of: null once that was deleted. */
     conversationOf: ctx.conversationOf,

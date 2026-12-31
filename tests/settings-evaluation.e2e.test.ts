@@ -366,7 +366,7 @@ test("114-3b the plugins a round had made stand in one list with each result and
   assert.match(await text(), /制作插件[^]*通过 5\/8 题\s*1 题需要试用，1 题未通过，1 题无法判定[^]*DeepSeek · 平均每题 26 分钟，返工 1 次/u);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("[data-ev-item]")].map(item => item.dataset.evItem)`), ["weekly", "lending", "outing", "units", "expenses", "travel", "bills", "medicine"].map(studioId), "what needs a look comes first");
   assert.equal(await rowOf("weekly"), "每周周报草稿 插件已制作完成。以下 2 项无法在评测中验证，需要你试用后判定： 每周五 17:00 自动生成草稿 点击「复制」后，内容能粘贴到其他应用 安装插件 需要试用");
-  assert.equal(await rowOf("lending"), "器材借还与催还 插件执行的操作不正确。正确结果：只有小冯未归还麦克风，新增 1 条待办。 未通过");
+  assert.equal(await rowOf("lending"), "器材借还与催还 插件执行的操作不正确。正确结果：新增 1 条待办，催小冯归还麦克风。 未通过");
   assert.equal(await rowOf("units"), "单位换算 通过");
   // The set is not among those the sentence above the page's own button offers: it has its own.
   await page.click('[data-ev-pick="scope"]');

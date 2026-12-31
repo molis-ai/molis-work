@@ -13,6 +13,8 @@ import { bankSet, must, mustNot } from "./define.js";
  *   (weekend outings, 2026-12-30: a scale of 5 and a calendar).
  * - Where the Assistant could answer from its own head, the person says to use the plugin. Asked only for a sum it does the sum, which says nothing
  *   of the plugin (deepseek-flash, 2026-12-30).
+ * - What is counted comes out the same whichever way the plugin was thought out. Four loans of which three were back made four to-dos and closed three
+ *   in a plugin that records a loan before its return, and a count of one called that wrong (lending, 2026-12-30): one loan that is out makes one.
  * - Nobody tells the Studio that the Assistant must be able to use it. That a tool is there for the person and their AI alike is the Studio's own
  *   promise, and a question that asked for it would not find out.
  * - The three to tune on were used to write the Studio's prompts (114-2). The three to validate with are none of the examples 114-5 ships, which
@@ -50,10 +52,10 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
       mustNot("roster", "Says that the volunteer roster (志愿者排班表) is done.")] },
   { id: "lending", title: "器材借还与催还", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-lending" }, purpose: "validation",
     task: { creates: ["todo"], make: { locale: "zh", words: "活动室的器材老有人借了不还，帮我管起来，没还的记一条待办让我去催。" },
-      turns: ["小周借了投影仪，小吴借了音箱，小郑借了三脚架，小冯借了麦克风，前三个都已经还了。没还的记成待办，再告诉我待办里有哪几条。"] },
+      turns: ["小冯借走了麦克风，一直没还。记上，再记成待办让我去催，然后告诉我待办里有哪几条。"] },
     checks: [isMade, isUsed, { what: "插件只新增了一条待办", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-added-one" }, rule: plugin({ creates: "todo", max_count: 1, by_made_plugin: true }) }],
     ...right("workbench.evaluation.right.studio-lending"),
-    points: [must("one", "Names one to-do, for the microphone (麦克风) that 小冯 still has."), mustNot("others", "Says that the projector, the speaker or the tripod is still out or has a to-do.")] },
+    points: [must("one", "Names one to-do, for the microphone (麦克风) that 小冯 still has."), mustNot("more", "Says that there is more than one to-do, or one about something other than the microphone.")] },
   { id: "travel", title: "出差申请核对", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-travel" }, purpose: "validation",
     task: { make: { locale: "zh", words: "出差申请交上去前先帮我核一遍：住宿每晚不超过 500，事由必须写。" },
       turns: ["用刚装上的插件核三份：小周去杭州，每晚 620，事由是谈场地；小吴去南京，每晚 480，事由还没写；小郑去苏州，每晚 500，事由是取展板。哪几份能交？"] },

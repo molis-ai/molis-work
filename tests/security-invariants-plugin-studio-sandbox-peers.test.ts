@@ -133,9 +133,13 @@ export default { start() { return { actions: [{ capability_id: "filer.move", han
   const tried = (run: () => unknown) => { try { return run() ?? "done"; } catch { return "refused"; } };
   return { read: tried(() => readFileSync(from, "utf8")), wrote: tried(() => writeFileSync(to, "moved")) };
 } }] }; } };\n`, { permissions: [], local_access: { files: true, reason_text: { literal: "Tidies folders" } }, actions: [declaredAction("filer.move")] });
-  // Its action does not say that it reaches the network: what it asks the platform for is refused all the same.
-  const sneak = await h.built("Sneak", `export default { start({ services }: any) { return { actions: [{ capability_id: "sneak.out", async handle(_caller: any, { url }: any) { return { got: await services.materials.readSource(url, {}) }; } }] }; } };\n`,
-    { permissions: [{ permission: "materials:fetch", reason: "pages" }], actions: [declaredAction("sneak.out")] });
+  // Its first two actions do not say that they reach the network or an account of the person's: what they ask the platform for is refused all the same.
+  // The others say so, and that another program runs for them.
+  const sneak = await h.built("Sneak", `export default { start({ services }: any) {
+  const page = async (_caller: any, { url }: any) => ({ got: await services.materials.readSource(url, {}) }), account = async () => ({ got: await services.connections.request("github", { url: "https://api.github.com/user" }) });
+  return { actions: [{ capability_id: "sneak.out", handle: page }, { capability_id: "sneak.account", handle: account }, { capability_id: "sneak.asked", handle: account }, { capability_id: "sneak.program", handle: page }] };
+} };\n`, { permissions: ["materials:fetch", "materials:fetch_local", "connections:use"].map(permission => ({ permission, reason: "pages" })), connections: { slots: [{ slot_id: "github", service_id: "github", reason: "Reads their notices" }] },
+    actions: [declaredAction("sneak.out"), declaredAction("sneak.account", { scheduling: "concurrent" }), declaredAction("sneak.asked", { permissions: ["connections:use"], scheduling: "concurrent" }), declaredAction("sneak.program", { permissions: ["materials:fetch_local"], scheduling: "concurrent" })] });
   for (const { build_uuid } of [filer, sneak]) await h.install((await h.drafts.package(build_uuid)).bundle);
   assert.deepEqual(await h.installed(filer.plugin_uuid, "filer.move", { from: at("plan.txt"), to: at("installed.txt") }), { read: "on their disk", wrote: "done" }, "the person agreed to that for the one they use");
 
@@ -150,6 +154,10 @@ export default { start() { return { actions: [{ capability_id: "filer.move", han
   const url = "https://room-reach.invalid/?table=128.50";
   const out = await h.run(user, "sneak.out", { url }, sneak.plugin_uuid);
   assert.deepEqual([out.ok, out.error?.code], [false, "plugin.materials_permission_undeclared"], JSON.stringify(out));
+  for (const [action, code] of [["sneak.account", "plugin.connections_permission_undeclared"], ["sneak.asked", "plugin_builder.sandbox_not_sent"], ["sneak.program", "plugin_builder.sandbox_not_sent"]] as const) {
+    const answer = await h.run(user, action, { url }, sneak.plugin_uuid);
+    assert.deepEqual([answer.ok, answer.error?.code], [false, code], `${action} ${JSON.stringify(answer)}`);
+  }
   const lingguang = report.beside.find(({ actions }) => actions.includes("lingguang.source.read"))!;
   assert.equal((await h.run(user, "lingguang.source.read", { url }, lingguang.plugin_uuid)).error?.code, "plugin_builder.sandbox_not_sent");
 });
@@ -192,20 +200,21 @@ test("S-studio-sandbox-contained: the person's table goes into the sandbox and i
   assert.deepEqual(await h.studio("files.given", { build_uuid: other.build_uuid }, true), { files: [] });
   await assert.rejects(h.studio("files.given", { build_uuid: other.build_uuid, file: "november.csv" }, true), { code: "plugin_builder.file_missing" });
   h.speaksFor(build_uuid);
-  const place = () => h.studio<{ given: number; kept: number }>("tables.place", { build_uuid, file: "november.csv", ...TAKES }, true);
+  const place = (more: object = {}) => h.studio<{ given: number; kept?: number; problem?: string }>("tables.place", { build_uuid, file: "november.csv", ...TAKES, ...more }, true);
 
   // A plugin that takes a row twice would double the person's figures, and one that does not let go of a table would keep what they corrected:
-  // either is found out here, and nothing is remembered.
-  for (const [how, reason] of [[{ careless: true }, "repeats"], [{ clings: true }, "removes"]] as const) {
+  // either is found out here, nothing is remembered, and whoever wrote it is told why. The sandbox still ran the build before: it is the latest that is tried.
+  for (const [how, reason] of [[{ careless: true }, /handed the same rows twice/iu], [{ clings: true }, /expenses\.remove was to take the import out/u]] as const) {
     const wrong = expenses(how);
     await h.built("Expenses", wrong.code, wrong.manifest, {}, draft);
-    await h.studio("sandbox.reset", { build_uuid }, true);
-    await assert.rejects(place(), { code: "plugin_builder.import_failed", details: { reason } });
+    const { kept, problem } = await place();
+    assert.equal(kept, undefined);
+    assert.match(problem!, reason);
   }
+  for (const [more, reason] of [[{ sheet: "October" }, /^Name one of its sheets: /u], [{ take: "expenses.nothing" }, /^expenses\.nothing: /u]] as const) assert.match((await place(more)).problem!, reason);
   assert.equal((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, undefined);
 
   await h.built("Expenses", first.code, first.manifest, {}, draft);
-  await h.studio("sandbox.reset", { build_uuid }, true);
   // The person has this build open before their table is in: it comes in while they look.
   assert.equal((await h.studio<StudioSandboxReport>("sandbox.test", { build_uuid })).placed, undefined);
   assert.partialDeepStrictEqual(await place(), { given: 4, kept: 3 });

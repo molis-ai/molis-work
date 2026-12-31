@@ -759,8 +759,26 @@ function declaredTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   return names;
 }
 const SDK_TRANSLATORS = new Set(["t", "tryUiText"]);
+/** Follow the indexed type to the UI namespace, including a Pick of that namespace. A property name alone says nothing about its owner. */
+function sdkUiType(type: ts.TypeNode, readModule: ReadModule, seen = new Set<ts.TypeNode>()): boolean {
+  if (seen.has(type)) return false;
+  seen.add(type);
+  if (ts.isParenthesizedTypeNode(type)) return sdkUiType(type.type, readModule, seen);
+  if (ts.isImportTypeNode(type)) return type.isTypeOf && !type.qualifier && ts.isLiteralTypeNode(type.argument)
+    && ts.isStringLiteral(type.argument.literal) && type.argument.literal.text === SDK_UI;
+  if (ts.isTypeQueryNode(type) && ts.isIdentifier(type.exprName)) {
+    const name = type.exprName.text;
+    return type.getSourceFile().statements.some(node => ts.isImportDeclaration(node) && ts.isStringLiteralLike(node.moduleSpecifier)
+      && node.moduleSpecifier.text === SDK_UI && node.importClause?.namedBindings && ts.isNamespaceImport(node.importClause.namedBindings)
+      && node.importClause.namedBindings.name.text === name);
+  }
+  if (!ts.isTypeReferenceNode(type) || !ts.isIdentifier(type.typeName)) return false;
+  const alias = declaration(type.typeName, readModule);
+  if (alias) return ts.isTypeAliasDeclaration(alias) && sdkUiType(alias.type, readModule, seen);
+  return type.typeName.text === "Pick" && !!type.typeArguments?.[0] && sdkUiType(type.typeArguments[0], readModule, seen);
+}
 /** Whether what a file exports under this name is the SDK's own translator: passed on as it came, or a variable typed as it (`Renderers["t"]`). */
-const isSdkTranslator = (source: ts.SourceFile, name: string) => source.statements.some(node => {
+const isSdkTranslator = (source: ts.SourceFile, name: string, readModule: ReadModule) => source.statements.some(node => {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
     if (!node.moduleSpecifier || !ts.isStringLiteralLike(node.moduleSpecifier) || node.moduleSpecifier.text !== SDK_UI) return false;
     const names = ts.isExportDeclaration(node) ? node.exportClause : node.importClause?.namedBindings;
@@ -768,17 +786,19 @@ const isSdkTranslator = (source: ts.SourceFile, name: string) => source.statemen
       && [...names.elements].some(item => item.name.text === name && SDK_TRANSLATORS.has(item.propertyName?.text ?? item.name.text));
   }
   return ts.isVariableStatement(node) && node.declarationList.declarations.some(({ name: own, type }) => nameOf(own) === name && !!type
-    && ts.isIndexedAccessTypeNode(type) && ts.isLiteralTypeNode(type.indexType) && ts.isStringLiteral(type.indexType.literal) && SDK_TRANSLATORS.has(type.indexType.literal.text));
+    && ts.isIndexedAccessTypeNode(type) && ts.isLiteralTypeNode(type.indexType) && ts.isStringLiteral(type.indexType.literal)
+    && SDK_TRANSLATORS.has(type.indexType.literal.text) && sdkUiType(type.objectType, readModule));
 });
 /** The names under which a file has the SDK's translator from a neighbour instead of from the SDK. */
 function handedOnTranslators(source: ts.SourceFile, readModule?: ReadModule) {
   const names: string[] = [];
-  for (const node of readModule ? source.statements : []) {
+  if (!readModule) return names;
+  for (const node of source.statements) {
     if (!ts.isImportDeclaration(node) || !ts.isStringLiteralLike(node.moduleSpecifier) || !node.moduleSpecifier.text.startsWith(".")) continue;
     const bindings = node.importClause?.namedBindings;
     for (const { name } of bindings && ts.isNamedImports(bindings) ? bindings.elements : []) {
-      const from = importedName(source, name.text, readModule!);
-      if (from && isSdkTranslator(from.source, from.name)) names.push(name.text);
+      const from = importedName(source, name.text, readModule);
+      if (from && isSdkTranslator(from.source, from.name, readModule)) names.push(name.text);
     }
   }
   return names;

@@ -601,9 +601,9 @@ function windowsOf(browser: Browser) {
     await evaluate(`document.querySelector("[data-bar-you]").click()`);
     await waitFor("!document.querySelector('#mw-account-menu').hidden");
     await settle();
-    return evaluate<{ label: string; primary: boolean; shown: boolean; w: number; h: number }>(`(() => {
+    return evaluate<{ label: string; primary: boolean; shown: boolean; w: number; h: number; face: number }>(`(() => {
       const button = document.querySelector("#mw-account-menu [data-personal-action=login]"), box = button.getBoundingClientRect();
-      return { label: button.textContent.trim(), primary: button.classList.contains("mw-btn--primary"), shown: button.checkVisibility(), w: Math.round(box.width), h: Math.round(box.height) };
+      return { label: button.textContent.trim(), primary: button.classList.contains("mw-btn--primary"), shown: button.checkVisibility(), w: Math.round(box.width), h: Math.round(box.height), face: button.clientHeight };
     })()`);
   };
   /** The menus the strip opens (open plugin, layout, a tab, a tab group) and the opened Assistant panel's tab bar. */
@@ -723,6 +723,16 @@ export function testTouchTargets() {
     assert.deepEqual([renew.shown, renew.primary, renew.label], [true, true, await w.evaluate<string>("globalThis.t.text('workbench.account.sign-in-again')")],
       "a tablet · 1024: the expired menu shows 重新登录 as its primary button");
     assert.ok(Math.min(renew.w, renew.h) >= 44, `a tablet · 1024: 重新登录 is a 44px target (${renew.w}×${renew.h})`);
+
+    assert.equal(renew.face, 28, "the renewed login action is drawn inside its tablet touch target");
+
+    // The login action replaces a menu row. Its size must follow the pointer even in a phone-sized desktop window.
+    await w.open(390, 844, "", "true");
+    await browser.command("Emulation.setTouchEmulationEnabled", { enabled: false }, browser.sessionId);
+    await w.waitFor("!matchMedia('(pointer: coarse)').matches");
+    const mouseRenew = await w.expiredLogin();
+    assert.deepEqual([mouseRenew.shown, mouseRenew.primary, mouseRenew.h], [true, true, 28]);
+    await browser.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, browser.sessionId);
 
     // The strip's own menus (open a plugin, the layout, a tab, a tab group) are lists too: their rows, the group's name input and its colour
     // swatches are 44px targets on a phone and on a tablet, the swatches drawn small inside their target.

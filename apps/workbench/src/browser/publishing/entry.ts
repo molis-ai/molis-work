@@ -7,7 +7,7 @@ const STYLES = `
   :is(.bar-panel--publish, .publish-sent) { font-size: 13px;
     h2 { margin: 0 0 6px; font-size: 14px; font-weight: var(--weight-title, 600); line-height: 1.45; }
     h3 { display: flex; align-items: baseline; gap: 6px; margin: 12px 0 4px; color: var(--muted); font-size: 12px; font-weight: 400; > small { font-size: inherit; } }
-    .mw-btn--icon-only { width: 26px; min-width: 26px; height: 26px; min-height: 26px; margin-inline-end: -5px; color: var(--muted); > svg { width: 12px; height: 12px; } }
+    .mw-btn--icon-only { margin-inline-end: -5px; color: var(--muted); > svg { width: 12px; height: 12px; } }
   }
   .publish-row { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; min-height: 32px; margin: 0; padding: 3px 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: start;
     > svg { flex: none; width: 15px; height: 15px; color: var(--muted); }

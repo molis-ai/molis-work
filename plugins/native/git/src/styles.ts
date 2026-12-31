@@ -231,7 +231,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-bad > .mw-state-ring { margin-top: 3px; }
 .git-bad p { margin: 0; font-size: 12px; line-height: 18px; color: var(--ink); overflow-wrap: anywhere; }
 .git-bad strong { display: block; font-size: 13px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--red); }
-.git-bad > .mw-btn--icon-only { width: 24px; min-height: 24px; border: 0; background: transparent; box-shadow: none; color: var(--muted); }
+.git-bad > .mw-btn--icon-only { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
 /* One thing done, and what usually follows it: it never stands in the way of going on. */
 .git-good { display: flex; align-items: center; gap: 12px; min-height: 56px; margin-bottom: 12px; padding: 8px 8px 8px 12px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-2, var(--lift-1)); animation: craft-rise var(--dur-move) var(--ease-quint) both; }
 .git-good > p { flex: 1; display: grid; min-width: 0; margin: 0; font-size: 12px; line-height: 18px; color: var(--muted); }
@@ -255,9 +255,9 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-tools > .mw-btn--icon-only:hover { background: var(--nav-hover); color: var(--ink); }
 .git-tools > :is(.mw-btn--secondary, .mw-btn--primary) { margin-left: 4px; }
 .git-pager { display: flex; align-items: center; flex: none; color: var(--muted); }
-.git-pager .mw-btn--icon-only { width: 26px; min-height: 26px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
-.git-pager > [data-git-position] { min-height: 26px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--ink-soft); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
-.git-pager > button:hover { background: var(--nav-hover) !important; color: var(--ink); }
+.git-pager .mw-btn--icon-only { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.git-pager > [data-git-position] { padding: 0 6px; border-radius: 6px; background: transparent; box-shadow: none; color: var(--ink-soft); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.git-pager > button:hover { background-color: var(--nav-hover) !important; color: var(--ink); }
 .git-hop h2 { margin: 8px 0 2px; padding: 0 8px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); }
 .git-hop h2:first-child { margin-top: 0; }
 .git-hop > button { display: grid; grid-template-columns: 16px auto minmax(0, 1fr); align-items: baseline; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
@@ -411,8 +411,6 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
   .git-path > h1 > span { display: none; }
   .git-path { flex-basis: 8rem; gap: 8px; }
   .git-tools > :is(.git-mode, [data-git-conflict-step], [data-git-copy]) { display: none; }
-  .git-pager .mw-btn--icon-only { width: var(--compact-h); min-height: var(--compact-h); }
-  .git-pager > [data-git-position] { min-height: var(--compact-h); }
   .git-log .git-keep { display: none; }
   .git-log > li { padding-inline: 8px; }
   .git-b, .git-b > button:first-child, .git-hop > button { min-height: var(--compact-h); }

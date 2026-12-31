@@ -32,6 +32,7 @@ const ACTION_TEXT = {
   "ppt.create": ["ppt.cap.create.title", "ppt.cap.create.description"],
   "ppt.update": ["ppt.cap.update.title", "ppt.cap.update.description"],
   "ppt.delete": ["ppt.cap.delete.title", "ppt.cap.delete.description"],
+  "ppt.restore": ["ppt.cap.restore.title", "ppt.cap.restore.description"],
   "ppt.export": ["ppt.cap.export.title", "ppt.cap.export.description"],
   "ppt.pptx": ["ppt.cap.pptx.title", "ppt.cap.pptx.description"],
   "ppt.outline": ["ppt.cap.outline.title", "ppt.cap.outline.description"],

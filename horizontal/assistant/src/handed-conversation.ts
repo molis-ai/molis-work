@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { stoppedByPerson, type AgentActionReviewControl, type AgentRunRef, type AgentRuntimeAdapter, type AgentTurnChanges } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cameOf, endLeftGoing, helpersAtWork, type DispatchConversation } from "@molis-ai/molis-work-service-agent-host";
-import { stopOriginalRun } from "./assistant-work-permissions.js";
+import { stopOriginalRun } from "./assistant-work-lifetimes.js";
 import { RUNTIME } from "./assistant-service-shared.js";
 
 type ConversationRuntime = Pick<AgentRuntimeAdapter, "background" | "collaboration" | "control" | "observe" | "read" | "readSession" | "readSessionStatus" | "recovery" | "sessionTransitionPending" | "subagents" | "withEffect">;

@@ -182,6 +182,23 @@ test("W6 the timed round's words are read in the language in use and carry the p
   assert.notEqual(zh, en, "the sentence is taken from the language in use, not frozen in one language");
 });
 
+test("a follow-up just set is taken back only before it ran, and a removed one comes back at its time, or not at all once that has passed", async () => {
+  const h = harness();
+  const set = await h.followUps.save({ work_id: "w1", text: "a", at: "2026-10-15T09:00:00.000Z", label: "一次" });
+  await assert.rejects(h.followUps.remove(set.followup_id, "2026-10-15T08:30:00.000Z"), { code: "assistant.conflict" });
+  assert.equal(await h.followUps.remove(set.followup_id, set.next_at), true);
+  assert.deepEqual([h.followUps.list("w1"), h.waiting()], [[], []]);
+  h.followUps.restore(set.followup_id);
+  assert.deepEqual(h.followUps.list("w1"), [set]);
+  assert.deepEqual(h.waiting().map(([key]) => key), [set.followup_id]);
+  assert.throws(() => h.followUps.restore(set.followup_id), { code: "assistant.not_found" }, "it is not removed any more");
+  await h.followUps.remove(set.followup_id);
+  h.set("2026-10-15T09:30:00.000Z");
+  assert.throws(() => h.followUps.restore(set.followup_id), { code: "assistant.conflict" });
+  assert.deepEqual(h.followUps.list("w1"), []);
+  await h.close();
+});
+
 test("W4-05-01 a follow-up removed before its time does not run, and archiving stops the rest with a reason", async () => {
   const h = harness();
   const first = await h.followUps.save({ work_id: "w1", text: "a", at: "2026-10-15T09:00:00.000Z", label: "一次" });

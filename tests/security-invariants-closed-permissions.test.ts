@@ -37,7 +37,7 @@ async function person(t: TestContext, plugins: string[]) {
       const answer = await fetch(home.origin + "/api/settings/authorizations?owner=uninstalled-plugin", { headers: { "x-molis-work-control-token": home.controlToken } });
       const entry = (await answer.json() as AuthorizationList).entries.find(item => item.id === id);
       assert.ok(entry, "the uninstalled plugin's agreements are listed");
-      await home.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id, expected: entry.expected, kind: "revoke" });
+      await home.web.post("/api/settings/authorizations", { owner: "uninstalled-plugin", id, expected: entry.expected, answer: null });
     },
     async restore(id: string) {
       const choice = (await overview()).restorable!.find(item => item.plugin_id === id)!;

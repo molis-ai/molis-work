@@ -156,7 +156,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
   const work = store.create({ actor_id: person.actor_id, title: "Removal verification", origin: null,
     scope: project.project_id, project_ref: project.reference });
   const callAsAgent = async (ref: { capability_id: string; provider_id: string }, args: object) => {
-    const authority = assistantRoundActions(home.host, work, () => store.disabledActions(person.actor_id));
+    const authority = assistantRoundActions(home.host, work);
     const actions = await authority.actions!("prologue");
     return actions.invoke(ref, args);
   };

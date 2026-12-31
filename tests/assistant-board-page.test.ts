@@ -88,7 +88,7 @@ test("a helper a round sent off reads as a part does: named by what it is to do,
   assert.deepEqual([failed.conversation.child.role_name, failed.conversation.messages.map(({ kind, text }) => [kind, text]), failed.parent], ["核对三个报价", [["notice", "核对三个报价\n只看华东"], ["assistant", "读不到"]], { title: "比价" }]);
   assert.match(failed.note!, /^本轮未完成：/u);
   assert.equal(failed.process.length, 1);
-  assert.deepEqual(failed.reviews.map(({ review_id, permission_available }) => [review_id, permission_available]), [["mine", undefined]], "what this round of it asks, under the permissions of the conversation");
+  assert.deepEqual(failed.reviews.map(({ review_id }) => review_id), ["mine"], "what this round of it asks, under the permissions of the conversation");
   assert.equal((await read({ state: "running", queued: true }, { phase: "starting" })).note, "排队中，轮到它就开始");
   assert.equal((await read({ task: "" })).conversation.child.role_name, "核查员", "what it was told cannot be vouched for: it is named by its role");
 });

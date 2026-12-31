@@ -38,7 +38,8 @@ const JUDGE = ["attention:write", "judgments:write"];
 
 const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map<ActionDefinition, readonly string[]>([
   [feedSourceActions.register, PULLS], [feedSourceActions.update, PULLS], [feedSourceActions.schedule, PULLS], [feedSourceActions.enabled, PULLS],
-  [feedSourceActions.add_account, [CONNECTOR_PULL]],
+  [feedSourceActions.add_account, [CONNECTOR_PULL]], [feedSourceActions.restore, PULLS],
+  [feedSourceActions.discard, [FEED_PULL, "attention:write", CONNECTIONS]],
   [feedSourceActions.delete, [FEED_PULL, "attention:write", "context-ledger:write", CONNECTIONS, EVIDENCE_COLLECT]],
   [feedSourceActions.sync, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTIONS, CONNECTOR_PULL, ...JUDGE, EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
   [feedSourceActions.wake, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, ...JUDGE, CONNECTIONS, CONNECTOR_PULL, EVIDENCE_COLLECT, EVIDENCE, CAPTURE, "notifications:write"]],
@@ -50,16 +51,17 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedContentActions.receive, [EVIDENCE, ...JUDGE, CAPTURE]], [feedRuleActions.evaluate, [EVIDENCE, ...JUDGE, CAPTURE]],
   [feedInboxActions.admit, ["attention:write"]], [feedItemActions.inbox, ["attention:write"]],
   [feedItemActions.disposition, ["attention:write"]], [feedItemActions.restore, ["attention:write"]], [feedItemActions.undoIgnore, ["attention:write"]],
+  [feedItemActions.leaveInbox, ["attention:write"]], [feedItemActions.putBack, ["attention:write"]],
   [feedItemActions.promote, ["attention:write", "context-ledger:write"]],
 ]);
 
 export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
   feedSourceActions.register, feedSourceActions.update, feedSourceActions.add_account, feedSourceActions.sync,
-  feedSourceActions.delete, feedSourceActions.wake, feedRuleActions.create, feedRuleActions.update, feedRuleActions.changeSlot, feedItemActions.promote, feedAttachmentActions.save,
+  feedSourceActions.delete, feedSourceActions.discard, feedSourceActions.restore, feedSourceActions.wake, feedRuleActions.create, feedRuleActions.update, feedRuleActions.restore, feedRuleActions.changeSlot, feedItemActions.promote, feedAttachmentActions.save,
 ]);
 const CONCURRENT: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
   ...SELF_COMMITTING, feedContentActions.receive, feedRuleActions.evaluate,
-  feedItemActions.disposition, feedItemActions.restore, feedItemActions.undoIgnore,
+  feedItemActions.disposition, feedItemActions.restore, feedItemActions.undoIgnore, feedItemActions.leaveInbox, feedItemActions.putBack,
 ]);
 
 const runtimeAction = (definition: ActionDefinition): ActionDefinition => {

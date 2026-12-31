@@ -14876,6 +14876,7 @@
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-subtask-check.title": "Check a sub-task request",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-subtask-command.title": "Manage a delegated task",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-subtask-review.title": "Approve or reject a delegated task action",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-tools-stop.title": "Stop what an external tool is doing",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-undo.title": "Undo a completed action",
     "workbench.capability-library.system-assistant-settings--assistant-preferences-write.title": "Change assistant preferences",
     "workbench.capability-library.system-models--models-preferences-write.title": "Change model preferences",

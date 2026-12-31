@@ -13675,6 +13675,7 @@
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-subtask-check.title": "核对子任务请求的结果",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-subtask-command.title": "管理子任务",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-subtask-review.title": "批准或拒绝子任务中的操作",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-tools-stop.title": "停下外部工具正在做的部分",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-undo.title": "撤销已完成的操作",
     "workbench.capability-library.system-assistant-settings--assistant-preferences-write.title": "更改助理偏好",
     "workbench.capability-library.system-models--models-preferences-write.title": "更改模型偏好",

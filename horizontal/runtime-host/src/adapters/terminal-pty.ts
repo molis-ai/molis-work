@@ -292,6 +292,9 @@ export interface PtyProcess {
   onExit(listener: (event: { exitCode: number; signal?: number }) => void): void;
   resize(cols: number, rows: number): void;
   write(data: string): void;
+  /** Stops reading what the program prints: once the terminal is full, the program waits. */
+  pause(): void;
+  resume(): void;
   kill(signal?: string): void;
 }
 
@@ -517,6 +520,10 @@ export class MolisWorkPtyHost {
     if (!session) throw new ActionError("actions.missing", "Terminal process not found", { text_key: "workbench.runtime-host.error.terminal-gone" });
     session.write(data);
   }
+
+  /** While what it printed has not reached the page yet, the program waits instead of the Host keeping all of it. Nothing is dropped. */
+  pause(panelId: string): void { this.sessions.get(panelId)?.pause(); }
+  resume(panelId: string): void { this.sessions.get(panelId)?.resume(); }
 
   resize(panelId: string, cols: number, rows: number): void {
     const session = this.sessions.get(panelId);

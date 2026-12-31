@@ -3,7 +3,6 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   PluginContribution,
   PluginDefinition,
-  PluginDeployment,
   PluginExecutor,
   PluginInstanceRecord,
   PluginLifecycleReceipt,
@@ -145,13 +144,8 @@ export { createPluginMaterialsClient, type PluginMaterialsPort, type PluginMater
 export { assertSourceAccountMethod, createPluginConnectionsClient, createSourceAccountClient, type SourceAccountPort, type PluginConnectionsPort, type PluginConnectionDispatch, type PluginConnectionTarget, type PluginConnectionsGate } from "./connections-service.js";
 export { createPluginSourcePullClient, createPluginConnectorSourceClient, type AttachmentReceiver, type PluginConnectorPort, type PluginSourcePullPort, type PluginSourcePullRun, type PluginSourcePullGate } from "./source-pull-connector.js";
 
-/** What an install is called with. */
-export interface PluginInstallInput {
-  definition: PluginDefinition;
-  deployment: PluginDeployment;
-  /** Install means grant: left out, the install holds every permission the Manifest declares (an existing install of the same content replays what it holds). */
-  grants?: string[];
-  retain_private_data?: boolean;
+/** Without explicit grants, an install holds all declared permissions. A replay of the same content keeps the current grants. */
+export interface PluginInstallInput extends Omit<Parameters<PluginRuntimeApi["install"]>[0], "trial"> {
   /** The person's consents to the declarations of the Manifest that ask for them (a default wiring, a default input group). */
   consents?: readonly PluginConsentGrant[];
 }

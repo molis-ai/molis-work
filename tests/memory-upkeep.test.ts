@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import {
   MemoryService, memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, prepareMemoryExtraction,
-  projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
-  type MemoryCaller,
+  projectMemoryExtractionDrafts, purgeProjectMemories, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, saveNightlyMost,
+  type MemoryCaller, type PatternsAsked,
 } from "@molis-ai/molis-work-service-memory";
 import { isMemoryDisabledReason, MEMORY_PERMISSIONS, memoryActions, type MemoryExportPackage, type MemoryImportResult, type MemoryManagementItem, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { openAccess, memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources } from "./fixtures/memory-service-home.js";
@@ -16,24 +16,24 @@ import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runti
 import { serveTestHost } from "./fixtures/test-home.js";
 import { operationStep } from "./fixtures/memory-operation-steps.js";
 import { noteUse } from "./fixtures/memory-uses.js";
-import { prefsOf, savePrefs } from "./fixtures/memory-prefs.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
-async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }) {
+async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }, cards?: Parameters<typeof memoryServiceHome>[1]["cards"]) {
   const extraction = scriptedMemoryExtraction();
   const originals = originalMemorySources(["project-a"], () => clock.now.getTime());
-  const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => clock.now, sources: originals.port, generate: extraction.generate });
-  return { ...env, async automatic(memory: MemoryService, operation: string, place: "personal" | "project", text: string, kind: "preference" | "convention") {
+  const env = await memoryServiceHome(t, { projects: ["project-a"], now: () => clock.now, sources: originals.port, generate: extraction.generate, ...(cards ? { cards } : {}) });
+  return { ...env, async automatic(memory: MemoryService, operation: string, place: "personal" | "project", text: string, kind: "preference" | "convention" | "experience", instead?: { memory_id: string; text: string }) {
     savePrefs(memory, person(), place, "assisted");
     const project = place === "project" ? "project-a" : null;
     const sources = [originals.add(`${operation}:input-1`, text), originals.add(`${operation}:input-2`, text), originals.add(`${operation}:trigger`, "以后按这些要求执行")];
-    extraction.set([{ text, kind, basis: "explicit", quote: text }]);
+    extraction.set([{ text, kind, basis: "explicit", quote: text, ...(instead ? { supersedes: instead.memory_id, replaces_text: instead.text } : {}) }]);
     const learned = await memory.learnFromWork({ ...assistant(operation), project_id: project, operation_id: operation }, {
       said: sources.map(source => source.text), sources,
     });
     assert.equal(learned.formation.outcome, "completed");
     assert.equal(learned.recording_error, undefined);
     const [result] = learned.learned;
-    assert.equal(result!.outcome, "written", "upkeep starts with a real source-bound SDK promotion");
+    assert.equal(result!.outcome, instead ? "replaced" : "written", "upkeep starts with a real source-bound SDK promotion");
     return (await memory.list(person(project))).items.find(item => item.memory_id === result!.memory_id)!;
   } };
 }
@@ -331,30 +331,124 @@ test("upkeep retains short child operations for a long parent when a merge is re
   assert.deepEqual(env.ledger().sources(LOCAL_PERSON_ACTOR_ID, keep.memory_id), linked);
 });
 
-test("a model-selected paraphrase waits for review when the person turns off automatic merging during selection", async t => {
-  const env = await memoryHome(t, { now: new Date("2026-09-30T08:00:00Z") });
-  const memory = await env.open();
+test("tidying switched off while the model is asked merges nothing and asks nothing; off, the model is not asked at all, and what needs no model goes on", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open();
   const a = await env.automatic(memory, "merge-a", "project", "发布前先跑全量回归", "convention");
   const b = await env.automatic(memory, "merge-b", "project", "Run the regression suite before shipping", "convention");
-  const result = await memory.upkeep(person(), { tidy: async () => {
-    savePrefs(memory, person(), "project", { auto_merge: false });
-    return { duplicates: [[a.memory_id, b.memory_id]], conflicts: [] };
-  } });
-  assert.equal(result.merged, 0);
-  const pair = (await memory.pairs(person(), { spaces: ["project-a"] })).find(pair => pair.kind === "duplicate");
-  assert.deepEqual(new Set([pair?.a.text, pair?.b.text]), new Set([a.text, b.text]));
-  assert.deepEqual(new Set((await memory.list(person(), { spaces: ["project-a"] })).items.map(item => item.memory_id)), new Set([a.memory_id, b.memory_id]));
-  await env.close();
-  const reopened = await env.open();
-  assert.equal(prefsOf(reopened, person(), "project").prefs.auto_merge, false);
-  await reopened.resolvePair(person(), pair!.pair_id, "both");
-  savePrefs(reopened, person(), "project", { auto_merge: true });
-  await reopened.write(person(), { text: "New material for the next maintenance pass" });
-  const again = await reopened.upkeep(person(), { tidy: async () => ({
-    duplicates: [[a.memory_id, b.memory_id]], conflicts: [],
-  }) });
-  assert.equal(again.merged, 0, "a later model pass honors the person's decision to keep both");
-  assert.ok((await reopened.list(person(), { spaces: ["project-a"] })).items.some(item => item.memory_id === b.memory_id));
+  let asked = 0;
+  const options = (during = () => {}) => ({ tidy: async () => { asked += 1; during(); return { duplicates: [[a.memory_id, b.memory_id]] as [string, string][], conflicts: [] }; }, patterns: async () => { asked += 1; return null; } });
+  const there = async () => (await memory.list(person(), { spaces: ["project-a"] })).items.filter(item => item.state === "active").map(item => item.memory_id);
+  assert.equal((await memory.upkeep(person(), options(() => savePrefs(memory, person(), "project", { auto_merge: false })))).merged, 0);
+  assert.deepEqual([asked, await memory.pairs(person(), { spaces: ["project-a"] }), new Set(await there())], [1, [], new Set([a.memory_id, b.memory_id])]);
+  await memory.change(person(), { memory_id: b.memory_id, action: "update", expires_at: new Date(clock.now.getTime() + 60_000).toISOString() });
+  clock.now = new Date(clock.now.getTime() + 120_000);
+  assert.deepEqual([(await memory.upkeep(person(), options())).expired, asked], [1, 1], "it still ends what is past its day");
+  assert.deepEqual(await there(), [a.memory_id]);
+});
+
+test("a lesson the AI noted is switched off when a later one says otherwise, with its way back; put back, or not the AI's alone, the person is asked", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open();
+  const early = await env.automatic(memory, "early", "project", "导出失败时重启就好", "experience");
+  clock.now = new Date(clock.now.getTime() + 60_000);
+  const late = await env.automatic(memory, "late", "project", "导出失败重启没有用，要清缓存", "experience");
+  const options = { tidy: async () => ({ duplicates: [], conflicts: [{ a: late.memory_id, b: early.memory_id, why: "一个说重启有用，一个说没用" }] }) };
+  assert.equal((await memory.upkeep(person(), options)).overturned, 1);
+  const state = async () => (await memory.list(person())).items.find(item => item.memory_id === early.memory_id)!;
+  assert.deepEqual([(await state()).state, (await state()).state_reason, await memory.pairs(person())], ["disabled", "overturned", []]);
+  const [change] = await memory.changes(person(), { limit: 1 });
+  // The log names the later one and repeats none of its words: they go when it is forgotten.
+  assert.ok(change!.undoable && change!.overturned_by === late.memory_id && !JSON.stringify(change).includes("要清缓存"));
+  await memory.undo({ ...person(), operation_id: "back" }, change!.change_id);
+  assert.equal((await state()).state, "active");
+  assert.equal((await memory.upkeep(person(), options)).overturned, 0);
+  assert.deepEqual([(await state()).state, (await memory.pairs(person())).map(pair => pair.kind)], ["active", ["conflict"]]);
+});
+
+test("of two lessons the one worded later stands, and one the person switched on again is asked about", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open(), pass = () => { clock.now = new Date(clock.now.getTime() + 60_000); };
+  const first = await env.automatic(memory, "first", "project", "导出失败时重启就好", "experience");
+  pass();
+  const second = await env.automatic(memory, "second", "project", "导出失败重启没有用，要清缓存", "experience");
+  pass();
+  // Corrected in a later round, the first one is the newer word.
+  const corrected = await env.automatic(memory, "corrected", "project", "清缓存也没用，重启两次才好", "experience", first);
+  assert.equal(corrected.memory_id, first.memory_id);
+  const options = { tidy: async () => ({ duplicates: [], conflicts: [{ a: first.memory_id, b: second.memory_id, why: "两种说法" }] }) };
+  const states = async () => { const all = (await memory.list(person())).items; return [first, second].map(({ memory_id }) => all.find(one => one.memory_id === memory_id)!.state); };
+  assert.equal((await memory.upkeep(person(), options)).overturned, 1);
+  assert.deepEqual(await states(), ["active", "disabled"]);
+  pass();
+  await memory.change({ ...person(), operation_id: "on" }, { action: "enable", memory_id: second.memory_id });
+  assert.equal((await memory.upkeep(person(), options)).overturned, 0);
+  assert.deepEqual([await states(), (await memory.pairs(person())).length], [["active", "active"], 1]);
+});
+
+test("116-4: a duplicate merged into what a pattern rests on is told by the pattern still: undone and forgotten, it takes the pattern along", async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open(), change = (operation_id: string, request: Parameters<typeof memory.changeCards>[1]) => memory.changeCards({ ...person(), operation_id }, request);
+  const category_id = (await change("cat", { action: "add-category", name: "写作", keeps: "怎么写东西", open_when: "要写东西时" })).id!, card = (await change("card", { action: "add-card", category_id, name: "通知", keeps: "通知怎么写", open_when: "写通知时" })).id!;
+  const first = await env.automatic(memory, "first", "project", "通知先写时间", "convention");
+  clock.now = new Date(clock.now.getTime() + 60_000);
+  const twin = await env.automatic(memory, "twin", "project", "通知要先写时间", "convention"), more = [await env.automatic(memory, "more", "project", "通知第一行说完事情", "convention"), await env.automatic(memory, "most", "project", "通知先写要做什么", "convention")];
+  await change("file", { action: "file", id: card, memory_ids: [twin, ...more].map(one => one.memory_id) });
+  const night = (operation_id: string, options: Parameters<typeof memory.upkeep>[1]) => memory.upkeep({ ...person(), operation_id }, options);
+  assert.equal((await night("n1", { patterns: async data => ({ file: [], new_cards: [], patterns: data.memories.some(one => one.card) ? [{ kind: "convention", text: "通知先写对方要知道的，再写来由。", rests_on: data.memories.map(one => one.id) }] : [] }) })).patterns, 1);
+  const pattern = async () => (await memory.list(person())).items.find(one => one.pattern)!;
+  clock.now = new Date(clock.now.getTime() + 60_000);
+  assert.equal((await night("n2", { tidy: async () => ({ duplicates: [[first.memory_id, twin.memory_id]], conflicts: [] }) })).merged, 1);
+  assert.deepEqual([(await pattern()).state, (await pattern()).pattern!.rests_on.includes(first.memory_id), (await pattern()).pattern!.rests_on.includes(twin.memory_id)], ["active", true, false]);
+  const merge = (await memory.changes(person(), { limit: 5 })).find(one => one.kind === "merged")!;
+  await memory.undo({ ...person(), operation_id: "apart" }, merge.change_id);
+  const { memory_id } = await pattern();
+  assert.deepEqual(new Set((await memory.forget({ ...person(), operation_id: "forget" }, [twin.memory_id])).memory_ids), new Set([twin.memory_id, memory_id]));
+});
+
+test("at night a memory leaves the card it is on only when the AI noted it, the person never placed it and the card is closed to nobody, and goes back when they say so", async t => {
+  const shut = new Set<string>(), clock = { now: new Date("2026-09-30T08:00:00Z") }, env = await memoryHome(t, clock, { brought: () => [], opens: () => "usual", closed: card => shut.has(card.card_id) }), memory = await env.open(), change = (operation_id: string, request: Parameters<typeof memory.changeCards>[1]) => memory.changeCards({ ...person(), operation_id }, request);
+  const category_id = (await change("cat", { action: "add-category", name: "写作", keeps: "怎么写东西", open_when: "要写东西时" })).id!, card = async (name: string) => (await change(name, { action: "add-card", category_id, name, keeps: name, open_when: name })).id!;
+  const notices = await card("通知"), pictures = await card("图片"), at = clock.now.toISOString();
+  const noted = await env.automatic(memory, "noted", "project", "图片放进附件里", "convention"), placed = await env.automatic(memory, "placed", "project", "图片名写日期", "convention");
+  const { memory: mine } = await memory.write(person(), { text: "图片一律压缩" });
+  for (const id of [noted.memory_id, mine!.memory_id]) env.ledger().file(LOCAL_PERSON_ACTOR_ID, notices, id, at);
+  await change("place", { action: "file", id: notices, memory_ids: [placed.memory_id] });
+  const cards = async () => { const all = (await memory.list(person())).items; return [noted, placed, mine!].map(({ memory_id }) => all.find(one => one.memory_id === memory_id)!.cards); };
+  let asked = 0;
+  const options = { patterns: async (data: PatternsAsked) => { asked += 1; return { patterns: [], new_cards: [], file: data.memories.map(one => ({ memory: one.id, card: data.cards.find(place => place.name === "图片")!.id })) }; } };
+  shut.add(notices);
+  assert.deepEqual([(await memory.upkeep(person(), options)).filed, asked], [0, 1], "elsewhere it would be read by whom this card is closed to");
+  shut.clear(); asked = 0;
+  await memory.write(person(), { text: "图片一律横版" }).then(({ memory: one }) => env.ledger().file(LOCAL_PERSON_ACTOR_ID, notices, one!.memory_id, at));
+  assert.equal((await memory.upkeep(person(), options)).filed, 1);
+  assert.deepEqual(await cards(), [[pictures], [notices], [notices]]);
+  await memory.upkeep(person(), options);
+  assert.equal(asked, 1, "what the night moved itself is nothing new");
+  const [line] = await memory.changes(person(), { limit: 1 });
+  assert.deepEqual(line!.filed, { card_id: pictures, count: 1 });
+  await memory.undo({ ...person(), operation_id: "back" }, line!.change_id);
+  assert.deepEqual(await cards(), [[notices], [notices], [notices]]);
+  await memory.write(person(), { text: "图片右下角写来源" }).then(({ memory: one }) => env.ledger().file(LOCAL_PERSON_ACTOR_ID, notices, one!.memory_id, at));
+  await memory.upkeep(person(), options);
+  assert.deepEqual([asked, await cards()], [2, [[notices], [notices], [notices]]], "it is not moved again");
+});
+
+test("the person's own limit for a night: half is kept for summing up, what is not reached waits for the next night, and what they press for is not held back", async t => {
+  const clock = { now: new Date("2026-09-30T04:00:00Z") }, env = await memoryHome(t, clock), memory = await env.open(), asked: string[] = [];
+  for (const [at, text] of ["发布前先跑全量回归", "周报先写结论", "图片放进附件"].entries()) for (const place of ["project", "personal"] as const) await env.automatic(memory, `${place}-${at}`, place, text + place, "convention");
+  const options = { tidy: async () => { asked.push("tidy"); return { duplicates: [], conflicts: [] }; }, patterns: async () => { asked.push("sum-up"); return { patterns: [], file: [], new_cards: [] }; } };
+  const night = async (more: object = {}) => { asked.length = 0; await memory.upkeep(person(), { ...options, ...more }); return asked.slice(); };
+  saveNightlyMost(env.ledger(), LOCAL_PERSON_ACTOR_ID, 2);
+  assert.deepEqual(await night(), ["tidy", "sum-up"]);
+  assert.deepEqual(memory.askedLast(LOCAL_PERSON_ACTOR_ID), { night: "2026-09-30", calls: 2, put_off: true });
+  assert.deepEqual(await night(), [], "the same night has no more");
+  assert.deepEqual(await night({ asked: true }), ["tidy", "sum-up"], "pressed for, the rest is done now");
+  assert.deepEqual(memory.askedLast(LOCAL_PERSON_ACTOR_ID), { night: "2026-09-30", calls: 2 }, "that is none of the night's, and nothing waits any more");
+  clock.now = new Date("2026-10-01T04:00:00Z");
+  assert.deepEqual(await night(), [], "nothing is new");
+  await env.automatic(memory, "project-new", "project", "合同先发给法务", "convention");
+  saveNightlyMost(env.ledger(), LOCAL_PERSON_ACTOR_ID, null);
+  assert.deepEqual(await night(), ["tidy", "sum-up"]);
+  await env.automatic(memory, "project-newer", "project", "会议先定议题", "convention");
+  await memory.upkeep(person(), { tidy: async () => { throw Object.assign(new Error("away"), { code: "actions.model_required", text_key: "common.error.model-required" }); } });
+  assert.deepEqual(memory.askedLast(LOCAL_PERSON_ACTOR_ID)!.failed, { code: "actions.model_required", text_key: "common.error.model-required" });
 });
 
 for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps original sources until the person chooses ${deletion}`, { timeout: 60_000 }, async t => {

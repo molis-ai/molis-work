@@ -8,6 +8,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { markNativeWindow } from "./fixtures/native-window.js";
 import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
@@ -46,8 +47,11 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await page.viewport(1440, 900);
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, SCHEDULE_PLUGIN_ID);
+    await page.command("Page.enable");
+    await markNativeWindow(browser.command.bind(browser), page.sessionId);
     await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent(`/projects/${project}/?openPlugin=${SCHEDULE_PLUGIN_ID}`) });
     await frame.waitFor(`document.querySelector('${act("new")}')?.checkVisibility()`, 90_000);
+    assert.equal(await page.evaluate("globalThis.molisWorkNativeDesktop"), true, "opened in the desktop window");
     await frame.click(act("new"));
     await frame.waitFor(`document.querySelector('${act("by-hand")}, [data-schedule-form]')`, 20_000);
     if (await frame.evaluate(`!document.querySelector('[data-schedule-form]')`)) await frame.click(act("by-hand"));
@@ -67,10 +71,21 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await shot("card");
     await page.viewport(390, 844);
     await shot("card-narrow");
+    // The outstanding save needs the person's answer. Cancel quitting and answer the original card.
+    assert.equal(await page.evaluate('globalThis.molisWorkQuit("start", true)'), "waiting");
+    await page.wait('globalThis.molisWorkQuit("status", true) === "ask"', { timeoutMs: 20_000 });
+    const again = "[data-page-dialog=confirm][open]";
+    const choices = await page.evaluate<string[]>(`[...document.querySelectorAll('${again} footer button')].filter(b => b.checkVisibility()).map(b => b.innerText)`);
+    assert.deepEqual(choices, [say("workbench.native-tray.quit-confirm-cancel"), say("workbench.quit.wait"), say("workbench.quit.anyway")]);
+    await shot("quit-narrow");
+    await page.click(`${again} footer button[type=button]:first-child`);
+    await page.wait('globalThis.molisWorkQuit("status", true) === "stay"');
+    await page.evaluate('globalThis.molisWorkQuit("resume", true)');
+    await frame.waitFor("!document.body.inert");
+    assert.equal(await frame.evaluate(hand), say("schedule.hand.asking"));
     await page.viewport(1440, 900);
     await page.click(always);
     // A lasting yes reaches past the card it stands on, so the Host asks once more in its own box. Nothing is allowed before that.
-    const again = "[data-page-dialog=confirm][open]";
     await page.wait(`document.querySelector('${again} [type=submit]')?.checkVisibility()`, { timeoutMs: 15_000 });
     assert.equal(await frame.evaluate(hand), say("schedule.hand.asking"));
     await shot("again");

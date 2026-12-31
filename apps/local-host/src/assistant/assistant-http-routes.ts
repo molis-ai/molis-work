@@ -5,7 +5,7 @@ import { rm } from "node:fs/promises";
 import { actionSubjectKey, ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinProvider, requireSynchronous, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import { ASSISTANT_INSTALL_ID, subtaskOfSegment, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, subtaskOfSegment, type AssistantSendInput, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { MEMORY_PROVIDER_ID, MEMORY_WRITE_PERMISSION, memoryActions as memoryContract } from "@molis-ai/molis-work-contracts/services/memory";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -120,7 +120,7 @@ export async function handleAssistantActions(
       return handleWorkRoute(ctx);
     },
     // Questions, cards and next steps are drawn by their Host owner; common refusals keep the shared error envelope.
-    write: composerDraft ? writeNativePluginJsonResponse : (res, result) => writeDrawn(ports, deps.serviceFor, res, result),
+    write: composerDraft ? writeNativePluginJsonResponse : (res, result) => writeDrawn(ports, deps.serviceFor, res, pluginPageRequest(request) ? withoutToolAsks(result) : result),
   }); } finally { if (received) await rm(received, { force: true }); }
 }
 
@@ -359,7 +359,7 @@ async function handleWorkRoute(ctx: RouteContext): Promise<NativePluginJsonResul
     // A plugin follows its own runs and boards through its bound SDK port.
     policyControl.assertCurrent();
     await followAssistantWork(response, ports, workId, partition,
-      { service, store }, policyControl.assertCurrent, view => drawWork(ports, deps.serviceFor, view));
+      { service, store }, policyControl.assertCurrent, view => drawWork(ports, deps.serviceFor, pluginPageRequest(request) ? withoutToolAsks({ status: 200, body: view }).body : view));
     return { status: 200, body: null };
   }
   // Home opens the person's work and saves its draft across windows before
@@ -424,6 +424,15 @@ function downloadHeaders(name: string | undefined): Record<string, string> {
     .replace(/['()*]/gu, character => "%" + character.charCodeAt(0).toString(16).toUpperCase());
   return { "content-type": "application/octet-stream", "cache-control": "no-store", "x-content-type-options": "nosniff",
     "content-security-policy": "sandbox", "content-disposition": `attachment; filename*=UTF-8''${filename}` };
+}
+
+/** What another tool asks for a part of a conversation is the person's alone: no plugin's page that shows that conversation is told of it (S-sessions-control-person). */
+function withoutToolAsks(result: NativePluginJsonResult): NativePluginJsonResult {
+  for (const held of [result.body, (result.body as { view?: unknown } | null | undefined)?.view]) {
+    const view = held as Partial<AssistantWorkView> | null | undefined, tools = new Set(view?.delegated?.flatMap(part => part.by?.tool ? [part.work_id] : []));
+    if (tools.size && view?.delegated_reviews) view.delegated_reviews = view.delegated_reviews.filter(({ delegated_from }) => !tools.has(delegated_from?.work_id ?? ""));
+  }
+  return result;
 }
 
 /** A reply with its questions, cards and next steps drawn (the page only binds them). */

@@ -335,6 +335,45 @@ test('current decisions precede collapsed history without hiding execution failu
   assert.match(html,/changed after preview/);
 });
 
+test("pending external-session asks stay in arrival order within a session while unrelated runs stay newest-first", () => {
+  const externalAsk = (id: string, session_id: string, requested_at: string, settled = false): AgentReviewRow => {
+    const item = row(settled ? { receipt: receipt({ effect_settled: true }) } : {});
+    item.request = {
+      ...item.request, review_id: id, run: null, kind: "command", requested_at,
+      reference: { ...item.request.reference, id },
+      operation: { operation_id: id, kind: "external-session", session_id },
+      document: { kind: "command", command: "echo", args: [id], cwd: ".", timeout_ms: 30_000, escalate: false },
+    };
+    return item;
+  };
+  const runAsk = (id: string, run_id: string, requested_at: string): AgentReviewRow => {
+    const item = row();
+    item.request = {
+      ...item.request, review_id: id, run: { run_id, session_id: "built-in" }, requested_at,
+      reference: { ...item.request.reference, id },
+    };
+    return item;
+  };
+  // Same-session asks with distinct timestamps: oldest first (ask-1 before ask-2), even when mixed with a newer/intermediate run and settled history.
+  const mixed = [
+    externalAsk("settled-old", "sess-a", "2026-12-30T01:00:00.000Z", true),
+    externalAsk("settled-new", "sess-a", "2026-12-30T01:00:09.000Z", true),
+    externalAsk("ask-2", "sess-a", "2026-12-30T01:00:05.000Z"),
+    runAsk("run-mid", "run-mid", "2026-12-30T01:00:03.000Z"),
+    externalAsk("ask-1", "sess-a", "2026-12-30T01:00:01.000Z"),
+    runAsk("run-newest", "run-newest", "2026-12-30T01:00:08.000Z"),
+    externalAsk("other-sess", "sess-b", "2026-12-30T01:00:02.000Z"),
+  ];
+  const ids = (rows: AgentReviewRow[]) => [...renderAgentReviewSurface({ rows, primitives: p }).matchAll(/data-agent-review-item="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(ids(mixed), ["run-newest", "ask-1", "ask-2", "run-mid", "other-sess", "settled-new", "settled-old"]);
+  // Equal timestamps preserve input arrival order rather than flipping on random review_id UUIDs.
+  const sameMs = [
+    externalAsk("session:ffff", "sess-a", "2026-12-30T01:00:05.000Z"),
+    externalAsk("session:0000", "sess-a", "2026-12-30T01:00:05.000Z"),
+  ];
+  assert.deepEqual(ids(sameMs), ["session:ffff", "session:0000"]);
+});
+
 test('a plugin operation with an unknown result shows a separate recovery entry, and content equality never reads as successful execution', async () => {
   const { renderAgentReviewRecovery } = await import('@molis-ai/molis-work-app-workbench');
   const item = row({ receipt: receipt({ effect_uncertain: notice('回执不可读') }) });

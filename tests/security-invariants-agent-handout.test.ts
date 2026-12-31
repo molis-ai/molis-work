@@ -11,7 +11,7 @@ import { AgentHost, DispatchSlots, partSteps } from "@molis-ai/molis-work-servic
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { handOut, OWNER, said, step, world, type Body, type Call } from "./fixtures/dispatch-world.js";
-import { MAKER, TAKER } from "./fixtures/work-taker.js";
+import { MAKER } from "./fixtures/work-taker.js";
 
 test("S-agent-handout a plugin's round hands a part to a role: a conversation of its own on the round's step, whose result starts the next round", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.",
@@ -768,7 +768,7 @@ test("a folder is free again once the part that had it is over, also when the pl
     await w.ended(ref);
     await until(async () => w.seen.part.length);
     const { slots } = w;
-    slots.alone("next", `${TAKER}/main`);
+    slots.alone("next", "main");
     slots.wait("next", { grant: () => { begun.push("next"); } });
     assert.deepEqual(begun, []);
     w.stopPlugin(how === "asleep");

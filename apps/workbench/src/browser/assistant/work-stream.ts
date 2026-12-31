@@ -222,7 +222,9 @@ export function childOf(task: AgentBoardTask, view: View): Child | undefined {
 
 export function represented({ board, view }: Session, ...child: Child) {
   if (!view) return false;
-  const key = JSON.stringify(child);
+  const key = JSON.stringify(child), held = !child[1] && view.delegated?.find(one => one.work_id === child[0] && one.by?.tool);
+  // What another tool does is held by its session, which is what its line opens.
+  if (held) return boardOf(board)?.tasks.some(task => held.steps?.some(step => step.task_id === task.id)) ?? false;
   return boardOf(board)?.tasks.some(task => JSON.stringify(childOf(task, view)) === key) ?? false;
 }
 

@@ -238,7 +238,7 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
       // Only this shell can prove a press in the frame; what a page says of itself under this name is not passed on.
       if (method === "POST" && message.credential !== undefined && pressed?.(message.credential)) headers[PLUGIN_PAGE_PRESS_HEADER] = "1";
       const response = await molisWorkRequest<Response>(url.href, { method: method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE", headers,
-        ...payload, key, as: "response", signal: AbortSignal.any([scope.signal, entry.controller.signal]) });
+        ...payload, key, as: "response", waitOnQuit: false, signal: AbortSignal.any([scope.signal, entry.controller.signal]) });
       scope.assertCurrent();
       if (!active.has(id)) return;
       dispatchPluginAnnouncement(stage, method, url, response);
@@ -383,7 +383,7 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false, 
   const emptied = new Set<() => void>(), failures = new Set<string>();
   const refused = new Set<string>();
   const written = new Map<string, string>();
-  let preparing = false, closed = false, draining = false, wasInert = false, handed: Promise<void> = Promise.resolve();
+  let preparing = false, closed = false, draining = false, wasInert = false, handed = Promise.resolve(false);
   let rounds = 0, wake = () => {};
   const restart = () => { rounds++; wake(); };
   const until = <T>(promise: Promise<T>) => new Promise<T | undefined>(resolve => { wake = () => resolve(undefined); void promise.then(resolve, () => resolve(undefined)); });
@@ -414,7 +414,15 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false, 
     try {
       for (;;) {
         const round = rounds;
-        await until(handed.then(() => idle()));
+        const failed = await until(handed);
+        if (!scope.alive || !preparing) return;
+        if (round !== rounds) continue;
+        if (failed) {
+          for (const id of waiting) port.postMessage({ type: "draft-flushed", id, error: "Save failed" } satisfies FrameUp);
+          waiting.clear();
+          return;
+        }
+        await until(idle());
         if (!scope.alive || !preparing) return;
         if (round !== rounds) continue;
         await nextTask();
@@ -440,7 +448,12 @@ export function childDrafts(port: MessagePort, scope: FrameScope, team = false, 
     if (event.data.type === "draft-flush") {
       const id = event.data.id;
       if (closed) { if (refused.size) answer = { ...answer, edited: true }; refused.clear(); port.postMessage({ type: "draft-flushed", id, ...answer } satisfies FrameUp); return; }
-      if (!preparing) { handed = flushTypedDrafts(document); wasInert = document.body.inert; restart(); }
+      if (!preparing) {
+        wasInert = document.body.inert;
+        restart();
+        const round = rounds;
+        handed = flushTypedDrafts(document, event.data.quitting ? () => scope.alive && round === rounds : undefined).then(() => false, () => true);
+      }
       preparing = true; document.body.inert = true;
       waiting.add(id); void drain();
       return;

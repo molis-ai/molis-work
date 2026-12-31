@@ -142,7 +142,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
   const carried: Carried = picture ? "files" : focus;
   const changed = (box: LightPlace) => { if (!held) return; row.change(box); if (place?.kind === "light" && place.place.id === box.id) place = { ...place, place: box }; say(); };
   const boxes = theBox(carried, ports, changed), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
-  let aside = picture ? null : discussionBehind(focus, ports, changed);
+  const behind = picture ? null : discussionBehind(focus, ports, changed);
+  let aside = behind;
   const row = picture ? placesRow(filePlaces(ports, boxes.places()), pluginFilePlaces(ports), ports, choose)
     : placesRow([...boxes.places(), ...(aside ? [aside.now()] : []), ...placesAtOnce(focus, ports, choose)], whole(focus) && !offShelf(focus) ? null : pluginPlaces(focus, ports), ports, choose);
   const placeAt = (x: number, y: number): Place | null => {
@@ -220,8 +221,10 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
   };
   const over = (x: number, y: number) => {
     boxes.look();
+    behind?.look();
     const next = placeAt(x, y);
-    if (aside && !(next?.kind === "light" && next.place.id === ASIDE)) { aside.end(); aside = null; }
+    // The discussion in the row belongs to the entire drag. Only the visible input belongs to one hover.
+    if (!behind && aside && !(next?.kind === "light" && next.place.id === ASIDE)) { aside.end(); aside = null; }
     if (next?.element !== place?.element) {
       leave();
       place = next;

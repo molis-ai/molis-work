@@ -1,6 +1,7 @@
 import { collectPages } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AccountView, AuditEvent, Invitation, LoginMethodsView, Membership, OwnershipTransfer, PlatformTenantView, TenantCreationPolicyView, TenantView, UserView } from "@molis-ai/molis-work-contracts/services/account";
+import { watchProvider } from "./account-auth-state.js";
 import { mark } from "./account-login-view.js";
 import { pageConfirm } from "./page-dialog.js";
 
@@ -43,10 +44,10 @@ function accountActions(
 /** Same verification form for current and new identities; no central proof reaches the browser. */
 function verifyAccountMethod(ui: AccountUi, transaction: AccountReply, method: string, onComplete: () => void, onCancel: () => void) {
   const [form, dialog, message, node, field, button, request, perform] = ui;
-  let active = true, challenge = "", retryAt = 0, timer: ReturnType<typeof setInterval> | undefined, pollTimer: ReturnType<typeof setTimeout> | undefined, completeTimer: ReturnType<typeof setTimeout> | undefined, popup: Window | null = null;
+  let active = true, challenge = "", retryAt = 0, timer: ReturnType<typeof setInterval> | undefined, stopWatching: (() => void) | undefined, completeTimer: ReturnType<typeof setTimeout> | undefined, popup: Window | null = null;
   const current = () => active && dialog.open;
   const step = (body: unknown) => request("/auth/transactions/" + transaction.handle + "/submit", body);
-  const dispose = () => { active = false; clearInterval(timer); clearTimeout(pollTimer); clearTimeout(completeTimer); popup?.close(); form.onsubmit = null; };
+  const dispose = () => { active = false; clearInterval(timer); stopWatching?.(); clearTimeout(completeTimer); popup?.close(); form.onsubmit = null; };
   const done = () => { if (current()) completeTimer = setTimeout(() => { if (current()) onComplete(); }, 0); };
   async function advance(result: AccountReply) {
     if (!current()) return; form.reset();
@@ -65,13 +66,8 @@ function verifyAccountMethod(ui: AccountUi, transaction: AccountReply, method: s
           if (!result.browserStartUrl) throw Object.assign(new Error("Provider missing"), { text_key: "workbench.account.error.provider-url-missing" });
           if (external) await external(result.browserStartUrl); else popup!.location.replace(result.browserStartUrl);
           form.replaceChildren(node("p", uiText.text("workbench.account-verification.complete-authorization-browser-view-updates-automatically"))); button("common.control.cancel", onCancel);
-          const poll = async () => { if (!current()) return; try {
-            const status = await request("/auth/transactions/" + transaction.handle); if (!current()) return;
-            if (status.status === "CONSUMED") { popup?.close(); done(); return; }
-            if (["CANCELLED", "EXPIRED"].includes(status.status || "") || popup?.closed) { setMessage(message, uiText.text("workbench.account-verification.verification-incomplete-cancel-start-again"), true); return; }
-            pollTimer = setTimeout(() => void poll(), 1000);
-          } catch { if (current()) setMessage(message, uiText.text("workbench.account-verification.verification-incomplete-cancel-start-again"), true); } };
-          pollTimer = setTimeout(() => void poll(), 750);
+          stopWatching = watchProvider<AccountReply>(path => request(path), transaction.handle, popup, () => { popup?.close(); done(); },
+            () => { if (current()) setMessage(message, uiText.text("workbench.account-verification.verification-incomplete-cancel-start-again"), true); });
         });
       }); return;
     }

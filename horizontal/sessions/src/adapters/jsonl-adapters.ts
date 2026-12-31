@@ -92,6 +92,7 @@ export function createJsonlAdapter<TCheck extends { candidate: boolean; stem: st
           sessions.push({
             native_id: nativeId,
             title: meta.title,
+            ...(meta.ownTitle === null ? { unnamed: true as const } : {}),
             directory: meta.cwd,
             last_activity_at: meta.lastActivityAt,
             activity: "unknown",

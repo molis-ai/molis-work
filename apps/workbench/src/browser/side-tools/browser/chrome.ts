@@ -486,7 +486,10 @@ export const setSite = (scope: string, decision: Site["decision"] | "forget") =>
 /** Whether a page is one this computer serves. The person is asked about each step there only once they said so, or in a cautious project. */
 const servedHere = (origin: string) => !!origin && isLoopbackHostname(new URL(origin).hostname);
 
-function sitesMarkup(here: string, rows: Site[], enabled: boolean, localUnasked: boolean): string {
+/** How a page this computer serves is acted on here. A cautious project asks about each step whatever the switch says, which is every project's. */
+interface LocalPages { readonly unasked: boolean; readonly cautious: boolean }
+
+function sitesMarkup(here: string, rows: Site[], enabled: boolean, localPages: LocalPages): string {
   const mine = rows.find((row) => row.scope === here);
   const local = !mine && servedHere(here);
   const label = (row: Site) =>
@@ -499,22 +502,22 @@ function sitesMarkup(here: string, rows: Site[], enabled: boolean, localUnasked:
     esc(globalThis.t.text("workbench.side-panel-browser.what-assistant-may-do-sites")) +
     "</h2>" +
     (here
-      ? "<p>" +
+      ? "<p data-browser-here>" +
         esc(here) +
         " · " +
         esc(
           mine
             ? label(mine)
             : globalThis.t.text(
-                local && localUnasked
-                  ? "workbench.side-panel-browser.local-pages-state"
+                local && localPages.unasked
+                  ? localPages.cautious ? "workbench.side-panel-browser.local-pages-cautious" : "workbench.side-panel-browser.local-pages-state"
                   : "workbench.side-panel-browser.asks-before-every-action",
               ),
         ) +
         "</p>" +
         (local
           ? '<label class="side-browser-toggle"><input type="checkbox" data-browser-local' +
-            (localUnasked ? " checked" : "") +
+            (localPages.unasked ? " checked" : "") +
             "> " +
             esc(globalThis.t.text("workbench.side-panel-browser.local-pages-label")) +
             '</label><p class="side-browser-cover-copy">' +
@@ -578,19 +581,27 @@ function sitesMarkup(here: string, rows: Site[], enabled: boolean, localUnasked:
 }
 
 export function bindSites(
+  projectId: string,
   sitesBox: HTMLElement,
   current: () => BrowserPageState | null,
   fail: (error: unknown, fallback?: string) => void,
 ) {
   let sitesRender = 0;
+  const readLocalPages = async (): Promise<LocalPages> => {
+    const [{ unasked }, { tier }] = await Promise.all([
+      molisWorkRequest<{ unasked: boolean }>("/api/browser/local-pages"),
+      molisWorkRequest<{ tier: string }>("/api/settings/authorizations/command-tier?" + new URLSearchParams({ project: projectId })),
+    ]);
+    return { unasked, cautious: tier === "cautious" };
+  };
   const renderSites = async () => {
     const here = current()?.origin || "",
       request = ++sitesRender;
-    let rows: Site[], enabled: boolean, localUnasked: boolean;
+    let rows: Site[], enabled: boolean, localPages: LocalPages;
     try {
       rows = (await molisWorkRequest<{ sites: Site[] }>(sitesUrl)).sites || [];
       enabled = (await molisWorkRequest<{ enabled: boolean }>("/api/browser/ai")).enabled !== false;
-      localUnasked = servedHere(here) && (await molisWorkRequest<{ unasked: boolean }>("/api/browser/local-pages")).unasked;
+      localPages = servedHere(here) ? await readLocalPages() : { unasked: false, cautious: false };
     } catch (error) {
       if (request !== sitesRender || sitesBox.hidden) return;
       sitesBox.innerHTML =
@@ -603,7 +614,7 @@ export function bindSites(
       return;
     }
     if (request !== sitesRender || sitesBox.hidden) return;
-    sitesBox.innerHTML = sitesMarkup(here, rows, enabled, localUnasked);
+    sitesBox.innerHTML = sitesMarkup(here, rows, enabled, localPages);
   };
   sitesBox.addEventListener("change", async (event) => {
     const target = event.target as HTMLInputElement | null;
@@ -616,10 +627,8 @@ export function bindSites(
         fail(error, globalThis.t.text("workbench.side-panel-browser.not-saved"));
         return;
       }
-      window.molisAnnounce?.(
-        globalThis.t.text(unasked ? "workbench.side-panel-browser.local-pages-state" : "workbench.side-panel-browser.asks-before-every-action"),
-      );
       await renderSites();
+      window.molisAnnounce?.(sitesBox.querySelector("[data-browser-here]")?.textContent ?? "");
       sitesBox.querySelector<HTMLElement>("input[data-browser-local]")?.focus();
       return;
     }

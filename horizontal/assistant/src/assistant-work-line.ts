@@ -37,6 +37,23 @@ export function onlyOpenHolder({ items, completed }: MainlineReadResult["mainlin
   return open.length === 1 ? open[0] : undefined;
 }
 
+/** Where a conversation stands: the person's work items, those that hold it, and the open one it is in already. */
+export async function standingOf(work: StoredWork, client: Client): Promise<{ items: readonly WorkItem[]; completed: readonly string[]; held: readonly string[]; already: string | undefined }> {
+  const { mainline: { items, completed } } = await client.invoke(mainline(mainlineItemActions.read.capability_id), {}) as MainlineReadResult;
+  const held = (await client.invoke(mainline(mainlineItemActions.holdsList.capability_id), { subject: conversation(work) }) as { targets: ActionSubject[] }).targets.map(target => target.id);
+  return { items, completed, held, already: work.work_item_id ?? held.find(id => items.some(item => item.item_id === id) && !completed.includes(id)) };
+}
+
+const putting = new Map<string, Promise<unknown>>();
+/** One at a time for one conversation: the round that joins an item and the platform that puts it in one each look where it stands before they write. */
+export function putAlone<T>(workId: string, put: () => Promise<T>): Promise<T> {
+  const own = (putting.get(workId) ?? Promise.resolve()).then(put, put);
+  putting.set(workId, own);
+  const over = () => { if (putting.get(workId) === own) putting.delete(workId); };
+  own.then(over, over);
+  return own;
+}
+
 /**
  * What a conversation newly made goes into the work item it is done for, as the person would put it there. A part that was handed out makes
  * it for the work that asked. `assertCurrent` is asked again right before it is written: a conversation put away meanwhile keeps the object to itself.
@@ -241,26 +258,29 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
     bindActionHandler(A.join, async ({ item_id, name }, caller) => {
       if ((item_id === undefined) === (name === undefined || !name.trim())) throw assistantErrors.invalid("Give either item_id or name", { key: "common.error.invalid" });
       const work = calling(caller), client = await source().person(work, caller.signal), subject = conversation(work);
-      const { mainline: { items, completed } } = await client.invoke(mainline(mainlineItemActions.read.capability_id), {}) as MainlineReadResult;
-      const named = (id: string) => items.find(item => item.item_id === id)?.name ?? "", held = (await client.invoke(mainline(mainlineItemActions.holdsList.capability_id), { subject }) as { targets: ActionSubject[] }).targets.map(target => target.id);
-      const already = work.work_item_id ?? held.find(id => items.some(item => item.item_id === id) && !completed.includes(id));
-      // Which item a conversation belongs to is the person's: the round is told, and moves nothing.
-      if (already !== undefined && already !== item_id) throw assistantErrors.conflict(`This conversation is in work item ${already} already`, { key: "workbench.assistant.error.item-fixed" });
-      if (already !== undefined) return { work_id: work.work_id, item_id: already, name: named(already), created: false };
-      await beforeWrite(caller);
-      if (item_id !== undefined) {
-        await client.invoke(mainline(mainlineItemActions.holdsBind.capability_id), { subject, target: { kind: WORK_ITEM_KIND, id: item_id } });
-        return { work_id: work.work_id, item_id, name: named(item_id), created: false };
-      }
-      const made = await client.invoke(mainline(mainlineItemActions.holdsCreate.capability_id), { subject, name: name!.trim() }) as { targets: ActionSubject[] };
-      const createdId = made.targets.find(target => !held.includes(target.id))!.id;
-      source().store.recordCreatedWorkItem(source().actorId, work.work_id, createdId);
-      return { work_id: work.work_id, item_id: createdId, name: name!.trim(), created: true };
+      const named = (items: readonly WorkItem[], id: string) => items.find(item => item.item_id === id)?.name ?? "";
+      return putAlone(work.work_id, async () => {
+        const { items, held, already } = await standingOf(work, client);
+        // Which item a conversation belongs to is the person's: the round is told, and moves nothing.
+        if (already !== undefined && already !== item_id) throw assistantErrors.conflict(`This conversation is in work item ${already} already`, { key: "workbench.assistant.error.item-fixed" });
+        if (already !== undefined) return { work_id: work.work_id, item_id: already, name: named(items, already), created: false };
+        await beforeWrite(caller);
+        if (item_id !== undefined) {
+          await client.invoke(mainline(mainlineItemActions.holdsBind.capability_id), { subject, target: { kind: WORK_ITEM_KIND, id: item_id } });
+          return { work_id: work.work_id, item_id, name: named(items, item_id), created: false };
+        }
+        const made = await client.invoke(mainline(mainlineItemActions.holdsCreate.capability_id), { subject, name: name!.trim() }) as { targets: ActionSubject[] };
+        const createdId = made.targets.find(target => !held.includes(target.id))!.id;
+        source().store.recordCreatedWorkItem(source().actorId, work.work_id, createdId);
+        return { work_id: work.work_id, item_id: createdId, name: name!.trim(), created: true };
+      });
     }),
     bindActionHandler(A.leave, async ({ work_id, item_id, created }, caller) => {
       const work = mine(caller, work_id), { store, actorId } = source(), recorded = work.created_work_items?.includes(item_id) === true;
       if (created && !recorded) throw assistantErrors.scope("Only a work item created by this conversation can be removed", { key: "common.error.forbidden" });
       const client = await source().person(work, caller.signal), self = conversation(work);
+      // Taken out on the person's own page already, or the item is gone: there is nothing left to take back.
+      if (!created && !(await standingOf(work, client)).held.includes(item_id)) return { left: true };
       let remove = false;
       if (created) {
         const [{ mainline: { items, completed } }, contents] = await Promise.all([

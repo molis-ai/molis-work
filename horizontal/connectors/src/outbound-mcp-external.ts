@@ -154,7 +154,7 @@ export function registerMcpTool(options: {
   description: string;
   permissions: readonly string[];
   trust?: string;
-  availability(): ActionAvailability;
+  availability(caller: ActionCallContext): ActionAvailability;
   libraryId?: number;
   enabled?: boolean;
   call(input: Record<string, unknown>, caller: ActionExecutionContext, readOnly: boolean): Promise<unknown>;

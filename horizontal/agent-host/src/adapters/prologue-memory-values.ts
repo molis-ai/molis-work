@@ -202,9 +202,10 @@ const counter = createConservativeCounter();
 const DIRECTORY_TOKENS = 1500;
 /** The directory as a round opens with it: by category, so that a category's name is said once. */
 export function memoryDirectoryText({ cards, unfiled }: AgentMemoryDirectory): string {
-  const categories = new Map<string, { card_id: string; name: string; open_when: string }[]>();
+  type Card = Omit<AgentMemoryDirectory["cards"][number], "category">;
+  const categories = new Map<string, Card[]>();
   for (const { category, ...card } of cards) categories.set(category, [...categories.get(category) ?? [], card]);
-  const said = (of: (cards: { card_id: string; name: string; open_when: string }[]) => object) => JSON.stringify({ source: "memory-cards", categories: [...categories].map(([category, own]) => ({ category, ...of(own) })), unfiled });
+  const said = (of: (cards: Card[]) => object) => JSON.stringify({ source: "memory-cards", categories: [...categories].map(([category, own]) => ({ category, ...of(own) })), unfiled });
   const whole = said(own => ({ cards: own }));
   return counter.count(whole).tokens > DIRECTORY_TOKENS ? said(own => ({ cards_not_listed: own.length })) : whole;
 }

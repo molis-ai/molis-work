@@ -536,7 +536,11 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await hold("/library/materials");
   await frame.click(save);
   await frame.waitFor(released);
-  await frame.frameCommand("Input.insertText", { text: " Last one at nine." });
+  const append = async (text: string) => {
+    await frame.evaluate(`{ const field = document.querySelector('${body}'); field.focus(); field.setSelectionRange(field.value.length, field.value.length); }`);
+    await frame.frameCommand("Input.insertText", { text });
+  };
+  await append(" Last one at nine.");
   assert.equal(await frame.evaluate(`document.querySelector('${save}').disabled`), true, "one save at a time");
   for (const kind of ["rawKeyDown", "keyUp"]) await frame.frameCommand("Input.dispatchKeyEvent", { type: kind, key: "s", code: "KeyS", windowsVirtualKeyCode: 83, modifiers: 4 });
   await frame.evaluate("window.held.release()");
@@ -557,15 +561,51 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await frame.click(back);
   await frame.click(".mw-page-head [data-cognia-action=add]");
   await frame.waitFor(visible(body));
-  await new Promise(resolve => setTimeout(resolve, 200));
   assert.deepEqual(await frame.evaluate(`[${value(title)}, ${value(body)}]`), ["", ""]);
   await frame.click(back);
   await frame.waitFor(visible(row(made)));
+  const url = library + "/materials/" + made.id, prefix = "Board at Pier 2.\n";
+  const { material: peer } = await browser.web.post<{ material: Material }>(url + "/update", { title: made.title, body: prefix + "First boat at six." });
   await frame.click(row(made));
-  await frame.waitFor(shown(made));
+  await frame.waitFor(shown(peer));
   await frame.click(edit);
   await frame.waitFor(`${value(body)} === ${JSON.stringify(whole)}`);
+
+  // The saved version now includes a peer's line that the person did not see while continuing to write.
+  const rename = async (title: string, body: string) =>
+    (await browser.web.post<{ material: Material }>(url + "/update", { title, body })).material;
+  const renamed = await rename("Island ferry", peer.body);
+  await hold(`/materials/${made.id}/update`);
   await frame.click(save);
-  await frame.waitFor(shown({ ...made, revision: made.revision + 1 }));
+  await frame.waitFor(released);
+  const rest = whole + "\nReturn next day.";
+  await append("\nReturn next day.");
+  await browser.click(entry(slow));
+  await frame.waitFor(shown(slow));
+  await browser.waitFor(visible(entry(made)));
+  await browser.click(entry(made));
+  await frame.waitFor(shown({ ...renamed, revision: renamed.revision + 1 }));
+  await frame.click(edit);
+  await frame.waitFor(`${value(body)} === ${JSON.stringify(rest)}`);
+  assert.equal(await frame.evaluate(`document.querySelector('${save}').disabled`), true, "reopening continues the same save");
+  await frame.evaluate("window.molisWorkRequest = window.held.request; window.held.release()");
+  await frame.waitFor(`!document.querySelector('${save}').disabled && ${value(body)} === ${JSON.stringify(rest)}`);
+  const { material: merged } = await browser.web.get<{ material: Material }>(url);
+  assert.deepEqual([merged.revision, merged.title, merged.body], [renamed.revision + 1, renamed.title, prefix + whole]);
+  await frame.click(back);
+  await frame.waitFor(`${shown(merged)} && ${visible(edit)}`);
   assert.ok((await frame.evaluate<string>(reading)).includes(whole));
+  // Reopen against the latest title: the other writer's earlier rename must not be in our draft.
+  await frame.click(back);
+  await frame.waitFor(visible(row(made)));
+  const latest = await rename("Summer ferry", merged.body);
+  await frame.click(row(made));
+  await frame.waitFor(shown(latest));
+  await frame.click(edit);
+  await frame.waitFor(`${value(body)} === ${JSON.stringify(rest)}`);
+  assert.equal(await frame.evaluate(value(title)), latest.title);
+  await frame.click(save);
+  await frame.waitFor(shown({ ...latest, revision: latest.revision + 1 }));
+  const { material: final } = await browser.web.get<{ material: Material }>(url);
+  assert.deepEqual([final.title, final.body], [latest.title, prefix + rest]);
 });

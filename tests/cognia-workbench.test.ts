@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
+import { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { materialFileRules, materialFormats } from "@molis-ai/molis-work-contracts/services/materials";
 import { COGNIA_LIMITS, fileType, ignoredPath } from "../plugins/native/cognia/src/types.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -128,6 +129,35 @@ test("a material reads as every text on the platform does: tables, nested lists,
   assert.match(drawn, /<span class="cognia-lost"[^>]*>旧稿<\/span>/);
   assert.match(drawn, /<a class="cognia-link" href="https:\/\/example\.com\/a"/);
   assert.ok(drawn.includes("联系 &lt;负责人&gt;。"));
+});
+
+test("opening model settings without a question leaves the other window's question alone", async () => {
+  const { goForModel } = pageModule<{ goForModel(page: object): Promise<void> }>(
+    'export { goForModel } from "./asks.ts";', { navigator: { platform: "" }, URLSearchParams, window: {} });
+  const search = { value: "" }, synthesis = { hidden: false };
+  const saved = new Map<string, string>();
+  const drafts = new DraftStore({
+    async read(key) { return saved.get(key) ?? null; },
+    async write(key, value) { if (value === null) saved.delete(key); else saved.set(key, value); },
+    async compareAndSwap(key, expected, value) {
+      if ((saved.get(key) ?? null) !== expected) return false;
+      await this.write(key, value);
+      return true;
+    },
+  });
+  await drafts.read("question");
+  saved.set("question", JSON.stringify("Which sources mention the launch?"));
+  const page = {
+    drafts, seq: 0, loaded: true, modelReady: false, picks: new Set(), state: { materials: [], rechecks: [] },
+    root: { querySelector: (s: string) => s === "[data-cognia-search]" ? search : s === "[data-cognia-synthesis]" ? synthesis : { value: "" } },
+    host: { returns: { go: async (_: unknown, carry: unknown) => ({ carry, status: "ready" }) }, scope: { alive: true } },
+    api: async () => ({ items: [], domains: [], sources: [], drafts: [], next_cursor: null }), listSettled() {},
+  };
+  await goForModel(page);
+  assert.equal(page.modelReady, true);
+  assert.equal(synthesis.hidden, true);
+  assert.equal(search.value, "");
+  assert.equal(saved.get("question"), JSON.stringify("Which sources mention the launch?"));
 });
 
 test("Cognia reader URL-encodes revision query values and localizes assistant surface_title", async () => {

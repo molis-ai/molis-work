@@ -16,7 +16,7 @@ export function gitRequests(host: GitFactoryHost): Pick<GitHost, "request" | "di
   const request: GitHost["request"] = (path, method = "GET", body, signal, pressed) =>
     send(method, path, method === "GET" ? undefined : (body as Record<string, unknown> | undefined) ?? {}, signal, undefined, pressed);
   const diffState: GitHost["diffState"] = (reference, signal) =>
-    molisWorkRequest(host.route("/api/host/plugin-page-actions"), { body: { reference: { capability_id: "diff.state" }, input: { reference } }, signal });
+    molisWorkRequest(host.route("/api/host/plugin-page-actions"), { body: { reference: { capability_id: "diff.state" }, input: { reference } }, readOnly: true, signal });
   return { request, diffState };
 }
 

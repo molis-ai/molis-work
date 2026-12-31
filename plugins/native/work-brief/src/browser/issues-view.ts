@@ -142,7 +142,7 @@ function rhythms(view: IssuesView, state: IssuesState): string {
 /** Where it is at, by the platform's record of its steps and never by its own word. */
 function doing(run: RunLine): string {
   const now = [...run.looked ?? []].reverse().find(one => one.state === "reading") ?? run.looked?.at(-1);
-  return !run.looked?.length ? uiText.text("work-brief.issues.starting") : now?.state === "reading" ? uiText.text("work-brief.issues.reading", { source: said.text(now.name) }) : uiText.text("work-brief.issues.composing");
+  return run.waits ? uiText.text("work-brief.issues.paused") : !run.looked?.length ? uiText.text("work-brief.issues.starting") : now?.state === "reading" ? uiText.text("work-brief.issues.reading", { source: said.text(now.name) }) : uiText.text("work-brief.issues.composing");
 }
 const ring = (state: "running" | "done" | "failed") => renderStateRing({ state });
 const runButtons = (run: RunLine) => !run.run_id ? "" : `${run.work_id ? act(uiText.text("work-brief.issues.follow"), "conversation", { value: run.work_id, variant: "ghost" }) : ""}${act(uiText.text("work-brief.issues.stop"), "stop", { value: run.run_id })}`;
@@ -151,10 +151,10 @@ function strip(state: IssuesState, writing: readonly RunLine[], entries: readonl
   const ready = came ? `<div class="wi-strip" role="status" data-wb-key="ready">${ring(failed ? "failed" : "done")}<strong>${esc(failed ? uiText.text("work-brief.issues.not-written-kind", { name: kindName(came.kind) }) : uiText.text("work-brief.issues.ready"))}</strong>${spacer}${act(uiText.text(failed ? "work-brief.issues.see-why" : "work-brief.issues.read-it"), "read", { value: came.id! })}</div>` : "";
   // Two may be written at once, of a daily and a weekly rhythm: each is named and has a stop of its own.
   const words = (run: RunLine) => writing.length > 1 ? uiText.text("work-brief.issues.writing-kind", { name: kindName(run.kind) }) : uiText.text(run.asked === "due" ? "work-brief.issues.writing-due" : "work-brief.issues.writing-now");
-  return ready + writing.map(run => `<div class="wi-strip" data-wb-key="writing-${esc(run.rhythm_id)}">${ring("running")}<span role="status"><strong>${esc(words(run))}</strong> <span class="wi-note">${esc(doing(run))}</span></span>${spacer}${runButtons(run)}</div>`).join("");
+  return ready + writing.map(run => `<div class="wi-strip" data-wb-key="writing-${esc(run.rhythm_id)}">${run.waits ? renderStateRing({ state: "paused" }) : ring("running")}<span role="status"><strong>${esc(words(run))}</strong> <span class="wi-note">${esc(doing(run))}</span></span>${spacer}${runButtons(run)}</div>`).join("");
 }
 /** The first one: there is nothing else to read yet, so what it looks at takes the place. */
-const firstWriting = (run: RunLine) => `<article class="wi-issue" data-wb-key="first">${heading(day(run.due_at, "weekday-month-day"), run.kind, "")}<div class="wi-doing">${ring("running")}<span role="status">${esc(doing(run))}</span>${spacer}${runButtons(run)}</div>
+const firstWriting = (run: RunLine) => `<article class="wi-issue" data-wb-key="first">${heading(day(run.due_at, "weekday-month-day"), run.kind, "")}<div class="wi-doing">${run.waits ? renderStateRing({ state: "paused" }) : ring("running")}<span role="status">${esc(doing(run))}</span>${spacer}${runButtons(run)}</div>
   <ul class="wi-looked">${(run.looked ?? []).filter(one => one.state !== "refused").map(one => `<li data-state="${one.state}">${one.state === "read" ? icon("check") : ""}${esc(said.text(one.name))}</li>`).join("")}</ul></article>`;
 
 const heading = (when: string, kind: IssueKind, back: string, tag = "") => `<header class="wi-head"><h2 tabindex="-1" data-wb-focus="heading">${esc(when)}</h2><span>${esc(kindName(kind))}</span>${tag ? `<span class="wi-tag">${esc(tag)}</span>` : ""}${back ? `${spacer}${link(uiText.text("work-brief.issues.latest"), "latest")}` : ""}</header>`;

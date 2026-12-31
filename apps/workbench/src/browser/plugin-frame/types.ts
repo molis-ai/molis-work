@@ -83,6 +83,7 @@ export interface FrameConfig {
   settingsForm?: import("../../settings-view.js").SettingsEditor["form"];
   initial?: UiPageView["initial"];
   static?: boolean;
+  /** The plugin's own actions that only read, from its Manifest: a lost answer to one is a failed read, never an unknown write. */
   readActions?: readonly string[];
   teamDrafts?: boolean;
   realtime?: boolean;

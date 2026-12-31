@@ -1,6 +1,6 @@
 {
   "revision": "a45ddf09fc5b826d17470e7ace38be54c9bc9469",
-  "generatedAt": "2026-12-31T03:25:33Z",
+  "generatedAt": "2026-12-31T04:54:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10171,6 +10171,10 @@
     {
       "number": 4756,
       "title": "Coding 干活时少停顿，长对话不再越跑越占内存"
+    },
+    {
+      "number": 4761,
+      "title": "S-52 换时区重启的用例等到这一次的任务跑完再读，不再抢跑"
     }
   ]
 }

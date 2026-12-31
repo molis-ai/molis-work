@@ -96,8 +96,7 @@ export class DraftStore {
   /** Each key's latest write: its monotonic sequence token, what it wrote, and how it settled. */
   readonly #latest = new Map<string, { token: number; raw: string | null; outcome: Promise<Outcome> }>();
   #writeSeq = 0;
-  /** Keys this store has asked the platform for, failed reads never shown to the person, and reads currently on their way. */
-  readonly #asked = new Set<string>();
+  /** Failed reads never shown to the person, and reads currently on their way. */
   readonly #readFailed = new Set<string>();
   readonly #bringing = new Map<string, Promise<string | null>>();
   constructor(storage: UiPageDrafts, options: DraftStoreOptions = {}) {
@@ -123,7 +122,6 @@ export class DraftStore {
   }
   /** Ask the platform what a key holds, when this store does not know: writes made until the answer comes build on it. */
   #bring(key: string): Promise<string | null> {
-    this.#asked.add(key);
     const fetched = this.#storage.read(key);
     this.#bringing.set(key, fetched);
     const done = () => { if (this.#bringing.get(key) === fetched) this.#bringing.delete(key); };
@@ -131,24 +129,38 @@ export class DraftStore {
     return fetched;
   }
   /**
-   * Read a key once; later calls give the same entry. A write made while the read was on its way wins over what it read. A failed read
-   * rejects and shows as `failed`; reading the key again (or `retry`) tries anew, and the page draws what came back itself.
+   * Read a key once, and again on reopening after a clear found another view's draft. A later edit wins over a pending
+   * read. A failed read rejects and shows as `failed`; reading again (or `retry`) tries anew. The page draws the result.
    */
   read<T>(key: string): Promise<DraftEntry<T>> {
+    const entry = this.#slot<T>(key), bases = this.#inside.bases;
+    const saved = entry.saved;
+    // A form can reopen before the previous clear knows whether it left another view's draft in place.
+    if (entry.value === null && saved && this.#writing.has(saved)) {
+      return saved.then(() => entry.saved === saved ? this.read<T>(key) : entry, () => entry);
+    }
     const existing = this.#reads.get(key);
     if (existing) return existing as Promise<DraftEntry<T>>;
-    const entry = this.#slot<T>(key), bases = this.#inside.bases;
+    const reopening = entry.value === null && bases.get(key) === STALE && !this.#failures.get(key)?.write;
     const fetched = bases.has(key) ? this.#storage.read(key) : this.#bringing.get(key) ?? this.#bring(key);
-    const reading = fetched.then(raw => {
+    const reading: Promise<DraftEntry<T>> = fetched.then(raw => {
+      if (this.#reads.get(key) !== reading) return entry;
       this.#readFailed.delete(key);
-      if (entry.saved === null) { entry.value = parsed<T>(raw); bases.set(key, raw); this.#latest.delete(key); }
+      if (entry.saved === null || (reopening && entry.saved === saved)) {
+        entry.value = parsed<T>(raw);
+        bases.set(key, raw);
+        this.#latest.delete(key);
+      }
       if (!this.#failures.get(key)?.write) this.#failures.delete(key);
       this.#draw();
       return entry;
     }).catch((error: unknown) => {
+      if (this.#reads.get(key) !== reading) throw error;
       this.#reads.delete(key);
+      if (entry.saved !== saved) throw error;
       this.#readFailed.add(key);
-      this.#failures.set(key, { reason: error, write: false, retry: () => this.read(key) }); this.#draw();
+      if (!this.#failures.get(key)?.write) this.#failures.set(key, { reason: error, write: false, retry: () => this.read(key) });
+      this.#draw();
       throw error;
     });
     this.#reads.set(key, reading);
@@ -209,21 +221,34 @@ export class DraftStore {
         throw result.error;
       }
       // Taking a draft away leaves another view's text where it is: nothing of this view's is lost, and nothing is known to build on.
-      if (value === null) { if (latest) bases.set(key, STALE); return; }
+      if (value === null) {
+        if (latest) { bases.set(key, STALE); this.#reads.delete(key); }
+        return;
+      }
       if (latest && (readFailed || this.#readFailed.has(key))) bases.set(key, STALE);
       throw new DraftChanged();
     });
   }
-  #track(entry: Slot<unknown>, writing: Promise<void>): Promise<void> {
+  #track(entry: Slot<unknown>, writing: Promise<void>, forceClear = false): Promise<void> {
     entry.saved = writing; this.#writing.add(writing); this.#draw();
     const settle = (kept: boolean) => { for (const heard of this.#inside.settled.get(entry.key) ?? []) heard(kept); };
     void writing.then(() => {
       if (entry.saved === writing) { this.#failures.delete(entry.key); settle(true); }
       this.#writing.delete(writing); this.#draw();
     }, (error: unknown) => {
-      // Retrying writes this view's value over whatever the key now holds: the person chose it, having been told.
       if (entry.saved === writing) {
-        const retry = async () => { this.#inside.bases.set(entry.key, await this.#storage.read(entry.key)); this.#readFailed.delete(entry.key); this.#latest.delete(entry.key); await this.write(entry.key, entry.value); };
+        const retry = async () => {
+          if (entry.saved !== writing) return;
+          // A normal clear may only remove its original draft, even on retry.
+          if (entry.value !== null || forceClear) {
+            const raw = await this.#storage.read(entry.key);
+            if (entry.saved !== writing) return;
+            this.#inside.bases.set(entry.key, raw);
+            this.#readFailed.delete(entry.key);
+          }
+          this.#latest.delete(entry.key);
+          await this.#track(entry, this.#put(entry, entry.value), forceClear);
+        };
         this.#failures.set(entry.key, { reason: error, write: true, retry });
         settle(false);
       }
@@ -242,7 +267,8 @@ export class DraftStore {
    */
   clear(key: string, options?: { readonly force?: boolean }): Promise<void> {
     const slot = this.#slot<unknown>(key);
-    return this.#track(slot, this.#put(slot, null, options?.force === true));
+    const force = options?.force === true;
+    return this.#track(slot, this.#put(slot, null, force), force);
   }
   /** `write` for input handlers, which show a failure through `state` (`changed`); a caller that needs the write done awaits `write`. */
   edit<T>(key: string, value: T | null): void { void this.write(key, value).catch(() => {}); }
@@ -272,7 +298,7 @@ export class DraftStore {
     void this.#track(entry, writing).catch(() => {});
     return entry;
   }
-  /** Try every failed read and write again (the person's choice); a write is made over whatever the key holds now. */
+  /** Retry failed reads and writes. A normal clear still compares against the draft it tried to remove. */
   async retry(): Promise<void> { await Promise.all([...this.#failures.values()].map(failure => failure.retry())); }
 }
 

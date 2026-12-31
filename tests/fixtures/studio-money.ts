@@ -9,9 +9,9 @@ import { declaredAction } from "./studio-manifest.js";
 // A plugin of the person's that keeps what they spent, in use, and later versions of it to try in its place (batch 114-4).
 
 export const V1 = "CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, title TEXT NOT NULL, amount REAL NOT NULL, note TEXT)";
-export interface Money { readonly size?: number; readonly schema?: string; readonly table?: string; readonly start?: string; readonly columns?: string; readonly shown?: string; readonly after?: string; readonly partition?: object; readonly more?: string; readonly actions?: readonly object[]; readonly permissions?: readonly string[]; readonly declared?: object; readonly prompts?: Record<string, string> }
+export interface Money { readonly size?: number; readonly schema?: string; readonly table?: string; readonly start?: string; readonly columns?: string; readonly shown?: string; readonly after?: string; readonly partition?: object; readonly more?: string; readonly beside?: string; readonly actions?: readonly object[]; readonly permissions?: readonly string[]; readonly declared?: object; readonly prompts?: Record<string, string> }
 /** Keeps what was spent. What a later version does otherwise is given: its tables, what it does at a start, what it reads. */
-const money = ({ size = 2, schema = V1, table = "entries", start = "", columns = "id, title, amount, note", shown = columns, after = "", partition = {}, more = "", actions = [], permissions = [], declared = {}, prompts = {} }: Money = {}) => ({
+const money = ({ size = 2, schema = V1, table = "entries", start = "", columns = "id, title, amount, note", shown = columns, after = "", partition = {}, more = "", beside = "", actions = [], permissions = [], declared = {}, prompts = {} }: Money = {}) => ({
   code: `import { ActionError, moveRows } from "@molis-ai/molis-work-plugin-sdk";
 export default { async start({ services }: any) { const db = services.database; void [ActionError, moveRows]; ${start}
   return { actions: [
@@ -21,7 +21,7 @@ export default { async start({ services }: any) { const db = services.database; 
       return { items: rows.slice(0, ${size})${after}, next_cursor: rows.length > ${size} ? rows[${size - 1}].id : null, read_at: Date.now() };
     } },
     ${more}
-  ] }; } };\n`,
+  ]${beside} }; } };\n`,
   manifest: {
     permissions: ["storage:private", "money:read", "money:write", ...permissions].map(permission => ({ permission, reason: "what was spent" })),
     databases: { partition: { version: 1, read_permission: "money:read", write_permission: "money:write", schema, ...partition } },
@@ -56,3 +56,7 @@ export const every = "await db.transaction((tx: any) => tx.run(\"INSERT OR IGNOR
 /** What is in the person's own library now, read from the file. */
 export const library = (home: string, plugin: string, space: string = PERSONAL_SPACE_PROJECT_ID) => join(home, "projects", space, "libraries", `${plugin}.db`);
 export const rowsIn = (file: string) => readSqliteStore(file, db => (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]));
+
+/** The second version's table, and its rows copied there once as the handbook says. `ends`: what it does after that. */
+export const ONCE = { from: "entries", key: "id", to: "entries_2", to_key: "id" };
+export const moves = (values = "[row.id, row.title, row.amount, row.note]", ends = "") => `await moveRows(db, ${JSON.stringify(ONCE)}, (row: any, tx: any) => { tx.run("INSERT INTO entries_2 (id, title, amount, note) VALUES (?, ?, ?, ?)", ${values}); }); ${ends}`;

@@ -146,15 +146,7 @@ test("a version that moves the installed one's rows as it should raises nothing,
   assert.deepEqual(compared(keeps(ENTRIES + notes), keeps(ENTRIES + notes + SECOND + notes2, FIRST_STEP, { from: "notes", key: "id", to: "notes_2", to_key: "id" })), []);
 });
 
-test("a trigger or an index of a table that stays has to stay as it is, and one bad row may not hold up a new table", () => {
-  const stamp = (name: string, value = "amount", on = "entries") => `CREATE TRIGGER IF NOT EXISTS ${name} AFTER INSERT ON ${on} BEGIN UPDATE ${on} SET amount = ${value}; END;`, had = keeps(ENTRIES + stamp("stamp"));
-  const next = (more: string) => compared(had, keeps(ENTRIES + SECOND + more, FIRST_STEP));
-  assert.deepEqual(next(stamp("stamp", "'0'")), [["trigger_changed", "stamp", "entries"]]);
-  assert.deepEqual(next(stamp("stamp", "amount", "entries_2")), [["trigger_changed", "stamp", "entries"]], "the one that is there keeps the name");
-  assert.deepEqual(next(stamp("mark")), [["trigger_renamed", "stamp", "entries", "mark"]]);
-  assert.deepEqual(next(stamp("mark", "'0'", "entries_2")), [["trigger_missing", "stamp", "entries"]]);
-  assert.deepEqual(next(stamp("stamp") + stamp("mark", "'0'", "entries_2")), []);
-
+test("an index of a table that stays has to stay as it is, and one bad row may not hold up a new table", () => {
   const index = (what: string) => keeps(ENTRIES + `CREATE ${what};`);
   for (const what of ["UNIQUE INDEX by_amount ON entries (amount)", "INDEX by_amount ON entries (amount DESC)", "INDEX by_amount ON entries (amount) WHERE amount <> 'X'"]) assert.deepEqual(compared(index("INDEX by_amount ON entries (amount) WHERE amount <> 'x'"), index(what)), [["index_changed", "by_amount", "entries"]], what);
 

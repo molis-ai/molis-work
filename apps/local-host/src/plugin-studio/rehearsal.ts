@@ -270,18 +270,18 @@ function takeOneOut(library: Library, before: Library, { databases }: PluginMani
 }
 
 const UNIQUE = new Set([1555, 2067, 2579]);
-/** Whether a table takes a copy of one of its rows under an id of its own, as a new entry would be. "unsure": it is refused for being like that one. */
-function addOneMore(db: SqliteDatabase, table: string, key: string): "taken" | "refused" | "unsure" {
+/** Whether a table refuses a copy of one of its rows under an id of its own, as a new entry would be. Refused for being like that one, it says nothing. */
+function refusesOneMore(db: SqliteDatabase, table: string, key: string): boolean {
   const columns = (db.prepare(`PRAGMA table_xinfo(${quoted(table)})`).all() as { name: string; hidden: number }[]).filter(({ hidden }) => !hidden).map(({ name }) => name);
   const last = db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)} ORDER BY ${quoted(key)} DESC LIMIT 1`).get() as { id: unknown } | undefined;
-  if (!last || !columns.includes(key)) return "unsure";
+  if (!last || !columns.includes(key)) return false;
   const id = typeof last.id === "string" ? randomUUID() : typeof last.id === "number" ? last.id + 1 : undefined;
-  if (id === undefined) return "unsure";
+  if (id === undefined) return false;
   db.exec("BEGIN");
   try {
     db.prepare(`INSERT INTO ${quoted(table)} (${columns.map(quoted).join(", ")}) SELECT ${columns.map(column => column === key ? "?" : quoted(column)).join(", ")} FROM ${quoted(table)} WHERE ${quoted(key)} = ?`).run(id, last.id as string | number);
-    return "taken";
-  } catch (error) { return UNIQUE.has((error as { errcode?: number }).errcode ?? 0) ? "unsure" : "refused"; }
+    return false;
+  } catch (error) { return !UNIQUE.has((error as { errcode?: number }).errcode ?? 0); }
   // A constraint that ends the transaction itself leaves none to end.
   finally { if (db.inTransaction) db.exec("ROLLBACK"); }
 }
@@ -433,14 +433,9 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
   } finally { await here.close(); options.discard(own.home); }
 }
 
-/** The tables of the hops that do not take one entry more: of the old ones, for the version that may be put back, and of the new. None is left in them. */
-function oneMoreRefused(library: Library, hops: readonly RowMove[]): RehearsedFinding[] {
-  const refused = (db: SqliteDatabase, tables: readonly (readonly [string, string])[]) => [...new Map(tables)].filter(([table, key]) => sqliteTableExists(db, table) && addOneMore(db, table, key) === "refused").map(([table]) => table);
-  return !hops.length ? [] : onLibrary(library.file, db => [
-    ...refused(db, hops.map(({ to, to_key }) => [to, to_key])).map(table => ({ code: "row-refused", table }) as const),
-    ...refused(db, hops.map(({ from, key }) => [from, key])).map(table => ({ code: "no-way-back", table }) as const),
-  ]);
-}
+/** The new tables that do not take one entry more. None is left in them. */
+const oneMoreRefused = (library: Library, hops: readonly RowMove[]): RehearsedFinding[] => !hops.length ? [] : onLibrary(library.file, db =>
+  [...new Map(hops.map(({ to, to_key }) => [to, to_key]))].filter(([table, key]) => sqliteTableExists(db, table) && refusesOneMore(db, table, key)).map(([table]) => ({ code: "row-refused", table })));
 
 async function wayBack(here: OnCopy, library: Library, hops: readonly RowMove[], before: Told, { installed, signal }: RehearsalOptions): Promise<RehearsedFinding[]> {
   const findings: RehearsedFinding[] = [];

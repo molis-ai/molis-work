@@ -6,7 +6,7 @@ import { declaredSqliteObjects, describeSqliteBaseline, sqliteTokens, type Sqlit
 // tables that are missing and leaves those that are there alone, so all that is wrong here would show only on the person's own data.
 
 export type MovedProblem = ReturnType<typeof movedSchemaProblems>[number] | NamedDeclarationProblem<`plugin.declaration.${
-  "moved_step_missing" | "moved_table_dropped" | "moved_reference_left" | "moved_reference_deferred" | "moved_conflict_rollback" | "trigger_changed" | "trigger_renamed" | "trigger_missing" | "index_changed"}`>;
+  "moved_step_missing" | "moved_table_dropped" | "moved_reference_left" | "moved_reference_deferred" | "moved_conflict_rollback" | "index_changed"}`>;
 
 /** SQLite folds only ASCII letters when it compares names. */
 const fold = (name: string) => name.replace(/[A-Z]/gu, letter => letter.toLowerCase());
@@ -15,13 +15,13 @@ const named = <T>(entries: Iterable<readonly [string, T]>) => new Map([...entrie
 function read(declaration: Pick<PartitionPluginDatabaseDeclaration, "version" | "schema" | "moved"> = { version: 1, schema: "" }) {
   const { tables } = describeSqliteBaseline(declaration), objects = declaredSqliteObjects(declaration.schema);
   const all = (type: string) => named(objects.filter(object => object.type === type).map(object => [object.name, object]));
-  return { shapes: tables, moved: declaration.moved ?? [], tables: all("table"), triggers: all("trigger"), indexes: all("index") };
+  return { shapes: tables, moved: declaration.moved ?? [], tables: all("table"), indexes: all("index") };
 }
 
 const stepOf = ({ from, key, to, to_key }: { from: string; key: string; to: string; to_key: string }) => [from, key, to, to_key].map(fold).join(":");
 /** Whether these words stand in the statement one after another, `not` not before them. */
 const says = (tokens: readonly string[], words: readonly string[], not?: string) => tokens.some((_, at) => words.every((word, on) => tokens[at + on] === word) && tokens[at - 1] !== not);
-/** What a trigger or an index is besides its name (`CREATE [UNIQUE] INDEX name …`); a name in quotes is the same name without. */
+/** What an index is besides its name (`CREATE [UNIQUE] INDEX name …`); a name in quotes is the same name without. */
 const besidesName = ({ type, sql }: SqliteDeclaredObject) => {
   const tokens = sqliteTokens(sql).map(token => token.length > 1 && ['"', "`", "["].includes(token[0]!) ? token.slice(1, -1).toUpperCase() : token), at = tokens.indexOf(type.toUpperCase());
   return [...tokens.slice(0, at + 1), ...tokens.slice(at + 2)].join(" ");
@@ -53,15 +53,6 @@ export function movedProblems(installed: PluginManifest | undefined, next: Plugi
       "common.plugin-declaration.moved-reference-left", { table, column, from });
   }
 
-  for (const [name, trigger] of before.triggers) {
-    if (!after.tables.has(fold(trigger.table))) continue;
-    const same = after.triggers.get(name), at = { trigger: trigger.name, table: trigger.table };
-    if (same?.sql === trigger.sql) continue;
-    const renamed = same ? undefined : [...after.triggers].find(([other, one]) => !before.triggers.has(other) && besidesName(one) === besidesName(trigger))?.[1].name;
-    if (same) add("plugin.declaration.trigger_changed", `The trigger ${trigger.name} on ${trigger.table} is not as it was: every statement of the plugin would be refused. Leave it, and put the changed one on the new table under a new name`, "common.plugin-declaration.trigger-changed", at);
-    else if (renamed) add("plugin.declaration.trigger_renamed", `The trigger ${trigger.name} on ${trigger.table} is now called ${renamed}: both would be there, and nothing could be added after going back to the earlier version. Keep its name`, "common.plugin-declaration.trigger-renamed", { ...at, to: renamed });
-    else add("plugin.declaration.trigger_missing", `The trigger ${trigger.name} on ${trigger.table} is not declared any more: it is still there, and what would fire it is refused. Keep it as it was`, "common.plugin-declaration.trigger-missing", at);
-  }
   for (const [name, index] of before.indexes) {
     const same = after.indexes.get(name);
     if (same && besidesName(same) !== besidesName(index)) add("plugin.declaration.index_changed", `The index ${index.name} on ${index.table} is declared differently: the one that is there stays as it is. Leave it, and give the new one a name of its own`, "common.plugin-declaration.index-changed", { index: index.name, table: index.table });

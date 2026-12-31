@@ -280,6 +280,7 @@ function flushDetail(page: TodoPage, title: HTMLInputElement | HTMLTextAreaEleme
     if (!target || !state.dirtyKeys.size) return;
     if (state.dirtyKeys.has("title") && !showsText(title.value)) { titleError(true); throw new Error(uiText.text("todo.error.title-empty")); }
     titleError(false);
+    const address = page.field("waiting.address") as HTMLInputElement, sentAddress = address.value;
     const patch = patchFromEditor(page), read = state.read ?? { revision: target.revision, title: target.title, notes: target.notes }, sent = new Set(state.dirtyKeys);
     state.dirtyKeys = new Set();
     const run = async () => {
@@ -304,8 +305,7 @@ function flushDetail(page: TodoPage, title: HTMLInputElement | HTMLTextAreaEleme
         }
         next[name] = item[name];
       }
-      const address = page.field("waiting.address") as HTMLInputElement;
-      if (!state.dirtyKeys.has("waiting") && address.validity.valid) address.value = item.waiting?.contact?.address ?? "";
+      if (address.value === sentAddress && address.validity.valid) address.value = item.waiting?.contact?.address ?? "";
       if (!state.dirtyKeys.has("title") && !state.dirtyKeys.has("notes")) next.revision = item.revision;
       state.read = next; el.heading.textContent = item.title;
       paintOtherEdits(page); page.paintDraft(); page.detailHint("");

@@ -1,6 +1,8 @@
 import { setImmediate as othersFirst } from "node:timers/promises";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { sha256Json } from "./actions.js";
+import { sqlPlaceholders } from "./partition-stores.js";
 
 /** From which table of the plugin's to which other one its rows go, and the column of each that holds a row's id. An id is unique, never null, and the same in both. */
 export interface RowMove {
@@ -17,8 +19,8 @@ export interface MovedRows {
   readonly failed: readonly { readonly key: string; readonly error: unknown }[];
 }
 
-/** Rows to a transaction: a plugin's statements run on the Host's main thread, and the others wait for each transaction. */
-const BATCH = 200;
+/** Rows to a transaction. It holds the Host's main thread, for an installed plugin through several round trips to its worker a row, and all others wait. */
+const BATCH = 50;
 
 function identifier(name: string): string {
   if (!/^[a-z_][a-z0-9_]*$/iu.test(name)) throw new TypeError(`Invalid SQL identifier: ${name}`);
@@ -28,7 +30,8 @@ function identifier(name: string): string {
 /**
  * Copies each row of `from` into `to` once, for a table that a later version of a plugin declares in another shape beside the old one. `copy` inserts
  * the one row it is given. That it was copied is recorded in the same savepoint (`PluginRequestWriter.once`), so a row the person deletes from the new
- * table does not come back at the next start. A row whose copy throws, or is not in `to` afterwards, is undone alone and stays unrecorded.
+ * table does not come back at the next start. A row whose copy throws, or is not in `to` afterwards, is undone alone and stays unrecorded. What fails
+ * only at the commit (a deferred foreign key) or ends the transaction (`ON CONFLICT ROLLBACK`) takes its batch with it and is thrown.
  *
  * The record is a format others read: the operation names both tables, since one table may go to two; the key is the old row's id; and it holds nothing
  * of the row, which an earlier version may have changed since.
@@ -36,54 +39,56 @@ function identifier(name: string): string {
 export async function moveRows(database: Pick<PluginDatabase, "all" | "requests" | "transaction">, move: RowMove,
   copy: (row: PluginSqlRow, transaction: PluginDatabaseTransaction) => void): Promise<MovedRows> {
   const [from, key, to, toKey] = [move.from, move.key, move.to, move.to_key].map(identifier) as [string, string, string, string];
-  const operation = `moved:${move.from}:${move.to}`;
-  const once = (transaction: PluginDatabaseTransaction, id: PluginSqlValue, make: () => void) =>
-    transaction.requests.once({ operation, key: String(id), input: null }, () => { make(); return null; });
+  // SQLite takes `Entries` and `entries` for one table.
+  const hop = `${move.from}:${move.to}`.toLowerCase(), operation = `moved:${hop}`;
+  const once = (transaction: PluginDatabaseTransaction, named: string, id: string, make: () => void) =>
+    transaction.requests.once({ operation: named, key: id, input: null }, () => { make(); return null; });
 
-  let waiting: PluginSqlValue[] = [], rows = 0;
-  for (let page: PluginSqlRow[] = [], last: PluginSqlValue | undefined; last === undefined || page.length === BATCH;) {
-    page = database.all(`SELECT ${key} AS id FROM ${from}${last === undefined ? "" : ` WHERE ${key} > ?`} ORDER BY ${key} LIMIT ${BATCH}`, last === undefined ? [] : [last]);
-    if (page.length === 0) break;
-    last = page.at(-1)!.id!;
-    rows += page.length;
-    waiting.push(...page.map(row => row.id!).filter(id => !database.requests.done(operation, String(id))));
-  }
-
-  // Nothing is recorded yet: what is in the new table already was put there by a version that kept no record. In one transaction, because
-  // after half of it the next start would no longer know this for the first run.
-  if (waiting.length > 0 && waiting.length === rows) {
-    const there = new Set(await database.transaction(transaction => {
-      const ids = transaction.all(`SELECT ${key} AS id FROM ${from} WHERE ${key} IN (SELECT ${toKey} FROM ${to})`).map(row => row.id!);
-      for (const id of ids) once(transaction, id, () => {});
-      return ids.map(String);
-    }));
-    waiting = waiting.filter(id => !there.has(String(id)));
-  }
+  // Beside the rows, what was gone through whole: a start with the same old rows as then asks once and not for each. `first` is there after the first run.
+  const all = database.all(`SELECT ${key} AS id FROM ${from} ORDER BY ${key}`).map(row => row.id!);
+  const runs = `moved-all:${hop}`, these = sha256Json(all.map(String));
+  if (database.requests.done(runs, these)) return { moved: 0, failed: [] };
+  // Until then, what is in the new table without a record was put there by a version that kept none.
+  const first = !database.requests.done(runs, "first");
 
   // A row may refer to another of its table that comes later, so what failed is tried again for as long as something else got through.
+  let waiting: PluginSqlValue[] = all.filter(id => !database.requests.done(operation, String(id)));
   let moved = 0, failed: { readonly id: PluginSqlValue; readonly key: string; readonly error: unknown }[] = [];
   for (let before = Infinity; waiting.length > 0 && waiting.length < before;) {
     before = waiting.length;
     failed = [];
     for (let at = 0; at < waiting.length; at += BATCH) {
       const ids = waiting.slice(at, at + BATCH);
-      const refused = await database.transaction(transaction => {
-        const errors: typeof failed = [];
+      const batch = await database.transaction(transaction => {
+        const there = new Set(first ? transaction.all(`SELECT ${toKey} AS id FROM ${to} WHERE ${toKey} IN (${sqlPlaceholders(ids.length)})`, ids).map(row => row.id) : []);
+        const refused: typeof failed = [];
+        let copied = 0;
         for (const id of ids) {
           try {
-            once(transaction, id, () => {
-              requireSynchronous(copy(transaction.get(`SELECT * FROM ${from} WHERE ${key} = ?`, [id])!, transaction), "A row is copied in the synchronous transaction it was read in");
-              if (!transaction.get(`SELECT 1 FROM ${to} WHERE ${toKey} = ?`, [id])) throw new Error(`Row ${String(id)} of ${move.from} is not in ${move.to} after it was copied: insert it there under its own id`);
+            once(transaction, operation, String(id), () => {
+              if (there.has(id)) return;
+              const row = transaction.get(`SELECT * FROM ${from} WHERE ${key} = ?`, [id]);
+              if (!row) throw new Error(`A row of ${move.from} has no id in ${move.key}`);
+              requireSynchronous(copy(row, transaction), "A row is copied in the synchronous transaction it was read in");
+              // A number put into a text column is found again by it, as another id.
+              if (typeof transaction.get(`SELECT ${toKey} AS id FROM ${to} WHERE ${toKey} = ?`, [id])?.id !== typeof id) {
+                throw new Error(`Row ${String(id)} of ${move.from} is not in ${move.to} after it was copied: insert it there under its own id, in a column of the same type`);
+              }
             });
-          } catch (error) { errors.push({ id, key: String(id), error }); }
+            if (!there.has(id)) copied += 1;
+          } catch (error) { refused.push({ id, key: String(id), error }); }
         }
-        return errors;
+        return { copied, refused };
       });
-      moved += ids.length - refused.length;
-      failed.push(...refused);
+      moved += batch.copied;
+      failed.push(...batch.refused);
       await othersFirst();
     }
     waiting = failed.map(row => row.id);
   }
+  await database.transaction(transaction => {
+    once(transaction, runs, "first", () => {});
+    if (failed.length === 0) once(transaction, runs, these, () => {});
+  });
   return { moved, failed: failed.map(({ key: id, error }) => ({ key: id, error })) };
 }

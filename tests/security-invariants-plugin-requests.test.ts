@@ -108,6 +108,19 @@ test("moveRows copies each old row once: what the person deleted or changed in t
   assert.deepEqual([await s.start(), s.kept()], [{ moved: 1, failed: [] }, ["a=1", "c=30", "d=4"]]);
   // The format of the record is read by others: both tables in the operation, the old row's id as the key.
   assert.deepEqual([s.done("b", "moved:entries:entries_2"), s.done("b", "moved:entries:entries_3")], [{ value: null }, null]);
+  assert.deepEqual((await moveRows(s.client(), { from: "ENTRIES", key: "ID", to: "Entries_2", to_key: "ID" }, s.copy)).moved, 0, "SQLite takes it for the same table");
+});
+
+test("moveRows takes a number for a row's id only where it stays that number", async t => {
+  const s = await library(t, "CREATE TABLE old (id INTEGER PRIMARY KEY); CREATE TABLE kept (id INTEGER PRIMARY KEY); CREATE TABLE worded (id TEXT PRIMARY KEY);");
+  await s.client().transaction(tx => { tx.run("INSERT INTO old (id) VALUES (5), (6)"); });
+  const to = (table: string, id: (row: PluginSqlRow) => string | number) => moveRows(s.client(), { from: "old", key: "id", to: table, to_key: "id" }, (row, tx) => { tx.run(`INSERT INTO ${table} (id) VALUES (?)`, [id(row)]); });
+  assert.deepEqual(await to("kept", row => row.id as number), { moved: 2, failed: [] });
+  for (const id of [(row: PluginSqlRow) => row.id as number, (row: PluginSqlRow) => String(row.id)]) {
+    const { moved, failed } = await to("worded", id);
+    assert.deepEqual([moved, failed.map(row => row.key), s.client().all("SELECT id FROM worded")], [0, ["5", "6"], []]);
+    assert.match(String(failed[0]!.error), /in a column of the same type/u);
+  }
 });
 
 test("moveRows leaves out only the row whose copy fails or does not arrive, and tries it again at the next start", async t => {

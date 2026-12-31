@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { forgetStoppedChild, pendingChildren } from "./assistant-sdk-children.js";
 import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openThere, partSteps, stopThere, type AgentHost, type There } from "@molis-ai/molis-work-service-agent-host";
+import { openThere, partSteps, personsOwn, stopThere, type AgentHost, type There } from "@molis-ai/molis-work-service-agent-host";
 import { agentRoundOver, type AgentActionReviewControl, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantControl, AssistantSubtaskBinding } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ExecutorControl, ExecutorRunControl, WorkExecutor } from "./work-executor.js";
@@ -11,7 +11,7 @@ import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantErrors, pendingSubtaskReceipt, whenThere } from "./assistant-errors.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, beginAssistantWorkEnds, inAssistantWorkEffect, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-lifetimes.js";
 import { conversationOf, RUNTIME, workPartition } from "./assistant-service-shared.js";
-import type { AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { type AgentBoardCell, WORK_STEP } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 export type BoundExecutor = (work: StoredWork, control: ExecutorControl) => Promise<WorkExecutor>;
 
@@ -402,9 +402,11 @@ function reassigned() {
 function sameAssignment(nodes: readonly AgentBoardCell[], work: StoredWork, parent: StoredWork): boolean {
   const own = work.delegated_by;
   if (!own) return false;
-  const root = nodes.find(node => node.node_id === "work");
+  const root = nodes.find(node => node.node_id === WORK_STEP);
   if (!root || root.parent || root.session_id !== parent.session_id) return false;
+  // Handed out from the work's own step, or from one its session took up beside it. The person's own go on beside a step that has ended.
+  const under = (step: AgentBoardCell) => step.parent === undefined ? personsOwn(step) : nodes.some(node => node.node_id === step.parent && node.session_id === parent.session_id);
   const steps = partSteps(nodes, own.node_id);
   return steps.some(step => step.node_id === own.node_id)
-    && steps.every(step => step.parent === root.node_id && step.session_id === conversationOf(work).session_id);
+    && steps.every(step => under(step) && step.session_id === conversationOf(work).session_id);
 }

@@ -152,7 +152,7 @@ export function createInfo({
     if (nowEl) { nowEl.textContent = now; nowEl.hidden = !now; }
     const state = work ? work.state : "idle";
     const controls = (kind: string) => island.querySelectorAll<HTMLElement>('[data-assistant-control="' + kind + '"]');
-    controls("pause").forEach((btnEl) => { btnEl.hidden = state !== "running" || !!work?.pending_control; });
+    controls("pause").forEach((btnEl) => { btnEl.hidden = state !== "running" && state !== "waiting" || !!work?.pending_control; });
     controls("resume").forEach((btnEl) => { btnEl.hidden = state !== "paused" || !!work?.pending_control; });
     const liveChildren = work && session.view?.delegated ? session.view.delegated.filter((child) => isLive(child.state)).length : 0;
     controls("stop").forEach((btnEl) => { btnEl.hidden = btnEl.hasAttribute("data-keep-connections") ? state !== "waiting-input" || work!.executor.kind !== "assistant" : !assistantCanStop(state) && !liveChildren; });

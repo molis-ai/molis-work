@@ -239,7 +239,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         else if (state === "waiting-input") return "asked";
         // A change whose effect is not known stops the round until the person has checked, and nobody in the room can: it goes no further.
         else if (state === "failed" || state === "needs-check") return "failed";
-        else if (state !== "running" && state !== "unreadable") return "finished";
+        // One that waits for something goes on by itself: what it says until then is not its answer.
+        else if (state !== "running" && state !== "waiting" && state !== "unreadable") return "finished";
         if (Date.now() > until) { await service.control(work_id, { kind: "stop" }); return "timed_out"; }
         await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS));
       }

@@ -462,7 +462,7 @@ function wireAssistantCollaborators(
       } catch (error) { local.release(); throw error; }
     },
     setting: key => store.setting(actorId, key), setSetting: (key, value) => store.setSetting(actorId, key, value),
-    host: () => ports.host(), state: (host, work) => service.reads.stateFor(host, work), due: ports.due ?? NO_DUE,
+    host: () => ports.host(), state: (host, work) => service.reads.stateBeside(host, work), due: ports.due ?? NO_DUE,
     send: (work, { label, text }, request_id, stillCurrent) => hostStarted(() =>
       service.send({ work_id: work.work_id, text, request_id }, { schedule_label: label }, "host", stillCurrent)) });
   const delegations: AssistantDelegations = new AssistantDelegations({ store, actorId, authority: work => ports.authority(work),

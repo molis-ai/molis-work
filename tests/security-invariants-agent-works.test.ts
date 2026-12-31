@@ -22,7 +22,7 @@ import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { cameOf } from "@molis-ai/molis-work-service-agent-host";
 import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { finishSteps } from "./fixtures/board-report.js";
+import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { openActionPage } from "./fixtures/page-actions.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
@@ -864,7 +864,13 @@ test("S-agent-works each question and each end is told once, by whoever said so:
 
 const external = (file: string): Reply[] => [() => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.file-present", params: { path: file } }], reason: "The export" } }), () => "Waiting for the export."];
 test("S-agent-works work its plugin stopped while it waited is not told as done, in any of the three places; what the person has waiting there of their own goes on", { timeout: 240_000 }, async t => {
-  const w = await world(t, { own: [...park("gate"), () => "Done."], shop: park("gate"), assistant: [...external("ready.txt"), ...["after", "meanwhile"].flatMap(when => [...external("first.txt"), ...external(`${when}.txt`), () => "Yours came."])] });
+  const assistant: Reply[] = [...external("ready.txt"), ...external("first.txt")];
+  // Beside a wait that still stands, theirs hangs on a step of its own; once the work was stopped, on the one the work had.
+  const board = (said: string) => /Conversation board: ([\w-]+)/u.exec(said)![1]!;
+  assistant.push(said => ({ name: "board-plan", input: { board: board(said), nodes: [{ id: "theirs", title: "Theirs" }] } }), () => ({ name: "board-open", input: { node: "theirs" } }), ...external("after.txt"),
+    said => ({ name: "board-read", input: { board: board(said) } }), said => boardReport(said, "theirs", "succeeded", "It is there."), () => "Yours came.");
+  assistant.push(...external("first.txt"), ...external("meanwhile.txt"), () => "Yours came.");
+  const w = await world(t, { own: [...park("gate"), () => "Done."], shop: park("gate"), assistant });
   const list = () => w.web.get(`/projects/${w.project.project_id}/api/assistant/works`), waiting = async (where: Place, request_id: string) => {
     const id = await w.start(where, { request_id }), { open } = await w.read(id), session = await w.session(where, open);
     await until(`${where} to wait`, async () => { await w.approveAll(); await list(); return (await w.rounds(session))[0]!.ended_at; });

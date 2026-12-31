@@ -228,7 +228,7 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
       await transfer.withdraw(host, adapter, control);
     }
   }
-  const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member.work_id === workId ? expected : member, true))) : [];
+  const states = archived && host ? await Promise.all(group.map(member => reads.stateBeside(host, member.work_id === workId ? expected : member, true))) : [];
   // A running round is stopped first; one paused or waiting on the person or a check is dealt with first. One that only waits for something else has nobody to deal with it: what it waits for is given up below.
   if (states.includes("running")) throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
   if (states.some(assistantStateUnknown)) throw assistantErrors.state("Work state unavailable", { key: "workbench.assistant.error.work-state" });
@@ -250,7 +250,9 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     });
     const finish = archived && host ? await beginAssistantWorkEnds(host, store, group, "archived", control) : undefined;
     if (archived && host) for (const member of group) {
-      await continuations.withdraw(member, "The user archived this conversation", assistantEndControl(store, member, control));
+      const given = await continuations.withdraw(member, "The user archived this conversation", assistantEndControl(store, member, control));
+      // As when it is stopped: nobody comes back here to finish connecting what it asked for.
+      if (given.length && member.session_id) ports.cancelSetups?.(member.session_id);
       if (followUps.list(member.work_id).some(item => item.enabled)) await followUps.stopForArchive(member.work_id,
         { adapter: host.adapter(RUNTIME), control: assistantEndControl(store, member, control) });
       assertAssistantSessionSettled(host, member);

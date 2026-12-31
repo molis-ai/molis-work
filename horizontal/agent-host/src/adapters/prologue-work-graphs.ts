@@ -26,22 +26,44 @@ export const handedOutUnder = (runtime: Runtime, graph: string, held: Node): Nod
     && !planOfCell(node.id) && !addedByPerson(node) && (isPartStep(node.id) || helped.includes(node.id)));
 };
 
+type PlannedStep = { readonly parent?: unknown; readonly assignee?: unknown; readonly session?: unknown } | null;
+/** Steps a round plans without saying whose they are are its own session's, right under `parent`. */
+const ownSteps = (planned: readonly PlannedStep[], parent: string, session: string) => planned.map(node => node && typeof node === "object"
+  ? { ...node, parent: node.parent ?? parent, ...(node.assignee === undefined && node.session === undefined ? { session } : {}) } : node);
+
 /**
  * A round of a work stands on the work's root step for as long as it runs, and a round of a part on the part's. The board lets a round
  * hold one step and report only that one and its own directly under it. So a step such a round plans without saying whose it is becomes
  * its own, right under the one it holds: it can then report it running and finished like any round that keeps a board. The step it
  * holds is the Host's to end, never by a report.
+ *
+ * A round stands on no step while an earlier one still waits on the work's root (`binding`). What it plans goes under the root all the same, so a later
+ * round that stands there can report it; and it lists a step before it takes it up, for what it opens beside the root nobody could go on with later. It
+ * takes one up before it waits: a wait hangs on a step.
  */
 export function registerWorkSteps({ runtime, conversationBoards, state }: { readonly runtime: Runtime; readonly conversationBoards: ConversationBoards; readonly state: Pick<RoundState, "activeRuns"> }): void {
-  runtime.hooks.register({ id: "molis-work-steps", event: "tool-before", blocking: true, toolFilter: ["board-open", "board-read", "board-plan", "board-revise", "board-report"], handler: ({ toolName, origin, input }) => {
+  /** The board tools of a round that stands beside the root of its own work: on no step, or on one it took up itself. */
+  const beside = (toolName: string | undefined, call: { node?: unknown; change?: unknown; nodes?: unknown }, session: string, held: string | undefined, refuse: (why: (typeof TOOL_PROMPTS)["workHeld"]) => { kind: "deny"; why: string }) => {
+    if (toolName === "board-open" && typeof call.node !== "string") return refuse(TOOL_PROMPTS.workListed);
+    if (toolName === "board-revise" && call.change === "add") return refuse(TOOL_PROMPTS.workAdd);
+    if (toolName !== "board-plan" || !Array.isArray(call.nodes)) return { kind: "allow" as const };
+    if (call.nodes.some((node: PlannedStep) => node?.parent !== undefined && node.parent !== ROOT && node.parent !== held)) return refuse(TOOL_PROMPTS.workFlat);
+    return { kind: "rewrite" as const, why: "Steps planned in a work are its own, under the step that stands for it.", input: { ...call, nodes: ownSteps(call.nodes, ROOT, session) } };
+  };
+  runtime.hooks.register({ id: "molis-work-steps", event: "tool-before", blocking: true, toolFilter: ["board-open", "board-read", "board-plan", "board-revise", "board-report", "board-wait"], handler: ({ toolName, origin, input }) => {
     const { session, run } = origin ?? {}, at = run ? runtime.boards.attemptOf({ kind: "run", id: run, revision: 1 }) : undefined;
+    if (!session || !run) return { kind: "allow" };
+    const refuse = (why: (typeof TOOL_PROMPTS)["workHeld"]) => ({ kind: "deny" as const, why: toolReply(why, state.activeRuns.get(run)?.selectPrompt) });
+    if (toolName === "board-wait") return at ? { kind: "allow" } : refuse(TOOL_PROMPTS.waitStep);
+    const call = input as { board?: unknown; node?: unknown; state?: unknown; change?: unknown; nodes?: unknown };
+    const own = conversationBoards.boardOf(session);
+    if (own !== undefined && (!at || at.board.id === own && at.node !== ROOT) && (call.board === undefined || call.board === own)
+      && runtime.boards.get(boardRef(own)).nodes.some(node => isWorkRoot(node, session) && !ENDED.includes(node.state))) return beside(toolName, call, session, at?.node, refuse);
     const owner = at && conversationBoards.owner(at.board.id);
-    if (!session || !run || !at || owner?.kind !== "conversation") return { kind: "allow" };
+    if (!at || owner?.kind !== "conversation") return { kind: "allow" };
     const { nodes } = runtime.boards.get(at.board), held = nodes.find(node => node.id === at.node);
     if (!held || !(isWorkRoot(held, session) || isPartStep(held.id) && isWorkPart(held, session) || nodes.some(node => isWorkRoot(node, owner.session)) && isWorkPart(held, session))) return { kind: "allow" };
-    const refuse = (why: (typeof TOOL_PROMPTS)["workHeld"]) => ({ kind: "deny" as const, why: toolReply(why, state.activeRuns.get(run)?.selectPrompt) });
     if (toolName === "board-open") return refuse(TOOL_PROMPTS.workHeld);
-    const call = input as { board?: unknown; node?: unknown; state?: unknown; change?: unknown; nodes?: unknown };
     // A part's round stands on its parent work's board (`at.board.id`). If it names its own empty conversation board
     // instead, rewrite `board` consistently across board-read/report/revise/plan; leave project or other boards untouched.
     const named = typeof call.board === "string" && call.board !== at.board.id ? conversationBoards.owner(call.board) : undefined;
@@ -64,10 +86,9 @@ export function registerWorkSteps({ runtime, conversationBoards, state }: { read
       return ownBoard ? { kind: "rewrite", why: "A delegated work revises steps on the board where its step lives.", input: { ...call, board: at.board.id } } : { kind: "allow" };
     }
     if (!Array.isArray(call.nodes)) return { kind: "allow" };
-    const planned = call.nodes as ReadonlyArray<{ parent?: unknown; assignee?: unknown; session?: unknown } | null>;
-    if (planned.some(node => node?.parent !== undefined && node.parent !== held.id)) return refuse(TOOL_PROMPTS.workFlat);
+    if (call.nodes.some((node: PlannedStep) => node?.parent !== undefined && node.parent !== held.id)) return refuse(TOOL_PROMPTS.workFlat);
     return { kind: "rewrite", why: "Steps planned in a work are its own, under the step its round holds.",
-      input: { ...call, ...(ownBoard ? { board: at.board.id } : {}), nodes: planned.map(node => node && typeof node === "object" ? { ...node, parent: held.id, ...(node.assignee === undefined && node.session === undefined ? { session } : {}) } : node) } };
+      input: { ...call, ...(ownBoard ? { board: at.board.id } : {}), nodes: ownSteps(call.nodes, held.id, session) } };
   } });
 }
 

@@ -539,7 +539,7 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
       const id = callingWork(context), work = id === null ? null : service().reads.workRecord(id);
       // The conversation's own round alone: not a helper it sent off, nor a plugin acting for it.
       if (!work?.session_id || context.runtime_session_id !== work.session_id || context.host_plugin || context.delegated_by) throw assistantErrors.scope("Only a round of the conversation that waits can withdraw its wait", { key: "common.error.forbidden" });
-      const given = await service().continuations.withdraw(work, "Withdrawn as the user asked for something else", assistantPermissionCaller(context), ({ wait }) => wait.wait_id === wait_id && !wait.background_subtasks);
+      const given = await service().continuations.withdraw(work, "Withdrawn as the user asked for something else", assistantPermissionCaller(context), ({ wait }) => wait.wait_id === wait_id && !wait.background_subtasks, true);
       if (!given.length) throw assistantErrors.not_found("This conversation has no such wait open", { key: "common.error.not-found" });
       return { withdrawn: true as const };
     }),

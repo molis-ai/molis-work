@@ -69,7 +69,7 @@ export interface AssistantRunSource {
   project(view: AgentRunView): AssistantRound;
 }
 
-export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & Pick<AssistantHostParts, "citedMaterials"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "dispatches" | "shown" | "waitsForTurn"> };
+export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & Pick<AssistantHostParts, "citedMaterials"> & { continuations: Pick<AssistantContinuations, "state" | "onlyWaits">; delegations: Pick<AssistantDelegations, "dispatches" | "shown" | "waitsForTurn"> };
 
 /**
  * Reading a work: its rounds in the Assistant's session and the executor's, its state, the objects it relates to as
@@ -317,6 +317,12 @@ export class AssistantWorkReads {
       this.phases.set(work.work_id, session.latest_run?.phase ?? null);
       return await project(stateOf(session.latest_run?.phase, Boolean(session.recovery || session.checkpoint_busy || waitsForWord(session, session.latest_run?.phase))));
     } catch (error) { return this.unreadable(work, error); }
+  }
+
+  /** As above, for what may be done beside a wait: one that the person has to bring about holds up no other round, and nothing of it has to be dealt with first. */
+  async stateBeside(host: AgentHost, work: StoredWork, inspectActual = false): Promise<AssistantWorkState> {
+    const state = await this.stateFor(host, work, inspectActual);
+    return state === "waiting-input" && this.phases.get(work.work_id) === "completed" && await this.link.continuations.onlyWaits(work) ? "waiting" : state;
   }
 
   async stateSafely(work: StoredWork, inspectActual = false): Promise<AssistantWorkState> {

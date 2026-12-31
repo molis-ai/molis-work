@@ -1,6 +1,6 @@
 import { type BackgroundTask, type ExactRef, type HeldWait, type Runtime, type SubagentHandle, type WaitCondition } from "@prologue/sdk";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationControl, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentConversationBoardPort, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { waitingRounds, type AgentBoardCell, type AgentCollaborationCondition, type AgentCollaborationPort, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationView, type AgentConversationBoardPort, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -340,7 +340,7 @@ async function readSessionWaitView({ runtime, sessions, starts, together }: Wait
 async function controlPrologueWait(
   ctx: WaitsViewContext,
   project: string,
-  control: AgentCollaborationControl,
+  control: Parameters<AgentCollaborationPort["control"]>[1],
   actorId?: string,
   start?: () => Promise<unknown>,
 ): Promise<AgentCollaborationSessionView> {
@@ -362,11 +362,12 @@ async function controlPrologueWait(
     return readSessionWaitView(ctx, session);
   }
   // Written first: whoever hears that the wait is gone finds why.
-  if (control.kind === "cancel-wait") await sessions.givenUp(wait.session.id, iso(at));
+  if (control.kind === "cancel-wait" && !control.by_round) await sessions.givenUp(wait.session.id, iso(at));
   const continuation = continuationViewOf(runtime, starts, wait);
   if (control.kind === "cancel-wait" && continuation?.starting) throw agentErrors.collaboration_conflict("The next round is being started", { key: "workbench.prologue.error.wait-starting" });
   // A part that waited there has nothing left to go on from: its step ends, and the wait with it, so whoever handed it out hears of it.
-  if (control.kind === "cancel-wait" && await sessions.endParts(wait.session.id, actorId, control.note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait", wait.scope)) return readSessionWaitView(ctx, wait.session.id);
+  // Its own round gave it up and is at work: the part ends with that round, and brings back what it says.
+  if (control.kind === "cancel-wait" && !control.by_round && await sessions.endParts(wait.session.id, actorId, control.note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait", wait.scope)) return readSessionWaitView(ctx, wait.session.id);
   if (wait.state !== "waiting") {
     if (control.kind === "cancel-wait" && continuation?.state === "eligible") {
       const step = boardNode(runtime, wait.scope.board, wait.scope.node)!;

@@ -4,6 +4,9 @@ import type { AgentBoardChange, AgentBoardChangeResult, AgentBoardStepWork, Agen
 import type { AgentHandoutOriginal } from "./agent-host-start.js";
 import type { AgentPendingQuestion } from "./agent-interaction.js";
 
+/** The step that stands for the whole of a work on its conversation's board: the Host opens it, and the work's rounds stand on it. */
+export const WORK_STEP = "work";
+
 /** What was last seen of one condition: not yet, yes (with grounds), it failed, or it could not be told. */
 export type AgentCollaborationObservation = "pending" | "satisfied" | "failed" | "unknown";
 
@@ -207,8 +210,11 @@ export interface AgentCollaborationPort {
    * included. With a session, in that one alone: the person let it go on.
    */
   ownerRuns(owner: { project_id?: string; plugin_id: string; install_id: string }, session_id?: string): void;
-  /** `actorId`: the person whose doing it is. None where the conversation that handed a part out has it wait no more. */
-  control(project: string, control: AgentCollaborationControl, actorId?: string, /** With `continue-now`: the person's own round, started once the wait lets it. */ start?: () => Promise<unknown>): Promise<AgentCollaborationSessionView>;
+  /**
+   * `actorId`: the person whose doing it is. None where the conversation that handed a part out has it wait no more. `by_round`: a round of the
+   * conversation gives the wait up itself, told to by the person, and answers for what comes of that: nothing is counted as left undone by it.
+   */
+  control(project: string, control: AgentCollaborationControl & { readonly by_round?: true }, actorId?: string, /** With `continue-now`: the person's own round, started once the wait lets it. */ start?: () => Promise<unknown>): Promise<AgentCollaborationSessionView>;
   /** A person changes the steps of a conversation's board. It applies to the board as it is now; the step's own state guards it (decision 88 D6). */
   revise(sessionId: string, change: AgentBoardChange, actorId: string): Promise<AgentBoardChangeResult>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */

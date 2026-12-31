@@ -57,7 +57,9 @@ export class AssistantNotices {
     if (before === null) return;
     const rounds = this.store.rounds(work.work_id);
     // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
-    this.store.notices.over("confirm", `${work.work_id}:`, state === "needs-check" ? this.#heldKey(work) : undefined);
+    // What an earlier round left for them to bring about still stands while they talk of something else.
+    const from = rounds.at(-1)?.goes_on_from, left = from?.said && (state === "running" || state === "waiting-input") ? from.rounds.at(-1) : undefined;
+    this.store.notices.over("confirm", `${work.work_id}:`, state === "needs-check" ? this.#heldKey(work) : left && `${work.work_id}:${left}:waiting-input`);
     if (state === "running") this.#goesOn(work);
     // One round may ask more than once: each time it comes to ask is told.
     const round = rounds.at(-1)?.run_id ?? "none", asks = assistantAsksPerson(state) ? `:${this.now().toISOString()}` : "";
@@ -76,10 +78,12 @@ export class AssistantNotices {
     // What they said became of what was broken off, or that they closed it, is no news to them.
     else if (state === "failed" && before !== "needs-check") raise("unfinished");
     // An approval, the question before a next step included, is told from the platform's queue (`notifications/platform-notices.ts`).
-    else if (state === "waiting-input") raise("asks");
+    else if (state === "waiting-input" && this.link.phases.get(work.work_id) !== "completed") raise("asks");
+    // The round is over and left something for them to bring about; that an earlier one did was said then.
+    else if (state === "waiting-input") this.#whetherItWaits(work, round, still, () => raise("asks"), () => raise("done"));
     else if (state === "completed" && assistantCanStop(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
     // What still waits here was asked for before: what the person said since then is answered.
-    else if (state === "waiting" && round !== "none") this.#unlessItWaits(work, round, still, () => raise("done"));
+    else if (state === "waiting" && round !== "none") this.#whetherItWaits(work, round, still, undefined, () => raise("done"));
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
     // words are the delegating work's, not the person's, so it never learns from those).
     if (state === "completed" && before !== "completed" && !work.delegated_by && round !== "none") void this.#learn(work, round);
@@ -145,9 +149,10 @@ export class AssistantNotices {
     void this.link.continuations.fromParts(work, rounds).catch(() => null).then(out => { if (!out && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
   }
 
-  /** A round that ended to wait for something is not done; that another one here still waits says nothing of it. Not knowing is no reason to say it is done. */
-  #unlessItWaits(work: StoredWork, round: string, still: () => boolean, tell: () => void): void {
-    void this.link.continuations.waiting(work).then(rounds => { if (!rounds.includes(round) && !this.lifetime.aborted && still()) tell(); }).catch(() => undefined);
+  /** A round that ended to wait for something is not done; that another one here still waits says nothing of it. Not knowing is taken for waiting. */
+  #whetherItWaits(work: StoredWork, round: string, still: () => boolean, waits: (() => void) | undefined, done: () => void): void {
+    void this.link.continuations.waiting(work).then(rounds => rounds.includes(round), () => true)
+      .then(waiting => { if (!this.lifetime.aborted && still()) (waiting ? waits : done)?.(); }).catch(() => undefined);
   }
 
   /** A round that ended to wait is over, and learned as any other, though the work goes on: what comes after the wait is a round of its own. */

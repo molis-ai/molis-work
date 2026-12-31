@@ -353,7 +353,7 @@ export class Dispatches {
           const look = async (snapshot?: readonly AgentBoardCell[]) => {
             const nodes = snapshot ?? await boards.read(board);
             // Yield to the same hand-back as an idle parent, even if another selected part is still working.
-            if (!selected.length && !tools.length || tools.some(handout => outside!.state(handout, partSteps(nodes, handout.node_id)) !== "running") || nodes.some(node => !node.parent && node.continuation?.state === "eligible")
+            if (!selected.length && !tools.length || tools.some(handout => outside!.state(handout, partSteps(nodes, handout.node_id)) !== "running") || nodes.some(node => node.session_id === session_id && node.continuation?.state === "eligible")
               || selected.some(({ handout }) => !openSteps(partSteps(nodes, handout.node_id)).length)) finish();
           };
           const offBoard = boards.watch(board, nodes => { void look(nodes).catch(finish); });
@@ -534,5 +534,5 @@ const NO_CHECK = checked(() => {});
 /** The person stopped it, or what it waited for: it stays so until they go on with it themselves. */
 const stopped = ({ held }: DispatchConversation, steps: readonly AgentBoardCell[]) => held === "stopped" || lastEnded(steps)?.ended_by_person !== undefined;
 
-/** While a part is in one of these there is nothing to say of it yet; in any other it waits for its turn or the person, or its outcome is not known. */
-const WAITS_ALONE: readonly string[] = ["idle", "running", "completed", "failed", "stopped", "cancelled"];
+/** While a part is in one of these there is nothing to say of it yet, one that goes on by itself once something is there included; in any other it waits for its turn or the person, or its outcome is not known. */
+const WAITS_ALONE: readonly string[] = ["idle", "running", "waiting", "completed", "failed", "stopped", "cancelled"];

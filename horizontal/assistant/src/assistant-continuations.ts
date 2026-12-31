@@ -1,7 +1,7 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { pendingAssistantControl, RUNTIME, sessionRef, workPartition, type AssistantHostParts } from "./assistant-service-shared.js";
 import { agentRoundOver, type AgentActionReviewControl, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { heldForPerson, openWaits, waitingRounds, type AgentCollaborationCondition, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { heldForPerson, openWaits, waitingRounds, WORK_STEP, type AgentCollaborationCondition, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentCollaborationWaitState, type AgentContinuationStartAnswer, type AgentContinuationStartRequest, type AgentContinuationView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { stateOf } from "./assistant-present.js";
@@ -100,6 +100,11 @@ export class AssistantContinuations {
   }
   /** All the work's own rounds wait for, newest first: each stands by itself, whatever the person says meanwhile. The wait for its parts is the Host's and shows as its parts do. */
   async waits(work: StoredWork): Promise<OwnWait[]> { return ownWaits(await this.#read(work)); }
+  /** Whether all that is open here is something it waits for, also where the person has to bring that about: no round is stopped on it, and another may begin beside it. */
+  async onlyWaits(work: StoredWork): Promise<boolean> {
+    const waits = await this.waits(work);
+    return waits.length > 0 && waits.every(({ wait }) => wait.state === "waiting" && !wait.background_subtasks);
+  }
   /** Whether it goes on from the parts these rounds handed out (`HostedPorts`). */
   async fromParts(work: StoredWork, rounds: readonly string[]): Promise<"running" | "waiting" | null> {
     const open = openWaits(await this.#read(work)).find(({ wait }) => wait.by === "app" && wait.for_rounds.some(run => rounds.includes(run)));
@@ -150,23 +155,23 @@ export class AssistantContinuations {
   blockStart(id: string): () => void { this.enter(id); return () => this.end(id); }
   private enter(id: string): void { this.busy.set(id, (this.busy.get(id) ?? 0) + 1); }
   end(id: string): void { const count = this.busy.get(id) ?? 0; if (count > 1) this.busy.set(id, count - 1); else this.busy.delete(id); }
-  /** Gives up what the work waits for: all of it as the work is stopped or put away, otherwise what `which` names. Answers what was given up. */
-  async withdraw(work: StoredWork, note: string, authority: AgentActionReviewControl, which: (one: OwnWait) => boolean = () => true): Promise<OwnWait[]> {
+  /** Gives up what the work waits for: all of it as the work is stopped or put away, otherwise what `which` names. Answers what was given up. `by_round`: one of its own rounds does. */
+  async withdraw(work: StoredWork, note: string, authority: AgentActionReviewControl, which: (one: OwnWait) => boolean = () => true, by_round?: true): Promise<OwnWait[]> {
     // One that a round is taking up or being started from is not the Host's to give up any more: the hold or the newer Send this follows refuses that start.
     const given = (await this.waits(work)).filter(one => which(one) && !one.continuation?.starting && one.continuation?.state !== "claimed");
     if (!given.length) return given;
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     for (const { wait: { wait_id } } of given)
-      await inAssistantWorkEffect(adapter, authority, () => adapter.collaboration!.control(owner(work), { kind: "cancel-wait", wait_id, note }, this.ports.actorId));
+      await inAssistantWorkEffect(adapter, authority, () => adapter.collaboration!.control(owner(work), { kind: "cancel-wait", wait_id, note, ...(by_round ? { by_round } : {}) }, this.ports.actorId));
     return given;
   }
   /**
-   * The person says something here. What the work waits for stands, whatever they say: only the round that reads it, or they themselves, gives a wait up
-   * (`assistant.waits.withdraw`). What was held for them is over, and their word is what it was held for. The runtime waits for its helpers on the step the
-   * round takes up now, and does so again as that round ends.
+   * The person says something here. What the work waits for stands, whatever they say: only the round that reads it gives a wait up
+   * (`assistant.waits.withdraw`). What was held for them is over, and their word is what it was held for; the round is told of it. Helpers sent off from
+   * the work's own step are waited for again as the round that takes that step up now ends; from any other step, that wait stands like the rest.
    */
   async heard(work: StoredWork, authority: AgentActionReviewControl): Promise<OwnWait[]> {
-    return this.withdraw(work, "The user sent a new message; proceed with the latest instructions", authority, one => heldForPerson(one) || one.wait.background_subtasks !== undefined);
+    return this.withdraw(work, "The user sent a new message; proceed with the latest instructions", authority, ({ wait, continuation }) => continuation !== undefined && ["blocked", "needs-reconciliation"].includes(continuation.state) || wait.background_subtasks !== undefined && wait.node_id === WORK_STEP);
   }
   watch(work: StoredWork, run: AgentRunRef): void {
     // Whoever starts a work's rounds also starts those it goes on in by itself, in a Host nobody attached a schedule to as well.

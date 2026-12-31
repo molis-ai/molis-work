@@ -434,29 +434,12 @@ function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (
   if (browse) accept(browse, true);
 }
 
-function paintImportConnections(dialog: HTMLDialogElement, sources: ImportSources, refresh: boolean): boolean {
-  const uiText = globalThis.t;
-  const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
-  const noteEl = $("[data-knowledge-import-connection-note]");
-  const picker = $<HTMLSelectElement>("[data-knowledge-import-source]");
-  if (refresh) {
-    const selected = picker.value;
-    picker.replaceChildren(...sources.offered.map(offer => new Option(globalThis.say.text(offer.label_ref), offer.source)));
-    if (sources.offered.some(offer => offer.source === selected)) picker.value = selected;
-  }
-  const offer = sources.offered.find(item => item.source === picker.value);
-  const problem = offer?.problem;
-  const rows = problem ? [] : sources.connections.filter(row => row.service_id === offer?.service_id && row.state === "connected");
-  const select = $<HTMLSelectElement>("[data-knowledge-import-connection]");
-  select.replaceChildren(...rows.map(row => new Option(row.display_name, row.connection_id)));
-  select.disabled = Boolean(problem) || rows.length === 0;
-  const ready = offer !== undefined && !problem && rows.length > 0 && sources.sources?.[offer.source] !== false;
-  noteEl.textContent = problem ? offerProblemText(problem)
-    : !offer ? uiText.text("common.error.unavailable")
-    : ready ? uiText.text("workbench.import.document-read-account-needs-read-access")
-    : rows.length > 0 ? uiText.text("common.error.unavailable")
-    : uiText.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
-  return ready;
+function showChoices(field: HTMLSelectElement, options: HTMLOptionElement[], selected: string | undefined, prompt: string): void {
+  // Only undefined allows the browser to choose the first option. A missing choice must be made again.
+  const kept = options.find(option => option.value === selected);
+  if (!kept && options.length && selected !== undefined) options.unshift(new Option(prompt, ""));
+  field.replaceChildren(...options);
+  if (kept) field.value = kept.value;
 }
 
 async function runFileImportBatch(
@@ -526,10 +509,12 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   const base = (document.body.dataset.routePrefix || "") + "/api/artifacts";
   const status = $("[data-knowledge-import-status]"), pickedList = $("[data-knowledge-import-picked]");
   const submit = $<HTMLButtonElement>("[data-knowledge-import-submit]"), cancel = $<HTMLButtonElement>("footer [data-knowledge-import-close]");
-  let picked: PickedFile[] = [], active: ImportBatch | null = null, pendingSources: Promise<ImportSources> | undefined, connected = false;
+  const source = $<HTMLSelectElement>("[data-knowledge-import-source]"), account = $<HTMLSelectElement>("[data-knowledge-import-connection]");
+  const address = $<HTMLInputElement>("[data-knowledge-import-url]"), note = $("[data-knowledge-import-connection-note]");
+  let picked: PickedFile[] = [], active: ImportBatch | null = null, sources: ImportSources | undefined, reading = 0;
   const kind = () => (dialog.querySelector<HTMLInputElement>("input[name=kind]:checked")?.value ?? "files");
   const controls = () => {
-    submit.disabled = !!active || (kind() === "online" ? !connected : !picked.length);
+    submit.disabled = !!active || (kind() === "online" ? account.disabled || !account.value : !picked.length);
     cancel.disabled = active?.phase === "stopping";
     cancel.textContent = uiText.text(active ? active.kind === "online" ? "workbench.import.hide" : "workbench.import.stop-remaining" : "common.control.cancel");
     if (active) dialog.setAttribute("aria-busy", "true"); else dialog.removeAttribute("aria-busy");
@@ -549,38 +534,52 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     status.textContent = picked.length ? uiText.text("workbench.import.count-count-chosen", { count: picked.length }) : "";
   };
   const take = (items: PickedFile[]) => { picked = [...picked, ...items.filter(item => wanted(item.path))]; if (!active) drawPicked(); };
-  const switchKind = async () => {
+  const switchKind = () => {
     const online = kind() === "online";
     $("[data-knowledge-import-local]").hidden = online;
     $("[data-knowledge-import-online]").hidden = !online;
-    if (online) { if (!active) status.textContent = ""; await connections(true); } else if (!active) drawPicked();
+    if (online) { if (!active) void connections(); } else if (!active) drawPicked();
   };
-  async function connections(refresh = false) {
-    const pending = refresh || !pendingSources ? request()<ImportSources>(base + "/import/sources") : pendingSources;
-    pendingSources = pending; connected = false; controls();
+  function showAccounts(previous?: string) {
+    const offer = sources?.offered.find(item => item.source === source.value), problem = offer?.problem;
+    const rows = !sources || !offer || problem ? [] : sources.connections.filter(row => row.service_id === offer.service_id && row.state === "connected");
+    showChoices(account, rows.map(row => new Option(row.display_name, row.connection_id)),
+      previous ?? (rows.length > 1 ? "" : undefined), uiText.text("common.connection-slot.choose-account-connection"));
+    account.disabled = !offer || !rows.length || sources?.sources?.[offer.source] === false;
+    note.textContent = problem ? offerProblemText(problem)
+      : !offer || (rows.length && account.disabled) ? uiText.text("common.error.unavailable")
+      : rows.length ? uiText.text("workbench.import.document-read-account-needs-read-access")
+      : uiText.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
+    controls();
+  }
+  async function connections() {
+    const turn = ++reading;
+    source.disabled = account.disabled = true; controls();
     try {
-      const sources = await pending;
-      if (pending !== pendingSources) return;
-      connected = paintImportConnections(dialog, sources, refresh);
-      if (kind() === "online") submit.disabled = !!active || !connected;
+      const next = await request()<ImportSources>(base + "/import/sources");
+      if (turn !== reading) return;
+      const prior = sources?.offered.find(item => item.source === source.value);
+      const same = prior && next.offered.find(item => item.source === prior.source && item.plugin_id === prior.plugin_id && item.service_id === prior.service_id);
+      showChoices(source, next.offered.map(item => new Option(globalThis.say.text(item.label_ref), item.source)),
+        sources ? same?.source ?? "" : undefined, uiText.text("workbench.import.choose-source"));
+      sources = next;
+      source.disabled = !next.offered.length;
+      showAccounts(same ? account.value : undefined);
     } catch (error) {
-      if (pending === pendingSources) {
-        pendingSources = undefined;
-        $("[data-knowledge-import-connection-note]").textContent = request().text(error, uiText.text("workbench.import.connection-state-cannot-be-loaded"));
-      }
+      if (turn === reading) note.textContent = request().text(error, uiText.text("workbench.import.connection-state-cannot-be-loaded"));
     }
   }
   async function importOnline() {
-    const url = $<HTMLInputElement>("[data-knowledge-import-url]").value.trim();
+    const url = address.value.trim();
     if (!/^https:\/\//u.test(url)) { status.textContent = uiText.text("workbench.import.enter-document-s-https-url"); return; }
     status.textContent = uiText.text("workbench.import.reading-saving");
     try {
       const saved = await request()<Imported>(base + "/import", {
-        body: { source: $<HTMLSelectElement>("[data-knowledge-import-source]").value, url, connection_id: $<HTMLSelectElement>("[data-knowledge-import-connection]").value },
+        body: { source: source.value, url, connection_id: account.value },
         fallback: uiText.text("workbench.import.import-failed-check-file-link-document-permissions-connector"),
       });
       status.textContent = uiText.text("workbench.import.imported-title-organizing-now", { title: saved.title });
-    } catch (error) { status.textContent = request().text(error); await connections(true); }
+    } catch (error) { status.textContent = request().text(error); await connections(); }
   }
 
   submit.addEventListener("click", () => void (kind() === "online"
@@ -592,10 +591,13 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     active.phase = "stopping"; controls();
     status.textContent = uiText.text("workbench.import.stopping");
   });
-  dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => input.addEventListener("change", () => void switchKind()));
-  $("[data-knowledge-import-source]").addEventListener("change", () => void connections());
+  const clearResult = () => { if (!active) status.textContent = ""; };
+  dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => input.addEventListener("change", () => { clearResult(); switchKind(); }));
+  source.addEventListener("change", () => { clearResult(); showAccounts(); });
+  account.addEventListener("change", () => { clearResult(); controls(); });
+  address.addEventListener("input", clearResult);
   dialog.querySelectorAll("header [data-knowledge-import-close]").forEach(control => control.addEventListener("click", () => dialog.close()));
-  const open = () => { if (!active) status.textContent = ""; dialog.showModal(); void switchKind(); };
+  const open = () => { dialog.showModal(); switchKind(); };
   bindFileSelection(root, dialog, take, open);
   root.querySelector("[data-knowledge-import-open]")?.addEventListener("click", open);
 }

@@ -8370,6 +8370,7 @@
     "workbench.immersive-shell.uses-side-panel-browser-sites": "；将在侧栏浏览器中使用：{sites}",
     "workbench.immersive-shell.uses-side-panel-browser-sites-2": "将在侧栏浏览器中使用：{sites}",
     "workbench.immersive-shell.workspace-tabs": "打开的标签页",
+    "workbench.import.choose-source": "选择文档来源",
     "workbench.import.connection-state-cannot-be-loaded": "无法读取连接状态",
     "workbench.import.count-count-chosen": "已选择 {count} 个文件。",
     "workbench.import.document-read-account-needs-read-access": "用此账号读取文档。请确认账号有该文档的读取权限。",

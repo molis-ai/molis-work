@@ -158,6 +158,7 @@ test("BL-1003 knowledge import UI surfaces missing-reader and grant-denied probl
       // Even if a connection row exists for missing-reader or grant-denied, UI must refuse to enable it when offer.problem is set.
       { connection_id: "conn-missing", service_id: "missing-svc", display_name: "Missing Acct", state: "connected" },
       { connection_id: "conn-grant", service_id: "grant-svc", display_name: "Grant Acct", state: "connected" },
+      { connection_id: "conn-personal", service_id: "acme-svc", display_name: "Personal", state: "connected" },
       { connection_id: "conn-acme", service_id: "acme-svc", display_name: "Acme Account", state: "connected" },
     ],
   };
@@ -222,41 +223,44 @@ test("BL-1003 knowledge import UI surfaces missing-reader and grant-denied probl
   assert.equal(connectionNote.textContent, enText("workbench.import.document-read-account-needs-read-access"));
   assert.equal(submit.disabled, false);
 
-  // 2. Third-party source with connected account but missing reader: localizes via problem.text_key and disables connection & submit.
-  sourcePicker.value = "missing-reader";
-  sourcePicker.dispatch("change");
-  await flush();
-  assert.equal(connectionSelect.disabled, true);
-  assert.deepEqual(connectionSelect.children, []);
-  assert.equal(connectionNote.textContent, enText("common.error.unavailable"));
-  assert.equal(submit.disabled, true);
+  for (const [source, message] of [
+    ["missing-reader", "common.error.unavailable"],
+    ["grant-denied", "common.error.forbidden"],
+    ["feishu", "workbench.import.document-tool-not-connected-yet-connect-capabilities-connections"],
+  ] as const) {
+    sourcePicker.value = source;
+    sourcePicker.dispatch("change");
+    await flush();
+    assert.equal(connectionSelect.disabled, true, source);
+    assert.deepEqual(connectionSelect.children, [], source);
+    assert.equal(connectionNote.textContent, enText(message), source);
+    assert.equal(submit.disabled, true, source);
+  }
 
-  // 3. Third-party source whose connections:use grant was revoked: localizes via problem.text_key and disables connection & submit.
-  sourcePicker.value = "grant-denied";
-  sourcePicker.dispatch("change");
-  await flush();
-  assert.equal(connectionSelect.disabled, true);
-  assert.deepEqual(connectionSelect.children, []);
-  assert.equal(connectionNote.textContent, enText("common.error.forbidden"));
-  assert.equal(submit.disabled, true);
-
-  // 4. Built-in unconnected source (Feishu): keeps normal "connect in settings" prompt and disables submit.
-  sourcePicker.value = "feishu";
-  sourcePicker.dispatch("change");
-  await flush();
-  assert.equal(connectionSelect.disabled, true);
-  assert.equal(connectionNote.textContent, enText("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections"));
-  assert.equal(submit.disabled, true);
-
-  // 5. Mid-session revocation on submit: status keeps the explicit refusal error AND live /import/sources refresh disables submit and updates note.
+  // Refresh after a failed import keeps the chosen account, even if the service lists a different one first.
   sourcePicker.value = "acme-docs";
   sourcePicker.dispatch("change");
   await flush();
+  assert.equal(submit.disabled, true, "multiple accounts need a choice");
+  const chosen = { source: "acme-docs", url: "https://acme.example.test/doc-1", connection_id: "conn-acme" };
+  urlInput.value = chosen.url;
+  connectionSelect.value = chosen.connection_id;
+  connectionSelect.dispatch("change");
   assert.equal(submit.disabled, false);
-  assert.equal(connectionSelect.value, "conn-acme");
+  nextImportError = new Error("Document not yet available");
+  submit.click();
+  await flush();
+  assert.equal(connectionSelect.value, chosen.connection_id);
+  currentSources = { ...currentSources, connections: currentSources.connections.filter(row => row.connection_id !== chosen.connection_id) };
+  submit.click();
+  await flush();
+  assert.equal(submit.disabled, true, "cannot switch to the remaining account on retry");
 
+  // A new explicit choice can be used, but service unavailability still prevents further attempts.
+  connectionSelect.value = "conn-personal";
+  connectionSelect.dispatch("change");
+  assert.equal(submit.disabled, false);
   const fetchesBeforeSubmit = sourcesFetches;
-  urlInput.value = "https://acme.example.test/doc-1";
   nextImportError = new Error("This document source driver is currently unavailable.");
   currentSources = {
     ...currentSources,
@@ -266,18 +270,24 @@ test("BL-1003 knowledge import UI surfaces missing-reader and grant-denied probl
         ? { ...offer, problem: { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: "当前服务暂不可用" } }
         : offer,
     ),
-    connections: currentSources.connections.filter(row => row.connection_id !== "conn-acme"),
   };
 
   submit.click();
   await flush();
 
-  assert.equal(importRequests.length, 1);
-  assert.equal(importRequests[0]!.source, "acme-docs");
+  assert.deepEqual(importRequests, [chosen, chosen, { ...chosen, connection_id: "conn-personal" }]);
   assert.equal(status.textContent, "This document source driver is currently unavailable.", "error message stays visible after refusal");
   assert.equal(sourcesFetches, fetchesBeforeSubmit + 1, "import refusal refreshes live source availability");
   assert.equal(connectionNote.textContent, enText("common.error.unavailable"), "note immediately reflects refreshed unavailability reason in active locale");
   assert.equal(connectionSelect.disabled, true);
   assert.equal(submit.disabled, true, "submit stays disabled after mid-session unavailability");
-  assert.equal(refreshedSidePanel, 1);
+  assert.equal(refreshedSidePanel, 3);
+
+  // A replacement provider with the same source name is a new choice.
+  currentSources = { ...currentSources, offered: currentSources.offered.map(row => ({ ...row, plugin_id: "00000000-0000-4000-8000-000000000006" })) };
+  headerClose.click(); openButton.click();
+  await flush();
+  assert.equal(sourcePicker.value, "");
+  assert.equal(urlInput.value, chosen.url);
+  assert.equal(submit.disabled, true);
 });

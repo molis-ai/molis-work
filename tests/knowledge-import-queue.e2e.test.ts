@@ -357,7 +357,12 @@ test("QEA-25 online import offers Hide while waiting and retains the result on r
     assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-dialog]').hasAttribute('aria-busy')"), true);
   } finally { await b.evaluate("window.__releaseOnline()"); }
   await b.idle();
-  assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /document transport unavailable/);
+  const result = "document.querySelector('[data-knowledge-import-status]').textContent";
+  assert.match(await b.evaluate<string>(result), /document transport unavailable/);
+  await b.click("[data-knowledge-import-dialog] header [data-knowledge-import-close]");
+  await b.click("[data-knowledge-import-open]");
+  await b.idle();
+  assert.match(await b.evaluate<string>(result), /document transport unavailable/);
   assert.equal(b.records().length, 0);
 });
 

@@ -59,12 +59,12 @@ test("written when everything was already done, nothing of it counts yet: the lo
   const b = await bench(t, { assistant: [plan("改字号"), report("改字号", "running"), report("改字号", "succeeded"), () => "改好了。",
     said => { assert.match(said, /total\\+":0/u); return plan("对照完成条件")(); }, report("对照完成条件", "running"), report("对照完成条件", "succeeded"), () => "对过了，字号大了。"], maker: [] });
   const id = await b.say("把字号改大");
-  await b.ended(id, 1);
-  assert.equal((await b.read(id)).done_when, "", "none written, and one may be");
+  const view = await b.ended(id, 1);
+  assert.equal(view.done_when, "", "none written, and one may be");
   await b.service.dispatcher.setDoneWhen(id, "首页的字号改大");
   assert.deepEqual(await standing(b, id), { state: "open", done: 0, total: 0, open: 0, stopped: 0 });
-  // As the page has it looked at: the person's own act, in the page's words.
-  await b.service.send({ work_id: id, request_id: randomUUID(), text: "对照看一眼", written_by: "page", board_go_on: true } as never, { own_act: true } as never);
+  await b.service.send({ work_id: id, request_id: randomUUID(), text: "对照看一眼", written_by: "page",
+    goes_on_run: view.rounds.at(-1)!.run_id, only_if_last: true }, {});
   await b.ended(id, 2);
   assert.deepEqual(await standing(b, id), { state: "met", done: 1, total: 1, open: 0, stopped: 0 });
   await b.service.dispatcher.setDoneWhen(id, "   ");

@@ -33,7 +33,7 @@
     .c115 .c115board span{white-space:normal}
     .c115cmd{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 var(--mono);padding:10px 13px;border-radius:10px;background:var(--mist)}
     .c115 .df div{white-space:pre-wrap;overflow-wrap:anywhere}
-    .c115 .bt,.c115stack .bt,.c115menu .bt{height:auto;min-height:32px;white-space:normal;line-height:1.4;padding-block:6px}
+    .c115 .bt,.c115stack .bt,.c115menu .bt{white-space:normal;line-height:1.4}
     .c115 .card:focus-visible,.c115stack:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     .c115top{display:flex;align-items:center;gap:4px;flex:none}
     .c115menu{padding:14px 16px}

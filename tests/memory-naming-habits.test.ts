@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type PromptNamed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { MemoryCardReader, MemoryNamed, MemoryReaderCards, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryCardReader, MemoryLedgerPort, MemoryNamed, MemoryReaderCards, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { HABITS_FIELD, MEMORY_HABITS } from "@molis-ai/molis-work-service-prompts";
@@ -13,7 +13,7 @@ import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-def
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { goingByHabits } from "../apps/local-host/dist/memory/memory-habits.js";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
-import { namedThingGone } from "../apps/local-host/dist/memory/named-things.js";
+import { namedThingChanged, namedThingGone } from "../apps/local-host/dist/memory/named-things.js";
 import { bodiesOf, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -235,6 +235,14 @@ test("what an AI named by a habit is shown beside it and where the name is chang
   namedThingGone(f.home, { by: null, project_id: project, kind: "assistant_work", id: quiet.work_id });
   await again(() => f.call(project, `/api/assistant/works/${quiet.work_id}/remembering`, { incognito: true, no_earlier: false }));
   assert.ok(!noted().includes("说到一半"));
+
+  // Renamed once it is in 无痕, a conversation teaches nothing of names either; the one renamed before does.
+  const service = memoryHostFor(f.host)!.service, late = await send({ text: "后来才悄悄说" }); await titled(5);
+  await untilSetup(async () => service.nameGiven(LOCAL_PERSON_ACTOR_ID, { by: null, project_id: project, kind: "assistant_work", id: late.work_id }) || undefined, "its name");
+  assert.equal((await f.call(project, `/api/assistant/works/${late.work_id}/remembering`, { incognito: true, no_earlier: false })).status, 200);
+  assert.equal((await f.call(project, `/api/assistant/works/${late.work_id}/rename`, { title: "悄悄改的" })).status, 200);
+  await f.web.post("/api/memory/upkeep", {});
+  assert.deepEqual(service["ports"].ledger.prefsNotes(LOCAL_PERSON_ACTOR_ID, "renamed").map((one: { body: unknown }) => (one.body as { now: string }).now), ["我自己起的"]);
 });
 
 test("an issue's name is told while the issue has it; one only put to the person, or of an issue taken back, is not", { timeout: 60_000 }, async t => {
@@ -255,4 +263,54 @@ test("an issue's name is told while the issue has it; one only put to the person
   await post("discard", { id: wrong.id, creation_token: wrong.creation_token });
   assert.deepEqual(await names(), ["保存｜没有反应"]);
   assert.deepEqual(memoryHostFor(f.host)!.service.namesBy(LOCAL_PERSON_ACTOR_ID, habit).map(one => one.name), ["保存｜没有反应"], "nothing of it is left");
+});
+
+test("what the person calls an issue an AI named is noted once they are done with it; called otherwise by an AI, it is no name of theirs", { timeout: 60_000 }, async t => {
+  let title = "保存按钮点了没有反应的问题";
+  const f = await serveHomeRuntime(t, { completeText: async () => JSON.stringify({ status: "named", title, type: "bug" }) }), space = await f.personal([ISSUES]);
+  const post = async <T>(path: string, body: unknown) => { const response = await f.request(`/projects/${space.project_id}/api/plugins/${ISSUES}/${path}`, { method: "POST", body }); assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
+  const record = async () => { const draft_id = randomUUID(); await post("prepare", { draft_id, description: "点保存没反应" }); return (await post<{ issue: { id: string } }>("name-draft", { draft_id })).issue.id; };
+  const service = memoryHostFor(f.host)!.service, thing = (id: string) => ({ by: ISSUES, project_id: space.project_id, kind: "issue", id }), ledger: MemoryLedgerPort = service["ports"].ledger;
+  const notes = () => ledger.prefsNotes(LOCAL_PERSON_ACTOR_ID, "renamed").map(one => (one.body as { was: string; now: string }));
+  const settled = async (work: () => Promise<unknown>) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    try { await work(); t.mock.timers.tick(20_000); } finally { t.mock.timers.reset(); }
+  };
+  const id = await record();
+  assert.ok(service.nameGiven(LOCAL_PERSON_ACTOR_ID, thing(id), title));
+  await settled(async () => { await post("update", { id, title: "保存" }); await post("update", { id, title: "保存｜没反应" }); });
+  for (let left = 100; left && !notes().length; left -= 1) await new Promise(done => setTimeout(done, 50));
+  assert.deepEqual(notes(), [{ was: title, now: "保存｜没反应" }]);
+  // An AI that changes something else of it leaves the name the person's.
+  const byAi = () => namedThingChanged(f.home, thing(id), { principal: { kind: "assistant" } } as ActionCallContext), read = t.mock.method(f.host, "observeProjectActivity");
+  await settled(async () => { byAi(); });
+  await untilSetup(async () => read.mock.callCount() > 0 || undefined, "asking what it is called");
+  await new Promise(done => setTimeout(done, 300));
+  assert.equal(notes().length, 1);
+  await settled(async () => { await post("update", { id, title: "另起的名字" }); byAi(); });
+  for (let left = 100; left && notes().length; left -= 1) await new Promise(done => setTimeout(done, 50));
+  assert.deepEqual([notes(), service.nameGiven(LOCAL_PERSON_ACTOR_ID, thing(id))], [[], false]);
+});
+
+test("a conversation in Coding renamed by the person counts too, and not once it was in 无痕", { timeout: 120_000 }, async t => {
+  const f = await codingProductHost(t, () => cogniaModelResponse("好的。"), { memoryExtractAside: true }), project = f.project.project_id, service = memoryHostFor(f.host)!.service, ledger: MemoryLedgerPort = service["ports"].ledger;
+  const notes = () => ledger.prefsNotes(LOCAL_PERSON_ACTOR_ID, "renamed").map(one => (one.body as { now: string }).now);
+  const begin = async () => {
+    const { session: { session_id } } = await f.web.post<{ session: { session_id: string } }>(`/projects/${project}/api/plugins/${CODING}/sessions`, {});
+    assert.equal((await f.call(project, `/api/plugins/${CODING}/sessions/${session_id}/runs`, { task: "看看登录重试", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" })).status, 200);
+    await untilSetup(async () => service.nameGiven(LOCAL_PERSON_ACTOR_ID, { by: CODING, project_id: project, kind: "coding_session", id: session_id }) || undefined, "its name");
+    return session_id;
+  };
+  const rename = async (session_id: string, title: string) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    // Written in two goes; the first is told of by the time the second is answered.
+    try { for (const one of [title.slice(0, 2), title]) assert.equal((await f.onPage(project, `/api/plugins/${CODING}/sessions/${session_id}`, { title: one }, "PATCH")).status, 200); t.mock.timers.tick(20_000); } finally { t.mock.timers.reset(); }
+  };
+  const quiet = await begin(), other = await begin();
+  assert.equal((await f.call(project, `/api/memory/sessions/coding/${CODING}/${quiet}/conversation`, { incognito: true, no_earlier: false })).status, 200);
+  await rename(quiet, "悄悄起的");
+  await rename(other, "登录｜重试");
+  await untilSetup(async () => notes().length || undefined, "the new name");
+  await new Promise(done => setTimeout(done, 300));
+  assert.deepEqual(notes(), ["登录｜重试"]);
 });

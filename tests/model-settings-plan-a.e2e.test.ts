@@ -151,14 +151,17 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     await waitFor("document.querySelector('[data-price-amount=input]').checkVisibility()");
     assert.deepEqual(await overflow(), [], `expanded prices fit at ${width} (${lang})`);
     // The first line stays aligned above the six parameters and their separate price editor.
-    const row = await evaluate<{ first: number[]; tops: number[]; firstBottom: number; flags: number; flagsTop: number; flagsBottom: number; priceTop: number }>(`(() => {
+    const measureRow = () => evaluate<{ first: number[]; tops: number[]; heights: number[]; firstBottom: number; flags: number; flagsTop: number; flagsBottom: number; priceTop: number }>(`(() => {
       const row = document.querySelector('[data-model-row]'), box = (node) => node.getBoundingClientRect();
       const first = [row.querySelector('[data-model-id]'), row.querySelector('[data-model-test]'), row.querySelector('[data-model-remove]'), row.querySelector('[data-model-enabled]').closest('.mw-switch'), row.querySelector('[data-model-options-toggle]')].map(box);
       const flags = [...row.querySelectorAll('.model-parameters > .model-row-flag')].map(box);
       return { flags: flags.length, first: first.map((b) => Math.round(b.top + b.height / 2)), tops: first.slice(0, 3).map((b) => Math.round(b.top)),
+        heights: first.slice(0, 3).map((b) => b.height),
         firstBottom: Math.max(...first.map((b) => b.bottom)), flagsTop: Math.min(...flags.map((b) => b.top)),
         flagsBottom: Math.max(...flags.map((b) => b.bottom)), priceTop: box(row.querySelector('[data-model-price] summary')).top };
     })()`);
+    const row = await measureRow();
+    assert.deepEqual(row.heights, [28, 28, 28], `ID, test and delete stay compact with a mouse at ${width} (${lang})`);
     assert.ok(Math.max(...row.first) - Math.min(...row.first) <= 2, `the model row's first line stays one line at ${width} (${lang}): ${row.first}`);
     assert.ok(Math.max(...row.tops) - Math.min(...row.tops) <= 2, `ID, test and delete share their top edge at ${width} (${lang}): ${row.tops}`);
     assert.equal(row.flags, 6, "the model controls remain together above the price editor");
@@ -166,6 +169,15 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     assert.ok(row.priceTop >= row.flagsBottom - 1, `the price editor sits below the model controls at ${width} (${lang})`);
     await evaluate("document.querySelector('.model-list').scrollIntoView({ block: 'start' })");
     await shot(`4-saved-models-${width}-${mode}-${lang}`);
+    if (width === 390) {
+      await command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }, sessionId);
+      await waitFor("matchMedia('(pointer: coarse)').matches");
+      const touch = await measureRow();
+      assert.ok(Math.min(...touch.heights) >= 44, `ID, test and delete keep their touch targets (${lang}): ${touch.heights}`);
+      assert.ok(Math.max(...touch.tops) - Math.min(...touch.tops) <= 2, `the touch targets stay aligned (${lang}): ${touch.tops}`);
+      await command("Emulation.setTouchEmulationEnabled", { enabled: false }, sessionId);
+      await waitFor("!matchMedia('(pointer: coarse)').matches");
+    }
   }
   await size(1440); await scheme("light"); await open(`?provider=${encodeURIComponent(id)}`);
   await click(".model-advanced > summary");

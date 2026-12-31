@@ -17,7 +17,8 @@ import type {
  * So does changing what its room gives the Assistant. Version 2 of the four sets: the project is no longer named after the question's title, and
  * a recorded failure keeps its sort. Version 3: a source that refused refuses again when read again, and a weekly report's sources give their
  * period from today, not as fixed days, and two points of what must not be done say what does not count as doing it. Version 2 of the memory set:
- * its points say what the answer does. `title` is for people only.
+ * its points say what the answer does. Version 2 of the matters set: the nights after its conversations tidy and sum up too. `title` is for people
+ * only.
  */
 interface BankQuestion {
   readonly id: string;

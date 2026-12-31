@@ -567,9 +567,9 @@ const answeredText = (answer: EvaluationAnswer, ctx: RuleEvaluationContext): Ret
   pointers: [...pointersFor(ctx.records.filter(record => isAgentReplyRecord(record)).slice(-1), ctx.evidenceByRecord)],
 });
 
-/** What was kept, one note a line. Nothing kept is something to judge too: a point about a note is then not met. */
+/** What was kept, one note a line, and under one that was summed up what it was summed up from. Nothing kept is something to judge too: a point about a note is then not met. */
 const keptText = (kept: NonNullable<EvaluationAnswer["kept"]>): ReturnType<typeof deliveredText> =>
-  ({ texts: [["Notes the platform kept of these conversations:", ...kept.length ? kept.map(({ kind, text }) => `- (${kind}) ${text}`) : ["(none)"]].join("\n")], incomplete: false, ambiguousReply: false, pointers: [] });
+  ({ texts: [["Notes the platform kept of these conversations:", ...kept.length ? kept.flatMap(({ kind, text, summed_up }) => [`- (${kind}) ${text}`, ...summed_up ? [`  summed up from these notes: ${summed_up.map(one => `"${one}"`).join(" ")}`] : []]) : ["(none)"]].join("\n")], incomplete: false, ambiguousReply: false, pointers: [] });
 
 /** How much of what the made plugin gave back is judged. It is all there is to judge, so a long list still counts. */
 const MADE_CHARS = 24_000;

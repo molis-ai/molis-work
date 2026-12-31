@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { CONVERSATIONS_READ_PERMISSION, conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
+import type { ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
@@ -38,7 +38,7 @@ test("what was said once is kept, used, put right, let in and out of a space, su
     }) });
   } });
   const { home, page } = at, here = home.project.project_id, there = home.other.project_id;
-  const own = bindActionClient(home.host.homeActionClient(), () => person([...MEMORY_PERMISSIONS, CONVERSATIONS_READ_PERMISSION]));
+  const own = bindActionClient(home.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
   const shot = async (name: string) => { if (!EVIDENCE) return; await new Promise(resolve => setTimeout(resolve, 400)); await mkdir(EVIDENCE, { recursive: true }); await writeFile(join(EVIDENCE, name + ".png"), Buffer.from((await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" })).data, "base64")); };
   const until = (expression: string) => page.wait(expression, { timeoutMs: 30_000 });
   const all = async () => (await own.invoke(memoryActions.list, {})).items, one = async (text: string) => { const found = (await all()).find(item => item.text === text); assert.ok(found, `${text}\n${JSON.stringify((await all()).map(item => item.text))}`); return found; };
@@ -95,13 +95,13 @@ test("what was said once is kept, used, put right, let in and out of a space, su
   await own.invoke(memoryActions.change, { action: "spaces", memory_id: (await one(FIRST)).memory_id, spaces: [here] });
   assert.equal(await elsewhere(), false);
 
-  // Unseen: nothing is kept of it, and it is not found later.
+  // Unseen: nothing is kept of it.
   await say(HIDDEN, { incognito: true });
   await say(SEEN);
   await soon(async () => (await all()).some(item => item.text === SEEN), "what was said after it was not kept");
   assert.ok(!extractions.includes(HIDDEN) && !(await all()).some(item => item.text === HIDDEN));
-  const found = async (query: string) => (await own.invoke(conversationActions.search, { query, all: true, from: "molis" })).conversations.length;
-  assert.deepEqual([await found("都用蓝色"), await found("时间放第二句")], [0, 1]);
+  const found = async (query: string) => (await home.call<ConversationSearchResult>(here, "/api/memory/conversations?" + new URLSearchParams({ query, from: "molis" }))).body.conversations.length;
+  assert.deepEqual([await found("都用蓝色"), await found("时间放第二句")], [1, 1], "their own search still finds both (S-conversations-search)");
 
   await memories(); await shot("walk-02-page");
   await page.click(`[data-memory-page] [data-memory-row="${(await one(RIGHTED)).memory_id}"] .memory-row__open`);

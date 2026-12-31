@@ -74,9 +74,10 @@ export const MEET_STYLES = `${LOOK_PICKER_STYLES}
 .meet-picker { position: absolute; inset-block-start: calc(max(76px, 11cqh) + var(--figure) + 34px); left: calc(100% - var(--figure) / 2 - 26px); z-index: 3; inline-size: 460px; margin-inline-start: -230px; opacity: 0; transform: translateY(8px); transition: opacity .5s, transform .6s var(--ease-quint); &.is-open { opacity: 1; transform: none; } & > * { justify-content: center; } }
 .meet.is-crossing .meet-picker { opacity: 0; }
 
-.meet-voices { display: grid; gap: clamp(8px, 1.8cqh, 18px); inline-size: min(640px, 58%); }
+/* One column for the three words, as wide as the longest of them in any language. */
+.meet-voices { display: grid; grid-template-columns: minmax(46px, max-content) minmax(0, 1fr); gap: clamp(8px, 1.8cqh, 18px) 22px; inline-size: min(640px, 58%); }
 .meet .meet-voices > button {
-  display: grid; grid-template-columns: 46px minmax(0, 1fr); column-gap: 22px; align-items: baseline; text-align: start; font-size: clamp(20px, 2.5cqw, 30px); line-height: 1.4; letter-spacing: -.01em;
+  display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; text-align: start; font-size: clamp(20px, 2.5cqw, 30px); line-height: 1.4; letter-spacing: -.01em;
   color: color-mix(in srgb, var(--ink) 42%, var(--paper)); filter: blur(.9px); transition: color .6s, filter .6s, letter-spacing .8s var(--ease-quint); animation: meet-up .6s var(--ease-quint) backwards;
   &:nth-child(2) { animation-delay: .09s; } &:nth-child(3) { animation-delay: .18s; }
   & > small { font-size: 13px; letter-spacing: .03em; text-align: end; white-space: nowrap; }
@@ -108,7 +109,8 @@ export const MEET_STYLES = `${LOOK_PICKER_STYLES}
   .meet-figure { inset-block-start: 72px; left: calc(50% - var(--figure) / 2); }
   .meet-picker { inset-block-start: calc(72px + var(--figure) + 18px); left: 0; right: 0; inline-size: auto; margin: 0; }
   .meet-voices, .meet-about, .meet-noted { inline-size: 100%; }
-  .meet .meet-voices > button { grid-template-columns: 36px minmax(0, 1fr); column-gap: 14px; min-block-size: 44px; }
+  .meet-voices { grid-template-columns: minmax(36px, max-content) minmax(0, 1fr); column-gap: 14px; }
+  .meet .meet-voices > button { min-block-size: 44px; }
   .meet:is([data-act=you], [data-act=about], [data-act=keep]) .meet-figure { transform: scale(.8); }
   .meet[data-act=end] .meet-figure { transform: translateY(3cqh) scale(.8); }
   .meet[data-act=voice] .meet-figure { transform: none; }

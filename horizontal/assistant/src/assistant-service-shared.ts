@@ -48,7 +48,7 @@ export interface AssistantHostParts {
 }
 
 /** Its name, what it calls the person and how it talks (117-6): the person's own setting, told in every round they have with it. */
-export interface AssistantAcquaintance { readonly your_name?: string; readonly call_the_person?: string; readonly how_you_talk: string }
+export interface AssistantAcquaintance { readonly your_name?: string; readonly your_look?: string; readonly call_the_person?: string; readonly how_you_talk: string }
 
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
   /** Withdraw only unfinished setup requests owned by this work's session. */

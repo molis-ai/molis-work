@@ -50,8 +50,8 @@ export function onAssistantIdentity(home: string, listener: () => void): () => v
  * every time, unlike a memory, which a model may pass over (decision 133). Null while there is nothing to tell.
  */
 export function assistantAcquaintance(home: string): AssistantAcquaintance | null {
-  const { name, call, manner, face } = assistantIdentity(home);
+  const { name, call, manner, face, picture } = assistantIdentity(home);
   if (!name && !call && !face) return null;
   const { owner_id, prompt_id } = ASSISTANT_MANNER_PROMPTS[manner];
-  return { ...(name ? { your_name: name } : {}), ...(call ? { call_the_person: call } : {}), how_you_talk: homePrompts(home).inForce(owner_id, prompt_id).body };
+  return { ...(name ? { your_name: name } : {}), ...(picture ? { your_look: "a picture the person chose" } : face ? { your_look: `${face.color} ${face.shape}` } : {}), ...(call ? { call_the_person: call } : {}), how_you_talk: homePrompts(home).inForce(owner_id, prompt_id).body };
 }

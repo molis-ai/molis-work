@@ -49,9 +49,9 @@ export const NAMES_SETTINGS_STYLES = `${LOOK_PICKER_STYLES}
   }
   .names-settings.names-settings input.names-field--name { block-size: auto; padding-block: 2px 4px; font-size: 34px; font-weight: 680; letter-spacing: -.03em; }
   .names-settings .mw-look-shapes, .names-settings .mw-look-colors { margin-inline-start: -8px; }
-  .names-settings .mw-manners { display: grid; margin-inline: -12px; }
+  .names-settings .mw-manners { display: grid; grid-template-columns: minmax(76px, max-content) minmax(0, 1fr) 28px; column-gap: 10px; margin-inline: -12px; }
   .names-settings .mw-manners > button {
-    display: grid; grid-template-columns: 64px minmax(0, 1fr) 16px; align-items: center; column-gap: 10px; min-block-size: 42px; padding: 6px 12px; border: 0; border-radius: 10px;
+    display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-block-size: 42px; padding: 6px 12px; border: 0; border-radius: 10px;
     background: none; color: inherit; font: inherit; font-size: 14px; text-align: start; cursor: pointer;
     & > small { font-size: inherit; font-weight: 530; }
     & > span { color: var(--muted); }
@@ -72,7 +72,7 @@ export const NAMES_SETTINGS_STYLES = `${LOOK_PICKER_STYLES}
     .names-face { inline-size: 64px; block-size: 64px; }
     .names-settings.names-settings input.names-field--name { font-size: 27px; }
     .names-settings.names-settings input.names-field { min-block-size: 44px; }
-    .names-settings .mw-manners > button { grid-template-columns: 48px minmax(0, 1fr) 16px; min-block-size: 48px; }
+    .names-settings .mw-manners > button { min-block-size: 48px; }
   }
   @media (prefers-reduced-motion: reduce) { .names-caret { animation: none; } }
 `;

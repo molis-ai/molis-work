@@ -59,16 +59,26 @@ function naming(typed: string, over: Record<string, unknown> = {}, round: Record
   const { handlers } = assistantNamesRegistration(() => fake as never, ACTOR, async () => ({ turns: [], ref: { run_id: "r", session_id: "s" } }) as unknown as AgentRunView);
   const call = (which: "change" | "restore", input: unknown, audit = "assistant:w") => handlers.find(one => one.capability_id === ASSISTANT_NAME_ACTIONS[which].capability_id)!
     .handle({ audit_actor_id: audit, signal: new AbortController().signal, beforeEffect: async () => {} } as never, input as never) as Promise<{ now: typeof met; undo?: unknown }>;
-  return { call, now: () => { const { name, call: called, manner, face } = store.preferences.identity(ACTOR); return { name, call: called, manner, shape: face?.shape }; } };
+  return { call, now: () => { const { name, call: called, manner, face } = store.preferences.identity(ACTOR); return { name, call: called, manner, shape: face?.shape, color: face?.color }; } };
 }
 
 test("117-6 said in a conversation, a new name holds everywhere, its look stays, and it can be put back", async () => {
   const { call, now } = naming("以后叫你小舟吧，说话活泼一点");
   const { undo } = await call("change", { your_name: "小舟", manner: "lively", said: "以后叫你小舟吧，说话活泼一点" });
-  assert.deepEqual(now(), { name: "小舟", call: "林禾", manner: "lively", shape: "pot" });
+  assert.deepEqual(now(), { name: "小舟", call: "林禾", manner: "lively", shape: "pot", color: "green" });
   await call("restore", undo);
-  assert.deepEqual(now(), { ...met, shape: "pot" });
+  assert.deepEqual(now(), { ...met, shape: "pot", color: "green" });
   await assert.rejects(call("restore", undo), { code: "assistant.state" }, "changed again since, it is left alone");
+});
+
+test("117-6 its look is changed the same way: only what was asked for, over a picture too, and back again", async () => {
+  const { call, now } = naming("换成蓝色的叶子吧");
+  await call("change", { color: "blue", said: "换成蓝色" });
+  assert.deepEqual(now(), { ...met, shape: "pot", color: "blue" });
+  const { undo } = await call("change", { shape: "leaf", said: "叶子" });
+  assert.deepEqual(now(), { ...met, shape: "leaf", color: "blue" });
+  await call("restore", undo);
+  assert.deepEqual(now(), { ...met, shape: "pot", color: "blue" });
 });
 
 test("117-6 nobody but the person renames it: not a file, a page, a sub-task or another conversation", async () => {

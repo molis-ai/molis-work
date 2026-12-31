@@ -1,6 +1,6 @@
 {
-  "revision": "2b9a753dadf017bb4364963e0439479ee596331b",
-  "generatedAt": "2026-12-31T13:03:39Z",
+  "revision": "c2d9e091f9c791fa05d43ad7de8fe2ef68a6f03c",
+  "generatedAt": "2026-12-31T13:16:50Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 7,
@@ -6559,12 +6559,10 @@
         "4798",
         "4821"
       ],
-      "openPrs": [
-        "4821"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "功能写完，真实模型四件事走完；桌面版和真机还没看，留本人试用；#4749 修掉合入后审查查出的五条 P1，每条有用例；P2 未动；#4798 修正试用反馈的版本归属、失败后保留预览、待验提示、宽表可读性及开发手册。 另有对应的开放 PR。",
+      "note": "功能写完，真实模型四件事走完；桌面版和真机还没看，留本人试用；#4749 修掉合入后审查查出的五条 P1，每条有用例；P2 未动；#4798 修正试用反馈的版本归属、失败后保留预览、待验提示、宽表可读性及开发手册。；#4821 助理预先约定验法，QA 在隔离沙箱中实际执行并核对页面交互、数据与视觉结果。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9144,7 +9142,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2b9a753dadf017bb4364963e0439479ee596331b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c2d9e091f9c791fa05d43ad7de8fe2ef68a6f03c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10248,10 +10246,6 @@
     {
       "number": 4816,
       "title": "外壳浮层从哪来回哪去，底栏工具与圆同大、放平"
-    },
-    {
-      "number": 4819,
-      "title": "目标提交成功后只清除已读过的草稿，保留其他窗口的输入"
     },
     {
       "number": 4820,

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
 import type { ActionErrorKind, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
@@ -211,7 +210,7 @@ const hopsOf = (...manifests: readonly PluginManifest[]): RowMove[] => [...new M
 
 interface Library { readonly file: string; readonly partition_id: string; readonly plugin_uuid: string }
 /** The ids a hop has a record of (`moveRows`). */
-const recorded = (db: DatabaseSync, { partition_id, plugin_uuid }: Library, hop: RowMove, ids: readonly string[]) => requestKeys(db as unknown as Parameters<typeof requestKeys>[0], partition_id, plugin_uuid, movedOperation(hop), ids);
+const recorded = (db: Parameters<Parameters<typeof readSqliteStore>[1]>[0], { partition_id, plugin_uuid }: Library, hop: RowMove, ids: readonly string[]) => requestKeys(db as unknown as Parameters<typeof requestKeys>[0], partition_id, plugin_uuid, movedOperation(hop), ids);
 
 /** A name for the id beside all of a row's own columns. */
 const ROW_ID = "molis_row_id";

@@ -97,8 +97,8 @@ export interface KnowledgeServiceOptions {
   cards: KnowledgeCardStorePort;
   /** Pieces whose text the search index holds only the start of: whole-project grep reads them too (PMAT-32). */
   cut?(projectId: string): readonly ActionSubject[];
-  /** The project's indexed pieces that hold some of the words of a question, best first (§6.4). */
-  related?(projectId: string, query: string, limit: number, snippets?: boolean): ReadonlyArray<ActionSubject & { snippet?: string }>;
+  /** The project's indexed pieces that hold some of the words of a question, best first (§6.4); those `only` refuses take no place in `limit`. */
+  related?(projectId: string, query: string, limit: number, options: { only(subject: ActionSubject): boolean; snippets?: boolean }): ReadonlyArray<ActionSubject & { snippet?: string }>;
   /** Whether a fixed version tells of something the caller goes without: no card of it is shown, nor counted. */
   goesWithout?: GoesWithout;
   budget?: RoundBudget;
@@ -163,36 +163,47 @@ export class KnowledgeService {
 
   async search(access: KnowledgeAccess, input: KnowledgeSearchRequest): Promise<KnowledgeSearchResponse> {
     const project = projectOf(access), limit = Math.max(1, input.limit ?? DEFAULT_CARDS);
-    const found = await this.options.search(access, { query: input.query, scope: "project", limit,
-      ...(input.kinds?.length ? { kinds: input.kinds } : {}), ...(input.plugins?.length ? { plugins: input.plugins } : {}) });
     const cards: KnowledgeCard[] = [];
-    for (const hit of found.hits) {
-      if (hit.project_id !== project) continue;
-      const stored = storedCard(this.options, project, hit.subject, hit.plugin_id);
-      if (stored?.excluded) continue;
-      cards.push({ subject: hit.subject, ref: knowledgeRef(hit.subject), revision: hit.revision, title: stored?.title || hit.title, plugin_id: hit.plugin_id, plugin_title: hit.plugin_title,
-        updated_at: hit.updated_at, matched: hit.locator.field, hint: cutHead(hit.snippet, HINT_CHARS), brief: stored?.brief || null, keywords: stored?.keywords ?? [], open: hit.open });
+    let status: KnowledgeSearchResponse["status"] | undefined;
+    const pages = readPages(async ({ cursor }) => {
+      const found = await this.options.search(access, { query: input.query, scope: "project", limit, cursor,
+        ...(input.kinds?.length ? { kinds: input.kinds } : {}), ...(input.plugins?.length ? { plugins: input.plugins } : {}) });
+      status ??= found.status;
+      return { items: found.hits, next_cursor: found.next_cursor };
+    }, this.signalOf(access));
+    // A page with a next one falls short only by the pieces kept from AI on it: the next one fills their places.
+    for await (const page of pages) {
+      for (const hit of page.items) {
+        if (cards.length === limit) break;
+        if (hit.project_id !== project) continue;
+        const stored = storedCard(this.options, project, hit.subject, hit.plugin_id);
+        if (stored?.excluded) continue;
+        cards.push({ subject: hit.subject, ref: knowledgeRef(hit.subject), revision: hit.revision, title: stored?.title || hit.title, plugin_id: hit.plugin_id, plugin_title: hit.plugin_title,
+          updated_at: hit.updated_at, matched: hit.locator.field, hint: cutHead(hit.snippet, HINT_CHARS), brief: stored?.brief || null, keywords: stored?.keywords ?? [], open: hit.open });
+      }
+      if (cards.length === limit) break;
     }
-    if (cards.length >= limit) return { status: found.status, cards: await this.activeResults(access, cards) };
+    if (cards.length === limit) return { status: status!, cards: await this.activeResults(access, cards) };
     // What only a card's own words match (its brief, keywords, section notes), for a caller who may see the piece.
     const seen = new Set(cards.map(item => subjectKey(item.subject)));
-    const more = this.options.cards.search(project, input.query, limit * 2).map(match => this.options.cards.get(project, match.subject))
-      .filter((card): card is KnowledgeCardRecord => !!card && !card.excluded && card.state !== "missing" && !seen.has(subjectKey(card.subject)) && matchesFilter(card, input));
     const views = await discoverViewsFor(this.options, access);
-    const visible = this.shownTo(knowledgeReader(access), views, project);
-    for (const card of more.filter(visible).slice(0, limit - cards.length)) {
-      cards.push(cardHit(card, "card"));
-      seen.add(subjectKey(card.subject));
+    const shown = new Map(this.listed(project, this.shownTo(knowledgeReader(access), views, project))
+      .filter(card => !seen.has(subjectKey(card.subject)) && matchesFilter(card, input)).map(card => [subjectKey(card.subject), card]));
+    for (const match of this.options.cards.search(project, input.query, limit - cards.length, subject => shown.has(subjectKey(subject)))) {
+      const key = subjectKey(match.subject);
+      cards.push(cardHit(shown.get(key)!, "card"));
+      shown.delete(key);
     }
     // Too few hold every word (a whole question rarely does): those that hold some of them, marked so (§6.4).
-    const shown = this.listed(project, visible).filter(card => !seen.has(subjectKey(card.subject)) && matchesFilter(card, input));
-    const person = access.caller.audience === "user", ranked = this.options.related?.(project, input.query, RELATED_POOL, person) ?? [];
-    const near = new Map(ranked.map(item => [subjectKey(item), item.snippet ?? ""]));
-    for (const card of relatedCards(shown, [ranked, this.options.cards.related(project, input.query, RELATED_POOL)]).slice(0, limit - cards.length)) {
-      const hit = cardHit(card, "related"), snippet = near.get(subjectKey(card.subject));
-      cards.push(snippet ? { ...hit, hint: cutHead(snippet, HINT_CHARS) } : hit);
+    if (cards.length < limit) {
+      const { cards: related, ranked } = this.related(project, [...shown.values()], input.query, access.caller.audience === "user");
+      const near = new Map(ranked.map(item => [subjectKey(item), item.snippet ?? ""]));
+      for (const card of related.slice(0, limit - cards.length)) {
+        const hit = cardHit(card, "related"), snippet = near.get(subjectKey(card.subject));
+        cards.push(snippet ? { ...hit, hint: cutHead(snippet, HINT_CHARS) } : hit);
+      }
     }
-    return { status: found.status, cards: await this.activeResults(access, cards, views) };
+    return { status: status!, cards: await this.activeResults(access, cards, views) };
   }
 
   /** What the project holds, newest first, as cards the caller may see; pieces kept from agents are not listed. */
@@ -206,7 +217,7 @@ export class KnowledgeService {
       sources.set(card.plugin_id, source);
     }
     const kept = seen.filter(card => matchesFilter(card, input));
-    const all = relatedFirst(kept, input.related_to ? this.related(project, kept, input.related_to) : []);
+    const all = relatedFirst(kept, input.related_to ? this.related(project, kept, input.related_to).cards : []);
     const offset = input.offset ?? 0, limit = input.limit ?? DEFAULT_LIST, next = offset + limit;
     // Counted in the catalog, not in what this page gives: a piece whose owner no longer has it active takes up a place and is left out.
     return { total: all.length, sources: [...sources.values()], more: listing || next < all.length, next_cursor: next < all.length ? next : null, pieces: await this.activeResults(access, all.slice(offset, offset + limit).map(entryOf), views) };
@@ -217,7 +228,7 @@ export class KnowledgeService {
     const shown = this.listed(projectId, this.shownTo(access ? knowledgeReader(access) : {}, views, projectId));
     const newest = relatedFirst(shown, []).slice(0, KNOWLEDGE_CATALOG_WHOLE_PIECES).map(entryOf);
     const whole = knowledgeCatalogWhole({ pieces: newest, total: shown.length });
-    const selected = whole ? newest : relatedFirst(shown, this.related(projectId, shown, words)).slice(0, KNOWLEDGE_CATALOG_RELATED).map(entryOf);
+    const selected = whole ? newest : relatedFirst(shown, this.related(projectId, shown, words).cards).slice(0, KNOWLEDGE_CATALOG_RELATED).map(entryOf);
     const pieces = access ? await this.activeResults(access, selected, access.reader ? undefined : views) : selected;
     return { total: shown.length, whole: whole && pieces.length === selected.length, pieces };
   }
@@ -360,13 +371,12 @@ export class KnowledgeService {
   private async candidates(access: KnowledgeAccess, project: string, patterns: readonly string[]): Promise<{ subjects: ActionSubject[]; more: boolean }> {
     const subjects = new Map<string, ActionSubject>();
     let more = false;
-    const signal = AbortSignal.any([this.lifetime.signal, access.caller.signal, access.reader?.signal].filter((item): item is AbortSignal => !!item));
     for (const query of patterns) {
       const pages = readPages(async ({ cursor }) => {
         const found = await this.options.search(access, { query, scope: "project", cursor });
         more ||= found.status === "partial" || found.status === "indexing";
         return { items: found.hits, next_cursor: found.next_cursor };
-      }, signal);
+      }, this.signalOf(access));
       for await (const page of pages) for (const hit of page.items) {
         if (hit.project_id === project && !storedCard(this.options, project, hit.subject, hit.plugin_id)?.excluded) subjects.set(subjectKey(hit.subject), hit.subject);
       }
@@ -379,6 +389,10 @@ export class KnowledgeService {
     return { subjects: [...subjects.values()], more };
   }
 
+  private signalOf(access: KnowledgeAccess): AbortSignal {
+    return AbortSignal.any([this.lifetime.signal, access.caller.signal, access.reader?.signal].filter((item): item is AbortSignal => !!item));
+  }
+
   private receipt(access: KnowledgeAccess, reads: Array<{ context: ActionSubjectContext; via: "read" | "grep"; chars: number }>): void {
     const { caller } = access, at = (this.options.clock?.() ?? new Date()).toISOString();
     for (const { context, via, chars } of reads) {
@@ -388,8 +402,11 @@ export class KnowledgeService {
     }
   }
 
-  private related(project: string, shown: readonly KnowledgeCardRecord[], words: string): KnowledgeCardRecord[] {
-    return relatedCards(shown, [this.options.related?.(project, words, RELATED_POOL) ?? [], this.options.cards.related(project, words, RELATED_POOL)]);
+  /** The cards among `shown` related to `words`, best first. Each ranking passes over what is not in `shown` before it is cut. */
+  private related(project: string, shown: readonly KnowledgeCardRecord[], words: string, snippets = false) {
+    const keys = new Set(shown.map(card => subjectKey(card.subject))), only = (subject: ActionSubject) => keys.has(subjectKey(subject));
+    const ranked = this.options.related?.(project, words, RELATED_POOL, { only, snippets }) ?? [];
+    return { ranked, cards: relatedCards(shown, [ranked, this.options.cards.related(project, words, RELATED_POOL, only)]) };
   }
 
   private shownTo(reader: Pick<ActionCallContext, "reads_without">, views: readonly ActionView[], project: string): (card: KnowledgeCardRecord) => boolean {

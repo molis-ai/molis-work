@@ -205,7 +205,7 @@ function studioPage(host: StudioHost): void {
       if (build_uuid === null || typeof status === "number" && status >= 400 && status < 500) return { state: "failed", message: typeof message === "string" && message ? message : t("plugin-builder.page.failed.send") };
       const sent = build_uuid;
       return { state: "unknown", check: async () => {
-        if (box === start && begun !== sent) return "not-sent"; // The person deleted the unfinished draft here.
+        if (box === start && begun !== sent && !boxes.has(sent)) return "not-sent"; // The person deleted the unfinished draft here.
         const found = await arrived(sent, request_id);
         if (found === "sent") went(sent);
         return found;

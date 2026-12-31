@@ -3,7 +3,7 @@ export const READER_STYLES = `
 body.immersive-workbench .plugin-stage-shell[data-expanded="false"] > .plugin-stage-list.git-list:has(.pr-open) {
   padding-inline: var(--mw-wide-insets, max(24px, 50% - 540px));
 }
-.git-list:has(.pr-open) > :not(.pr-group) { display: none; }
+.git-list:has(.pr-open) > :is(.git-chrome, .git-where, .git-files, .git-clean, .git-foot) { display: none; }
 .pr-open { padding-bottom: 64px; min-width: 0; }
 .pr-toolbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 6px; min-height: 52px; margin-bottom: 16px; background: var(--paper); }
 .pr-toolbar > * { flex: none; }

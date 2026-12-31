@@ -421,8 +421,12 @@ export function selectResult<T extends ResultContent>(page: GitPage, content: T,
   }
   const title = page.q("[data-git-title]");
   title.textContent = "";
-  const heading = page.q(selected.kind === "diff" ? ".git-file-title" : ".git-path");
-  if (title.parentElement !== heading) heading.insertBefore(title, heading.children[0] ?? null);
+  title.removeAttribute("title");
+  const fileTitle = page.q(".git-file-title");
+  if (fileTitle.contains(title) !== (selected.kind === "diff")) {
+    const heading = selected.kind === "diff" ? fileTitle : page.q(".git-path");
+    heading.insertBefore(title, heading.children[0] ?? null);
+  }
   page.q("[data-git-counts]").replaceChildren();
   page.q("[data-git-diff]").replaceChildren();
   page.q("[data-git-reading]").textContent = "";

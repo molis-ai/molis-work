@@ -207,7 +207,6 @@ function close(state: Held): void {
   state.scroll.overview = state.scroll.files = 0;
   state.fixes = null; state.starting = null; state.fixTrouble = null;
   state.sends = []; state.checking = state.trouble = state.posted = null; state.behind = false; state.review = NO_REVIEW; state.method = null;
-  state.scroll.overview = state.scroll.files = 0;
   state.open = null; state.detail = null; state.talk = null; state.detailFailed = state.talkFailed = false;
   state.items.clear(); state.files.clear(); state.patches.clear(); state.checks.clear(); state.more.clear();
 }

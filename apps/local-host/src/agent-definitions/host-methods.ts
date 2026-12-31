@@ -40,6 +40,13 @@ const ASSISTANT_METHODS: readonly PluginMethodDefinition[] = [
     when_to_use: "A look the Host started over a project or the personal space, or the person asks what they may be missing or what needs attention.",
     when_not_to_use: "A question about one known item, a report on a period, or work the person already asked for.",
     applies_to: "assistant", tools: [], body: methodBody("noticing") },
+  // How a place to work is set up, in whichever conversation it comes up: the arranging tools are every conversation's (`system.arrangement`).
+  { skill_id: "space-setup", name: "Setting up a space",
+    summary: "Work out what a project or the personal space is for, and propose its plugins, roles and first task.",
+    description: "Read the space being set up, take a ready-made scene or the fewest plugins and roles that carry the work, ask only what changes the setup, and save one proposal the person looks over and accepts themselves. Use it when a new project, the personal space or a project with nothing in it is being set up.",
+    when_to_use: "The person is setting up a new project or their personal space; a project has nothing set up yet and they say what it is for or give it its first task; or they ask which plugins and roles a kind of work needs.",
+    when_not_to_use: "Work in a space that is already set up. Tidying or slimming down an existing project's setup has its own page (arrangement.tidy.open).",
+    applies_to: "assistant", tools: [], body: methodBody("space-setup") },
 ];
 
 /** Their words in the Workbench's language files, each key written out so the translation check sees it read. */
@@ -53,6 +60,8 @@ const assistantMethodWords = (skillId: string, locale: string | null): SkillDisp
     when_to_use: t("workbench.skill.skill-authoring.when-to-use"), when_not_to_use: t("workbench.skill.skill-authoring.when-not-to-use") };
   if (skillId === "noticing") return { name: t("workbench.skill.noticing.name"), description: t("workbench.skill.noticing.description"),
     when_to_use: t("workbench.skill.noticing.when-to-use"), when_not_to_use: t("workbench.skill.noticing.when-not-to-use") };
+  if (skillId === "space-setup") return { name: t("workbench.skill.space-setup.name"), description: t("workbench.skill.space-setup.description"),
+    when_to_use: t("workbench.skill.space-setup.when-to-use"), when_not_to_use: t("workbench.skill.space-setup.when-not-to-use") };
   return undefined;
 };
 

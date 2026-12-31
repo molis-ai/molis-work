@@ -70,7 +70,6 @@ function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean
 }
 
 const ASSISTANT_ROLES = {
-  "assistant-arrange": { name: "workbench.agent-assistant-role.assistant-arrange.name", purpose: "workbench.agent-assistant-role.assistant-arrange.purpose" },
   "assistant-delegated": { name: "workbench.agent-assistant-role.assistant-delegated.name", purpose: "workbench.agent-assistant-role.assistant-delegated.purpose" },
   "assistant-look": { name: "workbench.agent-assistant-role.assistant-look.name", purpose: "workbench.agent-assistant-role.assistant-look.purpose" },
   "assistant-report": { name: "workbench.agent-assistant-role.assistant-report.name", purpose: "workbench.agent-assistant-role.assistant-report.purpose" },

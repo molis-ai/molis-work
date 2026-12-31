@@ -134,6 +134,10 @@ const beforeWrite = async (call?: WriteCall) => {
   checkCall(call);
 };
 
+/** The plugin one of the person's drafts makes, by the draft's ID; null for anything that is no draft of theirs. */
+export const studioDraftPlugin = (home: string, buildUuid: string): string | null => (withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db =>
+  db.reader.prepare("SELECT plugin_uuid FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) as { plugin_uuid: string } | undefined)?.plugin_uuid ?? null;
+
 /** The person's drafts: rows only through `home.db`'s one entry, files only under the Studio's owner folder in the personal partition. */
 export class StudioDrafts {
   /** `partitionRoot` is the personal partition's canonical root, resolved by the Host (the partition's owner is modules/projects). */

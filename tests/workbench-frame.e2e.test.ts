@@ -391,9 +391,16 @@ test("global settings open each record, AI and diagnostics page from its own row
     await b.click(`${nav} [data-settings-section="${id}"]`);
     await expectPage(id, control);
     if (id === "library" || id === "judgment-rules") {
+      // The rules stand in the page's own column until one is opened; its editor then takes the room beside them.
+      if (id === "judgment-rules") {
+        await b.waitFor(`document.querySelector('${panel} [data-function-id]')?.checkVisibility()`);
+        await b.click(`${panel} [data-function-id]`);
+        await b.waitFor(`document.querySelector('${panel}').dataset.expanded === "true"`);
+      }
       await b.settle();
       const area = await b.box(panel);
       assert.ok(area.width > 760 && area.height > 300, `${id} has room for its list and editor`);
+      if (id === "judgment-rules") await b.click(`${panel} [data-functions-back]`);
     }
     if (id === "library") {
       await expectPage(id, ".kit-row");

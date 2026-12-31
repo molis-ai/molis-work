@@ -49,8 +49,9 @@ export function artifactReferenceOf(value: unknown): ArtifactReference {
   return { version_uuid: item.version_uuid };
 }
 
-export function savedMaterials(context: PluginStartContext, sessionId: string): CodingMaterial[] {
-  const value = context.services?.storage?.get(`materials:${sessionId}`);
+/** What the session keeps chosen for its rounds, or (`brought`) what was brought to its box for the next words sent and goes with them once. */
+export function savedMaterials(context: PluginStartContext, sessionId: string, kept: "materials" | "brought" = "materials"): CodingMaterial[] {
+  const value = context.services?.storage?.get(`${kept}:${sessionId}`);
   return typeof value === "string" ? materialSelection(JSON.parse(value)) : [];
 }
 

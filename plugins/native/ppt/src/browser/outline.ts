@@ -173,8 +173,8 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
     // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
     s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
     page.fillEditor(payload.presentation);
-    await page.loadList();
-    if (s.outline !== attempt || !box.open) return;
+    // The answer holds the whole deck, so the list takes it from here: reading the list again could fail after the slides are in.
+    page.remember(payload.presentation);
     const unchanged = (textarea?.value || "") === attempt.text && s.outlineMode === attempt.mode && s.outlineKind === attempt.source
       && (!chosen || q<HTMLSelectElement>("[data-ppt-outline-page]")?.value === selection);
     if (unchanged) { if (textarea) textarea.value = ""; endOutline(page); box.close(); }

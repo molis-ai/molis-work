@@ -15,7 +15,7 @@ import { aroundSummaries, createPrologueCompactor } from "./prologue-round-lifec
 import { conversationCharacterId, heldRoot, lastRan } from "./prologue-round-setup.js";
 import { pluginRevocationSignal } from "./prologue-run.js";
 import type { PrologueUsageReceipt } from "./prologue-stream.js";
-import { sessionOpeningReader } from "./prologue-session-index.js";
+import { sessionOpeningReader, startedIn } from "./prologue-session-index.js";
 import { withdrawTold } from "./prologue-openings.js";
 
 /**
@@ -34,8 +34,9 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
   }
   const index = await deps.index.read(session_id), session = index && await runtime.sessions.open(index.ref);
   if (!index || !session || session.state === "purged") throw agentErrors.session_unknown("Session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
-  // Compact for the model and the folder the next round goes on with.
-  const last = lastRan(index);
+  // Compact for the model and the folder the next round goes on with: a branch with no round of its own yet, those of the last one it carried over.
+  const carried = index.forked_from?.run, last = lastRan(index)
+    ?? (carried === undefined ? undefined : (await startedIn(index, deps.index, carried))?.attempts.find(attempt => attempt.run_id === carried));
   if (!last) return { status: "nothing" };
   const model = await deps.options.modelConfiguration(last.switched_to ?? last.model_selection);
   if (!model) throw new ActionError("actions.model_required", "No model configured for the compaction", { text_key: "common.error.model-required" });

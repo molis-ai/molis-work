@@ -1701,6 +1701,7 @@
     "coding.aside.placeholder-brought": "想让它做什么？",
     "coding.aside.pair": "{question}\n回答：{answer}",
     "coding.aside.leave-out": "不带这条",
+    "coding.aside.not-begun": "先在这里开始，之后就能旁问。",
     "coding.aside.words-only": "旁问只能带文字。先去掉附件，再发一次。",
     "coding.fork.command": "分叉",
     "coding.fork.hint": "从做完的那一轮分出另一段对话",

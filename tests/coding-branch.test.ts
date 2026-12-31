@@ -28,6 +28,8 @@ test("a branch of a conversation keeps what was set for it, shows the rounds it 
   assert.ok(sent.includes("第一轮：做场次选择") && !sent.includes("第二轮：满员的不能选"));
   const grown = await c.read(branch.session_id), after = await c.read(id);
   assert.deepEqual([grown.run_count, grown.saved_history.total], [1, 1]);
+  const held = await c.ok<Read>(`/${branch.session_id}?history=${grown.saved_history.state}`);
+  assert.deepEqual([held.saved_history.runs, held.saved_history.total, held.runs.length], [[], 1, 1], "a page that shows them already is not sent them again");
   assert.deepEqual([after.run_count, after.draft, after.forked_from], [before.run_count, "还没发出去的话", undefined]);
 
   // The project's list says which conversation it is of and after which turn, so each side can lead to the other.

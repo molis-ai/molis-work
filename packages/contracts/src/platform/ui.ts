@@ -845,10 +845,11 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly transfer: UiPageTransfer<Element>;
   recordGone?(itemId: string): void;
   /**
-   * Closes this page's own tab, on the item it shows; asked with any other item it does nothing. `said` tells the person so, and the toast's
-   * 撤销 opens the same item beside again: a new page, so what it is to bring back it has kept itself.
+   * Closes this page's own tab, on the item it shows; asked with any other item it does nothing. What was in front before comes back, or `show`,
+   * another of the plugin's items, wherever that stands. `said` tells the person so, and the toast's 撤销 opens the same item beside again: a new
+   * page, so what it is to bring back it has kept itself.
    */
-  closeItem?(itemId: string, said?: string): void;
+  closeItem?(itemId: string, after?: { readonly said?: string; readonly show?: { readonly itemId: string; readonly title: string } }): void;
   recordSelected?(itemId: string, title: string): void;
   setTitle?(title: string): void;
   pluginTitle?(surface: string): string | undefined;

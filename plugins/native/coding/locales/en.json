@@ -1971,6 +1971,7 @@
     "coding.aside.placeholder-brought": "What should it do?",
     "coding.aside.pair": "{question}\nAnswer: {answer}",
     "coding.aside.leave-out": "Leave this out",
+    "coding.aside.not-begun": "Start this conversation first. Then you can ask beside it.",
     "coding.aside.words-only": "A side question takes words only. Remove the attachments and send it again.",
     "coding.fork.command": "Fork",
     "coding.fork.hint": "Start another conversation from the last finished turn",

@@ -1,6 +1,7 @@
 import { renderCodingContent } from "../../page/page-content.js";
 import { escapeHtml, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { CodingPickedMaterial } from "../../materials.js";
 import { codingUsageSummary, roleNames } from "../../words.js";
 import { subagentGroups } from "../subagents.js";
 import { codingHistoryFolds, mountResultsIndex, mountRoundHeights } from "./results-index.js";
@@ -185,7 +186,7 @@ function listenProgress(page: Page) {
   lifetime.listen(q("[data-coding-progress-form]"), "submit", event => { event.preventDefault(); void saveProgress(page); });
 }
 
-interface KnowledgePicked { readonly request_id?: string; readonly outcome?: string; readonly items?: { readonly ref: unknown; readonly title: string; readonly hint?: string }[] }
+interface KnowledgePicked { readonly request_id?: string; readonly outcome?: string; readonly items?: { readonly ref: CodingPickedMaterial["ref"]; readonly title: string; readonly hint?: string }[] }
 
 /** Materials are picked in the one picker of project materials (specs/project-knowledge PMAT-17, materials-ui-contract §3); the page holds it,
  *  this surface asks for it and keeps the whole confirmed choice, each piece by its exact reference, for the session that asked. A picker

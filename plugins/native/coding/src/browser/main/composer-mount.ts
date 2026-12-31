@@ -12,6 +12,7 @@ import { codingImages } from "./goals.js";
 import { roundActive, sessionSending, unread, wayNow } from "./helpers.js";
 import { showTalk, workPlace } from "./home.js";
 import { controls, counts } from "./helpers.js";
+import type { CodingPickedMaterial } from "../../materials.js";
 import { askBeside } from "./aside.js";
 import { currentSelection, failedMaterialWhy, failedMaterialsOf, selectionMaterialKey } from "./configuration.js";
 import type { Page } from "./page.js";
@@ -192,6 +193,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   const aside = /^\/btw\s+(?=\S)/u.exec(input.text);
   if (aside) {
     if (input.materials.length) return { state: "failed", message: readText("coding.aside.words-only") };
+    if (!s.runtimeSessionId) return { state: "failed", message: readText("coding.aside.not-begun") };
     // Once this box has let go of the words: the other half then has the box, and the next ones go there.
     page.lifetime.timeout(() => askBeside(page, input.text.slice(aside[0].length)), 0);
     return { state: "sent" };
@@ -213,7 +215,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     return true;
   });
   // A new round takes the session's own materials too, each once.
-  const given: unknown[] = run ? uniquePicks : [...s.materialSelections.get(id) ?? []], known = new Set(given.map(selectionMaterialKey));
+  const given: CodingPickedMaterial[] = run ? uniquePicks : [...s.materialSelections.get(id) ?? []], known = new Set(given.map(selectionMaterialKey));
   const brought = (s.brought.get(id) ?? []).filter(one => !known.has(selectionMaterialKey(one)));
   for (const one of brought) { known.add(selectionMaterialKey(one)); given.push({ ref: one.ref, title: one.title }); }
   if (!run) for (const pick of uniquePicks) if (!known.has(selectionMaterialKey(pick))) { known.add(selectionMaterialKey(pick)); given.push(pick); }
@@ -242,7 +244,8 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
         if (error.code !== "agent.session_busy" || await readCurrent(page) !== "read" || s.current !== id || !roundActive(page)) throw error;
         if (images.length) throw new Unready(readText("coding.images.next-round"));
         if (!asUnderWay(page)) throw error;
-        status(page, await refs.inputReceipts.steer(id, s.lastRun!.ref.run_id, task, input.delivery ?? "next-boundary", uniquePicks, arrived, commandPrompt));
+        // Nothing else was chosen (`asUnderWay`), so what they were given is what the box held with them, a passage brought to it included.
+        status(page, await refs.inputReceipts.steer(id, s.lastRun!.ref.run_id, task, input.delivery ?? "next-boundary", given, arrived, commandPrompt));
         return true;
       });
       if (!went) return { state: "failed", message: readText("coding.composer.cancelled") };

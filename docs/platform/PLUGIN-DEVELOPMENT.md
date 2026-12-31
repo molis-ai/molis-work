@@ -285,7 +285,7 @@ These methods of the page's `host` are not covered elsewhere in this manual. The
 | `openPlugin(surface, view?, panel?)` | Opens a plugin's main view. |
 | `setTitle(title)` | Sets the window title while this pane has focus. |
 | `recordSelected(itemId, title)`, `recordGone(itemId)` | Tells the workbench which record the page now shows and what it is called, so its tab carries the current name; or that the open record no longer exists. |
-| `closeItem(itemId, said?)` | Closes this page's own tab on the item it shows, and nothing else. With `said`, a toast says it and its Undo opens the same item beside again as a new page, so keep what that page is to bring back yourself (`sessionStorage`, gone with the window). |
+| `closeItem(itemId, { said, show }?)` | Closes this page's own tab on the item it shows, and nothing else. What was in front before it comes back, or `show`, another of the plugin's items (`{ itemId, title }`), wherever that stands. With `said`, a toast says it and its Undo opens the same item beside again as a new page, so keep what that page is to bring back yourself (`sessionStorage`, gone with the window). |
 | `hideDirectory()` | Closes the directory at the left. |
 | `projectId()`, `projectTitle()` | The current project's id and name. |
 | `route(path)`, `pluginRoute(path)` | Turns a platform path, or a path of this plugin's own routes, into an address in the current project or the Home. |

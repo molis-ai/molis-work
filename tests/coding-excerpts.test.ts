@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
 import { pickEnvelope } from "./coding-request-data.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 
 // 119-5 ⑤: a passage let go over a Coding session's box is somebody else's words. Coding keeps it as its own item, the box holds its
@@ -55,4 +58,29 @@ test("S-13 a passage from elsewhere is kept unsent, reaches the round fenced and
   const foreign = await start(other.project_id, await open(other.project_id), [{ ref: kept.body.ref, title: kept.body.title }]);
   assert.equal(foreign.status, 400, JSON.stringify(foreign.body));
   assert.equal(rounds().length, 1);
+});
+
+test("S-13 a passage sent into a round under way is named to the model, which reads it whole; nothing else of Coding's is the model's to read", { timeout: 120_000 }, async t => {
+  const release = Promise.withResolvers<void>(), text = "雨天改走西门，东门提前半小时开放。";
+  t.after(() => release.resolve());
+  let kept: Kept | undefined, read = false;
+  const f = await codingProductHost(t, async (_request, turn) => {
+    if (turn === 1) await release.promise;
+    else if (!read) { read = true; return codingToolResponse("read-capability", { capability_id: "knowledge.read", provider_id: "system.knowledge", input: { subject: kept!.ref.subject } }); }
+    return cogniaModelResponse("已采用。");
+  });
+  const project = f.project.project_id, { session } = (await f.call<{ session: { session_id: string } }>(project, prefix + "/sessions", { title: "核对摘录" })).body, path = `${prefix}/sessions/${session.session_id}`;
+  const { run } = (await f.call<{ run: { ref: AgentRunRef } }>(project, path + "/runs", { task: "改入场指引", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" })).body;
+  await untilSetup(async () => f.requests.length || undefined, "the round is under way");
+  kept = (await f.call<Kept>(project, path + "/excerpts", { text, source: { kind: "goal", id: "g-1", title: "入场指引" } })).body;
+  const id = randomUUID(), sent = await f.call(project, path + "/control", { kind: "steer", run_id: run.ref.run_id, text: "按这段改", mode: "next-boundary", key: `send.${id}`,
+    materials: [{ ref: kept.ref, title: kept.title }], original_input: { input_id: id, text: "按这段改", use: "supplement" } });
+  assert.equal(sent.status, 200, JSON.stringify(sent.body));
+  release.resolve();
+  const ended = await f.ended(run.ref);
+  assert.equal(ended.phase, "completed", ended.stop_reason);
+  const told = JSON.stringify(f.requests[1]!.messages);
+  assert.ok(told.includes(kept.ref.subject.id) && !told.includes(text), "the reference first");
+  assert.ok(JSON.stringify(f.requests.slice(2)).includes(text), JSON.stringify(f.requests.at(-1)!.messages.at(-1)).slice(0, 600));
+  assert.deepEqual(Object.entries(codingRouteActions).flatMap(([route, { definition }]) => definition.action.owner_only ? [] : [route]), ["coding.excerpt"]);
 });

@@ -25,7 +25,7 @@ import { mountFileReview } from "./file-review.js";
 import { changesetClient } from "../changeset.js";
 import { characterChoice } from "../composer-model.js";
 import { plansClient } from "../plans.js";
-import { asideOf, leaveAside, mountAside, openAside } from "./aside.js";
+import { asideOf, leaveAside, mountAside, mountBox, openAside } from "./aside.js";
 import { mountExport } from "./export-talk.js";
 import { followPull, mountPullStrip } from "./pull-strip.js";
 import { worktrees } from "../worktrees.js";
@@ -57,6 +57,7 @@ export function mountCoding(host: CodingHost): void {
   mountComposer(page);
   // A moved frame keeps its session. In the side column the bottom bar belongs to another page.
   page.lifetime.observe(new MutationObserver(() => {
+    if (page.s.aside) { mountBox(page, page.s.aside); return; }
     const id = page.s.current;
     if (!id || !page.refs.draft.owns(id)) return;
     mountCodingComposer(page, id);

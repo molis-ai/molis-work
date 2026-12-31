@@ -7,7 +7,7 @@ import { codingProductHost } from "./coding-product-host.js";
 
 export type Session = { session_id: string; untitled: boolean; title: string; runtime_session_id: string | null; goal_id: string | null };
 export type Read = { session: Session; runs: unknown[]; run_count: number; skills: unknown[]; configuration: { model_id: string } | null; budget: unknown; draft: string;
-  forked_from?: { session: { session_id: string; title: string } | null; rounds: number; apart: boolean }; brought?: { title: string }[]; saved_history: { total: number; offset: number; runs: AgentSavedHistoryRun[] } };
+  forked_from?: { session: { session_id: string; title: string } | null; rounds: number; apart: boolean }; brought?: { title: string }[]; saved_history: { state: string; total: number; offset: number; runs: AgentSavedHistoryRun[] } };
 
 /** Coding as its page calls it, over the real Host: only what the model answers is scripted. */
 export async function codingPage(t: TestContext, respond: Parameters<typeof codingProductHost>[1]) {

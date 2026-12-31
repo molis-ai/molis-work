@@ -66,7 +66,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
     recordSelected: (id: string, title: string) => host.recordSelected?.(id, title),
     openBeside: (plugin: string, id: string, title?: string) => host.openBeside?.(plugin, id, title),
     openPlugin: (plugin: string) => host.openPlugin?.(plugin),
-    closeItem: (id: string, said?: string) => host.closeItem?.(id, said),
+    closeItem: (...args: Parameters<NonNullable<CodingHost["closeItem"]>>) => host.closeItem?.(...args),
     download: host.download,
     surfaceFor: host.surfaceFor,
   });

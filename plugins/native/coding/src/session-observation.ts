@@ -160,21 +160,23 @@ export async function carriedOver(a: CodingActivation, view: Pick<AgentSessionVi
   const of = a.execution.sessions.byRuntimeSession(a.projectId, view.forked_from.session.session_id), place = (id: string) => { const chosen = savedConfiguration(a.execution.sessions.configuration(id)); return [chosen?.workspace_id, chosen?.worktree?.worktree_id]; };
   const mine = a.execution.sessions.byRuntimeSession(a.projectId, view.session.session_id);
   const rounds: CarriedRounds = { runs, read: async run => asCopy(withRound(a.context, await actions.invoke(agent.readRun, [{ runtime_id, session_id: run.session_id }, run]))) };
-  // Working in a folder of its own, neither writes over the other.
-  const [there, here] = [of, mine].map(one => one ? place(one.session_id) : []), apart = Boolean(there![0] && here![0]) && JSON.stringify(there) !== JSON.stringify(here);
+  // Working in a folder of its own, neither writes over the other. One that never chose a folder works in the project's.
+  const [there, here] = [of, mine].map(one => one ? place(one.session_id) : []), apart = there![1] !== here![1] || Boolean(there![0] && here![0]) && there![0] !== here![0];
   return { rounds, from: { session: of && { session_id: of.session_id, title: of.title, untitled: of.untitled, archived: of.archived }, rounds: runs.length, apart }, forked_from: forkedFrom(a.execution, a.projectId, view.forked_from) };
 }
 
 /**
  * A passive, bounded page of the rounds before this session's own: those it was given when it branched off, then those done on the person's other devices,
- * whose complete saved event records remain in SQL.
+ * whose complete saved event records remain in SQL. None of them changes: a page that names the `state` it already shows (`shown`) is sent no rounds.
  */
-export async function codingSavedHistoryPage(execution:CodingExecution,projectId:string,sessionId:string,carried?:CarriedRounds,before?:string,limit=20){
+export async function codingSavedHistoryPage(execution:CodingExecution,projectId:string,sessionId:string,carried?:CarriedRounds,before?:string,limit=20,shown?:string){
  const archives=execution.sessions.savedHistory(projectId,sessionId);if(archives.length&&!execution.savedHistoryView)throw errors.history_unavailable("Saved history reader is missing", { key: "common.error.unavailable" });
  const copies=archives.flatMap(json=>execution.savedHistoryView!(json).runs),given=carried?.runs??[],total=given.length+copies.length,end=before===undefined?total:before===''?Number.NaN:Number(before);
  if(!Number.isSafeInteger(end)||end<0||end>total||!Number.isSafeInteger(limit)||limit<1||limit>50)throw errors.history_unavailable("Invalid saved history range", { key: "common.error.unavailable" });
- const offset=Math.max(0,end-limit),runs=[...await Promise.all(given.slice(offset,end).map(run=>carried!.read(run))),...copies.slice(Math.max(0,offset-given.length),Math.max(0,end-given.length))];
- return {state:sha256Json(given.length?[archives,given.length]:archives),runs:runs.map(run=>({...run,activity:shownActivity(run.activity),
+ const offset=Math.max(0,end-limit),state=sha256Json(given.length?[sessionId,archives,given.length]:archives);
+ if(total&&shown===state)return {state,runs:[],offset,total};
+ const runs=[...await Promise.all(given.slice(offset,end).map(run=>carried!.read(run))),...copies.slice(Math.max(0,offset-given.length),Math.max(0,end-given.length))];
+ return {state,runs:runs.map(run=>({...run,activity:shownActivity(run.activity),
   // A supplement reads as the person's own words, as it does in a round of this device.
   turns:run.turns.map(turn=>{const own=personalSupplement(turn);return own===undefined?turn:{...turn,kind:'user' as const,text:own};})})),offset,total};
 }

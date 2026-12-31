@@ -1846,6 +1846,7 @@
     "coding.aside.placeholder-brought": "何をしてほしいですか？",
     "coding.aside.pair": "{question}\n回答：{answer}",
     "coding.aside.leave-out": "これを外す",
+    "coding.aside.not-begun": "まず会話を始めてください。そのあと横で質問できます。",
     "coding.aside.words-only": "質問に添付はできません。添付を外してから、もう一度送ってください。",
     "coding.fork.command": "分岐",
     "coding.fork.hint": "完了したターンから別の会話を始めます",

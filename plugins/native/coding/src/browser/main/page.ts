@@ -1,3 +1,4 @@
+import type { CodingPickedMaterial } from "../../materials.js";
 import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { codingComposerLabels, CodingWay } from "../../words.js";
@@ -53,7 +54,7 @@ export interface State {
   /** By branch: whether the rounds it was given are folded to one line. */
   forkFolds: Map<string, boolean>;
   /** By session: what was brought to its box from beside it, for the next words sent. */
-  brought: Map<string, readonly { readonly ref: unknown; readonly title: string }[]>;
+  brought: Map<string, readonly CodingPickedMaterial[]>;
   /** The question about work on the same files is open: left unanswered with the conversation. */
   leaveOverlap: (() => void) | null;
   characterSelections: Map<string, CharacterRef | null>;
@@ -116,7 +117,7 @@ export interface State {
   readAgain: boolean;
   /** The read under way, the one asked for during it included. */
   reading: Promise<import("./read.js").ReadEnd>;
-  materialSelections: Map<string, readonly unknown[]>;
+  materialSelections: Map<string, readonly CodingPickedMaterial[]>;
   materialTicket: number;
   mcpSourceChoices: McpSourceRef[];
   mcpSourceSelections: Map<string, readonly McpSourceRef[]>;

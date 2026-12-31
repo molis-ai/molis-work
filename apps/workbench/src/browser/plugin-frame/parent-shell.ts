@@ -417,10 +417,11 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
     else host.openBeside?.(args[0], args[1], args[2]);
   } else if (message.name === "closeItem") {
     // Its own tab and no other: a page closes nothing it is not (S-30).
-    const item = ownItemTab(root, pack), said = args[1];
+    const item = ownItemTab(root, pack), { said, show } = (args[1] ?? {}) as { said?: unknown; show?: { itemId?: unknown; title?: unknown } };
     if (args.length > 2 || !item || item.itemId !== args[0] || said !== undefined && !text(said, 4000)) return;
+    if (show && !(text(show.itemId) && show.itemId && text(show.title, UI_ITEM_TITLE_LIMIT))) return;
     const { itemId } = item, title = root.ownerDocument.querySelector(`[data-tab-id="${CSS.escape(item.tabId)}"] .tab-item-name`)?.textContent ?? undefined;
-    host.closeItem?.(pack.id, itemId);
+    host.closeItem?.(pack.id, itemId, show);
     if (said) host.showToast?.(said, { undo: () => host.openBeside?.(pack.id, itemId, title) });
   } else if (message.name === "recordGone") {
     if (args.length === 1 && text(args[0], 1000) && args[0]) {

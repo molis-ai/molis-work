@@ -9,7 +9,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { asideReply } from "./fixtures/background-calls.js";
-import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_SEND, codingType } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_COMPOSER_STATUS, CODING_OPEN, CODING_SEND, codingType } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -20,14 +20,17 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 const exec = promisify(execFile);
+/** Presses what closes the very page it stands on: the page is gone before a press could be answered. */
+const closing = (half: { evaluate(expression: string): Promise<unknown> }, selector: string) => half.evaluate(`void setTimeout(() => document.querySelector(${JSON.stringify(selector)}).click())`);
 /** What the words sent to a round under way say to read: the pieces by reference, never their text. */
-const attached = (raw: string) => /\{\\"source\\":\\"attachments\\".*?\]\}/u.exec(raw)?.[0];
+const attached = (raw: string): { tool: string; input: unknown }[] =>
+  JSON.parse((/\{\\+"source\\+":\\+"attachments\\+".*?\]\}/u.exec(raw)?.[0] ?? '{"references":[]}').replace(/\\+"/gu, '"')).references;
 const FIRST = "让观众能在报名时选择场次。东门提前半小时开放，放映时间不变。", SECOND = "满员的场次别让人再选。", THIRD = "再做候补名单，满员时能排队。";
-const DROPDOWN = "换成下拉框，少占地方。", CAPACITY = "名额是写死的吗？", ADJUST = "改成后台能调，麻烦吗？", KEY = "sk-" + "river".repeat(4);
+const DROPDOWN = "换成下拉框，少占地方。", CAPACITY = "名额是写死的吗？", ADJUST = "改成后台能调，麻烦吗？", LATER = "那夜场呢？", KEY = "sk-" + "river".repeat(4);
 
 /** Two finished turns and a third under way, on the page of a real workbench; only what the model says is scripted. */
-async function talk(t: TestContext, { width = 1440, height = 900, lang = "zh" as "zh" | "en" | "ja", dark = false, file = "" } = {}) {
-  const third = Promise.withResolvers<void>(), asked: string[] = [];
+async function talk(t: TestContext, { width = 1440, height = 900, lang = "zh" as "zh" | "en" | "ja", dark = false, file = "", front = false } = {}) {
+  const third = Promise.withResolvers<void>(), later = Promise.withResolvers<void>(), asked: string[] = [];
   let read = false;
   const home = await codingProductHost(t, async request => {
     const raw = JSON.stringify(request), aside = asideReply(raw);
@@ -36,18 +39,15 @@ async function talk(t: TestContext, { width = 1440, height = 900, lang = "zh" as
     // What was said last decides: a request holds everything said before it too.
     const says: readonly (readonly [string, string])[] = [[FIRST, "能选场次了，三场都在报名页上，入场时间写成了 18:30。"], [SECOND, "满员的场次点不了了，短信也收得到。"], [THIRD, "候补名单做好了，满员时会显示「排队」。"],
       [DROPDOWN, "换成下拉框了，满员的场次是灰的，点不了。原来那段的写法没动。"], [CAPACITY, "是。三场的上限都写在 `screenings.ts` 里，夜场是 100 人。"], [ADJUST, "不麻烦。报名表里已经有「名额」这一列，改成从那里读就行，大约动两个文件。"]];
-    const pointer = attached(raw);
-    if (pointer && !read) {
-      read = true;
-      const [first] = (JSON.parse(JSON.parse(`"${pointer}"`)) as { references: { input: unknown }[] }).references;
-      return codingToolResponse("read-capability", { capability_id: "materials.read", provider_id: "system.materials", input: first!.input });
-    }
+    const [passage] = attached(raw);
+    if (passage && !read) { read = true; return codingToolResponse("read-capability", { capability_id: passage.tool, provider_id: "system.knowledge", input: passage.input }); }
+    if (raw.includes(LATER) && !raw.includes("按这个改")) { await later.promise; return cogniaModelResponse("夜场也一样，一起改。"); }
     if (raw.includes(ADJUST) && !raw.includes("按这个改")) return cogniaModelResponse(says.at(-1)![1]);
     const [said, answer] = says.reduce((last, one) => raw.lastIndexOf(one[0]) > raw.lastIndexOf(last[0]) ? one : last);
     if (said === THIRD) await third.promise;
     return cogniaModelResponse(answer);
   }, { memoryExtractAside: true });
-  t.after(() => third.resolve());
+  t.after(() => { third.resolve(); later.resolve(); });
   const project = home.project.project_id, at = "/api/plugins/" + CODING_PLUGIN_ID + "/sessions/", words = pageText(lang, "coding");
   const { session } = await home.web.post<{ session: { session_id: string } }>("/projects/" + project + at.slice(0, -1), { title: "报名页场次选择" });
   const id = session.session_id;
@@ -80,25 +80,35 @@ async function talk(t: TestContext, { width = 1440, height = 900, lang = "zh" as
   await pluginFrameBrowser(t, top, CODING_PLUGIN_ID);
   await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent("/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID) });
   const frames = `[...document.querySelectorAll('[data-tab-pane] iframe[data-plugin-frame="${CODING_PLUGIN_ID}"]')].filter(frame => frame.getClientRects().length)`;
+  let halves = 0;
   /** One half of the split by where it stands, or the page alone. */
   const half = async (index: number, of: number) => {
     await page.wait(`${frames}.length === ${of}`, { timeoutMs: 20_000 });
-    const mark = `half-${index}-of-${of}`;
-    await page.evaluate(`${frames}.forEach((frame, at) => { frame.dataset.half = "half-" + at + "-of-${of}"; })`);
-    return pluginFrameBrowser(t, top, CODING_PLUGIN_ID, undefined, `[data-half="${mark}"]`);
+    // A mark of its own each time: a page that is out of sight by now keeps the one it was found by.
+    const mark = `data-half-${++halves}`;
+    await page.evaluate(`${frames}[${index}].setAttribute("${mark}", "")`);
+    return pluginFrameBrowser(t, top, CODING_PLUGIN_ID, undefined, `[${mark}]`);
   };
-  const talkPage = await half(0, 1), link = `[data-coding-session="${id}"]`;
-  await talkPage.waitFor(`document.querySelector(${JSON.stringify(link)})?.checkVisibility()`, 60_000);
-  await talkPage.click(link);
-  await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
-  await talkPage.waitFor(`document.querySelectorAll("[data-coding-turns] > [data-run]").length === 3`, 20_000);
   const say = async (text: string) => {
     await page.evaluate(codingType(text));
     await page.wait(`!document.querySelector(${JSON.stringify(CODING_SEND)}).disabled`, { timeoutMs: 10_000 });
     await page.evaluate(`document.querySelector(${JSON.stringify(CODING_SEND)}).click()`);
   };
+  const talkPage = await half(0, 1), link = `[data-coding-session="${id}"]`;
+  await talkPage.waitFor(`document.querySelector(${JSON.stringify(link)})?.checkVisibility()`, 60_000);
+  if (front) {
+    // Nothing has been said here yet, so there is nothing to ask beside: the words stay in the box, with why.
+    await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
+    await say("/btw " + CAPACITY);
+    await page.wait(`document.querySelector(${JSON.stringify(CODING_COMPOSER_STATUS)})?.textContent.includes(${JSON.stringify(words("coding.aside.not-begun"))})`, { timeoutMs: 10_000 });
+    assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).value`), "/btw " + CAPACITY);
+    await shot("btw-early");
+  }
+  await talkPage.click(link);
+  await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
+  await talkPage.waitFor(`document.querySelectorAll("[data-coding-turns] > [data-run]").length === 3`, 20_000);
   const receiver = (name: string) => page.wait(`document.querySelector(${JSON.stringify(CODING_COMPOSER)})?.textContent.includes(${JSON.stringify(name)}) && document.querySelector(${JSON.stringify(CODING_BOX)}) && !document.querySelector(${JSON.stringify(CODING_BOX)}).disabled`, { timeoutMs: 15_000 });
-  return { home, project, at, id, words, page, shot, half, frames, say, receiver, asked, talkPage, finishThird: () => third.resolve() };
+  return { home, project, at, id, words, page, shot, half, frames, say, receiver, asked, talkPage, finishThird: () => third.resolve(), answerLater: () => later.resolve() };
 }
 
 test("115-5: a branch opens beside the conversation, shows where it came from, is marked on its turn and gets words of its own", { timeout: 300_000 }, async t => {
@@ -140,7 +150,7 @@ test("115-5: a branch opens beside the conversation, shows where it came from, i
 });
 
 test("115-5: a side question is answered beside the running task, goes on, comes back after being dropped, and goes with the next words once brought in", { timeout: 300_000 }, async t => {
-  const c = await talk(t), { words } = c;
+  const c = await talk(t, { front: true }), { words } = c;
   // Written out in the conversation's own box, it is asked beside it.
   await c.say("/btw " + CAPACITY);
   const right = await c.half(1, 2), left = await c.half(0, 2);
@@ -154,25 +164,35 @@ test("115-5: a side question is answered beside the running task, goes on, comes
   assert.ok(c.asked.at(-1)!.includes(ADJUST));
   await c.shot("btw-more");
 
-  await right.click("[data-coding-aside-drop]");
+  // What has no answer yet is the person's words too: given back, it is asked again.
+  const waiting = () => c.asked.filter(one => one.includes(LATER)).length;
+  await c.say(LATER);
+  await untilSetup(async () => waiting() === 1 || undefined, "the third question is on its way");
+  await closing(right, "[data-coding-aside-drop]");
   await c.page.wait(`${c.frames}.length === 1`, { timeoutMs: 10_000 });
   await c.page.wait(`[...document.querySelectorAll("button")].some(button => button.checkVisibility() && button.textContent.includes("撤销"))`, { timeoutMs: 10_000 });
   await c.shot("btw-dropped");
   await c.page.evaluate(`[...document.querySelectorAll("button")].find(button => button.checkVisibility() && button.textContent.includes("撤销")).click()`);
   const again = await c.half(1, 2);
-  await again.waitFor(`document.querySelectorAll("[data-coding-aside] [data-kind=assistant]").length === 2`, 20_000);
+  await again.waitFor(`document.querySelectorAll("[data-coding-aside] [data-kind=assistant]").length === 2 && document.querySelectorAll(".coding-aside__asked").length === 3`, 20_000);
+  await untilSetup(async () => waiting() === 2 || undefined, "it is asked again");
 
+  // Brought in meanwhile, what is answered goes and the open question stays with its page.
   await again.click("[data-coding-aside-bring]");
+  await again.waitFor(`[...document.querySelectorAll(".coding-aside__asked")].map(one => one.textContent).join() === ${JSON.stringify(LATER)}`, 20_000);
+  c.answerLater();
+  await again.waitFor(`document.querySelectorAll("[data-coding-aside] [data-kind=assistant]").length === 1`, 20_000);
+  await closing(again, "[data-coding-aside-bring]");
   await c.page.wait(`${c.frames}.length === 1`, { timeoutMs: 10_000 });
   const talkPage = await c.half(0, 1);
-  await talkPage.waitFor(`document.querySelector(".coding-brought")?.textContent.includes(${JSON.stringify(CAPACITY)})`, 20_000);
+  await talkPage.waitFor(`document.querySelectorAll(".coding-brought").length === 2 && document.querySelector(".coding-brought").textContent.includes(${JSON.stringify(CAPACITY)})`, 20_000);
   await c.receiver("报名页场次选择");
   await c.shot("btw-brought");
   await c.say("按这个改。");
   await talkPage.waitFor(`!document.querySelector(".coding-brought")`, 20_000);
   c.finishThird();
   const told = await untilSetup(async () => c.asked.find(one => one.includes("按这个改") && !one.includes("大约动两个文件")), "the round under way gets the words");
-  assert.ok(attached(told), "the words say which passage to read, and do not carry it");
+  assert.equal(attached(told).length, 2, "the words say which passages to read, and do not carry them");
   await untilSetup(async () => c.asked.find(one => one.includes("按这个改") && one.includes(CAPACITY) && one.includes("大约动两个文件")), "it reads the questions and answers that were brought");
   // Asked for anew, it starts from nothing.
   await talkPage.click("[data-coding-aside-open]");

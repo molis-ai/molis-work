@@ -18,7 +18,7 @@ import { leaveSession } from "./select.js";
  * there and the conversation never hears of it. What was asked and answered is in this window only (its sessionStorage): the Host keeps none
  * of it (S-side-question), and it goes when the person drops it, takes it into the conversation or closes the window.
  */
-interface Asked { readonly question: string; answer?: string; /** The answer stopped at the model's limit. */ cut?: true; failure?: unknown }
+interface Asked { readonly question: string; answer?: string; /** The answer stopped at the model's limit. */ cut?: true; failure?: unknown; /** What had been answered as it was asked, for it to be asked again. */ earlier?: { question: string; answer: string }[] }
 export interface Aside { readonly id: string; readonly asked: Asked[]; readonly over: AbortController; /** Written and not asked yet. */ words: string }
 
 const ITEM = "aside:";
@@ -30,8 +30,10 @@ export const asideOf = (itemId: string) => itemId.startsWith(ITEM) ? itemId.slic
 const BACK_WITHIN_MS = 60_000;
 const keyOf = (page: Page, what: "kept" | "dropped" | "ask", id: string) => `molis-coding-aside-${what}:${page.root.dataset.codingPrefix}:${id}`;
 const store = (key: string, value: unknown) => { if (value === null) writeStoredText(key, null, "session"); else writeStoredJson(key, value, "session"); };
-const answered = ({ asked }: Aside) => asked.flatMap(({ question, answer, cut }) => answer === undefined ? [] : [{ question, answer, ...(cut ? { cut } : {}) }]);
-const keep = (page: Page, aside: Aside) => { const said = answered(aside); store(keyOf(page, "kept", aside.id), said.length ? said : null); };
+const answered = ({ asked }: Aside) => asked.flatMap(({ question, answer }) => answer === undefined ? [] : [{ question, answer }]);
+/** What this window holds of it; a question with no answer yet is the person's words all the same, and is asked again when the page is back. */
+const held = ({ asked }: Aside) => asked.map(({ failure: _failure, ...one }) => one);
+const keep = (page: Page, aside: Aside) => { store(keyOf(page, "kept", aside.id), aside.asked.length ? held(aside) : null); };
 
 /** What this window holds of an earlier look at it: one the person has just dropped and wants back, else what was asked before the page went. */
 function heldOf(page: Page, id: string): Asked[] {
@@ -61,14 +63,16 @@ function takeAsked(page: Page): void {
 }
 
 async function ask(page: Page, aside: Aside, one: Asked): Promise<void> {
-  const { s } = page, earlier = answered(aside).map(({ question, answer }) => ({ question, answer }));
+  const { s } = page, earlier = one.earlier ??= answered(aside);
   delete one.failure;
   if (!aside.asked.includes(one)) aside.asked.push(one);
+  keep(page, aside);
   draw(page);
   toEnd(page);
   try {
     const { answer, kept } = await api<AgentConversationAskResult>(page, sessionPath(aside.id) + "/ask", "POST", { question: one.question, earlier }, aside.over.signal);
     one.answer = answer;
+    delete one.earlier;
     if (kept === "truncated") one.cut = true;
     keep(page, aside);
   } catch (error) {
@@ -125,7 +129,7 @@ export function draw(page: Page): void {
 }
 
 /** The box asks here while this page is in front: no materials, no way of working and no model, which are the conversation's. */
-function mountBox(page: Page, aside: Aside): void {
+export function mountBox(page: Page, aside: Aside): void {
   const { host, q, readText, refs } = page, box = q("[data-coding-input]"), side = document.documentElement.hasAttribute("data-page-side");
   q("[data-coding-aside]").append(box);
   refs.images = null;
@@ -138,6 +142,8 @@ function mountBox(page: Page, aside: Aside): void {
       choose: id => host.openItem(CODING_PLUGIN_ID, id, aboutOf(page, id)) },
     submit: async ({ text }) => { void ask(page, aside, { question: text }); return { state: "sent" }; },
   });
+  draw(page);
+  refs.composer.refresh();
 }
 
 /** This page turns to a question beside a conversation. */
@@ -160,13 +166,12 @@ export function openAside(page: Page, id: string): void {
   root.dataset.codingAsking = "true";
   q("[data-coding-aside]").hidden = false;
   mountBox(page, aside);
-  draw(page);
-  refs.composer.refresh();
   toEnd(page);
+  for (const one of aside.asked) if (one.answer === undefined) void ask(page, aside, one);
   takeAsked(page);
 }
 
-/** This page turns to something else. What was asked stays in this window; an answer still on its way is not waited for. */
+/** This page turns to something else. What was asked stays in this window; an answer still on its way is not waited for, and is asked for again here. */
 export function leaveAside(page: Page): void {
   const { q, root, s } = page;
   if (!s.aside) return;
@@ -180,31 +185,34 @@ export function leaveAside(page: Page): void {
 }
 
 /** Closes this tab: nothing of it is left but, for as long as the toast offers it back, what the person dropped. */
-function close(page: Page, aside: Aside, said?: string): void {
+function close(page: Page, aside: Aside, after?: Parameters<NonNullable<Page["host"]["closeItem"]>>[1]): void {
   aside.over.abort();
   aside.asked.length = 0;
   keep(page, aside);
   draw(page);
-  page.host.closeItem?.(itemOf(aside.id), said);
+  page.host.closeItem?.(itemOf(aside.id), after);
 }
 
 function drop(page: Page): void {
   const { aside } = page.s;
   if (!aside) return;
-  const asked = answered(aside);
+  const asked = held(aside);
   if (asked.length) store(keyOf(page, "dropped", aside.id), { at: Date.now(), asked });
-  close(page, aside, asked.length ? uiText.text("coding.aside.dropped") : undefined);
+  close(page, aside, asked.length ? { said: uiText.text("coding.aside.dropped") } : undefined);
 }
 
-/** What was asked and answered goes to the conversation's box as one passage, where the person says what is to be done with it. */
+/** What was asked and answered goes to the conversation's box as one passage, where the person says what is to be done with it. What has no answer yet stays here. */
 async function bring(page: Page, button: HTMLButtonElement): Promise<void> {
-  const { aside } = page.s, asked = aside ? answered(aside) : [];
+  const { aside } = page.s, asked = aside?.asked.filter(one => one.answer !== undefined) ?? [];
   if (!aside || !asked.length) return;
   button.disabled = true;
   try {
     await api(page, sessionPath(aside.id) + "/excerpts", "POST", { bring: true, source: { kind: "coding_session", id: aside.id, title: uiText.text("coding.aside.title") },
-      text: asked.map(({ question, answer }) => uiText.text("coding.aside.pair", { question, answer })).join("\n\n") });
-    close(page, aside);
+      text: asked.map(({ question, answer }) => uiText.text("coding.aside.pair", { question, answer: answer! })).join("\n\n") });
+    if (asked.length === aside.asked.length) { close(page, aside, { show: { itemId: aside.id, title: aboutOf(page, aside.id) } }); return; }
+    aside.asked.splice(0, aside.asked.length, ...aside.asked.filter(one => !asked.includes(one)));
+    keep(page, aside);
+    draw(page);
   } finally { button.disabled = false; }
 }
 

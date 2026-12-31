@@ -50,6 +50,8 @@ async function carried(context: WebRequestContext, pages: ReturnType<typeof plug
   const { request, response } = context, name = request.headers[SHARED_STREAM_HEADER];
   if (name === undefined) { await follow(page, response); return; }
   const out = pages.streams.attach(name), held = page.held(), admitted = new Promise<void>(resolve => out.once("admitted", () => resolve()));
+  // A window that turned away before this was answered may have named the stream before it had its place here.
+  response.once("close", () => { if (!response.writableEnded) out.close(); });
   const work = follow(held, out).finally(() => { held.release(); out.close(); });
   await Promise.race([admitted, work]);
   // Past this the request is over; a stream that breaks off ends like any other, and its page reads again.
@@ -67,6 +69,8 @@ async function pumpPluginPageSse(
   writeNext: (write: (frame: AgentConversationBoardFrame | AgentRunStreamFrame) => Promise<void>, signal: AbortSignal) => Promise<boolean>,
 ): Promise<void> {
   await page.beforeEffect();
+  // Given up while it was being admitted: nobody would be told of its end, so it is not begun.
+  if (response.destroyed) return;
   const closed = new AbortController(), close = () => closed.abort();
   response.once("close", close);
   const signal = AbortSignal.any([page.signal, closed.signal]);

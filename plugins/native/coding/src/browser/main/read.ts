@@ -21,7 +21,9 @@ import { shows } from "../input-receipts.js";
 /** Reads the open session: the newest rounds in full, unchanged ones by their fingerprint. Null when the page moved on meanwhile. */
 async function readSession(page: Page, id: string, ticket: number, fresh: boolean): Promise<SessionData | null> {
   const { s } = page, stale = () => s.current !== id || ticket !== s.generation;
-  const read = (known: string[]) => api<SessionData>(page, sessionPath(id) + "?window=" + SESSION_WINDOW + (s.earlierFingerprint ? "&earlier=" + s.earlierFingerprint : "") + (known.length ? "&known=" + known.join(",") : ""));
+  // What came before its own rounds is not sent again either, while it stands on the page.
+  const before = fresh ? undefined : page.turns.querySelector<HTMLElement>("[data-coding-saved-history]")?.dataset.historyState;
+  const read = (known: string[]) => api<SessionData>(page, sessionPath(id) + "?window=" + SESSION_WINDOW + (before ? "&history=" + before : "") + (s.earlierFingerprint ? "&earlier=" + s.earlierFingerprint : "") + (known.length ? "&known=" + known.join(",") : ""));
   let data = await read(fresh ? [] : s.windowRuns.flatMap(run => run.fingerprint ? [run.fingerprint] : []));
   if (stale()) return null;
   // An unchanged round keeps the very view already drawn, so nothing about it is redrawn either.

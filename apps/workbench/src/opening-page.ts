@@ -1,7 +1,7 @@
 import { jsonForScriptText } from "@molis-ai/molis-work-contracts/platform/json";
-import { renderButton, renderHelpButton, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderButton, renderHelpButton, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderHomeWaiting } from "./home-waiting.js";
-import { renderImmersiveHeader, renderWorkbenchBar } from "./immersive-shell.js";
+import { renderImmersiveHeader, renderWorkbenchBar, type ImmersiveShellPrimitives } from "./immersive-shell.js";
 
 /**
  * A project that is not open yet: its page is sent in two parts. The first is the page's head and this frame, before any plugin starts; the
@@ -28,7 +28,7 @@ const LEAVE_HOME = `(function(id){try{var key="molis-work-tab-workspace:"+id,sav
 var kept=entry&&entry.type!=="navigate"||panes.some(function(pane){return pane.tabs.some(function(tab){return tab.kind==="item"})});
 if(localStorage.getItem(key+":active-item")||saved&&kept&&(saved.exclusive||panes.length!==1||panes[0].activeTabId||panes[0].viewPlugin))document.querySelectorAll("[data-opening] .tab-item,[data-opening] .opening-home").forEach(function(part){part.remove()})}catch(error){}})`;
 
-export function renderOpeningFrame(primitives: { readonly escapeHtml: (value: unknown) => string; readonly icon: (name: PluginIconName) => string }, frame: OpeningFrame): string {
+export function renderOpeningFrame(primitives: ImmersiveShellPrimitives, frame: OpeningFrame): string {
   const { escapeHtml: e, icon } = primitives, home = uiText("workbench.project-home.project-home");
   const tab = `<div class="tab-scroll"><div class="tab-item tab-home is-active"><button class="tab-item-trigger" type="button">${icon("home").replace("<svg", '<svg class="tab-item-icon"')}<span class="tab-item-name">${home}</span></button></div></div>`;
   const page = `<div class="tab-pane-body opening-home"><section class="immersive-home"><div class="home-scroll mw-first-page"><div class="mw-first-page__grid"><div class="mw-first-page__column">

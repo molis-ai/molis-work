@@ -1,6 +1,6 @@
 {
   "revision": "9db0d22db43fde2c30263acc33d26bde5b41dfdb",
-  "generatedAt": "2026-12-31T18:24:54Z",
+  "generatedAt": "2026-12-31T18:36:11Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 7,
@@ -10206,6 +10206,10 @@
     {
       "number": 4868,
       "title": "行业观察按本人关注点写，明确要求时才给观点或排序"
+    },
+    {
+      "number": 4869,
+      "title": "只问进度时按事项回答，明确问先做哪件时才推荐"
     }
   ]
 }

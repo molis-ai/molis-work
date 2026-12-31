@@ -343,14 +343,15 @@ test("decision 153: an action that does not say who may call it is the person's 
   assert.deepEqual(parsePluginManifest(written).actions!.map(one => one.action.audiences), [["user", "agent"], ["user", "agent"], ["user"], ["user"]]);
   assert.deepEqual(written, before, "what the author wrote is left as it is");
   assert.deepEqual(defineAction(add as never, () => ({})).definition.action.audiences, ["user", "agent"]);
-  assert.throws(() => parsePluginManifest({ ...written, actions: [{ ...add, action: action({ audiences: [] }) }] }), "nobody at all is a mistake, not a choice");
+  assert.throws(() => parsePluginManifest({ ...written, actions: [{ ...add, action: action({ audiences: [] }) }] }), { code: "plugin.declaration_invalid" }, "nobody at all is a mistake, not a choice");
 });
 
 test("decision 153: a plugin whose code brings in the Manifest as it was written loads from its directory, and runs on the one that says who may call", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-open-actions-"));
   try {
     const action = { title: "Add", description: "Add one", kind: "operation", effect: "local_write", scope: "project", permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } };
-    const written = { ...currentManifest(), actions: [{ capability_id: "coding.add", operation: "command", action }] };
+    const { plugin_uuid, name, publisher, entrypoints, capabilities, artifacts } = currentManifest();
+    const written = { plugin_uuid, name, publisher, entrypoints, permissions: [], capabilities, artifacts, ui: { contributions: [] }, actions: [{ capability_id: "coding.add", operation: "command", action }] };
     const entry = (manifest: object) => writeFileSync(join(directory, "entry.mjs"), `export default { manifest: ${JSON.stringify(manifest)}, start: () => ({}) };`);
     writeFileSync(join(directory, "manifest.json"), JSON.stringify(written)); entry(written);
     assert.deepEqual((await loadDevelopmentPlugin(directory)).manifest.actions![0]!.action.audiences, ["user", "agent"]);

@@ -166,6 +166,8 @@ export interface State {
   reviewsOf: string;
   /** The round whose card about the folder's checks has been answered, or had nothing to ask. */
   checksAnswered?: string;
+  /** The round that went without a look at the page and whose card has been pressed. */
+  lookAsked?: string;
   runtimeId: string | null;
   runtimeSessionId: string | null;
   selectionTask: Promise<unknown> | undefined;

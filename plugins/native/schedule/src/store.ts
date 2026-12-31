@@ -10,7 +10,7 @@ export interface ScheduleTask extends ScheduleTiming {
   readonly task_id: string; readonly title: string; readonly instructions: string; readonly subject: ScheduleSubject | null;
   /** The plugin that set it for the person (a risk's review); null when the person or an AI did. */
   readonly set_by: string | null;
-  readonly enabled: boolean; readonly created_at: string; readonly updated_at: string;
+  readonly enabled: boolean; readonly needs_review: boolean; readonly created_at: string; readonly updated_at: string;
 }
 /** Why a time did not work out: Schedule's own words, or a refusal every plugin may name. Another owner's reason is not kept: its words are not Schedule's to say. */
 export interface ScheduleProblem { readonly text_key: string; readonly text_args?: Readonly<Record<string, string | number>> }
@@ -22,7 +22,7 @@ export interface ScheduleRun {
 
 const text = (value: unknown): string | null => value === null || value === undefined ? null : String(value);
 const taskOf = (row: Row): ScheduleTask => ({ task_id: String(row.task_id), title: String(row.title), instructions: String(row.instructions), ...decodeTiming(row),
-  subject: row.subject_kind === null ? null : { kind: String(row.subject_kind), id: String(row.subject_id) }, set_by: text(row.set_by), enabled: row.enabled === 1, created_at: String(row.created_at), updated_at: String(row.updated_at) });
+  subject: row.subject_kind === null ? null : { kind: String(row.subject_kind), id: String(row.subject_id) }, set_by: text(row.set_by), enabled: row.enabled === 1, needs_review: row.needs_review === 1, created_at: String(row.created_at), updated_at: String(row.updated_at) });
 const runOf = (row: Row): ScheduleRun => ({ timer_id: String(row.timer_id), due_at: String(row.due_at), state: row.state as ScheduleRun["state"], work_id: text(row.work_id),
   problem: row.problem === null ? null : JSON.parse(String(row.problem)) as ScheduleProblem, started_at: String(row.started_at), finished_at: text(row.finished_at) });
 const timingColumns = (timing: ScheduleTiming): PluginSqlValue[] => [timing.run_at, timing.repeat ? JSON.stringify(timing.repeat) : null];
@@ -38,16 +38,19 @@ export function mustTask(db: ScheduleReader, id: string): ScheduleTask {
   if (!task) throw scheduleErrors.not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
   return task;
 }
-export const insertTask = (db: ScheduleWriter, input: Pick<ScheduleTask, "title" | "instructions" | "run_at" | "repeat" | "subject" | "set_by">, now: string): ScheduleTask =>
-  writeTask(db, { ...input, task_id: `sct_${randomUUID()}`, enabled: true, created_at: now, updated_at: now });
+export const insertTask = (db: ScheduleWriter, input: Pick<ScheduleTask, "title" | "instructions" | "run_at" | "repeat" | "subject" | "set_by" | "needs_review">, now: string): ScheduleTask =>
+  writeTask(db, { ...input, task_id: `sct_${randomUUID()}`, enabled: !input.needs_review, created_at: now, updated_at: now });
 function writeTask(db: ScheduleWriter, task: ScheduleTask): ScheduleTask {
-  db.run("INSERT INTO schedule_tasks (task_id, title, instructions, run_at, repeat, subject_kind, subject_id, set_by, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    [task.task_id, task.title.trim(), task.instructions.trim(), ...timingColumns(task), task.subject?.kind ?? null, task.subject?.id ?? null, task.set_by, task.enabled ? 1 : 0, task.created_at, task.updated_at]);
+  db.run("INSERT INTO schedule_tasks (task_id, title, instructions, run_at, repeat, subject_kind, subject_id, set_by, enabled, needs_review, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [task.task_id, task.title.trim(), task.instructions.trim(), ...timingColumns(task), task.subject?.kind ?? null, task.subject?.id ?? null, task.set_by, task.enabled ? 1 : 0, task.needs_review ? 1 : 0, task.created_at, task.updated_at]);
   return mustTask(db, task.task_id);
 }
+// The time the person reviewed names one revision, even when two changes share a clock tick.
+const nextRevision = (task: ScheduleTask, now: string) => now > task.updated_at ? now : new Date(Date.parse(task.updated_at) + 1).toISOString();
 export function saveTask(db: ScheduleWriter, task: ScheduleTask, now: string): ScheduleTask {
-  db.run("UPDATE schedule_tasks SET title = ?, instructions = ?, run_at = ?, repeat = ?, subject_kind = ?, subject_id = ?, enabled = ?, updated_at = ? WHERE task_id = ?",
-    [task.title.trim(), task.instructions.trim(), ...timingColumns(task), task.subject?.kind ?? null, task.subject?.id ?? null, task.enabled ? 1 : 0, now, task.task_id]);
+  const revision = nextRevision(task, now);
+  db.run("UPDATE schedule_tasks SET title = ?, instructions = ?, run_at = ?, repeat = ?, subject_kind = ?, subject_id = ?, enabled = ?, needs_review = ?, updated_at = ? WHERE task_id = ?",
+    [task.title.trim(), task.instructions.trim(), ...timingColumns(task), task.subject?.kind ?? null, task.subject?.id ?? null, task.enabled ? 1 : 0, task.needs_review ? 1 : 0, revision, task.task_id]);
   return mustTask(db, task.task_id);
 }
 export function deleteTask(db: ScheduleWriter, id: string): void {
@@ -74,17 +77,18 @@ export function changeToRevert(db: ScheduleReader, changeId: string): ScheduleCh
   if (!row) throw scheduleErrors.not_found("Change to take back is gone", { key: "schedule.error.change-gone" });
   const task_id = String(row.task_id), read = <T>(value: unknown): T | null => value === null ? null : JSON.parse(String(value)) as T;
   const before = read<ScheduleTask>(row.before_json), after = read<ScheduleTask>(row.after_json);
-  if (contentOf(getTask(db, task_id)) !== contentOf(after) || !before && latestRuns(db, [task_id], 1).get(task_id)!.length) {
+  const current = getTask(db, task_id);
+  if (contentOf(current) !== contentOf(after) || !before && latestRuns(db, [task_id], 1).get(task_id)!.length) {
     throw scheduleErrors.conflict("Scheduled task changed since", { key: "schedule.error.changed-since" });
   }
-  return { task_id, before, after, hand_to: read<ScheduleHand>(row.hand_json) };
+  return { task_id, before, after: current, hand_to: read<ScheduleHand>(row.hand_json) };
 }
 export function revertChange(db: ScheduleWriter, changeId: string, now: string): void {
   const { task_id, before, after } = changeToRevert(db, changeId);
   if (!before) deleteTask(db, task_id);
-  else if (after) saveTask(db, before, now);
+  else if (after) saveTask(db, { ...before, updated_at: after.updated_at }, now);
   else {
-    writeTask(db, { ...before, updated_at: now });
+    writeTask(db, { ...before, updated_at: nextRevision(before, now) });
     for (const run of JSON.parse(String(db.get("SELECT runs_json FROM schedule_changes WHERE change_id = ?", [changeId])!.runs_json)) as Row[])
       db.run("INSERT INTO schedule_runs (timer_id, due_at, state, work_id, problem, started_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         [run.timer_id, run.due_at, run.state, run.work_id, run.problem, run.started_at, run.finished_at] as PluginSqlValue[]);

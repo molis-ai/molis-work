@@ -283,7 +283,8 @@ export async function startAuthority(
     ...(starterContext ? { turn_context: starterContext } : {}),
     // Read again before each look and act, so the person taking it back holds for a round under way.
     ...(conversation && record && starter && holds(record, AGENT_SIDE_PANEL_PERMISSION)
-      ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) } : {}),
+      ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) }
+      : conversation && record && starter && manifest?.permissions.some(({ permission }) => permission === AGENT_SIDE_PANEL_PERMISSION) ? { sidePanelOff: true as const } : {}),
     ...(starter ? { startedBy: starter } : {}), ...(nobodyThere(invocation) ? { nobody_there: true as const } : {}), ...behind,
     ...(caller && record ? { sessionInstallation: {
       generation: record.installation_generation,

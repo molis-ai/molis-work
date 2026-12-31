@@ -214,6 +214,8 @@ export interface RunView {
   /** While it goes on: a model call waiting to try again, the last lines of the running command, the calls being written. */
   readonly retry_wait?: AgentRunView["retry_wait"];
   readonly surface_wait?: AgentRunView["surface_wait"];
+  readonly no_browser?: AgentRunView["no_browser"];
+  readonly skill_reads?: AgentRunView["skill_reads"];
   readonly command_preview?: AgentRunView["command_preview"];
   readonly tool_previews?: AgentRunView["tool_previews"];
   /** What the person's checks and hooks did in the round. */

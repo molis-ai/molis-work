@@ -2292,6 +2292,7 @@
     "coding.checkpoints.look": "確認",
     "coding.round.run-check": "確認して修正",
     "coding.round.run-check-prompt": "テストとチェックを一通り実行して、問題があれば直してください。",
+    "coding.round.look-prompt": "変更したページを開いて確認し、問題があれば直してください。",
     "coding.agent-prompt.rerun-check.title": "確認済みのチェックを再実行",
     "coding.agent-prompt.rerun-check.purpose": "元のコマンドと現在のプロジェクトを確認し、対象のチェックだけを再実行します。",
     "coding.change.reader.check-record": "Coding に戻り、このターンの記録を確認してください",

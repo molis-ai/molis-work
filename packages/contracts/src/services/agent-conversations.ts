@@ -167,6 +167,14 @@ export interface AgentNetworkState {
   unsandboxed: boolean;
 }
 
+/** A switch of the person's that keeps the side panel's browser from a conversation: the project's network, the conversation's, the plugin's leave for the panel, or AI's use of the browser. */
+export type AgentSurfaceBlock = "project-network" | "conversation-network" | "plugin" | "ai";
+/** What the person can do about the page or the computer of a round: what it waits to have back, or what still keeps the browser from a conversation whose round went without it (`AgentRunView.no_browser`). Neither: nothing. */
+export interface AgentSurfaceNeed {
+  hand_back?: import("./ui-surfaces.js").HostSurfaceKind;
+  blocked?: AgentSurfaceBlock[];
+}
+
 const text = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const id = { type: "string", minLength: 1 } as const;
 const session = { type: "object", required: ["runtime_id", "session_id"], properties: { runtime_id: id, session_id: id } } as const;

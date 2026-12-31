@@ -577,10 +577,14 @@ export interface AgentRunPicture {
 /** Where a plugin's page reads one of its rounds' pictures: `?runtime=&session=&run=&picture=`, answered `{ media_type, data }` in base64. */
 export const PLUGIN_RUN_PICTURE_PATH = "/api/host/plugin-run-picture";
 
-/** A round as another plugin may be told of it, the one that handed the work over included: without the pictures, which are the person's. */
-export function agentRunForOthers({ pictures: _pictures, ...view }: AgentRunView): AgentRunView {
+/** A round as another plugin may be told of it, the one that handed the work over included: without the pictures and what the person has switched off, which are the person's. */
+export function agentRunForOthers({ pictures: _pictures, no_browser: _switch, ...view }: AgentRunView): AgentRunView {
   return view;
 }
+
+/** What kept the side panel's browser from a round and is the person's to change: the network off, the plugin's leave for the panel taken back, or AI's use of the browser turned off. */
+export const AGENT_NO_BROWSER = ["network", "plugin", "ai"] as const;
+export type AgentNoBrowser = typeof AGENT_NO_BROWSER[number];
 
 export interface AgentSurfaceWait {
   readonly surface: import("./ui-surfaces.js").HostSurfaceKind;
@@ -617,6 +621,8 @@ export interface AgentRunView {
   pictures?: readonly AgentRunPicture[];
   /** What the round's next look at the page or the computer waits for. Absent while it waits for nothing; the round stays `running`, and stopping it or writing to it acts at once. */
   surface_wait?: AgentSurfaceWait;
+  /** Why the round began without the side panel's browser, when that is the person's to change. Absent when it had it, or when nothing they switch would have given it. */
+  no_browser?: AgentNoBrowser;
   /** What the person's checks came to in this round. Absent while none ran and none waits to be looked at. */
   checks?: import("./agent-host-checks.js").AgentRoundChecks;
   /** References to durable command facts, not inferred from assistant text. */

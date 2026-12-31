@@ -14365,7 +14365,7 @@
     "workbench.permission-words.meaning-platform-permission": "平台权限：{permission}",
     "workbench.permission-words.plugins-own-permission": "插件自己的权限",
     "workbench.permission-words.it-says": "插件说明：{said}",
-    "workbench.permission-words.meaning-storage-private": "在这个插件自己的私有空间里保存和读取数据，别的插件读不到",
+    "workbench.permission-words.meaning-storage-private": "在这个插件自己的私有空间里保存和读取数据",
     "workbench.permission-words.meaning-actions-delegate": "这项权限范围很广，插件能以你的身份调用动作目录中的操作。要求单独授权的操作仍需相应权限。",
     "workbench.permission-words.meaning-model-invoke": "调用你配置的模型来生成内容，可能产生模型费用",
     "workbench.permission-words.meaning-model-read": "查看有哪些模型、能不能用，不调用模型",

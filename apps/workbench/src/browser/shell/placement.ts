@@ -638,7 +638,7 @@ function createPlacementMetadataState(host: PlacementHost) {
         : readText("workbench.placement.current-project");
   const api = <T = unknown>(path: string, body?: unknown, page?: string | null, signal?: AbortSignal) =>
     molisWorkRequest<T>(route("/api/placement/" + path), {
-      readOnly: path === "describe",
+      readOnly: path === "describe" || path === "convert-targets" || path === "attach-targets",
       body,
       signal,
       ...(page ? { headers: { "x-molis-context-page": page } } : {}),

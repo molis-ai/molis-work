@@ -549,7 +549,7 @@ function renderStageFile(
 export function mountMaterialsStage(host: { route(path: string): string; kit: MaterialsKit }) {
   const readText = globalThis.t.text;
   const post = <T>(path: string, body: unknown) =>
-    molisWorkRequest<T>(host.route(path), { body, fallback: readText("workbench.settings-page.that-did-not-finish") });
+    molisWorkRequest<T>(host.route(path), { body, readOnly: path === "/api/materials/read", fallback: readText("workbench.settings-page.that-did-not-finish") });
   const { renderFilePreview, materialsReader: createReader } = host.kit;
   const mountMaterials = (root: HTMLElement | null) => {
     if (!root) return null;

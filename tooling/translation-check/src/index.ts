@@ -8,7 +8,7 @@ import {
 import { checkUndeclaredPacks, declarationReader, declaredOwners, mentionManifest, readMessages, type PackDefinition } from "./repository.js";
 import { collectRaiserNames, isSourceFile, ownerOf, scanSources, sourceOf, unwrap } from "./scan.js";
 
-export { scanFile, isSourceDirectory, isSourceFile } from "./scan.js";
+export { scanFile, isSourceDirectory, isSourceFile, withoutComments } from "./scan.js";
 
 export interface TranslationSnapshot { readonly files: readonly string[]; read(file: string): string | null }
 /** A `t` / `say` call whose key the scanner resolved. */

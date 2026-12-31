@@ -227,6 +227,9 @@ export interface AssistantMemoryCandidate {
   /** When it applies. */
   applies: string;
   state: "pending" | "accepted" | "discarded" | "expired" | "cancelled";
+  /** A correction's original is read separately by the person's management view. */
+  supersedes?: string;
+  fixed_target_version?: number;
   /** The version the panel saw; keeping or declining it names this one, so a suggestion changed meanwhile is refused, not overwritten. */
   version: number;
   created_at: string;

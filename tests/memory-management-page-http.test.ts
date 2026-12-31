@@ -182,7 +182,7 @@ test("a suggestion reworded with a provider's key is refused in words over HTTP,
     { text, kind: "preference", basis: "explicit", why: "Said twice this week", from: "work", ...(supersedes ? { supersedes } : {}) });
   const alone = await suggest("Keep a formal tone in letters"), replacing = await suggest("Answer in one short sentence", saved.memory_id);
   const accept = async (candidate: { candidate_id: string; version: number }, text: string, operation_id: string = crypto.randomUUID()) => {
-    const response = await env.request(`/api/memory/candidates/${candidate.candidate_id}/accept`, { method: "POST", body: { expected_version: candidate.version, text, operation_id } });
+    const response = await env.request(`/api/memory/candidates/${candidate.candidate_id}/accept`, { method: "POST", body: { expected_version: candidate.version, ...(candidate === replacing ? { expected_target_version: saved.version } : {}), text, operation_id } });
     return { status: response.status, body: await response.json() as { code?: string; text_key?: string; details?: { outcome?: string } } };
   };
   const steps = () => { const ledger = openMemoryLedger({ homeDirectory: env.home }); try { return ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID); } finally { ledger.close(); } };

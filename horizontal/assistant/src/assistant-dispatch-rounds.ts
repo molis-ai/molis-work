@@ -29,7 +29,8 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase" | "ende
   if (intent?.schedule_label && latest && !agentRoundOver(latest))
     throw assistantErrors.busy("Previous round still active", { key: "workbench.assistant-followup.busy" });
   if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
-  if (intent?.steer_run_id && intent.steer_run_id !== latest?.ref.run_id)
+  const target = intent?.steer_run_id ?? intent?.only_after;
+  if (target && (!latest || latest.ref.run_id !== target || (intent?.only_after && !isTerminalAgentPhase(latest.phase))))
     throw assistantErrors.stale("The addressed run is no longer current", { key: "workbench.assistant-send.run-changed" });
   if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !agentRoundOver(latest)))
     throw assistantErrors.stale("Answer claimed by another round", { key: "workbench.assistant.error.answer-taken" });
@@ -262,11 +263,15 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
   assertSendCurrent(stillCurrent);
   const snapshot = await adapter.readSession(sessionRef(work));
   assertFreshReport(Boolean(snapshot.latest_run));
-  const session = await reportTurn(adapter, sessionRef(work), snapshot, runId => store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
+  // Finishing a setup cannot stop a report another window has since started.
+  const session = intent?.only_after ? snapshot : await reportTurn(adapter, sessionRef(work), snapshot, runId => store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
   if (session.recovery) throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
   assertSendCurrent(stillCurrent);
   const latest = session.latest_run;
   assertDispatchTarget(latest, intent);
+  // Starting a round takes the queue. An automatic follow-up needs to know it is empty.
+  if (intent?.only_after && (session.queued_inputs?.length !== 0 || session.unsettled_write || session.unsettled_below || session.checkpoint_busy))
+    throw assistantErrors.stale("The conversation has pending work", { key: "workbench.assistant-send.run-changed" });
   // A round that ended on a write nobody knows the outcome of is over: the person is heard, and only writing waits for their word on it.
   if (latest && (!agentRoundOver(latest) || intent?.about || addressesRound(intent))) {
     if (latest.phase === "reconcile-required" && !agentRoundOver(latest)) throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: readWorkbenchText("workbench.assistant.error.check-work") });
@@ -317,7 +322,9 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const { store, actorId, now, starting, chosenMemory, link, host, adapter, role, chosen, autoSkills, original_input, inputEffect, handoff } = deps;
   const clearPending = () => { chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
   // Before the wait is withdrawn: what the person says now may take up what it was for.
-  const waiting = intent?.byHost ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
+  const waiting = intent?.byHost && !intent.only_after ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
+  if (intent?.only_after && waiting.length)
+    throw assistantErrors.stale("The conversation is waiting for a reply", { key: "workbench.assistant-send.run-changed" });
   const previousWaitWithdrawn = !intent?.byHost && await link.continuations.withdraw(work, "The user updated the task; proceed with the latest instructions", inputEffect);
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
   chosenMemory.delete(work.work_id);

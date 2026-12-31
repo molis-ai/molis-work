@@ -595,10 +595,15 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await frame.click(back);
   await frame.waitFor(`${shown(merged)} && ${visible(edit)}`);
   assert.ok((await frame.evaluate<string>(reading)).includes(whole));
+  // Reopen against the latest title: the other writer's earlier rename must not be in our draft.
+  await frame.click(back);
+  await frame.waitFor(visible(row(made)));
+  const latest = await rename("Summer ferry", merged.body);
+  await frame.click(row(made));
+  await frame.waitFor(shown(latest));
   await frame.click(edit);
   await frame.waitFor(`${value(body)} === ${JSON.stringify(rest)}`);
-  // A title seen while returning to the editor was never typed by this writer.
-  const latest = await rename("Summer ferry", merged.body);
+  assert.equal(await frame.evaluate(value(title)), latest.title);
   await frame.click(save);
   await frame.waitFor(shown({ ...latest, revision: latest.revision + 1 }));
   const { material: final } = await browser.web.get<{ material: Material }>(url);

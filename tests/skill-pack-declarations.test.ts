@@ -1,4 +1,4 @@
-// Skill pack declarations (specs/skill-packs/contract-design.md §3, §4, C-1): a plugin with only declarations, the
+// Skill pack declarations (specs/archive/skill-packs/contract-design.md §3, §4, C-1): a plugin with only declarations, the
 // Skill declaration's new fields, the content package and SKILL.md frontmatter. Every refusal here is asserted as a refusal: the
 // error is `plugin.declaration_invalid`, and `details.problems` points at the key, Skill and file that caused it.
 import assert from "node:assert/strict";

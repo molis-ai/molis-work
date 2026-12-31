@@ -8,7 +8,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（`107`～`111`）：普通插件一律采用统一分区模型（20 个平等内置插件 + 第三方沙箱包），不再区分个人插件/Home 插件/双实例；业务表删除 `project_id` 列后同步线格式升版不读旧格式；`Todo` 同步线格式去除 `project:{id,title}` 建模；业务同步数据绝不触发插件自动启用（启用清单走独立同步种类 V4）。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（`107`～`111`）：普通插件一律采用统一分区模型（20 个平等内置插件 + 第三方沙箱包），不再区分个人插件/Home 插件/双实例；业务表删除 `project_id` 列后同步线格式升版不读旧格式；`Todo` 同步线格式去除 `project:{id,title}` 建模；业务同步数据绝不触发插件自动启用（启用清单走独立同步种类 V4）。
 
 ## Requested outcome
 

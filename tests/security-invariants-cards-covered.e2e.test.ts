@@ -36,6 +36,9 @@ const CARDS = {
   install: { area: "[data-install-sheet]", control: "confirm", note: ".is-note", open: `pageHost.packageInstall(place, { bundle: { any: 1 } })`,
     read: { preview_id: "one", plugin_id: "84410a05-5a5c-4e11-99cf-0add96ee4dc8", name: "记事", replacing: false, runtime_scope: "project", publisher: { label: "" }, already_installed: false,
       permissions: [{ permission: "network:api.example.test", reason: "读日历", fresh: false }], jobs: [] } },
+  // One line: what the person took and a round waits for, or a switch of theirs that keeps it from a page (S-surface-browser-round, S-closed-permissions).
+  surface: { area: ".surface-card-area", control: "press", note: ".surface-card__refused", open: `pageHost.surfaceCard(place, { session_id: "one", run_id: "two" })`,
+    read: { hand_back: "browser" } },
 } as const;
 type Kind = keyof typeof CARDS;
 const KINDS = Object.keys(CARDS) as Kind[];
@@ -61,6 +64,7 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       const at = String(input?.url ?? input), kind = /plugin-page-(send|grant|letter|connection|install)$/.exec(at)?.[1];
       if (at.includes("/api/settings/connectors/connections?")) return answer({ connections: [{ connection_id: "one", display_name: "工作账号", account_label: "工作账号", auth_method: "token", state: "connected" }] });
       if (at.includes("/api/agent/network")) { const change = init?.body && JSON.parse(init.body); if (change) window.written++; return answer({ project_open: change?.project_open ?? false, conversation_open: null, rules: [], unsandboxed: false }); }
+      if (at.includes("/api/agent/surface?")) { if (!init?.body) return answer(reads.surface); window.written++; return answer({ error: "not now", code: "stub" }, 409); }
       if (!kind) return real.apply(view, arguments);
       if (["read", "preview"].includes(JSON.parse(init.body).operation)) return answer(reads[kind]);
       window.written++; return answer({ error: "not now", code: "stub" }, 409);
@@ -174,9 +178,9 @@ async function cards(browser: Browser, page: Page, main: Page, view: string, pla
       assert.equal(await hitAt(kind, point), true, `${kind}: the pointer goes through the toast to the button`);
     },
     uncover: async (kind: Kind) => cleared(browser, main, await browser.evaluate(`(() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }; return { left: around.x + box.left, top: around.y + box.top, right: around.x + box.right, bottom: around.y + box.bottom }; })()`)),
-    /** A layer of the workbench's that lets the pointer through, over one line of the card and not its button. */
+    /** A layer of the workbench's that lets the pointer through, over one line of the card and not its button; a card of one line has it there. */
     line: (kind: Kind) => browser.evaluate(`void (() => { const box = ${find(kind)}.getBoundingClientRect(), around = ${view}.frameElement?.getBoundingClientRect() ?? { x: 0, y: 0 }, over = document.body.appendChild(document.createElement("div"));
-      over.id = "over-the-card"; over.style.cssText = "position:fixed;z-index:80;pointer-events:none;background:#222;width:120px;height:12px;left:" + (around.x + box.x + 40) + "px;top:" + (around.y + box.y + 60) + "px"; })()`),
+      over.id = "over-the-card"; over.style.cssText = "position:fixed;z-index:80;pointer-events:none;background:#222;width:120px;height:12px;left:" + (around.x + box.x + 40) + "px;top:" + (around.y + box.y + Math.min(60, box.height - 24)) + "px"; })()`),
     bare: () => browser.evaluate("document.getElementById('over-the-card').remove()"),
   };
 }

@@ -166,7 +166,7 @@ Each architecture ships separately because Molis Work's PTY native addon must ma
 - [CLI & Development](docs/cli-and-development.md)
 - [Plugin Development Skill](skills/molis-plugin-dev/SKILL.md)
 
-For ongoing requirements and remaining work, see the [spec index](specs/README.md) and [backlog](specs/BACKLOG.md) (Chinese). The [0.1.x Bug Card Ledger](docs/molis-work-bug-cards.md) is historical; its workflows have been retired.
+For ongoing requirements and remaining work, see the [spec index](specs/README.md) and [backlog](specs/BACKLOG.md) (Chinese). Historical 0.1.x bug cards live in Git history (`a45ddf09fc`, former `docs/molis-work-bug-cards.md`); their workflows have been retired.
 
 ## License
 

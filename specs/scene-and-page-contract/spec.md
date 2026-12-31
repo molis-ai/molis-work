@@ -6,7 +6,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（V6）：本规范 P-3a 规划的项目插件成员动作 `projects.plugins.set@1` 扩展为分区级 `partitions.plugins.set@1`（涵盖保留分区 `personal` 与各项目，带成员 revision），在 [`106`](../post-anticorruption-roadmap/reference/batches/106.md)（UPP-A）落地，供场景包采用与助理配置插件共同调用。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（V6）：本规范 P-3a 规划的项目插件成员动作 `projects.plugins.set@1` 扩展为分区级 `partitions.plugins.set@1`（涵盖保留分区 `personal` 与各项目，带成员 revision），在 [`106`](../post-anticorruption-roadmap/reference/batches/106.md)（UPP-A）落地，供场景包采用与助理配置插件共同调用。
 
 ## 0. 这份稿子做什么
 
@@ -27,7 +27,7 @@
 - [Work Brief](../work-brief/spec.md) §1.3、§2，WBR-21～27；
 - 第 36 批角色作用范围定样（用户 2026-11-04 选方案 C「默认跟随，改了才覆盖」，[#1801](https://github.com/molis-ai/molis-work/pull/1801)，合入后改成仓库内链接）；
 - 第 20 批第 2 项只读核查与三项统筹裁定（[#1793](https://github.com/molis-ai/molis-work/pull/1793)）；
-- 第 08 批技能包合同稿（[#1794](https://github.com/molis-ai/molis-work/pull/1794)，`specs/skill-packs/contract-design.md`）。
+- 第 08 批技能包合同稿（[#1794](https://github.com/molis-ai/molis-work/pull/1794)，`specs/archive/skill-packs/contract-design.md`）。
 
 现有合同能用的都直接复用：
 
@@ -470,7 +470,7 @@ SDK 根入口 `inspectHomePageDraft(value: unknown)` 返回带字段路径的声
 
 本人确认导入技能后，宿主使用发起项目及本人的授权，在内存中把选定的 Manifest、正文、资源和清单副本组装为普通内容包。安装服务在任何持久写入前检查路径、声明的资源、Base64 和内容包形状。随应用提供的包按应用目录保存的 UUID 和整包摘要识别。
 
-`apps/local-host/src/plugin-trust-actions.ts` 把包交给同一安装预览。预览只供原项目及发起人回取或确认；宿主在提交前核对本次确认、取消与权限。同一插件 UUID 上相同内容复用原安装，已确认的不同内容才替换旧包。原包和替换包的展示作者都来自各自的 `publisher.publisher_id`。实际安装合同以 [按 UUID 安装插件](../plugin-uuid-install/spec.md) 为准。
+`apps/local-host/src/plugin-trust-actions.ts` 把包交给同一安装预览。预览只供原项目及发起人回取或确认；宿主在提交前核对本次确认、取消与权限。同一插件 UUID 上相同内容复用原安装，已确认的不同内容才替换旧包。原包和替换包的展示作者都来自各自的 `publisher.publisher_id`。实际安装合同以 [按 UUID 安装插件](../archive/plugin-uuid-install/spec.md) 为准。
 
 ## 7. 保存与恢复
 
@@ -601,7 +601,7 @@ type ContentAdoptionReadResult<Value> =
 | P-3c 采用动作与普通包预览 | 第 7.1 节动作声明、第 8 节固定内容采用输入。验证安装预览与采用授权相互独立 | `services/blueprints.ts` | `contracts/services/blueprints` | 合同复用 P-3b 与 36 的采用出处形状。导入接 08 C-2、内容包安装与导入确认。场景采用依赖 P-3a 和主人读写 |
 | P-4 首页与生成页面 | 第 6.5 节八个动作、选择／版本／批准和页面主体公开形状，SDK 静态校验及公共入口接线。已接入的真实边界当批验拒绝。运行、SPC-10／11 与 S-home-page-files／S-home-page-authority／S-home-page-approval 的页面实操归第 37 批 | `services/home.ts`（新）、`platform/actions.ts` | api：`contracts/services/home`（新）、`contracts/platform/actions`、`plugin-sdk/index`。`host-actions.tsv` 只收真实登记 | 05② C-2／C-3 公共形状已在。实际卡片用第 15 批提供方。P-3b／P-3c 共用采用形状，页面主体类型基于现有公开动作合同独立实施 |
 
-**先后**（合同台 2026-11-04 排，[#1806 评论](https://github.com/molis-ai/molis-work/pull/1806#issuecomment-6638722432)；08 C-3 的位置由用户 2026-11-07 改，见[技能包需求第 9 节](../skill-packs/spec.md#9-决策记录)；以下是依赖与接力顺序，不是拆 PR 的清单；第 20 批一个 PR，同一份快照一次一个写手，全部在 02 交接之后）：
+**先后**（合同台 2026-11-04 排，[#1806 评论](https://github.com/molis-ai/molis-work/pull/1806#issuecomment-6638722432)；08 C-3 的位置由用户 2026-11-07 改，见[技能包需求第 9 节](../archive/skill-packs/spec.md#9-决策记录)；以下是依赖与接力顺序，不是拆 PR 的清单；第 20 批一个 PR，同一份快照一次一个写手，全部在 02 交接之后）：
 
 | 顺序 | 片 | 动到的快照 |
 | --- | --- | --- |

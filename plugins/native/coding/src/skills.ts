@@ -1,6 +1,6 @@
 import { methodBody } from "./native-markdown.js";
 import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { CODING_PLUGIN_ID } from "./contract.js";
+import { CHECK_PAGE_SKILL, CODING_PLUGIN_ID } from "./contract.js";
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginActionClient, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -32,7 +32,7 @@ export const codingMethods: readonly PluginMethodDefinition[] = [
     when_to_use: "A feature or a change in behavior that touches more than one part of the code.",
     when_not_to_use: "A single small edit, or a problem whose cause is still to be found (use Find and fix a problem).",
     applies_to: "coding", tools: [], body: methodBody("coding-implement-change") },
-  { skill_id: "coding-check-page", name: "Check the changed page",
+  { skill_id: CHECK_PAGE_SKILL, name: "Check the changed page",
     summary: "Open the page you changed, use it at desktop and phone width, and fix what is wrong before calling it done.",
     description: "Use after changing what a page shows or does. Runs the project, opens the page in the side-panel browser, follows the changed path at the widths that matter, takes screenshots, and fixes and looks again.",
     when_to_use: "A change affects what a person sees or does on a page, before the work is reported as done.",

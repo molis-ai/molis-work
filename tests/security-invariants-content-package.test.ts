@@ -22,7 +22,7 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 // not declare, a declared file that is missing or whose size or digest differs, a path that leaves the package, a key a plugin with only
 // declarations may not write: refused at the preview with nothing written. Installed, it is "declared, not started": no process, no
 // action, no MCP tool; its Skills are registered from the verified package while it is enabled, and a kept package that no longer
-// verifies is not enabled. Acceptance SKC-02, SKC-03, SKC-04, SKP-01, SKP-08 (specs/skill-packs/spec.md §10).
+// verifies is not enabled. Acceptance SKC-02, SKC-03, SKC-04, SKP-01, SKP-08 (specs/archive/skill-packs/spec.md §10).
 
 const AT = "2026-11-08T00:00:00.000Z";
 const who = { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID };

@@ -10,7 +10,7 @@
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（`108`～`109`）：Schedule、Todo、Inbox、Goals 均为统一分区插件，各自读写当前分区库；跨分区只读汇总只经 `overview_projection` 索引（仅本机本人可读，Agent/MCP/插件调用被拒，`S-partition-isolation`）。
+> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../archive/plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)（`108`～`109`）：Schedule、Todo、Inbox、Goals 均为统一分区插件，各自读写当前分区库；跨分区只读汇总只经 `overview_projection` 索引（仅本机本人可读，Agent/MCP/插件调用被拒，`S-partition-isolation`）。
 
 ## 1. 用户的决定
 

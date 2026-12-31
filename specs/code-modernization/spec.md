@@ -85,6 +85,6 @@ Coding 已覆盖会话、计划、变更集、子代理、工作树、评审与�
 ## 6. 关联
 
 - Coding 会话/计划/工作树/审查：[coding-plugin](../coding-plugin/spec.md)、[coding-harness-optimization](../coding-harness-optimization/spec.md)
-- 评审与批准：[coding-quality-assurance](../coding-quality-assurance/spec.md)、[agent-approval](../agent-approval/spec.md)
+- 评审与批准：[coding-quality-assurance](../coding-quality-assurance/spec.md)、[agent-approval](../archive/agent-approval/spec.md)
 - 工作简报/状态页：[work-brief](../work-brief/spec.md)
-- 技能包：[skill-packs](../skill-packs/spec.md)
+- 技能包：[skill-packs](../archive/skill-packs/spec.md)

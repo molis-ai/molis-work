@@ -1,6 +1,6 @@
 # 防腐后路线书 · 执行目录
 
-状态：执行中（2026-12-19 更新：第 `113` 批、`113.1` 批、`111-3b`、`127-5`、`128-1`～`128-3`、`129-2`、`129-6`、`62-3`、`62-4A`、`62-4B-1`、`63-1`、`63-2`、`75-A`、`91-3`、`91-4`、`91B-2` 已合入 `main`，`91B-3` 部分合入；实时进度以 `pnpm roadmap:status --all` 为准）。按[决定 85](reference/decisions.md#decision-85)与[决定 86](reference/decisions.md#decision-86)推进：每批开工前强制执行 Step 0 实码拆解与模式评估，按单插件／单独立功能拆清晰独立小 PR 并行（彻底禁止跨插件/跨功能大规模大 PR），允许对互不重叠目录派并发写手子代理；日常 PR 走 T0/T1 精准测试＋Merge Queue 批合并（摘除日常 `full-suite`），废除手工双刷旧认领板 `#1743`，实时进展以开放／合入的 PR 与自动全景图为准（[泳道并行执行手册](reference/batch-runbook.md)）。各批合入记录见下表与对应批次页，本人验收见各批关联待办。
+状态：执行中（2026-12-31 更新：第 `113`/`113.1` 批、`111` 批、`127` 批、`128` 批、`129` 批、`62` 批（含 `62-4B-2`）、`63` 批、`75-A`、`91`（91A）与 `91B`（`91B-0`～`91B-4`）、`123` 批（除暂停的 `123-5`）、`124` 批、`125` 批、`131` 批、`132` 批、`133` 批与 `134` 批均已合入 `main`，当前推进第 `114`～`122` 批与 `126` 批；实时进度以 `pnpm roadmap:status --all` 为准）。按[决定 85](reference/decisions.md#decision-85)与[决定 86](reference/decisions.md#decision-86)推进：每批开工前强制执行 Step 0 实码拆解与模式评估，按单插件／单独立功能拆清晰独立小 PR 并行（彻底禁止跨插件/跨功能大规模大 PR），允许对互不重叠目录派并发写手子代理；日常 PR 走 T0/T1 精准测试＋Merge Queue 批合并（摘除日常 `full-suite`），废除手工双刷旧认领板 `#1743`，实时进展以开放／合入的 PR 与自动全景图为准（[泳道并行执行手册](reference/batch-runbook.md)）。各批合入记录见下表与对应批次页，本人验收见各批关联待办。
 
 <a id="sample-123-1"></a>
 **2026-12-21 · [第 123 批交互定样](reference/batches/123.md#batch-123-review)**　一骏在六项可点样稿上的答复为「确认这六项定样，检查和独立评审通过后合入关闭」。在对比页导出 Word 默认选「对比后」的版本，从普通菜单导出默认选最新固定版。定稿或导出时冻结眼前的图表，想用新数值先刷新。编辑后页末仍能查看出处。本次只交付[设计样稿](../../docs/design/whole-product/index.html#data)与体检，产品实现和验收另计。
@@ -9,7 +9,7 @@
 
 **从当前已解锁的前置往下做。** 同一批次下，每个独立交付各占一行；点内容看该项产出和前置，点批次号看共同约束、来源、并行和 UI 要求。批次号保持不变；同批无关的子项不互相等待，有先后的写在该项前置里。每批一个文件：开头「给人讲清楚」用大白话说这批做什么、为什么做，末尾「Goal Prompt」可整段交给执行会话。每项开始前按[需求开发流程](reference/development-workflow.md#kickoff-brief)与[决定 86](reference/decisions.md#decision-86) Step 0 先核实实码并拆小，再切工作树写代码。
 
-**12-20 IM 项目讨论。** [第 132 批](reference/batches/132.md)先完成[本地讨论体验](../project-discussion/spec.md)，交第 90 批总验收。1.0 后由团队协作批接续。132-1 到 132-5 落地后的行为写在需求书里，132-6 做联验。先后见[依赖与分工](reference/dependencies.md#deps-2026-12-20-im)。
+**12-20 IM 项目讨论。** [第 132 批](reference/batches/132.md)先完成[本地讨论体验](../archive/project-discussion/spec.md)，交第 90 批总验收。1.0 后由团队协作批接续。132-1 到 132-5 落地后的行为写在需求书里，132-6 做联验。先后见[依赖与分工](reference/dependencies.md#deps-2026-12-20-im)。
 
 **12-14 对话任务板。** [91-2T](reference/batches/91.md#batch-91-item-2t) 接在单轮运行流之后，交付个人助理与 Coding 共用的任务板。两端先联合设计，再按[实施顺序](reference/dependencies.md#deps-2026-12-14-conversation-board)并行开发，接入和合入前等共用部分。
 
@@ -432,7 +432,7 @@
 | [126](reference/batches/126.md) | [`126-1` · 体检与定样](reference/batches/126.md#batch-126-item-1)（2026-11-30 新增外观与语言专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`126-2` · 结构化配色自定义、可读性温和提示、中日文字距与助理做皮肤（精简掉本地字体导入）](reference/batches/126.md#batch-126-item-2)（原 `71-1`；本期暂停，[决定 117](reference/decisions.md#decision-117)） |
 |  | [`126-3` · 全站三语与外观总验收（全局三语＋黄金 E2E 与缺键清零）](reference/batches/126.md#batch-126-item-3)（原 `71-2`、`56-2`） |
-| [127](reference/batches/127.md) | [`127-1` · 合同与新包：提示词去版本、三类、单正文与 `reply_language`，正式定名 `horizontal/prompts` 登记与双通道解析，插件声明只剩一种写法](reference/batches/127.md#batch-127-item-1)（2026-11-30 新增，等 `113` 与 `110` 合入后开工，与 `111` 并行；5 项支持批内串行小 PR，[决定 74](reference/decisions.md#decision-74)、[决定 76](reference/decisions.md#decision-76)、[决定 84](reference/decisions.md#decision-84)、[需求](../prompt-governance/spec.md)） |
+| [127](reference/batches/127.md) | [`127-1` · 合同与新包：提示词去版本、三类、单正文与 `reply_language`，正式定名 `horizontal/prompts` 登记与双通道解析，插件声明只剩一种写法](reference/batches/127.md#batch-127-item-1)（2026-11-30 新增，等 `113` 与 `110` 合入后开工，与 `111` 并行；5 项支持批内串行小 PR，[决定 74](reference/decisions.md#decision-74)、[决定 76](reference/decisions.md#decision-76)、[决定 84](reference/decisions.md#decision-84)、[需求](../archive/prompt-governance/spec.md)） |
 |  | [`127-2` · 英文化、补登记与去重](reference/batches/127.md#batch-127-item-2) |
 |  | [`127-3` · 角色、技能与场景能力收口（对齐 115–126 新结构，搬迁前留一次本机默认模型轻量对照）](reference/batches/127.md#batch-127-item-3) |
 |  | [`127-4` · 界面文案侧：平台不点名插件、不走词典的出口收回、二元语言分支清零、未引用词条升 CI 报错](reference/batches/127.md#batch-127-item-4) |

@@ -550,7 +550,7 @@ test("an issue whose conversation the person paused says so, and the next time d
   assert.deepEqual((await b.view()).runs.map(run => [run.state, run.waits]), [["writing", true]]);
   await b.at(morning(18)); await b.handIn(); await b.ends();
   const { runs, issues } = await b.view();
-  assert.deepEqual([runs.map(run => [run.state, run.problem?.text.key]), issues.items.map(line => line.issue.first)], [[["failed", "work-brief.problem.paused"]], [true]], "the new one goes back to before the one that was paused");
+  assert.deepEqual([runs.map(({ state, problem }) => [state, problem && "key" in problem.text && problem.text.key]), issues.items.map(line => line.issue.first)], [[["failed", "work-brief.problem.paused"]], [true]], "the new one goes back to before the one that was paused");
   assert.deepEqual(b.stopped, ["work-1"], "gone on with later, it would say it was done");
 });
 

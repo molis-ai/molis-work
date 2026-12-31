@@ -192,6 +192,28 @@ test("the shipped page opens the selected side by directory id, even before the 
   assert.equal(page.count("POST /git/diff"), 3);
 });
 
+test("a directory jump to a different folder opens the requested pull number only there", async t => {
+  const reads: string[] = [];
+  const page = mountGitClientHarness(t, (path, _method, _body, query) => {
+    const id = query.get("workspace_id") ?? "first", workspace = { workspace_id: id, name: id };
+    if (path === "/git/state") return { workspace, elsewhere: id !== "first", items: [], handed: [], next_cursor: null, view: { phase: "ready", counts: { staged: 0, changes: 0, conflicts: 0 } } };
+    if (path === "/git/summary") return { workspace, summary: null };
+    if (path === "/git/pulls") {
+      const pull = { number: 18, title: "Pickup", head: "pickup", base: "main", url: "https://github.com/shop/" + id + "/pull/18", mine: true, standing: { turn: "you", state: "ready" } };
+      return { state: "ready", repository: { owner: "shop", name: id }, open: [pull], open_total: 1, merged: [] };
+    }
+    if (path === "/git/pulls/sends") { reads.push(id); return { sends: [], now: "2026-12-31T00:00:00Z" }; }
+    assert.fail(path);
+  });
+  page.blocked.add("GET /git/pulls/detail");
+  page.blocked.add("GET /git/pulls/discussion");
+  page.setVisible(true);
+  await waitUntil(() => !!page.root.querySelector(".pr-row"), "first folder lists #18");
+  page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId: 'folder:["second","pull:18"]' } });
+  await waitUntil(() => reads.length > 0, "a pull was opened");
+  assert.deepEqual(reads, ["second"]);
+});
+
 test("a press on the old folder's file cannot stage the same path in the next folder", async t => {
   const { root, git, state } = await gitDirectory(t);
   git("init", "-q", "-b", "main");

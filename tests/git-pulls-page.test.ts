@@ -3,7 +3,6 @@ import test from "node:test";
 import { format, installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/schemas.js";
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
-import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 
 // The page's modules read the page's own words once, as they load.
 Object.assign(globalThis, { t: uiText, say, format });
@@ -23,25 +22,6 @@ const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready",
   items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, startingWith: null, fixTrouble: null, messages: new Map(), waits: null, switchable: true, ...more });
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
 const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
-
-test("a directory jump to a different folder opens the requested pull number only there", async t => {
-  const reads: string[] = [];
-  const page = mountGitClientHarness(t, (path, _method, _body, query) => {
-    const id = query.get("workspace_id") ?? "first", workspace = { workspace_id: id, name: id };
-    if (path === "/git/state") return { workspace, elsewhere: id !== "first", items: [], handed: [], next_cursor: null, view: { phase: "ready", counts: { staged: 0, changes: 0, conflicts: 0 } } };
-    if (path === "/git/summary") return { workspace, summary: null };
-    if (path === "/git/pulls") return state().answer;
-    if (path === "/git/pulls/sends") { reads.push(id); return { sends: [], now: "2026-12-31T00:00:00Z" }; }
-    assert.fail(path);
-  });
-  page.blocked.add("GET /git/pulls/detail");
-  page.blocked.add("GET /git/pulls/discussion");
-  page.setVisible(true);
-  await waitUntil(() => !!page.root.querySelector(".pr-row"), "first folder lists #18");
-  page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId: 'folder:["second","pull:18"]' } });
-  await waitUntil(() => reads.length > 0, "a pull was opened");
-  assert.deepEqual(reads, ["second"]);
-});
 
 test("the title of an open pull request counts exactly what is listed before its merge", () => {
   const html = drawn();

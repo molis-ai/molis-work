@@ -197,7 +197,7 @@ export class SandboxSpace {
   #tester(locale: string | null, signal?: AbortSignal): ActionCallContext {
     const manifests = [...[...this.#members.values()].map(({ definition }) => definition.manifest), ...this.#beside];
     return {
-      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: this.#partition, audience: "user", principal: { kind: "system" },
+      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: this.#partition, audience: "user", principal: PERSON.principal,
       permissions: [...new Set(manifests.flatMap(({ permissions, actions }) => [...permissions.map(({ permission }) => permission), ...(actions ?? []).flatMap(({ action }) => action.permissions)]))], call_id: randomUUID(),
       ...(locale ? { locale } : {}), ...(signal ? { signal } : {}), assert_authority_current: () => this.#assertActive(),
     };

@@ -80,20 +80,23 @@ function stillSays(now: unknown, before: unknown): boolean {
   return Object.is(now, before);
 }
 
+/** The ids of the rows that were there: an entry that names one of them is that row's. */
+type Ids = ReadonlySet<unknown>;
 /**
- * What entries are known by in both: of the fields in which no two of either are the same, the one by which most are found again. An id is
- * one; where a version gave them new ones, whatever else is their own tells them.
+ * What entries are known by in both: of the fields in which no two of either are the same, one that names the rows they are of, and else the one
+ * by which most are found again.
  */
-function knownBy(before: readonly Entry[], now: readonly Entry[]): string | undefined {
+function knownBy(before: readonly Entry[], now: readonly Entry[], ids: Ids): string | undefined {
   const own = (entries: readonly Entry[], field: string): Set<unknown> | undefined => {
     const said = new Set(entries.map(entry => entry[field]));
     return said.size === entries.length && [...said].every(one => typeof one === "string" || typeof one === "number") ? said : undefined;
   };
-  let best: { readonly field: string; readonly found: number } | undefined;
+  let best: { readonly field: string; readonly names: boolean; readonly found: number } | undefined;
   for (const field of Object.keys(before[0] ?? {})) {
     const had = own(before, field), has = had && own(now, field);
-    const found = has ? [...had].filter(one => has.has(one)).length : 0;
-    if (found > (best?.found ?? 0)) best = { field, found };
+    if (!has) continue;
+    const names = [...had].every(one => ids.has(one)), found = [...had].filter(one => has.has(one)).length;
+    if (found && (!best || (names === best.names ? found > best.found : names))) best = { field, names, found };
   }
   return best?.field;
 }
@@ -116,8 +119,8 @@ function declaredFields(manifest: PluginManifest, capability_id: string): Readon
 
 const places = (indexes: readonly number[]) => ({ count: indexes.length, at: indexes.slice(0, NAMED).map(index => index + 1) });
 
-function compareLists(capability_id: string, at: string, before: readonly Entry[], now: readonly Entry[], unsteady: Unsteady, declared: ReadonlySet<string>): RehearsedFinding[] {
-  const field = knownBy(before, now), found = new Map(now.map((entry, index) => [field === undefined ? index : entry[field], entry]));
+function compareLists(capability_id: string, at: string, before: readonly Entry[], now: readonly Entry[], { unsteady, ids }: Told, declared: ReadonlySet<string>): RehearsedFinding[] {
+  const field = knownBy(before, now, ids), found = new Map(now.map((entry, index) => [field === undefined ? index : entry[field], entry]));
   const gone: number[] = [], changed: number[] = [], fields = new Set<string>(), told: StudioRehearsalTold[] = [], met = new Set<Entry>();
   for (const [index, entry] of before.entries()) {
     const same = field === undefined ? undefined : found.get(entry[field]);
@@ -137,9 +140,13 @@ function compareLists(capability_id: string, at: string, before: readonly Entry[
   ];
 }
 
-function compareAnswers(capability_id: string, before: Answer, now: Answer, unsteady: Unsteady, declared: ReadonlySet<string>): RehearsedFinding[] {
+/** What the installed version said, what it says otherwise from one time to the next, and the rows it said it of. */
+interface Told { readonly answers: Answers; readonly unsteady: Unsteady; readonly ids: Ids; readonly reminders: readonly boolean[] }
+
+function compareAnswers(capability_id: string, before: Answer, now: Answer, told: Told, declared: ReadonlySet<string>): RehearsedFinding[] {
+  const { unsteady } = told;
   const findings: RehearsedFinding[] = [];
-  for (const [at, entries] of before.lists) if (!unsteady.has(spot(capability_id, at))) findings.push(...compareLists(capability_id, at, entries, now.lists.get(at) ?? [], unsteady, declared));
+  for (const [at, entries] of before.lists) if (!unsteady.has(spot(capability_id, at))) findings.push(...compareLists(capability_id, at, entries, now.lists.get(at) ?? [], told, declared));
   const other = [...before.rest].filter(([at, value]) => !unsteady.has(spot(capability_id, at)) && !stillSays(now.rest.get(at) ?? now.lists.get(at), value));
   if (other.length) {
     const fields = [...new Set(other.flatMap(([at]) => at.split(".").slice(-1)))].filter(name => declared.has(name));
@@ -150,14 +157,14 @@ function compareAnswers(capability_id: string, before: Answer, now: Answer, unst
 }
 
 /** What it said the first time and not the second. */
-function unsteadyIn(first: Answers, second: Answers): Unsteady {
+function unsteadyIn(first: Answers, second: Answers, ids: Ids): Unsteady {
   const unsteady = new Set<string>();
   for (const [id, before] of first) {
     const now = second.get(id);
     if (!answered(before) || !answered(now)) continue;
     for (const [at, value] of before.rest) if (!stillSays(now.rest.get(at), value)) unsteady.add(spot(id, at));
     for (const [at, entries] of before.lists) {
-      const again = now.lists.get(at) ?? [], field = knownBy(entries, again), found = new Map(again.map(entry => [entry[field!], entry]));
+      const again = now.lists.get(at) ?? [], field = knownBy(entries, again, ids), found = new Map(again.map(entry => [entry[field!], entry]));
       if (again.length !== entries.length || entries.length && (field === undefined || entries.some(entry => !found.has(entry[field])))) { unsteady.add(spot(id, at)); continue; }
       for (const entry of entries) for (const [name, value] of Object.entries(entry)) if (!stillSays(found.get(entry[field!])![name], value)) unsteady.add(spot(id, at, name));
     }
@@ -232,16 +239,21 @@ function onLibrary<T>(file: string, work: (db: SqliteDatabase) => T): T {
 
 const onlyKey = (columns: readonly { readonly name: string; readonly pk: number }[]) => { const keys = columns.filter(({ pk }) => pk); return keys.length === 1 ? keys[0]!.name : undefined; };
 
+/** The tables of a library, and the ids of their rows. */
+function rowsOf({ file }: Library): { readonly tables: ReadonlySet<string>; readonly ids: Ids } {
+  if (!existsSync(file)) return { tables: new Set(), ids: new Set() };
+  return readSqliteStore(file, db => {
+    const { tables } = describeSqliteSchema(db);
+    return { tables: new Set(Object.keys(tables)), ids: new Set(Object.entries(tables).flatMap(([table, { columns }]) => { const key = onlyKey(columns); return key ? db.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)}`).all().map(row => row.id) : []; })) };
+  });
+}
+
 /**
  * Takes one entry out of each table the version made and filled from what was there before, as the person might: started again, the version may
  * not bring it back. Told by the id, which is one of an old row's, whether or not the version declares where its rows go.
  */
 function takeOneOut(library: Library, before: Library, { databases }: PluginManifest): readonly { readonly table: string; readonly key: string; readonly id: string | number }[] {
-  const had = readSqliteStore(before.file, old => {
-    const { tables } = describeSqliteSchema(old);
-    return { tables: new Set(Object.keys(tables)), ids: new Set(Object.entries(tables).flatMap(([table, { columns }]) => { const key = onlyKey(columns); return key ? old.prepare(`SELECT ${quoted(key)} AS id FROM ${quoted(table)}`).all().map(row => row.id) : []; })) };
-  });
-  const declared = databases?.partition ? describeSqliteBaseline(databases.partition).tables : {};
+  const had = rowsOf(before), declared = databases?.partition ? describeSqliteBaseline(databases.partition).tables : {};
   return onLibrary(library.file, db => {
     db.exec("PRAGMA foreign_keys = OFF");
     return Object.entries(declared).flatMap(([table, { columns }]) => {
@@ -351,13 +363,13 @@ class OnCopy {
 const sizes = (answers: Answers) => new Map([...answers].flatMap(([id, answer]) => answered(answer) ? [...answer.lists].map(([at, entries]) => [spot(id, at), entries.length] as const) : []));
 
 /** What the installed version says of what is there, asked on a copy of its own; undefined where it does not start on it. */
-async function saysNow(copy: PluginCopy, options: RehearsalOptions): Promise<{ readonly answers: Answers; readonly unsteady: Unsteady; readonly reminders: readonly boolean[] } | undefined> {
-  const own = copyAgain(copy, options.folder()), here = new OnCopy(own, options);
+async function saysNow(copy: PluginCopy, options: RehearsalOptions): Promise<Told | undefined> {
+  const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options);
   try {
     try { await here.start(options.installed); } catch { options.signal?.throwIfAborted(); return undefined; }
-    const answers = await here.answers();
+    const answers = await here.answers(), { ids } = rowsOf({ file: copy.library, partition_id: copy.space.partition_id, plugin_uuid: options.installed.manifest.plugin_uuid });
     await pause(TOLD_BY_THE_SECOND_MS, undefined, options.signal ? { signal: options.signal } : {});
-    return { answers, unsteady: unsteadyIn(answers, await here.answers()), reminders: await here.reminders() };
+    return { answers, ids, unsteady: unsteadyIn(answers, await here.answers(), ids), reminders: await here.reminders() };
   } finally { await here.close(); options.discard(own.home); }
 }
 
@@ -366,7 +378,7 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
   const { installed, next, signal } = options, findings: RehearsedFinding[] = copy.files_left_out ? [{ code: "files-left-out" }] : [];
   const before = await saysNow(copy, options);
   if (!before) findings.push({ code: "installed-unreadable" });
-  const own = copyAgain(copy, options.folder()), here = new OnCopy(own, options);
+  const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options);
   const kept: Library = { file: copy.library, partition_id: copy.space.partition_id, plugin_uuid: next.manifest.plugin_uuid }, library: Library = { ...kept, file: own.library };
   const hops = hopsOf(installed.manifest, next.manifest), kepts = existsSync(kept.file);
   const ended = (more: readonly RehearsedFinding[] = [], started_ms?: number): RehearsedSpace => ({ findings: [...findings, ...more], ...(started_ms === undefined ? {} : { started_ms }) });
@@ -384,7 +396,7 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
       if (!comparable.length) findings.push({ code: "nothing-to-compare" });
       for (const [id, answer] of comparable) {
         const said = now.get(id)!;
-        if (answered(said)) findings.push(...compareAnswers(id, answer as Answer, said, before.unsteady, declaredFields(next.manifest, id)));
+        if (answered(said)) findings.push(...compareAnswers(id, answer as Answer, said, before, declaredFields(next.manifest, id)));
         else findings.push({ code: "read-failed", capability_id: id, kind: said.refused });
       }
     }
@@ -414,7 +426,7 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
   } finally { await here.close(); options.discard(own.home); }
 }
 
-async function wayBack(here: OnCopy, library: Library, hops: readonly RowMove[], before: NonNullable<Awaited<ReturnType<typeof saysNow>>>, { installed, signal }: RehearsalOptions): Promise<RehearsedFinding[]> {
+async function wayBack(here: OnCopy, library: Library, hops: readonly RowMove[], before: Told, { installed, signal }: RehearsalOptions): Promise<RehearsedFinding[]> {
   const findings: RehearsedFinding[] = [], from = [...new Map(hops.map(hop => [hop.from, hop.key])).entries()], to = [...new Map(hops.map(hop => [hop.to, hop.to_key])).entries()];
   const more = (tables: readonly (readonly [string, string])[]) => onLibrary(library.file, db => tables.filter(([table, key]) => sqliteTableExists(db, table) && addOneMore(db, table, key) === "refused").map(([table]) => table));
   try { await here.start(installed, () => { if (to.length) findings.push(...more(to).map(table => ({ code: "row-refused", table }) as const)); }); }
@@ -422,7 +434,7 @@ async function wayBack(here: OnCopy, library: Library, hops: readonly RowMove[],
   const answers = await here.answers(new Set([...before.answers].flatMap(([id, answer]) => answered(answer) ? [id] : [])));
   for (const [id, answer] of before.answers) {
     const said = answers.get(id);
-    if (answered(answer) && (!answered(said) || compareAnswers(id, answer, said, before.unsteady, new Set()).length)) findings.push({ code: "no-way-back", capability_id: id });
+    if (answered(answer) && (!answered(said) || compareAnswers(id, answer, said, before, new Set()).length)) findings.push({ code: "no-way-back", capability_id: id });
   }
   if (from.length) { await here.close(); findings.push(...more(from).map(table => ({ code: "no-way-back", table }) as const)); }
   return findings;

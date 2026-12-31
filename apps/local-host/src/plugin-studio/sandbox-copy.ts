@@ -1,4 +1,5 @@
-import { constants, copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync, statfsSync, statSync } from "node:fs";
+import { constants, lstatSync, mkdirSync, readdirSync, statfsSync, statSync } from "node:fs";
+import { copyFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { ActionError, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -23,7 +24,7 @@ export interface PluginCopy {
   readonly space: CopiedSpace;
   /** The plugin's library in it; the file is absent while it keeps none. */
   readonly library: string;
-  /** Its files could not be put in without taking their room twice over, and are not there. */
+  /** There was no room for its files as well, should the disk not share them, and they are not there. */
   readonly files_left_out: boolean;
 }
 
@@ -51,29 +52,21 @@ function* filesUnder(folder: string, below = ""): Generator<string> {
   }
 }
 
-/** Files are shared with the ones they are copied from, not written again. False where the disk cannot, and then none is left behind. */
-function shareFiles(from: string, to: string): boolean {
-  if (!present(from)) return true;
-  try {
-    for (const path of filesUnder(from)) {
-      mkdirSync(dirname(join(to, path)), { recursive: true, mode: 0o700 });
-      copyFileSync(join(from, path), join(to, path), constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE_FORCE);
-    }
-    return true;
-  } catch (error) {
-    // What the plugin took away meanwhile is not in this copy, as it would not be in one made now.
-    if (errorCode(error) === "ENOENT") { rmSync(to, { recursive: true, force: true }); return shareFiles(from, to); }
-    if (!["ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EXDEV", "EINVAL"].includes(String(errorCode(error)))) throw error;
-    rmSync(to, { recursive: true, force: true });
-    return false;
+/** A file is shared with the one it is copied from wherever the disk can do that, and written again where it cannot. */
+async function copyFiles(from: string, to: string, paths: Iterable<string>): Promise<void> {
+  for (const path of paths) {
+    await mkdir(dirname(join(to, path)), { recursive: true, mode: 0o700 });
+    await copyFile(join(from, path), join(to, path), constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
   }
 }
 
-const bytesOf = (library: string) => ["", "-wal"].reduce((sum, suffix) => sum + (statSync(library + suffix, { throwIfNoEntry: false })?.size ?? 0), 0);
+const bytesOf = (paths: Iterable<string>) => { let sum = 0; for (const path of paths) sum += statSync(path, { throwIfNoEntry: false })?.size ?? 0; return sum; };
+/** At most so many copies stand at one time: one is kept as it is, one is tried on, and what a version makes of it takes the third. */
+const COPIES = 3;
 
 /**
  * Copies what the plugin keeps in a space into `into`, an empty folder. The plugin goes on meanwhile, and nothing of its own is written to.
- * There has to be room for three of its library: one is kept as it is, one is tried on, and a new table takes the third.
+ * What a version makes of its files is not what is tried, so they are left out before the rest is.
  */
 export async function copyPlugin(home: string, plugin: CopiedPlugin, space: CopiedSpace, into: string, signal?: AbortSignal): Promise<PluginCopy> {
   const { plugin_uuid, install_id } = plugin, { partition_id } = space;
@@ -81,14 +74,16 @@ export async function copyPlugin(home: string, plugin: CopiedPlugin, space: Copi
   const descriptor = readStorageSpace(home), root = partitionRoot(into, partition_id), copied = pluginLibraryFile(root, plugin_uuid);
   if (descriptor) ensureStorageSpace(into, descriptor);
   mkdirSync(dirname(copied), { recursive: true, mode: 0o700 });
+  const { bavail, bsize } = statfsSync(into), room = bavail * bsize - COPIES * bytesOf([library, `${library}-wal`]);
+  if (room < 0) throw new NoRoomForCopy(-room);
   if (present(library)) {
     if (!lstatSync(library).isFile()) throw new ActionError("actions.forbidden", "Plugin library is not a file", { kind: "forbidden", text_key: "common.error.forbidden" });
-    const { bavail, bsize } = statfsSync(into), short = bytesOf(library) * 3 - bavail * bsize;
-    if (short > 0) throw new NoRoomForCopy(short);
     await copySqliteInUse(library, copied);
   }
   signal?.throwIfAborted();
-  const files_left_out = !shareFiles(files, ownerFilesBase(root, plugin_uuid));
+  const own = present(files) ? [...filesUnder(files)] : [], files_left_out = COPIES * bytesOf(own.map(path => join(files, path))) > room;
+  // What the plugin took away meanwhile is not in the copy, as it would not be in one made now.
+  if (!files_left_out) for (const path of own) await copyFiles(files, ownerFilesBase(root, plugin_uuid), [path]).catch(error => { if (errorCode(error) !== "ENOENT") throw error; });
   copyPersonSettings(home, into, install_id);
   const from = openDueRegistry(home), to = openDueRegistry(into);
   try { from.copyInto(to, { install_id, partition_id }); } finally { from.close(); to.close(); releaseHeldHomeSqlite(into); }
@@ -96,10 +91,7 @@ export async function copyPlugin(home: string, plugin: CopiedPlugin, space: Copi
 }
 
 /** Another copy like this one, before anything ran on it. */
-export function copyAgain(copy: PluginCopy, into: string): PluginCopy {
-  for (const path of filesUnder(copy.home)) {
-    mkdirSync(dirname(join(into, path)), { recursive: true, mode: 0o700 });
-    copyFileSync(join(copy.home, path), join(into, path), constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
-  }
+export async function copyAgain(copy: PluginCopy, into: string): Promise<PluginCopy> {
+  await copyFiles(copy.home, into, filesUnder(copy.home));
   return { ...copy, home: into, library: join(into, copy.library.slice(copy.home.length)) };
 }

@@ -218,9 +218,8 @@ function failedSandboxPreview(draft: { readonly build_uuid: string; readonly plu
   return { ok: false, problems: [...problems], build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, has_client: false, actions: [], views: [] };
 }
 
-function discardSandboxDirs(running: Pick<Running, "code" | "data">): void {
-  rmSync(running.code, { recursive: true, force: true });
-  rmSync(running.data, { recursive: true, force: true });
+function discardSandboxDirs({ code, data }: Pick<Running, "code" | "data">): void {
+  for (const folder of [code, data]) { rmSync(folder, { recursive: true, force: true }); removeEmpty(dirname(folder)); }
 }
 
 async function stopRunningSandbox(running: Running): Promise<void> {
@@ -441,13 +440,17 @@ class StudioSandbox implements StudioSandboxPort {
     if (!installed) return { ok: false, alike: false, problems: [problemOf("not-installed", "common.error.not-found", draft.locale)], spaces: [] };
     if (!parsed.ok) return { ok: false, alike: false, problems: parsed.report.problems, spaces: [] };
     const versions = `${stagedBuildDigest(draft.build)} ${installed.digest}`;
-    let going = this.#rehearsals.get(draft.build_uuid);
-    if (going?.versions !== versions) {
-      going?.control.abort(stopped());
-      await going?.tried.catch(() => undefined);
-      // Another caller may have begun it while the one before came to its end.
-      going = this.#rehearsals.get(draft.build_uuid);
-      if (going?.versions !== versions) {
+    // One of other versions is over, and so is one that everybody gave up on.
+    const same = () => { const one = this.#rehearsals.get(draft.build_uuid); return one?.versions === versions && !one.control.signal.aborted ? one : undefined; };
+    let going = same();
+    if (!going) {
+      const before = this.#rehearsals.get(draft.build_uuid);
+      before?.control.abort(stopped());
+      await before?.tried.catch(() => undefined);
+      if (this.#closed) throw stopped();
+      // Another caller may have begun it while that one came to its end.
+      going = same();
+      if (!going) {
         const control = new AbortController(), begun: Rehearsing = { versions, control, waiting: 0, tried: outsideCalls(() => this.#rehearse(draft, parsed.manifest, installed, versions, control.signal)) };
         going = begun;
         this.#rehearsals.set(draft.build_uuid, begun);
@@ -630,8 +633,6 @@ class StudioSandbox implements StudioSandboxPort {
     this.#stopping.add(stopping);
     try { await stopping; } finally { this.#stopping.delete(stopping); }
     discardSandboxDirs(running);
-    removeEmpty(dirname(running.code));
-    removeEmpty(dirname(running.data));
   }
 
   async close(): Promise<void> {

@@ -15,7 +15,7 @@ import { writeExpenses } from "./fixtures/studio-expenses.js";
 // person agreed to, the swap and the way back are the installation service's (tests/security-invariants-plugin-trial.test.ts).
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
-async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok: boolean; reason?: string }; outcome?: StudioRenewal | null } = {}) {
+async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok: boolean; alike?: boolean; reason?: string }; outcome?: StudioRenewal | null } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "studio-renewal-"))), partition = () => join(home, "projects", "personal"), done: string[] = [];
   t.after(() => rmSync(home, { recursive: true, force: true }));
   let beforeAnswer: (() => Promise<void>) | undefined;
@@ -32,7 +32,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
     sandbox: () => ({ async preview({ build, build_uuid, plugin_uuid }: SandboxDraftRef) {
       const report = JSON.parse(await readFile(join(build, "build-result.json"), "utf8"));
       return { build_uuid, plugin_uuid, ok: report.ok, version: report.version, has_client: report.outputs.includes("client.mjs"), actions: [], views: [], problems: [] };
-    }, async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!ok) queueMicrotask(settled); return { ok, problems: ok ? [] : [{ code: "read-failed", text: reason }] }; } }),
+    }, async start() { return { ok: true, problems: [], actions: [], views: [] }; }, async rehearse() { done.push("rehearsed"); const { ok, alike = ok, reason = "" } = given.rehearsal ?? { ok: true }; if (!alike) queueMicrotask(settled); return { ok, alike, problems: alike ? [] : [{ code: "read-failed", text: reason }], spaces: [] }; } }),
     trials: () => ({ current: () => current, async renew(_version: unknown, call: { assertCurrent(): void }) { call.assertCurrent(); done.push("renewed"); if (given.outcome === undefined || given.outcome === null) current = true; queueMicrotask(settled); return given.outcome ?? null; } }),
   } as unknown as PluginStudioPorts;
   service.registerProvider(pluginStudioActionProvider(home, partition, ports));
@@ -89,6 +89,16 @@ test("a version that loses the person's data on the copy never reaches what they
   await later();
   assert.deepEqual(h.done, ["rehearsed"]);
   assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: { state: "kept", reason: "expenses.list no longer reads" } });
+});
+
+test("a version that shows anything otherwise on the copy waits for the person's own press", async t => {
+  const h = await studio(t, { rehearsal: { ok: true, alike: false, reason: "The new version shows some things differently." } });
+  h.record("passed");
+  h.finish();
+  await h.over();
+  await later();
+  assert.deepEqual(h.done, ["rehearsed"], "it could go in, and does not go in by itself");
+  assert.partialDeepStrictEqual(await h.installed(), { current: false, renewal: { state: "kept", reason: "The new version shows some things differently." } });
 });
 
 test("whoever makes a version hears that it cannot take the other one's place as they test it, once for each version", async t => {

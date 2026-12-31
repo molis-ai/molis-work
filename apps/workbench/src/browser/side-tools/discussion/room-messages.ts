@@ -118,7 +118,7 @@ async function addOlderPage(
   current: () => boolean,
 ): Promise<void> {
   const page = await pageReader(roomPath())(state.messages[0]!.sequence);
-  if (!current() || !state.older) return;
+  if (!current()) return;
   state.messages = [...page.messages, ...state.messages];
   state.older = page.has_more && page.messages.length > 0;
 }
@@ -210,7 +210,8 @@ export function createRoomMessages(
     if (!edge || !state.room || state.stale || state.moreFailed || loadingMore === key) return;
     loadingMore = key;
     const current = () =>
-      key === conversationKey(state) && back === state.back && !state.stale && state.messages.at(side)?.id === edge;
+      key === conversationKey(state) && back === state.back && !state.stale &&
+      state.messages.at(side)?.id === edge && (side !== 0 || state.older);
     try {
       await add(current);
       if (loadingMore === key) loadingMore = "";

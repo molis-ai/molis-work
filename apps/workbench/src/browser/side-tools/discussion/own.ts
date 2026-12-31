@@ -8,7 +8,7 @@ import { focusBox, pane } from "./steps.js";
 /** The person's own messages after they were sent: their words can be changed where they stand, and one taken back can come again. */
 export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread">, paint: () => void) {
   const { t } = globalThis;
-  let open: { id: string; form: HTMLFormElement; close(): void } | null = null;
+  let open: { id: string; form: HTMLFormElement; unavailable(): void; close(): void } | null = null;
   const ask = async (roomId: string, id: string, change: "edit" | "delete" | "restore", body = {}) =>
     (
       await imApi<{ message: ImMessage }>("/rooms/" + encodeURIComponent(roomId) + "/messages/" + encodeURIComponent(id) + "/" + change, {
@@ -37,6 +37,7 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
       ime = createImeGuard();
     let busy = false;
     field.value = msg.body;
+    const original = field.value;
     field.rows = 1;
     field.setAttribute("aria-label", t.text("workbench.discussion.edit"));
     status.setAttribute("role", "status");
@@ -47,10 +48,21 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
     const mine = {
       id: msg.id,
       form,
+      unavailable: () => {
+        if (from !== conversationKey(state) || field.value === original) return mine.close();
+        // Leave just the person's changed field to copy. No message, attachments or save action.
+        const focused = document.activeElement === field;
+        row.replaceWith(form);
+        field.readOnly = true;
+        status.textContent = t.text("workbench.discussion.message-unavailable");
+        acts.querySelector('[type="submit"]')?.remove();
+        if (focused) field.focus({ preventScroll: true });
+      },
       close: () => {
         if (open !== mine) return;
         open = null;
-        if (form.isConnected) form.replaceWith(words);
+        if (row.isConnected) form.replaceWith(words);
+        else form.remove();
       },
     };
     const leave = () => {
@@ -76,7 +88,7 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const text = field.value.trim();
-      if (busy) return;
+      if (busy || !row.isConnected) return;
       if (text === msg.body) return leave();
       busy = field.readOnly = true;
       form.setAttribute("aria-busy", "true");
@@ -90,7 +102,8 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
       } catch (error) {
         showError(status, { cause: error });
       } finally {
-        busy = field.readOnly = false;
+        busy = false;
+        field.readOnly = !row.isConnected;
         form.removeAttribute("aria-busy");
       }
     });
@@ -139,6 +152,7 @@ export function createOwn(state: DiscussionState, room: () => Pick<Room, "reread
     }
     return open.id === id;
   };
-  return { edit, remove, close, editing };
+  const unavailable = (id: string) => { if (open?.id === id) open.unavailable(); };
+  return { edit, remove, close, editing, unavailable };
 }
 export type Own = ReturnType<typeof createOwn>;

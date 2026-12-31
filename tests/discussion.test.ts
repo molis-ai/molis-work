@@ -1101,11 +1101,31 @@ test("a discussion refresh removes only messages known to be gone and keeps the 
   await room.refreshMessages();
   assert.equal(bodyTextOf("m-1"), undefined);
   assert.equal(messagesEl.querySelector("textarea")?.value, "still writing");
-  own.close();
   page = messagePage(1, []);
   await room.refreshMessages();
-  assert.equal(bodyTextOf("m-2"), undefined);
+  assert.equal(messagesEl.querySelector('[data-message="m-2"]'), null);
   assert.equal(emptyEl.hidden, false);
+  const edit = messagesEl.querySelector("textarea")!;
+  assert.equal(edit?.value, "still writing", "only the unsent edit stays available for copying");
+  assert.equal(edit.readOnly, true);
+  await messagesEl.querySelector(".mw-disc-edit")!.dispatch("submit");
+  assert.equal(edit.isConnected, true, "a removed message cannot be submitted");
+  room.readFailed({ status: 403 });
+  assert.equal(edit.isConnected, false);
+});
+
+test("a failed earlier page no longer needs a retry once a refresh reaches the beginning", async () => {
+  const earlier = Promise.withResolvers<Page>();
+  let page = messagePage(2, ["last"], true);
+  const { room, state, bodyTextOf } = await openMessageRoom((before) => before === 2 ? earlier.promise : page);
+  const pending = room.loadOlder();
+  page = messagePage(2, ["last"]);
+  await room.refreshMessages();
+  earlier.reject(new Error("offline"));
+  await pending;
+  assert.equal(bodyTextOf("m-2"), "last");
+  assert.equal(state.error, "");
+  assert.equal(state.moreFailed, false);
 });
 
 test("a later page joins the current discussion without bringing back older words", async () => {

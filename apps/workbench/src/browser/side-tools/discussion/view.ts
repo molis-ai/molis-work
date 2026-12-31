@@ -260,6 +260,7 @@ function paintStream(
       }
       continue;
     }
+    if (!keep.has(id)) actions.own.unavailable(id);
     node.remove();
     existing.delete(id);
   }

@@ -3,7 +3,7 @@ import { workAccounts } from "../agent-definitions/skill-catalog.js";
 import { computerRecordFileSource } from "../computer/computer-record-source.js";
 import { HostAssistantService } from "./assistant-host-service.js";
 import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
+import { assistantActionContext, assistantRefused, newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { capabilityStepReader } from "../action-words.js";
@@ -292,6 +292,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // Reading related objects back from their owners, as the person (in the work's partition), and a material they handed in.
     stepWords: async work => capabilityStepReader({ host: ports.localHost, projectReaders: await projectActionLocaleReaders(ports.localHost, work.project_ref) }),
     scopeActions: async (work, decision, signal) => personClient(work.project_ref, decision, work.work_id, signal), readMaterial: personMaterialReader(ports.localHost),
+    refusedAction: (work, view) => assistantRefused(ports.localHost.permissions?.service, view, assistantActionContext(work)),
     prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(accounts, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).
     // The words around the place are the object's own: one the person keeps from AI is not told of at all.
@@ -307,11 +308,11 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     spacePlugins: projectId => spacePlugins(projectId, ports.homeDirectory),
     connectedServices: () => connectedAccountServices(ports.homeDirectory),
     // How many documents the round could list in the project, for 「本轮情况」 (specs/project-knowledge PMAT-33).
-    knowledgeTally: (projectId, views) => ports.localHost.search?.knowledgeTally(projectId, views) ?? null,
+    knowledgeTally: (projectId, views, reads_without) => ports.localHost.search?.knowledgeTally(projectId, views, reads_without ? { reads_without } : {}) ?? null,
     keptFromAi: (projectId, subject) => ports.localHost.search?.keptFromAi(projectId, subject) ?? false,
-    knowledgeCatalog: async (projectId, views, words) => {
+    knowledgeCatalog: async (projectId, views, words, without) => {
       if (!ports.localHost.search) return null;
-      const reference = await ports.projectReference(projectId), caller = await personContext(reference);
+      const reference = await ports.projectReference(projectId), caller = { ...await personContext(reference), ...(without?.length ? { reads_without: without } : {}) };
       return ports.localHost.search.knowledgeCatalog(projectId, views, words, { caller, client: ports.localHost.actionClient(reference) });
     },
   };

@@ -15,7 +15,7 @@ import {
   STUDIO_LEAD, STUDIO_MEMBERS, type StudioAgentPort, type StudioCall, type StudioDraftWork, studioDraftInstallId, studioErrors, studioMember, type StudioMember, type StudioRound, type StudioSandboxRef,
   type StudioSpeaker, studioStandardsText,
 } from "@molis-ai/molis-work-plugin-studio";
-import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, mayGoOnAlone, PluginDispatches, PROLOGUE_RUNTIME_ID, sessionSubagentExecution, withParts } from "@molis-ai/molis-work-service-agent-host";
+import { type AgentHost, type AgentRoundCalls, type AgentStartAuthority, type DispatchConversation, type DispatchSlots, goOn, mayGoOnAlone, PluginDispatches, PROLOGUE_RUNTIME_ID, roundDoneKey, sessionSubagentExecution, withParts } from "@molis-ai/molis-work-service-agent-host";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { endRounds } from "@molis-ai/molis-work-service-assistant";
 import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
@@ -62,6 +62,8 @@ interface Bound {
   said: string | null;
   /** What the Studio does once that work is done. */
   finished?: (() => void) | undefined;
+  /** The end of the last round before it, by the key it is told by, and what was to be done then: that end can be told once the next work has begun. */
+  earlier?: { readonly key: string; readonly finished: (() => void) | undefined } | undefined;
   /** The latest round a message of the person's began. */
   theirs?: string;
   /** While above zero nobody of the team may do anything: the draft's folder is being swapped (`whileStill`). */
@@ -115,18 +117,10 @@ export class PluginStudioRounds implements StudioAgentPort {
     const bound = this.#bind(round.draft, round.session_id);
     bound.locale = round.locale;
     bound.said = round.task;
-    // What is to happen at the end goes by who asked for the work last. A message that starts nothing leaves the work, and that, as they were.
-    const before = bound.finished;
-    bound.finished = round.finished;
-    try { return await this.#begin(bound, round); }
-    catch (error) { bound.finished = before; throw error; }
-  }
-
-  async #begin(bound: Bound, round: StudioRound) {
     // Said while a round of theirs is on, it goes to that round, which takes it up after the step it is at. A round the team went on with by
     // itself may not touch the requirements, and files come only with a start: that round ends, and the message begins the next.
-    const on = round.person && round.session_id ? await this.#roundOn(round.session_id) : undefined;
-    if (on && on.run_id === bound.theirs && !round.files.length) { if (await this.#tell(on, round)) return on; }
+    const { on: running, latest } = round.session_id ? await this.#roundsOf(round.session_id) : {}, on = round.person ? running : undefined;
+    if (on && on.run_id === bound.theirs && !round.files.length) { if (await this.#tell(on, round)) { bound.finished = round.finished; return on; } }
     else if (on) {
       round.signal?.throwIfAborted();
       await round.beforeEffect?.();
@@ -137,6 +131,9 @@ export class PluginStudioRounds implements StudioAgentPort {
     const said = authority.original_input && { input_id: authority.original_input.input_id, text: round.task, written_by: "person" as const, occurred_at: authority.original_input.occurred_at };
     const { ref } = await this.ports.agentHost.start(PROLOGUE_RUNTIME_ID, { ...this.#request(bound, session, round.task), ...filesOf(round.files), ...(said ? { original_input: said } : {}) }, authority);
     bound.theirs = ref.run_id;
+    // What is to happen at the end goes by who asked for the work last, from here on: a message that starts nothing leaves it as it was.
+    bound.earlier = latest === undefined ? undefined : { key: roundDoneKey(latest), finished: bound.finished };
+    bound.finished = round.finished;
     return { session_id: session.session_id, run_id: ref.run_id };
   }
 
@@ -199,9 +196,12 @@ export class PluginStudioRounds implements StudioAgentPort {
     return this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id });
   }
 
-  async #roundOn(session_id: string): Promise<{ session_id: string; run_id: string } | undefined> {
+  /** The latest round of a conversation, and `on` while it is not over. */
+  async #roundsOf(session_id: string): Promise<{ readonly latest?: string; readonly on?: { session_id: string; run_id: string } }> {
     const { latest_run, recovery } = await this.ports.agentHost.adapter(PROLOGUE_RUNTIME_ID).readSession({ runtime_id: PROLOGUE_RUNTIME_ID, session_id });
-    return latest_run && !recovery && !agentRoundOver(latest_run) ? { session_id, run_id: latest_run.ref.run_id } : undefined;
+    if (!latest_run) return {};
+    const { run_id } = latest_run.ref;
+    return { latest: run_id, ...(!recovery && !agentRoundOver(latest_run) ? { on: { session_id, run_id } } : {}) };
   }
 
   /** Stops a round and waits until it is over. */
@@ -401,7 +401,7 @@ export class PluginStudioRounds implements StudioAgentPort {
       onward: (_round, start) => start(),
       // Of the draft's own conversation the person is told what waits for their word; how a turn of it ended its page shows.
       changed: () => {}, passed: () => {}, tell: (of, part, news) => {
-        if (of.id === part.id && news?.what === "done") bound.finished?.();
+        if (of.id === part.id && news?.what === "done") (news.key === bound.earlier?.key ? bound.earlier.finished : bound.finished)?.();
         tellPart(homeDirectory, owner, of, part, of.id !== part.id || news?.what === "held" ? news : null);
       } }, bound.over.signal);
     agentHost.bindDispatches(owner, dispatches, bound.over.signal);

@@ -2,10 +2,11 @@
 // by the two switches over every AI, and by taking the page over. The real Host, HTTP routes, permissions and SDK; the page and the model are scripted.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { finishSteps } from "./fixtures/board-report.js";
 import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
-import { act, codingWithPanel, lastResult, list, look, page, panelTools, SURFACE } from "./fixtures/coding-side-panel.js";
+import { act, CODING, codingWithPanel, lastResult, list, look, page, panelTools, SURFACE } from "./fixtures/coding-side-panel.js";
 import { untilPasses } from "./fixtures/until-passes.js";
 
 test("2A-2 Coding looks at the side panel's page by itself, and acts there only once the person approved that step", { timeout: 240_000 }, async t => {
@@ -41,6 +42,18 @@ test("S-surface-round the person takes the side panel back from Coding while its
   assert.deepEqual(panelTools((await h.run(() => undefined)).requests()[0]!), SURFACE);
   assert.ok(!(await h.f.host.permissions!.service.listGrants({ principal: { kind: "human", entry: "workbench" }, actor_id: "web-user", audience: "user", permissions: [], project_id: null }, { scopeKey: "home", capabilityPrefix: `service:${AGENT_SIDE_PANEL_PERMISSION}` }, { page_size: 10 })).items.length,
     "turned on again leaves nothing behind");
+});
+
+test("S-surface-round Coding turned off in the project while its round waits for the page ends that round, and nothing is looked at", { timeout: 240_000 }, async t => {
+  const side = page(); let waits = false, looks = 0;
+  const h = await codingWithPanel(t, { ...side.driver, waitsFor: () => { waits = true; return "person"; }, async observe(...given) { looks++; return side.driver.observe(...given); } });
+  const { ref } = await h.start(await h.open(), (request, turn) => turn === 0 ? list : turn === 1 ? look(request) : undefined, "execute");
+  await untilPasses(() => assert.ok(waits, "it waits"), { timeout: 20_000 });
+  const { projects } = await h.f.web.get<{ projects: Array<{ project_id: string; revision: string }> }>("/api/settings/project-plugins");
+  await h.f.web.delete(`/api/settings/projects/${encodeURIComponent(h.projectId)}/plugins`, { plugin_id: CODING, expected_revision: projects.find(one => one.project_id === h.projectId)!.revision });
+  const adapter = ensureSystemAgentService(h.f.host, h.f.home).agentHost.adapter("prologue");
+  await untilPasses(async () => assert.ok(["stopped", "cancelled", "failed"].includes((await adapter.read(ref)).phase), "it is over"), { timeout: 20_000 });
+  assert.equal(looks, 0);
 });
 
 test("S-surface-round a sub-task of a Coding round is never offered the side panel", { timeout: 240_000 }, async t => {

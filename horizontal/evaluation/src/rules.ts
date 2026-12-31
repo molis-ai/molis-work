@@ -33,6 +33,7 @@ import {
   workModeExpectsReply,
 } from "./unknown-and-funnel.js";
 import { words } from "./words.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface EvaluationJudgeQuestion {
   /** What the person asked for, word for word. */
@@ -363,6 +364,13 @@ function evalLeftOpen(rule: EvaluationDeterministicRule, ctx: RuleEvaluationCont
   return left === rule.left_open ? ok(rationale, []) : fail(rationale, []);
 }
 
+function evalInItem(rule: EvaluationDeterministicRule, ctx: RuleEvaluationContext): RawVerdict {
+  const names = ctx.answer?.in_items;
+  if (names === undefined) return unknown(["evidence_missing"], words("workbench.evaluation.reason.conversation-item-unread"), []);
+  const rationale = names.length ? words("workbench.evaluation.reason.conversation-in-item", { name: listArg([...names]) }) : words("workbench.evaluation.reason.conversation-in-none");
+  return names.length === (rule.in_item === undefined ? 0 : 1) && names[0] === rule.in_item ? ok(rationale, []) : fail(rationale, []);
+}
+
 /** What became of the plugin the question had made. What only the person can try is not counted as working, nor as broken. */
 function evalPluginMade(ctx: RuleEvaluationContext): RawVerdict {
   const made = ctx.answer?.made;
@@ -422,6 +430,7 @@ function evalDeterministic(given: EvaluationDeterministicRule, stage: Evaluation
     }
     case "board_tasks": return evalBoardTasks(rule, ctx);
     case "conversation_left_open": return evalLeftOpen(rule, ctx);
+    case "conversation_in_item": return evalInItem(rule, ctx);
     case "plugin_made": return evalPluginMade(ctx);
     case "stage_sequence": return evalStageSequence(rule, ctx);
     case "distinct_owner_versions": return evalDistinctVersions(rule, matched, ctx);

@@ -336,7 +336,8 @@ export class AssistantOutcomes {
   /** A change that declares how it is undone leaves that undo on its work, with the exact input its output gives. */
   recordUndo(work: StoredWork, view: ActionView, output: unknown, made?: AssistantUndoable["made"]): void {
     const undo = undoOf(view, output, this.now(), made ? { made } : {});
-    if (!undo) return;
+    // The platform had put the conversation in that item already: its own record takes the same thing back.
+    if (!undo || this.store.undos(this.actorId, work.work_id).some(one => one.put_in && one.state === "available" && isDeepStrictEqual([one.reference, one.input], [undo.reference, undo.input]))) return;
     const adoptionId = view.provider.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID ? undo.input.adoption_id : undefined;
     if (typeof adoptionId === "string" && this.store.undos(this.actorId, work.work_id).some(record => record.undo_id === adoptionId)) return;
     this.store.saveUndo(work, typeof adoptionId === "string" ? { ...undo, undo_id: adoptionId } : undo);

@@ -16,7 +16,7 @@ function drawRow(row: HTMLElement, item: ListItem, waits: boolean): void {
   const unstage = item.kind === "staged", label = uiText(unstage ? "git.op.unstage-file" : "git.op.stage-file", { path: item.path.join("/") });
   const single = item.kind === "conflicts" || waits ? "" : `<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-git-single="${unstage ? "unstage" : "stage"}" tabindex="-1" aria-label="${label}" title="${label}">${icon(unstage ? "minus" : "plus")}</button>`;
   const html = `<span class="git-lead">${waits ? renderStateRing({ state: "approval", size: 14 }) : `<b data-change="${letter}" aria-hidden="true">${letter === "!" ? sign : icon("file")}</b>`}${
-    item.kind === "conflicts" || waits ? "" : '<input type="checkbox" class="mw-check" tabindex="-1" aria-hidden="true">'}</span><span class="git-name" translate="no"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(folder)}</small></span><small class="git-change" data-change="${letter}">${escapeHtml(said)}</small>${single}`;
+    item.kind === "conflicts" || waits ? "" : '<input type="checkbox" class="mw-check" tabindex="-1" aria-hidden="true">'}</span><span class="git-name" translate="no"><strong>${escapeHtml(name)}</strong>${folder ? `<small>${escapeHtml(folder)}</small>` : ""}</span><small class="git-change" data-change="${letter}">${escapeHtml(said)}</small>${single}`;
   row.title = item.label;
   if (drawn.get(row) === html) return;
   drawn.set(row, html);

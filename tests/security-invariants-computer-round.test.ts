@@ -415,6 +415,39 @@ test("S-surface-computer-round a round at something else for a minute gives the 
   await observeSurface(f.surface, "screenshot", next.control);
 });
 
+test("S-surface-computer-round only the time its other steps take counts as being at something else: not the model thinking, nor a step that waits for an answer", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), holder = context(), next = context(), now = Date.now; let ahead = 0;
+  t.mock.method(Date, "now", () => now() + ahead);
+  await f.open(holder); f.surface.onWaitChanged!(() => undefined, next.control);
+  const another = (state: "doing" | "asking" | "thinking", ms: number) => { f.surface.step!(holder.control, state); ahead += ms; return f.surface.waitsFor!(next.control); };
+  f.surface.turned!(holder.control, true);
+  assert.equal(another("doing", 1_000), "turn");
+  assert.equal(another("thinking", 300_000), "turn", "one short step, and then a long thought");
+  f.surface.turned!(holder.control, true);
+  assert.equal(another("asking", 300_000), "turn", "its next one waits for the person");
+  f.surface.turned!(holder.control, true); ahead += 300_000;
+  assert.equal(f.surface.waitsFor!(next.control), "turn", "and so it does while one beside it begins");
+  assert.equal(another("doing", 50_000), "turn");
+  assert.equal(another("thinking", 300_000), "turn");
+  assert.equal(another("doing", 10_000), null, "a minute of other steps, however it was spread");
+  f.surface.turned!(holder.control, false);
+  assert.equal(another("doing", 300_000), "turn", "at the computer again, nothing of it counts");
+});
+
+test("S-surface-computer-round what the person took is waited for as theirs only by the round that goes on once they hand it back", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), holder = context(), next = context(), last = context();
+  const wait = (who: ReturnType<typeof context>) => f.surface.onWaitChanged!(() => undefined, who.control), says = () => [holder, next, last].map(who => f.surface.waitsFor!(who.control));
+  await f.open(holder); wait(next); wait(last);
+  f.desk.takeOver();
+  assert.deepEqual([says(), f.desk.state().control.awaited], [["person", "turn", "turn"], undefined], "nobody goes on: the round that has it is at something else");
+  const over = wait(holder);
+  assert.equal(f.desk.state().control.awaited, true);
+  over();
+  assert.equal(f.desk.state().control.awaited, undefined);
+  await f.surface.release!(holder.control, "completed");
+  assert.deepEqual([says().slice(1), f.desk.state().control.mode, f.desk.state().control.awaited], [["person", "turn"], "taken-over", true], "it is still theirs, and the next in the queue goes on after them");
+});
+
 test("S-surface-computer-round the person lets one that waits go first or do without, and what they hold themselves stays theirs until they hand it back", { timeout: 15_000 }, async t => {
   const f = await fixture(t), holder = context(), early = context(), later = context();
   await f.open(holder);
@@ -423,7 +456,7 @@ test("S-surface-computer-round the person lets one that waits go first or do wit
   f.desk.takeOver();
   const held = f.surface.onWaitChanged!(() => undefined, holder.control);
   f.desk.first(idOf(1));
-  assert.deepEqual([holder, early, later].map(who => f.surface.waitsFor!(who.control)), ["person", "person", "person"]);
+  assert.deepEqual([holder, early, later].map(who => f.surface.waitsFor!(who.control)), ["turn", "turn", "person"], "nobody goes on before they hand it back, and then the one they let go first");
   assert.equal(f.desk.state().control.mode, "taken-over");
   f.desk.handBack();
   assert.deepEqual([holder, early, later].map(who => f.surface.waitsFor!(who.control)), ["turn", "turn", null]);

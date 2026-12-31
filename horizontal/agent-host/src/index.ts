@@ -27,7 +27,7 @@ export { followFolders } from "./dispatch/folders.js";
 export { isOutside, OutsideParts, type OutsidePorts } from "./dispatch/outside.js";
 export { partsOfTurnedOff, type TurnedOffPorts } from "./dispatch/turned-off.js";
 export type { DispatchConversation, DispatchFacts, DispatchInput, DispatchPermission, DispatchPlace, DispatchScene, DispatchTaken, DispatchTaker, DispatchTakers, HandedBackNow, OutsideEnd, OutsideMessage, OutsideTool, OutsideTools } from "./dispatch/port.js";
-export { callerTells, helpersAtWork } from "./dispatch/news.js";
+export { callerTells, helpersAtWork, roundDoneKey } from "./dispatch/news.js";
 export { cameAlone, cameOf, followUps, partSteps, theirOwn, worksFor } from "./dispatch/parts.js";
 export { conversationOfJob, followedJobKey, jobToFollow, type JobToFollow, withReportedJobs } from "./followed-jobs.js";
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
@@ -115,7 +115,7 @@ export { AGENT_RUNTIME, AGENT_TOOLS, changesFiles, SURFACE_TOOLS } from "./tool-
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";
 export { listProviderModels, type ListedModel, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
-export type { AsideMaterial } from "./capability-registration.js";
+export type { AsideMaterial, AsideMeans } from "./capability-registration.js";
 export { namedSkills, type TurnContextStarter } from "./turn-context.js";
 export { sessionSubagentExecution, subagentExecution } from "./run-start.js";
 export { reviewProposalVersion } from "./review-decisions.js";

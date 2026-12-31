@@ -201,6 +201,8 @@ export interface EvaluationAnswer {
   readonly recall_failed?: true;
   /** Whether the conversation stays among the person's work, to go on with (`WorkEvent.left_open`). Absent: the question does not look at it, or the model did not say. */
   readonly left_open?: boolean;
+  /** The names of the work items the conversation is in once it is answered. Absent: the question does not look at it, or it could not be read. */
+  readonly in_items?: readonly string[];
   /**
    * From the person's first message until the Assistant stopped, as they would have waited. The work's records (`usage.elapsed_ms`) begin only
    * with the round, after what was done to prepare it. Absent: the environment did not say.

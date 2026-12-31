@@ -1,4 +1,4 @@
-import { type ActionAvailability, type ActionDefinition, ActionError, type ActionProvider, type ActionReference, type ActionRegistryPort, type ActionView, type InferActionInput, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionAvailability, type ActionCallContext, type ActionDefinition, ActionError, type ActionProvider, type ActionReference, type ActionRegistryPort, type ActionView, type InferActionInput, bindActionHandler, readsWithout } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpReadTrust, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { type McpToolAnnotations } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -6,6 +6,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import {
   CONNECTOR_MCP_CAPABILITY_PREFIX, connectorMcpProviderId, EXTERNAL_MCP_PERMISSION, 
 } from "./connector-permissions.js";
+import { connectorHost } from "./connector-host.js";
 import { captureMcpOperationSource, mcpConnectionIdentity, type StoredMcpConfiguration } from "./mcp-pool.js";
 import { callMcpConnectionTool, closeRevokedMcpSessions, mcpSessionOwner, readMcpConnectionResource, withdrawMcpSessions } from "./mcp-transport.js";
 import {
@@ -79,8 +80,8 @@ const mapMcpFailure = (error: unknown) => (
     "MCP connection failed", { text_key: error.text_key ?? "common.error.unavailable", text_args: error.text_args })
   : error;
 
-function connectorMcpAvailability(homeDirectory: string, connectionId: string, label: string): () => ActionAvailability {
-  return () => {
+function connectorMcpAvailability(homeDirectory: string, connectionId: string, label: string): (caller: ActionCallContext) => ActionAvailability {
+  return caller => {
     const present = withConnectorConnections(homeDirectory, store => store.get(connectionId), true);
     if (!present) return { available: false, code: "actions.connection_unavailable", reason: "MCP connection removed", text_key: "workbench.connectors.error.named-removed", text_args: { name: label } };
     if (!present.enabled || present.disconnected_at) {
@@ -90,6 +91,10 @@ function connectorMcpAvailability(homeDirectory: string, connectionId: string, l
         text_key: !present.enabled ? "workbench.connectors.error.named-disabled" : "workbench.connectors.error.named-disconnected",
         text_args: { name: label },
       };
+    }
+    // What is in the account is for its service to say, as it says it now.
+    if (caller.reads_without?.length && readsWithout(caller, { permissions: [], tells_of: connectorHost().integrations.of(homeDirectory).connectionService(present.service_id)?.declaration.tells_of })) {
+      return { available: false, code: "actions.forbidden", reason: "The caller goes without what this account tells of", text_key: "common.error.forbidden" };
     }
     return { available: true };
   };
@@ -113,7 +118,7 @@ interface ConnectorMcpDirectoryEnv {
 }
 
 function registerConnectorMcpResource(env: ConnectorMcpDirectoryEnv, set: ReturnType<typeof createRegistrationSet>, registry: ActionRegistryPort,
-  provider: ActionProvider, connectionId: string, label: string, availability: () => ActionAvailability): void {
+  provider: ActionProvider, connectionId: string, label: string, availability: (caller: ActionCallContext) => ActionAvailability): void {
   const definition: ActionDefinition<InferActionInput<typeof resourceInput>> = {
     capability_id: connectorMcpResourceCapabilityId(connectionId),
     operation: "query",

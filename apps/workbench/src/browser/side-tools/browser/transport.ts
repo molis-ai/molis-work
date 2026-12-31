@@ -17,7 +17,8 @@ export interface BrowserSession {
   state: BrowserPageState | null;
   submittedAddress: string | null;
   fileChoice: { id: string; origin: string; url: string } | null;
-  sendRaw(message: BrowserClientMessage): void;
+  /** Whether it was sent: not while the connection is being made again. */
+  sendRaw(message: BrowserClientMessage): boolean;
   navigate(input: string, engine?: string): void;
   post<T>(path: string, body: unknown): Promise<T>;
   focusPage(event?: PointerEvent): void;
@@ -116,15 +117,16 @@ export function createBrowserSocket(opts: BrowserSocketOptions) {
     shown = 0;
   let queuedAddress: { input: string; engine?: string } | null = null;
 
-  const sendRaw = (message: BrowserClientMessage) => {
-    if (!transport.isConnected()) return;
+  const sendRaw = (message: BrowserClientMessage): boolean => {
+    if (!transport.isConnected()) return false;
     const payload = JSON.stringify(message);
     // Over the limit the server ends the connection: nothing is sent, and the person is told their text did not go in.
     if (encoder.encode(payload).byteLength > BROWSER_MESSAGE_MAX_BYTES) {
       fail(new Error(globalThis.t.text("workbench.side-panel-browser.text-too-long")));
-      return;
+      return false;
     }
     transport.sendPayload(payload);
+    return true;
   };
   const navigate = (input: string, engine?: string) => {
     session.chrome.picker.hidden = true;

@@ -6,7 +6,7 @@ import { AdoptionExecution, assertCurrent, previewForReader, previewScene, type 
 import { captureSpace, setupRow } from "./capture.js";
 import type { AdoptionAccess, ContentBinding, ContentOwner } from "./owners.js";
 import type { SettingsAccess } from "./settings-owner.js";
-import { AdoptionStore, pluginsOpened, type SceneSnapshot } from "./store.js";
+import { AdoptionStore, firstTaskOf, pluginsOpened, type SceneSnapshot } from "./store.js";
 
 export { BLUEPRINTS_HOME_TABLES, blueprintConfigReplica, type DiscoveredSetting, type SettingBinding } from "./store.js";
 export { arrangementProvider, type ArrangementHostPorts, type ArrangementRecord, type ReplacedProposal } from "./arrangement.js";
@@ -69,7 +69,7 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
       const used = one ? undefined : store.scenesInUse(caller);
       const packs = one ? [] : [...store.setups(caller).map(setup => setupRow(setup, used!.has(setup.source.setup_id))),
         ...host.packs(caller).flatMap(({ source, blueprint }): BlueprintLibraryPack[] => source.kind === "package" ? [{
-        source, title: blueprint.title, ...(blueprint.purpose && { work: blueprint.purpose.work }), ...(blueprint.example_task && { first_task: blueprint.example_task.input }),
+        source, title: blueprint.title, ...(blueprint.purpose && { work: blueprint.purpose.work }), ...firstTaskOf(blueprint),
         part_ids: blueprint.parts.map(part => part.part_id), plugins: pluginsOpened(blueprint),
         ...(blueprint.place && { place: blueprint.place }), ...(blueprint.ask && { ask: blueprint.ask }), ...(used!.has(source.plugin_id) && { in_use: true }) }] : [])];
       const library: BlueprintLibraryResult = { packs, ...store.library(caller, input) }, target = library.adoptions[0]?.target;

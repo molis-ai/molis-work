@@ -229,3 +229,39 @@ for (const embedded of [true, false]) {
     assert.equal(await evaluate(`document.querySelectorAll('${nav} [data-team-settings], dialog[open]').length`), 0);
   });
 }
+
+test("verifying the account with Google goes on after the page loses its connection for a while", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, evaluate, waitFor, click, setViewport } = browser;
+  await setViewport(1280, 800);
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const send = window.fetch.bind(window);
+    window.lost = 0;
+    window.fetch = async (url, init) => {
+      const path = new URL(url, location.href).pathname;
+      if (!path.startsWith("/api/account/")) return send(url, init);
+      if (path.startsWith("/api/account/auth/transactions/tx") && (init?.method ?? "GET") === "GET") {
+        if (window.lost < 3) { window.lost++; throw new TypeError("Failed to fetch"); }
+        return Response.json({ data: { status: "CONSUMED" } });
+      }
+      const data = path === "/api/account/session" ? { state: "AUTHENTICATED", user: { userId: "u1", displayName: "Ada", version: 1 }, capabilities: [] }
+        : path === "/api/account/login-methods" ? { version: 1, loginMethods: [{ type: "GOOGLE", bindingId: "b1", maskedLabel: "a***", usableForLogin: true }] }
+        : path === "/api/account/reauthentications" ? { handle: "tx" }
+        : path.endsWith("/submit") ? { browserStartUrl: "https://accounts.example.test/" } : { items: [] };
+      return Response.json({ data });
+    };
+  }` }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  await waitFor("document.querySelector('[data-bar-you]') && document.readyState === 'complete'");
+  await evaluate("window.molisWorkOpenExternalUrl = async url => { window.opened = url; }; true");
+  await click("[data-bar-you]");
+  await click("#mw-account-menu [data-unified-account-link]");
+  for (const key of ["profile-security", "login-security", "set-password", "start-verification", "open-authorization"]) {
+    const match = `[...document.querySelectorAll('.account-form button')].find(b => b.textContent === t.text(${JSON.stringify("workbench.account." + key)}))`;
+    await waitFor(`Boolean((${match})?.checkVisibility() && !(${match}).disabled)`);
+    await evaluate(`(${match}).click()`);
+  }
+  await waitFor("document.querySelector('.account-form [name=confirm]')?.checkVisibility()", 15_000);
+  assert.deepEqual(await evaluate("[window.opened, window.lost, document.querySelector('.account-dialog .account-message').textContent]"), ["https://accounts.example.test/", 3, ""]);
+});

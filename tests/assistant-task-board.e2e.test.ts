@@ -320,6 +320,10 @@ test("a step that was left standing offers to go on right under it, beside the c
   const browser = await replayWork(t, "project");
   if (!browser) return;
   const { evaluate, waitFor, click, setViewport } = browser;
+  const touch = async (enabled: boolean) => {
+    await browser.command("Emulation.setTouchEmulationEnabled", { enabled, maxTouchPoints: 1 }, browser.sessionId);
+    await waitFor(`matchMedia('(pointer: coarse)').matches === ${enabled}`);
+  };
   await evaluate(tasks);
   await evaluate(`(() => {
     const {session_id, run_id} = lines[0].attempt, self = { kind: "session", relation: "self", session_id };
@@ -336,6 +340,7 @@ test("a step that was left standing offers to go on right under it, beside the c
   await waitFor(`JSON.stringify(ways()) === '["one"]'`);
   assert.match(await evaluate<string>("one('.mw-step-said').innerText"), /AI 已暂停，选择「继续执行」/);
   await setViewport(360, 740);
+  await touch(true);
   await waitFor("one('.mw-task-glance')?.offsetWidth");
   await list(true);
   assert.deepEqual(await evaluate("ways()"), ["one"]);
@@ -354,6 +359,7 @@ test("a step that was left standing offers to go on right under it, beside the c
   await waitFor(`JSON.stringify(ways()) === '["one"]'`);
   await list(false);
   assert.deepEqual(await evaluate("ways()"), ["its line"]);
+  await touch(false);
   await setViewport(1440, 780);
   await waitFor("row('one')?.offsetWidth");
   assert.deepEqual(await evaluate("ways()"), ["its line"]);

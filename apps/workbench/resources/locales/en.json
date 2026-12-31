@@ -3179,7 +3179,7 @@
     "workbench.settings-evaluation.set-studio": "Making plugins",
     "workbench.settings-evaluation.set-studio-about": "Make and install a plugin from one sentence, then use it for a set task.",
     "workbench.settings-evaluation.apart-about": "Plugin Studio makes and installs a plugin from one sentence. The assistant then uses it for a set task. A question passes only if the result is correct.",
-    "workbench.settings-evaluation.apart-takes": "8 questions, each taking about 10 minutes to an hour. Not included when you choose all questions.",
+    "workbench.settings-evaluation.apart-takes": "8 questions, each taking about 10 to 90 minutes. Not included when you choose all questions.",
     "workbench.settings-evaluation.apart-score": "{right} of {total} passed",
     "workbench.settings-evaluation.apart-count-try": {
       "plural_arg": "count",
@@ -3205,8 +3205,8 @@
     "workbench.settings-evaluation.apart-since": {
       "plural_arg": "minutes",
       "forms": {
-        "one": "{minutes} minute so far. Each question takes about 10 minutes to an hour",
-        "other": "{minutes} minutes so far. Each question takes about 10 minutes to an hour"
+        "one": "{minutes} minute so far. Each question takes about 10 to 90 minutes",
+        "other": "{minutes} minutes so far. Each question takes about 10 to 90 minutes"
       }
     },
     "workbench.settings-evaluation.apart-last": "Last run: {when}, {right} of {total} passed",

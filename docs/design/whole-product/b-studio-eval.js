@@ -27,11 +27,11 @@ const spTry = () => {
 A.evpin = () => { F().evpt = "in"; draw(); toast(L("会先打开安装确认单，确认后安装", "The install sheet opens first. The plugin is installed after you confirm", "先にインストールの確認が開き、確認後にインストールします")); };
 const spBlock = () => {
   const mode = F().evp, step = F().evpt || "", judged = step === "ok" || step === "no", head = (button = "") => `<div class="h2" style="margin-top:30px">${L("制作插件", "Making plugins", "プラグインの作成")}<span class="sp"></span>${button}</div>`;
-  if (mode === "new") return `${head()}<p class="low" style="margin:0 0 6px;line-height:1.7">${SP.about()}</p><p class="low" style="margin:0 0 14px;line-height:1.7">${L("共 8 题，每题约需 10 分钟至 1 小时。选择「全部题目」时不含这一组。", "8 questions, about 10 minutes to an hour each. Not included in All questions.", "全8問、1問あたり約10分〜1時間。「全問」には含まれません。")}</p>${bt(L("开始评测", "Start", "評価を開始"), "evprun", "", "s")}`;
+  if (mode === "new") return `${head()}<p class="low" style="margin:0 0 6px;line-height:1.7">${SP.about()}</p><p class="low" style="margin:0 0 14px;line-height:1.7">${L("共 8 题，每题约需 10 至 90 分钟。选择「全部题目」时不含这一组。", "8 questions, about 10 minutes to an hour each. Not included in All questions.", "全8問、1問あたり約10〜90分。「全問」には含まれません。")}</p>${bt(L("开始评测", "Start", "評価を開始"), "evprun", "", "s")}`;
   if (mode === "run") {
     const order = [3, 4, 1, 5, 0, 2, 6, 7], state = at => at < 2 ? "ok" : at === 2 ? "run" : "wait";
     return `${head()}<div class="box" style="margin-bottom:12px" aria-live="polite"><div class="fx wrap"><span class="b">${L("已完成 2/8 题", "Completed 2 of 8", "8問中2問完了")}</span><span class="low sm">${L("通过 2，未通过 0", "2 passed, 0 failed", "合格 2、不合格 0")}</span><span class="sp"></span>${bt(L("停止", "Stop", "停止"), "set", "evp=done", "s")}</div><div class="bar" style="margin-bottom:0"><i style="width:25%"></i></div></div>
-      ${order.map((q, at) => spRow(SP.qs()[q][0], state(at), state(at) === "run" ? L("已用 12 分钟，每题约需 10 分钟至 1 小时", "12 minutes so far. Each takes about 10 minutes to an hour", "12分経過。1問あたり約10分〜1時間") : "")).join("")}
+      ${order.map((q, at) => spRow(SP.qs()[q][0], state(at), state(at) === "run" ? L("已用 12 分钟，每题约需 10 至 90 分钟", "12 minutes so far. Each takes about 10 to 90 minutes", "12分経過。1問あたり約10〜90分") : "")).join("")}
       <p class="low sm" style="margin-top:8px">${L("上次评测：昨天 16:05，通过 5/8 题", "Last run: yesterday at 16:05, 5 of 8 passed", "前回の評価：昨日 16:05、8問中5問合格")}</p>`;
   }
   const passed = step === "ok" ? 6 : 5, failed = step === "no" ? 2 : 1;

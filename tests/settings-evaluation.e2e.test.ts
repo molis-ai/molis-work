@@ -415,7 +415,7 @@ test("114-3b while it runs the page says which question is under way and for how
   const running = studioRound("r2", [studioRun("units", "passed", "run-units-2"), "expenses", "weekly"], { state: "running", started_at: since, question_since: since });
   const { page, rowOf, asked, text } = await studioPage(t, [running, studioRound("r1", STUDIO_RESULTS)], [...STUDIO_RESULTS, studioRun("units", "passed", "run-units-2")]);
   assert.match(await text(), /已完成 1\/3 题\s*通过 1，未通过 0[^]*停止/u);
-  assert.equal(await rowOf("expenses"), "报销记录 已用 12 分钟，每题约需 10 分钟至 1 小时 评测中");
+  assert.equal(await rowOf("expenses"), "报销记录 已用 12 分钟，每题约需 10 至 90 分钟 评测中");
   assert.equal(await rowOf("weekly"), "每周周报草稿 未开始");
   assert.match(await text(), /上次评测：.*，通过 5\/8 题/u);
   assert.equal(await page.evaluate("document.querySelector('[data-ev-start]').disabled"), true, "only one round runs at a time");
@@ -451,7 +451,7 @@ test("114-3b a plugin is the person's to decide only when a trial is all that is
 
 test("114-3b before its first round the set says what it does, what one question takes and that a round of all questions leaves it out", { timeout: 120_000 }, async t => {
   const { page, asked, text } = await studioPage(t, [], []);
-  assert.match(await text(), /创作台按一句需求制作插件并安装，再由助理用它完成指定任务。任务结果正确才算通过。\s*共 8 题，每题约需 10 分钟至 1 小时。选择「全部题目」时不含这一组。\s*开始评测/u);
+  assert.match(await text(), /创作台按一句需求制作插件并安装，再由助理用它完成指定任务。任务结果正确才算通过。\s*共 8 题，每题约需 10 至 90 分钟。选择「全部题目」时不含这一组。\s*开始评测/u);
   await page.click("[data-ev-apart-start]");
   await page.wait("window.asked.length === 1");
   assert.deepEqual(await asked(), [["rounds/start", { scope: { kind: "set", set_id: "studio" }, times: 1 }]]);

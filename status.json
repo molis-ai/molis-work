@@ -1,6 +1,6 @@
 {
-  "revision": "a3cf35dcaf9c69d910a38b7fec9592945e984937",
-  "generatedAt": "2026-12-31T09:05:14Z",
+  "revision": "f068c04b1e48d4043d5f584a23e5f84af77ae246",
+  "generatedAt": "2026-12-31T09:18:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -9136,7 +9136,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a3cf35dcaf9c69d910a38b7fec9592945e984937/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f068c04b1e48d4043d5f584a23e5f84af77ae246/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10182,16 +10182,8 @@
       "title": "122-4b · 新对话自己进它所属的已有事项（决定 150）"
     },
     {
-      "number": 4791,
-      "title": "问卷只提交点击时的答案，保留后写内容并避免重复收卷"
-    },
-    {
       "number": 4792,
       "title": "docs: 清理全仓历史媒体、过期记录与已完成 spec，并同步现行文档与路线图基线"
-    },
-    {
-      "number": 4793,
-      "title": "采用配置后只接着做原对话的事，保留后来发送和等待处理的消息"
     },
     {
       "number": 4794,
@@ -10256,6 +10248,10 @@
     {
       "number": 4812,
       "title": "合并简报时只重选有新修改的句子，保留其余选择"
+    },
+    {
+      "number": 4813,
+      "title": "统一五个 AI 设置页的详情导航，双栏用四格返回卡片墙"
     }
   ]
 }

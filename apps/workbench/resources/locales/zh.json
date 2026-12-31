@@ -725,6 +725,7 @@
     "workbench.agent-host.error.handout-let-withdrawn": "你撤回了交出去的许可，这项工作没有开始。",
     "workbench.agent-host.error.handout-folder": "对方不能在这个文件夹里工作，请另选文件夹。",
     "workbench.agent-host.error.handout-offline": "联网关着，没有交给 {title}。它自己会联网，这里拦不住。",
+    "workbench.agent-host.error.handout-tool": "{tool} 现在接不了工作。请确认它还装在这台电脑上，并在「设置 › 外部 AI 工具」中允许读取它的会话。",
     "workbench.agent-host.error.handout-cut-off": "应用关闭时 {title} 还没做完。已经改了的文件还在。",
     "workbench.agent-host.error.handout-withdrawn": "子任务在启动前已撤回。需要时可重新委派。",
     "workbench.agent-host.error.handout-not-started": "子任务未能启动。需要时可重新委派。",

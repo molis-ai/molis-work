@@ -1,9 +1,10 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS, externalTool, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { sessionsErrors as errors, type ExternalSessionHistoryInput, type ExternalSessionHistoryOutput } from "@molis-ai/molis-work-contracts/services/sessions";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { directoryKeyForPath, evaluateDerivedDirectory } from "./attribution.js";
 import { getSessionAdapter } from "./adapters/index.js";
-import { controlFailed, openElsewhere, type RunOutcome, type SessionControl } from "./control.js";
+import { controlFailed, openElsewhere, type HowToSend, type RunOutcome, type SessionControl } from "./control.js";
 import type { SessionsPorts } from "./ports.js";
 import { filedProject, isSessionInScopeWithMaps, isSourceCurrentlyAllowed, nowDate, resolveDerivedSnapshot, resolveLocalToolRoot, scopeMapOf, type SessionsCaller } from "./runtime-view.js";
 import { sourceContext } from "./session-queries.js";
@@ -11,6 +12,8 @@ import type { SessionsStore } from "./store.js";
 
 /** How a tool's turn was over: through, stopped, or not gone on with, and why. */
 export type SessionHandEnd = { readonly as: "done" | "stopped" } | { readonly as: "failed"; readonly why: unknown };
+
+interface Told { readonly session_key: string; readonly message_id: string; readonly text: string }
 
 /** How long a tool that was found, or was not, is taken for so in a list. */
 const LOOKS_AGAIN_MS = 5 * 60_000;
@@ -71,8 +74,8 @@ export class SessionHands {
     let over: Promise<RunOutcome> | undefined;
     const begun = await this.control.begin({ entry_id, message_id, text, title, place: { directory_path: place, directory_key: directoryKeyForPath(place) },
       may: async () => { check(); return (await this.takes([directory])).some(one => one.entry_id === entry_id); },
+      sent: ends => { over = ends; },
       made: async session_key => {
-        over = this.control.whenOver(session_key).over;
         const session = this.store.getSession(session_key);
         // A folder that several projects have says nothing of which one this is for.
         if (session && await filedProject(session, this.store, this.ports) !== project_id) await this.file(session_key, project_id, caller);
@@ -83,11 +86,22 @@ export class SessionHands {
     return { over: over!.then(endOf) };
   }
 
-  /** The session's next turn, or, while it is at work, what is added to this one. */
-  async more({ session_key, message_id, text }: { readonly session_key: string; readonly message_id: string; readonly text: string }, assertCurrent: () => void, caller: SessionsCaller): Promise<{ readonly over: Promise<SessionHandEnd> }> {
-    const { over, forget } = this.control.whenOver(session_key), session = this.store.getSession(session_key), standing = session && this.standing(session.entry_id);
-    try { await this.control.send({ session_key, message_id, text }, { ...caller, assert_authority_current: () => { standing?.(); assertCurrent(); } }); } catch (error) { forget(); throw error; }
-    return { over: over.then(endOf) };
+  /** The session's next turn. */
+  async more(input: Told, assertCurrent: () => void, caller: SessionsCaller): Promise<{ readonly over: Promise<SessionHandEnd> }> {
+    let over: Promise<RunOutcome> | undefined;
+    await this.tell(input, assertCurrent, caller, { sent: ends => { over = ends; } });
+    return { over: over!.then(endOf) };
+  }
+
+  /** Added to the turn it is at. False when it is at none any more: nothing is started for it. */
+  async add(input: Told, assertCurrent: () => void, caller: SessionsCaller): Promise<boolean> {
+    try { await this.tell(input, assertCurrent, caller, { joins: true }); return true; }
+    catch (error) { if (error instanceof ActionError && error.code === "sessions.control_changed") return false; throw error; }
+  }
+
+  private tell({ session_key, message_id, text }: Told, assertCurrent: () => void, caller: SessionsCaller, how: HowToSend): Promise<unknown> {
+    const session = this.store.getSession(session_key), standing = session && this.standing(session.entry_id);
+    return this.control.send({ session_key, message_id, text }, { ...caller, assert_authority_current: () => { standing?.(); assertCurrent(); } }, how);
   }
 
   /** What the tool said last after that message, and whether it was through with it, by its own record. `others`: the messages that began other turns, whose answers are not this one's. */

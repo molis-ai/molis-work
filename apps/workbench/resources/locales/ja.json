@@ -735,6 +735,7 @@
     "workbench.agent-host.error.handout-let-withdrawn": "作業を任せる許可が取り消されたため、開始しませんでした。",
     "workbench.agent-host.error.handout-folder": "そのフォルダーでは作業できません。別のフォルダーを選んでください。",
     "workbench.agent-host.error.handout-offline": "ネットワークがオフのため、{title} には渡していません。{title} は自分で接続するため、ここでは止められません。",
+    "workbench.agent-host.error.handout-tool": "{tool} は今、作業を引き受けられません。このパソコンに入っていることを確認し、「設定 › 外部 AI ツール」でセッションの読み取りを許可してください。",
     "workbench.agent-host.error.handout-cut-off": "アプリの終了時、{title} の作業は終わっていませんでした。変更済みのファイルは残っています。",
     "workbench.agent-host.error.handout-withdrawn": "このサブタスクは開始前に取り消されました。必要な場合は、もう一度依頼してください。",
     "workbench.agent-host.error.handout-not-started": "このサブタスクは開始できませんでした。必要な場合は、もう一度依頼してください。",

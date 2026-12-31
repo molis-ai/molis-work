@@ -821,6 +821,7 @@
     "workbench.agent-host.error.handout-let-withdrawn": "You withdrew permission to hand this over. The task didn’t start.",
     "workbench.agent-host.error.handout-folder": "It cannot work in that folder. Choose another one.",
     "workbench.agent-host.error.handout-offline": "The network is off, so nothing went to {title}. It goes online by itself, and that can't be blocked here.",
+    "workbench.agent-host.error.handout-tool": "{tool} can't take work now. Check that it is still on this computer and that Settings › External AI tools allows reading its sessions.",
     "workbench.agent-host.error.handout-cut-off": "{title} wasn't finished when the app closed. The files it had changed are still there.",
     "workbench.agent-host.error.handout-withdrawn": "This task was withdrawn before it started. Delegate it again if needed.",
     "workbench.agent-host.error.handout-not-started": "This task couldn’t start. Delegate it again if needed.",

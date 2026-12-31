@@ -29,6 +29,9 @@ export const refusal = {
   folder: () => agentErrors.handout_invalid("The plugin does not work in that folder", { key: "workbench.agent-host.error.handout-folder" }, { reason: "delegateFolder" }),
   looks: () => agentErrors.handout_scope("A round that changes nothing hands on only what changes nothing", { key: "workbench.agent-host.error.handout-looks" }, { reason: "delegateLooks" }),
   chosen: () => agentErrors.handout_scope("Nobody is there: work goes only to the plugin the person chose beforehand", { key: "workbench.agent-host.error.handout-chosen" }, { reason: "delegateChosen" }),
+  running: () => agentErrors.handout_state("Subtask still running", { key: "workbench.agent-host.error.handout-running" }, { reason: "delegateRunning" }),
+  followUps: (limit: number) => agentErrors.handout_limit("Delegation follow-up limit reached", { key: "workbench.agent-host.error.handout-follow-ups", args: { limit } }, { reason: "delegateFollowUps", limit }),
+  toolGone: (tool: string) => agentErrors.handout_invalid("The tool takes no work now", { key: "workbench.agent-host.error.handout-tool", args: { tool } }, { reason: "delegateRoleUnavailable" }),
   gone: (title: string) => agentErrors.handout_invalid("The plugin takes no work now", { key: "workbench.agent-host.error.handout-role", args: { title } }, { reason: "delegateRoleUnavailable" }),
 };
 

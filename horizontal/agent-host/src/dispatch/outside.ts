@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { AgentBoardCell, AgentConversationBoardPort, AgentHandout, AgentHandoutPending, AgentOutsideHolder, AgentOutsidePart } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionReviewControl, AgentDelegatedWork, AgentHandoutInput, AgentHandoutOriginal, AgentRunRef, AgentRuntimeAdapter, AgentToolPermit } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { savedRefusal } from "../adapters/prologue-refusals.js";
+import { savedRefusal, savedRefusalWords } from "../adapters/prologue-refusals.js";
 import { agentErrors } from "../errors.js";
 import type { AgentHost } from "../index.js";
 import { mayHandWork } from "../review-decisions.js";
 import { OUTSIDE_TASK } from "../run-prompts.js";
 import { within } from "../within.js";
 import { ask, doneWhen, folderFor, maySend, refusal } from "./hand-over.js";
-import { boardsOf, calledBack, calledBy, checked, followUps, handoutChanged, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, WAITS_FOR_PARTS } from "./parts.js";
+import { boardsOf, calledBack, calledBy, checked, followUps, handoutChanged, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, unsent, WAITS_FOR_PARTS } from "./parts.js";
 import type { DispatchConversation, DispatchScene, OutsideEnd, OutsideTool, OutsideTools } from "./port.js";
 import { outsideRole, toolOfRole } from "./roles.js";
 import type { DispatchSlots } from "./slots.js";
@@ -59,6 +61,7 @@ export class OutsideParts {
   readonly #watched = new Map<string, () => void>();
   readonly #scenes = new Set<DispatchScene>();
   readonly #off: () => void;
+  #offNetwork: (() => void) | undefined;
   #closed = false;
 
   constructor(private readonly ports: OutsidePorts) {
@@ -69,6 +72,7 @@ export class OutsideParts {
   close(): void {
     this.#closed = true;
     this.#off();
+    this.#offNetwork?.();
     for (const off of this.#watched.values()) off();
     this.#watched.clear();
   }
@@ -87,7 +91,7 @@ export class OutsideParts {
     const tool = toolOfRole(role);
     if (tool === undefined) return undefined;
     const found = (await this.list(space)).find(one => one.tool === tool);
-    if (!found?.folders.length) throw refusal.gone(found?.title ?? tool);
+    if (!found?.folders.length) throw refusal.toolGone(found?.title ?? externalTool(tool)?.display_name ?? tool);
     return found;
   }
 
@@ -129,7 +133,7 @@ export class OutsideParts {
   /** Its next turn in the session it has, once the one before is over. `most`: how often it may be called back without the person asking. */
   async follow(scene: DispatchScene, from: DispatchConversation, under: string, handout: OutsideHandout, text: string, permit: AgentToolPermit | undefined, most: number, assertCurrent: () => void, call_id?: string): Promise<AgentDelegatedWork> {
     const { adapter, boards } = await this.#boards(), giver = await this.#handingOut(boards, from), issuer = await scene.permission(from), steps = partSteps(await boards.read(giver.board), handout.node_id), used = followUps(steps), original = permit?.original;
-    if (!original && calledBack(steps, handout) >= most) throw agentErrors.handout_limit("Delegation follow-up limit reached", { key: "workbench.agent-host.error.handout-follow-ups", args: { limit: most } }, { reason: "delegateFollowUps", limit: most });
+    if (!original && calledBack(steps, handout) >= most) throw refusal.followUps(most);
     const once = permit?.once ?? handout.let_once === true, may = await this.#may(giver, handout.outside, once), check = () => { assertCurrent(); issuer.assertCurrent(); issuer.assertSettled?.(); may(); };
     const node_id = `${handout.node_id}.f${used + 1}`, run_id = scene.latestRun(from), told = original?.said.map(({ input_id }) => input_id) ?? [];
     await this.#place(giver, { ...handout, parent_version: issuer.version, ...(told.length ? { told_inputs: [...new Set([...handout.told_inputs ?? [], ...told])], asked_for: [...handout.asked_for ?? [], node_id] } : {}), ...(once ? { let_once: true as const } : {}),
@@ -142,7 +146,11 @@ export class OutsideParts {
     { adapter, boards }: { readonly adapter: AgentRuntimeAdapter; readonly boards: Boards }): Promise<void> {
     const { part_id } = handout, before = boards.handouts.of(giver.session_id).find(one => one.part_id === part_id), accepted_at = new Date().toISOString();
     const pending: AgentHandoutPending = { ...input, node_id: step.node_id, generation: 0, accepted_at, parent_session: giver.session_id }, effect = checked(check);
-    await inHandoutEffect(adapter, effect, () => boards.handouts.write(giver.session_id, part_id, () => ({ ...handout, pending }), check));
+    await inHandoutEffect(adapter, effect, () => boards.handouts.write(giver.session_id, part_id, () => ({ ...handout, pending }), () => {
+      check();
+      // Another of the same round's calls was first, and its words wait there.
+      if (boards.handouts.of(giver.session_id).some(one => one.part_id === part_id && one.pending)) throw refusal.running();
+    }));
     try {
       await inHandoutEffect(adapter, effect, () => boards.add({ taskboard_id: giver.board, node_id: step.node_id, session_id: holderOf(handout), title: step.title, under: step.under, wait_reason: WAITS_FOR_PARTS }));
     } catch (error) {
@@ -156,26 +164,32 @@ export class OutsideParts {
   #inLine(giver: Giver, boards: Boards, handout: OutsideHandout, { node_id, accepted_at }: AgentHandoutPending): void {
     const slots = this.ports.slots(), { part_id } = handout;
     this.#follow(giver, boards, handout);
-    slots.wait(part_id, { owner: this, accepted: Date.parse(accepted_at), grant: () => { void this.#launch(giver, part_id, node_id).then(() => this.ports.failures.worked(part_id), error => {
+    const enter = () => slots.wait(part_id, { owner: this, accepted: Date.parse(accepted_at), grant: () => { void this.#launch(giver, part_id, node_id).then(() => this.ports.failures.worked(part_id), error => {
       slots.forget(part_id);
       if (!this.#closed) this.ports.failures.failed(part_id, error);
     }); } });
+    // The turn before was ended elsewhere and the tool is not gone yet: this one is not begun beside it.
+    const before = this.#live.get(part_id);
+    if (before) void before.over.then(enter); else enter();
   }
 
   /** Its folder is its own until its step is over, whoever ends that. One whose step somebody else ended works for nobody any more, and is stopped. */
-  #follow(giver: Giver, boards: Boards, { part_id, node_id, outside }: OutsideHandout, there = false): void {
+  #follow(giver: Giver, boards: Boards, { part_id, node_id, outside }: OutsideHandout): void {
     const slots = this.ports.slots();
-    slots.alone(part_id, outside.workspace_id, { there, rounds: true });
+    slots.alone(part_id, outside.workspace_id, { rounds: true });
     if (this.#watched.has(part_id)) return;
     const over = () => {
       off();
       this.#watched.delete(part_id);
-      slots.leave(part_id);
-      if (slots.waiting(part_id)) slots.forget(part_id);
+      if (slots.waiting(part_id)) {
+        slots.forget(part_id);
+        void boards.handouts.write(giver.session_id, part_id, held => held?.pending ? unsent(held) : held).catch(error => { this.ports.failures.failed(part_id, error); });
+      }
       const live = this.#live.get(part_id);
-      if (!live || live.stopped) return;
-      live.stopped = {};
-      if (live.session_key) void this.ports.tools.stop(live.session_key).catch(error => { this.ports.failures.failed(part_id, error); });
+      if (!live) { slots.leave(part_id); return; }
+      // The tool may take a moment to go, and changes files until it has.
+      void live.over.then(() => { if (!this.#watched.has(part_id)) slots.leave(part_id); });
+      if (!live.stopped) this.#tell(live, {});
     };
     const look = (nodes: readonly AgentBoardCell[]) => { if (this.#watched.has(part_id) && !openSteps(partSteps(nodes, node_id)).length) over(); };
     const off = boards.watch(giver.board, nodes => {
@@ -183,6 +197,12 @@ export class OutsideParts {
       this.#changed(giver);
     });
     this.#watched.set(part_id, off);
+  }
+
+  /** The tool is told to end its turn, and what that started. */
+  #tell(live: Live, stopped: NonNullable<Live["stopped"]>): void {
+    live.stopped ??= stopped;
+    if (live.session_key) this.ports.tools.stop(live.session_key);
   }
 
   async #launch(giver: Giver, part_id: string, node_id: string): Promise<void> {
@@ -205,7 +225,7 @@ export class OutsideParts {
       };
       const message = { message_id: randomUUID(), text: outsideText({ ...pending, ...(original ? { original } : {}) }) };
       // Written down before the tool is started or told: whatever happens from here on, this step is never sent a second time.
-      await inHandoutEffect(adapter, checked(check), () => write(({ pending: _sent, ...rest }) => ({ ...rest, outside: { ...rest.outside, sent: { ...rest.outside.sent, [node_id]: message.message_id } } }), check));
+      await inHandoutEffect(adapter, checked(check), () => write(held => ({ ...unsent(held), outside: { ...held.outside, sent: { ...held.outside.sent, [node_id]: message.message_id } } }), check));
       await inHandoutEffect(adapter, checked(check), () => boards.outside({ taskboard_id: giver.board, node_id, to: "running", note: `Given to ${outside.title}` }));
       began = live.session_key !== undefined;
       const run = live.session_key ? await tools.more(giver.project_id, live.session_key, message, check) : await tools.begin(giver.project_id, { tool, workspace_id }, { ...message, title: handout.title }, async session_key => {
@@ -224,7 +244,7 @@ export class OutsideParts {
   async #ended(giver: Giver, boards: Boards, part_id: string, live: Live, end: OutsideEnd, began: boolean): Promise<void> {
     if (this.#closed) return;
     const { node_id, stopped } = live, called_off = stopped !== undefined || end.as === "stopped";
-    if (end.as === "failed" && !stopped) await this.#failed(giver, boards, part_id, node_id, end.why, began);
+    await this.#settled(giver, boards, part_id, node_id, end.as === "failed" && !stopped ? { why: end.why, began } : undefined);
     this.#live.delete(part_id);
     // One that nobody here stopped was stopped by the person, in its own page or by taking back what lets it be read.
     const person = stopped ? stopped.person : giver.actor_id;
@@ -232,9 +252,15 @@ export class OutsideParts {
     this.#changed(giver);
   }
 
-  async #failed({ session_id }: Giver, boards: Boards, part_id: string, node_id: string, why: unknown, began: boolean): Promise<void> {
-    const { words: _theirs, ...reason } = savedRefusal(why);
-    await boards.handouts.write(session_id, part_id, held => isOutside(held) ? { ...held, outside: { ...held.outside, failed: { node_id, reason, ...(began ? { began: true as const } : {}) } } } : held);
+  /** Nothing of the step is to be sent any more, and why it did not get done, if it did not, is kept for the person to read. */
+  async #settled({ session_id }: Giver, boards: Boards, part_id: string, node_id: string, failed?: { readonly why: unknown; readonly began: boolean }): Promise<void> {
+    await boards.handouts.write(session_id, part_id, held => {
+      if (!isOutside(held)) return held;
+      const now = held.pending?.node_id === node_id ? { ...unsent(held), outside: held.outside } : held;
+      if (!failed) return now;
+      const { words: _theirs, ...reason } = savedRefusal(failed.why), what = whatFailed(failed.why);
+      return { ...now, outside: { ...now.outside, failed: { node_id, reason, ...(what ? { what } : {}), ...(failed.began ? { began: true as const } : {}) } } };
+    });
   }
 
   /** More of the person's own words, for the turn it is at, or for the one that has not begun. Answers whether anything of it could take them. */
@@ -248,38 +274,49 @@ export class OutsideParts {
     if (waits) return true;
     const live = this.#live.get(part_id);
     if (!live?.session_key || live.stopped) return false;
-    const may = await this.#may(giver, handout.outside, handout.let_once === true);
-    await this.ports.tools.more(giver.project_id, live.session_key, { message_id: randomUUID(), text: outsideText({ original: goes, brief: "", materials: [] }) }, () => { assertCurrent(); may(); if (live.stopped) throw handoutChanged(); });
+    const may = await this.#may(giver, handout.outside, handout.let_once === true), at_it = () => this.#live.get(part_id) === live && !live.stopped;
+    if (!at_it() || !await this.ports.tools.add(giver.project_id, live.session_key, { message_id: randomUUID(), text: outsideText({ original: goes, brief: "", materials: [] }) }, () => { assertCurrent(); may(); if (!at_it()) throw handoutChanged(); })) return false;
     await boards.handouts.write(giver.session_id, part_id, held => held && { ...held, ...told(held) });
     return true;
   }
 
   /** Ends what is open of a part: one that waits for its turn is withdrawn, one at work is stopped with what it started. `person`: whose doing it is; without, whoever handed it out. */
-  async stop({ session_id }: Pick<Giver, "session_id">, part_id: string, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string): Promise<void> {
+  async stop(giver: Pick<Giver, "session_id">, part_id: string, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string): Promise<void> {
+    await (await this.#ending(giver, part_id, control, person))?.();
+  }
+
+  /** Answers once the tool was told, with what waits until it is gone, or has had enough time to be. */
+  async #ending({ session_id }: Pick<Giver, "session_id">, part_id: string, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string): Promise<(() => Promise<void>) | undefined> {
     const { adapter, boards } = await this.#boards(), slots = this.ports.slots(), giver = await this.#giver(boards, session_id), handout = boards.handouts.of(session_id).find(one => one.part_id === part_id);
-    if (!giver || !isOutside(handout)) return;
-    const [open] = openSteps(partSteps(await boards.read(giver.board), handout.node_id)), live = this.#live.get(part_id);
-    if (!open) return;
+    if (!giver || !isOutside(handout)) return undefined;
+    const [open] = openSteps(partSteps(await boards.read(giver.board), handout.node_id));
+    if (!open) return undefined;
     const { node_id } = open;
     if (!person) await inHandoutEffect(adapter, control, () => boards.handouts.write(session_id, part_id, held => held && { ...held, stopped: [...held.stopped ?? [], node_id] }, control.assertCurrent));
     await control.beforeEffect(); control.assertCurrent();
+    const live = this.#at(part_id, node_id);
     if (live) {
-      live.stopped ??= person ? { person } : {};
-      if (live.session_key) await this.ports.tools.stop(live.session_key);
-      await within(STOPS_WITHIN_MS, () => live.over).catch(() => undefined);
-      return;
+      this.#tell(live, person ? { person } : {});
+      return async () => { await within(STOPS_WITHIN_MS, () => live.over).catch(() => undefined); };
     }
     slots.forget(part_id);
-    await inHandoutEffect(adapter, control, () => boards.handouts.write(session_id, part_id, held => { if (!held) return held; const { pending: _dropped, ...rest } = held; return rest; }));
+    await inHandoutEffect(adapter, control, () => boards.handouts.write(session_id, part_id, held => held && unsent(held)));
     // Nothing of it ran, so its end wakes nothing: whoever withdrew it knows, and the person's stop is told with their next words.
     await inHandoutEffect(adapter, control, () => boards.end({ taskboard_id: giver.board, node_id, note: "Cancelled before it began", ...(person ? { actor_id: person } : {}) }));
+    return undefined;
   }
 
-  /** All that is open of what one conversation handed to tools (`rounds`: what is for these alone). Answers whether anything was. */
-  async stopAll(session_id: string, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string, rounds?: readonly AgentRunRef[]): Promise<boolean> {
+  /** The run of a tool that is under way for that step. */
+  #at(part_id: string, node_id: string): Live | undefined { const live = this.#live.get(part_id); return live?.node_id === node_id ? live : undefined; }
+
+  /**
+   * All that is open of what one conversation handed to tools (`rounds`: what is for these alone) is told to end. Whoever has more to stop goes on at
+   * once: what this answers with waits until the tools are gone.
+   */
+  async stopAll(session_id: string, control: Pick<AgentActionReviewControl, "beforeEffect" | "assertCurrent">, person?: string, rounds?: readonly AgentRunRef[]): Promise<() => Promise<void>> {
     const open = (await this.open(session_id)).filter(handout => !rounds || rounds.some(({ run_id }) => run_id === calledBy(handout)?.run_id));
-    await Promise.all(open.map(({ part_id }) => this.stop({ session_id }, part_id, control, person)));
-    return open.length > 0;
+    const gone = await Promise.all(open.map(({ part_id }) => this.#ending({ session_id }, part_id, control, person)));
+    return async () => { await Promise.all(gone.map(wait => wait?.())); };
   }
 
   /** What one conversation handed to tools and is not over. */
@@ -312,24 +349,31 @@ export class OutsideParts {
    * was cut off, and what it changed until then is there.
    */
   async attach(): Promise<void> {
-    const { boards } = await this.#boards();
+    const { adapter, boards } = await this.#boards();
+    if (this.#closed) return;
+    // A tool goes online by itself: where the person turns the network off, one at work is stopped like a command that uses it.
+    this.#offNetwork ??= adapter.onNetworkClosed?.(async () => {
+      await Promise.all([...this.#live].map(async ([part_id, live]) => {
+        if (adapter.networkOpen?.(live.giver) !== true) await this.#ending({ session_id: live.giver }, part_id, checked(() => {}), (await this.#giver(boards, live.giver))?.actor_id);
+      }));
+    });
     for (const { giver: session_id, handout } of await boards.handouts.outside()) try {
       const giver = await this.#giver(boards, session_id), [open] = giver ? openSteps(partSteps(await boards.read(giver.board), handout.node_id)) : [];
       if (this.#closed) return;
       if (!giver || !open || this.#live.has(handout.part_id) || handout.pending) continue;
       const message = handout.outside.sent?.[open.node_id], { session_key } = handout.outside;
       const through = session_key !== undefined && message !== undefined && await this.ports.tools.read(giver.project_id, session_key, message, othersOf(handout, open.node_id)).then(({ over }) => over, () => false);
-      if (!through) await this.#failed(giver, boards, handout.part_id, open.node_id, agentErrors.handout_state("The app closed while the tool was at work", { key: "workbench.agent-host.error.handout-cut-off", args: { title: handout.outside.title } }), session_key !== undefined);
+      if (!through) await this.#settled(giver, boards, handout.part_id, open.node_id, { why: agentErrors.handout_state("The app closed while the tool was at work", { key: "workbench.agent-host.error.handout-cut-off", args: { title: handout.outside.title } }), began: session_key !== undefined });
       await boards.outside({ taskboard_id: giver.board, node_id: open.node_id, to: through ? "succeeded" : "failed", note: "Recorded after a restart" });
     } catch (error) { if (!this.#closed) this.ports.failures.failed(handout.part_id, error); }
   }
 
-  /** All of them one conversation handed out, each as it stands, for a page of its own. */
-  async parts(session_id: string): Promise<ReadonlyArray<{ readonly handout: OutsideHandout; readonly steps: readonly AgentBoardCell[]; readonly state: string }>> {
+  /** All of them one conversation handed out, each as it stands, for a page of its own. `problem`: why it did not get done, in the reader's words. */
+  async parts(session_id: string): Promise<ReadonlyArray<{ readonly handout: OutsideHandout; readonly steps: readonly AgentBoardCell[]; readonly state: string; readonly problem?: string }>> {
     const { boards } = await this.#boards(), giver = await this.#giver(boards, session_id), held = boards.handouts.of(session_id).filter(isOutside);
     if (!giver || !held.length) return [];
     const nodes = await boards.read(giver.board);
-    return held.map(handout => { const steps = partSteps(nodes, handout.node_id); return { handout, steps, state: this.state(handout, steps) }; });
+    return held.map(handout => { const steps = partSteps(nodes, handout.node_id); const state = this.state(handout, steps), { failed } = handout.outside; return { handout, steps, state, ...(failed && ["failed", "not-started"].includes(state) ? { problem: savedRefusalWords(failed.reason) } : {}) }; });
   }
 
   async viewIn(session_id: string, part_id: string): Promise<AgentDelegatedWork> {
@@ -348,7 +392,7 @@ export class OutsideParts {
 
   /** Where a part stands, in the words every part has. A tool that asks the person something waits for them, on their own card. */
   state({ part_id, stopped = [], outside }: OutsideHandout, steps: readonly AgentBoardCell[]): string {
-    const [open] = openSteps(steps), last = open ?? lastEnded(steps), live = this.#live.get(part_id);
+    const [open] = openSteps(steps), last = open ?? lastEnded(steps), live = open && this.#at(part_id, open.node_id);
     if (open) return !live ? "queued" : live.session_key && this.ports.tools.asks(live.session_key) ? "waiting-review" : "running";
     if (last?.state === "succeeded") return "completed";
     if (last?.state === "failed") return outside.failed?.node_id === last.node_id && !outside.failed.began ? "not-started" : "failed";
@@ -363,7 +407,8 @@ export class OutsideParts {
     return held.flatMap(handout => {
       const steps = partSteps(nodes, handout.node_id), step = openSteps(steps).length ? undefined : lastEnded(steps), state = this.state(handout, steps);
       if (!step || read.has(step.node_id) || handout.stopped?.includes(step.node_id) || state === "stopped" && !outstanding) return [];
-      return [{ handout, step, state, check: () => { if (boards.handouts.conversationOf(board) !== session_id || !boards.handouts.of(session_id).some(one => one.part_id === handout.part_id && !one.pending)) throw handoutChanged(); } }];
+      // It is the last that came of it as long as no other turn of it is to be sent.
+      return [{ handout, step, state, check: () => { if (boards.handouts.conversationOf(board) !== session_id || !boards.handouts.of(session_id).some(({ part_id, pending }) => part_id === handout.part_id && (!pending || pending.node_id === step.node_id))) throw handoutChanged(); } }];
     });
   }
 
@@ -371,7 +416,7 @@ export class OutsideParts {
   async result(space: string, { handout, step, state }: OutsideBack): Promise<{ readonly read: boolean; readonly result: Record<string, unknown> }> {
     const said = state === "stopped" || state === "not-started" ? undefined : await this.#said(space, handout, step.node_id), { failed } = handout.outside, read = state !== "completed" || said !== undefined;
     return { read, result: { work_id: handout.part_id, title: handout.title, state: read ? state : "needs-check", done_by: handout.outside.title, acceptance: handout.acceptance, ...(said?.text ? { delegate_reply: said.text } : {}),
-      ...(failed?.node_id === step.node_id && !["completed", "stopped"].includes(state) ? { reason: failed.reason.code } : {}) } };
+      ...(failed?.node_id === step.node_id && !["completed", "stopped"].includes(state) ? { reason: failed.what ?? failed.reason.code } : {}) } };
   }
 
   async #said(space: string, handout: OutsideHandout, node_id: string): Promise<{ readonly text?: string } | undefined> {
@@ -422,6 +467,9 @@ export class OutsideParts {
     };
   }
 }
+
+/** What kept the tool from it, as the service that runs it says (`ExternalSessionControlFailure`): not signed in, gone, and so on. */
+const whatFailed = (why: unknown): string | undefined => why instanceof ActionError && "failure" in why && typeof why.failure === "string" ? why.failure : undefined;
 
 /** The messages that began its other turns. */
 const othersOf = ({ outside: { sent = {} } }: OutsideHandout, node_id: string): string[] => Object.entries(sent).flatMap(([node, message]) => node === node_id ? [] : [message]);

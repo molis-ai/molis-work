@@ -35,7 +35,7 @@ export function outsideTools({ localHost, project, places }: OutsideToolPorts): 
   const person = async (space: string) => localOwnerContext(localHost, await project(space));
   const folder = async (space: string, workspace_id: string) => {
     const found = (await places(space)).writable.find(one => one.workspace_id === workspace_id);
-    if (!found) throw sessionsErrors.not_allowed("The project's AI may not change that folder", { key: "workbench.agent-review.error.command-location-changed" });
+    if (!found) throw sessionsErrors.not_allowed("The project's AI may not change that folder", { key: "workbench.agent-host.error.handout-folder" });
     return found.canonical_path;
   };
   return {
@@ -55,13 +55,14 @@ export function outsideTools({ localHost, project, places }: OutsideToolPorts): 
         scope();
         // Another folder there, or one the person took back or set to be read only: nothing is started in it.
         const now = localHost.readAuthorizationFolder(space, workspace_id)?.folder;
-        if (now?.canonical_path !== path || !now.realpath_verified) throw sessionsErrors.not_allowed("The project's AI may not change that folder", { key: "workbench.agent-review.error.command-location-changed" });
+        if (now?.canonical_path !== path || !now.realpath_verified) throw sessionsErrors.not_allowed("The project's AI may not change that folder", { key: "workbench.agent-host.error.handout-folder" });
       };
     },
     begin: async (space, { tool, workspace_id }, { message_id, text, title }, made, assertCurrent) =>
       hands().begin({ entry_id: tool as ExternalToolId, directory: await folder(space, workspace_id), project_id: space, message_id, text, title }, made, assertCurrent, await person(space)),
     more: async (space, session_key, { message_id, text }, assertCurrent) => hands().more({ session_key, message_id, text }, assertCurrent, await person(space)),
-    stop: async session_key => { hands().end(session_key); },
+    add: async (space, session_key, { message_id, text }, assertCurrent) => hands().add({ session_key, message_id, text }, assertCurrent, await person(space)),
+    stop: session_key => { service()?.end(session_key); },
     asks: session_key => service()?.asks(session_key) ?? false,
     watch: changed => { listeners.add(changed); return () => { listeners.delete(changed); }; },
     read: async (space, session_key, message_id, others) => hands().read(session_key, message_id, others, await person(space)),

@@ -380,8 +380,8 @@ export class AssistantDelegations {
   /** The sub-tasks `work` handed out, as its board lists them, those another tool on this computer does among them. */
   async parts(work: StoredWork): Promise<NonNullable<AssistantWorkView["delegated"]>> {
     const tools = work.session_id ? await this.ports.outside?.parts(work.session_id) ?? [] : [];
-    return [...await this.#worksOf(work), ...tools.map(({ handout: { part_id, title, outside: { tool, title: name, session_key, since } }, steps, state }) => ({ work_id: part_id, title, state: state as AssistantWorkState, follow_ups: followUps(steps), created_at: since,
-      steps: steps.map(({ node_id, session_id }) => ({ task_id: node_id, session_id: session_id! })), by: { title: name, tool: { entry_id: tool, ...(session_key ? { session_key } : {}), ...this.#behind(work, part_id) } } }))];
+    return [...await this.#worksOf(work), ...tools.map(({ handout: { part_id, title, outside: { tool, title: name, session_key, since } }, steps, state, problem }) => ({ work_id: part_id, title, state: state as AssistantWorkState, follow_ups: followUps(steps), created_at: since,
+      steps: steps.map(({ node_id, session_id }) => ({ task_id: node_id, session_id: session_id! })), by: { title: name, tool: { entry_id: tool, ...(session_key ? { session_key } : {}), ...(problem ? { problem } : {}), ...this.#behind(work, part_id) } } }))];
   }
   /** Who is at work where a tool is to begin. This work's own reply is over in a moment, and nobody has to be told of that. */
   #behind({ session_id }: StoredWork, part_id: string): { behind?: string } {

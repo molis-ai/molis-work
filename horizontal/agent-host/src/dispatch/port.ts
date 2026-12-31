@@ -90,10 +90,12 @@ export interface OutsideTools {
   standing(space: string, at: { readonly tool: string; readonly workspace_id: string }): Promise<() => void>;
   /** Starts the tool on a session of its own. `made` hears its key before anything is sent to it. Resolves once the tool has the message. */
   begin(space: string, at: { readonly tool: string; readonly workspace_id: string }, given: OutsideMessage & { readonly title: string }, made: (session_key: string) => Promise<void>, assertCurrent: () => void): Promise<{ readonly over: Promise<OutsideEnd> }>;
-  /** Goes on in the session it has: its next turn, or, while it is at work, what is added to this one. */
+  /** Goes on in the session it has with its next turn. */
   more(space: string, session_key: string, given: OutsideMessage, assertCurrent: () => void): Promise<{ readonly over: Promise<OutsideEnd> }>;
-  /** Ends its turn and what that started. Nothing happens to one that is not at work. */
-  stop(session_key: string): Promise<void>;
+  /** Adds to the turn it is at. False once it is at none: nothing is started for it. */
+  add(space: string, session_key: string, given: OutsideMessage, assertCurrent: () => void): Promise<boolean>;
+  /** Has it end its turn and what that started. Nothing happens to one that is not at work. */
+  stop(session_key: string): void;
   /** Whether it asks the person something now. */
   asks(session_key: string): boolean;
   /** Hear each time where one of its sessions stands changed. */

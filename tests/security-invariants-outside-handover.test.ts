@@ -17,6 +17,7 @@ import { writeSessionTools } from "./fixtures/session-tools.js";
 
 type Call = { name: string; input: object };
 type Reply = (said: string, request: CodingProviderRequest) => string | Call | Promise<string | Call>;
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const hand = (what = "done", more: object = {}): Call => ({ name: "delegate-work", input: { title: "限流", brief: `给报名接口加一个限流。\nDO ${what}`, acceptance: "超过上限时有清楚的提示", role: "tool:claude-code", ...more } });
 
@@ -134,28 +135,58 @@ test("S-agent-handover without the person's yes no tool is started: a no, a perm
   assert.equal(await started(), 2);
 });
 
-test("S-agent-handover the person stops the work, or lets the tool's sessions be read no more: the tool ends with what it started, its files stay, and nothing of it goes on by itself", { timeout: 300_000 }, async t => {
-  const h = await setup(t, [() => hand("slow"), () => "交给它了。", () => hand("slow", { title: "第二份" }), () => "又交给它了。",
-    said => { assert.match(said.replaceAll("\\", ""), /"title[^}]*第二份[^}]*failed/u, "it is told that this did not get done"); return "第二份没做完。"; }]), id = await h.say("加个限流");
-  assert.equal((await h.decide(id, await h.card(id), "approve")).status, 200);
-  const [pid] = await until(async () => { const pids = await h.lines("commands"); return pids.length ? pids : undefined; });
-  const alive = () => { try { return process.kill(Number(pid), 0); } catch { return false; } };
-  await until(async () => (await h.read(id)).rounds[0]?.phase === "completed");
-  assert.equal(alive(), true);
-  const part = (await h.part(id))!, view = await h.api<AssistantWorkView>(`/api/assistant/works/${id}/tools/${part.work_id}/stop`, {});
-  assert.equal(view.delegated![0]!.state, "stopped");
-  await until(async () => !alive());
+test("S-agent-handover the person ends it: they stop the work, turn the network off or let the tool's sessions be read no more, and the tool ends with what it started; its files stay, and nothing of it goes on by itself", { timeout: 300_000 }, async t => {
+  const h = await setup(t, ["限流", "第二份", "第三份", "第四份"].flatMap(title => [() => hand("slow", { title }), () => "交给它了。"])), id = await h.say("加个限流");
+  const ends: (() => Promise<unknown>)[] = [
+    async () => { const part = (await h.part(id))!, view = await h.api<AssistantWorkView>(`/api/assistant/works/${id}/tools/${part.work_id}/stop`, {}); assert.equal(view.delegated![0]!.state, "stopped"); },
+    () => h.api(`/api/assistant/works/${id}/control`, { kind: "stop" }),
+    () => h.permissions.setAgentNetwork(h.person, h.project_id, false),
+    () => h.allow(false)];
+  for (const [at, end] of ends.entries()) {
+    if (at) await h.say("再交一份", id);
+    assert.equal((await h.decide(id, await h.card(id), "approve")).status, 200);
+    const pid = Number(await until(async () => (await h.lines("commands"))[at])), alive = () => { try { return process.kill(pid, 0); } catch { return false; } };
+    await until(async () => (await h.read(id)).rounds.at(-1)!.phase === "completed");
+    assert.equal(alive(), true);
+    await end();
+    await until(async () => !alive());
+    await until(async () => (await h.read(id)).delegated![at]!.state === "stopped", async () => (await h.read(id)).delegated);
+    await h.permissions.setAgentNetwork(h.person, h.project_id, true);
+  }
   await new Promise(resolve => setTimeout(resolve, 500));
-  const after = await h.read(id);
-  assert.deepEqual([after.rounds.length, h.seen.length], [1, 2], "it waits for their next words");
+  assert.deepEqual([(await h.read(id)).rounds.length, h.seen.length], [4, 8], "it waits for their next words");
+  // A session of their own is no part of this work, and no way in to one is made of its id.
   assert.equal((await h.f.call(h.project_id, `/api/assistant/works/${id}/tools/${h.own}/stop`, {}, "zh")).status, 200);
-  assert.equal((await h.sessions()).find(one => "identity" in one && one.identity.native_id === h.own)?.activity === "running", false);
-  await h.say("再交一份", id);
+});
+
+/** They have Coding at work in the same folder: `at_it` once it is, until `done`. */
+async function codingAtWork(h: Awaited<ReturnType<typeof setup>>) {
+  const { session: { session_id } } = await h.api<{ session: { session_id: string } }>(`/api/plugins/${CODING}/sessions`, { title: "CODING_ITSELF", workspace_id: h.f.workspaceId, mode: "execute" });
+  const run = () => h.api(`/api/plugins/${CODING}/sessions/${session_id}/runs`, { task: "CODING_ITSELF", intent: "execute", workspace_id: h.f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: "CODING_ITSELF" } });
+  await run();
+  return run;
+}
+const queued = (h: Awaited<ReturnType<typeof setup>>, id: string) => until(async () => { const one = await h.part(id); return one?.state === "queued" && one.by?.tool?.behind ? one : undefined; }, () => h.part(id));
+
+test("S-agent-handover a part that may not begin any more once its turn comes is told as not done, with why, and holds nothing up", { timeout: 300_000 }, async t => {
+  const here = Promise.withResolvers<string>(), then = Promise.withResolvers<void>();
+  const h = await setup(t, [() => hand(), () => "交给它了。",
+    said => { assert.match(said.replaceAll("\\", ""), /"state":"not-started"[^}]*"reason":"agent\.handout_scope"/u); return "没交成。"; }, () => "好，我自己来。"],
+    [() => { then.resolve(); return here.promise; }]);
+  t.after(() => here.resolve("好了。"));
+  await codingAtWork(h);
+  await then.promise;
+  const id = await h.say("加个限流");
   assert.equal((await h.decide(id, await h.card(id), "approve")).status, 200);
-  const second = await until(async () => (await h.lines("commands"))[1]);
-  await h.allow(false);
-  await until(async () => { try { process.kill(Number(second), 0); return false; } catch { return true; } });
-  assert.deepEqual((await h.settled(id, 3)).delegated!.map(({ title, state }) => [title, state]), [["限流", "stopped"], ["第二份", "failed"]]);
+  await queued(h, id);
+  await h.permissions.setAgentNetwork(h.person, h.project_id, false);
+  here.resolve("改完了。");
+  const { delegated } = await h.settled(id, 2);
+  assert.equal(delegated![0]!.state, "not-started");
+  assert.match(delegated![0]!.by!.tool!.problem!, /联网关着/u);
+  await h.say("那你来", id);
+  await h.settled(id, 3);
+  assert.equal((await h.lines("starts")).filter(line => line.includes("--session-id")).length, 0);
 });
 
 test("S-agent-handover one at a time changes a folder: a part for a tool waits while a round is at work there, and once it has begun that round changes nothing", { timeout: 300_000 }, async t => {
@@ -165,14 +196,12 @@ test("S-agent-handover one at a time changes a folder: a part for a tool waits w
     () => ({ name: "run-command", input: { executable: "node", argv: ["-e", 'require("node:fs").writeFileSync("mine.txt", "x")'] } }),
     (_said, { messages }) => { assert.match(JSON.stringify(messages.at(-1)), /Another AI tool is changing this folder now/u); denied.resolve(); return "等它做完。"; }]);
   t.after(() => here.resolve("好了。"));
-  const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", mine = await h.api<{ session: { session_id: string } }>(`/api/plugins/${CODING}/sessions`, { title: "CODING_ITSELF", workspace_id: h.f.workspaceId, mode: "execute" });
-  const runs = () => h.api(`/api/plugins/${CODING}/sessions/${mine.session.session_id}/runs`, { task: "CODING_ITSELF", intent: "execute", workspace_id: h.f.workspaceId, provider_id: "fixture", model_id: "fixture-model", original_input: { input_id: randomUUID(), text: "CODING_ITSELF" } });
-  await runs();
+  const runs = await codingAtWork(h);
   await then.promise;
   const id = await h.say("加个限流");
   assert.equal((await h.decide(id, await h.card(id), "approve")).status, 200);
   await h.settled(id, 1, "waiting").catch(() => undefined);
-  const part = await until(async () => { const one = await h.part(id); return one?.state === "queued" && one.by?.tool?.behind ? one : undefined; }, () => h.part(id));
+  const part = await queued(h, id);
   assert.equal(part.by!.tool!.behind, "Coding", "the person is told what it waits for");
   assert.equal((await h.lines("commands")).length, 0);
   here.resolve("改完了。");
@@ -215,5 +244,8 @@ test("S-sessions-control-person S-agent-handover an Agent reaches no session but
   await h.settled(id, 3);
   const other = await h.say("接着做");
   await h.settled(other, 1);
+  // Words for a turn that is over begin none.
+  const [made] = (await h.read(id)).delegated!;
+  assert.equal(await h.service().hands.add({ session_key: made!.by!.tool!.session_key!, message_id: randomUUID(), text: "DO done" }, () => {}, PERSON), false);
   assert.equal((await h.lines("starts")).filter(line => line.includes("--resume")).length, 0, "nothing of theirs was taken up");
 });

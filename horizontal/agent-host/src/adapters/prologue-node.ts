@@ -645,7 +645,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     bindChildPromptDispatch(dispatch: ChildPromptDispatch) { state.childPromptDispatch = dispatch; },
     // The Host's own report, read as the command reviews read it (prologue-review-documents): only `present` is a working sandbox.
     commandSandbox: () => runtime.capabilities.sandbox === "present",
-    networkOpen: (session_id: string) => roundNetwork.open(session_id),
+    networkOpen: (session_id: string) => roundNetwork.open(session_id), onNetworkClosed: (heard: () => Promise<void>) => roundNetwork.onClosed(heard),
     setCommandSandboxConsent: (approved: boolean) => node.setSandboxUnavailableConsent(approved),
     /** Synchronous count of currently live AI runs in this runtime (for bounded `/health.active_work`). */
     activeRunCount: () => {

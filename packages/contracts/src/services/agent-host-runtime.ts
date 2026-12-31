@@ -442,6 +442,8 @@ export interface AgentRuntimeAdapter {
   commandSandbox?(): boolean;
   /** Whether a conversation's work may reach the network now, by the person's switches for its project and for itself. Asked in the tick something would go out. Absent, nothing may that only this could keep in. */
   networkOpen?(session_id: string): boolean;
+  /** Hear when the person turned the network off for a project or a conversation (`networkOpen` says for which). The switch waits for what is stopped for it. */
+  onNetworkClosed?(heard: () => Promise<void>): () => void;
   /**
    * The person's informed decision to let commands run while this computer has no working system sandbox (D-28, 65-0), handed to the
    * Runtime's Host as it changes: it applies to the commands that follow, and withdrawing it stops the commands still running without

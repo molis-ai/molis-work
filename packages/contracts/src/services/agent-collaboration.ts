@@ -296,8 +296,8 @@ export interface AgentOutsidePart {
   readonly session_key?: string;
   /** Per step, the message it was started with, written down before the tool is started or told: a step that has one is never sent a second time. */
   readonly sent?: Readonly<Record<string, string>>;
-  /** Why the last step of it that did not get done did not, for the person to read. `began`: the tool was at work by then, and what it changed is there. */
-  readonly failed?: { readonly node_id: string; readonly reason: AgentUnstartedReason; readonly began?: true };
+  /** Why the last step of it that did not get done did not, for the person to read. `what`: the same for the Agent, as whoever runs the tool names it. `began`: the tool was at work by then, and what it changed is there. */
+  readonly failed?: { readonly node_id: string; readonly reason: AgentUnstartedReason; readonly what?: string; readonly began?: true };
 }
 
 /** What a conversation handed to another one, kept with the conversation that did (`SessionIndex.handed_out`). */

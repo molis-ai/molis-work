@@ -574,12 +574,14 @@ export async function printDocument(page: PagesPage) {
 export async function createPage(page: PagesPage, body?: Record<string, unknown>, current = () => true) {
   const epoch = page.editorEpoch, requested = page.selectionSeq;
   if (!await leaveDocument(page) || page.editorEpoch !== epoch || !current()) return;
+  const records = page.records;
   const { document, creation_token } = await page.api<CreatedPagesDocument>("POST", "", body || {});
-  storeDocument(page, document);
   placed({ verb: "created", title: document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: document.id } });
-  // The receipt already has the document. A refresh may have brought in a newer version, or the person may have moved on.
-  if (page.editorEpoch !== epoch || page.selectionSeq !== requested) return;
   try {
+    // A refresh during the POST may already have removed the document. Only then check this one id.
+    if (records !== page.records && !page.records.some(record => record.id === document.id)) await readDocuments(page, [document.id]);
+    else storeDocument(page, document);
+    if (page.editorEpoch !== epoch || page.selectionSeq !== requested) return;
     const latest = page.records.find(record => record.id === document.id);
     const opening = openDocument(page, latest, current), selection = page.selectionSeq;
     if (!await opening || page.selectionSeq !== selection) return;
@@ -589,7 +591,7 @@ export async function createPage(page: PagesPage, body?: Record<string, unknown>
     }
     page.titleInput.focus();
     page.titleInput.select();
-  } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
+  } catch (error) { noteFailure(page, error, uiText.text("pages.error.request")); }
 }
 
 export async function toggleStar(page: PagesPage, id: string) {

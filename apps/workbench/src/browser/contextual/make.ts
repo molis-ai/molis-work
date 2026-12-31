@@ -418,7 +418,7 @@ function open(request: MakeRequest): void {
       ask: (query, stopSeek) => api.find(focus!, query, stopSeek), take: target => void ops.put(target) }),
     pick: control => { const at = Number(control.dataset.row), item = state.rows[at]?.draft.form.find(entry => entry.field === control.dataset.field); if (item) ops.pick(at, item); },
     back: () => { state.seek = undefined; state.failure = ""; ui.draw(); ui.aim(); },
-    to: control => ops.go(control.dataset.key!),
+    to: control => { if (!state.several || control.getAttribute("aria-pressed") !== "true") ops.go(control.dataset.key!); },
     take: control => { const target = state.seek?.found?.targets[Number(control.dataset.at)]; if (target) state.seek!.take(target); },
     models: () => { close(false); document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: "/settings/models" } })); },
     "turn-on": () => void ops.turnOn(),

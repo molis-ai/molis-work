@@ -594,7 +594,7 @@ test("stopped before it was written down where it is written, its conversation i
 test("handed in and then cut off by a stop of the Host, one that was pressed for is found again and kept", async t => {
   const b = await briefIssueBench(t), { rhythm_id } = await b.rhythm({ enabled: false });
   b.world.opened = work => { Object.assign(work, { state: "succeeded" }); b.world.authority = () => { throw new ActionError("actions.host_closed", "Closed", { text_key: "common.error.unavailable" }); }; };
-  await assert.rejects(b.call(issueActions.write, { rhythm_id }));
+  await assert.rejects(b.call(issueActions.write, { rhythm_id }), { code: "actions.host_closed" });
   b.world.opened = () => {}; b.world.authority = () => {};
   await b.handIn();
   await b.start();

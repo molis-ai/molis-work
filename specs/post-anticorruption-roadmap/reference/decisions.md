@@ -1066,7 +1066,7 @@ Memory P2 部分排批（11-14 拟定；**2026-11-18 用户确认**，落点按[
   - `A6`（`perm-07`）定时任务到期复核执行者权限、已入队通知照常投递，维持现状并写入规范；
   - `A7`（`data-16`/`ai-15`）按 D8 删除或下放非 `L5` 业务上限并在 `CODE-QUALITY-AND-ANTICORRUPTION.md` 建唯一「平台常量 ↔ C/L5 依据」表；
   - `A8`（`DOC-23`）改写 `PRODUCT.md:148` 为中央账号登录 + 宿主注入可信 `ActionCallContext` 身份；
-  - `A9` 追认按 `local_access` 分档运行至多 4 个 `ExtensionHost` 进程并同步 `C-10` 与 `ARCHITECTURE.md`；
+  - `A9` 追认按 `local_access` 分档运行至多 4 个 `ExtensionHost` 进程并同步 `C-10` 与 `ARCHITECTURE.md`（2026-12-31 用户同意补一句：[决定 150](#decision-150) 的副本在的时候另多开一个，单独给副本用，最后一份没了就结束）；
   - `A10` 批准加固 `security-invariants.mjs`（AST 提取测试标题 + 代码列符号存在核验），死导出一次性清理不加阻断门禁；
   - `A11` 退役并关闭历史认领板 `#1743`。
 - **执行期补充裁定（用户 2026-12-09）**：

@@ -1,0 +1,61 @@
+import type { ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { StudioSandboxProblem } from "./actions.js";
+
+// What becomes of what a plugin keeps when the draft's latest build takes the installed one's place, found out on copies of it, one for each
+// space of the person's (Host: apps/local-host/src/plugin-studio/rehearsal.ts). The team reads this and has never seen what is in the copy, so
+// nothing here is taken from there (S-studio-sandbox-contained): codes and kinds are fixed, names are the two Manifests' own, the rest is
+// counts and places.
+
+/** What keeps a version from taking the installed one's place (decision 150): what is there would not all be there afterwards, or nobody could tell. */
+export const STUDIO_REHEARSAL_STOPS = ["start-failed", "rows-left", "row-came-back", "restart-changed", "no-room", "not-tried"] as const;
+/** What is different: for the person to look at, and for the team to change where nobody asked for it. */
+export const STUDIO_REHEARSAL_DIFFERENCES = ["entries-gone", "entries-added", "entries-changed", "figures-changed", "read-failed", "read-gone", "entry-came-back", "old-table-written", "columns-undone",
+  "row-refused", "reminder-refused", "import-refused", "no-way-back"] as const;
+/** What the platform could not find out, or not whole. */
+export const STUDIO_REHEARSAL_UNTOLD = ["read-not-compared", "read-unfinished", "nothing-to-compare", "installed-unreadable", "installed-does-not-start", "start-untold", "deletion-untold", "files-left-out"] as const;
+/** What is said for whoever wants to know and holds up nothing: a read the installed version does not answer either (S-plugin-trial). */
+export const STUDIO_REHEARSAL_NOTES = ["read-unanswered"] as const;
+export type StudioRehearsalCode = typeof STUDIO_REHEARSAL_STOPS[number] | typeof STUDIO_REHEARSAL_DIFFERENCES[number] | typeof STUDIO_REHEARSAL_UNTOLD[number] | typeof STUDIO_REHEARSAL_NOTES[number];
+
+export interface StudioRehearsalFinding {
+  readonly code: StudioRehearsalCode;
+  readonly capability_id?: string;
+  readonly table?: string;
+  readonly to?: string;
+  /** Declared names: of an answer's fields that are other than they were, of the columns that are empty in every row that was left, or of those a table that was there has otherwise than this version declares. */
+  readonly fields?: readonly string[];
+  readonly count?: number;
+  /** The first of them, by their places from 1: in the old table in the order of its ids, or in the installed version's answer. */
+  readonly at?: readonly number[];
+  readonly kind?: ActionErrorKind;
+}
+
+/** One of the spaces the plugin keeps something in, by its place among them: its name is the person's. */
+export interface StudioRehearsedSpace {
+  readonly place: number;
+  /** How long the new version took to start there, everything it copies included. */
+  readonly started_ms?: number;
+  readonly findings: readonly StudioRehearsalFinding[];
+}
+
+export interface StudioRehearsal {
+  /** Nothing stands in its way in any space. */
+  readonly ok: boolean;
+  /** And all of it was found to be as it was: only then may it take a trial's place with nobody pressing (S-plugin-trial). */
+  readonly alike: boolean;
+  readonly problems: readonly StudioSandboxProblem[];
+  readonly spaces: readonly StudioRehearsedSpace[];
+}
+
+/** One entry before and after, for the person's own page and nobody else. */
+export interface StudioRehearsalTold { readonly before?: unknown; readonly after?: unknown }
+/** The same, as the person sees it: whose space it is, and what the entries say. Kept in memory for as long as the versions are the same. */
+export interface StudioRehearsalView {
+  readonly spaces: readonly (Omit<StudioRehearsedSpace, "findings"> & { readonly partition_id: string; readonly name: string; readonly findings: readonly (StudioRehearsalFinding & { readonly told?: readonly StudioRehearsalTold[] })[] })[];
+}
+
+export const stopsReplacement = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_STOPS as readonly string[]).includes(code);
+export const isDifference = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_DIFFERENCES as readonly string[]).includes(code);
+export const isNote = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_NOTES as readonly string[]).includes(code);
+/** What lies with this computer at the moment and not with the versions: another try may find it otherwise. */
+export const worthAnotherTry = ({ spaces }: StudioRehearsal): boolean => spaces.some(({ findings }) => findings.some(({ code }) => code === "no-room" || code === "not-tried"));

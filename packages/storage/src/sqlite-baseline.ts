@@ -283,10 +283,23 @@ export function listSqliteObjects(db: SqliteBaselineDatabase): SqliteSchemaObjec
 
 /** Describe DDL creation statements offline (used for sync trigger compilation & export table lists; never called on database open). */
 export function describeSqliteBaseline(baseline: SqliteBaseline): SqliteSchemaShape {
+  return tryOut(baseline.schema, describeSqliteSchema);
+}
+
+/** A table, index or trigger with the statement that made it, as SQLite keeps it. */
+export interface SqliteDeclaredObject { readonly type: string; readonly name: string; readonly table: string; readonly sql: string }
+
+/** Everything the creation statements declare, read the same way; an index that comes with a key has no statement and is left out. */
+export function declaredSqliteObjects(schema: string): readonly SqliteDeclaredObject[] {
+  return tryOut(schema, db => db.prepare("SELECT type, name, tbl_name AS \"table\", sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type, name").all()
+    .map(row => ({ type: String(row.type), name: String(row.name), table: String(row.table), sql: String(row.sql) })));
+}
+
+function tryOut<T>(schema: string, read: (db: DatabaseSync) => T): T {
   const reference = new DatabaseSync(":memory:");
   try {
-    reference.exec(baseline.schema);
-    return describeSqliteSchema(reference);
+    reference.exec(schema);
+    return read(reference);
   } finally { reference.close(); }
 }
 

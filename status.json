@@ -1,11 +1,11 @@
 {
   "revision": "d30e6b666a98dafb09e463c5550ba4a71cf836f9",
-  "generatedAt": "2026-12-31T15:20:57Z",
+  "generatedAt": "2026-12-31T15:25:42Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 4,
+    "active": 5,
     "next": 5,
-    "ready": 5,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -15,6 +15,7 @@
       "114-3",
       "114-4",
       "115-5",
+      "115-12",
       "118-6"
     ],
     "next": [
@@ -26,7 +27,6 @@
     ],
     "ready": [
       "57",
-      "115-12",
       "116-5",
       "117-6",
       "120-4"
@@ -6755,8 +6755,8 @@
       "batch": "115",
       "title": "分叉、旁问、脱敏导出、记忆和插件命令",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -6829,18 +6829,21 @@
       "batch": "115",
       "title": "外部会话进度进简报，核对厂商差异",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
         "4719",
-        "4762"
+        "4762",
+        "4851"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4851"
+      ],
       "parts": [],
-      "who": "",
-      "note": "做了「跟进」。剩「派活」（AI 把活交给 Codex 和 Claude Code）和「补工具」（再接五个工具，列能力表）；本人试用与桌面版未验。；做了「派活」（「跟进」已合入 4719）。剩「补工具」（再接五个工具，列能力表）；本人试用、桌面版与真实工具未验。",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4851 lane/115-12-tools。此前做了「跟进」。剩「派活」（AI 把活交给 Codex 和 Claude Code）和「补工具」（再接五个工具，列能力表）；本人试用与桌面版未验。；做了「派活」（「跟进」已合入 4719）。剩「补工具」（再接五个工具，列能力表）；本人试用、桌面版与真实工具未验。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

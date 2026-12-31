@@ -1,11 +1,11 @@
 {
   "revision": "471ec647531b95bfe462b0fba7847151d9d49641",
-  "generatedAt": "2026-12-31T05:57:12Z",
+  "generatedAt": "2026-12-31T06:08:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 5,
-    "ready": 3,
+    "active": 7,
+    "next": 8,
+    "ready": 2,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,6 +13,7 @@
   "groups": {
     "active": [
       "114-3",
+      "114-4",
       "115-5",
       "115-12",
       "116-4",
@@ -20,6 +21,9 @@
       "118-6"
     ],
     "next": [
+      "73-B",
+      "114-5",
+      "114-6",
       "115-7",
       "116-5",
       "117-6",
@@ -28,7 +32,6 @@
     ],
     "ready": [
       "57",
-      "114-4",
       "122-4"
     ],
     "design": [],
@@ -6593,15 +6596,19 @@
       "batch": "114",
       "title": "修改已装插件、恢复与导出",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4781"
+      ],
+      "openPrs": [
+        "4781"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4781 lane/114-4-move-rows",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8736,7 +8743,7 @@
       "status": "部分合入",
       "progressText": "部分合入",
       "condition": "等 114-4",
-      "group": "local",
+      "group": "next",
       "prs": [
         "2150",
         "2171"
@@ -8760,7 +8767,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 114-4",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8781,7 +8788,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 114-4",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

@@ -50,7 +50,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   const toast = (message: string, undo?: () => Promise<unknown>) => host.showToast(message, { tone: "success", ...(undo ? { undo: () => page.run(async () => { await undo(); await load(); }) } : {}) });
   const focus = (key: string) => body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
   const held = () => document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
-  /** The control the person was at last: one that is held still while a change is on its way loses them. */
+  /** Where the person has gone since they pressed or changed something: a control that is held still meanwhile loses them. */
   let went: HTMLElement | null = null;
   scope.listen(body, "focusin", event => { went = event.target as HTMLElement; });
   /**
@@ -60,7 +60,8 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   const lead = (key: string | undefined, from: HTMLElement | null) => {
     const at = held();
     if (at && at !== from || !document.hasFocus()) return;
-    if (!at && went && went !== from && went.isConnected) went.focus({ preventScroll: true });
+    // Not into a sentence: that one is open to be changed as long as it is held, and nothing is drawn over it.
+    if (!at && went && went !== from && went.isConnected && !went.matches("[data-wi-claim]")) went.focus({ preventScroll: true });
     else if (key) focus(key);
   };
   /** Something is being typed: neither the focus nor the page moves away under it. */
@@ -70,7 +71,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   /** The issue that was turned to comes up line by line, and the reader begins at its top. */
   const arrive = () => {
-    focus("heading");
+    if (document.hasFocus()) focus("heading");
     body.scrollTo?.({ top: 0, behavior: calm() ? "auto" : "smooth" });
     if (!calm()) [...body.querySelectorAll<HTMLElement>(".wi-issue > *")].forEach((line, index) => line.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: index * 45, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" }));
   };
@@ -80,6 +81,11 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     const issue = (one: string) => all.find(entry => entry.id === one)?.is === "issue";
     if (!state.ready || issue(id) && issue(state.ready)) state.ready = id;
     else if (id !== state.ready && !later.includes(id)) later.push(id);
+  }
+  /** Those that need not be looked at any more; the next one that waits says so instead. */
+  function passed(over: (id: string) => boolean): void {
+    const left = [...state.ready ? [state.ready] : [], ...later].filter(id => !over(id));
+    state.ready = left.shift() ?? null; later.splice(0, later.length, ...left);
   }
 
   async function load({ signal = scope.signal, show }: { signal?: AbortSignal; show?: string } = {}): Promise<boolean> {
@@ -102,7 +108,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       const lost = view.runs.flatMap(run => run.state === "failed" ? [run.run_id] : []);
       if (told && !show) for (const id of lost) if (!told.has(id) && id !== newest && all.some(one => one.id === id)) offer(id, all);
       told = new Set(lost);
-      if (state.ready && !all.some(one => one.id === state.ready)) state.ready = later.shift() ?? null;
+      passed(id => !all.some(one => one.id === id));
       const turned = came && state.shown === null;
       known = newest;
       let front = all.find(one => one.id !== null && one.id === state.shown);
@@ -121,12 +127,14 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
         state.brief = brief;
       }
       page.render();
-      if (turned && !busy && !typing() && document.hasFocus()) arrive();
+      if (turned && !busy && !typing()) arrive();
       return true;
     } catch (error) {
       if (!current() || isAbort(error)) return false;
       // What is on the page stays; only a first read that fails has nothing else to show.
-      if (state.view) page.failure(error); else { state.error = error; page.render(); }
+      if (!state.view) state.error = error;
+      page.render();
+      if (state.view) page.failure(error);
       return false;
     } finally {
       // Also after a read that was given up or failed: the last one is who looks again.
@@ -181,8 +189,10 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     toast(uiText.text(on ? "work-brief.issues.toast-read-on" : mid ? "work-brief.issues.toast-read-off-writing" : "work-brief.issues.toast-read-off", { name }), () => page.call("work-brief.reads.save", { permission, on: !on }));
   }
   async function write(id: string): Promise<void> {
-    const from = held(), failures = () => state.view?.runs.filter(run => run.state === "failed" && run.rhythm_id === id).length ?? 0, before = failures();
-    state.asked = id; state.ready = null;
+    const from = held(), failures = () => state.view?.runs.filter(run => run.state === "failed" && run.rhythm_id === id).length ?? 0, before = failures(), all = entries();
+    // It takes the place of an earlier issue, and of one of the same rhythm that was not written.
+    passed(waiting => { const one = all.find(entry => entry.id === waiting); return one?.is !== "failed" || one.run.rhythm_id === id; });
+    state.asked = id;
     // Opening the conversation takes a while: the run is there before that is done, and can be stopped.
     clearTimeout(timer);
     timer = setTimeout(() => void load(), 400);
@@ -222,7 +232,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       if (state.turning !== turn || scope.signal.aborted) return;
       if (brief) state.brief = brief;
       state.shown = id;
-      if (id === null || id === state.ready) state.ready = later.shift() ?? null;
+      passed(waiting => waiting === turn);
     } finally { if (state.turning === turn) state.turning = ""; }
     page.render();
     arrive();
@@ -234,11 +244,12 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   /** The time typed into its own field, once the person is through with it: each part of it is a change of the field, and half a time is none. */
   async function timed(): Promise<void> {
     const field = body.querySelector<HTMLInputElement>("[data-wi-time]"), id = field?.dataset.wiTime, now = id === "+" ? state.draft?.repeat : id && rhythmOf(id)?.timing;
-    if (field && id && now && /^\d{2}:\d{2}$/u.test(field.value) && field.value !== now.time) await keep(id, { repeat: { ...now, time: field.value } });
+    if (field && id && now && /^\d{2}:\d{2}$/u.test(field.value) && field.value !== now.time) { went = null; await keep(id, { repeat: { ...now, time: field.value } }); }
   }
 
   async function act(action: string, value: string): Promise<void> {
     const from = held();
+    went = null;
     switch (action) {
       case "menu": state.menu = (under || state.menu) === value ? "" : value; under = ""; page.render(); if (state.menu) (body.querySelector<HTMLElement>('.wi-menu [aria-checked="true"]') ?? body.querySelector<HTMLElement>('.wi-menu [role^="menuitem"]'))?.focus({ preventScroll: true }); return;
       case "choose": {
@@ -376,6 +387,8 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
     if (target.closest?.(".wi-at")) page.run(timed); else shut();
   });
   for (const over of ["pointerup", "pointercancel"]) scope.listen(document, over, () => { pressing = false; });
+  // What stood open is of that press alone: a click without one, as a screen reader makes it, opens what is closed.
+  scope.listen(document, "click", () => { under = ""; });
   scope.listen(body, "focusout", event => {
     const { target, relatedTarget } = event as FocusEvent;
     // By a key: among its own choices nothing is settled yet, and a field that was taken off the page has been dealt with.
@@ -385,6 +398,7 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
   scope.listen(window, "blur", () => { if (body.querySelector("[data-wi-time]")) shut(); });
   scope.listen(body, "change", event => {
     const target = event.target as HTMLInputElement | HTMLTextAreaElement, { wiSwitch, wiRead, wiFocus } = target.dataset;
+    went = null;
     if (wiRead) page.run(() => readFrom(wiRead as PrivateRead, (target as HTMLInputElement).checked));
     else if (wiSwitch) page.run(() => turn(wiSwitch, (target as HTMLInputElement).checked));
     else if (wiFocus && wiFocus !== "+") page.run(() => keep(wiFocus, { focus: target.value }, undefined, target));

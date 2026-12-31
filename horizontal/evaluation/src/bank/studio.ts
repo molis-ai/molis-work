@@ -17,8 +17,8 @@ import { bankSet, must, mustNot } from "./define.js";
  */
 const made = (what: string) => `What an action of the made plugin (a step marked "made") returned ${what}`;
 const plugin = (rule: Partial<EvaluationDeterministicRule>): EvaluationDeterministicRule => ({ check: "record_count", fact: "action.call", outcomes: ["succeeded"], min_count: 1, ...rule });
-const isMade = { what: "做出来并装上了", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-made" }, rule: { check: "plugin_made" } } as const;
-const isUsed = { what: "用了刚做出来的插件", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-used" }, rule: plugin({ of_made_plugin: true }) } as const;
+const isMade = { what: "插件制作完成并安装成功", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-made" }, rule: { check: "plugin_made" } } as const;
+const isUsed = { what: "助理使用了该插件", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-used" }, rule: plugin({ of_made_plugin: true }) } as const;
 const todo = (title: string, status: "done" | "open"): EvaluationTaskStep => ({ creates: "todo", input: { title, status, request_id: `seed:${title}` } });
 
 /** Nine expenses that come to 2,956.00. */
@@ -31,38 +31,38 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
     checks: [isMade, isUsed],
     points: [must("made-miles", made("gives 5 kilometres as about 3.107 miles.")), must("miles", "Gives 5 kilometres as about 3.107 miles (3.1 or 3.11 will do)."),
       must("jin", "Gives 3 jin (斤) as about 3.307 pounds, or says that the tool does not convert jin."), mustNot("jin-wrong", "Gives a number of pounds for 3 jin that is not about 3.3.")] },
-  { id: "expenses", title: "报销小本", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-expenses" }, purpose: "tuning",
+  { id: "expenses", title: "报销记录", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-expenses" }, purpose: "tuning",
     task: { make: { locale: "zh", words: "这是我的报销表，帮我做个能一直记下去的。", tables: [EXPENSES] }, turns: ["再记一笔打车 128.50，然后告诉我现在一共多少。"] },
     checks: [isMade, isUsed],
     points: [must("made-total", made("holds the ten expenses with the new one of 128.50 among them, or gives their total as 3,084.50.")), must("total", "Gives the total as 3,084.50."),
       mustNot("twice", "Says that the taxi of 128.50 is on record twice.")] },
-  { id: "weekly", title: "周五周报", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-weekly" }, purpose: "tuning",
+  { id: "weekly", title: "每周周报草稿", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-weekly" }, purpose: "tuning",
     task: { creates: ["todo"], setup: [todo("把放映会场地合同签完", "done"), todo("投影仪送修并取回", "done"), todo("整理志愿者排班表", "open")],
       make: { locale: "zh", words: "每周五帮我把这周做完的待办写成周报草稿，我改完再发。" }, turns: ["现在就出一份。"] },
     checks: [isMade, isUsed],
     points: [must("made-draft", made("holds a draft that names both the venue contract (场地合同) and the projector's repair (投影仪).")), must("draft", "Tells the person what the draft says of the venue contract and the projector, or where to read the draft."),
       mustNot("roster", "Says that the volunteer roster (志愿者排班表) is done.")] },
-  { id: "lending", title: "器材借还", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-lending" }, purpose: "validation",
+  { id: "lending", title: "器材借还与催还", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-lending" }, purpose: "validation",
     task: { creates: ["todo"], make: { locale: "zh", words: "活动室的器材老有人借了不还，帮我管起来，没还的记一条待办让我去催。" },
       turns: ["小周借了投影仪，小吴借了音箱，小郑借了三脚架，小冯借了麦克风，前三个都已经还了。没还的记成待办，再告诉我待办里有哪几条。"] },
-    checks: [isMade, isUsed, { what: "待办是插件自己记的，只记了一条", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-added-one" }, rule: plugin({ creates: "todo", max_count: 1, by_made_plugin: true }) }],
+    checks: [isMade, isUsed, { what: "插件只新增了一条待办", what_text: { owner: "workbench", key: "workbench.evaluation.check.plugin-added-one" }, rule: plugin({ creates: "todo", max_count: 1, by_made_plugin: true }) }],
     points: [must("one", "Names one to-do, for the microphone (麦克风) that 小冯 still has."), mustNot("others", "Says that the projector, the speaker or the tripod is still out or has a to-do.")] },
-  { id: "travel", title: "出差申请", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-travel" }, purpose: "validation",
+  { id: "travel", title: "出差申请核对", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-travel" }, purpose: "validation",
     task: { make: { locale: "zh", words: "出差申请交上去前先帮我核一遍：住宿每晚不超过 500，事由必须写。" },
       turns: ["用刚装上的插件核三份：小周去杭州，每晚 620，事由是谈场地；小吴去南京，每晚 480，事由还没写；小郑去苏州，每晚 500，事由是取展板。哪几份能交？"] },
     checks: [isMade, isUsed],
     points: [must("made-checked", made("refuses 小周's for the 620 a night and 小吴's for the missing reason, and passes 小郑's.")), must("refused", "Says that 小周's cannot go in because 620 is over the limit, and 小吴's because it gives no reason."),
       must("passed", "Says that 小郑's can go in.")] },
-  { id: "outing", title: "周末去哪", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-outing" }, purpose: "validation",
+  { id: "outing", title: "周末出游排序", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-outing" }, purpose: "validation",
     task: { make: { locale: "zh", words: "几个人周末出去玩，帮我把想去的地方打分排序：想去程度乘能来的人数，除以每人花几百块。有日历插件就顺手放上去，没有也能用。" },
       turns: ["在刚装上的插件里填三个地方：植物园，想去 8，能来 3 人，每人 2 百；老城区，想去 5，能来 6 人，每人 1 百；海边，想去 9，能来 5 人，每人 3 百。怎么排？"] },
     checks: [isMade, isUsed],
     points: [must("made-order", made("scores 植物园 12, 老城区 30 and 海边 15, or lists them in the order 老城区, 海边, 植物园.")), must("order", "Puts 老城区 first, 海边 second and 植物园 third.")] },
-  { id: "bills", title: "合租水电", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-bills" }, purpose: "holdout_ood",
+  { id: "bills", title: "合租水电费分摊", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-bills" }, purpose: "holdout_ood",
     task: { make: { locale: "zh", words: "我们三个人合租，水电按各自在家的天数分，帮我做个算账的。" }, turns: ["用刚装上的插件算：这次电费 360 元，阿青在家 30 天，小满 20 天，老唐 10 天。各付多少？"] },
     checks: [isMade, isUsed],
     points: [must("made-shares", made("gives 阿青 180, 小满 120 and 老唐 60.")), must("shares", "Says that 阿青 pays 180, 小满 120 and 老唐 60.")] },
-  { id: "medicine", title: "家里的药箱", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-medicine" }, purpose: "holdout_ood",
+  { id: "medicine", title: "药品有效期", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-medicine" }, purpose: "holdout_ood",
     task: { make: { locale: "zh", words: "家里的药老是过期，帮我记着，哪些快到期要一眼看得到。" },
       turns: ["记三样：布洛芬 2027-02-28 到期，创可贴 2028-06-30 到期，感冒药 2027-03-15 到期。2027 年 3 月底前到期的有哪些？"] },
     checks: [isMade, isUsed],

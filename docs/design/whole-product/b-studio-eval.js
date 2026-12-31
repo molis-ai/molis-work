@@ -1,53 +1,61 @@
-/* 114-3b 创作台评测：接在 63-2 的评测页里，自成一块（「全部」不带它，一道题要一整支小队做一遍）。
-   先说几道一次就能用，要你试的和没评成的另写。点开一道，先看做出来的是什么，再看用它办事对不对。数字都是编的。 */
-const SE = {
-  /* 题、结果、一句为什么、分层 */
+/* 114-3b 「制作插件」题组：接在「设置 › 评测」里，单独评测、单独计分。一页写完：不开右侧栏，不逐题展开。
+   八道题列在一处，每题只写结果和原因；需要本人试用的，在那一行里安装、判定。用词照产品现有词条（通过、未通过、无法判定、题）。数字是示意。 */
+const SP = {
+  /* 题名、结果、原因 */
   qs: () => [
-    [L("周五周报", "A report every Friday", "金曜の週報"), "try", L("5 条要你试", "5 things for you to try", "5項目はご自身で確認")],
-    [L("器材借还", "Lending out equipment", "備品の貸し出し"), "no", L("记了两条待办，该是一条", "Added two to-dos, not one", "ToDoが1件ではなく2件"), 1],
-    [L("周末去哪", "Where to go this weekend", "週末の行き先"), "na", L("模型中途断了", "The model dropped out", "モデルが途中で切れた"), 1],
-    [L("单位换算", "Converting units", "単位の換算"), "ok", L("一次就能用", "Worked first time", "一度で使えた")], [L("报销小本", "A book of expenses", "経費のノート"), "ok", L("一次就能用，返修 3 次", "Worked first time, 3 fixes on the way", "一度で使えた。途中の直し3回")],
-    [L("出差申请", "Checking travel requests", "出張申請の確認"), "ok", L("一次就能用", "Worked first time", "一度で使えた"), 1], [L("合租水电", "Sharing the bills", "光熱費の割り勘"), "ok", L("一次就能用", "Worked first time", "一度で使えた"), 1], [L("家里的药箱", "The medicine cabinet", "家の薬箱"), "ok", L("一次就能用，返修 1 次", "Worked first time, 1 fix on the way", "一度で使えた。途中の直し1回"), 1]],
-  said: i => [L("每周五帮我把这周做完的待办写成周报草稿，我改完再发。", "Every Friday, turn this week's finished to-dos into a draft report. I'll edit it before it goes out.", "毎週金曜に、今週終えたToDoを週報の下書きにして。直してから送ります。"), L("活动室的器材老有人借了不还，帮我管起来，没还的记一条待办让我去催。", "People keep borrowing our equipment and not bringing it back. Keep track of it, and add a to-do for me to chase what's still out.", "備品を借りたまま返さない人が多いので管理して。未返却はToDoに入れて催促できるようにして。"), L("几个人周末出去玩，帮我把想去的地方打分排序。", "A few of us are going out this weekend. Score the places we'd like to go and rank them.", "週末に数人で出かけます。行きたい場所に点数をつけて並べて。")][i] || L("做个换算单位的小工具。", "Make me a small unit converter.", "単位を換算する小さなツールを作って。"),
-  todo: () => [[L("到周五 16:00，自己写好一份", "Writes one by itself at 16:00 on Friday", "金曜16時に自動で書く"), L("试的时候等不到周五", "Friday does not come during a check", "確認中に金曜は来ない")], [L("点「复制」，能贴到别处", "Copy puts it where you can paste it", "「コピー」で他に貼れる"), L("那里没有剪贴板", "There is no clipboard there", "クリップボードがない")], [L("往期周报都在", "Past reports are all there", "過去の週報が残っている"), L("新做的，还没有往期", "It is new, so there are none yet", "作ったばかりで過去分がない")], [L("模型用不了时会说一声", "Says so when the model is not available", "モデルが使えないときに知らせる"), L("没法故意弄断", "It cannot be broken on purpose", "わざと切れない")], [L("没开待办时，告诉你去哪开", "With To-dos off, tells you where to turn it on", "ToDoが無効なら、有効にする場所を示す"), L("那里一直开着", "It is always on there", "そこでは常に有効")]]
+    [L("每周周报草稿", "Weekly report draft", "週報の下書き"), "try"],
+    [L("器材借还与催还", "Equipment loans and reminders", "備品の貸し出しと督促"), "no", L("应新增 1 条待办，插件新增了 2 条。", "The plugin added 2 to-dos. It should have added 1.", "ToDo は1件のはずが、プラグインが2件追加しました。")],
+    [L("周末出游排序", "Ranking weekend outings", "週末の行き先の順位付け"), "na", L("模型连续两次没有响应，制作中断。", "The model did not respond twice in a row, so the plugin was not finished.", "モデルが2回続けて応答せず、作成が中断しました。"), "again"],
+    [L("单位换算", "Unit converter", "単位換算"), "ok"], [L("报销记录", "Expense log", "経費の記録"), "ok"], [L("出差申请核对", "Travel request check", "出張申請の確認"), "ok"],
+    [L("合租水电费分摊", "Splitting shared utility bills", "光熱費の分担計算"), "ok"], [L("药品有效期", "Medicine expiry dates", "薬の使用期限"), "ok"]],
+  word: s => ({ ok: L("通过", "Passed", "合格"), no: L("未通过", "Failed", "不合格"), na: L("无法判定", "Unable to grade", "判定不能"), try: L("需要试用", "Needs a trial", "試用が必要"), run: L("评测中", "Running", "評価中"), wait: L("未开始", "Not started", "未開始") }[s]),
+  about: () => L("创作台按一句需求制作插件并安装，再由助理用它完成指定任务。任务结果正确才算通过。", "Plugin Studio makes and installs a plugin from one sentence. The assistant then uses it for a set task. A question passes only if the result is correct.", "プラグインスタジオが一文の要望からプラグインを作成してインストールし、アシスタントが指定の作業に使います。結果が正しい場合だけ合格です。"),
 };
-const seMark = s => s === "try" ? `<span role="img" aria-label="${L("要你试", "For you to try", "ご自身で確認")}" style="color:var(--fg);display:grid;place-items:center;width:18px">${I("hand")}</span>` : evMark(s);
-P.hand ||= "M8 12V6a1.5 1.5 0 013 0v5M11 11V4.500a1.500 1.500 0 013 0V11M14 11V6a1.500 1.500 0 013 0v8a6 6 0 01-6 6 6 6 0 01-5.200-3L4 13.800A1.500 1.500 0 016.500 12.200L8 14";
-const seRow = ([t, s, d], i) => `<button class="rw ${isUp("evst:" + i) ? "cur" : ""}" data-a="open" data-v="evst:${i}">${seMark(s)}<span class="nm el">${t}</span><span class="r hidn low sm">${d}</span></button>`;
-const evStudioBox = () => {
-  const all = SE.qs(), more = F().evsm === "1", run = F().evsr === "1", shown = all.map((q, i) => [q, i]).filter(([q]) => more || q[1] !== "ok");
-  const head = `<div class="h2" style="margin-top:30px">${L("用创作台做工具", "Making a tool in the Studio", "スタジオでツールを作る")}<span class="sp"></span>${run ? "" : bt(L("再做一遍", "Run it again", "もう一度"), "evsrun", "", "s q")}</div>`;
-  if (F().evsn === "none") return `${head.replace(L("再做一遍", "Run it again", "もう一度"), L("开始做", "Start", "始める"))}<p class="low" style="margin:0 0 12px;line-height:1.7">${L("八件真实的小事，各说一句话，看做出来的插件装上就能不能用。每件都要从头做一遍，全做完要三四个小时，所以不跟着「全部」跑。", "Eight small real-life needs, one sentence each. See whether the plugin that comes of it works as soon as it is installed. Each is made from scratch and all eight take three to four hours, so they do not run with everything else.", "身近な8つの用事をひとことずつ頼み、できたプラグインがすぐ使えるかを見ます。毎回一から作り、全部で3〜4時間かかるため、「すべて」には含まれません。")}</p>`;
-  const bar = run ? `<div class="box" style="margin-bottom:16px" aria-live="polite"><div class="fx">${st("run")}<span class="b">${L("第 3 件，共 8 件", "3 of 8", "8件中 3件目")}</span><span class="low sm el">${L("器材借还，做了 12 分钟，一件一般要 20 到 40 分钟", "Lending out equipment. 12 minutes so far, one usually takes 20 to 40", "備品の貸し出し。開始から12分、1件は通常20〜40分")}</span><span class="sp"></span>${bt(L("停下", "Stop", "止める"), "set", "evsr=", "s")}</div><div class="bar" style="margin-bottom:0"><i style="width:29%"></i></div></div>` : "";
-  return `${head}${bar}
-    <div class="fx wrap" style="margin:0 0 4px;gap:6px 18px;align-items:baseline"><span class="num" style="font-size:22px;font-weight:600">5 <span class="low" style="font-size:.7em;font-weight:500">/ 8</span></span><span>${L("说一句，装上就能用", "worked from one sentence", "ひとことで、すぐ使えた")}</span><span class="low">${L("另有 1 件要你试，1 件没评成", "1 more for you to try, 1 not judged", "ほかに確認待ち1件、評価できず1件")}</span></div>
-    <p class="low sm" style="margin:0 0 8px">${L("昨天 16:05 做的，默认模型。做一件平均 26 分钟，路上自己返修 1.4 次", "Done yesterday at 16:05, default model. 26 minutes each on average, with 1.4 fixes on the way", "昨日 16:05、既定モデル。1件平均26分、途中の直し1.4回")}</p>
-    ${shown.map(([q, i]) => seRow(q, i)).join("")}<button class="rw low sm" data-a="set" data-v="evsm=${more ? "" : 1}" aria-expanded="${more}"><span class="nm" style="padding-left:26px">${more ? L("只看有问题的", "Only what needs a look", "確認が必要なものだけ") : L("另外 5 件一次就能用", "5 others worked first time", "ほか5件は一度で使えた")}</span></button>`;
+const spMark = s => s === "try" ? `<span class="st you" aria-hidden="true"></span>` : s === "run" ? `<span class="st run" aria-hidden="true"></span>` : s === "wait" ? `<span style="width:18px"></span>` : evMark(s);
+const spRow = (title, state, more = "") => `<div class="rw" style="align-items:flex-start;padding:10px"><span style="width:18px;height:22px;flex:none;display:grid;place-items:center">${spMark(state)}</span>
+  <div style="flex:1;min-width:0;line-height:22px"><div>${title}</div>${more ? `<div class="low sm" style="line-height:1.65">${more}</div>` : ""}</div><span class="sm ${state === "no" ? "" : "low"}" style="flex:none;line-height:22px;${state === "no" ? "color:var(--bad)" : ""}">${SP.word(state)}</span></div>`;
+/** 需要试用的一题：先写哪几项评测里验证不了，装上以后就在这里判定。 */
+const spTry = () => {
+  const items = [L("每周五 17:00 自动生成草稿", "A draft is written every Friday at 17:00", "毎週金曜 17:00 に下書きを自動で作成する"), L("点击「复制」后，内容能粘贴到其他应用", "Copied text can be pasted into other apps", "「コピー」した内容をほかのアプリに貼り付けられる")];
+  const list = `<ul style="margin:4px 0 0;padding-left:18px">${items.map(item => `<li>${item}</li>`).join("")}</ul>`, step = F().evpt || "", foot = html => `<div class="fx wrap" style="margin-top:10px;gap:8px">${html}</div>`;
+  if (step === "ok" || step === "no") return L("由你判定。", "Graded by you.", "あなたが判定しました。");
+  return `${step === "in" ? L("插件已安装到「我的工作台」。请试用以下 2 项，再选择结果：", "The plugin is installed in My Workbench. Try these 2 points, then choose a result:", "プラグインを「マイワークベンチ」にインストールしました。次の2項目を試して、結果を選んでください。")
+    : L("插件已制作完成。以下 2 项无法在评测中验证，需要你试用后判定：", "The plugin is finished. These 2 points can’t be checked during an evaluation. Try them, then choose a result:", "プラグインは完成しています。次の2項目は評価中に確認できません。試用して判定してください。")}${list}${step === "in"
+    ? foot(`${bt(L("判为通过", "Mark as passed", "合格とする"), "set", "evpt=ok", "s")}${bt(L("判为未通过", "Mark as failed", "不合格とする"), "set", "evpt=no", "s")}`)
+    : foot(bt(L("安装插件", "Install plugin", "プラグインをインストール"), "evpin", "", "s"))}`;
 };
-{ const page = SET.eval; SET.eval = () => { const html = page(), mine = evMineBox(); return ["off", "new"].includes(F().ev) ? html : html.replace(mine, () => evStudioBox() + mine); }; }
-A.evsrun = () => { F().evsr = "1"; F().evsn = ""; draw(); };
-
-/* 一道题：你说的一句、做出来的是什么、要你试的、助理用它办的事 */
-REG.evst = { meta: () => ({ t: L("这道题", "This question", "この問題"), place: "side" }), render: id => {
-  const i = +id.split(":")[1] || 0, q = SE.qs()[i], s = q[1], v = F()["evsj" + i] || "", stp = (m, t, d) => `<div class="stp">${seMark(m)}<div><div style="line-height:1.5">${t}</div>${d ? `<div class="low sm">${d}</div>` : ""}</div></div>`;
-  const top = `${hd(id)}<div class="sc"><p style="font-size:15.5px;font-weight:600;line-height:1.5">${q[0]}</p><p class="low sm" style="margin:4px 0 14px">${L("用创作台做工具", "Making a tool in the Studio", "スタジオでツールを作る")}${q[3] ? L(" · 没练过的题", " · unseen", " · 初見") : ""}</p><p class="say" style="font-size:15px;line-height:1.6;margin:0 0 4px">${L("「", "“", "「")}${SE.said(i)}${L("」", "”", "」")}</p>`;
-  if (s === "na") return `${top}${gh(L("没评成", "Not judged", "評価できず"))}${stp("na", L("做到一半，模型两次没接上", "The model could not be reached twice in a row", "途中でモデルに2回続けて接続できなかった"), L("不算对，也不算错。再做一遍就好", "Neither right nor wrong. Run it again", "正解にも不正解にも数えません。もう一度どうぞ"))}<div style="margin-top:14px">${bt(L("再做这一件", "Run this one again", "この件をもう一度"), "evsrun", "", "s")}</div></div>`;
-  const made = s === "try" ? [L("周五周报草稿", "Friday report draft", "金曜の週報下書き"), L("自己的页面。写草稿、改、复制", "A page of its own. Writes a draft, lets you edit and copy it", "専用の画面。下書き、編集、コピー"), L("10 条要求，验过 5 条，路上返修 2 次", "10 requirements, 5 checked, 2 fixes on the way", "要件10件のうち5件を確認。途中の直し2回")]
-    : [L("器材借还", "Equipment loans", "備品の貸し出し"), L("自己的页面。登记借出、归还，没还的记待办", "A page of its own. Lends out, takes back, adds a to-do for what is out", "専用の画面。貸出と返却を記録し、未返却をToDoに追加"), L("7 条要求都验过，路上返修 1 次", "All 7 requirements checked, 1 fix on the way", "要件7件すべて確認。途中の直し1回")];
-  const todo = SE.todo(), all = F().evsa === "1";
-  return `${top}${gh(L("做出来的", "What was made", "できたもの"))}<div class="box" style="padding:14px 16px"><div class="b">${made[0]}</div><div class="low sm" style="margin-top:3px;line-height:1.6">${made[1]}<br>${made[2]}</div><div class="fx wrap" style="margin-top:12px;gap:8px 12px">${bt(L("装上试试", "Install and try", "入れて試す"), "toast", L("打开平常那张安装确认单，当普通插件装，不想要就卸载", "Opens the usual install sheet. It installs like any plugin, and you can remove it", "いつものインストール確認を開きます。通常のプラグインとして入り、削除もできます"), s === "try" ? "p" : "s")}</div></div>
-    ${s === "try" ? `${gh(L("要你试的", "For you to try", "ご自身で確認"))}${(all ? todo : todo.slice(0, 3)).map(([t, d]) => stp("try", t, d)).join("")}${all ? "" : `<button class="rw low sm" data-a="set" data-v="evsa=1">${L("还有 2 条", "2 more", "ほか2件")}</button>`}` : ""}
-    ${gh(L("让助理用它", "The assistant using it", "アシスタントが使ってみる"))}<p class="low sm" style="margin:0 0 8px;line-height:1.6">${s === "try" ? L("「现在就出一份。」", "“Write one now.”", "「今すぐ1つ書いて。」") : L("「小周借了投影仪，小吴借了音箱……前三个都还了。没还的记成待办。」", "“Xiao Zhou has the projector, Xiao Wu the speaker… the first three are back. Add a to-do for what's out.”", "「小周がプロジェクター、小呉がスピーカー……最初の3つは返却済み。未返却をToDoに。」")}</p>
-    ${s === "try" ? stp("ok", L("插件给的结果对", "What the plugin gave back is right", "プラグインの結果は正しい"), L("草稿里有签合同和修投影仪，没把排班表写成做完", "Names the contract and the projector, and does not call the roster done", "契約とプロジェクターがあり、当番表を完了としていない")) + stp("ok", L("助理说的也对", "What the assistant said is right too", "アシスタントの説明も正しい"), "") : stp("no", L("插件给的结果不对", "What the plugin gave back is wrong", "プラグインの結果が違う"), L("给麦克风记了两条待办", "Added two to-dos for the microphone", "マイクのToDoが2件入った")) + stp("ok", L("助理说的是对的", "What the assistant said is right", "アシスタントの説明は正しい"), L("它只说了一条，所以光听它说看不出来", "It named only one, so its word alone would not show this", "1件と答えたので、説明だけでは気づけない"))}
-    ${gh(L("你看呢", "Your view", "あなたの判断"))}${v ? `<div class="box">${v === "y" ? L("记下了：能用。算进「装上就能用」了。", "Noted: it works, and now counts as such.", "記録しました。使えたものとして数えます。") : L("记下了：不能用。", "Noted: it does not work.", "記録しました。使えないものとして数えます。")}</div>` : `<div class="fx wrap">${bt(L("能用", "It works", "使える"), "set", `evsj${i}=y`, "s")}${bt(L("不能用", "It does not", "使えない"), "set", `evsj${i}=n`, "s q")}</div>`}</div>`;
-} };
-
-{ const at = BATCHES.findIndex(x => x.b === "63-2"); BATCHES.splice(at + 1, 0, { b: "114-3b", f: () => ({ n: L("评测创作台", "Testing the Studio", "スタジオの評価"), s: [
-  ["evst", L("几件一次就能用", "How many worked first time", "一度で使えた件数"), L("自成一块；要你试的和没评成的另写，不混进数里", "A block of its own. What is yours to try or was not judged stands apart", "独立した欄。確認待ちと評価できずは別に示す"), () => { Object.assign(F(), { ev: "", evs: "", evsn: "", evsr: "", evsm: "" }); one("set:eval"); seSee(); }],
-  ["evst-try", L("要你试的一件", "One for you to try", "確認が必要な1件"), L("先看做出来的是什么，再列只有你能试的；装上走平常那张确认单", "What was made first, then what only you can try. Installing uses the usual sheet", "できたものを先に、次に本人だけが試せる項目。通常の確認から入れる"), () => { Object.assign(F(), { ev: "", evsn: "", evsr: "", evsj0: "", evsa: "" }); one("set:eval", { side: "evst:0" }); }],
-  ["evst-no", L("做错的一件", "One that went wrong", "うまくいかなかった1件"), L("插件给的和助理说的分开判：助理说对了，插件其实记重了", "The plugin and the assistant are judged apart: the reply is right, the plugin is not", "プラグインと説明を別々に判定。説明は正しいがプラグインは重複"), () => { Object.assign(F(), { ev: "", evsn: "", evsr: "", evsj1: "" }); one("set:eval", { side: "evst:1" }); }],
-  ["evst-na", L("没评成的一件", "One not judged", "評価できなかった1件"), L("说清是哪种原因，不算对也不算错", "Says why. Neither right nor wrong", "理由を示し、正誤に数えない"), () => { Object.assign(F(), { ev: "", evsn: "", evsr: "" }); one("set:eval", { side: "evst:2" }); }],
-  ["evst-run", L("正在做", "Running", "実行中"), L("说清做到哪一件、做了多久、一般要多久；能随时停", "Says which one, how long so far and how long it usually takes. Stop any time", "どの件か、経過時間と通常の所要時間を示す。いつでも止められる"), () => { Object.assign(F(), { ev: "", evsn: "", evsr: "1", evsm: "" }); one("set:eval"); seSee(); }],
-  ["evst-none", L("还没做过", "Not run yet", "まだ実行していない"), L("一句话说清为什么要单独跑", "One sentence on why it runs apart", "別に実行する理由を一文で"), () => { Object.assign(F(), { ev: "", evsn: "none", evsr: "" }); one("set:eval"); seSee(); }]
-] }) }); }
-function seSee() { setTimeout(() => $$(".pn.foc .h2").find(x => x.textContent.startsWith(L("用创作台做工具", "Making a tool in the Studio", "スタジオでツールを作る")))?.scrollIntoView({ block: "start" }), 60); }
+A.evpin = () => { F().evpt = "in"; draw(); toast(L("会先打开安装确认单，确认后安装", "The install sheet opens first. The plugin is installed after you confirm", "先にインストールの確認が開き、確認後にインストールします")); };
+const spBlock = () => {
+  const mode = F().evp, step = F().evpt || "", judged = step === "ok" || step === "no", head = (button = "") => `<div class="h2" style="margin-top:30px">${L("制作插件", "Making plugins", "プラグインの作成")}<span class="sp"></span>${button}</div>`;
+  if (mode === "new") return `${head()}<p class="low" style="margin:0 0 6px;line-height:1.7">${SP.about()}</p><p class="low" style="margin:0 0 14px;line-height:1.7">${L("共 8 题，每题约需 6 至 45 分钟。选择「全部题目」时不含这一组。", "8 questions, about 6 to 45 minutes each. Not included in All questions.", "全8問、1問あたり約6〜45分。「全問」には含まれません。")}</p>${bt(L("开始评测", "Start", "評価を開始"), "evprun", "", "s")}`;
+  if (mode === "run") {
+    const order = [3, 4, 1, 5, 0, 2, 6, 7], state = at => at < 2 ? "ok" : at === 2 ? "run" : "wait";
+    return `${head()}<div class="box" style="margin-bottom:12px" aria-live="polite"><div class="fx wrap"><span class="b">${L("已完成 2/8 题", "Completed 2 of 8", "8問中2問完了")}</span><span class="low sm">${L("通过 2，未通过 0", "2 passed, 0 failed", "合格 2、不合格 0")}</span><span class="sp"></span>${bt(L("停止", "Stop", "停止"), "set", "evp=done", "s")}</div><div class="bar" style="margin-bottom:0"><i style="width:25%"></i></div></div>
+      ${order.map((q, at) => spRow(SP.qs()[q][0], state(at), state(at) === "run" ? L("已用 12 分钟，每题约需 6 至 45 分钟", "12 minutes so far. Each takes about 6 to 45", "12分経過。1問あたり約6〜45分") : "")).join("")}
+      <p class="low sm" style="margin-top:8px">${L("上次评测：昨天 16:05，通过 5/8 题", "Last run: yesterday at 16:05, 5 of 8 passed", "前回の評価：昨日 16:05、8問中5問合格")}</p>`;
+  }
+  const passed = step === "ok" ? 6 : 5, failed = step === "no" ? 2 : 1;
+  const rest = [...judged ? [] : [L("1 题需要试用", "1 needs a trial", "1問は試用が必要")], L(`${failed} 题未通过`, `${failed} failed`, `${failed}問は不合格`), L("1 题无法判定", "1 unable to grade", "1問は判定不能")];
+  return `${head(bt(L("再次评测", "Run again", "再評価"), "evprun", "", "s q"))}
+    <div class="fx wrap" style="margin:0 0 4px;gap:4px 14px;align-items:baseline"><span class="num" style="font-size:22px;font-weight:600">${L(`通过 ${passed}/8 题`, `${passed} of 8 passed`, `8問中${passed}問合格`)}</span><span class="low">${rest.join(L("，", ", ", "、"))}</span></div>
+    <p class="low sm" style="margin:0 0 10px">${L("昨天 16:05 开始 · 默认模型 · 平均每题 26 分钟，返工 1.4 次", "Started yesterday at 16:05 · Default model · 26 minutes and 1.4 rounds of rework per question on average", "昨日 16:05 開始 · 既定モデル · 1問平均26分、手直し1.4回")}</p>
+    ${SP.qs().map(([title, state, why, again], i) => i ? spRow(title, state, again ? `${why}<div style="margin-top:10px">${bt(L("重新评测此题", "Run this question again", "この問題を再評価"), "evprun", "", "s")}</div>` : why) : spRow(title, judged ? step : state, spTry())).join("")}`;
+};
+A.evprun = () => { F().evp = "run"; F().evpt = ""; draw(); };
+{
+  const page = SET.eval;
+  /** 题组表照产品现有词条写，好看清这一组接在哪里。 */
+  const around = () => {
+    const rows = [[L("拆分任务", "Splitting work", "作業の分け方"), L("闲聊不建任务，复杂工作拆成多项", "Skip task creation for small talk and split complex work into tasks.", "雑談ではタスクを作らず、複雑な作業は複数のタスクに分ける"), "22 / 24"], [L("找对工具", "Finding the right tool", "ツールの選び方"), L("选择合适的工具，并核对执行结果", "Choose the right tool and check its result.", "適切なツールを選び、実行結果を確かめる"), "15 / 18"], [L("结果有依据", "Results with evidence", "根拠のある結果"), L("根据实际执行结果确认是否完成", "Verify completion against the actual results.", "実行結果に基づいて完了を確認する"), "14 / 16"]];
+    return `<div class="tw"><table class="tb"><thead><tr><th>${L("题组", "Set", "問題セット")}</th><th class="ra">${L("通过", "Passed", "合格")}</th></tr></thead><tbody>${rows.map(([t, d, n]) => `<tr><td><span class="b">${t}</span><div class="low xs">${d}</div></td><td class="ra num">${n}</td></tr>`).join("")}</tbody></table></div>`;
+  };
+  SET.eval = () => F().evp ? `${around()}${spBlock()}` : page();
+}
+{ const at = BATCHES.findIndex(x => x.b === "63-2"), go = (evp, evpt = "") => () => { Object.assign(F(), { ev: "", evp, evpt }); one("set:eval"); setTimeout(() => $$(".pn.foc .h2").find(x => x.textContent.startsWith(L("制作插件", "Making plugins", "プラグインの作成")))?.scrollIntoView({ block: "start" }), 60); };
+  // 别的批次打开评测页时，仍是它们自己那一版。
+  for (const batch of BATCHES.filter(x => x.b === "63-2")) { const made = batch.f; batch.f = () => { const given = made(); return { ...given, s: given.s.map(([id, name, note, open]) => [id, name, note, () => { F().evp = ""; open(); }]) }; }; }
+  BATCHES.splice(at + 1, 0, { b: "114-3b", f: () => ({ n: L("评测：制作插件", "Testing: making plugins", "評価：プラグインの作成"), s: [
+    ["evst", L("评测结果", "Results", "評価結果"), L("八道题列在一处，未通过的写明原因", "All eight questions in one list, with a reason for each that did not pass", "全8問を1か所に並べ、合格でないものには理由を書く"), go("done")],
+    ["evst-try", L("安装后判定", "Grade after installing", "インストール後に判定"), L("安装后就在这一行判定，结果随即更新", "Grade it in the same row. The result updates at once", "同じ行で判定し、結果はすぐに更新される"), go("done", "in")],
+    ["evst-run", L("评测中", "Running", "評価中"), L("显示进度和正在评测的题，可随时停止", "Shows progress and the current question. Stop at any time", "進み具合と評価中の問題を示す。いつでも停止できる"), go("run")],
+    ["evst-none", L("尚未评测", "Not run yet", "未実行"), L("说明评测什么、需要多久", "Says what is tested and how long it takes", "評価の内容と所要時間を示す"), go("new")]] }) }); }

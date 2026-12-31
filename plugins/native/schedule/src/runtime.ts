@@ -1,10 +1,10 @@
 import { ActionError, pluginMayNameTextKey, requireSynchronous, RUN_MISSED_GRACE_MS, runIsMissed, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDatabaseTransaction, type PluginDueDelivery, type PluginHostServices, type PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDatabase, type PluginDatabaseTransaction, type PluginDueDelivery, type PluginHostServices, type PluginNotificationPost } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { dateArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { nextAt, SCHEDULE_PLUGIN_ID, type ScheduleHand, type ScheduleReader } from "./shared.js";
+import { nextAt, reviewFirst, SCHEDULE_PLUGIN_ID, type ScheduleHand } from "./shared.js";
 import { beginRun, deleteTask, endRun, getRun, getTask, keepChange, latestRuns, listTasks, mustTask, pruneChanges, unfinishedRuns, type RunEnd, type ScheduleProblem, type ScheduleRun, type ScheduleTask } from "./store.js";
 
 /** What a call or a due time lets Schedule do: it is asked right before every write and every call out (C-09). */
@@ -47,7 +47,7 @@ export class ScheduleRuntime {
 
   constructor(private readonly services: Pick<PluginHostServices, "database" | "due" | "actions" | "notifications">, readonly projectId: string, private readonly now: () => number = Date.now) {}
 
-  get db(): ScheduleReader { return this.services.database!; }
+  get db(): Pick<PluginDatabase, "get" | "all" | "requests"> { return this.services.database!; }
   clock(): number { return this.now(); }
 
   confirmUnmissed(id: string): boolean { return this.services.due!.confirmUnmissed(keyOf(id)); }
@@ -134,7 +134,7 @@ export class ScheduleRuntime {
   // ---- Tasks -----------------------------------------------------------------------------------------------------------------
 
   /** Carries out a task once now, beside its own times. */
-  runNow(task: ScheduleTask, authority: ScheduleAuthority): Promise<void> { return this.#openRun(task.task_id, new Date(this.now()).toISOString(), authority, "now"); }
+  runNow(id: string, authority: ScheduleAuthority): Promise<void> { return this.#openRun(id, new Date(this.now()).toISOString(), authority, "now"); }
 
   /** A "run now" that was cut off: what it had come to is written down. It is never asked for again: its caller may have called it off (C-09). */
   async #settleRun(id: string, dueAt: string, authority: ScheduleAuthority): Promise<void> {
@@ -160,6 +160,8 @@ export class ScheduleRuntime {
     try {
       const task = await this.write(authority, (tx, touched) => {
         const now = getTask(tx, id);
+        // An undo may have put the task back under review while the manual request was waiting to write.
+        if (asked === "now" && now?.needs_review) throw reviewFirst();
         if (now && (asked === "now" || (now.enabled && (now.run_at === null || now.run_at === dueAt)))
           && (beginRun(tx, id, dueAt, stamp()) || getRun(tx, id, dueAt)?.state === "starting")) return now;
         touched(id);

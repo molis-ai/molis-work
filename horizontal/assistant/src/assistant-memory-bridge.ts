@@ -401,6 +401,8 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
 export function assistantCandidate(candidate: MemoryCandidate): AssistantMemoryCandidate {
   return { candidate_id: candidate.candidate_id, work_id: candidate.work?.work_id ?? "", work_title: candidate.work?.title ?? "", spaces: candidate.spaces,
     text: candidate.text, why: candidate.why, applies: candidate.applies.task ?? "",
+    ...(candidate.supersedes ? { supersedes: candidate.supersedes } : {}),
+    ...(candidate.fixed_target_version ? { fixed_target_version: candidate.fixed_target_version } : {}),
     state: candidate.state, version: candidate.version, created_at: candidate.created_at, ...(candidate.memory_id ? { memory_id: candidate.memory_id } : {}),
     ...(candidate.from === "gate" && candidate.hold_reason ? { held: candidate.hold_reason } : {}) };
 }

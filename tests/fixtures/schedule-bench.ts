@@ -10,6 +10,7 @@ import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/r
 import { assistantScheduledActions, type AssistantScheduledHand, type AssistantScheduledTaker, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { createSchedulePlugin, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
+import { requestsOver } from "./plugin-requests.js";
 
 export const PROJECT = "bench-project";
 export const weekly = (weekdays: number[], time = "09:00", start = "2026-12-01"): RecurrenceTiming => ({ rule: { unit: "week", every: 1, weekdays }, start, time, time_zone: "Asia/Shanghai" });
@@ -37,7 +38,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     /** Whether the caller may still act: thrown right before a write. */
     authority: () => {},
     /** Who can make changes, and whom the person chose for each task, as the Assistant keeps it; `chosen` is asked before it keeps one. */
-    takers: [] as AssistantScheduledTaker[], hands: new Map<string, { hand_to: AssistantScheduledHand; text: string }>(), chosen: () => {},
+    takers: [] as AssistantScheduledTaker[], hands: new Map<string, { hand_to: AssistantScheduledHand; text: string }>(), chosen: (): void | Promise<void> => {},
     /** What the person says on the card. */
     letIt: async (_line: string) => false,
   };
@@ -46,7 +47,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
   const told: PluginNotificationPost[] = [], invalidated: unknown[] = [];
   const now = Date.now;
   Date.now = () => clock.now;
-  const read = { get: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).get(...values) as never ?? null, all: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).all(...values) as never };
+  const read = { requests: requestsOver(db, PROJECT, SCHEDULE_PLUGIN_ID), get: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).get(...values) as never ?? null, all: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).all(...values) as never };
   const invoke = async (definition: ActionDefinition, input: Record<string, unknown>) => {
     if (world.noAssistant && definition.capability_id.startsWith("assistant.")) throw new ActionError("actions.dependency_missing", "Action or version not registered in the project", { text_key: "common.error.unavailable" });
     const lets = (line: string) => world.takers.some(one => one.lets && one.plugin_id === world.hands.get(line)?.hand_to.plugin_id);
@@ -54,7 +55,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     if (definition.capability_id === assistantScheduledActions.arrange.capability_id) {
       const { line, text, hand_to } = input as { line: string; text: string; hand_to: AssistantScheduledHand | null };
       if (!hand_to) { world.hands.delete(line); return { lets: false }; }
-      world.chosen(); world.hands.set(line, { hand_to, text });
+      await world.chosen(); world.hands.set(line, { hand_to, text });
       return { lets: lets(line) };
     }
     if (definition.capability_id === assistantScheduledActions.let.capability_id) return { lets: lets(input.line as string) || await world.letIt(input.line as string) };

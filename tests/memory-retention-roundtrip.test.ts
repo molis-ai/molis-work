@@ -71,7 +71,7 @@ test("a candidate correction preserves the target's own formal expiry", async t 
   const f = await fixture(t), expires = new Date(START + 30 * DAY).toISOString();
   const original = await f.service.write(caller("original", { current_scene: "assistant" }), { text: "Meet at noon this month", expires_at: expires });
   const pending = await f.service.propose(caller("correct"), { ...proposal("Meet in the evening this month"), supersedes: original.memory!.memory_id });
-  await f.service.accept(caller("accept"), pending.candidate_id, { expected_version: pending.version });
+  await f.service.accept(caller("accept"), pending.candidate_id, { expected_version: pending.version, expected_target_version: original.memory!.version });
   const formal = (await f.raw().list())[0]!;
   assert.equal(formal.memory_id, original.memory!.memory_id); assert.equal(formal.version, 2);
   assert.equal(formal.meta.expires_at_ms, Date.parse(expires));

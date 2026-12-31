@@ -16,6 +16,8 @@ The person can hold back what a partition does by itself until a time (`DueRegis
 
 An entry can also wait for one object to change (`services.due.watch`, `DueRegistry.watch` and `changed`). Whoever writes the object tells the registry, which places the entry a while after the last change and hands it over once. Such an entry is never expired.
 
+When a wake fails, the timer waits a minute after the failure before retrying, doubling the delay on each consecutive failure up to 30 minutes. Waiting for the previous wake and attempting delivery do not count towards the delay. The original due time and missed-run rules still apply. The 124-8 timer test in `tests/scheduler.test.ts` checks both sides of the first two retry times.
+
 ## Where to read the code
 
 The public entry is [src/index.ts](src/index.ts). Production callers use the package name; the links below are for locating the implementation and are not examples of deep imports.

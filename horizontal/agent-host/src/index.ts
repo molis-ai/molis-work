@@ -167,6 +167,8 @@ export interface AgentStartAuthority {
    * request can ask for it. It is asked again before each look and act (`AgentFrozenRole.side_panel`).
    */
   sidePanel?: () => boolean;
+  /** The round would have it, had the person not taken the plugin's permission for it back. */
+  sidePanelOff?: true;
   /** Who starts this round: the person, or a job of the plugin with nobody there, which gets the side panel only as it goes on from a round that had it. */
   startedBy?: "person" | "job" | "telling";
   /** Nobody is there where the plugin has this round start. What the platform has go on from a wait is as the round that waited was, and what it starts for a part as the round that handed that out. */

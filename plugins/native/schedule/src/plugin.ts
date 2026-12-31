@@ -1,8 +1,9 @@
 import { ActionError, bindActionHandler, searchText, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory, PluginDefinition, PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions, type AssistantScheduledAnswer } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { MAINLINE_PROVIDER_ID, automaticActions, type AutomaticReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { bindSearchEntriesHandler, collectPagesSync, modelAvailabilityOf, pageCaller, pageInOrder, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, bindSearchEntriesHandler, collectPagesSync, modelAvailabilityOf, pageCaller, pageInOrder, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, recurrenceTimingText, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scheduleDirectoryHandler } from "./directory.js";
 import { scheduleActions, scheduleManifest, scheduleUiContribution, scheduleWakeAction, type ScheduleItem, type ScheduleRunView } from "./manifest.js";
@@ -10,8 +11,8 @@ import { promptBodies } from "./native-markdown.js";
 import { scheduleCollection } from "./replication.js";
 import { ScheduleRuntime, authorityOf } from "./runtime.js";
 import { scheduleSentenceHandler } from "./sentence.js";
-import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, assertProject, scheduleErrors, timingOf, type ScheduleHand, type ScheduleListRequest, type ScheduleTiming } from "./shared.js";
-import { changeToRevert, insertTask, keepChange, latestRuns, listTasks, mustTask, revertChange, saveTask, type ScheduleRun, type ScheduleTask } from "./store.js";
+import { SCHEDULE_PLUGIN_ID, SCHEDULE_RECONCILE_JOB, assertProject, reviewFirst, scheduleErrors, timingOf, type ScheduleHand, type ScheduleListRequest, type ScheduleTiming } from "./shared.js";
+import { changeToRevert, deleteTask, insertTask, keepChange, latestRuns, listTasks, mustTask, revertChange, saveTask, type ScheduleRun, type ScheduleTask } from "./store.js";
 
 /** "Every Monday, 09:00" or one time, in the reader's language: for search and for whoever asks when it runs. */
 export function whenText(timing: ScheduleTiming): string {
@@ -20,6 +21,7 @@ export function whenText(timing: ScheduleTiming): string {
 }
 
 const RECENT = 20;
+type Creation = { id: string; actor: string; set_by: string | null };
 const NOTHING_SAID: AssistantScheduledAnswer = { works: [], arranged: [] };
 
 export function createScheduleHandlers(runtime: ScheduleRuntime, services: { readonly due: PluginDueClient; readonly directory?: PluginActionDirectory; modelReady(): boolean }): ActionHandlerBinding[] {
@@ -52,7 +54,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     return tasks.map(task => {
       const { task_id: id, enabled, title, run_at, repeat, updated_at, instructions, subject, set_by } = task, next_at = coming(task);
       const runs = [...(kept.get(id) ?? []).map(runView), ...(missed.get(id) ?? [])].sort((a, b) => b.due_at.localeCompare(a.due_at)).slice(0, options.runs);
-      return { id, title, run_at, repeat, next_at, state: next_at ? "on" : enabled ? "ended" : "paused", updated_at, instructions, subject, set_by, hand_to: hands.get(id) ?? null, runs };
+      return { id, title, run_at, repeat, next_at, needs_review: task.needs_review, state: next_at ? "on" : enabled ? "ended" : "paused", updated_at, instructions, subject, set_by, hand_to: hands.get(id) ?? null, runs };
     });
   }
   /**
@@ -74,8 +76,37 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     if (chosen.lets !== false || caller.audience !== "agent") return chosen;
     return runtime.assistant(assistantScheduledActions.let, { line: id, title: mustTask(runtime.db, id).title }, authorityOf(caller)).catch(() => { caller.signal?.throwIfAborted(); return chosen; });
   }
-  const sameHand = (a?: ScheduleHand | null, b?: ScheduleHand | null) => a?.plugin_id === b?.plugin_id && a?.folder === b?.folder;
   const one = async (key: string, caller: ActionExecutionContext) => ({ item: (await views([mustTask(runtime.db, key)], caller, { runs: RECENT, reply: true }))[0]! });
+  // A page can check the receipt while the Assistant is still accepting the choice. A refusal removes the task.
+  const arranging = new Map<string, Promise<unknown>>();
+  const sameHand = (a?: ScheduleHand | null, b?: ScheduleHand | null) => a?.plugin_id === b?.plugin_id && a?.folder === b?.folder;
+  async function created(id: string, caller: ActionExecutionContext) {
+    // A stopped call may leave a paused task. Check what stands after it, including a deletion on refusal.
+    await arranging.get(id)?.catch(() => undefined);
+    return one(id, caller);
+  }
+  /** Save the choice before allowing the task to wake up. A stop on either side of that choice leaves it paused. */
+  async function choose(task: ScheduleTask, hand: ScheduleHand, caller: ActionExecutionContext) {
+    const { task_id: id } = task;
+    const finish = (accepted: boolean) => runtime.write(caller, (tx, touched) => {
+      const kept = mustTask(tx, id);
+      if (!kept.needs_review || kept.updated_at !== task.updated_at) throw reviewFirst();
+      if (!accepted) { deleteTask(tx, id); return; }
+      const saved = saveTask(tx, { ...kept, enabled: true, needs_review: false }, nowIso());
+      touched(id, "made");
+      return keepChange(tx, { task_id: id, before: null, after: saved, hand_to: hand }, nowIso());
+    });
+    const chosen = await arrange(task, null, hand, caller).catch(async (error: unknown) => {
+      // Only a definite refusal undoes the unstarted task. A stop or a lost reply leaves it for review.
+      if (error instanceof ActionError && error.recovery !== "check_result" &&
+        (error.code === "actions.dependency_missing" || ["invalid", "forbidden"].includes(actionErrorKind(error)))) {
+        authorityOf(caller).signal.throwIfAborted();
+        await finish(false);
+      }
+      throw error;
+    });
+    return { ...chosen, change_id: await finish(true) };
+  }
   // The soonest first, then what is off or over by its last change.
   const order = (a: ScheduleItem, b: ScheduleItem) => Number(!a.next_at) - Number(!b.next_at) || (a.next_at && b.next_at ? a.next_at.localeCompare(b.next_at) : b.updated_at.localeCompare(a.updated_at)) || a.id.localeCompare(b.id);
   /** The platform's own checks apply to the person who asked; without `actions:delegate` given there is nobody to ask for. */
@@ -105,23 +136,45 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
           stop: { action: { capability_id: scheduleActions.setEnabled.capability_id }, input: { id: item.id, enabled: false } } };
       }) })),
     bind(scheduleActions.get, (input, caller) => one(input.id, caller)),
+    bind(scheduleActions.created, ({ request_id }, caller) => {
+      const receipt = runtime.db.requests.done<Creation>(scheduleActions.create.capability_id, request_id)?.value;
+      if (!receipt || receipt.actor !== caller.actor_id || receipt.set_by !== (caller.delegated_by ?? null)) return { item: null };
+      return created(receipt.id, caller);
+    }),
     bind(scheduleActions.takers, (_input, caller) => runtime.assistant(assistantScheduledActions.takers, {}, authorityOf(caller))),
-    bind(scheduleActions.create, async (input, caller) => {
-      const timing = timingOf(input, runtime.clock());
-      if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
-      const task = await runtime.write(caller, (tx, touched) => {
-        const made = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by: caller.delegated_by ?? null, ...timing }, nowIso());
-        touched(made.task_id, "made");
-        return { ...made, change_id: keepChange(tx, { task_id: made.task_id, before: null, after: made, hand_to: input.hand_to ?? null }, nowIso()) };
+    bind(scheduleActions.create, async ({ request_id, ...input }, caller) => {
+      const set_by = caller.delegated_by ?? null;
+      let change_id: string | undefined;
+      const result = await runtime.write(caller, (tx, touched) => {
+        const create = () => {
+          const timing = timingOf(input, runtime.clock());
+          if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });
+          const task = insertTask(tx, { title: input.title, instructions: input.instructions, subject: input.subject ?? null, set_by, needs_review: !!input.hand_to, ...timing }, nowIso());
+          if (task.enabled) {
+            touched(task.task_id, "made");
+            change_id = keepChange(tx, { task_id: task.task_id, before: null, after: task, hand_to: null }, nowIso());
+          }
+          return { id: task.task_id, actor: caller.actor_id, set_by } satisfies Creation;
+        };
+        return request_id ? tx.requests.once({
+          operation: scheduleActions.create.capability_id, key: request_id, input: { actor: caller.actor_id, set_by, task: input },
+        }, create) : { value: create(), again: false };
       });
-      let chosen: { lets?: boolean };
-      // One that cannot be handed on as it was asked for is not kept as one that only looks.
-      try { chosen = await arrange(task, null, input.hand_to, caller); } catch (error) { await runtime.remove(task.task_id, caller); throw error; }
-      const lets = await askToLet(chosen, task.task_id, caller);
-      return { ...await one(task.task_id, caller), ...lets, change_id: task.change_id };
+      const { id } = result.value;
+      if (result.again) return { ...await created(id, caller), replayed: true };
+      if (!input.hand_to) return { ...await one(id, caller), change_id };
+      const choosing = choose(mustTask(runtime.db, id), input.hand_to, caller);
+      arranging.set(id, choosing);
+      let chosen;
+      try { chosen = await choosing; } finally { arranging.delete(id); }
+      const lets = await askToLet(chosen, id, caller);
+      return { ...await one(id, caller), ...lets, change_id: chosen.change_id };
     }),
     bind(scheduleActions.update, async (input, caller) => {
+      if (arranging.has(input.task_id)) throw reviewFirst();
       const timing = timingOf(input, runtime.clock()), { item: before } = await one(input.task_id, caller);
+      if (input.reviewed_at && (input.reviewed_at !== before.updated_at || !sameHand(input.reviewed_hand, before.hand_to)))
+        throw scheduleErrors.invalid("The reviewed task changed", { key: "schedule.setup.changed" });
       const words = input.instructions === undefined ? before.instructions : input.instructions.trim();
       // Chosen before the task is written: a refusal leaves both as they were. Whoever may not choose leaves nobody chosen for the new words.
       const chosen = await arrange({ ...mustTask(runtime.db, input.task_id), instructions: words, title: input.title?.trim() ?? before.title }, before, input.hand_to, caller).catch(async (error: unknown) => {
@@ -132,33 +185,50 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const change_id = await runtime.write(caller, (tx, touched) => {
         const kept = mustTask(tx, input.task_id);
         const saved = saveTask(tx, { ...kept, ...(input.title === undefined ? {} : { title: input.title }), ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
-          ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: true } : {}) }, nowIso());
+          ...(input.subject === undefined ? {} : { subject: input.subject }), ...(timing ? { ...timing, enabled: !kept.needs_review } : {}) }, nowIso());
         touched(kept.task_id);
         return keepChange(tx, { task_id: kept.task_id, before: kept, after: saved, hand_to: before.hand_to }, nowIso());
       });
-      const lets = await askToLet(chosen, input.task_id, caller);
+      const lets = before.needs_review ? chosen : await askToLet(chosen, input.task_id, caller);
       return { ...await one(input.task_id, caller), ...lets, change_id };
     }),
     bind(scheduleActions.let, async (input, caller) => {
-      const { title } = mustTask(runtime.db, input.id), { lets } = await runtime.assistant(assistantScheduledActions.let, { line: input.id, title }, authorityOf(caller));
+      const { title, needs_review } = mustTask(runtime.db, input.id);
+      if (needs_review) throw reviewFirst();
+      const { lets } = await runtime.assistant(assistantScheduledActions.let, { line: input.id, title }, authorityOf(caller));
       return { ...await one(input.id, caller), lets };
     }),
     bind(scheduleActions.setEnabled, async (input, caller) => {
-      const { hand_to } = (await one(input.id, caller)).item;
-      const change_id = await runtime.write(caller, (tx, touched) => {
+      const before = mustTask(runtime.db, input.id);
+      const checking = input.enabled && input.reviewed_at !== undefined && before.needs_review;
+      let hand_to: ScheduleHand | null;
+      if (checking) {
+        if (input.reviewed_hand === undefined || !isDirectPerson(caller)) throw reviewFirst();
+        const { arranged } = await runtime.assistant(assistantScheduledActions.read, { work_ids: [], lines: [input.id] }, authorityOf(caller));
+        hand_to = arranged[0]?.hand_to ?? null;
+        if (!sameHand(input.reviewed_hand, hand_to)) throw reviewFirst();
+      } else hand_to = (await one(input.id, caller)).item.hand_to;
+      const changed = await runtime.write(caller, (tx, touched) => {
         const task = mustTask(tx, input.id);
+        if (arranging.has(input.id)) throw reviewFirst();
+        // Replaying a completed review must not re-enable a task somebody has since paused.
+        if (input.reviewed_at !== undefined && !task.needs_review) return;
+        if (input.enabled && task.needs_review && (!checking || input.reviewed_at !== task.updated_at)) throw reviewFirst();
         if (input.enabled && !task.enabled && !runtime.next({ ...task, enabled: true })) throw scheduleErrors.invalid("Its time has passed", { key: "schedule.error.time-past" });
-        const saved = saveTask(tx, { ...task, enabled: input.enabled }, nowIso());
+        if (task.enabled === input.enabled) return;
+        const saved = saveTask(tx, { ...task, enabled: input.enabled, needs_review: false }, nowIso());
         touched(input.id);
-        return task.enabled === input.enabled ? undefined : keepChange(tx, { task_id: input.id, before: task, after: saved, hand_to }, nowIso());
+        const change_id = keepChange(tx, { task_id: input.id, before: task, after: saved, hand_to }, nowIso());
+        return { change_id, ...(checking ? { reviewed: true as const } : {}) };
       });
-      return { ...await one(input.id, caller), ...(change_id ? { change_id } : {}) };
+      return { ...await one(input.id, caller), ...changed };
     }),
     bind(scheduleActions.run, async (input, caller) => {
-      await runtime.runNow(mustTask(runtime.db, input.id), authorityOf(caller));
+      await runtime.runNow(input.id, authorityOf(caller));
       return one(input.id, caller);
     }),
     bind(scheduleActions.remove, async (input, caller) => {
+      if (arranging.has(input.id)) throw reviewFirst();
       const { task_id, instructions } = mustTask(runtime.db, input.id), { hand_to, title } = (await one(input.id, caller)).item;
       const change_id = await runtime.remove(task_id, caller, hand_to);
       // Nobody is chosen for a task that is gone. Its times came to an end with it, whatever becomes of this.
@@ -170,7 +240,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       const now = after && (await one(task_id, caller)).item;
       if (!before && !sameHand(hand_to, now?.hand_to)) throw scheduleErrors.conflict("Scheduled task recipient changed", { key: "schedule.error.changed-since" });
       // As with an edit, whom the person chose goes back first: refused, the task stays as it is.
-      if (before) await arrange(before, now, hand_to, caller);
+      if (before && (!now || before.instructions !== now.instructions || !sameHand(hand_to, now.hand_to))) await arrange(before, now, hand_to, caller);
       await runtime.write(caller, (tx, touched) => {
         if (!before && !runtime.confirmUnmissed(task_id)) throw scheduleErrors.conflict("A scheduled time was missed", { key: "schedule.error.missed-since" });
         revertChange(tx, input.change_id, nowIso(), now?.updated_at);

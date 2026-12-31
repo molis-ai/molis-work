@@ -47,9 +47,11 @@ test("a task's changes go to the plugin the person chose: they are asked once on
     await page.viewport(1440, 900);
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, SCHEDULE_PLUGIN_ID);
+    await page.command("Page.enable");
     await markNativeWindow(browser.command.bind(browser), page.sessionId);
     await page.command("Page.navigate", { url: home.origin + `/locale?lang=${lang}&next=` + encodeURIComponent(`/projects/${project}/?openPlugin=${SCHEDULE_PLUGIN_ID}`) });
     await frame.waitFor(`document.querySelector('${act("new")}')?.checkVisibility()`, 90_000);
+    assert.equal(await page.evaluate("globalThis.molisWorkNativeDesktop"), true, "opened in the desktop window");
     await frame.click(act("new"));
     await frame.waitFor(`document.querySelector('${act("by-hand")}, [data-schedule-form]')`, 20_000);
     if (await frame.evaluate(`!document.querySelector('[data-schedule-form]')`)) await frame.click(act("by-hand"));

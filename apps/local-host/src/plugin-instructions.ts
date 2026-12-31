@@ -219,7 +219,7 @@ export function updatePluginAgentDefinitions(home: PluginPlatformHome, definitio
 }
 
 /**
- * A plugin without a code entrypoint runs no instance whose start and stop hold its Agent definitions (specs/skill-packs/
+ * A plugin without a code entrypoint runs no instance whose start and stop hold its Agent definitions (specs/archive/skill-packs/
  * contract-design.md §3): while it is enabled on a Host, the Host holds them in the instance's place (`set`), and lets go when it is switched
  * off, taken off (`release`, before `forgetPluginAgentDefinitions`) or the Host closes (`releaseAll`). As with running instances, the
  * last hold let go leaves its Skills not running, so they are offered only while some Host has the plugin enabled and its package verified.

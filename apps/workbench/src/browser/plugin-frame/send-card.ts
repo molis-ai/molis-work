@@ -182,7 +182,8 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       if (own.stage === "failed" || own.note || blank !== sendIsBlank(own.content)) say(own, "ready");
     };
     const own: Entry = entry = { ...(grants ? { grants: true as const } : {}), ...(drops ? { drops: true as const } : {}), id, target, area, heights, box: null, stage: "asking", note: "" };
-    send("shown", id, grants ? { grants } : {});
+    // The place's name for a screen reader: the page has none of the workbench's words.
+    send("shown", id, { label: t(grants ? "workbench.grant-card.place" : "workbench.send-card.place") });
     void read(own);
   };
   return (message: SendCardUp) => {
@@ -203,7 +204,7 @@ export function childSendCard(port: MessagePort, scope: FrameScope) {
     makeOpen: (id, { action, request_id, grants, drops }) => ({ type: "send-card-open", id, target: { action, request_id }, ...(grants ? { grants } : {}), ...(drops ? { drops } : {}) }),
     makeLayout: (id, box) => ({ type: "send-card-layout", id, box }),
     makeClose: id => ({ type: "send-card-close", id }),
-    onShown: (element, { grants }) => { element.setAttribute("role", "note"); element.setAttribute("aria-label", globalThis.t.text(grants ? "workbench.grant-card.place" : "workbench.send-card.place")); },
+    onShown: (element, { label }) => { element.setAttribute("role", "note"); element.setAttribute("aria-label", String(label)); },
     normalizeOutcome: outcome => ({ status: outcome.status === "decided" ? "decided" : "declined" }),
   });
   const grantCard: typeof ask = (place, target: UiGrantCardTarget, options) => ask(place, { ...target, grants: true }, options);

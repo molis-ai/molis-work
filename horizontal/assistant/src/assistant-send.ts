@@ -173,7 +173,11 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     const serves = existing ? undefined : await eventServes(input, scopeActions);
     const workItemId = existing ? existing.work_item_id : await verifyWorkItem(input.work_item_id, scopeActions);
     assertOrigin();
-    work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, serves, workItemId);
+    // One begun from a suggestion is named by the suggestion, not by the notice the page shows over it.
+    const named = caller.page_event?.source === "suggestion" ? caller.page_event.words : text;
+    work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(named, context, caller, partition, serves, workItemId);
+    // The person goes on where the Assistant had looked by itself: from here on it is a conversation of theirs.
+    if (work.look && !author) { service.looks.over(work); work = store.update(actorId, work.work_id, null, { look: undefined }); }
     // Before anything is started: its first message is already said in 无痕.
     if (!existing && input.remembering?.incognito) { service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
     if (!existing && input.done_when !== undefined) { await service.dispatcher.setDoneWhen(work.work_id, input.done_when); work = store.get(actorId, work.work_id); }
@@ -185,7 +189,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     describe(!work.title_is_words && !work.title_kept ? work.title : undefined);
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
-    if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal,
+    if (!existing && ports.workTitle) titleWork(store, actorId, work, named, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal,
       asked: !caller.schedule_label && !work.delegated_by && !work.reply_target && !work.serves?.length }, error => hostLog.warn("assistant", "work_title_failed", error), describe);
     store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
@@ -211,8 +215,13 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
       && store.get(actorId, draftWorkId).draft_revision === savedDraft;
     if (!created) assertRoundToAddress(Boolean(work.executor.kind === "plugin" ? work.executor.session_id : work.session_id), input);
     if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
-    if ((!author || input.reask !== undefined || input.board_go_on) && work.executor.kind === "assistant") {
+    if (input.only_if_last && (work.executor.kind !== "assistant" || !work.session_id))
+      throw assistantErrors.stale("The original conversation is unavailable", { key: "workbench.assistant-send.run-changed" });
+    if ((!author || input.reask !== undefined || input.board_go_on || input.only_if_last) && work.executor.kind === "assistant") {
       inputHold = service.continuations.begin(work, author ? undefined : text, { writeDraft: draftCurrent() });
+      // A setup finishing later must not release a pause left by the person's Send.
+      if (input.only_if_last && work.continuation_hold)
+        throw assistantErrors.stale("The conversation is on hold", { key: "workbench.assistant-send.run-changed" });
       work = inputHold.work; savedDraft = work.draft_revision;
       const previous = stillCurrent;
       stillCurrent = () => (accepted || inputHold!.current()) && (!previous || previous());
@@ -246,7 +255,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
         if (methods.chosen.length || validated.hand_to) store.addToRound(draftWorkId, run_id, { key: `send.${input.request_id}`, materials: stripExternalSessionPersistence(methods.chosen, context).materials, ...(validated.hand_to ? { hand_to: validated.hand_to } : {}) });
         const reading = caller.terminal_reading;
         if (reading) { reading.taken(); store.joinRound(draftWorkId, run_id, { ...reading.material, terminal: { ...reading.material.terminal!, input: `send.${input.request_id}` } }); }
-      }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
+      }, only_after: input.only_if_last ? input.goes_on_run : undefined, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
     delivered = undefined;
     if (input.submission_id !== undefined) result.submission_id = input.submission_id;
     try {

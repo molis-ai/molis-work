@@ -58,3 +58,22 @@ test("122-3 a session is the conversation its plugin declares, or of the one it 
   const bare = relationPorts({ agents: async () => undefined, manifests: async () => [] });
   assert.deepEqual([await bare.waits(person()), (await bare.touches(person(), SINCE)).missing], [[], [{ code: "lost" }]], "a Host that keeps no records says that none were there to look at");
 });
+
+test("117-5 what the person keeps doing by hand is counted from their own changes alone, and is given to no plugin", async t => {
+  const f = observationHome(t), command = (capability_id: string, operation: "command" | "query" = "command"): ActionDefinition => ({ capability_id, operation, action: { title: "Edit", description: "Edit a note.", kind: operation === "command" ? "operation" : "query", effect: operation === "command" ? "local_write" : "read", scope: "project", audiences: ["user", "agent", "workflow", "plugin"],
+    permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { id: { type: "string" } } }, output_schema: { type: "object", properties: { id: { type: "string" } } } } }) as never;
+  const definitions = [command("notes.edit"), command("notes.file"), command("notes.list", "query")];
+  f.service.registerProvider({ provider: { provider_id: "notes", title: "Notes", kind: "system" }, definitions, handlers: definitions.map(one => bindActionHandler(one, () => ({}))) } as never);
+  const may = { permissions: ["notes:write"] }, call = (capability_id: string, caller: ReturnType<typeof person>) => f.service.invoke(caller, { capability_id, provider_id: "notes" }, {});
+  for (const at of ["2026-12-01T02:00:00.000Z", "2026-12-02T02:00:00.000Z", "2026-12-02T03:00:00.000Z"]) { f.at(at); await call("notes.edit", person(may)); await call("notes.list", person(may)); }
+  await call("notes.file", person(may)); await call("notes.file", person(may));
+  for (let n = 0; n < 3; n++) { await call("notes.file", person({ ...may, audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "s1" })); await call("notes.file", person({ ...may, project_id: "p2" })); }
+  await withObservationSource("system_check", () => call("notes.file", person(may)));
+  const read = (caller = person()) => f.layer.handiwork(caller, SINCE, 3, at => at.slice(0, 10)), [edits, ...others] = await read();
+  assert.deepEqual(others, [], "two by hand is no habit, whatever others did, and reading is not doing");
+  assert.deepEqual({ ...edits, record_ids: edits!.record_ids.length }, { action: "notes.edit", provider_id: "notes", times: 3, days: ["2026-12-01", "2026-12-02"], record_ids: 3 });
+  assert.deepEqual(await f.layer.handiwork(person(), "2026-12-02T00:00:00.000Z", 3, at => at.slice(0, 10)), []);
+  await assert.rejects(read(pluginCaller("other")), { code: "observation.forbidden" });
+  await f.service.invoke(person(), observationActions.settingsSet, { uses: { assistant: false } });
+  assert.deepEqual(await read(), []);
+});

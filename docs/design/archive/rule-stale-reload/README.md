@@ -64,7 +64,7 @@ python3 -m http.server 4431 --bind 127.0.0.1 --directory docs/design
 
 ## 组件板新增（D 轨合审）
 
-样式在 [`proto.css`](proto.css) 标了 `[组件板新增]` 的段，定下后交 D 轨补标本。
+样式原在 `proto.css`（已随归档原型移入 Git 历史 `a45ddf09fc`）标了 `[组件板新增]` 的段，定下后交 D 轨补标本。
 
 | 部件 | 写法 | 现有的为什么不够 |
 | --- | --- | --- |

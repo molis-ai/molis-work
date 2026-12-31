@@ -4,6 +4,7 @@ import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-wo
 import { ASSISTANT_WORK_STATE_TRAITS, type AssistantSendInput, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { changedElsewhere, notedAnswers } from "../memory/noted.js";
+import { nightLine } from "../memory/night-line.js";
 import { followSide as followMemory, openSide as openMemory } from "../memory/open.js";
 import { createNotifications } from "../notifications/state.js";
 import { createAttentionObjects } from "./attention-objects.js";
@@ -239,7 +240,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const effects = createEffectAnnouncer(thread, panel, session);
   const offline = el("div", "assistant-muted"); offline.setAttribute("role", "status"); offline.append(document.createTextNode(readText("workbench.assistant-stream.offline")));
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh")); retry.type = "button"; retry.onclick = () => follower.refresh(); offline.append(retry);
-  const release = (id: string) => { drafts.draftAdapters.delete(id); conversation.forgetQuestions(id); sender.release(id); materials.forgetRelated(); if (!lifetime.signal.aborted) observers.repaintMaterials(); };
+  const release = (id: string) => { drafts.draftAdapters.delete(id); conversation.forgetQuestions(id); setup.forget(id); sender.release(id); materials.forgetRelated(); if (!lifetime.signal.aborted) observers.repaintMaterials(); };
   let seeWorksAgain: (() => void) | undefined;
   const setPanel = (open: boolean) => { if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { seeWorksAgain?.(); } notifications.look(); } };
   const switchTo = async (id: string | null) => { const to = id || null; if (to !== session.curId || session.curEvent) await showWork(to); else if (!id) heading.drawHead(); };
@@ -301,7 +302,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const reviews = createReview({ kit, bindReviewCode: (...args) => conversation.bindReviewCode(...args) });
   /** Only a panel over the page needs to make way for what is opened. */
   const makeWay = () => { if (!panel.hasAttribute("data-paired")) setPanel(false); };
-  const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"),
+  const nightly = nightLine({ drawn: () => renderer.render(), signal: lifetime.signal });
+  const conversation = createConversation({ nightly, terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"),
     // What the person is writing, and what waits with it, stays in the box.
     readAgain: (material, title) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(globalThis.t.text("workbench.assistant-source.read-this-message", { title }), { written_by: "page", materials: [{ ...material, explicit: true }] }); },
     objects: { row: (subject) => acts.row(subject), peek: (subject, trigger) => acts.peek(subject, trigger), here: () => acts.canPeek() }, inPartition, fold: () => makeWay(),
@@ -329,7 +331,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const board = taskBoard({ openDoneWhen: doneWhen.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({ terminal, readText, blocks, switchTo, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel, reload: refresh, session, api, adoptView, host, kit, WAITING });
-  const memories = notedAnswers({ reload: refresh, find: id => session.view?.memory_changes?.find(one => one.change_id === id),
+  const memories = notedAnswers({ reload: async () => { await nightly.reload(); await refresh(); }, find: id => [...session.view?.memory_changes ?? [], ...nightly.kept()].find(one => one.change_id === id),
     post: (path, body) => molisWorkRequest(workRoute(session.view!.work.scope.project_id, session, host.route, "/api/memory" + path), { body }) });
   memories.listen(thread, lifetime.signal);
   // The memories an answer was given are read once its line is opened.
@@ -347,7 +349,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
     globalThis.molisLookedMemories?.(place, { session: { kind: "assistant", id: work.work_id, project_id: work.scope.project_id } }, lifetime.signal);
   }, { signal: lifetime.signal, capture: true });
   // Changed on the memory page, in the block beside the conversation or where else it is on show, the line under the answer says what is so now.
-  document.addEventListener("molis-work:memory-changed", event => { if (changedElsewhere(event, memories.mine) && session.view?.memory_changes?.length) void refresh(); }, { signal: lifetime.signal });
+  document.addEventListener("molis-work:memory-changed", event => { if (!changedElsewhere(event, memories.mine)) return; if (nightly.kept().length) void nightly.reload().catch(() => undefined); if (session.view?.memory_changes?.length) void refresh(); }, { signal: lifetime.signal });
   const results = createSummary({ pickable: (...args) => materials.pickable(...args), api, adoptView, takeBackMemory: memories.takeBack, keepMemoryAfterAll: memories.keepAfterAll, session, kit, blocks, readText });
   const info = createInfo({ eventOf: (...args) => heading.eventOf(...args), host, stripPending: () => composer.stripPending(), layout, setPanel, getWork, titleEl, workLabel, ringState, stateEl, nowEl, island, stripPanel, scopeLabel, isLive, kit, readText, targeting, choices, paintAim, metaEl, WAITING, session, sideDot, doneWhen });
   const heading = createHead({ WAITING, ringState, display, conversation, startersFor: () => starters.startersFor(), useStarter: (...args) => starters.useStarter(...args), workLabel, readText, askAssistant: () => composer.askAssistant(), setPanel, MAX_EVENTS, showWork, island, targeting, switchTo, input, thread, host, render: () => renderer.render(), session, WORK_KIND, reload });
@@ -414,7 +416,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   display.presentation = createPresentation({ island, panel, session, starters, input, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText, refresh: () => { void listing.loadWorks(); }, render: () => renderer.render(), placeReferences: materials.sideContext.placeReferences });
   createHomeStart({ island, panel, session, signal: lifetime.signal, say: readText, maximized: () => Boolean(display.presentation?.on) });
   // The setup a conversation proposed for its project stands at the end of that conversation, drawn again with it.
-  const setup = createSetupCard({ thread, session, readText, signal: lifetime.signal, api, reload, poll }), drawConversation = renderer.render;
+  const setup = createSetupCard({ thread, session, readText, signal: lifetime.signal, api, inPartition }), drawConversation = renderer.render;
   renderer.render = () => { drawConversation(); setup.sync(); };
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", () => { if (session.curId) openMemory({ view: "round", work_id: session.curId }); });
@@ -485,6 +487,7 @@ export function createAssistant(host: Host) {
       return !!sent && sent.consumed;
     },
     openEvent: mounted.heading.openEvent,
+    openWork: (id: string) => { mounted.composer.askAssistant(); void mounted.switchTo(id).then(() => mounted.setPanel(true)); },
     dialog: (open: boolean) => mounted.setPanel(open),
     parked: (subject: Subject) => { if (subject.kind === WORK_KIND) { if (session.curId === subject.id) void mounted.switchTo(null); } else mounted.heading.closeEvent(mounted.heading.eventKey(subject)); mounted.setPanel(false); },
     attention: () => mounted.attention.subjects,

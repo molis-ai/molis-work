@@ -103,7 +103,7 @@ export interface HostSurfaceExpectedTarget {
   assertCurrent(): void;
 }
 
-/** A screenshot at a width the AI chose. `page` is the same for the same address (its site and path) and says nothing else of it. */
+/** A screenshot at a width the AI chose. `page` is the same for the same whole address and says nothing else of it. */
 export interface HostSurfaceShot { readonly width: number; readonly phone?: true; readonly page: string }
 
 export interface HostSurfaceDriver {

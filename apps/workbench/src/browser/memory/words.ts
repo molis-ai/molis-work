@@ -1,5 +1,5 @@
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import type { MemoryBoard, MemoryBoardRow, MemoryCard, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCard, MemoryCategory } from "@molis-ai/molis-work-contracts/services/memory";
 import { escapeHtml, icon, renderButton, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { say } from "./store.js";
 
@@ -24,6 +24,7 @@ export const guessed = (row: Pick<MemoryBoardRow, "source" | "basis">) => row.so
 /** The one thing a row says beside its words, when there is something to say. */
 export function tagOf(row: MemoryBoardRow): string {
   if (row.always) return say("workbench.memory-page.every-time");
+  if (row.pattern) return say("workbench.memory-page.pattern-tag");
   if (row.expires_at) return untilText(row.expires_at);
   if (row.check_first) return say("workbench.memory-page.check-first");
   if (row.character) return say("workbench.memory-page.only-for", { name: row.character.title });
@@ -45,7 +46,7 @@ export const cardPath = ({ card, category }: { card: MemoryCard; category: Memor
 export const onCards = (row: Pick<MemoryBoardRow, "cards">, cards: ReturnType<typeof cardsById>) => row.cards.flatMap(id => cards.get(id) ?? []);
 
 const STATE_REASONS: Record<string, string> = { person: "workbench.memory-page.away-person", assistant: "workbench.memory-page.away-assistant", expired: "workbench.memory-page.away-expired",
-  "basis-gone": "workbench.memory-page.away-basis" };
+  "basis-gone": "workbench.memory-page.away-basis", overturned: "workbench.memory-page.away-overturned" };
 /** Why one was put away. */
 export const awayWords = (row: Pick<MemoryBoardRow, "state_reason">) => say(STATE_REASONS[row.state_reason ?? ""] ?? "workbench.memory-page.away-person");
 /** Past its day. It is given another day before anything else is done with it. */
@@ -53,3 +54,18 @@ export const isOver = (row: Pick<MemoryBoardRow, "expires_at">) => !!row.expires
 /** Active, non-expired, non-leaving memories marked "use every time" across the board. */
 export const activeAlwaysCount = (rows: readonly MemoryBoardRow[], leaving: (id: string) => unknown): number =>
   rows.filter(row => row.state === "active" && row.always && !leaving(row.memory_id) && !isOver(row)).length;
+
+type Original = Pick<MemoryBoardRow, "text" | "version" | "state" | "expires_at">;
+
+/** Only a comparison the person can see offers an update. A formed suggestion cannot move to another version. */
+export function correctionWords(read: typeof globalThis.t.text, suggestion: Pick<MemoryCandidate, "text" | "fixed_target_version">, old: Original) {
+  const expired = suggestion.fixed_target_version !== undefined && suggestion.fixed_target_version !== old.version;
+  const past = isOver(old);
+  const canUpdate = !expired && !past;
+  return {
+    title: read(canUpdate ? "workbench.memory-page.ask-replace" : "workbench.memory-page.compare-original", { old: old.text, text: suggestion.text }),
+    note: expired ? read("workbench.memory.error.correction-expired") : past ? read("workbench.memory-page.away-expired")
+      : old.state === "disabled" ? read("workbench.memory-page.correction-away") : "",
+    canUpdate,
+  };
+}

@@ -1,3 +1,4 @@
+import { reply } from "./fixtures/fixture-replies.js";
 import { toldNow } from "./fixtures/told-now.js";
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { handoffFacts, openSteps, selectHandoff } from "../horizontal/assistant/dist/assistant-handoff.js";
@@ -34,17 +35,7 @@ async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<Non
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error(`Expected ${what} not reached`);
 }
-function reply(tool?: { name: string; input: unknown }, text = "好的。"): Response {
-  const events: string[] = [];
-  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-  emit("message_start", { message: { id: "m", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
-  emit("content_block_start", { index: 0, content_block: tool ? { type: "tool_use", id: `call-${Math.random().toString(36).slice(2)}`, name: tool.name, input: {} } : { type: "text", text: "" } });
-  emit("content_block_delta", { index: 0, delta: tool ? { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } : { type: "text_delta", text } });
-  emit("content_block_stop", { index: 0 });
-  emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
-  emit("message_stop", {});
-  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-}
+
 const write: ActionDefinition = { capability_id: "fixture.notes.write", operation: "command", action: {
   title: "写笔记", description: "在项目里保存一条笔记", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };

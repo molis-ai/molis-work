@@ -2,7 +2,7 @@
 
 Follow-up to the 21 live trials of `117-3` (`deepseek-flash`, 1,000,000-token window) and to the
 [context overflow](assistant-context-overflow-2026-12-22.md) work. The causes come from reading the recorded trials
-([every step](assistant-source-finding-2026-12-22-steps.json)) against the code. A step is named `round/question/skills #step`, from 0.
+(step dump `assistant-source-finding-2026-12-22-steps.json`, archived in Git history `a45ddf09fc`) against the code. A step is named `round/question/skills #step`, from 0.
 
 ## What the Assistant was shown
 

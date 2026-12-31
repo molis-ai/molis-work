@@ -22,6 +22,22 @@ interface ClosedPermissionsHost {
 const change = (host: ClosedPermissionsHost, plugin_id: string, target: PluginUninstallTarget, body: object) =>
   molisWorkRequest<{ permissions: ClosedPluginPermission[] }>(host.route("/api/plugin-trust/installed/permissions"), { body: { plugin_id, target, ...body } });
 
+/** One of these where it is missed: whose it is, whether it is off in every project, and the press that turns on just what was read here. */
+export interface ClosedPermissionHere { readonly plugin: string; readonly everywhere: boolean; open(): Promise<void> }
+
+/** Read when its place is drawn, so that the press speaks for what the person was shown: a refusal made since stays, and says that it changed. */
+export async function closedPermissionHere(route: (path: string) => string, plugin_id: string, permission: string): Promise<ClosedPermissionHere> {
+  const changed = () => new Error(globalThis.t.text("workbench.authorization.error.changed"));
+  const { plugins } = await molisWorkRequest<{ plugins: PluginWithClosed[] }>(route("/api/plugin-trust/overview"));
+  const off = (row: PluginWithClosed) => row.closed_permissions?.find(one => one.permission === permission);
+  const plugin = plugins.find(row => row.plugin_id === plugin_id && row.uninstall_target && off(row)), target = plugin?.uninstall_target, item = plugin && off(plugin);
+  if (!target || !item) throw changed();
+  return { plugin: plugin.name, everywhere: item.scopes.includes("home"), async open() {
+    const { permissions } = await change({ route, changed() {} }, plugin_id, target, { open: [{ permission, expected: item.expected }] });
+    if (!permissions.length) throw changed();
+  } };
+}
+
 /**
  * What the person turned off for a plugin, named as the install sheet names it, each with the button that turns it on again: nothing else
  * does (C-09). One part for the plugin's row in settings and for the plugin's own place in the workbench, so the same words and the same

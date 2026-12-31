@@ -40,7 +40,10 @@ async function opened(t: TestContext) {
     const text = key === "Enter" ? "\r" : key.length === 1 ? key : undefined, windowsVirtualKeyCode = ({ Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, Delete: 46 } as Record<string, number>)[key] ?? key.toUpperCase().charCodeAt(0);
     for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode, ...(text && type === "keyDown" ? { text } : {}) });
   };
-  const until = (expression: string) => page.wait(expression, { timeoutMs: 20_000 });
+  /** What it waited for did not come: what stood beside the page then says why, on a machine where this cannot be seen. */
+  const until = (expression: string) => page.wait(expression, { timeoutMs: 20_000 }).catch(async (cause: unknown) => {
+    throw new Error(`${String(cause)}\nBeside the page: ${await page.evaluate<string>("[...document.querySelectorAll('[data-side-memory], .mw-toast')].map(node => node.innerText).join(' | ')")}`, { cause });
+  });
   const open = async () => { await page.viewport(1440, 1000); await page.command("Page.navigate", { url: `${env.origin}/projects/${project.project_id}/?openPlugin=memory` }); await until(`${at("[data-memory-page] h1")}?.textContent === "对话"`); };
   const row = (id: string) => `[data-memory-page] [data-memory-row="${id}"]`, beside = (act: string, arg?: string) => `[data-side-memory] [data-memory-act="${act}"]${arg === undefined ? "" : `[data-memory-arg="${arg}"]`}`;
   const show = async (id: string) => { await page.click(row(id) + " .memory-row__open"); await until(`${at('[data-side-memory] [data-memory-edit="text"]')} && ${at(beside("forget", id))}`); };
@@ -562,17 +565,44 @@ test("what an AI noted and nobody looked at for two weeks folds into one line, n
 
 test("what waits is asked one at a time, on a new card when none fits; what was tidied is listed with its way back", { timeout: 120_000 }, async t => {
   const f = await opened(t), service = memoryHostFor(f.env.host)!.service, assistant = (operation_id: string) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "assistant" as const, current_scene: "assistant" as const, operation_id });
-  const short = await f.write("用短句");
-  await service.propose(assistant("one"), { text: "通知用短句，活动名写全称", kind: "convention", basis: "inferred", why: "改过三次", from: "work", supersedes: short.memory_id, card_id: NOTICES });
+  const short = await f.write("用短句"), meeting = await f.write("周一开会");
+  const notice = "通知用短句，活动名写全称", move = "改为周二开会";
+  const propose = (id: string, text: string, supersedes: string) => service.propose(assistant(id),
+    { text, kind: "convention", basis: "inferred", why: "改过三次", from: "work", supersedes, card_id: NOTICES });
+  await propose("one", notice, short.memory_id);
+  await propose("move", move, meeting.memory_id);
   await service.propose(assistant("two"), { text: "志愿者先排入口", kind: "convention", basis: "inferred", why: "说过两次", from: "work", new_card: { beside: NOTICES, name: "排班", keeps: "怎么排志愿者。", open_when: "排志愿者时。" } });
   await f.open();
-  const ask = "[data-memory-page] .memory-ask", words = `${f.at(ask)}?.textContent`;
-  await f.until(`${words}?.includes(${JSON.stringify(say("ask-replace", { old: "用短句", text: "通知用短句，活动名写全称" }))})`);
+  const ask = "[data-memory-page] .memory-ask", side = "[data-side-memory] .memory-ask";
+  const compare = (place: string, old: string, text: string) => f.until(`${f.at(place)}?.textContent.includes(${JSON.stringify(say("ask-replace", { old, text }))})`);
+  const edit = (memory_id: string, text: string) => f.own.invoke(memoryActions.change, { action: "update", memory_id, text });
+  await compare(ask, short.text, notice);
   assert.equal(await f.page.evaluate(`document.querySelectorAll(${JSON.stringify(ask)}).length`), 1);
-  await f.page.click(ask + ' [data-memory-act="keep"]'); await f.until(`${words}?.includes("志愿者先排入口") && ${words}.includes("排班")`);
-  await f.page.click('[data-memory-act="tidied"]'); await f.until(`${f.at("[data-side-memory] .memory-ask")} && !${f.at(ask)}`);
+  const keep = ask + ' [data-memory-act="keep"]', other = f.row(meeting.memory_id) + " .memory-row__check";
+  await f.page.click(other);
+  const tick = `[data-memory-places] [data-memory-tick="${f.other.project_id}"]`;
+  await f.page.click('[data-memory-page] [data-memory-act="choose"][data-memory-arg="places"]');
+  await f.page.click('[data-memory-places] [data-memory-arg="projects"]');
+  await f.page.click(tick);
+  await edit(short.memory_id, "记得附地址");
+  await f.page.click(keep);
+  await compare(ask, "记得附地址", notice);
+  assert.equal(await f.page.evaluate(`${f.at(other)}.getAttribute("aria-checked")`), "true");
+  assert.equal(await f.page.evaluate(`${f.at(tick)}?.getAttribute("aria-pressed")`), "true");
+  assert.deepEqual((await f.stored()).find(row => row.memory_id === meeting.memory_id)!.spaces, [f.project.project_id]);
+  await f.page.click(keep);
+  await compare(ask, meeting.text, move);
+  await f.page.click('[data-memory-act="tidied"]');
+  await compare(side, meeting.text, move);
+  await f.until(`!${f.at(ask)}`);
+  await edit(meeting.memory_id, "周三开会");
+  await f.page.click(f.beside("keep"));
+  await compare(side, "周三开会", move);
+  assert.equal((await f.stored()).find(row => row.memory_id === meeting.memory_id)!.text, "周三开会");
+  await f.page.click(f.beside("keep"));
+  await f.until(`${f.at(side)}?.textContent.includes("志愿者先排入口") && ${f.at(side)}.textContent.includes("排班")`);
   await f.page.click(f.beside("keep")); await f.until(`[...document.querySelectorAll('[data-memory-page] .memory-card h2')].some(node => node.textContent === "排班")`);
-  assert.deepEqual((await f.stored()).map(one => one.text).sort(), ["通知用短句，活动名写全称", "志愿者先排入口"].sort());
+  assert.deepEqual((await f.stored()).map(one => one.text).sort(), [notice, move, "志愿者先排入口"].sort());
   // Put away by upkeep, one past its day is opened rather than reversed.
   const at = Date.now();
   t.mock.timers.enable({ apis: ["Date"], now: at - 5_000 });
@@ -633,4 +663,15 @@ test("the settings hold the switches, who may use them, and taking them out or f
   // The same file again brings nothing in, and says so.
   await bring(count("imported-skipped", 3));
   assert.equal((await f.stored()).length, 3);
+});
+
+test("a lesson goes into a new Skill's draft on its project's page, once, with no word of it in the address", { timeout: 120_000 }, async t => {
+  const f = await opened(t), lesson = "导出的表格乱码时，换字体没有用；存成带 BOM 的 UTF-8 就好了", kept = await f.write(lesson, { kind: "experience" }), note = await f.write("通知先写时间");
+  await f.open(); await f.show(note.memory_id);
+  assert.equal(await f.page.evaluate(`!!${f.at(f.beside("to-skill"))}`), false, "only what tells how something is done");
+  await f.show(kept.memory_id);
+  await f.page.evaluate(`${f.at(f.beside("to-skill"))}.click()`);
+  // The page is left meanwhile: nothing can be asked of it for a moment.
+  await assertLater(() => f.page.evaluate(`${f.at('[data-au-field="intent"]')}?.value === ${JSON.stringify(lesson)}`).then(Boolean, () => false));
+  assert.equal(await f.page.evaluate(`location.href.includes("draft_ref") || !!document.querySelector('[data-settings-search*="draft_ref"]')`), false, "opened again, the page does not ask for it twice");
 });

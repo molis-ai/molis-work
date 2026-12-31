@@ -174,7 +174,7 @@ function handleDatasetPress(
   else if ("mailAccount" in data) void run(() => change(() => { const mail = source("mail"), all = sources.mailConnections(mail); invalidateSource(mail); mail.connection_id = all[(all.findIndex(one => one.connection_id === mail.connection_id) + 1) % all.length]!.connection_id; }));
   else if ("folderDays" in data) void run(async () => {
     const ranges = [7, 30, 90, 0], places = selection.picked().filter(directory), next = ranges[(ranges.indexOf(places[0]?.days ?? 30) + 1) % ranges.length]!;
-    for (const place of places) { place.days = next; invalidateSource(place); delete place.metadata; place.excluded = []; await directories.metadata(place); }
+    for (const place of places) { place.days = next; invalidateSource(place); delete place.metadata; await directories.metadata(place); }
     await saves.save();
   });
   else if (data.option) {

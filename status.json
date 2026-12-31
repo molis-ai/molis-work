@@ -1,6 +1,6 @@
 {
-  "revision": "76bf1d9ef8ad442ed01336ea905747349d86f003",
-  "generatedAt": "2026-12-31T13:40:29Z",
+  "revision": "d048268a85223443f7ba76960a9e6a41615ef6b9",
+  "generatedAt": "2026-12-31T13:59:14Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 7,
@@ -9142,7 +9142,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/76bf1d9ef8ad442ed01336ea905747349d86f003/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d048268a85223443f7ba76960a9e6a41615ef6b9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10254,14 +10254,6 @@
     {
       "number": 4823,
       "title": "发送回执只清理当时附带的选中文字，保留后来重选的同一句"
-    },
-    {
-      "number": 4824,
-      "title": "修复首页读取提示遮挡设置页、空项目隐藏归位及听写起步选项"
-    },
-    {
-      "number": 4825,
-      "title": "首页挂载中途报错时回收事件流与定时器，避免测试进程挂死"
     },
     {
       "number": 4826,

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { TODO_ORGANIZER_ROLE } from "@molis-ai/molis-work-plugin-todo";
 import { homeLayoutActions } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -77,6 +78,10 @@ test("where a capability is used comes from each owner of saved references: work
     await served.revoke("client-x", project.project_id, [status]);
     const left = (await client.invoke(owner, actionUsageActions.read, { plugin_id: target.provider_id }) as ActionUsagesResult).usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
     assert.deepEqual([left.enabled, left.uses], [true, [{ kind: "action", id: inboxActions.list.capability_id }]], "what it may not call any more is not what it uses");
+    // An answer of asking each time still lets it in.
+    await host.permissions!.service.setAnswer(owner, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: "mcp_client:client-x", capability: capability.actionOf(target.provider_id, target.capability_id), answer: "ask" });
+    const asking = (await usagesOf()).usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
+    assert.deepEqual([asking.enabled, asking.detail, asking.uses], [true, "每次都问", [{ kind: "action", id: target.capability_id }]]);
     await served.grant("client-x", project.project_id, [status]);
 
     assert.deepEqual((await usagesOf({ ...target, capability_id: inboxActions.list.capability_id })).usages.map(usage => usage.title), ["MCP 客户端「client-x」"]);

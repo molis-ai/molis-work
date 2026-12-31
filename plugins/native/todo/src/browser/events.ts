@@ -71,12 +71,13 @@ export function listen(page: TodoPage): void {
       }
       return;
     }
-    const field = target.closest<HTMLElement>("[data-todo-field]");
-    if (field && state.selected) { page.queueSave(field.dataset.todoField ?? ""); page.paintDraft(); }
+    const field = target.closest<HTMLInputElement | HTMLTextAreaElement>("[data-todo-field]");
+    // Text was queued on input. Blur is not another edit, especially after the address has gone to save.
+    if (field && state.selected) { if (field.type === "checkbox") page.queueSave(field.dataset.todoField!); page.paintDraft(); }
   }, { signal });
   el.bench.addEventListener("input", (event) => {
     const field = targetElement(event)?.closest<HTMLInputElement>("[data-todo-field]");
-    if (!field || !state.selected || ["checkbox", "date", "time", "datetime-local"].includes(field.type)) return;
+    if (!field || !state.selected || field.type === "checkbox") return;
     const name = field.dataset.todoField ?? "";
     if (name === "title" || name === "notes") fitArea(field);
     if (name === "notes") page.paintOtherEdits();

@@ -218,15 +218,20 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   assert.ok(waiting.edited_fields.includes("waiting") && waiting.edited_fields.includes("notes"));
   assert.equal(waiting.waiting?.contact?.address, "wang@venue.example");
   // Continue typing after the name has left the editor, before the reply gets back.
-  for (const [who, field, value, email] of [["王经理", "address", "wang@venue.example", "wang@venue.example"], ["李总", "what", "确认合同金额", ""]] as const) {
+  for (const [first, next, who, email] of [
+    [["who", "王经理"], ["address", "wang@venue.example"], "王经理", "wang@venue.example"],
+    [["who", "李总"], ["what", "确认合同金额"], "李总", ""],
+    [["address", "li@venue.example"], ["who", "陈总"], "陈总", ""],
+  ] as const) {
     await evaluate(`new MutationObserver((_, observer) => {
       if (!document.querySelector('[data-todo-save-status][data-mw-state=saving]')) return;
       observer.disconnect();
-      const node = document.querySelector("[data-todo-field='waiting.${field}']");
-      node.value = ${JSON.stringify(value)};
+      document.querySelector("[data-todo-field='waiting.${first[0]}']").dispatchEvent(new Event("change", { bubbles: true }));
+      const node = document.querySelector("[data-todo-field='waiting.${next[0]}']");
+      node.value = ${JSON.stringify(next[1])};
       node.dispatchEvent(new Event("input", { bubbles: true }));
     }).observe(document.querySelector('[data-todo-save-status]'), { attributes: true })`);
-    await type("[data-todo-field='waiting.who']", who);
+    await type(`[data-todo-field='waiting.${first[0]}']`, first[1]);
     await waitFor("document.querySelector('[data-todo-save-status]').dataset.mwState === 'saved'");
     const saved = byTitle(waiting.title)!.waiting!;
     assert.deepEqual([saved.who, saved.contact?.address ?? "", await evaluate(`document.querySelector("${address}").value`)], [who, email, email]);

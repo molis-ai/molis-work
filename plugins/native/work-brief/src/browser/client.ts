@@ -1,6 +1,6 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { codeOf, createFailureToast, createImeGuard, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, createFailureToast, createImeGuard, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountReadingIndex } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_SLOTS, WORK_BRIEF_VIEW_ID } from "../model.js";
 import type { BriefRefreshed, BriefSaved } from "../store.js";
@@ -77,13 +77,9 @@ function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void): Brie
           const failure = error as Partial<UiRequestFailure> & { details?: Record<string, unknown> };
           const answer = failure.body as { details?: Record<string, unknown> } | undefined;
           if (answer?.details) Object.assign(failure, { details: answer.details });
-          // A refusal for who-may-read reasons is said as the platform says it; an unreachable service is said plainly without hiding an unknown write outcome.
-          const status = statusOf(error), code = codeOf(error);
-          const refusal = host.readRefusal(status ?? 0, code);
+          // A refusal for who-may-read reasons is said as the platform says it.
+          const refusal = host.readRefusal(statusOf(error) ?? 0, codeOf(error));
           if (refusal) failure.message = refusal;
-          else if (status === 0 && stepOf(error) !== "check_result") {
-            failure.message = uiText.text("work-brief.error.no-answer");
-          }
         }
         throw error;
       }
@@ -273,7 +269,7 @@ function draw(page: BriefPage, drawn: Drawn, issues: IssuesPart): void {
     const words = document.createElement("p");
     failure.append(words);
     const retry = () => { if (state.mode === "issues") page.run(() => issues.load()); else if (!state.loading) page.run(() => loadHead(page)); };
-    molisWorkRequest.show(words, failed, uiText.text("work-brief.error.failed"), { retry, check_result: retry });
+    molisWorkRequest.show(words, failed, uiText.text("work-brief.error.failed"), { retry });
   }
   const references = new Set(body.querySelectorAll<HTMLElement>("[data-wb-slot]"));
   for (const [element, slot] of placed) if (!references.has(element)) { drawn.rows?.remove(element); placed.delete(element); slot.dispose(); }

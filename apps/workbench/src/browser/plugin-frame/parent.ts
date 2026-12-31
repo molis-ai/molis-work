@@ -534,7 +534,7 @@ export async function mountFrame(
       ...(staticFrame ? { static: true, settingsForm: editor?.form } : {}),
       ...(bridge ? { bridge } : {}),
       interactionClaimSecret: handlers.interactionGate.claimSecret,
-      teamDrafts: grant.team_drafts, realtime: grant.realtime, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
+      teamDrafts: grant.team_drafts, realtime: grant.realtime, reads: grant.reads, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
       search: slot ? "" : location.search, origin: location.origin, pluginId: pack.plugin_id, bundle: pack.bundle, surface: pack.id,
       ...(code.module ? { module: code.module } : {}), searchRow: pack.searchRow, recordRow: pack.recordRow,
       nativeFiles: Boolean(nativeFileInvoke()), shortcuts: handlers.navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)),

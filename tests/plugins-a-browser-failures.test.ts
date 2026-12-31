@@ -587,18 +587,18 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   assert.equal(toastCalls.length, 1, "failed write routes through SDK createFailureToast -> molisWorkRequest.toast");
   assert.ok(refreshBtn.isConnected && !refreshBtn.disabled, "the same refresh button is available again after the failure");
   assert.equal(toastCalls[0]!.error, outcomeUnknown);
-  assert.equal((toastCalls[0]!.error as Error).message, "Outcome not confirmed", "ui_host.outcome_unknown message must not be clobbered with work-brief.error.no-answer");
+  assert.equal((toastCalls[0]!.error as Error).message, "Outcome not confirmed", "ui_host.outcome_unknown message is said as the platform says it");
   assert.equal((toastCalls[0]!.error as { recovery?: string }).recovery, "check_result");
   assert.equal(typeof toastCalls[0]!.options?.steps?.check_result, "function", "check_result recovery step is wired");
 
-  // Unreachable read (status 0, not outcome_unknown) still applies work-brief.error.no-answer.
+  // A read that got no answer is said in the platform's own words too.
   mode = "fail-read-unreachable";
   toastCalls[0]!.options!.steps!.check_result!();
   await flush();
   assert.equal(reads, 3, "check_result reads the brief again");
   assert.equal(refreshes, 1, "check_result must not repeat the write");
   assert.equal(showCalls.length, 3);
-  assert.equal((showCalls[2]!.error as Error).message, "No response received. Check your connection and try again.");
+  assert.equal((showCalls[2]!.error as Error).message, "Failed to fetch");
   scope.dispose();
 });
 

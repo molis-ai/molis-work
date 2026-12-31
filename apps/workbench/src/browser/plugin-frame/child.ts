@@ -315,8 +315,9 @@ function createChildHost(ctx: {
     returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
     terminal, messages: childMessages(port), transfer: childTransfer(port, scope),
-    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), { body: { reference, input }, scope }),
-    actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, scope }),
+    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown, options?: { readonly readOnly?: boolean }) => call<Output>(route("/api/host/plugin-page-actions"),
+      { body: { reference, input }, readOnly: options?.readOnly ?? config.reads?.includes(reference.capability_id), scope }),
+    actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, readOnly: true, scope }),
     surfaceFor: (kind: string) => surfaceOf(kind, config), subjectKinds: () => Object.keys(config.subjectSurfaces),
     pluginTitle: (surface: string) => config.pluginTitles?.[surface], pluginId: config.pluginId, pluginRoute: (path: string) => route(pluginRouteBase(config.pluginId) + path),
     projectId: () => config.projectId, projectTitle: () => config.projectTitle, route, headers: call.headers,
@@ -340,7 +341,7 @@ function createChildHost(ctx: {
     page: () => config.page, status: (status: unknown) => intent("status", [status]),
     interaction: (element: HTMLElement, options: { onSubmit?: () => void }) => ui.interaction(element, {
       references: (source, query) => call<SearchReferencesResponse>(route("/api/host/plugin-page-actions"), {
-        body: { reference: { capability_id: "search.references" }, input: { kinds: source.split(","), query } }, scope,
+        body: { reference: { capability_id: "search.references" }, input: { kinds: source.split(","), query } }, readOnly: true, scope,
       }).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })),
       ...options,
     }), receipts: ui.receipts,

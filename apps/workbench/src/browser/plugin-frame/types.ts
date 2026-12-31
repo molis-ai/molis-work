@@ -78,13 +78,15 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   /** Projected view header toolbar buttons declared in `manifest.ui.views[].toolbar_actions` (S11). */
   toolbarActions?: readonly DirectoryViewToolbarAction[];
   projection?: string;
-  authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
+  authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; reads?: readonly string[]; refresh?: PageRefreshScope } }
 export interface FrameConfig {
   settingsForm?: import("../../settings-view.js").SettingsEditor["form"];
   initial?: UiPageView["initial"];
   static?: boolean;
   teamDrafts?: boolean;
   realtime?: boolean;
+  /** The plugin's own actions that only read, from its Manifest: a lost answer to one is a failed read, never an unknown write. */
+  reads?: readonly string[];
   task?: Readonly<Record<string, string>>;
   mount: UiClientMount | null;
   placeKey: string;

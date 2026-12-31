@@ -68,7 +68,6 @@
     "work-brief.empty.refresh": "集計してブリーフを保存",
     "work-brief.empty.title": "ブリーフはまだありません",
     "work-brief.error.failed": "処理を完了できませんでした。もう一度お試しください。",
-    "work-brief.error.no-answer": "応答がありませんでした。接続を確認してからもう一度お試しください。",
     "work-brief.error.not-found": "このブリーフはもうありません。",
     "work-brief.error.version-not-found": "この版のブリーフは見つかりません。",
     "work-brief.error.proposal-not-found": "この提案はもうありません。ブリーフを再読み込みして最新の内容を確認してください。",

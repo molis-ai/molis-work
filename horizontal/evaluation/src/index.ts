@@ -4,7 +4,7 @@ export { forgetPluginQuestions } from "./store.js";
 export {
   EvaluationBenchFailure,
   collectTaskWork,
-  costUntil,
+  makingCost,
   externalEffectOf,
   type CollectedWork,
   type EvaluationBench,

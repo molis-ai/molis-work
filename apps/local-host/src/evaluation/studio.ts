@@ -18,6 +18,8 @@ import { platformSurfaceText } from "../ui-text-provider.js";
 /** How long a plugin may be in the making. It only ends work that would never end by itself: how long one takes is on record, and is no ground for a verdict. */
 const MAKE_MS = 90 * 60_000;
 const LOOK_AGAIN_MS = 2_000;
+/** Far sooner than the room's records reach their size and drop the oldest. */
+const COUNT_COST_MS = 60_000;
 /** A team between two rounds has nothing under way for a moment. It is done only when it still has nothing after this long. */
 const SETTLED_MS = 5_000;
 
@@ -87,9 +89,9 @@ function pageSays(key: "plugin-builder.page.pick.said" | "plugin-builder.page.go
  * Has the Studio make a plugin from one message, as the person would from its first page, and puts it into their space in a room. Whether it is
  * done is the Studio's own word (`working`, `studioQaVerdict`), read from its records. Nobody presses in a room: it is installed the way a room
  * takes a package (`pluginRoomInstallOf`), which refuses it this computer, the network and other programs before it is there. The package comes
- * back with it: the room is deleted, and the person may want to try what was made.
+ * back with it: the room is deleted, and the person may want to try what was made. `countCost` is asked for every so often while it is made.
  */
-export async function makeInStudio(host: RoomHost, home: string, make: EvaluationMakeTask, signal?: AbortSignal): Promise<{ readonly made: Omit<EvaluationMade, "usage">; readonly package?: PluginPackageBundle }> {
+export async function makeInStudio(host: RoomHost, home: string, make: EvaluationMakeTask, signal?: AbortSignal, countCost?: () => Promise<void>): Promise<{ readonly made: Omit<EvaluationMade, "usage">; readonly package?: PluginPackageBundle }> {
   const began = Date.now(), answered: { asked: string; answer: string }[] = [], seen = new Set<string>(), words = AS_YOU_SEE_FIT[make.locale] ?? AS_YOU_SEE_FIT.en!;
   const call = async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input): Promise<Output> => {
     signal?.throwIfAborted();
@@ -103,7 +105,9 @@ export async function makeInStudio(host: RoomHost, home: string, make: Evaluatio
 
   let ended: EvaluationMakeEnd | undefined, quiet: number | undefined, last: AgentRunView | null = null;
   const breaks = connectionBreaks();
+  let counted = began;
   while (!ended) {
+    if (Date.now() - counted > COUNT_COST_MS) { await countCost?.(); counted = Date.now(); }
     const facts = await call(pluginStudioActions.sessionGet, { build_uuid }) as StudioProgress, waiting = asked(facts);
     last = latestRound(facts);
     const idle = !working(facts), broke = breaks(last, idle);

@@ -47,7 +47,7 @@ import {
 } from "./observation-bridge.js";
 import { evaluateExpectation, type EvaluationJudge } from "./rules.js";
 import { evaluationErrors } from "./schema.js";
-import { attemptsRefusedOnTheWay, countWorkOutcomes, deriveRunCoverageUnknowns, extractObservedConditions, funnelOf, isActionCommandRecord, usageOf } from "./unknown-and-funnel.js";
+import { addUsage, attemptsRefusedOnTheWay, countWorkOutcomes, deriveRunCoverageUnknowns, extractObservedConditions, funnelOf, isActionCommandRecord, usageOf } from "./unknown-and-funnel.js";
 import { words } from "./words.js";
 
 /** Everything the rules read about one piece of work, taken out of wherever it was recorded. Plain data: it can come from another process. */
@@ -265,12 +265,26 @@ async function collectWork(client: ActionClient, caller: ActionCallContext, clie
 export async function collectTaskWork(client: ActionClient, caller: ActionCallContext, clientFor: (caller: ActionCallContext) => ActionClient, sample: EvaluationSampleView,
   project_id: string, since?: string | null): Promise<CollectedWork> {
   const records = since === null ? [] : await queryAllObservationRecords(client, caller, { project_id });
-  return collectWork(client, caller, clientFor, { project_id, query: {}, expectations: sample.expectations }, records.filter(record => record.work.run_id !== undefined && (!since || record.occurred_at >= since)));
+  // Making a plugin leaves more on record than is kept: what is gone from before the question was asked is no gap in what it left.
+  return collectWork(client, caller, clientFor, { project_id, query: since ? { since } : {}, expectations: sample.expectations }, records.filter(record => record.work.run_id !== undefined && (!since || record.occurred_at >= since)));
 }
 
-/** What the rounds in a question's environment cost until then: the making of a plugin, which is no part of the work it is judged by. */
-export async function costUntil(client: ActionClient, caller: ActionCallContext, project_id: string, until: string): Promise<EvaluationRunUsage> {
-  return usageOf((await summarizeRecords(client, caller, { project_id, until })).model, []);
+/**
+ * What the rounds in a question's environment cost while a plugin was made there, which is no part of the work it is judged by. The records give
+ * up their oldest once they reach their size (`L5-15`), and one plugin fills that: it is counted while it is made, each stretch once.
+ */
+export function makingCost(client: ActionClient, caller: () => ActionCallContext | Promise<ActionCallContext>, project_id: string) {
+  const counted: EvaluationRunUsage[] = [];
+  let since: string | undefined;
+  const upTo = async (until: number): Promise<void> => {
+    counted.push(usageOf((await summarizeRecords(client, await caller(), { project_id, ...(since ? { since } : {}), until: new Date(until).toISOString() })).model, []));
+    since = new Date(until + 1).toISOString();
+  };
+  return { upTo, async total(until: number): Promise<EvaluationRunUsage> {
+    await upTo(until);
+    const { timed_runs: _, ...usage } = addUsage(counted);
+    return usage;
+  } };
 }
 
 /** A question nobody answered: every expectation stays open, for that reason and no other. */

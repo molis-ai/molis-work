@@ -9,7 +9,7 @@ import { mainlineActions, type WorkLineReadResult } from "@molis-ai/molis-work-c
 import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryListResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { EvaluationBenchFailure, collectTaskWork, costUntil, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationBenchFailure, collectTaskWork, makingCost, memoriesGiven, recallFailed, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
@@ -295,7 +295,10 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const kept = !task.before ? undefined : (await memoriesNow()).filter(item => !named.has(item.memory_id)).map(({ memory_id, kind, text }) => ({ memory_id, kind, text }));
     for (const { memory_id, text } of kept ?? []) named.set(memory_id, text);
 
-    const studio = task.make && await makeInStudio(host, home, task.make, signal), made = studio?.made;
+    const spent = makingCost(host.homeActionClient(), () => host.localPersonContext(undefined, signal), project);
+    // What is written down a moment later still belongs to the stretch before.
+    const countCost = () => { host.observation!.layer.flush(); return spent.upTo(Date.now() - 1_000); };
+    const studio = task.make && await makeInStudio(host, home, task.make, signal, countCost), made = studio?.made;
     let work_id: string | undefined, ended: EvaluationAnswerEnd = "finished";
     const asked = Date.now();
     // There is nothing to use where nothing was put.
@@ -312,7 +315,7 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     if (run && onTheModel(run)) throw new EvaluationBenchFailure("model_unavailable", `The round stopped on the model: ${run.stop_category}`);
     host.observation!.layer.flush();
     const homeCaller = await host.localPersonContext(undefined, signal);
-    const cost = made && await costUntil(host.homeActionClient(), homeCaller, project, new Date(asked).toISOString());
+    const cost = made && await spent.total(asked);
     const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project,
       // Its team may still be at work when it is given up on: what they do is not what was done with the plugin.
       made?.installed === false ? null : task.before || made ? new Date(asked).toISOString() : undefined);

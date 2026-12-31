@@ -224,7 +224,7 @@ export class AssistantWorkReads {
     const actions = await this.ports.scopeActions?.({ project_ref }, undefined, signal);
     if (!actions) return { kinds: {}, glyphs: {} };
     const seen = new Map<string, Set<string>>(), glyphs: Record<string, string> = {};
-    for (const view of await actions.discover()) {
+    for (const view of await actions.discover(({ action }) => Boolean(action.search_source?.kinds.length))) {
       for (const item of view.action.search_source?.kinds ?? []) {
         if (item.surface) seen.set(item.surface, (seen.get(item.surface) ?? new Set<string>()).add(item.kind));
         if (item.glyph && !Object.hasOwn(glyphs, item.kind)) glyphs[item.kind] = item.glyph;

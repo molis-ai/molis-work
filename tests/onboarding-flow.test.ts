@@ -35,13 +35,13 @@ function openRound(t: test.TestContext, { named = "", send, space }: {
     if (path.endsWith("/start")) return host = { ...host, phase: "arranging", drafts: { plugin_id: null, surface: null, status: "pending", batches: [], total: 0, error: null, timing: { ms: 0, calls: 0 } } };
     if (path.endsWith("/folder")) { if (picked) host = { ...host, code_folder: picked }; return { code_folder: picked || null }; }
     if (path.endsWith("/reopen")) return host = { ...host, phase: "selecting" };
-    if (path.endsWith("/say")) {
+    if (path === "/api/onboarding/context/round/say") {
       const message = body as Message;
       const accept = () => {
         said.push(message.text);
         const { pick: _dropped, ...rest } = host;
         talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: message.text, phase: "completed", turns: [], awaiting_input: [] }] };
-        return host = { ...rest, phase: "arranging", arrangement: { target: "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
+        return host = { ...rest, phase: "arranging", arrangement: { target: space ? "project" : "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
       };
       return send ? send(message, accept) : accept();
     }

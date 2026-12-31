@@ -330,8 +330,8 @@ export function createMaterials(options: Options) {
     const ctx = pageCtx(), open = ctx?.open_id ?? ctx?.object?.id;
     return id === (surfaceShown() ? open : open ?? document.querySelector<HTMLElement>(".tab-item[aria-current='page'][data-item-id]")?.dataset.itemId);
   };
-  const { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated } = createWorkObjects({ api, signal: session.signal, joined: tray.joined, open: () => Boolean(panel && !panel.hidden),
-    current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null), repaint: () => paintMats() });
+  const current = () => session.view && session.view.work.work_id === session.curId ? session.view : null;
+  const { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated } = createWorkObjects({ api, signal: session.signal, joined: tray.joined, open: () => Boolean(panel && !panel.hidden), current, repaint: () => paintMats() });
   const pageObject = () => {
     const ctx = pageCtx();
     if (!ctx || !ctx.object || tray.removed.has("object")) return null;
@@ -372,10 +372,10 @@ export function createMaterials(options: Options) {
   };
   const stripNode = island.querySelector<HTMLElement>("[data-assistant-context-strip]");
   const sideContext = createSideContext({ readText, el, tile: kit.tile, glyph: kit.glyph, group: kit.group, sideAct: kit.sideAct, paintBlock: kit.paintBlock, keepFocus: kit.keepFocus, sidePanelHere: conversation.sidePanelHere, readBack: conversation.readBack, openObject: kit.openObject, objectState: kit.objectState, objectTitle: kit.objectTitle, objectDetail: kit.objectDetail, objectGlyph: kit.objectGlyph, surfaceName: kit.surfaceName, addFiles,
-    current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null), pickFile, expired: conversation.EXPIRED_IMAGE, block: () => blocks.materials,
+    current, pickFile, expired: conversation.EXPIRED_IMAGE, block: () => blocks.materials,
     pending: () => materialsNow().filter((item) => !item.optional && !item.infoOnly).map((item): Pick<AssistantMaterial, "kind" | "title"> => ({ kind: item.key === "draft" ? "text" : item.key === "selection" ? "selection" : item.key.startsWith("file:") ? tray.files.find((file) => "file:" + file.material_id === item.key)?.kind || "file" : "object", title: item.label })).concat(stripPending()) });
   const surroundings = createSurroundings({ signal: session.signal, el, card: kit.card, group: kit.group, stack: kit.stack, paintBlock: kit.paintBlock, keepFocus: kit.keepFocus, api, environmentBlock: () => blocks.environment, toolsBlock: () => blocks.tools });
-  const usagePane = createUsagePane({ el, progress: kit.progress, box: () => usageBox, current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null) });
+  const usagePane = createUsagePane({ el, progress: kit.progress, box: () => usageBox, current });
   contextStrip = stripNode && createContextStrip({ signal: session.signal, settled, field: input, onReading: () => conversation.scrollOwner()?.release(), strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
     add: (item) => {
       if (item.addDisabled || (item.key === "selection" && tray.sel?.externalSession && runningRoundNow())) return;

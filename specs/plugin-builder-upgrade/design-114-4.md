@@ -1,6 +1,6 @@
 # 114-4 · 改已装的插件、恢复与导出：方案
 
-状态：**主线 2026-12-30 已定**（[决定 150](../post-anticorruption-roadmap/reference/decisions.md#decision-150)），样稿第三版待本人确认，产品代码还没动。做法对着 `origin/main`（`a45ddf09fc`）和当天合入的 [molis-work#4749](https://github.com/molis-ai/molis-work/pull/4749) 逐处查过，再请两位没参与写的评审分别对代码和对审查 Skill 挑过两轮错，查出的都改在下面。除了写明「实测」的，结论都来自读代码。范围见 [114 批](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-4)，样稿见[整体设计](../../docs/design/whole-product/README.md#studio-114-4)。
+状态：**主线 2026-12-30 已定**（[决定 150](../post-anticorruption-roadmap/reference/decisions.md#decision-150)），样稿第三版同日定稿，产品代码还没动。做法对着 `origin/main`（`a45ddf09fc`）和当天合入的 [molis-work#4749](https://github.com/molis-ai/molis-work/pull/4749) 逐处查过，再请两位没参与写的评审分别对代码和对审查 Skill 挑过两轮错，查出的都改在下面。除了写明「实测」的，结论都来自读代码。范围见 [114 批](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-4)，样稿见[整体设计](../../docs/design/whole-product/README.md#studio-114-4)。
 
 第 1 节是定下来的事；第 2 节是一次修改从头到尾；第 3 节是每一步怎么做；第 4 节是边界情况；第 5 节逐条对审查 Skill；第 6、7 节是分几个 PR 和怎么验。
 
@@ -422,8 +422,8 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | ① 谁在用它 | 按插件问、首页和导航的回答、工作流补全。界面在 ④ | `action-words.ts`、首页和导航的主人、工作流的 `usages` | 不等 | 1、2、5、7 |
 | ② 副本试换 | 抄数据一批一趟、`moved`、副本沙箱和它的画面、逐条比、关出口、`S-studio-sandbox-contained` | `plugin-data-specs.ts`、`plugin-studio/sandbox*.ts`、`preview.ts`、`plugin-holdings.ts`、`host-relay.ts` | 定案、⓪ | 1～5、7 |
 | ③ 换上和换回 | 共用的等待、在等谁、`previous`、每个空间的核对、还没同意的权限、清掉旧的、试用中的自动换新改用副本试。等待先不对本人的换上打开，等 ④ 有了说明再打开 | `plugin-trial.ts`、`plugin-install-service.ts`、`installed-plugin-lifecycle.ts`、`extension-host.ts` | ② | 1、3、5、7 |
-| ④ 各屏 | 「改一改」、`plugin_studio_installs`、拿掉先问、确认单、等它做完、换好以后、少了几条、还差 1 样、清掉旧的、停用和卸载前的说明、三语 | `horizontal/plugin-studio`、确认单、设置里的插件行 | ①②③、样稿定稿 | 全部 |
-| ⑤a 导出和两类修复 | 流式导出、应用自带的和选文件的修复、`S-plugin-data` | `plugin-data-export.ts`、`plugin-package-store.ts` | 不等；界面等样稿 | 1、3、5、7 |
+| ④ 各屏 | 「改一改」、`plugin_studio_installs`、拿掉先问、确认单、等它做完、换好以后、少了几条、还差 1 样、清掉旧的、停用和卸载前的说明、三语 | `horizontal/plugin-studio`、确认单、设置里的插件行 | ①②③ | 全部 |
+| ⑤a 导出和两类修复 | 流式导出、应用自带的和选文件的修复、`S-plugin-data` | `plugin-data-export.ts`、`plugin-package-store.ts` | 不等 | 1、3、5、7 |
 | ⑤b 剩下的 | 要不要带旧表、本人做的从构建装回、导出和修复的界面 | 同上 | ②④ | 1、3、5、6、7 |
 | ⑥ 参考它做一个 | `reference/`、不可信材料、别人的包 | `horizontal/plugin-studio` | ④ | 1、4、5、7 |
 | ⑦ 操作面存成视图或页面 | 114-4 里剩下的一件，和换插件无关。先对照 [`121-3`](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-3) 已做的定出缺什么；生成的插件带呈现声明一起查 | 开工时定 | ④ | 开工时定 |
@@ -481,7 +481,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 ### 7.3 要本人看的
 
-样稿定稿一次；`S-*` 五处条文各一次；合入前用自己的一个插件在隔离的环境里走一遍。
+样稿已定稿；`S-*` 五处条文各一次；合入前用自己的一个插件在隔离的环境里走一遍。
 
 ## 8. 为什么不做成新的一份
 

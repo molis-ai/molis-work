@@ -7,7 +7,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { arraySchema as array, bindDirectoryListHandler, clockInstant, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { batchChange, choices, createInput, date, id, idsInput, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, statusInput, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
-import { LIST_VIEWS, VIEW_KEYS, directoryView, todoQueryView, TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
+import { LIST_VIEWS, VIEW_KEYS, directoryView, todoQueryView, TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaiting, type TodoWaitingPerson } from "./contract.js";
 import { createTodoDateHandlers, todoDateActions, type TodoModelCall } from "./date-reading.js";
 import { createTodoNudgeHandlers, todoNudgeActions } from "./nudge.js";
 import { TodoOrganizer, createTodoOrganizeHandlers, todoOnboardingActions, todoOrganizeActions } from "./organize.js";
@@ -20,15 +20,17 @@ import { todoFlags, type TodoFlag } from "./views.js";
 const TODO_READ = ["todo:read"] as const;
 const TODO_WRITE = ["todo:read", "todo:write"] as const;
 
-type PublishedTodo = Pick<TodoItem, "title" | "notes" | "status" | "important" | "waiting" | "repeat" | "planned_date" | "due_date" | "due_time">;
+type PublishedTodo = Pick<TodoItem, "title" | "notes" | "status" | "important" | "repeat" | "planned_date" | "due_date" | "due_time"> & {
+  readonly waiting: Pick<TodoWaiting, "who" | "what" | "since" | "follow_up_on"> | null;
+};
 export const todoPublication = definePublishedKind<PublishedTodo>({
   kind: TODO_SUBJECT_KIND, artifact_type_id: "todo.item", title: "待办", title_text: { key: "todo.item.artifact" }, read: ["todo:read"], write: ["todo:write"],
 });
+/** Fixed versions and saved copies keep the person's words. The contact field and last nudge stay with the original. */
 const publishedTodo = ({ title, notes, status, important, waiting, repeat, planned_date, due_date, due_time }: PublishedTodo): PublishedTodo =>
-  ({ title, notes, status, important, waiting, repeat, planned_date, due_date, due_time });
-/** What a new to-do takes from a published one. When they were nudged stays behind; the repeat goes along whole, apart from this. */
-const asInput = ({ waiting, repeat: _repeat, ...rest }: PublishedTodo) => ({ ...rest,
-  waiting: waiting && { who: waiting.who, what: waiting.what, contact: waiting.contact, since: waiting.since, follow_up_on: waiting.follow_up_on } });
+  ({ title, notes, status, important,
+    waiting: waiting && { who: waiting.who, what: waiting.what, since: waiting.since, follow_up_on: waiting.follow_up_on },
+    repeat, planned_date, due_date, due_time });
 
 const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "task", ["todo:read"]);
 const composerPick: ActionDefinition<InferActionInput<typeof COMPOSER_PICK_INPUT_SCHEMA>, ComposerPickOutput> = {
@@ -312,7 +314,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     snapshot: (itemId, caller) => read(store => publishedTodo(store.get(itemId, todoAccess(caller)))),
     preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time, todo.planned_date, todo.waiting?.who, todo.waiting?.what, todo.waiting?.follow_up_on, todo.repeat && recurrenceText(todo.repeat.rule)].filter(Boolean).join("\n") }),
     save: (snapshot, caller, copyId) => write(store => {
-      const { item } = store.create({ ...asInput(snapshot), request_id: "publish:" + copyId }, todoAccess(caller), null, snapshot.repeat);
+      const { repeat, ...input } = publishedTodo(snapshot);
+      const { item } = store.create({ ...input, request_id: "publish:" + copyId }, todoAccess(caller), null, repeat);
       return { surface: TODO_PLUGIN_ID, id: item.id, title: item.title };
     }),
   });

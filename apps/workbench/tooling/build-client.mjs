@@ -56,9 +56,13 @@ function factory(entry, name, output) {
   };
 }
 
+// These documents already include STATE_RING_CLIENT_SCRIPT, independently of the frame's text tools.
+const mountedRings = { conditions: ["molis-work-mounted-rings"] };
+// Only for consumers in the workbench document. Its language head installs t, say and format before these run.
+const workbenchTools = { conditions: ["molis-work-frame"] };
 const BROWSER_BUNDLES = [
   ...[
-    ["initialization", "mountShell", "shell-client"],
+    ["entry", "mountShell", "shell-client"],
     ["directory-width", "restoreWidth", "restore-width"],
     ["home-tool-keys", "bindToolKeys"],
     ["home-plugin", "mountHomePlugin"],
@@ -66,7 +70,7 @@ const BROWSER_BUNDLES = [
     ["side-view", "mountSideView"],
     ["side-enable", "bindEnable"],
     ["plugin-document", "mountDocument"],
-  ].map(([file, name, output = file]) => factory("browser/shell/" + file, name, "dist/" + output + ".js")),
+  ].map(([file, name, output = file]) => ({ ...factory("browser/shell/" + file, name, "dist/" + output + ".js"), ...mountedRings })),
   ...["side-arrival", "settings-attention", "links-entry"].map(file => ({
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/shell/" + file + ".ts"],
@@ -76,7 +80,7 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/arrival/search.ts"], outfile: "dist/chooser-search.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/publishing/entry.ts"], outfile: "dist/publishing.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/make.ts"], outfile: "dist/make.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/setup-save.ts"], outfile: "dist/setup-save.js" },
+  { ...DEFAULT_BROWSER, ...workbenchTools, entryPoints: ["src/browser/setup-save.ts"], outfile: "dist/setup-save.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/carry.ts"], outfile: "dist/carry.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/side-tools/discussion/note.ts"], outfile: "dist/note.js" },
   ...["skin", "bar", "specimen"].map(file => ({
@@ -127,10 +131,10 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/work-records/loader.ts"], outfile: "dist/work-records-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/evaluation/entry.ts"], outfile: "dist/evaluation-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/evaluation/loader.ts"], outfile: "dist/evaluation-loader.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/entry.ts"], outfile: "dist/characters-client.js" },
+  { ...DEFAULT_BROWSER, ...mountedRings, entryPoints: ["src/browser/characters/entry.ts"], outfile: "dist/characters-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/loader.ts"], outfile: "dist/characters-loader.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/sessions/entry.ts"], outfile: "dist/sessions-client.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/memory/entry.ts"], outfile: "dist/memory-client.js" },
+  { ...DEFAULT_BROWSER, ...mountedRings, entryPoints: ["src/browser/sessions/entry.ts"], outfile: "dist/sessions-client.js" },
+  { ...DEFAULT_BROWSER, ...mountedRings, entryPoints: ["src/browser/memory/entry.ts"], outfile: "dist/memory-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/memory/loader.ts"], outfile: "dist/memory-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/project-directories-entry.ts"], outfile: "dist/project-directories-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings-view-height.ts"], outfile: "dist/settings-view-height-client.js" },
@@ -179,6 +183,7 @@ const BROWSER_BUNDLES = [
   },
   {
     ...DEFAULT_BROWSER,
+    ...workbenchTools,
     entryPoints: ["src/browser/mainline-entry.ts"],
     globalName: "molisWorkMainline",
     target: "es2022",
@@ -242,12 +247,14 @@ const [, frameResult, homeResult, subtaskResult, richTextResult] = await Promise
   Promise.all(BROWSER_BUNDLES.map((options) => build(options))),
   build({
     ...DEFAULT_BROWSER,
+    ...mountedRings,
     stdin: { contents: frameProgram, resolveDir: process.cwd() },
     outfile: "dist/plugin-frame-client.js",
     write: false,
   }),
   build({
     ...DEFAULT_BROWSER,
+    ...mountedRings,
     entryPoints: [fileURLToPath(new URL("../src/browser/project-home.ts", import.meta.url))],
     globalName: "molisWorkHomeView",
     // The opaque iframe cannot resolve the parent's pooled names. Minify its typed
@@ -289,7 +296,7 @@ const [, frameResult, homeResult, subtaskResult, richTextResult] = await Promise
 const [frame] = frameResult.outputFiles;
 writeFileSync(frame.path, compactClientScript(frame.text));
 const [richText] = richTextResult.outputFiles;
-writeFileSync(richText.path, richText.text);
+writeFileSync(richText.path, compactClientScript(richText.text));
 
 // Phase 2: import compiled dist modules AFTER all browser bundles exist on disk (`readFileSync` dependencies).
 const [

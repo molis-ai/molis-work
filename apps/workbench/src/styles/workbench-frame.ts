@@ -150,7 +150,7 @@ ${SETTINGS},${READING}{
     &.plugin-market-body{padding-inline-end:max(var(--frame-gap),var(--mw-page-end) + var(--mw-page-width) - 960px)}
   }
 }
-${SETTINGS}:has(>:is(.kit-settings,.prompt-settings,.capabilities-system-editor,.capability-library):not([hidden])){--mw-page-width:1100px;${PAGE_COLUMN}}
+${SETTINGS}:has(>:is(.kit-settings,.prompt-settings,.capabilities-system-editor[data-expanded="true"],.capability-library):not([hidden])){--mw-page-width:1100px;${PAGE_COLUMN}}
 ${STAGE} .materials-stage-body{max-width:none}
 /* Settings have their own list in the same place, in the same quiet words. */
 ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}

@@ -228,8 +228,12 @@ for (const surface of SURFACES) {
     const page = await openSurface(surface);
     await page.viewport(390, 844);
     assert.ok(await page.evaluate("document.getElementById('medium-action').matches('.mw-btn.mw-btn--md')"));
-    const ghost = renderButton({ label: "帮助", variant: "ghost", attrs: { id: "help-action" } });
-    await page.evaluate(`document.getElementById('medium-action').insertAdjacentHTML('afterend', ${JSON.stringify(ghost)})`);
+    const actions = [
+      renderButton({ label: "帮助", variant: "ghost", attrs: { id: "help-action" } }),
+      renderButton({ label: "关闭", variant: "link" }),
+      renderButton({ label: "查看", variant: "link", href: "/details" }),
+    ].join("");
+    await page.evaluate(`document.getElementById('medium-action').insertAdjacentHTML('afterend', ${JSON.stringify(actions)})`);
     for (const touch of [false, true]) {
       await page.command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
       await page.wait(`matchMedia('(pointer: coarse)').matches === ${touch}`);
@@ -238,8 +242,15 @@ for (const surface of SURFACES) {
       );
       const other = await page.evaluate<number[]>("['medium-action','help-action'].map(id => { const el = document.getElementById(id); return matchMedia('(pointer: coarse)').matches ? el.clientHeight : el.offsetHeight; })");
       assert.deepEqual(other, [28, 28], "both fills and outlines stay compact");
-      if (touch) assert.ok(Math.min(width, height) >= 44, `target is ${width}×${height}`);
-      else {
+      if (touch) {
+        assert.ok(Math.min(width, height) >= 44, `target is ${width}×${height}`);
+        const links = await page.evaluate<[string, boolean, boolean][]>(`Array.from(document.querySelectorAll('button.mw-btn--link, a.mw-btn--link[href]'), el => {
+          const { left, top, width, height } = el.getBoundingClientRect();
+          const hit = [top + 1, top + height - 1].every(y => el.contains(document.elementFromPoint(left + width / 2, y)));
+          return [el.tagName, Math.min(width, height) >= 44, hit];
+        })`);
+        assert.deepEqual(links, [["BUTTON", true, true], ["A", true, true]], "both kinds of link action keep their full touch target");
+      } else {
         assert.equal(height, 28);
         assert.ok(width < 44, `the short label starts below the touch floor, measured ${width}×${height}`);
       }

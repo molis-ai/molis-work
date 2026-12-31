@@ -11,7 +11,7 @@ interface FunctionsUiModel {
 }
 
 export function renderFunctionsWorkbench(_model: FunctionsUiModel): string {
-  return `<section class="capabilities-system-editor plugin-stage-shell" data-functions="workbench" data-expanded="false">
+  return `<section class="settings-document capabilities-system-editor plugin-stage-shell" data-functions="workbench" data-expanded="false">
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-functions="directory">
       ${renderPageHead({ title: uiText.text("workbench.ui.judgment-rules"), actions: renderButton({ label: uiText.text("workbench.ui.new-judgment"), icon: "plus", variant: "primary", attrs: { "data-functions-new": "" } }) })}
       <p class="capabilities-note" data-functions-list-note role="status" hidden></p>

@@ -78,11 +78,14 @@ test("where a capability is used comes from each owner of saved references: work
     await served.revoke("client-x", project.project_id, [status]);
     const left = (await client.invoke(owner, actionUsageActions.read, { plugin_id: target.provider_id }) as ActionUsagesResult).usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
     assert.deepEqual([left.enabled, left.uses], [true, [{ kind: "action", id: inboxActions.list.capability_id }]], "what it may not call any more is not what it uses");
-    // An answer of asking each time still lets it in.
-    await host.permissions!.service.setAnswer(owner, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: "mcp_client:client-x", capability: capability.actionOf(target.provider_id, target.capability_id), answer: "ask" });
-    const asking = (await usagesOf()).usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
-    assert.deepEqual([asking.enabled, asking.detail, asking.uses], [true, "每次都问", [{ kind: "action", id: target.capability_id }]]);
-    await served.grant("client-x", project.project_id, [status]);
+    // Asked each time, the built-in AI still gets there: it can ask the person. An outside client cannot, so the call is refused.
+    const askEachTime = (client: string) => host.permissions!.service.setAnswer(owner, { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: `mcp_client:${client}`, capability: capability.actionOf(target.provider_id, target.capability_id), answer: "ask" });
+    await askEachTime("client-x"); await askEachTime("agent:prologue");
+    const asked = (await usagesOf()).usages.filter(usage => usage.detail === "每次都问");
+    assert.deepEqual(asked.map(usage => [usage.title, usage.enabled, usage.uses]).sort(), [["MCP 客户端「client-x」", false, [{ kind: "action", id: target.capability_id }]], ["内置 AI", true, [{ kind: "action", id: target.capability_id }]]]);
+    const mixed = (await client.invoke(owner, actionUsageActions.read, { plugin_id: target.provider_id }) as ActionUsagesResult).usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
+    assert.deepEqual([mixed.enabled, mixed.uses], [true, [{ kind: "action", id: inboxActions.list.capability_id }]], "what it would have to ask for is not what it can use");
+    await served.grant("client-x", project.project_id, [status]); await served.grant("agent:prologue", project.project_id, [status]);
 
     assert.deepEqual((await usagesOf({ ...target, capability_id: inboxActions.list.capability_id })).usages.map(usage => usage.title), ["MCP 客户端「client-x」"]);
     // Owners the caller may not read stay out of its answer; an owner that is there but refuses this caller is named.

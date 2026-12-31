@@ -4,7 +4,7 @@ import {
   type ActionProviderRegistration, type ActionReference, type ActionUsage, type ActionUsagesInput, type ActionView, type InferActionInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { capability, isDirectLocalPerson, actionReferenceOfGrant, type PermissionAnswer, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isDirectLocalPerson, isHostAgentClient, actionReferenceOfGrant, type PermissionAnswer, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -177,13 +177,17 @@ async function grantUsages(service: UnifiedPermissionService, { action, plugin_i
     if (!place) places.set(id, place = { client, allow: new Set(), ask: new Set(), deny: new Set() });
     place[grant.effect].add(target.capability_id);
   }
-  // A client that may call some, at once or after asking, is a place that uses those; one that may call none is listed as turned off.
-  return [...places].map(([usage_id, { client, allow, ask, deny }]) => ({
-    usage_id, uses: [...allow.size || ask.size ? new Set([...allow, ...ask]) : deny].map(id => ({ kind: "action", id })), enabled: allow.size > 0 || ask.size > 0,
-    title: client === "agent:prologue"
-      ? readWorkbenchText("workbench.action-usages.grant.builtin-ai", caller.locale)
-      : readWorkbenchText("workbench.action-usages.grant.mcp-client", caller.locale, textArgs({ client })),
-    detail: readWorkbenchText(allow.size ? "workbench.action-usages.grant.enabled" : ask.size ? "workbench.authorization.answer-ask" : "workbench.action-usages.grant.disabled", caller.locale),
-    href: `/settings/runtimes?${new URLSearchParams({ client, ...(caller.project_id ? { project: caller.project_id } : {}) })}`,
-  }));
+  // A client that may call some is a place that uses those; one that may call none is listed as turned off. Only the Host's own Agent can put
+  // a question to the person (`asksPerson`), so for any other client an answer of asking each time refuses the call.
+  return [...places].map(([usage_id, { client, allow, ask, deny }]) => {
+    const own = isHostAgentClient(client), open = [...new Set([...allow, ...own ? ask : []])], shut = [...new Set([...deny, ...own ? [] : ask])];
+    return {
+      usage_id, uses: (open.length ? open : shut).map(id => ({ kind: "action", id })), enabled: open.length > 0,
+      title: client === "agent:prologue"
+        ? readWorkbenchText("workbench.action-usages.grant.builtin-ai", caller.locale)
+        : readWorkbenchText("workbench.action-usages.grant.mcp-client", caller.locale, textArgs({ client })),
+      detail: readWorkbenchText(allow.size ? "workbench.action-usages.grant.enabled" : ask.size ? "workbench.authorization.answer-ask" : "workbench.action-usages.grant.disabled", caller.locale),
+      href: `/settings/runtimes?${new URLSearchParams({ client, ...(caller.project_id ? { project: caller.project_id } : {}) })}`,
+    };
+  });
 }

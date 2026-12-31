@@ -1,6 +1,6 @@
 {
-  "revision": "fc8c3b1ded2a3f1ead18285cdc45bc1362da7f81",
-  "generatedAt": "2026-12-31T23:33:47Z",
+  "revision": "5236744d4c917f885306ffd979adc42174b4762c",
+  "generatedAt": "2026-12-31T23:37:03Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9195,7 +9195,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/fc8c3b1ded2a3f1ead18285cdc45bc1362da7f81/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5236744d4c917f885306ffd979adc42174b4762c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10172,10 +10172,6 @@
       "title": "任务看板改步骤：名字在行里改，顺序与执行方是安静的字加菜单"
     },
     {
-      "number": 4865,
-      "title": "「自动」任务一次授权：设任务时问清能不能推送和开 PR，到点不等人"
-    },
-    {
       "number": 4870,
       "title": "逐包精简 50 · 复用合同的非空文本判断和 SDK 的时间校验"
     },
@@ -10202,10 +10198,6 @@
     {
       "number": 4907,
       "title": "清单里写修改理由时，按 Esc 取消输入法候选并保留原文"
-    },
-    {
-      "number": 4908,
-      "title": "分栏切换时保留刚出现的撤销提示"
     },
     {
       "number": 4909,
@@ -10254,6 +10246,10 @@
     {
       "number": 4922,
       "title": "图片 · 另存到项目的原图无需补写说明也能同步"
+    },
+    {
+      "number": 4923,
+      "title": "创作台 · 切换草稿时把未发的要求和附件留在原处"
     }
   ]
 }

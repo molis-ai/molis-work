@@ -13,6 +13,7 @@ import { ASSISTANT_SCHEDULED_KIND, assistantScheduledActions, type AssistantSche
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { stillReadsBy } from "../apps/local-host/dist/agent-host-start-authority.js";
+import { partitionPluginMembershipChanged } from "../apps/local-host/dist/partition-plugin-host.js";
 import { shippedOwnerManifest } from "../apps/local-host/dist/host-surfaces.js";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -152,6 +153,15 @@ test("S-task-grant-subjects C-09 what was handed in before something was taken b
   assert.deepEqual(await w.over(work_id), { work_id, state: "failed", reply: null, taken_back: true, problem: TAKEN_BACK });
   assert.equal(stillReadsBy(w.host, KEEPER, [], w.project.project_id, by), false);
   assert.equal(stillReadsBy(w.host, KEEPER, [], "personal", { permissions: [], ticks: ["space:use:nowhere"] }), false);
+});
+
+test("S-task-grant-subjects C-09 a plugin turned off and on again in a project that is not open is given nothing of what was written for it there", { timeout: 120_000 }, async t => {
+  const w = await world(t, [() => ({ name: REPORT, input: { words: "Handed in before." } }), () => "Handed in."]), work_id = await w.run(), at = w.project.project_id;
+  assert.equal((await w.over(work_id)).state, "succeeded");
+  await w.host.closeProject(w.project.reference);
+  for (const on of [false, true]) partitionPluginMembershipChanged(w.homeDirectory, KEEPER, at, on);
+  await w.host.inspectActions(w.by, w.project.reference);
+  assert.deepEqual(await w.read(work_id), { work_id, state: "failed", reply: null, taken_back: true, problem: TAKEN_BACK });
 });
 
 test("S-skill-delegation a time's round works by the Skills named for it that the Assistant may open by itself; naming a manual one opens nothing", { timeout: 120_000 }, async t => {

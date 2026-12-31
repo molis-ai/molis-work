@@ -453,6 +453,24 @@ test("R-46 a repeat that was due before the hold and could not be woken goes on 
   } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
+test("R-46 a change that sets something off waits for the end of the hold; the end of what a plugin began itself, which goes on, is heard of at once", () => {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-hold-watch-"));
+  let now = new Date("2026-12-24T10:00:00.000Z");
+  const owner = { install_id: "inst-hold", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" }, due = openDueRegistry(home, { now: () => now });
+  try {
+    const until = "2026-12-25T00:00:00.000Z", own = { plugin_uuid: owner.plugin_id, kind: "round", id: "a" }, theirs = { plugin_uuid: "0a5e1f3c-7d2b-4c1a-9e8f-3b6d5c4a2f10", kind: "thing", id: "b" }, times = { quiet_ms: 1_000, most_ms: 60_000 };
+    due.watch(owner, "own", { subject: own, ...times }); due.watch(owner, "theirs", { subject: theirs, ...times });
+    due.changed("personal", own); due.changed("personal", theirs);
+    due.hold("personal", until);
+    const at = "2026-12-24T10:00:01.000Z";
+    assert.deepEqual([due.readyAt(owner, "own"), due.readyAt(owner, "theirs")], [at, until], "what had changed before the hold");
+    now = new Date("2026-12-24T10:00:02.000Z");
+    assert.deepEqual(due.dueNow().due.map(({ entry_key }) => entry_key), ["own"]);
+    due.changed("personal", own); due.changed("personal", theirs);
+    assert.deepEqual([due.readyAt(owner, "own") !== until, due.readyAt(owner, "theirs")], [true, until], "and what changes during it");
+  } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
 test("R-46 letting go of a hold early brings every time back to where it was", () => {
   const home = mkdtempSync(join(tmpdir(), "due-registry-release-")), now = new Date("2026-12-24T10:00:00.000Z");
   const owner = { install_id: "inst-hold", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" }, due = openDueRegistry(home, { now: () => now });

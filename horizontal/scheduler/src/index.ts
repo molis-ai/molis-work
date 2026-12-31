@@ -29,8 +29,8 @@ export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
  * A change is not a moment that passes: one the Host was off for is handed over when it returns.
  *
  * The person may hold back what a partition does by itself until a time (`hold`): the entries that repeat or watch, and those registered as
- * `work`. A repeating one skips the times in between, which are not missed. Another keeps its own time (`due_at`) and waits until then (`held_until`). What is under way goes on, and
- * a reminder is no such work.
+ * `work`. A repeating one skips the times in between, which are not missed. Another keeps its own time (`due_at`) and waits until then (`held_until`). What is under way goes on: a
+ * plugin that watches an object of its own waits for the end of what it began, and hears of it. A reminder is no such work.
  */
 export const DUE_REGISTRY_STORE = "home";
 const DUE_REGISTRY_SCHEMA = `
@@ -206,7 +206,7 @@ export class DueRegistry {
       // One whose own time went by while it was held runs now that it may, and is not missed.
       this.db.prepare(`UPDATE due_entries SET held_until = CASE WHEN due_at < ? THEN ? WHEN held_until IS NOT NULL AND due_at <= ? THEN ? END
         WHERE partition_id = ? AND source = 'plugin' AND repeat_json IS NULL AND (${READY} > ?) AND (work = 1 OR EXISTS
-          (SELECT 1 FROM due_watches AS w WHERE w.install_id = due_entries.install_id AND w.partition_id = due_entries.partition_id AND w.entry_key = due_entries.entry_key))`)
+          (SELECT 1 FROM due_watches AS w WHERE w.install_id = due_entries.install_id AND w.partition_id = due_entries.partition_id AND w.entry_key = due_entries.entry_key AND w.subject_plugin <> w.plugin_id))`)
         .run(to ?? "", to, at, at, partitionId, at);
     });
   }
@@ -273,7 +273,7 @@ export class DueRegistry {
     const { first, last } = this.db.prepare("SELECT MIN(at) AS first, MAX(at) AS last FROM due_watch_changes WHERE install_id = ? AND partition_id = ? AND entry_key = ?").get(...key) as { first: string | null; last: string | null };
     this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = 'plugin' AND entry_key = ?").run(...key);
     if (!watch || first === null || last === null) return;
-    const due = new Date(Math.min(Date.parse(last) + watch.quiet_ms, Date.parse(first) + watch.most_ms)).toISOString(), until = this.heldUntil(entry.partition_id);
+    const due = new Date(Math.min(Date.parse(last) + watch.quiet_ms, Date.parse(first) + watch.most_ms)).toISOString(), until = watch.subject_plugin === entry.plugin_id ? null : this.heldUntil(entry.partition_id);
     this.db.prepare("INSERT INTO due_entries (install_id, plugin_id, partition_id, entry_key, due_at, source, registered_at, held_until) VALUES (?, ?, ?, ?, ?, 'plugin', ?, ?)")
       .run(entry.install_id, entry.plugin_id, entry.partition_id, entry.entry_key, due, this.now().toISOString(), until !== null && due < until ? until : null);
   }
